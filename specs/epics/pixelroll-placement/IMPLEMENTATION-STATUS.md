@@ -10,7 +10,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXP3 — Scrub and repair | | |
 | PXP4 — Drain, rebalance and trash | | |
 | PXP5 — Protection: Object Lock, erasure coding, encryption | | |
-| PXP6 — Distributed storage (beta) | | |
 
 ## Departures from the design
 None yet.
+
+PXP6 (distributed storage, beta) was planned in PXP-19 and removed in PXP-20; milestone PXP6 was deleted in Orunbase, and its tasks PXP-16 to PXP-18 are titled "[Future scope, not planned]" (native tasks have no cancel). It is future scope (design §6).

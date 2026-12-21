@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-20
+  title: "Spec: move distributed storage to future scope"
+spec:
+  goal: "Distributed storage is documented as future scope (placement design §6, its research note and future-scope risks) and is no longer a planned milestone; connection roles stay planned."
+  affects:
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "specs/epics/pixelroll-console/**"
+    - "docs/research/**"
+    - "docs/product/**"
+    - "tasks/**"
+  doneWhen:
+    - "The placement epic lists milestones PXP0 to PXP5 only, and its design §6 keeps the distributed storage design."
+    - "docs/research/distributed-storage-beta.md is marked future scope and keeps its sources."
+    - "docs/product/features.md lists distributed storage under Future scope."
+    - "In Orunbase, milestone PXP6 is deleted and tasks PXP-16 to PXP-18 are titled [Future scope, not planned]."
+    - "No file outside specs/, docs/ and tasks/ changes in the PR."
+  gates: []

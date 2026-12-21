@@ -10,11 +10,11 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 | Field | Value |
 |-------|-------|
 | Status | Draft |
-| Cluster | **PXP** (PXP0–PXP6) |
+| Cluster | **PXP** (PXP0–PXP5) |
 | Owner(s) | `apps/storage-hub-worker` (PoolLedger DO, placement, scrub/repair/drain Workflows) · `apps/photos-worker` (replica state on assets) · `packages/placement` (pure policy engine and strategies) · `packages/contracts` + `packages/sdk` |
 | Builds on | `cirrus baseline-vN` and PX3's PoolLedger and rendezvous, and the storage hub's adapters and transfer engine (PXH) |
 | Changes | Adds the pools and placement area described in `design.md`; baseline contexts are reused, not changed. |
-| Decisions locked | (1) Policies are ordered rules, first match wins, same JSON in API and console (grand design §1.4). (2) Weighted rendezvous `w / −ln(h)` is the default; priority-fill, balance, two-choices and latency-first are alternatives per pool. (3) Nothing moves on connection add; data moves only on high-water, explicit rebalance, or drain. The exception is a new backup connection, which is back-filled at low priority. (4) Connection roles (primary, backup, spare) set the default policy; no asset ever has fewer than one guaranteed copy. (5) Distributed storage is a beta opt-in: extra copies may be evicted at any time to free space and never count as protection. |
+| Decisions locked | (1) Policies are ordered rules, first match wins, same JSON in API and console (grand design §1.4). (2) Weighted rendezvous `w / −ln(h)` is the default; priority-fill, balance, two-choices and latency-first are alternatives per pool. (3) Nothing moves on connection add; data moves only on high-water, explicit rebalance, or drain. The exception is a new backup connection, which is back-filled at low priority. (4) Connection roles (primary, backup, spare) set the default policy; no asset ever has fewer than one guaranteed copy. Distributed storage is future scope, not planned (design §6). |
 | Gate | PXP1 lands first; each later milestone is user-visible on stage before prod. |
 | Shipped as | |
 
@@ -33,4 +33,3 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 | PXP3 — Scrub and repair | see implementation plan | corrupting a copy on stage is detected by the next scrub and repaired from a good copy |
 | PXP4 — Drain, rebalance and trash | see implementation plan | draining a connection with 10k replicas rebuilds them elsewhere and only then allows removal |
 | PXP5 — Protection: Object Lock, erasure coding, encryption | see implementation plan | a locked copy cannot be deleted with the connection's own credentials during retention |
-| PXP6 — Distributed storage (beta) | see implementation plan | on stage, a library with distributed storage on fills every connection's free space with extra copies, and a new upload into a full connection evicts extra copies first, never a guaranteed one |
