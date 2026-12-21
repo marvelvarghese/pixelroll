@@ -16,3 +16,16 @@ Recovery kit (printed key) at enable time, and a confirm step; the server never 
 
 ## PXP-E — Scrub cost on providers with tight API quotas (RISK, mitigated)
 Scrub uses metadata calls only for the weekly pass, runs at the lowest transfer priority, and respects the connection's token bucket.
+
+## PXP-F — People mistake extra copies for backups (RISK, mitigated)
+Extra copies can vanish whenever space is needed. **Mitigation:** they never count as copies in health or badges, the switch is labelled beta with a plain warning, and backups are a separate, explicit role.
+
+## PXP-G — Filling every connection costs API calls and egress (RISK)
+Copying every asset to every connection multiplies uploads and provider API calls, and may cost egress where the source is an S3 bucket. Not measured. **Mitigation:** the filler runs at the lowest transfer priority inside each connection's token bucket, and PXP-16 measures cost before PXP-17.
+
+## PXP-H — Deletes may not free space at once (RISK)
+Google Drive keeps trashed files in quota until they are permanently deleted, and its storage figures can take up to 48–72 hours to update. Dropbox and OneDrive behaviour is not verified. **Mitigation:** permanent delete for evictions, PoolLedger's own ledger as the source of truth, and PXP-16 checks each provider.
+
+## PXP-I — Provider terms on filling free tiers (RISK)
+Filling every free tier with extra copies may conflict with some providers' terms (grand risk PX-M). Not checked. **Mitigation:** the owner opts in per library; PXP-16 reads each provider's terms.
+

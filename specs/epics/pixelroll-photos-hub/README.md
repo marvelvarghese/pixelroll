@@ -9,7 +9,7 @@ It is for people who already pay for, or have free space on, several storage ser
 ## Status
 | Field | Value |
 |-------|-------|
-| Status | Draft |
+| Status | In progress |
 | Cluster | **PX** (PX0–PX4) |
 | Owner(s) | `apps/photos-worker` (native photos API, asset pipeline, change feed) · `apps/storage-hub-worker` (adapters, file index, transfers, PoolLedger) · `apps/immich-gateway-worker` (the add-on: virtual Immich servers) · `packages/contracts` + `packages/sdk` (the wire) · `apps/web-console-next` (the surface) |
 | Builds on | `cirrus baseline-vN` (the version is filled in from the bootstrapped repo's tag). It extends identity, membership, projects, config, integrations (connections and custody), notifications and webhooks. Billing is left unused. |
