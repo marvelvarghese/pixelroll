@@ -48,10 +48,12 @@ Faces and people turn on only when a user connects an Immich ML server (home, tu
 ## PX-E: Media Transformations input cap of 100 MB (ACCEPTED, with fallback)
 Video thumbnails and previews come from Media Transformations only for inputs under 100 MB, ideally H.264 MP4. Larger or HEVC videos are handled by the home agent's ffmpeg or a GPU job (home-agent and large-uploads epics). With neither connected, the video gets an icon thumbnail and plays as its original by range request.
 
-## PX-F: Default placement policy for a new library (RISK, open question)
-The options are one copy, two copies on different providers, or 3-2-1 once a NAS is connected. The research recommends two copies as soon as two services are connected.
+## PX-F: Default placement policy for a new library (RESOLVED)
+**Question.** One copy, two copies on different providers, or 3-2-1 once a NAS is connected?
 
-**Proposed default.** One copy until a second connection exists, then two copies with `spread: provider`, with a console prompt to confirm. This needs the product owner's yes before PX3 lands.
+**Decision (product owner, 2026-12-21).** Make it configurable through connection roles (design §1.4). The first connection is primary. When an owner adds another, they choose whether it is a backup; every backup keeps a guaranteed copy of every photo. Explicit rules can still override, but never below one guaranteed copy. A second, opt-in mode, **distributed storage (beta)**, fills free space on every connection with extra copies and evicts them when space is needed, keeping the guaranteed copies. It is built in the placement epic (PXP6), after research (`docs/research/distributed-storage-beta.md`).
+
+**Why.** Owners understand "this service is my backup" more easily than copy counts, and it keeps the decision with them.
 
 ## PX-G: Official app API churn and the sync API (RISK, mitigated)
 Immich shipped majors in Oct 2025, 2026 and Dec 2026. The app's sync endpoints change with each major.

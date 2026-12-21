@@ -2,7 +2,7 @@
 
 Milestones land in order. Each is one or more tasks, each task one pull request, and each pull request is landed with `orun pr land` (or `gh pr merge` once checks are green). A milestone is marked ✅ here when its "done when" list is true, and is recorded in `IMPLEMENTATION-STATUS.md`. Task keys like PX-1 are proposals until minted in Orunbase (`task_create`, with `adoptKey`). Each task's contract file is written when the task starts (`tasks/<KEY>.TaskContract.yaml`), not before.
 
-## PX0: the spec
+## PX0: the spec ✅
 This doc set, merged to `main` and attached to the epic with `orun spec push`. The PR also carries:
 - the research (`docs/research/`);
 - the feature inventory (`docs/product/features.md`);
@@ -49,7 +49,7 @@ These are the production schemas and tenancy for design §1, in two Workers: `ap
 This is the first user-visible slice. A workspace owner:
 - creates a photos tenant;
 - connects their R2 (S3-compatible manifest) and one Google Drive account;
-- gets a default pool and a two-copy policy (`spread: provider`);
+- adds Drive as a backup, so the library keeps two guaranteed copies (`spread: provider`);
 - uploads from a minimal timeline page in the console, through the native photos API;
 - sees each photo with "2 of 2 copies".
 
@@ -57,7 +57,7 @@ PoolLedger reserves capacity, and placement uses weighted rendezvous. A schedule
 
 **Tasks:**
 - PX-12: S3-compatible and Google Drive manifests and adapters (production versions of the spike's).
-- PX-13: the PoolLedger Durable Object, rendezvous placement, and spill and under-replication.
+- PX-13: the PoolLedger Durable Object, rendezvous placement, spill and under-replication, and the role-based default (primary and backup; design §1.4).
 - PX-14: the asset pipeline Workflow: EXIF, thumbnails and previews via Images, derived files to `.photos/`, and replica commit.
 - PX-15: the scrub Workflow (weekly checksum compare, daily 0.5% sample read) and health counts.
 - PX-16: native photos API for assets, upload and timeline (design §2.1), and console pages: Connections (add/list) and the minimal Library and Timeline view.

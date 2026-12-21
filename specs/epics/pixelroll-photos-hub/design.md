@@ -58,6 +58,7 @@ asset           id ast_…   tenant_id, library_id, owner_id, checksum_sha1 (uni
 derivative      id drv_…   asset_id, kind: thumb|preview|video_preview|ocr_text|caption, model_id?, ...
 replica         id rep_…   asset_id | derivative_id, connection_id, path, provider_checksum,
                            checksum_kind: md5|content_hash|quickxor|etag|sha256, size_bytes,
+                           class: guaranteed|extra,
                            state: pending|ok|suspect|missing|draining|trashed, locked_until?,
                            shard_index? (erasure), encrypted (bool), verified_at, created_at
 album           id alb_…   tenant_id, owner_id, name, description, cover_asset_id, shared, ...
@@ -81,7 +82,8 @@ immich_session  id iss_…   server_id, user_id, token_hash, device_id, last_see
 ### 1.3 Storage hub (storage-hub-worker, control shard)
 ```
 connection      id con_…   tenant_id, provider (manifest id), integration_ref (custody id in integrations),
-                           label, root_path, mode: rw|ro|append|import, cap_bytes, priority 1..9,
+                           label, root_path, mode: rw|ro|append|import, role: primary|backup|spare,
+                           cap_bytes, priority 1..9,
                            failure_domain {provider, account, location}, tier: hot|warm|cold,
                            health_score, breaker: closed|open|half_open, quota_used, quota_total,
                            quota_read_at, state: active|paused|draining|removed, created_at
@@ -108,7 +110,14 @@ reservation     (inside PoolLedger DO storage, not D1): id rsv_…, connection_i
     "erasure": null, "encrypt": false }
 ] }
 ```
-Rules are ordered and the first match wins. `match` keys are `kind`, `mime`, `size_gt`, `size_lt`, `age_gt_days`, `album`, `owner`, `favourite` and `any`. `spread` is `account`, `provider` or `location`. `erasure` is `{k, m}`. The default policy for a new library is one copy until a second connection exists, then two copies with `spread: provider`. This is an open question, recorded in risks as PX-F.
+Rules are ordered and the first match wins. `match` keys are `kind`, `mime`, `size_gt`, `size_lt`, `age_gt_days`, `album`, `owner`, `favourite` and `any`. `spread` is `account`, `provider` or `location`. `erasure` is `{k, m}`. The default policy for a new library comes from **connection roles** (decided in risks PX-F):
+- **primary:** holds the library's main copy. The first connection added is primary, and a library always has at least one.
+- **backup:** keeps a guaranteed copy of every asset. When an owner adds a connection, the console asks whether to use it as a backup. Each backup adds one guaranteed copy, spread across failure domains where possible.
+- **spare:** holds no guaranteed copy. It is used for spill and, when the library opts in, for distributed storage.
+
+So a library with one primary keeps one copy; adding a backup makes it two. Owners can still write explicit rules (above), which override the role-based default. Rules and roles never go below one guaranteed copy.
+
+**Distributed storage (beta, opt-in per library).** After the guaranteed copies are placed, `replica.class: extra` copies are written to every connection with free space below the low-water mark (default 80%). When PoolLedger needs space for a guaranteed copy or a new upload and a connection is short, it evicts extra copies on that connection, permanently (provider trash still counts toward quota). Guaranteed copies (`replica.class: guaranteed`) are never evicted, and no asset ever drops below one verified copy. The placement epic (PXP6) owns the details; the research is in `docs/research/distributed-storage-beta.md`.
 
 ### 1.5 The cirrus adaptation: D1 and Vectorize instead of Postgres and pgvector
 The research assumed one Supabase Postgres with RLS and pgvector. Cirrus is Cloudflare only, so:
@@ -169,10 +178,10 @@ The groups and the milestone each lands in:
 Error codes follow Immich's (`{ message, error, statusCode }`). A paused server answers 503. A 413 for an oversized body carries a `x-pixelroll-upload-hint` header pointing to the side door (large-uploads epic).
 
 ## 3. The console
-- **Storage → Connections.** A list with provider icon, health score, quota bar against cap, breaker state, and drain/remove. "Add connection" goes through the integrations manifests.
+- **Storage → Connections.** A list with provider icon, role (primary, backup or spare), health score, quota bar against cap, breaker state, and drain/remove. "Add connection" goes through the integrations manifests and ends by asking for the role: "Use as backup? Every photo gets a copy here."
 - **Storage → Pools.** Members, strategy and fill levels.
 - **Storage → Health.** Under-replicated and last-copy counts, scrub history and the repair queue.
-- **Photos → Libraries.** The policy editor (a form over §1.4), home library, members and AI opt-in.
+- **Photos → Libraries.** The policy editor (a form over §1.4), home library, members, AI opt-in, and the "Distributed storage (beta)" switch.
 - **Apps → Immich servers.** Create a virtual Immich server: name and slug, which libraries it exposes, who can sign in. Each server shows its URL, a QR code, steps for the app, connected devices, and pause and delete. A workspace can have several.
 - **Integrations.** The baseline page; it gains storage and AI manifests.
 - **Photos web app.** Timeline, albums, search and sharing, on PixelRoll's own native API. The console epic covers it.

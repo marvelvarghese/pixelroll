@@ -10,6 +10,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXP3 — Scrub and repair | | |
 | PXP4 — Drain, rebalance and trash | | |
 | PXP5 — Protection: Object Lock, erasure coding, encryption | | |
+| PXP6 — Distributed storage (beta) | | |
 
 ## Departures from the design
 None yet.

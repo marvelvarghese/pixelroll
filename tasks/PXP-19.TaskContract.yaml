@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-19
+  title: "Spec: configurable backups and distributed storage (beta)"
+spec:
+  goal: "The owner's PX-F decision is in the design of record: connection roles (primary, backup, spare) set the default copies, and distributed storage is a beta opt-in planned as PXP6 with its research note."
+  affects:
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "specs/epics/pixelroll-console/**"
+    - "docs/research/**"
+    - "docs/product/**"
+    - "tasks/**"
+  doneWhen:
+    - "Risk PX-F reads RESOLVED with the owner's decision, and grand design §1.4 describes roles and distributed storage."
+    - "The placement epic has milestone PXP6 with tasks PXP-16 to PXP-18, and task PXP-15 under PXP1."
+    - "docs/research/distributed-storage-beta.md lists its sources and its not-verified points."
+    - "The grand epic records PX0 as shipped with PR #3."
+    - "No file outside specs/, docs/ and tasks/ changes in the PR."
+  gates: []
