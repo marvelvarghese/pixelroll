@@ -12,4 +12,4 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 
 ## Departures from the design
 - PX0 shipped under the name PixelRoll; the drafts were written as Skyroll (risk PX-Q).
-- PX-F was decided after PX0: connection roles and a distributed storage beta (PXP-19).
+- PX-F was decided after PX0: connection roles (PXP-19). Distributed storage was planned, then moved to future scope (PXP-20).

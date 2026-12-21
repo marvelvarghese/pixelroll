@@ -71,19 +71,5 @@ Opt-in per rule: Object Lock on one S3/R2 copy; Reed–Solomon k+m sharding with
 - a 4+2 erasure-coded asset is rebuilt after two of its six connections are removed
 - an encrypted library's objects are unreadable in the provider's own app
 
-## PXP6 — Distributed storage (beta)
-The opt-in mode from design §2a: a filler that puts extra copies on every connection with free space, eviction inside PoolLedger when space is needed, the floor of one verified guaranteed copy, permanent deletes, cooldown against thrash, and the console switch with honest labels. It starts with the research questions in `docs/research/distributed-storage-beta.md`; any answer that changes the design is recorded here before code.
-
-**Tasks**
-- PXP-16 — Research spike: provider delete and quota behaviour, eviction order, thrash
-- PXP-17 — Filler Workflow and eviction in PoolLedger
-- PXP-18 — Console switch, labels and fill/evict history
-
-**Done when**
-- on stage, a library with distributed storage on fills every connection's free space with extra copies
-- a new upload into a full connection evicts extra copies first, and never a guaranteed one
-- a load test with uploads and deletes running for an hour shows no connection filled and evicted more than once inside the cooldown
-- turning the switch off removes every extra copy and leaves guaranteed copies untouched
-
 ## Sequencing note
-PXP1 lands first because the later milestones depend on its interfaces. Milestones are user-visible on stage before prod. Cross-epic order is set in the grand epic's sequencing note.
+PXP1 lands first because the later milestones depend on its interfaces. Milestones are user-visible on stage before prod. Cross-epic order is set in the grand epic's sequencing note. Distributed storage is future scope (design §6) and has no milestone; if it is picked up, it becomes a new milestone after PXP5, starting with a research spike.

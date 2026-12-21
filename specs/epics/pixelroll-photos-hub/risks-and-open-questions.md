@@ -51,7 +51,7 @@ Video thumbnails and previews come from Media Transformations only for inputs un
 ## PX-F: Default placement policy for a new library (RESOLVED)
 **Question.** One copy, two copies on different providers, or 3-2-1 once a NAS is connected?
 
-**Decision (product owner, 2026-12-21).** Make it configurable through connection roles (design §1.4). The first connection is primary. When an owner adds another, they choose whether it is a backup; every backup keeps a guaranteed copy of every photo. Explicit rules can still override, but never below one guaranteed copy. A second, opt-in mode, **distributed storage (beta)**, fills free space on every connection with extra copies and evicts them when space is needed, keeping the guaranteed copies. It is built in the placement epic (PXP6), after research (`docs/research/distributed-storage-beta.md`).
+**Decision (product owner, 2026-12-21).** Make it configurable through connection roles (design §1.4). The first connection is primary. When an owner adds another, they choose whether it is a backup; every backup keeps a guaranteed copy of every photo. Explicit rules can still override, but never below one guaranteed copy. The owner also proposed **distributed storage**: extra copies that fill free space on every connection and are evicted when space is needed, keeping the guaranteed copies. On 2026-12-21 the owner moved it to **future scope**. Its design is kept in the placement design §6 and its research in `docs/research/distributed-storage-beta.md`; no milestone plans it.
 
 **Why.** Owners understand "this service is my backup" more easily than copy counts, and it keeps the decision with them.
 

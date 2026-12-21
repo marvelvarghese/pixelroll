@@ -9,7 +9,7 @@ No new resources; reads connections, pools, policies, libraries, assets, replica
 Uses grand design §2.1 native photos routes and §2.2 platform routes. The photos web app never calls the Immich surface.
 
 ## 3. The console
-Storage: Connections (list, add with the role question, detail with role change, re-auth, drain), Pools, Health, Transfers. Photos: Libraries (policy editor form with dry-run, members, AI opt-in, the distributed storage beta switch). Apps: the add-on list, with Immich servers (create, URL, QR, app steps, devices, pause and delete), built in the immich-server epic (PXK). Integrations: storage and AI manifests (baseline page extended). Photos web app: timeline with copy badges, asset viewer with copy list, albums, sharing, search, upload (direct/chunked via PXU).
+Storage: Connections (list, add with the role question, detail with role change, re-auth, drain), Pools, Health, Transfers. Photos: Libraries (policy editor form with dry-run, members, AI opt-in). Apps: the add-on list, with Immich servers (create, URL, QR, app steps, devices, pause and delete), built in the immich-server epic (PXK). Integrations: storage and AI manifests (baseline page extended). Photos web app: timeline with copy badges, asset viewer with copy list, albums, sharing, search, upload (direct/chunked via PXU).
 
 ## 4. Events, secrets, and integrations
 Shows notifications from the baseline context; no secrets ever rendered (credential fields write-only).

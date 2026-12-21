@@ -67,7 +67,6 @@ These were made by the product owner and are not reopened by planning.
   - latency first.
 - **PoolLedger Durable Object (one per pool).** Atomically reserves bytes against quota readings that lag. A reservation becomes used on commit and is released on failure.
 - **Connection roles.** Each storage service is primary, backup or spare. Adding one asks "Use as backup? Every photo gets a copy here." Each backup keeps a guaranteed copy of every photo; the default policy follows from the roles.
-- **Distributed storage (beta).** Opt-in per library: extra copies fill free space on every connected service and are deleted when space is needed. Guaranteed copies are never touched, and every photo always keeps at least one verified copy.
 - **Under-replication state.** A visible reason and a repair-queue entry, and a "1 of 2 copies" badge.
 - **Scrub.** A weekly provider-checksum comparison (Drive `md5Checksum`, Dropbox `content_hash`, OneDrive `quickXorHash`, S3 ETag or a stored SHA-256). Plus a daily full read of a 0.5% sample, and a rescan after a token is restored.
 - **Repair ordered by risk.** Missing copies first; favourites and originals before thumbnails; then oldest first. Assets down to their last copy jump the queue.
@@ -154,6 +153,10 @@ These were made by the product owner and are not reopened by planning.
 - The project does not call itself Immich. "Immich" is a FUTO Holdings trademark and is used only descriptively ("works with the Immich app").
 - `CONTRIBUTING.md`, a code of conduct, and a security policy.
 - A self-host guide: deploy your own instance on your own Cloudflare account (Workers Paid).
+
+## Future scope
+
+- **Distributed storage.** An opt-in mode per library: extra copies fill free space on every connected service and are deleted when space is needed. Guaranteed copies are never touched, and every photo always keeps at least one verified copy. Designed in the placement design §6 and researched in `docs/research/distributed-storage-beta.md`; not planned.
 
 ## Out of scope
 

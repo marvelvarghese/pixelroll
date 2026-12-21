@@ -1,6 +1,6 @@
 # Distributed storage (beta): research
 
-*Desk research, 2026-12-21, for placement milestone PXP6. Facts marked "not verified" must be checked in the PXP-16 spike before they are relied on.*
+*Desk research, 2026-12-21. **Status: future scope.** The owner moved distributed storage out of the plan the same day; this note and the placement design §6 keep it for later. Facts marked "not verified" must be checked in a research spike before they are relied on.*
 
 ## The idea
 The product owner asked for an opt-in mode in which PixelRoll puts a copy of each photo on **every** connected storage service that has room, and deletes those extra copies when space is needed for another file. A library always keeps at least one copy for sure, and normally the guaranteed copies its roles ask for (one on a primary, one on each backup). Everything beyond that depends on how much free space the services have.
@@ -34,7 +34,7 @@ SUSE Storage (Longhorn) has a best-effort replica balancing mode and a disk-pres
 - **Quota figures lag.** Google says storage can take up to 48–72 hours to update after large deletions ([University of Michigan KB citing Google](https://teamdynamix.umich.edu/TDClient/30/Portal/KB/Article/10026/Google-Storage-Usage-Not-Decreasing-After-Deleting-Data)). PoolLedger must trust its own accounting over the provider's reading.
 - **Dropbox, OneDrive, WebDAV and S3/R2:** whether deleted files keep counting toward quota (version history, recycle bin) is not verified.
 
-## Design consequences (recorded in the placement design §2a)
+## Design consequences (recorded in the placement design §6)
 1. Two replica classes, `guaranteed` and `extra`; only guaranteed copies count as protection.
 2. A hard floor: never evict a guaranteed copy, and never leave an asset with fewer than one verified copy.
 3. Evict on demand inside PoolLedger's reservation, with 2% headroom, before refusing a write.
@@ -43,7 +43,7 @@ SUSE Storage (Longhorn) has a best-effort replica balancing mode and a disk-pres
 6. Fill only below a low-water mark (80%), and a per-connection cooldown (24 h) after an eviction, to avoid fill/evict loops.
 7. Honest labels: "2 guaranteed + 3 extra", and a beta warning.
 
-## Open questions for the PXP-16 spike
+## Open questions for a future research spike
 - Delete and quota semantics for Dropbox, OneDrive, WebDAV and S3/R2 (versioning, recycle bins).
 - API call and egress cost of filling every connection, per provider, for a 50k-photo library.
 - Whether the filler should copy originals, thumbnails, or both, under each provider's rate limits.
