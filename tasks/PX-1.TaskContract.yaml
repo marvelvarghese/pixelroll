@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-1
+  title: "PX0: the spec"
+spec:
+  goal: "The PixelRoll design of record is on main: the grand epic doc set (pixelroll-photos-hub), the ten follow-on epic doc sets, the research and the feature inventory, attached to the epic with orun spec push."
+  affects:
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "specs/epics/pixelroll-console/**"
+    - "specs/epics/pixelroll-large-uploads/**"
+    - "specs/epics/pixelroll-ai-integrations/**"
+    - "specs/epics/pixelroll-import/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "specs/epics/pixelroll-home-agent/**"
+    - "specs/epics/pixelroll-open-source/**"
+    - "docs/research/**"
+    - "docs/product/**"
+    - "tasks/**"
+  doneWhen:
+    - "Every epic directory under specs/epics/ holds README.md, design.md, implementation-plan.md, risks-and-open-questions.md and IMPLEMENTATION-STATUS.md on main."
+    - "docs/research/storage-hub-and-photos-research.md keeps every source link and every \"not verified\" note from the research artifact."
+    - "orun spec list --epic pixelroll-photos-hub shows the grand epic's documents."
+    - "task_get pixelroll-photos-hub shows milestones PX0 to PX4, and task_get PX-1 reads done."
+    - "No file outside specs/, docs/ and tasks/ changes in the PR."
+  gates: []
