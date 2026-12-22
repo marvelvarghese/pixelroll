@@ -93,7 +93,11 @@ describe("the index of a Drive", () => {
   it("shares a listing of very many pages between alarms", async () => {
     const w = await driveWorld(0);
     let pages = 0;
-    w.hook.before = (url) => (isListing(url) && ++pages < 300 ? Response.json({ files: [], nextPageToken: "more" }) : undefined);
+    w.hook.before = (url) => {
+      if (!isListing(url)) return undefined;
+      pass(1000); // or the governor would make this test wait for its turns
+      return ++pages < 300 ? Response.json({ files: [], nextPageToken: "more" }) : undefined;
+    };
     await w.indexers.ring();
     expect(pages).toBeLessThanOrEqual(SLICE_PAGES);
     expect(await settle(w)).toBe(2);
