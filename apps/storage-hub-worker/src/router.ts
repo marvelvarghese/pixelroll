@@ -1,7 +1,9 @@
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
+import { handleSpikeRead, handleSpikeWrite, spikeAdapters } from "./spike.js";
 
 const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/storage\/health$/;
+const SPIKE_COPIES_RE = /^\/v1\/organizations\/[^/]+\/storage\/spike\/copies(?:\/([A-Za-z0-9_-]{1,4096}))?$/;
 
 export async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
@@ -25,11 +27,18 @@ export async function route(request: Request, env: Env): Promise<Response> {
         service: "storage-hub-worker",
         environment: env.ENVIRONMENT,
         status: "ok",
-        connections: { total: 0, tripped: 0 },
+        connections: { total: 0, tripped: 0, spike: spikeAdapters(env).map((a) => ({ provider: a.provider, label: a.label })) },
         replicas: { underReplicated: 0, lastCopy: 0 },
       },
       requestId,
     );
+  }
+
+  const spike = SPIKE_COPIES_RE.exec(url.pathname);
+  if (spike) {
+    if (!spike[1] && request.method === "POST") return handleSpikeWrite(request, env, requestId);
+    if (spike[1] && request.method === "GET") return handleSpikeRead(spike[1], env, requestId);
+    return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
   return errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);

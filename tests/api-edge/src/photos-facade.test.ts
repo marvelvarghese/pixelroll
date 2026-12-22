@@ -91,6 +91,7 @@ describe("photos facade: matching", () => {
   it("recognises spike routes", () => {
     expect(isSpikeRoute("/v1/organizations/org_1/photos/spike/pipeline")).toBe(true);
     expect(isSpikeRoute("/v1/organizations/org_1/photos/health")).toBe(false);
+    expect(isSpikeRoute("/v1/organizations/org_1/storage/spike/copies")).toBe(true);
   });
 });
 

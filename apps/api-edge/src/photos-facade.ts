@@ -9,7 +9,7 @@ import { resolveActor } from "./resolve-actor.js";
 const PHOTOS_RE = /^\/v1\/organizations\/[^/]+\/photos(?:\/.*)?$/;
 const STORAGE_RE = /^\/v1\/organizations\/[^/]+\/storage(?:\/.*)?$/;
 // PX1 spike routes: answered only where PHOTOS_SPIKE is "true" (stage).
-const SPIKE_RE = /^\/v1\/organizations\/[^/]+\/photos\/spike(?:\/.*)?$/;
+const SPIKE_RE = /^\/v1\/organizations\/[^/]+\/(?:photos|storage)\/spike(?:\/.*)?$/;
 
 const FORWARDED_HEADERS = ["content-type", "traceparent", "idempotency-key"];
 const ALLOWED_METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"];

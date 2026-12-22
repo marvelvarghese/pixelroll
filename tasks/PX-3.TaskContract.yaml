@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-3
+  title: "Two-copy write and read: S3-compatible (R2) and Google Drive adapters"
+spec:
+  goal: "storage-hub-worker writes an upload to an S3-compatible bucket and a Google Drive folder at once, and reads it back from whichever copy answers first."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/api-edge/src/photos-facade.ts"
+    - "tests/photos-worker/**"
+    - "tests/api-edge/src/photos-facade.test.ts"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "An S3-compatible adapter signs with SigV4 (matching AWS's published example) and puts, heads, gets and deletes objects."
+    - "A Google Drive adapter refreshes its token, uploads into the folder, reads md5Checksum back, downloads and deletes."
+    - "POST …/storage/spike/copies writes to every configured connection and reports N of N copies."
+    - "GET …/storage/spike/copies/{id} returns the bytes from the first replica to answer, named in x-pixelroll-replica."
+    - "On stage with no spike connection configured, the write answers 409 no_connections; storage health lists the configured spike connections."
+    - "Spike routes answer 404 on prod."
+  gates: []
