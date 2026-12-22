@@ -53,7 +53,7 @@ export class S3Adapter implements StorageAdapter {
     });
     delete headers.host;
     const init: RequestInit = { method, headers };
-    if (body) init.body = body;
+    if (body) init.body = new Uint8Array(body);
     return this.fetchFn(url.toString(), init);
   }
 
