@@ -97,6 +97,11 @@ verified sending domain. The header comments of
 and `orun secrets set <KEY> --org <workspace> --env <env>` sets a runtime
 secret in the workspace.
 
+## Run your own
+
+To deploy your own instance on one Cloudflare account, with your own OAuth
+clients and storage, follow the [self-host guide](docs/self-host/).
+
 ## Custom domain
 
 The product answers on workers.dev from its first deploy. To serve it on

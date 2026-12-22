@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXO-4
+  title: "Self-host guide and rehearsal: deploy your own instance on one Cloudflare account, with bring-your-own OAuth clients and the provider terms"
+spec:
+  goal: "Someone with a Cloudflare account, a GitHub fork and an Orunbase workspace can deploy and check their own PixelRoll by following docs/self-host/, and the rehearsal of it is recorded."
+  affects:
+    - "docs/self-host/**"
+    - "README.md"
+    - "specs/epics/pixelroll-open-source/**"
+    - "tasks/**"
+  doneWhen:
+    - "docs/self-host/README.md covers prerequisites, retargeting a fork, the workspace, runtime secrets, bring-your-own OAuth clients with provider terms, deploying, checking, email, domain and trademarks."
+    - "The retargeting steps are rehearsed on a checkout (validate, full plan, rendered configs, tests) and the result is recorded in IMPLEMENTATION-STATUS."
+    - "IMPLEMENTATION-STATUS keeps the milestone's fresh-Cloudflare-account run open as the owner's item, since only the owner can create that account."
+  gates: []
