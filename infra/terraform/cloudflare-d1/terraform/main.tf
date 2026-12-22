@@ -136,8 +136,8 @@ resource "cloudflare_d1_database" "photos_idx_00" {
 output "wiring" {
   description = "Wiring document for downstream deploy-time binding resolution (pushed to orun secrets)"
   value = jsonencode({
-    d1_database_id   = cloudflare_d1_database.platform.id
-    d1_database_name = cloudflare_d1_database.platform.name
+    d1_database_id     = cloudflare_d1_database.platform.id
+    d1_database_name   = cloudflare_d1_database.platform.name
     photos_idx_00_id   = cloudflare_d1_database.photos_idx_00.id
     photos_idx_00_name = cloudflare_d1_database.photos_idx_00.name
   })
