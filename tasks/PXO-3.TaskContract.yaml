@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXO-3
+  title: "Contributing, conduct and security policy: the community files, issue forms and a pull request template that match the task-branch-PR flow"
+spec:
+  goal: "A contributor finds how to report a bug, propose a change, land one through the task-branch-PR flow and report a vulnerability privately, and GitHub's community profile lists every community file."
+  affects:
+    - "CONTRIBUTING.md"
+    - "CODE_OF_CONDUCT.md"
+    - "SECURITY.md"
+    - "README.md"
+    - ".github/ISSUE_TEMPLATE/**"
+    - ".github/pull_request_template.md"
+    - "specs/epics/pixelroll-open-source/**"
+    - "tasks/**"
+  doneWhen:
+    - "CONTRIBUTING.md describes the task, contract, branch, trailer, checks and one-task-one-PR flow, and the ported-code rule."
+    - "CODE_OF_CONDUCT.md (Contributor Covenant 2.1) and SECURITY.md name a private reporting route."
+    - "Bug and feature issue forms and a pull request template with the manifest block exist."
+    - "GitHub's community profile API lists code of conduct, contributing, issue template, pull request template, licence and readme after the merge."
+  gates: []
