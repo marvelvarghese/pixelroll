@@ -131,11 +131,12 @@ export async function handleStats(env: Env, tenant: string, runs: number, reques
   if (!TENANT_RE.test(tenant)) return errorResponse("bad_request", "Invalid tenant", 400, requestId);
   const d = db(env);
   const n = Math.min(Math.max(runs, 1), 50);
-  const count = await d.prepare("SELECT count(*) AS c FROM spike_asset").first<{ c: number }>();
+  // D1 refuses PRAGMA page_count (SQLITE_AUTH); every result carries the
+  // database size in meta.size_after instead.
+  const counted = await d.prepare("SELECT count(*) AS c FROM spike_asset").all<{ c: number }>();
+  const count = counted.results[0];
   const tenantCount = await d.prepare("SELECT count(*) AS c FROM spike_asset WHERE tenant_id = ?").bind(tenant).first<{ c: number }>();
-  const pages = await d.prepare("PRAGMA page_count").first<{ page_count: number }>();
-  const pageSize = await d.prepare("PRAGMA page_size").first<{ page_size: number }>();
-  const dbBytes = (pages?.page_count ?? 0) * (pageSize?.page_size ?? 0);
+  const dbBytes = counted.meta.size_after ?? 0;
   const lib = `lib_${tenant}_default`;
 
   const bucketsSql =
