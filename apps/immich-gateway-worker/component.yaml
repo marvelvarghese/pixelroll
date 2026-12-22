@@ -19,6 +19,20 @@ spec:
   domain: starter-runtime
   path: apps/immich-gateway-worker
   dependsOn:
+    # ENFORCED ON MAIN: the native API's workers (targets of this worker's
+    # service bindings) deploy first.
+    - component: photos-worker
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
+    - component: storage-hub-worker
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
     # ENFORCED ON MAIN: the control shard exists (cloudflare-d1 publishes its
     # id in the wiring) before this deploys. A pull request deploys nothing.
     - component: cloudflare-d1

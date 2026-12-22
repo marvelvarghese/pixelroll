@@ -2,6 +2,7 @@ import { requireMember } from "./access.js";
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 import { handleServer, handleServers, handleSessions, SERVER_RE, SERVERS_RE, SESSIONS_RE } from "./servers.js";
+import { handleSurface, SURFACE_RE } from "./immich/surface.js";
 
 export async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
@@ -10,6 +11,10 @@ export async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === "/health") {
     return successResponse({ service: "immich-gateway-worker", environment: env.ENVIRONMENT }, requestId);
   }
+
+  // The Immich surface: public, on each virtual server's address.
+  const surface = SURFACE_RE.exec(url.pathname);
+  if (surface) return handleSurface(request, env, surface[1]!, surface[2] ?? "");
 
   // Platform routes: through api-edge, which sets the actor.
   const actorId = request.headers.get("x-actor-subject-id");

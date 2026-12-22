@@ -2,6 +2,7 @@
 // Resource IDs are NEVER committed: @@wiring(<component>/<env>:<key>)@@ tokens are
 // resolved from the workspace's orun secrets at deploy time (wire-live) or from the
 // committed wiring.fixture.json for offline dry-runs (wire-fixture).
+// Public (workers_dev): the Immich app reaches virtual servers at /s/<slug>/api/….
 {
   "name": "pixelroll-immich-gateway-worker",
   "compatibility_date": "2025-05-01",
@@ -20,7 +21,7 @@
       }
     },
     "stage": {
-      "workers_dev": false,
+      "workers_dev": true,
       "vars": {
         "ENVIRONMENT": "stage",
         "PUBLIC_GATEWAY_URL": "https://pixelroll-immich-gateway-worker-stage.cookpool.workers.dev"
@@ -30,17 +31,45 @@
           "binding": "DB_CONTROL",
           "database_name": "pixelroll-stage-photos-control",
           "database_id": "@@wiring(cloudflare-d1/stage:photos_control_id)@@"
+        },
+        {
+          "binding": "DB_IDX_00",
+          "database_name": "pixelroll-stage-photos-idx-00",
+          "database_id": "@@wiring(cloudflare-d1/stage:photos_idx_00_id)@@"
+        },
+        {
+          "binding": "DB_IDX_01",
+          "database_name": "pixelroll-stage-photos-idx-01",
+          "database_id": "@@wiring(cloudflare-d1/stage:photos_idx_01_id)@@"
+        },
+        {
+          "binding": "DB_IDX_02",
+          "database_name": "pixelroll-stage-photos-idx-02",
+          "database_id": "@@wiring(cloudflare-d1/stage:photos_idx_02_id)@@"
+        },
+        {
+          "binding": "DB_IDX_03",
+          "database_name": "pixelroll-stage-photos-idx-03",
+          "database_id": "@@wiring(cloudflare-d1/stage:photos_idx_03_id)@@"
         }
       ],
       "services": [
         {
           "binding": "MEMBERSHIP_WORKER",
           "service": "pixelroll-membership-worker-stage"
+        },
+        {
+          "binding": "PHOTOS_WORKER",
+          "service": "pixelroll-photos-worker-stage"
+        },
+        {
+          "binding": "STORAGE_HUB_WORKER",
+          "service": "pixelroll-storage-hub-worker-stage"
         }
       ]
     },
     "prod": {
-      "workers_dev": false,
+      "workers_dev": true,
       "vars": {
         "ENVIRONMENT": "prod",
         "PUBLIC_GATEWAY_URL": "https://pixelroll-immich-gateway-worker-prod.cookpool.workers.dev"
@@ -50,12 +79,40 @@
           "binding": "DB_CONTROL",
           "database_name": "pixelroll-prod-photos-control",
           "database_id": "@@wiring(cloudflare-d1/prod:photos_control_id)@@"
+        },
+        {
+          "binding": "DB_IDX_00",
+          "database_name": "pixelroll-prod-photos-idx-00",
+          "database_id": "@@wiring(cloudflare-d1/prod:photos_idx_00_id)@@"
+        },
+        {
+          "binding": "DB_IDX_01",
+          "database_name": "pixelroll-prod-photos-idx-01",
+          "database_id": "@@wiring(cloudflare-d1/prod:photos_idx_01_id)@@"
+        },
+        {
+          "binding": "DB_IDX_02",
+          "database_name": "pixelroll-prod-photos-idx-02",
+          "database_id": "@@wiring(cloudflare-d1/prod:photos_idx_02_id)@@"
+        },
+        {
+          "binding": "DB_IDX_03",
+          "database_name": "pixelroll-prod-photos-idx-03",
+          "database_id": "@@wiring(cloudflare-d1/prod:photos_idx_03_id)@@"
         }
       ],
       "services": [
         {
           "binding": "MEMBERSHIP_WORKER",
           "service": "pixelroll-membership-worker-prod"
+        },
+        {
+          "binding": "PHOTOS_WORKER",
+          "service": "pixelroll-photos-worker-prod"
+        },
+        {
+          "binding": "STORAGE_HUB_WORKER",
+          "service": "pixelroll-storage-hub-worker-prod"
         }
       ]
     }
