@@ -1,0 +1,32 @@
+import { requireMember } from "./access.js";
+import type { Env } from "./env.js";
+import { errorResponse, requestIdOf, successResponse } from "./http.js";
+import { handleServer, handleServers, handleSessions, SERVER_RE, SERVERS_RE, SESSIONS_RE } from "./servers.js";
+
+export async function route(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const requestId = requestIdOf(request);
+
+  if (url.pathname === "/health") {
+    return successResponse({ service: "immich-gateway-worker", environment: env.ENVIRONMENT }, requestId);
+  }
+
+  // Platform routes: through api-edge, which sets the actor.
+  const actorId = request.headers.get("x-actor-subject-id");
+  if (!actorId) return errorResponse("unauthenticated", "Missing actor", 401, requestId);
+  const actor = { id: actorId, type: request.headers.get("x-actor-subject-type") ?? "user" };
+
+  const routes: [RegExp, (m: RegExpExecArray) => Promise<Response>][] = [
+    [SERVERS_RE, () => handleServers(request, env, (SERVERS_RE.exec(url.pathname) as RegExpExecArray)[1]!, actorId, requestId)],
+    [SERVER_RE, (m) => handleServer(request, env, m[1]!, m[2]!, m[3], actorId, requestId)],
+    [SESSIONS_RE, (m) => handleSessions(request, env, m[1]!, m[2]!, m[3], actorId, requestId)],
+  ];
+  for (const [ROUTE_RE, handler] of routes) {
+    const m = ROUTE_RE.exec(url.pathname);
+    if (!m) continue;
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, m[1]!, requestId);
+    if (denied) return denied;
+    return handler(m);
+  }
+  return errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);
+}

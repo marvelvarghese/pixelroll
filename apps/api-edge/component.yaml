@@ -56,6 +56,12 @@ spec:
         - mode: advisory
           when:
             triggerRef: github-pull-request
+    - component: immich-gateway-worker
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
     - component: storage-hub-worker
       mode: enforced
       modeRules:

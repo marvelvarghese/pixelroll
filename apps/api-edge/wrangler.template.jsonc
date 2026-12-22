@@ -106,6 +106,10 @@
         {
           "binding": "STORAGE_HUB_WORKER",
           "service": "pixelroll-storage-hub-worker-stage"
+        },
+        {
+          "binding": "IMMICH_GATEWAY_WORKER",
+          "service": "pixelroll-immich-gateway-worker-stage"
         }
       ],
       "durable_objects": {
@@ -184,6 +188,10 @@
         {
           "binding": "STORAGE_HUB_WORKER",
           "service": "pixelroll-storage-hub-worker-prod"
+        },
+        {
+          "binding": "IMMICH_GATEWAY_WORKER",
+          "service": "pixelroll-immich-gateway-worker-prod"
         }
       ],
       "durable_objects": {

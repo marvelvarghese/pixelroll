@@ -1,0 +1,33 @@
+import { fetchAuthorizationContext } from "./membership-client.js";
+import { errorResponse } from "./http.js";
+
+const ORG_ID_RE = /^org_([0-9a-f]{32})$/;
+
+/** `org_<32 hex>` → the org's UUID, as membership stores it; null if malformed. */
+export function orgUuid(publicId: string): string | null {
+  const m = ORG_ID_RE.exec(publicId);
+  if (!m) return null;
+  const h = m[1]!;
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/**
+ * Is the actor a member of the org? Every org-scoped photos route asks first;
+ * a non-member, or an org id that is not one, gets 404 (not 403), so an org's
+ * existence does not leak. Membership answers through the membership worker's
+ * internal route, which takes the org's UUID.
+ */
+export async function requireMember(
+  membership: Fetcher | undefined,
+  actor: { id: string; type: string },
+  orgId: string,
+  requestId: string,
+): Promise<Response | null> {
+  const uuid = orgUuid(orgId);
+  if (!uuid) return errorResponse("not_found", "Organization not found", 404, requestId);
+  if (!membership) return errorResponse("internal_error", "Membership service unavailable", 503, requestId);
+  const ctx = await fetchAuthorizationContext(membership, actor.id, actor.type, uuid, requestId);
+  if (!ctx.ok) return errorResponse("internal_error", "Membership service unavailable", 503, requestId);
+  const member = ctx.memberships.some((m) => m.scope.orgId === uuid);
+  return member ? null : errorResponse("not_found", "Organization not found", 404, requestId);
+}

@@ -13,6 +13,14 @@ export const CONTROL_TABLES = {
   storage_pool: ["id", "tenant_id", "name", "strategy", "created_at"],
   storage_pool_member: ["tenant_id", "pool_id", "connection_id"],
   storage_policy: ["id", "tenant_id", "name", "version", "rules", "created_at"],
+  immich_server: [
+    "id", "tenant_id", "name", "slug", "hostname", "custom_hostname", "state", "app_major_pinned", "oauth_enabled",
+    "created_by", "created_at", "updated_at",
+  ],
+  immich_server_library: ["tenant_id", "server_id", "library_id", "as_default"],
+  immich_server_member: ["tenant_id", "server_id", "user_id", "role"],
+  immich_session: ["id", "tenant_id", "server_id", "user_id", "token_hash", "device_id", "device_type", "last_seen_at", "created_at"],
+  immich_api_key: ["id", "tenant_id", "server_id", "user_id", "key_hash", "name", "permissions", "created_at"],
   storage_scrub_run: ["id", "tenant_id", "kind", "started_at", "finished_at", "checked", "ok", "missing", "mismatch", "errors", "repaired"],
   storage_transfer: [
     "id", "tenant_id", "kind", "priority", "asset_id", "from_connection_id", "to_connection_id", "state", "attempts",

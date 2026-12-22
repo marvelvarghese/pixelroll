@@ -136,3 +136,65 @@ export class PhotosClient {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/google-drive:connect`, body: { returnTo } }, opts);
   }
 }
+
+export interface ImmichServer {
+  id: string;
+  name: string;
+  slug: string;
+  /** What to type into the Immich app's "Server endpoint URL". */
+  url: string;
+  state: "active" | "paused";
+  appVersion: string;
+  libraryIds: string[];
+  createdAt: string;
+}
+
+export interface ImmichSession {
+  id: string;
+  userId: string;
+  deviceType: string | null;
+  lastSeenAt: string;
+  createdAt: string;
+}
+
+/** Virtual Immich servers (immich-server design §2): an add-on over the photos API. */
+export class ImmichServersClient {
+  constructor(private readonly transport: Transport) {}
+
+  private base(orgId: string): string {
+    return `/v1/organizations/${encodeURIComponent(orgId)}/immich-servers`;
+  }
+
+  list(orgId: string, opts: RequestOptions = {}): Promise<ImmichServer[]> {
+    return this.transport.request({ method: "GET", path: this.base(orgId) }, opts);
+  }
+
+  create(orgId: string, input: { name: string; slug?: string; libraryIds?: string[] }, opts: RequestOptions = {}): Promise<ImmichServer> {
+    return this.transport.request({ method: "POST", path: this.base(orgId), body: input }, opts);
+  }
+
+  rename(orgId: string, id: string, name: string, opts: RequestOptions = {}): Promise<ImmichServer> {
+    return this.transport.request({ method: "PATCH", path: `${this.base(orgId)}/${encodeURIComponent(id)}`, body: { name } }, opts);
+  }
+
+  pause(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichServer> {
+    return this.transport.request({ method: "POST", path: `${this.base(orgId)}/${encodeURIComponent(id)}:pause` }, opts);
+  }
+
+  resume(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichServer> {
+    return this.transport.request({ method: "POST", path: `${this.base(orgId)}/${encodeURIComponent(id)}:resume` }, opts);
+  }
+
+  /** Deletes the server's sessions, keys and name; photos are not touched. */
+  remove(orgId: string, id: string, opts: RequestOptions = {}): Promise<{ id: string; state: "deleted" }> {
+    return this.transport.request({ method: "DELETE", path: `${this.base(orgId)}/${encodeURIComponent(id)}` }, opts);
+  }
+
+  sessions(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichSession[]> {
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/${encodeURIComponent(id)}/sessions` }, opts);
+  }
+
+  revokeSession(orgId: string, id: string, sessionId: string, opts: RequestOptions = {}): Promise<{ id: string; revoked: true }> {
+    return this.transport.request({ method: "DELETE", path: `${this.base(orgId)}/${encodeURIComponent(id)}/sessions/${encodeURIComponent(sessionId)}` }, opts);
+  }
+}

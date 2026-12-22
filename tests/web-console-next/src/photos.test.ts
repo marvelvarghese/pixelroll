@@ -62,6 +62,26 @@ describe("Photos in the sidebar", () => {
   it.each([true, false])("leads with Photos and Storage (solo: %s)", (solo: boolean) => {
     const s = buildNavSections({ orgSlug: "acme" }, solo);
     expect(s[0]!.id).toBe("photos");
-    expect(s[0]!.links.map((l) => l.href)).toEqual(["/orgs/acme/photos", "/orgs/acme/storage"]);
+    expect(s[0]!.links.map((l) => l.href)).toEqual(["/orgs/acme/photos", "/orgs/acme/storage", "/orgs/acme/immich"]);
+  });
+});
+
+describe("Immich server page helpers", () => {
+  it("encodes a server URL as a square QR grid, finder pattern in the corner", async () => {
+    const { qrModules, qrPath } = await import("@web-console-next/components/photos/immich");
+    const m = qrModules("https://pixelroll-immich-gateway-worker-stage.cookpool.workers.dev/s/family-photos");
+    expect(m.length).toBeGreaterThanOrEqual(21);
+    expect(m.every((r) => r.length === m.length)).toBe(true);
+    // A finder pattern: dark ring, light ring, dark 3×3 centre.
+    expect([m[0]![0], m[0]![6], m[6]![0], m[1]![1], m[3]![3]]).toEqual([true, true, true, false, true]);
+    expect(qrPath([[true, false], [false, true]])).toBe("M0 0h1v1h-1zM1 1h1v1h-1z");
+  });
+
+  it("writes the app steps with the address and version", async () => {
+    const { appSteps, slugPreview } = await import("@web-console-next/components/photos/immich");
+    const steps = appSteps("https://gw.test/s/home", "v4.0.1");
+    expect(steps[0]).toContain("4.0.1");
+    expect(steps[1]).toContain("https://gw.test/s/home");
+    expect(slugPreview("Family Photos!")).toBe("family-photos");
   });
 });

@@ -8,12 +8,14 @@ import { resolveActor } from "./resolve-actor.js";
 // through this facade, which authenticates and forwards the actor.
 const PHOTOS_RE = /^\/v1\/organizations\/[^/]+\/photos(?:\/.*)?$/;
 const STORAGE_RE = /^\/v1\/organizations\/[^/]+\/storage(?:\/.*)?$/;
+// Virtual Immich servers (PX-17): immich-gateway-worker owns them.
+const IMMICH_RE = /^\/v1\/organizations\/[^/]+\/immich-servers(?:\/.*)?$/;
 
 const FORWARDED_HEADERS = ["content-type", "traceparent", "idempotency-key"];
 const ALLOWED_METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"];
 
 export function isPhotosRoute(pathname: string): boolean {
-  return PHOTOS_RE.test(pathname) || STORAGE_RE.test(pathname);
+  return PHOTOS_RE.test(pathname) || STORAGE_RE.test(pathname) || IMMICH_RE.test(pathname);
 }
 
 export async function handlePhotosRoute(
@@ -27,8 +29,9 @@ export async function handlePhotosRoute(
   }
 
   const toStorage = STORAGE_RE.test(pathname);
-  const service = toStorage ? env.STORAGE_HUB_WORKER : env.PHOTOS_WORKER;
-  const label = toStorage ? "Storage" : "Photos";
+  const toImmich = IMMICH_RE.test(pathname);
+  const service = toImmich ? env.IMMICH_GATEWAY_WORKER : toStorage ? env.STORAGE_HUB_WORKER : env.PHOTOS_WORKER;
+  const label = toImmich ? "Immich" : toStorage ? "Storage" : "Photos";
 
   return replayOrExecute(request, requestId, env, toStorage ? "storage" : "photos", async () => {
     if (!service) {
@@ -48,7 +51,7 @@ export async function handlePhotosRoute(
     }
 
     const url = new URL(request.url);
-    const target = new URL(pathname + url.search, toStorage ? "https://storage-hub.internal" : "https://photos.internal");
+    const target = new URL(pathname + url.search, toImmich ? "https://immich-gateway.internal" : toStorage ? "https://storage-hub.internal" : "https://photos.internal");
     const init: RequestInit = { method: request.method, headers };
     if (request.method !== "GET" && request.method !== "DELETE") init.body = request.body;
 
