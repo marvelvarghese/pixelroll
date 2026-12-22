@@ -1,0 +1,32 @@
+name: Attribution
+
+# pixelroll-open-source PXO-2: attribution is checked, not remembered. Every
+# file derived from another project (Immich, AGPL-3.0) carries a header naming
+# its upstream path, commit and licence, and is listed in NOTICE; this fails
+# a pull request that adds one without both (tooling/attribution/check.mjs).
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: attribution-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  attribution:
+    name: Attribution (NOTICE and ported-file headers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: The check's own tests
+        run: node --test tooling/attribution/check.test.mjs
+      - name: Check NOTICE against the tree
+        run: node tooling/attribution/check.mjs

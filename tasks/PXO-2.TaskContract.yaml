@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXO-2
+  title: "Attribution CI check: NOTICE and the ported-file headers held to each other on every pull request"
+spec:
+  goal: "A pull request that adds a file derived from Immich without its upstream header and NOTICE entry fails CI, with the file named."
+  affects:
+    - "tooling/attribution/**"
+    - ".github/workflows/attribution.yml"
+    - "NOTICE"
+    - "packages/contracts/immich/**"
+    - "tests/immich-conformance/schemas/**"
+    - "specs/epics/pixelroll-open-source/**"
+    - "tasks/**"
+  doneWhen:
+    - "tooling/attribution/check.mjs checks NOTICE's ported files against their headers, unlisted headers, ported directories and files naming the upstream; its tests run in CI."
+    - "The Attribution workflow runs on every pull request and on main, and passes on main."
+    - "The check failed on this PR while it carried an unheaded file in packages/contracts/immich/, and passed once it was removed."
+    - "IMPLEMENTATION-STATUS records PXO1 with its PRs, the checks' evidence and its departures."
+  gates: []
