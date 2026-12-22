@@ -1,7 +1,7 @@
 import type { ConnectionFiles, StorageConnection } from "@saas/contracts/photos";
 import { photosIndexManifest } from "@saas/db/photos-manifest";
 import { contextForTenant, FileIndex, type IndexedFile, type TenantContext } from "@saas/photos-db";
-import { FileIndexer, LOOK_EVERY_MS } from "@storage-hub-worker/file-indexer";
+import { FileIndexer, LOOK_EVERY_MS, SLICE_PAGES } from "@storage-hub-worker/file-indexer";
 import { driveError, fakeDrive } from "../../storage-adapters/src/fakes/drive";
 import { d1 } from "./d1-sqlite";
 import { data, errorCode, hubWorld, ORG, OTHER_ORG, pass, restoreGlobals } from "./hub-world";
@@ -88,6 +88,16 @@ describe("the index of a Drive", () => {
     expect(pages).toBeLessThanOrEqual(6);
     const all = await w.files("?prefix=Holidays/&limit=1");
     expect([names(all), all.index.files]).toEqual([["Holidays/AAA.jpg"], 5001]);
+  });
+
+  it("shares a listing of very many pages between alarms", async () => {
+    const w = await driveWorld(0);
+    let pages = 0;
+    w.hook.before = (url) => (isListing(url) && ++pages < 300 ? Response.json({ files: [], nextPageToken: "more" }) : undefined);
+    await w.indexers.ring();
+    expect(pages).toBeLessThanOrEqual(SLICE_PAGES);
+    expect(await settle(w)).toBe(2);
+    expect((await w.files()).index).toMatchObject({ state: "ready", error: null });
   });
 
   it.each([[400, "invalid"], [404, "notFound"]])("lists again when the provider forgot the cursor (%i)", async (status, reason) => {

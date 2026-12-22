@@ -36,6 +36,11 @@ interface Saved {
 const KEY = "index";
 /** One alarm works this long, then lets go; credentials last longer than this. */
 const SLICE_MS = 4 * 60 * 1000;
+/**
+ * And does this many pages. A Worker may make 1,000 requests per invocation, and
+ * a page takes about five: the provider, its governor twice, the database.
+ */
+export const SLICE_PAGES = 120;
 export const LOOK_EVERY_MS = 15 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 
@@ -134,8 +139,8 @@ export class FileIndexer extends DurableObject<Env> {
     if (idle()) return LOOK_EVERY_MS;
     try {
       const { adapter } = await connectionAdapter(this.env, ctx, connectionId, `index_${connectionId}`, { priority: PRIORITY.background });
-      while (!idle()) {
-        if (s.stopped || Date.now() > until) return 0;
+      for (let pages = 0; !idle(); pages++) {
+        if (s.stopped || pages >= SLICE_PAGES || Date.now() > until) return 0;
         await step(s.state, adapter, files, Date.now());
         await this.save();
       }
