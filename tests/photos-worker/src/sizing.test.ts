@@ -52,3 +52,27 @@ describe("PX-7 sizing spike", () => {
     expect(batches[0]![3]!.metadata).toMatchObject({ tenant_id: expect.stringMatching(/^t\d+$/) });
   });
 });
+
+describe("PX-7 stats", () => {
+  it("reads the database size from query meta, not PRAGMA", async () => {
+    const { handleStats } = await import("@photos-worker/sizing");
+    const sqls: string[] = [];
+    const result = (rows: unknown[]) => ({ results: rows, meta: { size_after: 500_000, duration: 2 } });
+    const d1 = {
+      prepare: (sql: string) => {
+        sqls.push(sql);
+        const q = {
+          bind: () => q,
+          all: async () => result(sql.startsWith("SELECT count") ? [{ c: 1000 }] : [{ bucket: "2020-01", n: 1 }]),
+          first: async () => ({ c: 1000 }),
+        };
+        return q;
+      },
+    } as unknown as D1Database;
+    const res = await handleStats({ ENVIRONMENT: "t", DB_IDX_00: d1 } as Env, "ta", 2, "r");
+    const body = (await res.json()) as { data: { dbBytes: number; bytesPerAsset: number } };
+    expect(body.data.dbBytes).toBe(500_000);
+    expect(body.data.bytesPerAsset).toBe(500);
+    expect(sqls.some((s) => s.startsWith("PRAGMA"))).toBe(false);
+  });
+});
