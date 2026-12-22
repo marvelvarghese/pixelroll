@@ -1,0 +1,129 @@
+// The adapter contract every storage provider implements (storage-hub design
+// §1; grand design §1.3). Adapters move bytes; they never decide placement and
+// never persist credentials (integrations custody mints them per call).
+//
+// Two names for one file: `path` is what the provider needs to reach it again
+// (an object key, a Drive file id) and is opaque to callers; `name` is where
+// the file sits under the connection's root, for people.
+
+export type ChecksumKind = "md5" | "etag" | "sha256" | "sha1" | "content_hash" | "quickxor";
+
+export interface StoredObject {
+  /** Provider path or id the bytes were written under. */
+  path: string;
+  /** The provider's own checksum of the bytes, as it reports it. */
+  providerChecksum: string | null;
+  checksumKind: ChecksumKind;
+  sizeBytes: number;
+  /** SHA-256 we stored beside the object at write time, where the provider keeps metadata (PXH-B). */
+  sha256?: string | null;
+  /** Epoch ms. */
+  modifiedAt?: number | null;
+}
+
+export interface FileEntry extends StoredObject {
+  /** Path under the connection's root, `/`-separated. */
+  name: string;
+}
+
+export interface ListPage {
+  entries: FileEntry[];
+  /** Pass back to get the next page; null on the last one. */
+  cursor: string | null;
+}
+
+export interface ListOptions {
+  /** Only names that start with this. */
+  prefix?: string;
+  cursor?: string | null;
+  /** Entries per page, at most; providers may return fewer, even none, with a cursor. */
+  limit?: number;
+}
+
+export interface Quota {
+  usedBytes: number | null;
+  /** Null when the provider has no limit or does not say. */
+  totalBytes: number | null;
+}
+
+/** Bytes `offset`…`offset + length - 1`; to the end when `length` is left out. */
+export interface ByteRange {
+  offset: number;
+  length?: number;
+}
+
+export interface GetOptions {
+  range?: ByteRange;
+}
+
+/** What a provider can do; the manifest shows it and the governor starts from its hint. */
+export interface AdapterCapabilities {
+  checksumKind: ChecksumKind;
+  /** The provider reports used and total bytes. */
+  quotaApi: boolean;
+  objectLock: boolean;
+  presign: boolean;
+  uploadSession: boolean;
+  /** The provider reports what changed since a cursor. */
+  delta: boolean;
+  /** Largest single part of an upload session. */
+  maxPartBytes: number | null;
+  /** A starting value only: real limits are learned per connection (PXH-C). */
+  rateLimitHint: { requestsPerSecond: number; concurrency: number };
+}
+
+export interface StorageAdapter {
+  /** Manifest id, e.g. "s3-compatible", "google-drive". */
+  readonly provider: string;
+  /** Connection label, for logs and the replica row. */
+  readonly label: string;
+  readonly capabilities: AdapterCapabilities;
+  put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject>;
+  /** Null when the object does not exist. With a range, the body is exactly those bytes. */
+  get(path: string, opts?: GetOptions): Promise<Response | null>;
+  head(path: string): Promise<StoredObject | null>;
+  /** Deleting what is not there is not an error. */
+  delete(path: string): Promise<void>;
+  /** Replaces the bytes at an existing path (repair, and the scrub drill). */
+  overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject>;
+  /** Files only, recursively, in no promised order. */
+  list(opts?: ListOptions): Promise<ListPage>;
+  /** Null when the provider does not report one. */
+  quota(): Promise<Quota | null>;
+}
+
+/** Why a provider call failed, in the terms the governor and the API act on. */
+export type AdapterErrorCode = "auth" | "scope" | "throttled" | "quota" | "not_found" | "conflict" | "unavailable" | "invalid";
+
+export function codeForStatus(status: number): AdapterErrorCode {
+  if (status === 401) return "auth";
+  if (status === 403) return "scope";
+  if (status === 404 || status === 410) return "not_found";
+  if (status === 409 || status === 412) return "conflict";
+  if (status === 429) return "throttled";
+  if (status === 507) return "quota";
+  if (status === 408 || status >= 500 || status === 0) return "unavailable";
+  return "invalid";
+}
+
+export class AdapterError extends Error {
+  readonly code: AdapterErrorCode;
+  /** From Retry-After, when the provider sent one. */
+  readonly retryAfterMs: number | null;
+
+  constructor(
+    readonly provider: string,
+    readonly status: number,
+    message: string,
+    opts: { code?: AdapterErrorCode; retryAfterMs?: number | null } = {},
+  ) {
+    super(`${provider}: ${message}`);
+    this.name = "AdapterError";
+    this.code = opts.code ?? codeForStatus(status);
+    this.retryAfterMs = opts.retryAfterMs ?? null;
+  }
+}
+
+export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
+
+export const defaultFetch: FetchFn = (input, init) => fetch(input, init);

@@ -1,0 +1,11 @@
+# storage-adapters
+
+How PixelRoll talks to every storage provider (storage-hub design §1): one small contract, `StorageAdapter`, and one adapter per provider behind it. Placement, photos and import see only the contract.
+
+- **S3-compatible** (`s3.ts`): R2, S3, B2, MinIO and others, SigV4, path-style.
+- **Google Drive** (`gdrive.ts`): files by id under the connection's folder.
+
+## Depended on by
+
+- **storage-hub-worker**
+- **storage-adapters-tests**

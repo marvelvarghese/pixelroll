@@ -1,6 +1,5 @@
 import { contextForTenant, controlScope, type TenantContext } from "@saas/photos-db";
-import { readFirst } from "./adapters/copies.js";
-import type { StorageAdapter } from "./adapters/types.js";
+import { readFirst, type StorageAdapter } from "@saas/storage-adapters";
 import { adapterFrom, CustodyError, mintCredential } from "./custody.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";

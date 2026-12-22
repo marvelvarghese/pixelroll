@@ -1,9 +1,15 @@
-import { signV4, sha256Hex } from "@storage-hub-worker/adapters/sigv4";
-import { S3Adapter } from "@storage-hub-worker/adapters/s3";
-import { DriveAdapter } from "@storage-hub-worker/adapters/gdrive";
-import { readFirst, writeCopies } from "@storage-hub-worker/adapters/copies";
-import type { StorageAdapter, StoredObject } from "@storage-hub-worker/adapters/types";
-import { scrubAll, type ExpectedReplica } from "@storage-hub-worker/adapters/scrub";
+import {
+  DriveAdapter,
+  readFirst,
+  S3Adapter,
+  scrubAll,
+  sha256Hex,
+  signV4,
+  writeCopies,
+  type ExpectedReplica,
+  type StorageAdapter,
+  type StoredObject,
+} from "@saas/storage-adapters";
 
 const enc = new TextEncoder();
 
@@ -154,6 +160,13 @@ function memAdapter(label: string, delayMs: number, fail = false): StorageAdapte
     provider: "mem",
     label,
     store,
+    capabilities: { checksumKind: "sha256", quotaApi: false, objectLock: false, presign: false, uploadSession: false, delta: false, maxPartBytes: null, rateLimitHint: { requestsPerSecond: 1, concurrency: 1 } },
+    async list() {
+      return { entries: [], cursor: null };
+    },
+    async quota() {
+      return null;
+    },
     async put(key: string, body: Uint8Array): Promise<StoredObject> {
       await wait();
       if (fail) throw new Error("down");

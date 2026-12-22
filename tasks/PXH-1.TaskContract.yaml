@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-1
+  title: "Adapter interface and conformance suite"
+spec:
+  goal: "Every storage provider is one adapter behind one contract in packages/storage-adapters, and a shared conformance suite proves it, on fakes in Jest and on MinIO in CI."
+  affects:
+    - "packages/storage-adapters/**"
+    - "tests/storage-adapters/**"
+    - "tests/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - ".github/workflows/storage-conformance.yml"
+    - "pnpm-lock.yaml"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "packages/storage-adapters holds the contract (put, get with a range, head, delete, overwrite, list, quota, capabilities, typed errors) and the S3 and Drive adapters; storage-hub-worker uses it."
+    - "The conformance suite passes for both adapters on fakes in tests/storage-adapters."
+    - "The Storage conformance workflow runs the suite on a real MinIO server and passes."
+    - "MD5, SHA-1, SHA-256, Dropbox content_hash and quickXorHash are computed from a stream and match published vectors."
+    - "storage-hub-worker is deployed on stage and prod and its health route answers."
+  gates: []
