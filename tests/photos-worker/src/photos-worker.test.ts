@@ -3,7 +3,9 @@ import { AssetPipeline } from "@photos-worker/pipeline";
 import { route as hubRoute } from "@storage-hub-worker/router";
 import type { Env } from "@photos-worker/env";
 
-const ORG = "org_1";
+const ORG = "org_588df0a755204f96a6bf0da326e9daa0";
+const ORG_UUID = "588df0a7-5520-4f96-a6bf-0da326e9daa0";
+const OTHER = "org_00000000000000000000000000000001";
 
 function d1(ok = true): D1Database {
   return {
@@ -18,7 +20,7 @@ function images(): ImagesBinding {
 }
 
 /** Membership answers: the actor is a member of `orgs`. */
-function membership(orgs: string[] = [ORG]): Fetcher {
+function membership(orgs: string[] = [ORG_UUID]): Fetcher {
   return {
     fetch: async (_url: string, init?: RequestInit) => {
       const { orgId } = JSON.parse(String(init?.body)) as { orgId: string };
@@ -71,8 +73,17 @@ describe("photos-worker health", () => {
   });
 
   it("answers 404 to someone who is not a member of the org", async () => {
-    const res = await route(req(`/v1/organizations/org_other/photos/health`), fullEnv());
+    const res = await route(req(`/v1/organizations/${OTHER}/photos/health`), fullEnv());
     expect(res.status).toBe(404);
+  });
+
+  it("asks membership with the org's UUID, and 404s a malformed org id without asking", async () => {
+    const seen: string[] = [];
+    const m = { fetch: async (_u: string, init?: RequestInit) => (seen.push(JSON.parse(String(init?.body)).orgId), Response.json({ data: { memberships: [] } })) } as unknown as Fetcher;
+    await route(req(`/v1/organizations/${ORG}/photos/health`), fullEnv({ MEMBERSHIP_WORKER: m }));
+    expect(seen).toEqual([ORG_UUID]);
+    expect((await route(req(`/v1/organizations/org_1/photos/health`), fullEnv({ MEMBERSHIP_WORKER: m }))).status).toBe(404);
+    expect(seen).toHaveLength(1);
   });
 
   it("reports ok with the control shard, all four index shards and every binding", async () => {
@@ -115,7 +126,7 @@ describe("storage-hub-worker", () => {
   });
 
   it("answers 404 to a non-member", async () => {
-    const res = await hubRoute(new Request(`https://h/v1/organizations/org_x/storage/health`, { headers: { "x-actor-subject-id": "usr_1" } }), hubEnv());
+    const res = await hubRoute(new Request(`https://h/v1/organizations/${OTHER}/storage/health`, { headers: { "x-actor-subject-id": "usr_1" } }), hubEnv());
     expect(res.status).toBe(404);
   });
 
