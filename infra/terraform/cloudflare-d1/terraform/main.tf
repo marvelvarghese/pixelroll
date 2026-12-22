@@ -114,6 +114,17 @@ resource "cloudflare_d1_database" "platform" {
   name       = local.database_name
 }
 
+# --- Photos index shard 00 (PX-2 spike; design §1.5) ---
+#
+# The photos index lives in its own D1 databases, one tenant per shard, so a
+# tenant's assets never compete with the platform tables for D1's per-database
+# size limit. The spike provisions the first shard; PX2 adds the rest.
+
+resource "cloudflare_d1_database" "photos_idx_00" {
+  account_id = var.cloudflare_account_id
+  name       = "${local.database_name}-photos-idx-00"
+}
+
 # --- Wiring manifest (BF5, via orun secrets) ---
 #
 # The consumable outputs are published by the composition's wire-secrets step
@@ -125,8 +136,10 @@ resource "cloudflare_d1_database" "platform" {
 output "wiring" {
   description = "Wiring document for downstream deploy-time binding resolution (pushed to orun secrets)"
   value = jsonencode({
-    d1_database_id   = cloudflare_d1_database.platform.id
-    d1_database_name = cloudflare_d1_database.platform.name
+    d1_database_id     = cloudflare_d1_database.platform.id
+    d1_database_name   = cloudflare_d1_database.platform.name
+    photos_idx_00_id   = cloudflare_d1_database.photos_idx_00.id
+    photos_idx_00_name = cloudflare_d1_database.photos_idx_00.name
   })
 }
 
@@ -135,6 +148,11 @@ output "wiring" {
 output "d1_database_id" {
   description = "Cloudflare D1 database ID (the Workers binding's database_id)"
   value       = cloudflare_d1_database.platform.id
+}
+
+output "photos_idx_00_id" {
+  description = "Cloudflare D1 database ID of photos index shard 00"
+  value       = cloudflare_d1_database.photos_idx_00.id
 }
 
 output "d1_database_name" {

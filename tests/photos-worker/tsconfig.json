@@ -1,0 +1,42 @@
+{
+  "extends": "../../tooling/tsconfig/base.json",
+  "compilerOptions": {
+    "types": [
+      "jest",
+      "node",
+      "@cloudflare/workers-types"
+    ],
+    "allowSyntheticDefaultImports": true,
+    "composite": false,
+    "incremental": false,
+    "declaration": false,
+    "declarationMap": false,
+    "baseUrl": ".",
+    "paths": {
+      "@saas/contracts": [
+        "../../packages/contracts/src/index.ts"
+      ],
+      "@saas/contracts/*": [
+        "../../packages/contracts/src/*.ts"
+      ],
+      "@photos-worker/*": [
+        "../../apps/photos-worker/src/*.ts"
+      ],
+      "@storage-hub-worker/*": [
+        "../../apps/storage-hub-worker/src/*.ts"
+      ],
+      "cloudflare:workers": [
+        "./src/stubs/cloudflare-workers.ts"
+      ]
+    }
+  },
+  "include": [
+    "src/**/*.ts",
+    "../../apps/photos-worker/src/**/*.ts",
+    "../../apps/storage-hub-worker/src/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
+}

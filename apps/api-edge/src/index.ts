@@ -13,6 +13,7 @@ import { isMeteringRoute, handleMeteringRoute } from "./metering-facade";
 import { isBillingRoute, handleBillingRoute } from "./billing-facade";
 import { isBillingWebhookRoute, handleBillingWebhookRoute } from "./billing-webhooks-facade";
 import { isNotificationsRoute, handleNotificationsRoute } from "./notifications-facade";
+import { isPhotosRoute, handlePhotosRoute } from "./photos-facade";
 import {
   isIntegrationsRoute,
   isIntegrationsIngressRoute,
@@ -68,6 +69,8 @@ export default {
       response = await handleMeteringRoute(request, env, requestId, url.pathname);
     } else if (isBillingRoute(url.pathname)) {
       response = await handleBillingRoute(request, env, requestId, url.pathname);
+    } else if (isPhotosRoute(url.pathname)) {
+      response = await handlePhotosRoute(request, env, requestId, url.pathname);
     } else if (isProjectRoute(url.pathname)) {
       response = await handleProjectRoute(request, env, requestId, url.pathname);
     } else if (isOrgRoute(url.pathname)) {

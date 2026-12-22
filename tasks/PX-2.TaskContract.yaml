@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-2
+  title: "Spike workers and bindings: photos-worker and storage-hub-worker behind api-edge"
+spec:
+  goal: "photos-worker and storage-hub-worker are deployed on stage and prod behind api-edge, with a D1 index shard, the Images and Media Transformations bindings and one Workflow, and their health routes prove each binding works."
+  affects:
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/api-edge/**"
+    - "infra/terraform/cloudflare-d1/**"
+    - "tests/photos-worker/**"
+    - "tests/api-edge/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+    - ".gitignore"
+    - "pnpm-lock.yaml"
+  doneWhen:
+    - "cloudflare-d1 provisions a photos index shard per environment and publishes photos_idx_00_id in WIRING_CLOUDFLARE_D1."
+    - "pixelroll-photos-worker-stage and -prod deploy with DB_IDX_00, IMAGES, MEDIA, ASSET_PIPELINE and STORAGE_HUB_WORKER bindings."
+    - "GET /v1/organizations/{org}/photos/health through the stage api-edge answers status ok, with every check ok."
+    - "On stage, POST /v1/organizations/{org}/photos/spike/pipeline starts a Workflow instance that completes both probe steps."
+    - "Spike routes answer 404 on prod (PHOTOS_SPIKE is set on stage only)."
+    - "Unit tests cover the facade, the worker routes, the probes and the pipeline steps."
+  gates: []

@@ -1,0 +1,14 @@
+# photos-worker
+
+Cloudflare Worker for PixelRoll's native photos API, the asset pipeline and the change feed (design §0, §2.1).
+
+Not publicly routable: reached only through `api-edge` service bindings, under `/v1/organizations/{org}/photos/…`.
+
+## Depends on
+
+- **storage-hub-worker**: storage connections and placement, over a service binding.
+- **cloudflare-d1**: the photos index shards (`DB_IDX_00` …), published in the `WIRING_CLOUDFLARE_D1` wiring.
+
+## Depended on by
+
+- **api-edge**: the public entry point.

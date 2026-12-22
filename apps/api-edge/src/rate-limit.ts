@@ -57,7 +57,9 @@ export type RouteFamily =
   | "billing"
   | "audit"
   | "notifications"
-  | "integrations";
+  | "integrations"
+  | "photos"
+  | "storage";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -80,6 +82,16 @@ interface FamilyConfig {
  *   - `audit` is read-only and trusted further; raised to 120/600.
  */
 const LIMITS: Record<RouteFamily, FamilyConfig> = {
+  // A timeline scroll fetches many thumbnails a second: photos reads get a
+  // bigger bucket than the control-plane families.
+  photos: {
+    identity: { limit: 600, windowSec: 60 },
+    org: { limit: 3000, windowSec: 60 },
+  },
+  storage: {
+    identity: { limit: 60, windowSec: 60 },
+    org: { limit: 300, windowSec: 60 },
+  },
   auth: {
     identity: { limit: 10, windowSec: 60 },
     org: { limit: 60, windowSec: 60 },
