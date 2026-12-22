@@ -1,0 +1,139 @@
+"use client";
+
+import * as React from "react";
+import { useParams } from "next/navigation";
+import { File, Folder, FolderOpen } from "lucide-react";
+import type { ConnectionFiles } from "@saas/contracts/photos";
+import { OrgScope } from "@/components/shell/org-scope";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { fileName, formatBytes, indexSummary, pathSteps, photosErrorMessage } from "@/components/photos/photos";
+import { wrap } from "@/lib/api";
+import { useSession } from "@/lib/session";
+
+export default function FilesPage() {
+  const params = useParams<{ orgSlug: string; connectionId: string }>();
+  return <OrgScope slug={params?.orgSlug ?? ""}>{(org) => <Inner orgId={org.id} id={params?.connectionId ?? ""} />}</OrgScope>;
+}
+
+function Inner({ orgId, id }: { orgId: string; id: string }) {
+  const { client } = useSession();
+  const [prefix, setPrefix] = React.useState("");
+  const [page, setPage] = React.useState<ConnectionFiles | null>(null);
+  const [label, setLabel] = React.useState("Files");
+  const [error, setError] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  // The folder asked for last: an answer for another one comes too late.
+  const wanted = React.useRef(prefix);
+
+  const open = React.useCallback(
+    async (folder: string, cursor?: string) => {
+      wanted.current = folder;
+      setPrefix(folder);
+      const r = await wrap(() => client.photos.connectionFiles(orgId, id, { prefix: folder, ...(cursor ? { cursor } : {}) }));
+      if (wanted.current !== folder) return;
+      if (!r.ok) return setError(photosErrorMessage(r.error.code, r.error.message));
+      setError(null);
+      setPage((old) => (cursor && old?.prefix === folder ? { ...r.data, entries: [...old.entries, ...r.data.entries] } : r.data));
+    },
+    [client, orgId, id],
+  );
+
+  React.useEffect(() => {
+    void open("");
+    void wrap(() => client.photos.connection(orgId, id)).then((r) => r.ok && setLabel(r.data.label));
+  }, [client, id, open, orgId]);
+
+  const paged = page !== null && page.entries.length > 100;
+  const listing = page !== null && page.index.state !== "ready";
+  React.useEffect(() => {
+    // Someone who has asked for more is reading; do not take them back to the top.
+    if (!listing || paged) return;
+    const timer = setInterval(() => void open(wanted.current), 5000);
+    return () => clearInterval(timer);
+  }, [listing, paged, open]);
+
+  const refresh = async () => {
+    setBusy(true);
+    const r = await wrap(() => client.photos.refreshFiles(orgId, id));
+    setBusy(false);
+    if (!r.ok) return setError(photosErrorMessage(r.error.code, r.error.message));
+    await open(wanted.current);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="break-words text-2xl font-semibold tracking-tight">{label}</h1>
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            {page ? indexSummary(page.index) : "Reading…"}
+          </p>
+        </div>
+        <Button variant="outline" disabled={busy || listing} onClick={() => void refresh()}>
+          Look for changes
+        </Button>
+      </div>
+
+      {error && (
+        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
+          {error}
+        </div>
+      )}
+
+      <nav aria-label="Folder" className="flex flex-wrap items-center gap-1 text-sm">
+        {pathSteps(prefix).map((s, i, all) => (
+          <React.Fragment key={s.prefix}>
+            {i > 0 && <span className="text-muted-foreground">/</span>}
+            {i === all.length - 1 ? (
+              <span aria-current="location" className="break-all font-medium">
+                {s.label}
+              </span>
+            ) : (
+              <button type="button" className="break-all rounded underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => void open(s.prefix)}>
+                {s.label}
+              </button>
+            )}
+          </React.Fragment>
+        ))}
+      </nav>
+
+      <Card>
+        <CardContent className="p-0">
+          {page === null || page.prefix !== prefix ? (
+            !error && <Skeleton className="m-4 h-40" />
+          ) : page.entries.length === 0 ? (
+            <EmptyState icon={FolderOpen} title={listing ? "Still looking" : "Nothing here"} description={listing ? "Files show up here as PixelRoll finds them." : "This folder has no files PixelRoll can see."} />
+          ) : (
+            <ul className="divide-y">
+              {page.entries.map((e) =>
+                e.kind === "folder" ? (
+                  <li key={`d:${e.name}`}>
+                    <button type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" onClick={() => void open(e.name)}>
+                      <Folder className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                      <span className="min-w-0 break-all font-medium">{fileName(e.name)}</span>
+                    </button>
+                  </li>
+                ) : (
+                  <li key={`f:${e.ref}`} className="flex items-center gap-3 px-4 py-3 text-sm">
+                    <File className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="min-w-0 flex-1 break-all">{fileName(e.name)}</span>
+                    <span className="hidden shrink-0 text-muted-foreground sm:inline">{e.modifiedAt ? new Date(e.modifiedAt).toLocaleDateString() : ""}</span>
+                    <span className="w-16 shrink-0 text-right text-muted-foreground">{formatBytes(e.sizeBytes)}</span>
+                  </li>
+                ),
+              )}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+      {page?.cursor && page.prefix === prefix && (
+        <Button variant="outline" onClick={() => void open(prefix, page.cursor!)}>
+          Show more
+        </Button>
+      )}
+    </div>
+  );
+}

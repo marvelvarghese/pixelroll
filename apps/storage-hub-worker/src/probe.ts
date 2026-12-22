@@ -8,6 +8,7 @@ import type { Env } from "./env.js";
 import { outcomeOf } from "./governed.js";
 import { PRIORITY } from "./governor.js";
 import { breakerChanged, refreshScore, saveHealth } from "./health.js";
+import { indexer } from "./file-indexer.js";
 import { errorResponse, successResponse } from "./http.js";
 import { connectionAdapter, governorOf } from "./objects.js";
 import { ledgerFor } from "./pool-ledger.js";
@@ -125,6 +126,8 @@ export async function scheduledCheck(env: Env, who: Who): Promise<boolean> {
   const ctx = await contextForTenant(env, who.tenantId, "alarm:connection-governor");
   const row = ctx ? await controlScope(env, ctx).first<ConnectionRow>("storage_connection", { id: who.connectionId }) : null;
   if (!ctx || !row || row.state === "removed") return false;
+  // Connections made before there was a file index get one here.
+  await indexer(env, ctx, row.id, { op: "ensure" });
   // A paused connection is left alone; it is checked again once it is resumed.
   if (row.state !== "paused") await probeConnection(env, ctx, row, `check_${who.connectionId}`, { scheduled: true });
   return true;

@@ -1,4 +1,7 @@
 import {
+  fileName,
+  indexSummary,
+  pathSteps,
   checksOf,
   connectionStatus,
   settingsOf,
@@ -203,5 +206,21 @@ describe("one connection's page", () => {
       { at: "t2", ok: false, text: "Failed on a test file" },
       { at: "t1", ok: true, text: "Passed, answered in 80 ms" },
     ]);
+  });
+});
+
+describe("browsing a connection's files", () => {
+  it("names the steps to a folder", () => {
+    expect(pathSteps("")).toEqual([{ label: "All files", prefix: "" }]);
+    expect(pathSteps("Trips/2024/")).toEqual([{ label: "All files", prefix: "" }, { label: "Trips", prefix: "Trips/" }, { label: "2024", prefix: "Trips/2024/" }]);
+    expect([fileName("Trips/2024/"), fileName("Trips/a.jpg"), fileName("a.jpg"), fileName("a//")]).toEqual(["2024", "a.jpg", "a.jpg", "(no name)"]);
+  });
+
+  it("says how complete the list is", () => {
+    const s = { state: "ready" as const, files: 50_000, seen: 0, listedAt: null, currentAt: null, error: null };
+    expect(indexSummary(s)).toBe("50,000 files");
+    expect(indexSummary({ ...s, state: "listing", seen: 1200 })).toBe("Listing files: 1,200 so far.");
+    expect(indexSummary({ ...s, state: "waiting" })).toBe("Listing files. This can take a while.");
+    expect(indexSummary({ ...s, error: "unavailable: x" })).toMatch(/could not look/);
   });
 });

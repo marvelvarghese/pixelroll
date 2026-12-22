@@ -6,6 +6,7 @@ import { route } from "./router.js";
 ConnectionGovernor.check = scheduledCheck;
 
 export { ConnectionGovernor };
+export { FileIndexer } from "./file-indexer.js";
 export { PoolLedger } from "./pool-ledger.js";
 
 export default {
