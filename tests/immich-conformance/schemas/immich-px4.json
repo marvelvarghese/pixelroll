@@ -1,0 +1,2817 @@
+{
+ "$comment": "JSON schemas of the Immich API responses PixelRoll serves in PX4, extracted from immich-app/immich open-api/immich-openapi-specs.json at tag v4.0.1 (the interface PixelRoll must match). Used by tests/immich-conformance.",
+ "version": "v4.0.1",
+ "schemas": {
+  "AlbumsResponse": {
+   "properties": {
+    "defaultAssetOrder": {
+     "$ref": "#/components/schemas/AssetOrder"
+    }
+   },
+   "required": [
+    "defaultAssetOrder"
+   ],
+   "type": "object"
+  },
+  "AppriseNotificationsResponse": {
+   "properties": {
+    "albumInvite": {
+     "description": "Whether to receive Apprise notifications for album invites",
+     "type": "boolean"
+    },
+    "albumUpdate": {
+     "description": "Whether to receive Apprise notifications for album updates",
+     "type": "boolean"
+    },
+    "enabled": {
+     "description": "Whether Apprise notifications are enabled",
+     "type": "boolean"
+    },
+    "tag": {
+     "description": "Tag to notify in that configuration",
+     "type": "string"
+    },
+    "urls": {
+     "description": "Apprise URLs to notify",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "useServerConfig": {
+     "description": "Whether to notify through the Apprise configuration set by the administrator instead of the URLs",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "albumInvite",
+    "albumUpdate",
+    "enabled",
+    "tag",
+    "urls",
+    "useServerConfig"
+   ],
+   "type": "object"
+  },
+  "AssetBulkUploadCheckResponseDto": {
+   "properties": {
+    "results": {
+     "description": "Upload check results",
+     "items": {
+      "$ref": "#/components/schemas/AssetBulkUploadCheckResult"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "results"
+   ],
+   "type": "object"
+  },
+  "AssetBulkUploadCheckResult": {
+   "properties": {
+    "action": {
+     "$ref": "#/components/schemas/AssetUploadAction"
+    },
+    "assetId": {
+     "description": "Existing asset ID if duplicate",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "id": {
+     "description": "Client-side identifier echoed from the request to match results to inputs",
+     "type": "string"
+    },
+    "isTrashed": {
+     "description": "Whether existing asset is trashed",
+     "type": "boolean"
+    },
+    "reason": {
+     "$ref": "#/components/schemas/AssetRejectReason"
+    }
+   },
+   "required": [
+    "action",
+    "id"
+   ],
+   "type": "object"
+  },
+  "AssetMediaResponseDto": {
+   "properties": {
+    "id": {
+     "description": "Asset media ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "status": {
+     "$ref": "#/components/schemas/AssetMediaStatus"
+    }
+   },
+   "required": [
+    "id",
+    "status"
+   ],
+   "type": "object"
+  },
+  "AssetMediaStatus": {
+   "description": "Upload status",
+   "enum": [
+    "created",
+    "duplicate"
+   ],
+   "type": "string"
+  },
+  "AssetOrder": {
+   "description": "Asset sort order",
+   "enum": [
+    "asc",
+    "desc"
+   ],
+   "type": "string"
+  },
+  "AssetRejectReason": {
+   "description": "Rejection reason if rejected",
+   "enum": [
+    "duplicate",
+    "unsupported-format"
+   ],
+   "type": "string"
+  },
+  "AssetResponseDto": {
+   "properties": {
+    "checksum": {
+     "description": "Base64 encoded SHA1 hash",
+     "type": "string"
+    },
+    "createdAt": {
+     "description": "The UTC timestamp when the asset was originally uploaded to Immich.",
+     "format": "date-time",
+     "type": "string"
+    },
+    "duplicateId": {
+     "description": "Duplicate group ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "duration": {
+     "description": "Video/gif duration in milliseconds (null for static images)",
+     "maximum": 2147483647,
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "exifInfo": {
+     "$ref": "#/components/schemas/ExifResponseDto"
+    },
+    "fileCreatedAt": {
+     "description": "The actual UTC timestamp when the file was created/captured, preserving timezone information. This is the authoritative timestamp for chronological sorting within timeline groups. Combined with timezone data, this can be used to determine the exact moment the photo was taken.",
+     "format": "date-time",
+     "type": "string"
+    },
+    "fileModifiedAt": {
+     "description": "The UTC timestamp when the file was last modified on the filesystem. This reflects the last time the physical file was changed, which may be different from when the photo was originally taken.",
+     "format": "date-time",
+     "type": "string"
+    },
+    "hasMetadata": {
+     "description": "Whether asset has metadata",
+     "type": "boolean"
+    },
+    "height": {
+     "description": "Asset height",
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "id": {
+     "description": "Asset ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "isArchived": {
+     "description": "Is archived",
+     "type": "boolean"
+    },
+    "isEdited": {
+     "description": "Is edited",
+     "type": "boolean",
+     "x-immich-history": [
+      {
+       "state": "Added",
+       "version": "v2.5.0"
+      },
+      {
+       "state": "Beta",
+       "version": "v2.5.0"
+      }
+     ],
+     "x-immich-state": "Beta"
+    },
+    "isFavorite": {
+     "description": "Is favorite",
+     "type": "boolean"
+    },
+    "isOffline": {
+     "description": "Is offline",
+     "type": "boolean"
+    },
+    "isTrashed": {
+     "description": "Is trashed",
+     "type": "boolean"
+    },
+    "libraryId": {
+     "description": "Library ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "state": "Added",
+       "version": "v1"
+      },
+      {
+       "state": "Deprecated",
+       "version": "v1"
+      }
+     ],
+     "x-immich-state": "Deprecated"
+    },
+    "livePhotoVideoId": {
+     "description": "Live photo video ID",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "localDateTime": {
+     "description": "The local date and time when the photo/video was taken, derived from EXIF metadata. This represents the photographer's local time regardless of timezone, stored as a timezone-agnostic timestamp. Used for timeline grouping by \"local\" days and months.",
+     "format": "date-time",
+     "type": "string"
+    },
+    "originalFileName": {
+     "description": "Original file name",
+     "type": "string"
+    },
+    "originalMimeType": {
+     "description": "Original MIME type",
+     "type": "string"
+    },
+    "originalPath": {
+     "description": "Original file path",
+     "type": "string"
+    },
+    "owner": {
+     "$ref": "#/components/schemas/UserResponseDto"
+    },
+    "ownerId": {
+     "description": "Owner user ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "people": {
+     "items": {
+      "$ref": "#/components/schemas/PersonResponseDto"
+     },
+     "type": "array"
+    },
+    "stack": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/AssetStackResponseDto"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "tags": {
+     "items": {
+      "$ref": "#/components/schemas/TagResponseDto"
+     },
+     "type": "array"
+    },
+    "thumbhash": {
+     "description": "Thumbhash for thumbnail generation (base64) also used as the c query param for thumbnail cache busting.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "type": {
+     "$ref": "#/components/schemas/AssetTypeEnum"
+    },
+    "updatedAt": {
+     "description": "The UTC timestamp when the asset record was last updated in the database. This is automatically maintained by the database and reflects when any field in the asset was last modified.",
+     "format": "date-time",
+     "type": "string"
+    },
+    "visibility": {
+     "$ref": "#/components/schemas/AssetVisibility"
+    },
+    "width": {
+     "description": "Asset width",
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "checksum",
+    "createdAt",
+    "duration",
+    "fileCreatedAt",
+    "fileModifiedAt",
+    "hasMetadata",
+    "height",
+    "id",
+    "isArchived",
+    "isEdited",
+    "isFavorite",
+    "isOffline",
+    "isTrashed",
+    "localDateTime",
+    "originalFileName",
+    "originalPath",
+    "ownerId",
+    "thumbhash",
+    "type",
+    "updatedAt",
+    "visibility",
+    "width"
+   ],
+   "type": "object"
+  },
+  "AssetStackResponseDto": {
+   "properties": {
+    "assetCount": {
+     "description": "Number of assets in stack",
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": "integer"
+    },
+    "id": {
+     "description": "Stack ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "primaryAssetId": {
+     "description": "Primary asset ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "assetCount",
+    "id",
+    "primaryAssetId"
+   ],
+   "type": "object"
+  },
+  "AssetTypeEnum": {
+   "description": "Asset type",
+   "enum": [
+    "IMAGE",
+    "VIDEO",
+    "AUDIO",
+    "OTHER"
+   ],
+   "type": "string"
+  },
+  "AssetUploadAction": {
+   "description": "Upload action",
+   "enum": [
+    "accept",
+    "reject"
+   ],
+   "type": "string"
+  },
+  "AssetVisibility": {
+   "description": "Asset visibility",
+   "enum": [
+    "archive",
+    "timeline",
+    "hidden",
+    "locked"
+   ],
+   "type": "string"
+  },
+  "AuthStatusResponseDto": {
+   "properties": {
+    "expiresAt": {
+     "description": "Session expiration date",
+     "type": "string"
+    },
+    "isElevated": {
+     "description": "Is elevated session",
+     "type": "boolean"
+    },
+    "password": {
+     "description": "Has password set",
+     "type": "boolean"
+    },
+    "pinCode": {
+     "description": "Has PIN code set",
+     "type": "boolean"
+    },
+    "pinExpiresAt": {
+     "description": "PIN expiration date",
+     "type": "string"
+    }
+   },
+   "required": [
+    "isElevated",
+    "password",
+    "pinCode"
+   ],
+   "type": "object"
+  },
+  "CastResponse": {
+   "properties": {
+    "gCastEnabled": {
+     "description": "Whether Google Cast is enabled",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "gCastEnabled"
+   ],
+   "type": "object"
+  },
+  "DownloadResponse": {
+   "properties": {
+    "archiveSize": {
+     "description": "Maximum archive size in bytes",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": "integer"
+    },
+    "includeEmbeddedVideos": {
+     "description": "Whether to include embedded videos in downloads",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "archiveSize",
+    "includeEmbeddedVideos"
+   ],
+   "type": "object"
+  },
+  "EmailNotificationsResponse": {
+   "properties": {
+    "albumInvite": {
+     "description": "Whether to receive email notifications for album invites",
+     "type": "boolean"
+    },
+    "albumUpdate": {
+     "description": "Whether to receive email notifications for album updates",
+     "type": "boolean"
+    },
+    "enabled": {
+     "description": "Whether email notifications are enabled",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "albumInvite",
+    "albumUpdate",
+    "enabled"
+   ],
+   "type": "object"
+  },
+  "ExifResponseDto": {
+   "description": "EXIF response",
+   "properties": {
+    "city": {
+     "default": null,
+     "description": "City name",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "country": {
+     "default": null,
+     "description": "Country name",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "dateTimeOriginal": {
+     "default": null,
+     "description": "Original date/time",
+     "format": "date-time",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "description": {
+     "default": null,
+     "description": "Image description",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "exifImageHeight": {
+     "default": null,
+     "description": "Image height in pixels",
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "exifImageWidth": {
+     "default": null,
+     "description": "Image width in pixels",
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "exposureTime": {
+     "default": null,
+     "description": "Exposure time",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "fNumber": {
+     "default": null,
+     "description": "F-number (aperture)",
+     "format": "double",
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "fileSizeInByte": {
+     "default": null,
+     "description": "File size in bytes",
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "focalLength": {
+     "default": null,
+     "description": "Focal length in mm",
+     "format": "double",
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "iso": {
+     "default": null,
+     "description": "ISO sensitivity",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "latitude": {
+     "default": null,
+     "description": "GPS latitude",
+     "format": "double",
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "lensModel": {
+     "default": null,
+     "description": "Lens model",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "longitude": {
+     "default": null,
+     "description": "GPS longitude",
+     "format": "double",
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "make": {
+     "default": null,
+     "description": "Camera make",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "model": {
+     "default": null,
+     "description": "Camera model",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "modifyDate": {
+     "default": null,
+     "description": "Modification date/time",
+     "format": "date-time",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "orientation": {
+     "default": null,
+     "description": "Image orientation",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "projectionType": {
+     "default": null,
+     "description": "Projection type",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "rating": {
+     "default": null,
+     "description": "Rating",
+     "maximum": 5,
+     "minimum": 1,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "state": {
+     "default": null,
+     "description": "State/province name",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "timeZone": {
+     "default": null,
+     "description": "Time zone",
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "type": "object"
+  },
+  "FoldersResponse": {
+   "properties": {
+    "enabled": {
+     "description": "Whether folders are enabled",
+     "type": "boolean"
+    },
+    "sidebarWeb": {
+     "description": "Whether folders appear in web sidebar",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "enabled",
+    "sidebarWeb"
+   ],
+   "type": "object"
+  },
+  "LoginResponseDto": {
+   "properties": {
+    "accessToken": {
+     "description": "Access token",
+     "type": "string"
+    },
+    "isAdmin": {
+     "description": "Is admin user",
+     "type": "boolean"
+    },
+    "isOnboarded": {
+     "description": "Is onboarded",
+     "type": "boolean"
+    },
+    "name": {
+     "description": "User name",
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "description": "Empty strings are deprecated; use null instead. In v5, null will be returned instead of an empty string, and empty strings will be rejected.",
+       "state": "Updated",
+       "version": "v4.0.0"
+      }
+     ]
+    },
+    "profileImagePath": {
+     "description": "Profile image path",
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "description": "Empty strings are deprecated; use null instead. In v5, null will be returned instead of an empty string, and empty strings will be rejected.",
+       "state": "Updated",
+       "version": "v4.0.0"
+      }
+     ]
+    },
+    "shouldChangePassword": {
+     "description": "Should change password",
+     "type": "boolean"
+    },
+    "userEmail": {
+     "description": "User email",
+     "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
+     "type": "string"
+    },
+    "userId": {
+     "description": "User ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "accessToken",
+    "isAdmin",
+    "isOnboarded",
+    "name",
+    "profileImagePath",
+    "shouldChangePassword",
+    "userEmail",
+    "userId"
+   ],
+   "type": "object"
+  },
+  "LogoutResponseDto": {
+   "properties": {
+    "redirectUri": {
+     "description": "Redirect URI",
+     "type": "string"
+    },
+    "successful": {
+     "description": "Logout successful",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "redirectUri",
+    "successful"
+   ],
+   "type": "object"
+  },
+  "MemoriesResponse": {
+   "properties": {
+    "duration": {
+     "description": "Memory duration in seconds",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": "integer"
+    },
+    "enabled": {
+     "description": "Whether memories are enabled",
+     "type": "boolean"
+    },
+    "sidebarWeb": {
+     "description": "Whether memories appear in web sidebar",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "duration",
+    "enabled",
+    "sidebarWeb"
+   ],
+   "type": "object"
+  },
+  "OAuthAuthorizeResponseDto": {
+   "properties": {
+    "url": {
+     "description": "OAuth authorization URL",
+     "type": "string"
+    }
+   },
+   "required": [
+    "url"
+   ],
+   "type": "object"
+  },
+  "PeopleResponse": {
+   "properties": {
+    "enabled": {
+     "description": "Whether people are enabled",
+     "type": "boolean"
+    },
+    "minimumFaces": {
+     "description": "People face threshold",
+     "maximum": 9007199254740991,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "sidebarWeb": {
+     "description": "Whether people appear in web sidebar",
+     "type": "boolean"
+    },
+    "updateStrategy": {
+     "$ref": "#/components/schemas/PersonUpdateStrategy"
+    }
+   },
+   "required": [
+    "enabled",
+    "sidebarWeb",
+    "updateStrategy"
+   ],
+   "type": "object"
+  },
+  "PeopleUserResponseDto": {
+   "properties": {
+    "avatarColor": {
+     "$ref": "#/components/schemas/UserAvatarColor"
+    },
+    "email": {
+     "description": "User email",
+     "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
+     "type": "string"
+    },
+    "id": {
+     "description": "User ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "name": {
+     "description": "User name",
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "description": "Empty strings are deprecated; use null instead. In v5, null will be returned instead of an empty string, and empty strings will be rejected.",
+       "state": "Updated",
+       "version": "v4.0.0"
+      }
+     ]
+    },
+    "profileChangedAt": {
+     "description": "Profile change date",
+     "format": "date-time",
+     "type": "string"
+    },
+    "profileImagePath": {
+     "description": "Profile image path",
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "description": "Empty strings are deprecated; use null instead. In v5, null will be returned instead of an empty string, and empty strings will be rejected.",
+       "state": "Updated",
+       "version": "v4.0.0"
+      }
+     ]
+    },
+    "role": {
+     "$ref": "#/components/schemas/PersonUserRole",
+     "description": "Access role"
+    }
+   },
+   "required": [
+    "avatarColor",
+    "email",
+    "id",
+    "name",
+    "profileChangedAt",
+    "profileImagePath",
+    "role"
+   ],
+   "type": "object"
+  },
+  "PersonOtherResponseDto": {
+   "properties": {
+    "birthDate": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "name": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "description": "Empty strings are deprecated; use null instead. In v5, null will be returned instead of an empty string, and empty strings will be rejected.",
+       "state": "Updated",
+       "version": "v4.0.0"
+      }
+     ]
+    },
+    "role": {
+     "$ref": "#/components/schemas/PersonUserRole"
+    },
+    "sharedById": {
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "birthDate",
+    "name",
+    "role",
+    "sharedById"
+   ],
+   "type": "object"
+  },
+  "PersonResponseDto": {
+   "properties": {
+    "birthDate": {
+     "description": "Person date of birth",
+     "format": "date",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "color": {
+     "description": "Person color (hex)",
+     "type": "string",
+     "x-immich-history": [
+      {
+       "state": "Added",
+       "version": "v1.126.0"
+      },
+      {
+       "state": "Stable",
+       "version": "v2"
+      }
+     ],
+     "x-immich-state": "Stable"
+    },
+    "id": {
+     "description": "Person ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "isFavorite": {
+     "description": "Is favorite",
+     "type": "boolean",
+     "x-immich-history": [
+      {
+       "state": "Added",
+       "version": "v1.126.0"
+      },
+      {
+       "state": "Stable",
+       "version": "v2"
+      }
+     ],
+     "x-immich-state": "Stable"
+    },
+    "isHidden": {
+     "description": "Is hidden",
+     "type": "boolean"
+    },
+    "name": {
+     "description": "Person name",
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "description": "Empty strings are deprecated; use null instead. In v5, null will be returned instead of an empty string, and empty strings will be rejected.",
+       "state": "Updated",
+       "version": "v4.0.0"
+      }
+     ]
+    },
+    "otherPeople": {
+     "items": {
+      "$ref": "#/components/schemas/PersonOtherResponseDto"
+     },
+     "type": "array"
+    },
+    "sharedBy": {
+     "description": "Users that gave the current user access to this person",
+     "items": {
+      "$ref": "#/components/schemas/PeopleUserResponseDto"
+     },
+     "type": "array"
+    },
+    "sharedWith": {
+     "description": "Users the current user gave access to this person",
+     "items": {
+      "$ref": "#/components/schemas/PeopleUserResponseDto"
+     },
+     "type": "array"
+    },
+    "thumbnailPath": {
+     "description": "Thumbnail path",
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "description": "Empty strings are deprecated; use null instead. In v5, null will be returned instead of an empty string, and empty strings will be rejected.",
+       "state": "Updated",
+       "version": "v4.0.0"
+      }
+     ]
+    },
+    "updatedAt": {
+     "description": "Last update date",
+     "format": "date-time",
+     "type": "string",
+     "x-immich-history": [
+      {
+       "state": "Added",
+       "version": "v1.107.0"
+      },
+      {
+       "state": "Stable",
+       "version": "v2"
+      }
+     ],
+     "x-immich-state": "Stable"
+    }
+   },
+   "required": [
+    "birthDate",
+    "id",
+    "isHidden",
+    "name",
+    "otherPeople",
+    "sharedBy",
+    "sharedWith",
+    "thumbnailPath"
+   ],
+   "type": "object"
+  },
+  "PersonUpdateStrategy": {
+   "description": "Which person records to update when editing a person",
+   "enum": [
+    "self",
+    "everyone"
+   ],
+   "type": "string"
+  },
+  "PersonUserRole": {
+   "description": "Levels of access for managing people resources on behalf of another user.",
+   "enum": [
+    "read",
+    "write",
+    "admin"
+   ],
+   "type": "string"
+  },
+  "PublicConfigDto": {
+   "description": "Configuration properties that are visible to everyone",
+   "properties": {
+    "ffmpeg": {
+     "$ref": "#/components/schemas/PublicConfigFFmpegDto"
+    },
+    "map": {
+     "$ref": "#/components/schemas/PublicConfigMapDto"
+    },
+    "oauth": {
+     "$ref": "#/components/schemas/PublicConfigOAuthDto"
+    },
+    "passkey": {
+     "$ref": "#/components/schemas/PublicConfigPasskeyDto"
+    },
+    "passwordLogin": {
+     "$ref": "#/components/schemas/PublicConfigPasswordLoginDto"
+    },
+    "server": {
+     "$ref": "#/components/schemas/PublicConfigServerDto"
+    }
+   },
+   "required": [
+    "ffmpeg",
+    "map",
+    "oauth",
+    "passkey",
+    "passwordLogin",
+    "server"
+   ],
+   "type": "object"
+  },
+  "PublicConfigFFmpegDto": {
+   "properties": {
+    "realtime": {
+     "$ref": "#/components/schemas/PublicConfigFFmpegRealtimeDto"
+    }
+   },
+   "required": [
+    "realtime"
+   ],
+   "type": "object"
+  },
+  "PublicConfigFFmpegRealtimeDto": {
+   "properties": {
+    "enabled": {
+     "description": "Enable real-time HLS transcoding (alpha)",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "enabled"
+   ],
+   "type": "object"
+  },
+  "PublicConfigMapDto": {
+   "properties": {
+    "darkStyle": {
+     "description": "Dark map style URL",
+     "format": "uri",
+     "type": "string"
+    },
+    "enabled": {
+     "description": "Enabled",
+     "type": "boolean"
+    },
+    "lightStyle": {
+     "description": "Light map style URL",
+     "format": "uri",
+     "type": "string"
+    }
+   },
+   "required": [
+    "darkStyle",
+    "enabled",
+    "lightStyle"
+   ],
+   "type": "object"
+  },
+  "PublicConfigOAuthDto": {
+   "properties": {
+    "autoLaunch": {
+     "description": "Auto launch",
+     "type": "boolean"
+    },
+    "buttonText": {
+     "description": "Button text",
+     "type": "string"
+    },
+    "enabled": {
+     "description": "Enabled",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "autoLaunch",
+    "buttonText",
+    "enabled"
+   ],
+   "type": "object"
+  },
+  "PublicConfigPasskeyDto": {
+   "properties": {
+    "enabled": {
+     "description": "Enabled",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "enabled"
+   ],
+   "type": "object"
+  },
+  "PublicConfigPasswordLoginDto": {
+   "properties": {
+    "enabled": {
+     "description": "Enabled",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "enabled"
+   ],
+   "type": "object"
+  },
+  "PublicConfigServerDto": {
+   "properties": {
+    "loginPageMessage": {
+     "description": "Login page message",
+     "type": "string"
+    }
+   },
+   "required": [
+    "loginPageMessage"
+   ],
+   "type": "object"
+  },
+  "PurchaseResponse": {
+   "properties": {
+    "hideBuyButtonUntil": {
+     "description": "Date until which to hide buy button",
+     "type": "string"
+    },
+    "showSupportBadge": {
+     "description": "Whether to show support badge",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "hideBuyButtonUntil",
+    "showSupportBadge"
+   ],
+   "type": "object"
+  },
+  "RatingsResponse": {
+   "properties": {
+    "enabled": {
+     "description": "Whether ratings are enabled",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "enabled"
+   ],
+   "type": "object"
+  },
+  "RecentlyAddedResponse": {
+   "properties": {
+    "sidebarWeb": {
+     "description": "Whether the recently added page appears in the web sidebar",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "sidebarWeb"
+   ],
+   "type": "object"
+  },
+  "ServerConfigDto": {
+   "properties": {
+    "externalDomain": {
+     "description": "External domain URL",
+     "type": "string"
+    },
+    "isInitialized": {
+     "description": "Whether the server has been initialized",
+     "type": "boolean"
+    },
+    "isOnboarded": {
+     "description": "Whether the admin has completed onboarding",
+     "type": "boolean"
+    },
+    "loginPageMessage": {
+     "description": "Login page message",
+     "type": "string"
+    },
+    "maintenanceMode": {
+     "description": "Whether maintenance mode is active",
+     "type": "boolean"
+    },
+    "mapDarkStyleUrl": {
+     "description": "Map dark style URL",
+     "type": "string"
+    },
+    "mapLightStyleUrl": {
+     "description": "Map light style URL",
+     "type": "string"
+    },
+    "minFaces": {
+     "description": "People min faces server default",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": "integer"
+    },
+    "oauthAccountManagementUrl": {
+     "default": "",
+     "description": "OAuth account management URL",
+     "type": "string"
+    },
+    "oauthButtonText": {
+     "description": "OAuth button text",
+     "type": "string"
+    },
+    "publicUsers": {
+     "description": "Whether public user registration is enabled",
+     "type": "boolean"
+    },
+    "trashDays": {
+     "description": "Number of days before trashed assets are permanently deleted",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": "integer"
+    },
+    "userDeleteDelay": {
+     "description": "Delay in days before deleted users are permanently removed",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "externalDomain",
+    "isInitialized",
+    "isOnboarded",
+    "loginPageMessage",
+    "maintenanceMode",
+    "mapDarkStyleUrl",
+    "mapLightStyleUrl",
+    "minFaces",
+    "oauthButtonText",
+    "publicUsers",
+    "trashDays",
+    "userDeleteDelay"
+   ],
+   "type": "object"
+  },
+  "ServerFeaturesDto": {
+   "properties": {
+    "configFile": {
+     "description": "Whether config file is available",
+     "type": "boolean"
+    },
+    "duplicateDetection": {
+     "description": "Whether duplicate detection is enabled",
+     "type": "boolean"
+    },
+    "email": {
+     "description": "Whether email notifications are enabled",
+     "type": "boolean"
+    },
+    "facialRecognition": {
+     "description": "Whether facial recognition is enabled",
+     "type": "boolean"
+    },
+    "importFaces": {
+     "description": "Whether face import is enabled",
+     "type": "boolean"
+    },
+    "map": {
+     "description": "Whether map feature is enabled",
+     "type": "boolean"
+    },
+    "oauth": {
+     "description": "Whether OAuth is enabled",
+     "type": "boolean"
+    },
+    "oauthAutoLaunch": {
+     "description": "Whether OAuth auto-launch is enabled",
+     "type": "boolean"
+    },
+    "ocr": {
+     "description": "Whether OCR is enabled",
+     "type": "boolean"
+    },
+    "passwordLogin": {
+     "description": "Whether password login is enabled",
+     "type": "boolean"
+    },
+    "realtimeTranscoding": {
+     "description": "Whether real-time transcoding is enabled",
+     "type": "boolean"
+    },
+    "reverseGeocoding": {
+     "description": "Whether reverse geocoding is enabled",
+     "type": "boolean"
+    },
+    "search": {
+     "description": "Whether search is enabled",
+     "type": "boolean"
+    },
+    "sidecar": {
+     "description": "Whether sidecar files are supported",
+     "type": "boolean"
+    },
+    "smartSearch": {
+     "description": "Whether smart search is enabled",
+     "type": "boolean"
+    },
+    "trash": {
+     "description": "Whether trash feature is enabled",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "configFile",
+    "duplicateDetection",
+    "email",
+    "facialRecognition",
+    "importFaces",
+    "map",
+    "oauth",
+    "oauthAutoLaunch",
+    "ocr",
+    "passwordLogin",
+    "realtimeTranscoding",
+    "reverseGeocoding",
+    "search",
+    "sidecar",
+    "smartSearch",
+    "trash"
+   ],
+   "type": "object"
+  },
+  "ServerMediaTypesResponseDto": {
+   "properties": {
+    "image": {
+     "description": "Supported image MIME types",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "sidecar": {
+     "description": "Supported sidecar MIME types",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "video": {
+     "description": "Supported video MIME types",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "image",
+    "sidecar",
+    "video"
+   ],
+   "type": "object"
+  },
+  "ServerPingResponse": {
+   "properties": {
+    "res": {
+     "example": "pong",
+     "type": "string"
+    }
+   },
+   "required": [
+    "res"
+   ],
+   "type": "object"
+  },
+  "ServerStorageResponseDto": {
+   "properties": {
+    "diskAvailable": {
+     "description": "Available disk space (human-readable format)",
+     "type": "string"
+    },
+    "diskAvailableRaw": {
+     "description": "Available disk space in bytes",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": "integer"
+    },
+    "diskSize": {
+     "description": "Total disk size (human-readable format)",
+     "type": "string"
+    },
+    "diskSizeRaw": {
+     "description": "Total disk size in bytes",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": "integer"
+    },
+    "diskUsagePercentage": {
+     "description": "Disk usage percentage (0-100)",
+     "format": "double",
+     "type": "number"
+    },
+    "diskUse": {
+     "description": "Used disk space (human-readable format)",
+     "type": "string"
+    },
+    "diskUseRaw": {
+     "description": "Used disk space in bytes",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "diskAvailable",
+    "diskAvailableRaw",
+    "diskSize",
+    "diskSizeRaw",
+    "diskUsagePercentage",
+    "diskUse",
+    "diskUseRaw"
+   ],
+   "type": "object"
+  },
+  "ServerVersionResponseDto": {
+   "properties": {
+    "featureLevel": {
+     "description": "Highest feature level supported by the server, which increments independently of the release version",
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": "integer",
+     "x-immich-history": [
+      {
+       "state": "Added",
+       "version": "v4.0.0"
+      }
+     ]
+    },
+    "major": {
+     "description": "Major version number",
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": "integer"
+    },
+    "minor": {
+     "description": "Minor version number",
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": "integer"
+    },
+    "patch": {
+     "description": "Patch version number",
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": "integer"
+    },
+    "prerelease": {
+     "description": "Pre-release version number",
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "state": "Added",
+       "version": "v3.0.0"
+      }
+     ]
+    }
+   },
+   "required": [
+    "featureLevel",
+    "major",
+    "minor",
+    "patch",
+    "prerelease"
+   ],
+   "type": "object"
+  },
+  "SharedLinksResponse": {
+   "properties": {
+    "enabled": {
+     "description": "Whether shared links are enabled",
+     "type": "boolean"
+    },
+    "sidebarWeb": {
+     "description": "Whether shared links appear in web sidebar",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "enabled",
+    "sidebarWeb"
+   ],
+   "type": "object"
+  },
+  "SyncAssetDeleteV1": {
+   "properties": {
+    "assetId": {
+     "description": "Asset ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "assetId"
+   ],
+   "type": "object"
+  },
+  "SyncAssetExifV1": {
+   "properties": {
+    "assetId": {
+     "description": "Asset ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "city": {
+     "description": "City",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "country": {
+     "description": "Country",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "dateTimeOriginal": {
+     "description": "Date time original",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "description": {
+     "description": "Description",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "exifImageHeight": {
+     "description": "Exif image height",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "exifImageWidth": {
+     "description": "Exif image width",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "exposureTime": {
+     "description": "Exposure time",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "fNumber": {
+     "description": "F number",
+     "format": "double",
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "fileSizeInByte": {
+     "description": "File size in byte",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "focalLength": {
+     "description": "Focal length",
+     "format": "double",
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "fps": {
+     "description": "FPS",
+     "format": "double",
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "iso": {
+     "description": "ISO",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "latitude": {
+     "description": "Latitude",
+     "format": "double",
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "lensModel": {
+     "description": "Lens model",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "longitude": {
+     "description": "Longitude",
+     "format": "double",
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "make": {
+     "description": "Make",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "model": {
+     "description": "Model",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "modifyDate": {
+     "description": "Modify date",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "orientation": {
+     "description": "Orientation",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "profileDescription": {
+     "description": "Profile description",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "projectionType": {
+     "description": "Projection type",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "rating": {
+     "description": "Rating",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "state": {
+     "description": "State",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "timeZone": {
+     "description": "Time zone",
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "assetId",
+    "city",
+    "country",
+    "dateTimeOriginal",
+    "description",
+    "exifImageHeight",
+    "exifImageWidth",
+    "exposureTime",
+    "fNumber",
+    "fileSizeInByte",
+    "focalLength",
+    "fps",
+    "iso",
+    "latitude",
+    "lensModel",
+    "longitude",
+    "make",
+    "model",
+    "modifyDate",
+    "orientation",
+    "profileDescription",
+    "projectionType",
+    "rating",
+    "state",
+    "timeZone"
+   ],
+   "type": "object"
+  },
+  "SyncAssetV2": {
+   "properties": {
+    "checksum": {
+     "description": "Checksum",
+     "type": "string"
+    },
+    "createdAt": {
+     "description": "Uploaded to Immich at",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "deletedAt": {
+     "description": "Deleted at",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "duration": {
+     "description": "Duration",
+     "maximum": 2147483647,
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "fileCreatedAt": {
+     "description": "File created at",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "fileModifiedAt": {
+     "description": "File modified at",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "height": {
+     "description": "Asset height",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "id": {
+     "description": "Asset ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "isEdited": {
+     "description": "Is edited",
+     "type": "boolean"
+    },
+    "isFavorite": {
+     "description": "Is favorite",
+     "type": "boolean"
+    },
+    "libraryId": {
+     "description": "Library ID",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "livePhotoVideoId": {
+     "description": "Live photo video ID",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "localDateTime": {
+     "description": "Local date time",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "originalFileName": {
+     "description": "Original file name",
+     "type": "string"
+    },
+    "ownerId": {
+     "description": "Owner ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "stackId": {
+     "description": "Stack ID",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "thumbhash": {
+     "description": "Thumbhash",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "type": {
+     "$ref": "#/components/schemas/AssetTypeEnum"
+    },
+    "visibility": {
+     "$ref": "#/components/schemas/AssetVisibility"
+    },
+    "width": {
+     "description": "Asset width",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": [
+      "integer",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "checksum",
+    "createdAt",
+    "deletedAt",
+    "duration",
+    "fileCreatedAt",
+    "fileModifiedAt",
+    "height",
+    "id",
+    "isEdited",
+    "isFavorite",
+    "libraryId",
+    "livePhotoVideoId",
+    "localDateTime",
+    "originalFileName",
+    "ownerId",
+    "stackId",
+    "thumbhash",
+    "type",
+    "visibility",
+    "width"
+   ],
+   "type": "object"
+  },
+  "SyncAuthUserV2": {
+   "properties": {
+    "avatarColor": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/UserAvatarColor"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "deletedAt": {
+     "description": "User deleted at",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "email": {
+     "description": "User email",
+     "type": "string"
+    },
+    "hasProfileImage": {
+     "description": "User has profile image",
+     "type": "boolean"
+    },
+    "id": {
+     "description": "User ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "isAdmin": {
+     "description": "User is admin",
+     "type": "boolean"
+    },
+    "name": {
+     "description": "User name",
+     "type": "string"
+    },
+    "oauthId": {
+     "description": "User OAuth ID",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "pinCode": {
+     "description": "User pin code",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "profileChangedAt": {
+     "description": "User profile changed at",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": "string"
+    },
+    "quotaSizeInBytes": {
+     "description": "Quota size in bytes",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "quotaUsageInBytes": {
+     "description": "Quota usage in bytes",
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": "integer"
+    },
+    "storageLabel": {
+     "description": "User storage label",
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "deletedAt",
+    "email",
+    "hasProfileImage",
+    "id",
+    "isAdmin",
+    "name",
+    "oauthId",
+    "pinCode",
+    "profileChangedAt",
+    "quotaSizeInBytes",
+    "quotaUsageInBytes",
+    "storageLabel"
+   ],
+   "type": "object"
+  },
+  "SyncUserV1": {
+   "properties": {
+    "avatarColor": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/UserAvatarColor"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "deletedAt": {
+     "description": "User deleted at",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "email": {
+     "description": "User email",
+     "type": "string"
+    },
+    "hasProfileImage": {
+     "description": "User has profile image",
+     "type": "boolean"
+    },
+    "id": {
+     "description": "User ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "name": {
+     "description": "User name",
+     "type": "string"
+    },
+    "profileChangedAt": {
+     "description": "User profile changed at",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "deletedAt",
+    "email",
+    "hasProfileImage",
+    "id",
+    "name",
+    "profileChangedAt"
+   ],
+   "type": "object"
+  },
+  "TagResponseDto": {
+   "properties": {
+    "color": {
+     "description": "Tag color (hex)",
+     "type": "string"
+    },
+    "createdAt": {
+     "description": "Creation date",
+     "format": "date-time",
+     "type": "string"
+    },
+    "id": {
+     "description": "Tag ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "name": {
+     "description": "Tag name",
+     "type": "string"
+    },
+    "parentId": {
+     "description": "Parent tag ID",
+     "type": "string"
+    },
+    "updatedAt": {
+     "description": "Last update date",
+     "format": "date-time",
+     "type": "string"
+    },
+    "value": {
+     "description": "Tag value (full path)",
+     "type": "string"
+    }
+   },
+   "required": [
+    "createdAt",
+    "id",
+    "name",
+    "updatedAt",
+    "value"
+   ],
+   "type": "object"
+  },
+  "TagsResponse": {
+   "properties": {
+    "enabled": {
+     "description": "Whether tags are enabled",
+     "type": "boolean"
+    },
+    "sidebarWeb": {
+     "description": "Whether tags appear in web sidebar",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "enabled",
+    "sidebarWeb"
+   ],
+   "type": "object"
+  },
+  "TimeBucketAssetResponseDto": {
+   "properties": {
+    "city": {
+     "description": "Array of city names extracted from EXIF GPS data",
+     "items": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "type": "array"
+    },
+    "country": {
+     "description": "Array of country names extracted from EXIF GPS data",
+     "items": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "type": "array"
+    },
+    "createdAt": {
+     "description": "Array of UTC timestamps when each asset was originally uploaded to Immich",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "duration": {
+     "description": "Array of video/gif durations in milliseconds (null for static images)",
+     "items": {
+      "maximum": 2147483647,
+      "minimum": 0,
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "type": "array"
+    },
+    "fileCreatedAt": {
+     "description": "Array of file creation timestamps in UTC",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "id": {
+     "description": "Array of asset IDs in the time bucket",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "isFavorite": {
+     "description": "Array indicating whether each asset is favorited",
+     "items": {
+      "type": "boolean"
+     },
+     "type": "array"
+    },
+    "isImage": {
+     "description": "Array indicating whether each asset is an image (false for videos)",
+     "items": {
+      "type": "boolean"
+     },
+     "type": "array"
+    },
+    "isTrashed": {
+     "description": "Array indicating whether each asset is in the trash",
+     "items": {
+      "type": "boolean"
+     },
+     "type": "array"
+    },
+    "latitude": {
+     "description": "Array of latitude coordinates extracted from EXIF GPS data",
+     "items": {
+      "format": "double",
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "type": "array"
+    },
+    "livePhotoVideoId": {
+     "description": "Array of live photo video asset IDs (null for non-live photos)",
+     "items": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "type": "array"
+    },
+    "localOffsetHours": {
+     "description": "Array of UTC offset hours at the time each photo was taken. Positive values are east of UTC, negative values are west of UTC. Values may be fractional (e.g., 5.5 for +05:30, -9.75 for -09:45). Applying this offset to 'fileCreatedAt' will give you the time the photo was taken from the photographer's perspective.",
+     "items": {
+      "format": "double",
+      "type": "number"
+     },
+     "type": "array"
+    },
+    "longitude": {
+     "description": "Array of longitude coordinates extracted from EXIF GPS data",
+     "items": {
+      "format": "double",
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "type": "array"
+    },
+    "ownerId": {
+     "description": "Array of owner IDs for each asset",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "projectionType": {
+     "description": "Array of projection types for 360\u00b0 content (e.g., \"EQUIRECTANGULAR\", \"CUBEFACE\", \"CYLINDRICAL\")",
+     "items": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "type": "array"
+    },
+    "ratio": {
+     "description": "Array of aspect ratios (width/height) for each asset",
+     "items": {
+      "format": "double",
+      "type": "number"
+     },
+     "type": "array"
+    },
+    "stack": {
+     "description": "Array of stack information as [stackId, assetCount] tuples (null for non-stacked assets)",
+     "items": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "type": "array"
+    },
+    "thumbhash": {
+     "description": "Array of BlurHash strings for generating asset previews (base64 encoded)",
+     "items": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "type": "array"
+    },
+    "visibility": {
+     "description": "Array of visibility statuses for each asset (e.g., ARCHIVE, TIMELINE, HIDDEN, LOCKED)",
+     "items": {
+      "$ref": "#/components/schemas/AssetVisibility"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "createdAt",
+    "duration",
+    "fileCreatedAt",
+    "id",
+    "isFavorite",
+    "isImage",
+    "isTrashed",
+    "livePhotoVideoId",
+    "localOffsetHours",
+    "ownerId",
+    "projectionType",
+    "ratio",
+    "thumbhash",
+    "visibility"
+   ],
+   "type": "object"
+  },
+  "TimeBucketsResponseDto": {
+   "properties": {
+    "count": {
+     "description": "Number of assets in this time bucket",
+     "example": 42,
+     "maximum": 9007199254740991,
+     "minimum": -9007199254740991,
+     "type": "integer"
+    },
+    "timeBucket": {
+     "description": "Time bucket identifier in YYYY-MM-DD format representing the start of the time period",
+     "example": "2024-01-01",
+     "type": "string"
+    }
+   },
+   "required": [
+    "count",
+    "timeBucket"
+   ],
+   "type": "object"
+  },
+  "UserAdminResponseDto": {
+   "properties": {
+    "avatarColor": {
+     "$ref": "#/components/schemas/UserAvatarColor"
+    },
+    "clusterGroupId": {
+     "description": "Cluster group the user is a member of",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string",
+     "x-immich-history": [
+      {
+       "state": "Added",
+       "version": "v3.2.0"
+      }
+     ]
+    },
+    "createdAt": {
+     "description": "Creation date",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": "string"
+    },
+    "deletedAt": {
+     "description": "Deletion date",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "email": {
+     "description": "User email",
+     "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
+     "type": "string"
+    },
+    "id": {
+     "description": "User ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "isAdmin": {
+     "description": "Is admin user",
+     "type": "boolean"
+    },
+    "license": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/UserLicense"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "name": {
+     "description": "User name",
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "description": "Empty strings are deprecated; use null instead. In v5, null will be returned instead of an empty string, and empty strings will be rejected.",
+       "state": "Updated",
+       "version": "v4.0.0"
+      }
+     ]
+    },
+    "oauthId": {
+     "description": "OAuth ID",
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "description": "Empty strings are deprecated; use null instead. In v5, null will be returned instead of an empty string, and empty strings will be rejected.",
+       "state": "Updated",
+       "version": "v4.0.0"
+      }
+     ]
+    },
+    "profileChangedAt": {
+     "description": "Profile change date",
+     "format": "date-time",
+     "type": "string"
+    },
+    "profileImagePath": {
+     "description": "Profile image path",
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "description": "Empty strings are deprecated; use null instead. In v5, null will be returned instead of an empty string, and empty strings will be rejected.",
+       "state": "Updated",
+       "version": "v4.0.0"
+      }
+     ]
+    },
+    "quotaSizeInBytes": {
+     "description": "Storage quota in bytes",
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "quotaUsageInBytes": {
+     "description": "Storage usage in bytes",
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "shouldChangePassword": {
+     "description": "Require password change on next login",
+     "type": "boolean"
+    },
+    "status": {
+     "$ref": "#/components/schemas/UserStatus"
+    },
+    "storageLabel": {
+     "description": "Storage label",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "updatedAt": {
+     "description": "Last update date",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "avatarColor",
+    "clusterGroupId",
+    "createdAt",
+    "deletedAt",
+    "email",
+    "id",
+    "isAdmin",
+    "license",
+    "name",
+    "oauthId",
+    "profileChangedAt",
+    "profileImagePath",
+    "quotaSizeInBytes",
+    "quotaUsageInBytes",
+    "shouldChangePassword",
+    "status",
+    "storageLabel",
+    "updatedAt"
+   ],
+   "type": "object"
+  },
+  "UserAvatarColor": {
+   "description": "User avatar color",
+   "enum": [
+    "primary",
+    "pink",
+    "red",
+    "yellow",
+    "blue",
+    "green",
+    "purple",
+    "orange",
+    "gray",
+    "amber"
+   ],
+   "type": "string"
+  },
+  "UserLicense": {
+   "properties": {
+    "activatedAt": {
+     "description": "Activation date",
+     "example": "2024-01-01T00:00:00.000Z",
+     "format": "date-time",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+     "type": "string"
+    },
+    "activationKey": {
+     "description": "Activation key",
+     "type": "string"
+    },
+    "licenseKey": {
+     "description": "License key (format: /^IM(SV|CL)(-[\\dA-Za-z]{4}){8}$/)",
+     "pattern": "^IM(SV|CL)(-[\\dA-Za-z]{4}){8}$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "activatedAt",
+    "activationKey",
+    "licenseKey"
+   ],
+   "type": "object"
+  },
+  "UserPreferencesResponseDto": {
+   "properties": {
+    "albums": {
+     "$ref": "#/components/schemas/AlbumsResponse"
+    },
+    "appriseNotifications": {
+     "$ref": "#/components/schemas/AppriseNotificationsResponse"
+    },
+    "cast": {
+     "$ref": "#/components/schemas/CastResponse"
+    },
+    "download": {
+     "$ref": "#/components/schemas/DownloadResponse"
+    },
+    "emailNotifications": {
+     "$ref": "#/components/schemas/EmailNotificationsResponse"
+    },
+    "folders": {
+     "$ref": "#/components/schemas/FoldersResponse"
+    },
+    "memories": {
+     "$ref": "#/components/schemas/MemoriesResponse"
+    },
+    "people": {
+     "$ref": "#/components/schemas/PeopleResponse"
+    },
+    "purchase": {
+     "$ref": "#/components/schemas/PurchaseResponse"
+    },
+    "ratings": {
+     "$ref": "#/components/schemas/RatingsResponse"
+    },
+    "recentlyAdded": {
+     "$ref": "#/components/schemas/RecentlyAddedResponse"
+    },
+    "sharedLinks": {
+     "$ref": "#/components/schemas/SharedLinksResponse"
+    },
+    "tags": {
+     "$ref": "#/components/schemas/TagsResponse"
+    }
+   },
+   "required": [
+    "albums",
+    "appriseNotifications",
+    "cast",
+    "download",
+    "emailNotifications",
+    "folders",
+    "memories",
+    "people",
+    "purchase",
+    "ratings",
+    "recentlyAdded",
+    "sharedLinks",
+    "tags"
+   ],
+   "type": "object"
+  },
+  "UserResponseDto": {
+   "properties": {
+    "avatarColor": {
+     "$ref": "#/components/schemas/UserAvatarColor"
+    },
+    "email": {
+     "description": "User email",
+     "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
+     "type": "string"
+    },
+    "id": {
+     "description": "User ID",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+     "type": "string"
+    },
+    "name": {
+     "description": "User name",
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "description": "Empty strings are deprecated; use null instead. In v5, null will be returned instead of an empty string, and empty strings will be rejected.",
+       "state": "Updated",
+       "version": "v4.0.0"
+      }
+     ]
+    },
+    "profileChangedAt": {
+     "description": "Profile change date",
+     "format": "date-time",
+     "type": "string"
+    },
+    "profileImagePath": {
+     "description": "Profile image path",
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-immich-history": [
+      {
+       "description": "Empty strings are deprecated; use null instead. In v5, null will be returned instead of an empty string, and empty strings will be rejected.",
+       "state": "Updated",
+       "version": "v4.0.0"
+      }
+     ]
+    }
+   },
+   "required": [
+    "avatarColor",
+    "email",
+    "id",
+    "name",
+    "profileChangedAt",
+    "profileImagePath"
+   ],
+   "type": "object"
+  },
+  "UserStatus": {
+   "description": "User status",
+   "enum": [
+    "active",
+    "removing",
+    "deleted"
+   ],
+   "type": "string"
+  },
+  "ValidateAccessTokenResponseDto": {
+   "properties": {
+    "authStatus": {
+     "description": "Authentication status",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "authStatus"
+   ],
+   "type": "object"
+  }
+ }
+}
