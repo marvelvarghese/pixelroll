@@ -6,7 +6,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 |---|---|---|
 | PXO0 — the spec | | |
 | PXO1 — Licence, notice and attribution check | ✅ Shipped 2026-12-22 | [#33](https://github.com/marvelvarghese/pixelroll/pull/33) (`5469c98`), [#34](https://github.com/marvelvarghese/pixelroll/pull/34) |
-| PXO2 — Community files | ✅ Shipped 2026-12-22; two repository settings are the owner's (below) | this PR |
+| PXO2 — Community files | ✅ Shipped 2026-12-22; two repository settings are the owner's (below) | [#35](https://github.com/marvelvarghese/pixelroll/pull/35) |
 | PXO3 — Self-host guide | | |
 
 ## Departures from the design
