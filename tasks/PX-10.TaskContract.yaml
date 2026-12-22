@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-10
+  title: "The tenancy repository layer and lint rule, with a test lane proving cross-tenant reads fail"
+spec:
+  goal: "Every photos query goes through a layer that binds tenant_id from an authenticated context, the photos workers cannot write raw SQL, and a CI lane proves a cross-tenant read fails."
+  affects:
+    - "packages/photos-db/**"
+    - "tests/photos-db/**"
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+  doneWhen:
+    - "@saas/photos-db scopes every select, count, insert, update and delete by the context's tenant and refuses a caller-supplied tenant_id."
+    - "Only allow-listed tables and columns reach SQL as identifiers."
+    - "A lint rule fails the photos workers on any raw D1 call (prepare, batch, exec, dump)."
+    - "The photos-db-tests lane runs in CI on SQLite and includes a deliberate cross-tenant read that returns nothing."
+    - "The PX-7 sizing spike routes are removed; the health probe pings through the layer."
+  gates: []

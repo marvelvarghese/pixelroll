@@ -33,7 +33,8 @@
       "^@saas/contracts/(.*)$": "<rootDir>/../../packages/contracts/src/$1.ts",
       "^@photos-worker/(.*)$": "<rootDir>/../../apps/photos-worker/src/$1.ts",
       "^@storage-hub-worker/(.*)$": "<rootDir>/../../apps/storage-hub-worker/src/$1.ts",
-      "^cloudflare:workers$": "<rootDir>/src/stubs/cloudflare-workers.ts"
+      "^cloudflare:workers$": "<rootDir>/src/stubs/cloudflare-workers.ts",
+      "^@saas/photos-db$": "<rootDir>/../../packages/photos-db/src/index.ts"
     },
     "transform": {
       "^.+\\.ts$": [

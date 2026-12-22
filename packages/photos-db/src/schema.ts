@@ -1,0 +1,59 @@
+// The tables the tenancy layer may touch, and their columns. A query can only
+// name what is listed here, so no caller-supplied string reaches SQL as an
+// identifier. Every table carries tenant_id (design §1).
+
+export const CONTROL_TABLES = {
+  photos_library: ["id", "tenant_id", "name", "policy_id", "home_connection_id", "ai_optin", "created_at"],
+  photos_library_member: ["tenant_id", "library_id", "user_id", "role"],
+  storage_connection: [
+    "id", "tenant_id", "provider", "integration_ref", "label", "root_path", "mode", "role", "cap_bytes", "priority",
+    "failure_domain", "tier", "health_score", "breaker", "quota_used", "quota_total", "quota_read_at", "state",
+    "created_at", "updated_at",
+  ],
+  storage_pool: ["id", "tenant_id", "name", "strategy", "created_at"],
+  storage_pool_member: ["tenant_id", "pool_id", "connection_id"],
+  storage_policy: ["id", "tenant_id", "name", "version", "rules", "created_at"],
+  storage_transfer: [
+    "id", "tenant_id", "kind", "priority", "asset_id", "from_connection_id", "to_connection_id", "state", "attempts",
+    "error", "created_at", "updated_at",
+  ],
+} as const;
+
+export const INDEX_TABLES = {
+  photos_asset: [
+    "id", "tenant_id", "library_id", "owner_id", "checksum_sha1", "kind", "mime", "size_bytes", "original_name",
+    "taken_at", "tz", "width", "height", "duration_ms", "exif", "geo_lat", "geo_lon", "favourite", "archived",
+    "trashed_at", "visibility", "replica_state", "pipeline_state", "device_asset_id", "device_id", "created_at",
+    "updated_at",
+  ],
+  photos_bucket_count: ["tenant_id", "library_id", "bucket", "n"],
+  photos_derivative: ["id", "tenant_id", "asset_id", "kind", "model_id", "mime", "width", "height", "size_bytes", "created_at"],
+  photos_replica: [
+    "id", "tenant_id", "asset_id", "derivative_id", "connection_id", "path", "provider_checksum", "checksum_kind",
+    "sha256", "size_bytes", "state", "locked_until", "shard_index", "encrypted", "verified_at", "created_at",
+  ],
+  photos_album: ["id", "tenant_id", "owner_id", "name", "description", "cover_asset_id", "shared", "created_at", "updated_at"],
+  photos_album_asset: ["tenant_id", "album_id", "asset_id", "added_by", "added_at"],
+  photos_change: ["seq", "id", "tenant_id", "library_id", "entity", "entity_id", "op", "at"],
+  photos_device_cursor: ["tenant_id", "user_id", "device_id", "stream_type", "cursor", "acked_at"],
+  storage_file_entry: ["id", "tenant_id", "connection_id", "path", "size", "provider_checksum", "mtime", "seen_at"],
+} as const;
+
+export type ControlTable = keyof typeof CONTROL_TABLES;
+export type IndexTable = keyof typeof INDEX_TABLES;
+export type Table = ControlTable | IndexTable;
+
+const COLUMNS: Record<string, readonly string[]> = { ...CONTROL_TABLES, ...INDEX_TABLES };
+
+export function columnsOf(table: string): readonly string[] {
+  const cols = COLUMNS[table];
+  if (!cols) throw new TenancyError(`unknown table: ${table}`);
+  return cols;
+}
+
+export class TenancyError extends Error {
+  constructor(message: string) {
+    super(`tenancy: ${message}`);
+    this.name = "TenancyError";
+  }
+}
