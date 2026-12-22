@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-16
+  title: "Native photos API for assets, upload and timeline (design §2.1), and console pages: Connections and the minimal Library and Timeline view"
+spec:
+  goal: "A workspace owner sets up photos, adds storage connections, uploads photos that land as 2 of 2 copies on their own storage, and sees them in the console timeline."
+  affects:
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/web-console-next/**"
+    - "apps/api-edge/**"
+    - "packages/photos-db/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/photos-worker/**"
+    - "tests/photos-db/**"
+    - "tests/web-console-next/**"
+    - "tests/api-edge/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+  doneWhen:
+    - "POST …/photos/tenants sets up a tenant and its Photos library; GET …/tenants/current reads it."
+    - "Storage connections can be listed, added (proved by a test file first), changed and removed (409 not_drained while holding copies)."
+    - "An upload is placed by role, reserved in the ledger, written to every target, recorded with its copies and starts the pipeline."
+    - "The timeline lists month buckets and pages a bucket's assets; thumbnails, previews and originals are read from the user's storage."
+    - "The console has Storage (connections) and Photos (upload and timeline with copy counts) pages, deployed on stage and prod."
+  gates: []

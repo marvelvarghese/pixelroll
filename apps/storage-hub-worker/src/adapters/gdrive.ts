@@ -120,3 +120,14 @@ export class DriveAdapter implements StorageAdapter {
     if (!res.ok && res.status !== 404) throw new AdapterError(this.provider, res.status, `delete failed (${res.status})`);
   }
 }
+
+/** Creates a folder in the user's Drive (in the root) and returns its id. */
+export async function createDriveFolder(accessToken: string, name: string, fetchFn: FetchFn = (i, init) => fetch(i, init)): Promise<string> {
+  const res = await fetchFn(`${API}/files?fields=id`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ name, mimeType: "application/vnd.google-apps.folder" }),
+  });
+  if (!res.ok) throw new AdapterError("google-drive", res.status, `folder create failed (${res.status})`);
+  return ((await res.json()) as { id: string }).id;
+}

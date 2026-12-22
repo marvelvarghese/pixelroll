@@ -6,6 +6,8 @@ import { MANIFESTS } from "./manifests.js";
 import { handleDryRun } from "./dry-run.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { handleObject, handleReadFirst, OBJECT_RE, READ_FIRST_RE } from "./objects.js";
+import { handleStore, STORE_RE } from "./store.js";
+import { CONNECTION_RE, CONNECTIONS_RE, handleConnection, handleConnections } from "./connections.js";
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 
@@ -76,6 +78,8 @@ export async function route(request: Request, env: Env): Promise<Response> {
   if (internal === "photos-worker") {
     const obj = OBJECT_RE.exec(url.pathname);
     if (obj) return handleObject(request, env, obj[1]!, obj[2]!, requestId);
+    const st = STORE_RE.exec(url.pathname);
+    if (st) return handleStore(request, env, st[1]!, st[2]!, requestId);
     const rf = READ_FIRST_RE.exec(url.pathname);
     if (rf) {
       if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
@@ -122,6 +126,21 @@ export async function route(request: Request, env: Env): Promise<Response> {
     const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, dry[1]!, requestId);
     if (denied) return denied;
     return handleDryRun(env, dry[1]!, actorId, await request.json().catch(() => null), requestId);
+  }
+
+  const conns = CONNECTIONS_RE.exec(url.pathname);
+  if (conns && actorId) {
+    const actor = { id: actorId, type: request.headers.get("x-actor-subject-type") ?? "user" };
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, conns[1]!, requestId);
+    if (denied) return denied;
+    return handleConnections(request, env, conns[1]!, actorId, requestId);
+  }
+  const conn = CONNECTION_RE.exec(url.pathname);
+  if (conn && actorId) {
+    const actor = { id: actorId, type: request.headers.get("x-actor-subject-type") ?? "user" };
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, conn[1]!, requestId);
+    if (denied) return denied;
+    return handleConnection(request, env, conn[1]!, conn[2]!, actorId, requestId);
   }
 
   const gdrive = GDRIVE_CONNECT_RE.exec(url.pathname);

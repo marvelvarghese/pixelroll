@@ -167,6 +167,26 @@ export class Transport {
     return { data: parsed as T, meta: { requestId } };
   }
 
+  /**
+   * An authorized request with a raw body and a raw response, for bytes
+   * (photo uploads, thumbnails, originals). The caller reads the Response;
+   * a non-2xx is thrown as a PixelRollError like any other call.
+   */
+  async raw(method: string, path: string, init: { body?: BodyInit; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<Response> {
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(this.defaultHeaders)) headers.set(k, v);
+    if (this.auth) applyAuth(headers, this.auth);
+    const requestId = generateRequestId();
+    headers.set("x-request-id", requestId);
+    for (const [k, v] of Object.entries(init.headers ?? {})) headers.set(k, v);
+    const req: RequestInit = { method, headers };
+    if (init.body !== undefined) req.body = init.body;
+    if (init.signal !== undefined) req.signal = init.signal;
+    const response = await this.fetchImpl(this.buildUrl(path, undefined), req);
+    if (!response.ok) throw await decodeError(response, requestId);
+    return response;
+  }
+
   private buildUrl(
     path: string,
     query: Record<string, string | number | undefined> | undefined,

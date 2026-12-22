@@ -3,6 +3,20 @@ import { requireMember } from "./access.js";
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 import { probeDb, probeImages, probeIndexShards, probeMedia, probeStorageHub } from "./probes.js";
+import {
+  ASSET_RE,
+  ASSETS_RE,
+  BUCKET_RE,
+  BUCKETS_RE,
+  handleAsset,
+  handleBucket,
+  handleBuckets,
+  handleCurrentTenant,
+  handleEnsureTenant,
+  handleUpload,
+  TENANT_CURRENT_RE,
+  TENANTS_RE,
+} from "./library.js";
 
 const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/photos\/health$/;
 
@@ -41,6 +55,23 @@ export async function route(request: Request, env: Env): Promise<Response> {
       checks: { controlShard, indexShards, images, media, workflow, storageHub },
     };
     return successResponse(data, requestId);
+  }
+
+  const routes: [RegExp, string[], (m: RegExpExecArray) => Promise<Response>][] = [
+    [TENANTS_RE, ["POST"], (m) => handleEnsureTenant(env, m[1]!, actor.id, requestId)],
+    [TENANT_CURRENT_RE, ["GET"], (m) => handleCurrentTenant(env, m[1]!, actor.id, requestId)],
+    [ASSETS_RE, ["POST"], (m) => handleUpload(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [BUCKETS_RE, ["GET"], (m) => handleBuckets(env, m[1]!, m[2]!, actor.id, requestId)],
+    [BUCKET_RE, ["GET"], (m) => handleBucket(request, env, m[1]!, m[2]!, m[3]!, actor.id, requestId)],
+    [ASSET_RE, ["GET"], (m) => handleAsset(env, m[1]!, m[2]!, m[3], actor.id, requestId)],
+  ];
+  for (const [ROUTE_RE, methods, handler] of routes) {
+    const m = ROUTE_RE.exec(url.pathname);
+    if (!m) continue;
+    if (!methods.includes(request.method)) return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, m[1]!, requestId);
+    if (denied) return denied;
+    return handler(m);
   }
 
   return errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);
