@@ -28,5 +28,20 @@ export const photosControlManifest: MigrationManifest = {
 
 export const photosIndexManifest: MigrationManifest = {
   version: 1,
-  migrations: [],
+  migrations: [
+    {
+      id: "photos_index_000_tracking",
+      context: "control",
+      path: "photos-index/000_tracking/up.sql",
+      checksum: "c7f11499fa82d6fd2baa1af7fc75eeb73cd7be252af2e56841509c66001d638b",
+      description: "Migration tracking table for a photos index shard",
+    },
+    {
+      id: "photos_index_001_core",
+      context: "photos",
+      path: "photos-index/001_photos_index_core/up.sql",
+      checksum: "634466f3607f93e43003d74c2f1c4c5ae0f46ed516bbbd64123056f471f84058",
+      description: "Photos index shard: assets, bucket counts, derivatives, replicas, albums, change feed, device cursors, file index",
+    },
+  ],
 };

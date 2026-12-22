@@ -135,6 +135,26 @@ resource "cloudflare_d1_database" "photos_idx_00" {
   name       = "${local.database_name}-photos-idx-00"
 }
 
+# Shards 01-03 (PX-9): design §1.5 starts with four. PX-7 measured 520 bytes
+# per asset, about 19M assets per shard; new tenants go to the next shard once
+# one passes 8 GB (risk PX-B). Adding a shard is this block, its wiring key and
+# a binding; no data moves.
+
+resource "cloudflare_d1_database" "photos_idx_01" {
+  account_id = var.cloudflare_account_id
+  name       = "${local.database_name}-photos-idx-01"
+}
+
+resource "cloudflare_d1_database" "photos_idx_02" {
+  account_id = var.cloudflare_account_id
+  name       = "${local.database_name}-photos-idx-02"
+}
+
+resource "cloudflare_d1_database" "photos_idx_03" {
+  account_id = var.cloudflare_account_id
+  name       = "${local.database_name}-photos-idx-03"
+}
+
 # --- Wiring manifest (BF5, via orun secrets) ---
 #
 # The consumable outputs are published by the composition's wire-secrets step
@@ -151,6 +171,9 @@ output "wiring" {
     photos_control_id  = cloudflare_d1_database.photos_control.id
     photos_idx_00_id   = cloudflare_d1_database.photos_idx_00.id
     photos_idx_00_name = cloudflare_d1_database.photos_idx_00.name
+    photos_idx_01_id   = cloudflare_d1_database.photos_idx_01.id
+    photos_idx_02_id   = cloudflare_d1_database.photos_idx_02.id
+    photos_idx_03_id   = cloudflare_d1_database.photos_idx_03.id
   })
 }
 
