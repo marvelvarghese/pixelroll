@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-4
+  title: "Thumbnails and timeline speed: Images transforms served through the Cache API, measured"
+spec:
+  goal: "photos-worker renders thumbnails with the Images binding, serves repeats from the Cache API, and reports cold and warm p50/p95 latency on stage."
+  affects:
+    - "apps/photos-worker/**"
+    - "tests/photos-worker/**"
+    - "docs/spikes/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "GET …/photos/spike/thumbs/{n}?size= returns a WebP thumbnail with x-pixelroll-cache and Server-Timing (source, transform)."
+    - "A repeat request for the same org, asset and size is served from the cache; the cache key includes the org."
+    - "POST …/photos/spike/thumbs:bench returns cold and warm p50/p95 measured inside the Worker."
+    - "Measured stage numbers (in-Worker and end to end) are recorded in docs/spikes/phase-0.md, in this PR or the next PX1 one."
+    - "Spike routes answer 404 on prod."
+  gates: []
