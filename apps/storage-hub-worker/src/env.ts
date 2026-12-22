@@ -10,5 +10,9 @@ export interface Env extends ShardEnv {
   CONNECTION_GOVERNOR?: DurableObjectNamespace;
   /** membership-worker: is the actor a member of the org. */
   MEMBERSHIP_WORKER?: Fetcher;
+  /** The platform database, for the audit trail only. */
+  PLATFORM_DB?: D1Database;
+  /** notifications-worker: "reconnect …" emails. */
+  NOTIFICATIONS_WORKER?: Fetcher;
   ENVIRONMENT: string;
 }

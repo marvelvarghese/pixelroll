@@ -2,7 +2,9 @@ import { controlScope, indexScope, newId, resolveTenant, type TenantContext } fr
 import type { StorageConnection } from "@saas/contracts/photos";
 import { createDriveFolder, s3PresetForEndpoint } from "@saas/storage-adapters";
 import { adapterFrom, CustodyError, mintCredential, revokeCredential, storeCredential } from "./custody.js";
+import { audit } from "./alerts.js";
 import type { Env } from "./env.js";
+import { saveHealth } from "./health.js";
 import { errorResponse, successResponse } from "./http.js";
 import { manifest, MANIFESTS } from "./manifests.js";
 import { ledgerFor } from "./pool-ledger.js";
@@ -39,7 +41,19 @@ export interface ConnectionRow {
   created_at: number;
 }
 
-export function toWire(r: ConnectionRow): StorageConnection {
+export interface HealthRow {
+  connection_id: string;
+  created_by: string | null;
+  breaker_reason: "auth" | "unavailable" | null;
+  latency_ms: number | null;
+  checked_at: number | null;
+}
+
+export function healthOf(env: Env, ctx: TenantContext, connectionId: string): Promise<HealthRow | null> {
+  return controlScope(env, ctx).first<HealthRow>("storage_connection_health", { connection_id: connectionId });
+}
+
+export function toWire(r: ConnectionRow, h: HealthRow | null = null): StorageConnection {
   const domain = JSON.parse(r.failure_domain || "{}") as { account?: string; access?: string };
   const oauth = manifest(r.provider)?.connect === "oauth";
   return {
@@ -57,11 +71,21 @@ export function toWire(r: ConnectionRow): StorageConnection {
     tier: r.tier,
     healthScore: r.health_score,
     breaker: r.breaker,
+    breakerReason: r.breaker === "closed" ? null : (h?.breaker_reason ?? null),
+    latencyMs: h?.latency_ms ?? null,
+    checkedAt: h?.checked_at ? new Date(h.checked_at).toISOString() : null,
     quotaUsed: r.quota_used,
     quotaTotal: r.quota_total,
     state: r.state,
     createdAt: new Date(r.created_at).toISOString(),
   };
+}
+
+/** The signed-in person, as api-edge authenticated them. */
+export interface Actor {
+  id: string;
+  type: string;
+  email: string | null;
 }
 
 async function tenant(env: Env, org: string, actorId: string, requestId: string): Promise<TenantContext | Response> {
@@ -74,13 +98,15 @@ function fail(err: unknown, requestId: string): Response {
   return errorResponse("connection_check_failed", `The connection did not accept a test file: ${err instanceof Error ? err.message : String(err)}`, 422, requestId);
 }
 
-export async function handleConnections(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
+export async function handleConnections(request: Request, env: Env, org: string, actor: Actor, requestId: string): Promise<Response> {
+  const actorId = actor.id;
   const ctx = await tenant(env, org, actorId, requestId);
   if (ctx instanceof Response) return ctx;
   const scope = controlScope(env, ctx);
   if (request.method === "GET") {
     const rows = await scope.select<ConnectionRow>("storage_connection", { state: { not: "removed" } }, { orderBy: [["created_at", "asc"]] });
-    return successResponse(rows.map(toWire), requestId);
+    const health = new Map((await scope.select<HealthRow>("storage_connection_health")).map((h) => [h.connection_id, h]));
+    return successResponse(rows.map((r) => toWire(r, health.get(r.id) ?? null)), requestId);
   }
   if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
 
@@ -155,18 +181,21 @@ export async function handleConnections(request: Request, env: Env, org: string,
     updated_at: now,
   });
   if (env.POOL_LEDGER) await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call({ op: "set", connectionId: id, capBytes, usedBytes: 0 });
-  const row = await scope.first<ConnectionRow>("storage_connection", { id });
-  return successResponse(toWire(row!), requestId, 201);
+  await saveHealth(env, ctx, id, { created_by: actorId, alert_email: actor.email, checked_at: now });
+  const row = (await scope.first<ConnectionRow>("storage_connection", { id }))!;
+  await audit(env, ctx, "storage.connection.created", row, `Storage connection "${row.label}" added`, { actor, requestId, payload: { role: row.role } });
+  return successResponse(toWire(row, await healthOf(env, ctx, id)), requestId, 201);
 }
 
-export async function handleConnection(request: Request, env: Env, org: string, connectionId: string, actorId: string, requestId: string): Promise<Response> {
+export async function handleConnection(request: Request, env: Env, org: string, connectionId: string, actor: Actor, requestId: string): Promise<Response> {
+  const actorId = actor.id;
   const ctx = await tenant(env, org, actorId, requestId);
   if (ctx instanceof Response) return ctx;
   const scope = controlScope(env, ctx);
   const row = await scope.first<ConnectionRow>("storage_connection", { id: connectionId, state: { not: "removed" } });
   if (!row) return errorResponse("not_found", "No such connection", 404, requestId);
 
-  if (request.method === "GET") return successResponse(toWire(row), requestId);
+  if (request.method === "GET") return successResponse(toWire(row, await healthOf(env, ctx, connectionId)), requestId);
 
   if (request.method === "PATCH") {
     const b = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
@@ -195,7 +224,9 @@ export async function handleConnection(request: Request, env: Env, org: string, 
       const u = await ledger.call<{ usedBytes: number }>({ op: "usage", connectionId });
       await ledger.call({ op: "set", connectionId, capBytes: patch.cap_bytes as number | null, usedBytes: u.usedBytes });
     }
-    return successResponse(toWire((await scope.first<ConnectionRow>("storage_connection", { id: connectionId }))!), requestId);
+    const changed = Object.keys(patch).filter((k) => k !== "updated_at");
+    if (changed.length) await audit(env, ctx, "storage.connection.updated", row, `Storage connection "${row.label}" changed`, { actor, requestId, payload: { changed } });
+    return successResponse(toWire((await scope.first<ConnectionRow>("storage_connection", { id: connectionId }))!, await healthOf(env, ctx, connectionId)), requestId);
   }
 
   if (request.method === "DELETE") {
@@ -208,6 +239,9 @@ export async function handleConnection(request: Request, env: Env, org: string, 
     }
     await scope.update("storage_connection", { id: connectionId }, { state: "removed", updated_at: Date.now() });
     await revokeCredential(env.INTEGRATIONS_WORKER, org, row.integration_ref, requestId).catch(() => undefined);
+    // Nobody is to be written to about a connection that is gone.
+    await saveHealth(env, ctx, connectionId, { alert_email: null });
+    await audit(env, ctx, "storage.connection.removed", row, `Storage connection "${row.label}" removed`, { actor, requestId });
     return successResponse({ id: connectionId, state: "removed" }, requestId);
   }
   return errorResponse("unsupported", "Method not allowed", 405, requestId);

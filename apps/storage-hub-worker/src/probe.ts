@@ -1,12 +1,15 @@
 import type { ConnectionProbe, ConnectionProbeReport, ProbeKind } from "@saas/contracts/photos";
-import { controlScope, newId, resolveTenant, type TenantContext } from "@saas/photos-db";
+import { contextForTenant, controlScope, newId, resolveTenant, type TenantContext } from "@saas/photos-db";
 import { AdapterError, type StorageAdapter } from "@saas/storage-adapters";
-import { CHECK_KEY, toWire, type ConnectionRow } from "./connections.js";
+import { CHECK_KEY, healthOf, toWire, type ConnectionRow } from "./connections.js";
 import { CustodyError } from "./custody.js";
+import type { Who } from "./connection-governor.js";
 import type { Env } from "./env.js";
 import { outcomeOf } from "./governed.js";
+import { PRIORITY } from "./governor.js";
+import { breakerChanged, refreshScore, saveHealth } from "./health.js";
 import { errorResponse, successResponse } from "./http.js";
-import { connectionAdapter, governorOf, recordBreaker } from "./objects.js";
+import { connectionAdapter, governorOf } from "./objects.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { DEFAULT_POOL } from "./store.js";
 
@@ -35,8 +38,16 @@ async function timed(kind: ProbeKind, work: () => Promise<void>, onError?: (err:
   }
 }
 
-/** Runs the checks and records them; the connection's stored quota is refreshed. */
-export async function probeConnection(env: Env, ctx: TenantContext, row: ConnectionRow, requestId: string): Promise<ConnectionProbeReport> {
+/** How long a connection's checks are kept. */
+const KEEP_MS = 90 * 24 * 60 * 60 * 1000;
+
+/**
+ * Runs the checks and records them; the connection's quota, latency and score
+ * are refreshed. One a person asked for goes past an open breaker, and closes
+ * it when it passes. One on schedule takes its turn like any other call, so it
+ * is the trial that an open breaker waits for.
+ */
+export async function probeConnection(env: Env, ctx: TenantContext, row: ConnectionRow, requestId: string, opts: { scheduled?: boolean } = {}): Promise<ConnectionProbeReport> {
   const scope = controlScope(env, ctx);
   const results: Omit<ConnectionProbe, "id" | "at">[] = [];
   let adapter: StorageAdapter | null = null;
@@ -46,7 +57,7 @@ export async function probeConnection(env: Env, ctx: TenantContext, row: Connect
   let refusal: unknown = null;
   results.push(
     await timed("auth", async () => {
-      adapter = (await connectionAdapter(env, ctx, row.id, requestId, { ungoverned: true })).adapter;
+      adapter = (await connectionAdapter(env, ctx, row.id, requestId, opts.scheduled ? { priority: PRIORITY.background } : { ungoverned: true })).adapter;
       checksumKind = adapter.capabilities.checksumKind;
       await adapter.list({ limit: 1 });
     }, (err) => (refusal = err)),
@@ -77,10 +88,11 @@ export async function probeConnection(env: Env, ctx: TenantContext, row: Connect
 
   // The breaker learns from a check too: one that passes closes it, a lost credential opens it.
   const governor = governorOf(env, ctx, row);
-  if (governor) {
+  if (governor && !opts.scheduled) {
     const ok = results.every((r) => r.ok);
-    const change = ok ? await governor.reset().catch(() => null) : outcomeOf(refusal).outcome === "auth" && refusal ? await governor.report(null, "auth").catch(() => null) : null;
-    if (change && change.breaker !== row.breaker) await recordBreaker(env, ctx, row.id, change.breaker);
+    const lost = refusal !== null && outcomeOf(refusal).outcome === "auth";
+    const change = ok ? await governor.reset().catch(() => null) : lost ? await governor.report(null, "auth").catch(() => null) : null;
+    if (change) await breakerChanged(env, ctx, row.id, change.breaker, change.breaker === "open" ? "auth" : null);
   }
 
   const at = Date.now();
@@ -91,9 +103,13 @@ export async function probeConnection(env: Env, ctx: TenantContext, row: Connect
   if (results.some((r) => r.kind === "quota" && r.ok)) {
     statements.push(scope.updateStatement("storage_connection", { id: row.id }, { quota_used: quota.usedBytes, quota_total: quota.totalBytes, quota_read_at: at, updated_at: at }));
   }
+  statements.push(scope.deleteStatement("storage_connection_probe", { connection_id: row.id, at: { lt: at - KEEP_MS } }));
   await scope.atomically(statements);
+  const latency = results.find((r) => r.kind === "latency" && r.ok)?.latencyMs;
+  await saveHealth(env, ctx, row.id, { checked_at: at, ...(latency === undefined ? {} : { latency_ms: latency }) });
+  await refreshScore(env, ctx, row.id, governor ? await governor.state().catch(() => null) : null);
   const fresh = (await scope.first<ConnectionRow>("storage_connection", { id: row.id })) ?? row;
-  return { connection: toWire(fresh), ok: probes.every((p) => p.ok), checksumKind: checksumKind || "unknown", quota, probes };
+  return { connection: toWire(fresh, await healthOf(env, ctx, row.id)), ok: probes.every((p) => p.ok), checksumKind: checksumKind || "unknown", quota, probes };
 }
 
 export async function handleProbe(env: Env, org: string, connectionId: string, actorId: string, requestId: string): Promise<Response> {
@@ -102,4 +118,27 @@ export async function handleProbe(env: Env, org: string, connectionId: string, a
   const row = await controlScope(env, ctx).first<ConnectionRow>("storage_connection", { id: connectionId, state: { not: "removed" } });
   if (!row) return errorResponse("not_found", "No such connection", 404, requestId);
   return successResponse(await probeConnection(env, ctx, row, requestId), requestId);
+}
+
+/** The governor's alarm: checks its connection, and says whether to go on doing so. */
+export async function scheduledCheck(env: Env, who: Who): Promise<boolean> {
+  const ctx = await contextForTenant(env, who.tenantId, "alarm:connection-governor");
+  const row = ctx ? await controlScope(env, ctx).first<ConnectionRow>("storage_connection", { id: who.connectionId }) : null;
+  if (!ctx || !row || row.state === "removed") return false;
+  // A paused connection is left alone; it is checked again once it is resumed.
+  if (row.state !== "paused") await probeConnection(env, ctx, row, `check_${who.connectionId}`, { scheduled: true });
+  return true;
+}
+
+export const PROBES_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/(con_[0-9A-HJKMNP-TV-Z]{26})\/probes$/;
+
+/** GET …/connections/{con}/probes: its health history, newest first. */
+export async function handleProbes(env: Env, org: string, connectionId: string, actorId: string, requestId: string): Promise<Response> {
+  const ctx = await resolveTenant(env, org, actorId);
+  if (!ctx) return errorResponse("tenant_not_found", "Set up photos for this workspace first", 404, requestId);
+  const scope = controlScope(env, ctx);
+  if (!(await scope.first("storage_connection", { id: connectionId, state: { not: "removed" } }))) return errorResponse("not_found", "No such connection", 404, requestId);
+  const rows = await scope.select<{ id: string; kind: ProbeKind; ok: number; latency_ms: number; error: string | null; at: number }>("storage_connection_probe", { connection_id: connectionId }, { orderBy: [["at", "desc"], ["id", "asc"]], limit: 200 });
+  const data: ConnectionProbe[] = rows.map((r) => ({ id: r.id, kind: r.kind, ok: r.ok === 1, latencyMs: r.latency_ms, error: r.error, at: new Date(r.at).toISOString() }));
+  return successResponse(data, requestId);
 }

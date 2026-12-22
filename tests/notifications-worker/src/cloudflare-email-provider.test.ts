@@ -193,6 +193,11 @@ describe("email templates", () => {
 
   test("returns null for unknown template keys", () => {
     expect(renderEmailTemplate("nope.unknown", {})).toBeNull();
+    const reconnect = renderEmailTemplate("storage.connection.reconnect", { label: "<b>Drive</b>\r\nBcc: x", trippedAt: "2026-12-22T10:00:00Z" }, { brandName: "PixelRoll" })!;
+    expect(reconnect.subject).toBe("Reconnect <b>Drive</b> Bcc: x to PixelRoll");
+    expect(reconnect.html).toContain("&lt;b&gt;Drive&lt;/b&gt;");
+    expect(reconnect.html).not.toContain("<b>Drive");
+    expect(reconnect.text).toContain("Tue, 22 Dec 2026 10:00:00 GMT");
   });
 });
 

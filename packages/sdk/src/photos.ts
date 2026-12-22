@@ -1,4 +1,5 @@
 import type {
+  ConnectionProbe,
   ConnectionProbeReport,
   PhotoAsset,
   PhotosHealth,
@@ -118,6 +119,11 @@ export class PhotosClient {
   /** POST …/storage/connections/:con:probe: checks its credential, quota, speed and a write. */
   probeConnection(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<ConnectionProbeReport> {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}:probe` }, opts);
+  }
+
+  /** GET …/storage/connections/:con/probes: its health history, newest first. */
+  connectionProbes(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<ConnectionProbe[]> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/probes` }, opts);
   }
 
   /** DELETE …/storage/connections/:con (409 not_drained while it holds copies). */

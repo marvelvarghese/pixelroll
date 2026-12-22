@@ -7,7 +7,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXH0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXH1 — Adapter contract and S3 at full breadth | ⚠️ Shipped 2026-12-22; the check on real R2 and B2 buckets is the owner's (below) | [#41](https://github.com/marvelvarghese/pixelroll/pull/41), [#42](https://github.com/marvelvarghese/pixelroll/pull/42) |
 | PXH2 — Drive, Dropbox, OneDrive, WebDAV | ⚠️ Built; the checks on real accounts are the owner's (below) | [#43](https://github.com/marvelvarghese/pixelroll/pull/43), [#44](https://github.com/marvelvarghese/pixelroll/pull/44), [#45](https://github.com/marvelvarghese/pixelroll/pull/45), [#46](https://github.com/marvelvarghese/pixelroll/pull/46) |
-| PXH3 — Governor, health and management | In progress: the governor (PXH-8) built | this PR |
+| PXH3 — Governor, health and management | In progress: the governor (PXH-8), health and checks (PXH-9) built | [#47](https://github.com/marvelvarghese/pixelroll/pull/47), and this PR |
 | PXH4 — File index and transfers | | |
 | PXH5 — Second-wave providers | | |
 
@@ -21,6 +21,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXH-6, OneDrive.** Personal and work or school accounts through Microsoft Graph. Files go to PixelRoll's folder under Apps; full access adds read-only permission for the rest. Upload sessions, the change list, quota and `quickXorHash`. The access token is sent to Graph only.
 - **PXH-7, WebDAV.** Presets for Nextcloud, ownCloud, Synology and Koofr build the address from a server name. Large files are streamed under a temporary name and moved into place whole. Nextcloud is asked to hash what it wrote, which proves a copy; elsewhere a copy is proven by reading it back. The suite runs on a real WsgiDAV in CI. Forms for typed-in credentials are now built from the provider's manifest.
 - **PXH-8, the governor.** One Durable Object per connection paces every provider call. A 429 halves its rate, once for a burst of them, and success raises it again, up to four times the manifest's hint. Lost access opens the breaker at once, five outages in a row open it too, and one trial request after a wait that doubles from 30 seconds to an hour decides whether it closes. A tripped connection is not called, so reads go to another copy. A throttled call is tried again before anyone hears of it.
+- **PXH-9, health.** A score from 0 to 1 from recent checks, pace, latency and free space. Each governor's alarm checks its connection every six hours, or when an open breaker's next trial is due, so a connection comes back by itself after an outage. A lost credential sends one email to whoever connected it. Connection events are in the workspace's audit trail.
 
 ## Open for the owner
 - **PXH1: R2 and B2 on stage.** On the console's Storage page add one R2 and one B2 bucket with a cap set, then press Check on each. R2 needs the account ID and an R2 API token with Object Read & Write on the bucket; B2 needs the region and an application key. No secret or redirect URI has to be set up first.
@@ -39,3 +40,5 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - Dropbox needs two registered apps for its two access levels, because Dropbox fixes how much an app sees when it is registered.
 - A renamed folder in OneDrive does not rename its files in the change list (Graph reports only the folder), so their names in the file index are right again after the next full listing. Files are known by id, so nothing is lost meanwhile.
 - WebDAV has no change list, so its file index is refreshed by full listings.
+- Checks run on the governor's alarm, not a cron, so each connection has its own schedule and an open breaker is tried exactly when it is due.
+- The design's `connection.health_changed` webhook goes out as `storage.connection.tripped` and `storage.connection.restored`: the webhooks worker sends every event in the log to matching subscriptions, so the storage events need no second name. Delivery to a real endpoint has not been tried.
