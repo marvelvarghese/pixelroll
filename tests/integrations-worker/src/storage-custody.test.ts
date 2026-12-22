@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import {
-  handleGoogleCallback,
-  handleGoogleStart,
   handleMintCredential,
+  handleOAuthCallback,
+  handleOAuthStart,
   handleRevokeCredential,
   handleStoreCredential,
   validateS3,
@@ -15,11 +16,12 @@ import type { Env } from "@integrations-worker/env";
 // The custody migration on real SQLite (node:sqlite), behind a small D1 shim.
 type Db = { exec(sql: string): void; prepare(sql: string): { run(...p: unknown[]): { changes: number | bigint }; all(...p: unknown[]): unknown[] } };
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as { DatabaseSync: new (p: string) => Db };
-const MIGRATION = resolve(dirname(fileURLToPath(import.meta.url)), "../../../packages/db/src/migrations/200_integrations_storage_credentials/up.sql");
+const migration = (id: string) => readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../../packages/db/src/migrations", id, "up.sql"), "utf8");
 
 function platformDb() {
   const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(MIGRATION, "utf8"));
+  db.exec(migration("200_integrations_storage_credentials"));
+  db.exec(migration("210_integrations_storage_grants"));
   const stmt = (sql: string, params: unknown[] = []) => ({
     bind: (...p: unknown[]) => stmt(sql, p),
     first: async () => (db.prepare(sql).all(...params)[0] ?? null),
@@ -49,7 +51,7 @@ describe("S3 credential custody", () => {
     const out = await data(res);
     expect(out.ref).toMatch(/^isc_[0-9a-f]{32}$/);
     expect(out.facts).toEqual({ endpoint: "https://acc.r2.cloudflarestorage.com", bucket: "my-photos", region: "auto", accessKeyIdHint: "…1234" });
-    const dump = JSON.stringify(raw.prepare("SELECT * FROM integrations_storage_credentials").all());
+    const dump = JSON.stringify(raw.prepare("SELECT * FROM integrations_storage_grants").all());
     expect(dump).not.toContain("super-secret-value");
     expect(dump).not.toContain("AKIA1234");
   });
@@ -81,7 +83,7 @@ describe("S3 credential custody", () => {
     const { raw, d1 } = platformDb();
     const res = await handleStoreCredential(post({ orgId: ORG, actorId: "u", provider: "s3-compatible", credentials: S3 }), env(d1, { STORAGE_CREDENTIALS_KEY: undefined }), "r");
     expect(res.status).toBe(503);
-    expect(raw.prepare("SELECT count(*) AS n FROM integrations_storage_credentials").all()).toEqual([{ n: 0 }]);
+    expect(raw.prepare("SELECT count(*) AS n FROM integrations_storage_grants").all()).toEqual([{ n: 0 }]);
   });
 });
 
@@ -90,13 +92,13 @@ describe("Google Drive OAuth", () => {
 
   it("is 409 provider_not_configured until the owner registers a client", async () => {
     const { d1 } = platformDb();
-    const res = await handleGoogleStart(post({ orgId: ORG, actorId: "u" }), env(d1), "r");
+    const res = await handleOAuthStart("google-drive", post({ orgId: ORG, actorId: "u" }), env(d1), "r");
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("provider_not_configured");
   });
 
   async function start(d1: D1Database) {
-    const { url } = await data(await handleGoogleStart(post({ orgId: ORG, actorId: "usr_1", returnTo: "/storage/connections" }), env(d1, google), "r"));
+    const { url } = await data(await handleOAuthStart("google-drive", post({ orgId: ORG, actorId: "usr_1", returnTo: "/storage/connections" }), env(d1, google), "r"));
     return new URL(String(url));
   }
 
@@ -108,7 +110,7 @@ describe("Google Drive OAuth", () => {
     expect(u.searchParams.get("access_type")).toBe("offline");
     expect(u.searchParams.get("redirect_uri")).toBe("https://api.test/ingress/google-drive/callback");
     const state = u.searchParams.get("state")!;
-    expect(JSON.stringify(raw.prepare("SELECT * FROM integrations_storage_oauth_states").all())).not.toContain(state);
+    expect(JSON.stringify(raw.prepare("SELECT * FROM integrations_storage_connects").all())).not.toContain(state);
   });
 
   it("exchanges the code once, stores the refresh token encrypted, and returns to the console with the ref", async () => {
@@ -117,28 +119,28 @@ describe("Google Drive OAuth", () => {
     const idToken = `x.${btoa(JSON.stringify({ email: "me@example.com" }))}.y`;
     const google200 = async () => Response.json({ refresh_token: "1//refresh-secret", id_token: idToken });
     const cb = (s: string) => new Request(`https://api.test/ingress/google-drive/callback?code=abc&state=${s}`);
-    const res = await handleGoogleCallback(cb(state), env(d1, google), "r", google200);
+    const res = await handleOAuthCallback("google-drive", cb(state), env(d1, google), "r", google200);
     expect(res.status).toBe(302);
     const loc = new URL(res.headers.get("location")!);
     expect(loc.origin + loc.pathname).toBe("https://console.test/storage/connections");
     expect(loc.searchParams.get("storageCredential")).toMatch(/^isc_/);
-    const dump = JSON.stringify(raw.prepare("SELECT * FROM integrations_storage_credentials").all());
+    const dump = JSON.stringify(raw.prepare("SELECT * FROM integrations_storage_grants").all());
     expect(dump).not.toContain("refresh-secret");
     expect(dump).toContain("me@example.com");
     // Single use.
-    expect((await handleGoogleCallback(cb(state), env(d1, google), "r", google200)).status).toBe(400);
+    expect((await handleOAuthCallback("google-drive", cb(state), env(d1, google), "r", google200)).status).toBe(400);
   });
 
   it("refuses a forged state", async () => {
     const { d1 } = platformDb();
-    const res = await handleGoogleCallback(new Request(`https://api.test/cb?code=abc&state=${"f".repeat(64)}`), env(d1, google), "r", async () => Response.json({}));
+    const res = await handleOAuthCallback("google-drive", new Request(`https://api.test/cb?code=abc&state=${"f".repeat(64)}`), env(d1, google), "r", async () => Response.json({}));
     expect(res.status).toBe(400);
   });
 
   it("mints a fresh access token from the stored grant", async () => {
     const { d1 } = platformDb();
     const state = (await start(d1)).searchParams.get("state")!;
-    const res = await handleGoogleCallback(new Request(`https://api.test/cb?code=abc&state=${state}`), env(d1, google), "r", async () => Response.json({ refresh_token: "1//r" }));
+    const res = await handleOAuthCallback("google-drive", new Request(`https://api.test/cb?code=abc&state=${state}`), env(d1, google), "r", async () => Response.json({ refresh_token: "1//r" }));
     const ref = new URL(res.headers.get("location")!).searchParams.get("storageCredential")!;
     const sent: string[] = [];
     const minted = await data(
@@ -147,4 +149,114 @@ describe("Google Drive OAuth", () => {
     expect(minted).toMatchObject({ kind: "oauth", accessToken: "ya29.fresh", expiresIn: 3599 });
     expect(sent[0]).toContain("refresh_token=1%2F%2Fr");
   });
+
+  const cb = (state: string) => new Request(`https://api.test/ingress/google-drive/callback?code=abc&state=${state}`);
+  async function connected(d1: D1Database, answer: Record<string, unknown> = { refresh_token: "1//r1" }) {
+    const state = (await start(d1)).searchParams.get("state")!;
+    const res = await handleOAuthCallback("google-drive", cb(state), env(d1, google), "r", async () => Response.json(answer));
+    return new URL(res.headers.get("location")!).searchParams;
+  }
+
+  it("binds the code to this browser flow with PKCE", async () => {
+    const { d1 } = platformDb();
+    const u = await start(d1);
+    let sent = new URLSearchParams();
+    await handleOAuthCallback("google-drive", cb(u.searchParams.get("state")!), env(d1, google), "r", async (_u, init) => ((sent = new URLSearchParams(String(init?.body))), Response.json({ refresh_token: "r" })));
+    const digest = createHash("sha256").update(sent.get("code_verifier")!).digest("base64url");
+    expect(u.searchParams.get("code_challenge")).toBe(digest);
+    expect(u.searchParams.get("code_challenge_method")).toBe("S256");
+  });
+
+  it("asks for read access to the whole Drive only when that is chosen, and remembers it", async () => {
+    const { d1 } = platformDb();
+    const r = await handleOAuthStart("google-drive", post({ orgId: ORG, actorId: "u", access: "full" }), env(d1, google), "r");
+    const u = new URL(String((await data(r)).url));
+    expect(u.searchParams.get("scope")).toContain("auth/drive.readonly");
+    const full = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly openid";
+    const res = await handleOAuthCallback("google-drive", cb(u.searchParams.get("state")!), env(d1, google), "r", async () => Response.json({ refresh_token: "r", access_token: "a", scope: full }));
+    const ref = new URL(res.headers.get("location")!).searchParams.get("storageCredential")!;
+    expect(await data(await handleMintCredential(ref, post({ orgId: ORG }), env(d1, google), "r", async () => Response.json({ access_token: "a" })))).toMatchObject({ facts: { access: "full" } });
+    expect((await handleOAuthStart("google-drive", post({ orgId: ORG, actorId: "u", access: "constructor" }), env(d1, google), "r")).status).toBe(400);
+    expect((await handleOAuthStart("constructor", post({ orgId: ORG, actorId: "u" }), env(d1, google), "r")).status).toBe(400);
+  });
+
+  it("refuses a grant whose access was unticked, storing nothing", async () => {
+    const { raw, d1 } = platformDb();
+    const q = await connected(d1, { refresh_token: "r", scope: "openid email" });
+    expect([q.get("connectError"), q.get("storageCredential")]).toEqual(["scope", null]);
+    expect(raw.prepare("SELECT count(*) AS n FROM integrations_storage_grants").all()).toEqual([{ n: 0 }]);
+  });
+
+  it("returns only to a path of the console", async () => {
+    const { d1 } = platformDb();
+    const r = await handleOAuthStart("google-drive", post({ orgId: ORG, actorId: "u", returnTo: "//evil.example/x" }), env(d1, google), "r");
+    const state = new URL(String((await data(r)).url)).searchParams.get("state")!;
+    const res = await handleOAuthCallback("google-drive", cb(state), env(d1, google), "r", async () => Response.json({ refresh_token: "r" }));
+    expect(new URL(res.headers.get("location")!).origin).toBe("https://console.test");
+  });
+
+  describe("access tokens", () => {
+    const mint = (d1: D1Database, ref: string, f: (body: URLSearchParams) => Response | Promise<Response>) =>
+      handleMintCredential(ref, post({ orgId: ORG }), env(d1, google), "r", async (_u, init) => f(new URLSearchParams(String(init?.body))));
+
+    it("are kept, encrypted, and reused until they are about to end", async () => {
+      const { raw, d1 } = platformDb();
+      const ref = (await connected(d1)).get("storageCredential")!;
+      let calls = 0;
+      const give = () => (calls++, Response.json({ access_token: `ya29.secret${calls}`, expires_in: 3600 }));
+      expect((await data(await mint(d1, ref, give))).accessToken).toBe("ya29.secret1");
+      expect((await data(await mint(d1, ref, give))).accessToken).toBe("ya29.secret1");
+      expect(calls).toBe(1);
+      expect(JSON.stringify(raw.prepare("SELECT * FROM integrations_storage_grants").all())).not.toContain("ya29.secret");
+      raw.prepare("UPDATE integrations_storage_grants SET access_expires_at = ?").run(Date.now() + 60_000);
+      expect((await data(await mint(d1, ref, give))).accessToken).toBe("ya29.secret2");
+    });
+
+    it("are refreshed once for many callers, and a rotated refresh token is the next one used", async () => {
+      const { raw, d1 } = platformDb();
+      const ref = (await connected(d1)).get("storageCredential")!;
+      const used: string[] = [];
+      // As OneDrive and Box do: each refresh token works once.
+      const rotate = async (b: URLSearchParams) => {
+        const t = b.get("refresh_token")!;
+        await new Promise((r) => setTimeout(r, 50));
+        if (used.includes(t)) return Response.json({ error: "invalid_grant" }, { status: 400 });
+        used.push(t);
+        return Response.json({ access_token: `a${used.length}`, refresh_token: `1//r${used.length + 1}`, expires_in: 3600 });
+      };
+      const out = await Promise.all(Array.from({ length: 8 }, () => mint(d1, ref, rotate).then(data)));
+      expect(out.map((o) => o.accessToken)).toEqual(Array(8).fill("a1"));
+      raw.prepare("UPDATE integrations_storage_grants SET access_expires_at = 0").run();
+      expect((await data(await mint(d1, ref, rotate))).accessToken).toBe("a2");
+      expect(used).toEqual(["1//r1", "1//r2"]);
+    });
+
+    it("tell a grant that was taken back from a provider that is down", async () => {
+      const { d1 } = platformDb();
+      const ref = (await connected(d1)).get("storageCredential")!;
+      const code = async (r: Response) => [r.status, ((await r.json()) as { error: { code: string } }).error.code];
+      expect(await code(await mint(d1, ref, () => new Response("busy", { status: 503 })))).toEqual([503, "provider_unavailable"]);
+      expect(await code(await mint(d1, ref, () => Promise.reject(new Error("network"))))).toEqual([503, "provider_unavailable"]);
+      expect(await code(await mint(d1, ref, () => Response.json({ error: "invalid_grant" }, { status: 400 })))).toEqual([409, "connection_tripped"]);
+      // None of those left it locked.
+      expect((await data(await mint(d1, ref, () => Response.json({ access_token: "ok" })))).accessToken).toBe("ok");
+    });
+
+    it("go with the credential when it is revoked", async () => {
+      const { raw, d1 } = platformDb();
+      const ref = (await connected(d1)).get("storageCredential")!;
+      await mint(d1, ref, () => Response.json({ access_token: "a" }));
+      await handleRevokeCredential(ref, post({ orgId: ORG }), env(d1, google), "r");
+      expect(raw.prepare("SELECT access_envelope FROM integrations_storage_grants").all()).toEqual([{ access_envelope: null }]);
+    });
+  });
+});
+
+it("carries credentials stored before migration 210 over", async () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(migration("200_integrations_storage_credentials"));
+  db.prepare("INSERT INTO integrations_storage_credentials (id, org_id, provider, kind, envelope, created_by) VALUES (?, ?, 'google-drive', 'oauth_refresh', '{}', 'u')").run(`isc_${"0".repeat(32)}`, ORG);
+  db.exec(migration("210_integrations_storage_grants"));
+  db.exec(migration("210_integrations_storage_grants")); // a retried migration changes nothing
+  expect(db.prepare("SELECT id, provider, version FROM integrations_storage_grants").all()).toEqual([{ id: `isc_${"0".repeat(32)}`, provider: "google-drive", version: 1 }]);
 });

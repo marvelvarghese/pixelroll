@@ -4,7 +4,7 @@ import { createDriveFolder, s3PresetForEndpoint } from "@saas/storage-adapters";
 import { adapterFrom, CustodyError, mintCredential, revokeCredential, storeS3Credential } from "./custody.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
-import { manifest } from "./manifests.js";
+import { manifest, MANIFESTS } from "./manifests.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { DEFAULT_POOL } from "./store.js";
 
@@ -27,6 +27,7 @@ export interface ConnectionRow {
   role: StorageConnection["role"];
   cap_bytes: number | null;
   priority: number;
+  failure_domain: string;
   tier: StorageConnection["tier"];
   health_score: number;
   breaker: StorageConnection["breaker"];
@@ -37,10 +38,15 @@ export interface ConnectionRow {
 }
 
 export function toWire(r: ConnectionRow): StorageConnection {
+  const domain = JSON.parse(r.failure_domain || "{}") as { account?: string; access?: string };
+  const oauth = manifest(r.provider)?.connect === "oauth";
   return {
     id: r.id,
     provider: r.provider,
     label: r.label,
+    // Without a name for the account the domain holds a credential ref, which is nobody's to see.
+    account: domain.account && !domain.account.startsWith("isc_") ? domain.account : null,
+    access: oauth ? (domain.access ?? "app") : null,
     rootPath: r.provider === "google-drive" ? "" : r.root_path,
     mode: r.mode,
     role: r.role,
@@ -78,13 +84,19 @@ export async function handleConnections(request: Request, env: Env, org: string,
 
   const b = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   const m = manifest(String(b.provider ?? ""));
-  if (!m) return errorResponse("validation_failed", "provider must be s3-compatible or google-drive", 400, requestId);
+  if (!m) return errorResponse("validation_failed", `provider is ${MANIFESTS.map((x) => x.id).join(" or ")}`, 400, requestId);
   const existing = await scope.count("storage_connection", { state: { not: "removed" } });
   const role = ROLES.includes(b.role as (typeof ROLES)[number]) ? (b.role as ConnectionRow["role"]) : existing === 0 ? "primary" : "backup";
   if (existing === 0 && role !== "primary") return errorResponse("policy_invalid", "The first connection is the library's primary", 400, requestId);
   const label = typeof b.label === "string" && b.label.trim() ? b.label.trim().slice(0, 80) : m.displayName;
   const capBytes = Number.isInteger(b.capBytes) && (b.capBytes as number) > 0 ? (b.capBytes as number) : null;
   const priority = Number.isInteger(b.priority) && (b.priority as number) >= 1 && (b.priority as number) <= 9 ? (b.priority as number) : 5;
+
+  // A credential serves one connection. Checked before anything can fail, because
+  // a failed connect revokes its credential, and must never revoke another's.
+  if (typeof b.integrationRef === "string" && (await scope.count("storage_connection", { integration_ref: b.integrationRef, state: { not: "removed" } })) > 0) {
+    return errorResponse("credential_in_use", "That sign-in is already a connection", 409, requestId);
+  }
 
   let ref: string | undefined;
   let rootPath = "";
@@ -100,12 +112,12 @@ export async function handleConnections(request: Request, env: Env, org: string,
       const service = s3PresetForEndpoint(String(stored.facts.endpoint))?.id;
       failureDomain = { provider: `s3:${service ?? host}`, account: `${host}/${String(stored.facts.bucket)}`, location: host };
     } else {
-      if (typeof b.integrationRef !== "string") return errorResponse("validation_failed", "integrationRef from the Google Drive connect is required", 400, requestId);
+      if (typeof b.integrationRef !== "string") return errorResponse("validation_failed", `integrationRef from the ${m.displayName} sign-in is required`, 400, requestId);
       ref = b.integrationRef;
       const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);
-      if (minted.kind !== "oauth") return errorResponse("validation_failed", "Not a Google Drive credential", 400, requestId);
+      if (minted.kind !== "oauth" || minted.provider !== m.id) return errorResponse("validation_failed", `Not a ${m.displayName} credential`, 400, requestId);
       rootPath = await createDriveFolder(minted.accessToken, "PixelRoll");
-      failureDomain = { provider: "google", account: minted.facts.accountEmail ?? ref };
+      failureDomain = { provider: "google", account: minted.facts.accountEmail ?? ref, access: minted.facts.access ?? "app" };
     }
     // Prove it: write and delete a small file.
     const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);

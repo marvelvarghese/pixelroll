@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useParams } from "next/navigation";
 import { Activity, HardDrive, Cloud, Trash2 } from "lucide-react";
-import type { StorageConnection, StorageHealth, StorageProviderPreset } from "@saas/contracts/photos";
+import type { StorageConnection, StorageHealth, StorageProviderManifest } from "@saas/contracts/photos";
 import { OrgScope } from "@/components/shell/org-scope";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,7 @@ import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import {
   EMPTY_S3,
+  PROVIDER_NAMES,
   ROLE_HELP,
   ROLE_LABEL,
   defaultRole,
@@ -45,7 +46,9 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
   const [notice, setNotice] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [form, setForm] = React.useState<S3Form>(EMPTY_S3);
-  const [presets, setPresets] = React.useState<StorageProviderPreset[]>([]);
+  const [providers, setProviders] = React.useState<StorageProviderManifest[]>([]);
+  const [access, setAccess] = React.useState<Record<string, string>>({});
+  const presets = providers.find((p) => p.id === "s3-compatible")?.presets ?? [];
   const [checking, setChecking] = React.useState<string | null>(null);
   const preset = presets.find((p) => p.id === form.preset);
   const finishing = React.useRef(false);
@@ -58,7 +61,7 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
       wrap(() => client.photos.storageHealth(orgId)),
       wrap(() => client.photos.providers(orgId)),
     ]);
-    if (m.ok) setPresets(m.data.find((p) => p.id === "s3-compatible")?.presets ?? []);
+    if (m.ok) setProviders(m.data);
     if (c.ok) {
       setConns(c.data);
       setForm((f) => ({ ...f, role: defaultRole(c.data) }));
@@ -70,7 +73,7 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
     void load();
   }, [load]);
 
-  // Returning from Google: finish the Drive connection with the granted ref.
+  // Returning from a provider's sign-in: finish the connection with the granted ref.
   React.useEffect(() => {
     if (finishing.current || typeof window === "undefined") return;
     const back = readConnectReturn(window.location.search);
@@ -85,9 +88,9 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
       setBusy(true);
       const existing = await wrap(() => client.photos.connections(orgId));
       const role = existing.ok ? defaultRole(existing.data) : "backup";
-      const r = await wrap(() => client.photos.addConnection(orgId, { provider: "google-drive", integrationRef: back.ref, role, label: "Google Drive" }));
+      const r = await wrap(() => client.photos.addConnection(orgId, { provider: back.provider, integrationRef: back.ref, role }));
       setBusy(false);
-      if (r.ok) setNotice("Google Drive is connected.");
+      if (r.ok) setNotice(`${r.data.label} is connected.`);
       else setError(photosErrorMessage(r.error.code, r.error.message));
       await load();
     })();
@@ -116,10 +119,11 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
     await load();
   };
 
-  const connectDrive = async () => {
+  const signIn = async (provider: StorageProviderManifest) => {
     setBusy(true);
     setError(null);
-    const r = await wrap(() => client.photos.connectGoogleDrive(orgId, `/orgs/${slug}/storage`));
+    const level = access[provider.id];
+    const r = await wrap(() => client.photos.connectStorage(orgId, provider.id, { returnTo: `/orgs/${slug}/storage`, ...(level ? { access: level } : {}) }));
     setBusy(false);
     if (r.ok) window.location.assign(r.data.url);
     else setError(photosErrorMessage(r.error.code, r.error.message));
@@ -194,7 +198,7 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
                   <TableRow key={c.id}>
                     <TableCell>
                       <div className="font-medium">{c.label}</div>
-                      <div className="text-xs text-muted-foreground">{c.provider === "google-drive" ? "Google Drive" : "S3-compatible"}</div>
+                      <div className="text-xs text-muted-foreground">{[PROVIDER_NAMES[c.provider] ?? c.provider, c.account, c.access === "full" ? "reads everything" : null].filter(Boolean).join(" · ")}</div>
                     </TableCell>
                     <TableCell>
                       <Select value={c.role} onValueChange={(v) => void changeRole(c, v as StorageConnection["role"])}>
@@ -321,14 +325,41 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
 
         <Card>
           <CardHeader>
-            <CardTitle>Connect Google Drive</CardTitle>
-            <CardDescription>PixelRoll asks only for the files it creates, in a “PixelRoll” folder. Nothing else in your Drive is visible to it.</CardDescription>
+            <CardTitle>Connect a cloud drive</CardTitle>
+            <CardDescription>You sign in at the provider; PixelRoll never sees your password. You can connect several accounts.</CardDescription>
           </CardHeader>
-          <CardContent>
-            <Button variant="outline" disabled={busy} onClick={() => void connectDrive()}>
-              <Cloud className="mr-2 h-4 w-4" />
-              Connect Google Drive
-            </Button>
+          <CardContent className="space-y-6">
+            {providers
+              .filter((p) => p.connect === "oauth")
+              .map((p) => {
+                const level = p.access.find((a) => a.id === access[p.id]) ?? p.access[0];
+                return (
+                  <div key={p.id} className="space-y-2">
+                    {p.access.length > 1 && (
+                      <>
+                        <Label htmlFor={`access-${p.id}`}>What PixelRoll may see in {p.displayName}</Label>
+                        <Select value={level?.id} onValueChange={(v) => setAccess({ ...access, [p.id]: v })}>
+                          <SelectTrigger id={`access-${p.id}`}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {p.access.map((a) => (
+                              <SelectItem key={a.id} value={a.id}>
+                                {a.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </>
+                    )}
+                    {level && <p className="text-xs text-muted-foreground">{level.notes}</p>}
+                    <Button variant="outline" disabled={busy} onClick={() => void signIn(p)}>
+                      <Cloud className="mr-2 h-4 w-4" />
+                      Connect {p.displayName}
+                    </Button>
+                  </div>
+                );
+              })}
           </CardContent>
         </Card>
       </div>

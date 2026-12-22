@@ -47,22 +47,34 @@ export function totalPhotos(buckets: TimelineBucket[]): number {
   return buckets.reduce((n, b) => n + b.count, 0);
 }
 
+/** Names for a provider id, where its manifest is not at hand. */
+export const PROVIDER_NAMES: Record<string, string> = { "s3-compatible": "S3-compatible", "google-drive": "Google Drive" };
+
 /** The role a new connection gets by default: primary first, then backup. */
 export function defaultRole(existing: StorageConnection[]): StorageConnection["role"] {
   return existing.some((c) => c.state !== "removed") ? "backup" : "primary";
 }
 
 /**
- * The Google Drive connect returns the browser to the Storage page with
- * `?storageCredential=isc_…&provider=google-drive`, or `?connectError=…`.
+ * A provider's sign-in returns the browser to the Storage page with
+ * `?storageCredential=isc_…&provider=…`, or `?connectError=…&provider=…`.
  */
-export function readConnectReturn(search: string): { ref: string } | { error: string } | null {
+export function readConnectReturn(search: string): { ref: string; provider: string } | { error: string } | null {
   const q = new URLSearchParams(search);
   const ref = q.get("storageCredential");
-  if (ref && /^isc_[0-9a-f]{32}$/.test(ref) && q.get("provider") === "google-drive") return { ref };
-  const err = q.get("connectError");
-  if (err) return { error: err === "denied" || err === "access_denied" ? "Google Drive access was not granted." : "Google Drive could not be connected. Try again." };
-  return null;
+  const provider = q.get("provider") ?? "";
+  if (ref && /^isc_[0-9a-f]{32}$/.test(ref) && Object.hasOwn(PROVIDER_NAMES, provider)) return { ref, provider };
+  const name = Object.hasOwn(PROVIDER_NAMES, provider) ? PROVIDER_NAMES[provider]! : "That storage";
+  switch (q.get("connectError")) {
+    case null:
+      return null;
+    case "denied":
+      return { error: `${name} access was not granted.` };
+    case "scope":
+      return { error: `${name} was connected without all the access PixelRoll asked for. Try again and leave every box ticked.` };
+    default:
+      return { error: `${name} could not be connected. Try again.` };
+  }
 }
 
 export interface S3Form {
@@ -140,9 +152,11 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
     case "no_connections":
       return "Add a storage connection before uploading.";
     case "provider_not_configured":
-      return "Google Drive isn't set up on this server yet. Ask the owner to register a Google OAuth client.";
+      return "This provider isn't set up on this server yet. Ask its owner to register an OAuth client for it.";
     case "connection_check_failed":
       return "That storage didn't accept a test file. Check the endpoint, bucket and keys.";
+    case "credential_in_use":
+      return "That account is already connected.";
     case "forbidden":
       return "Only an owner or admin of this workspace can change its storage.";
     case "not_drained":

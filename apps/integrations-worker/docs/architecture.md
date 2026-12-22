@@ -16,3 +16,7 @@ from `apps/integrations-worker`, deployed per environment by its CI lane.
 This Worker owns its bounded context: its data, its invariants, its
 API surface (exposed to the fleet through the edge). Cross-context calls
 go over service bindings; nothing else may reach into its storage.
+
+## Storage credentials
+
+`storage-custody.ts` keeps the credentials of storage connections in `integrations_storage_grants`, encrypted with `STORAGE_CREDENTIALS_KEY`, and mints a usable one per call for storage-hub-worker. OAuth providers are entries in `storage-oauth-providers.ts`; adding one also means naming it in api-edge's `STORAGE_OAUTH_PROVIDERS`, which lets its callback through.

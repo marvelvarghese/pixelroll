@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-4
+  title: "Google Drive adapter (drive.file and broad scope)"
+spec:
+  goal: "Google Drive is a full storage provider: large files, its change list, its own quota, and an opt-in to read the whole Drive, on an OAuth flow and custody every later provider reuses."
+  affects:
+    - "packages/storage-adapters/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "apps/integrations-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/api-edge/**"
+    - "apps/web-console-next/**"
+    - "docs/self-host/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "The Drive adapter passes the conformance suite on a faithful fake with app and with full access: resumable uploads, changes since a cursor, quota and md5Checksum."
+    - "Full access asks for drive.readonly beside drive.file, only when chosen; a consent with a box unticked is refused."
+    - "Access tokens are kept encrypted and reused; many callers cause one refresh, and a rotated refresh token is stored before it is needed."
+    - "Migration 210 is applied on stage and prod and carries existing credentials over."
+    - "On stage GET …/storage/providers lists Drive's two access levels, and the connect answers 409 provider_not_configured until the owner registers a client."
+    - "The suite passes on a real Drive account on stage (needs the owner's Google OAuth client)."
+  gates: []

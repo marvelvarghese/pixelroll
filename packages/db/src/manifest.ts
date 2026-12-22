@@ -192,5 +192,14 @@ export const manifest: MigrationManifest = {
       description:
         "Storage credential custody — encrypted provider keys and OAuth refresh tokens for photos storage connections, and single-use OAuth states",
     },
+    {
+      id: "210_integrations_storage_grants",
+      context: "integrations",
+      path: "210_integrations_storage_grants/up.sql",
+      checksum:
+        "333a81ffa7c1b094f72f8912b6608b9d867206b6b45f9bbf06dd9e8d6d49b48b",
+      description:
+        "Storage credential custody for every provider — provider names validated in code, an encrypted access-token cache, one refresh at a time for rotating grants, and connect states with the access level and PKCE verifier",
+    },
   ],
 };

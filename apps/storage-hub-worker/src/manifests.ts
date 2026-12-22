@@ -23,6 +23,7 @@ export const MANIFESTS: StorageManifest[] = [
     ],
     capabilities: S3_CAPABILITIES,
     presets: S3_PRESETS.map(({ id, label, endpoint, region, variables, notes }) => ({ id, label, endpoint, region, variables, notes })),
+    access: [],
     notes: "Path-style requests signed with SigV4. Use a key scoped to this one bucket. S3 reports no quota: set a cap to have one.",
   },
   {
@@ -32,7 +33,11 @@ export const MANIFESTS: StorageManifest[] = [
     fields: [],
     capabilities: DRIVE_CAPABILITIES,
     presets: [],
-    notes: "Asks for the drive.file scope only: PixelRoll sees the files it creates, nothing else in the Drive.",
+    access: [
+      { id: "app", label: "Only PixelRoll's files", notes: "PixelRoll sees the files it creates, in a PixelRoll folder, and nothing else in the Drive." },
+      { id: "full", label: "Read the whole Drive", notes: "PixelRoll can also list and read the photos already in the Drive. It still changes only its own files. Google shows a warning until this server's owner has had the app verified." },
+    ],
+    notes: "New files go to a PixelRoll folder in My Drive.",
   },
 ];
 
