@@ -1,0 +1,32 @@
+import type { MigrationManifest } from "./types.js";
+
+// Photos shards (design §1.5) are separate D1 databases with their own
+// migration ledgers. The runner applies `photosControlManifest` to the control
+// shard and `photosIndexManifest` to every index shard named in the
+// cloudflare-d1 wiring (`photos_control_id`, `photos_idx_NN_id`). Paths are
+// relative to the migrations directory, as in `manifest.ts`.
+
+export const photosControlManifest: MigrationManifest = {
+  version: 1,
+  migrations: [
+    {
+      id: "photos_control_000_tracking",
+      context: "control",
+      path: "photos-control/000_tracking/up.sql",
+      checksum: "c7f11499fa82d6fd2baa1af7fc75eeb73cd7be252af2e56841509c66001d638b",
+      description: "Migration tracking table for the photos control shard",
+    },
+    {
+      id: "photos_control_001_core",
+      context: "photos",
+      path: "photos-control/001_photos_control_core/up.sql",
+      checksum: "127cc422a40012a22733253e823d4af5036b60015d4ae005c522281994855148",
+      description: "Photos control shard: tenants, libraries, members, storage connections, pools, policies, transfers",
+    },
+  ],
+};
+
+export const photosIndexManifest: MigrationManifest = {
+  version: 1,
+  migrations: [],
+};

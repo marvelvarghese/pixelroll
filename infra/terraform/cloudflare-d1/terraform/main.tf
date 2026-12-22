@@ -120,6 +120,16 @@ resource "cloudflare_d1_database" "platform" {
 # tenant's assets never compete with the platform tables for D1's per-database
 # size limit. The spike provisions the first shard; PX2 adds the rest.
 
+# --- Photos control shard (PX-8; design §1.5: DB_CONTROL) ---
+#
+# Tenants, libraries, storage connections, pools, policies and transfers. Its
+# schema is applied by db-migrate (packages/db/src/photos-manifest.ts).
+
+resource "cloudflare_d1_database" "photos_control" {
+  account_id = var.cloudflare_account_id
+  name       = "${local.database_name}-photos-control"
+}
+
 resource "cloudflare_d1_database" "photos_idx_00" {
   account_id = var.cloudflare_account_id
   name       = "${local.database_name}-photos-idx-00"
@@ -138,6 +148,7 @@ output "wiring" {
   value = jsonencode({
     d1_database_id     = cloudflare_d1_database.platform.id
     d1_database_name   = cloudflare_d1_database.platform.name
+    photos_control_id  = cloudflare_d1_database.photos_control.id
     photos_idx_00_id   = cloudflare_d1_database.photos_idx_00.id
     photos_idx_00_name = cloudflare_d1_database.photos_idx_00.name
   })
