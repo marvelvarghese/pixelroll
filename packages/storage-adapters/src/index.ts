@@ -11,3 +11,4 @@ export { WEBDAV_PRESETS, type WebDavPreset } from "./webdav-presets.js";
 export { readFirst, writeCopies, type RaceWinner, type ReplicaResult } from "./copies.js";
 export { scrubAll, scrubReplica, type ExpectedReplica, type ScrubResult, type ScrubState } from "./scrub.js";
 export { presignV4, sha256Hex, signV4 } from "./sigv4.js";
+export { copyFile, removeSource, TransferError, type Copied, type CopyOptions, type TransferProblem } from "./transfer.js";

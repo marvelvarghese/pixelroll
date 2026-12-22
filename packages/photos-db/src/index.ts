@@ -8,3 +8,5 @@ export { ulid, newId, bucketOf } from "./ids.js";
 export type { IdPrefix } from "./ids.js";
 export { FileIndex, fileIndex } from "./file-index.js";
 export type { FolderLine, IndexedFile } from "./file-index.js";
+export { nextTransfer } from "./transfers.js";
+export type { QueuedTransfer, TransferKind } from "./transfers.js";

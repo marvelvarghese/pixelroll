@@ -10,6 +10,8 @@ export interface Env extends ShardEnv {
   CONNECTION_GOVERNOR?: DurableObjectNamespace;
   /** FileIndexer Durable Objects: what is on a connection, one per connection. */
   FILE_INDEXER?: DurableObjectNamespace;
+  /** TransferQueue Durable Objects: copies and moves between connections, one per tenant. */
+  TRANSFER_QUEUE?: DurableObjectNamespace;
   /** membership-worker: is the actor a member of the org. */
   MEMBERSHIP_WORKER?: Fetcher;
   /** The platform database, for the audit trail only. */

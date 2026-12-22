@@ -113,6 +113,7 @@ export function governed(a: StorageAdapter, run: <T>(work: () => Promise<T>) => 
     put: (key, body, type) => run(() => a.put(key, body, type)),
     get: (path, opts) => run(() => a.get(path, opts)),
     head: (path) => run(() => a.head(path)),
+    find: (key) => run(() => a.find(key)),
     delete: (path) => run(() => a.delete(path)),
     overwrite: (path, body, type) => run(() => a.overwrite(path, body, type)),
     list: (opts) => run(() => a.list(opts)),

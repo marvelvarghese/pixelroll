@@ -1,37 +1,47 @@
 "use client";
 
 import * as React from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { File, Folder, FolderOpen } from "lucide-react";
-import type { ConnectionFiles } from "@saas/contracts/photos";
+import type { ConnectionFiles, StorageConnection } from "@saas/contracts/photos";
 import { OrgScope } from "@/components/shell/org-scope";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import { TransferBar } from "@/components/photos/transfer-bar";
 import { fileName, formatBytes, indexSummary, pathSteps, photosErrorMessage } from "@/components/photos/photos";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
 export default function FilesPage() {
   const params = useParams<{ orgSlug: string; connectionId: string }>();
-  return <OrgScope slug={params?.orgSlug ?? ""}>{(org) => <Inner orgId={org.id} id={params?.connectionId ?? ""} />}</OrgScope>;
+  const slug = params?.orgSlug ?? "";
+  return <OrgScope slug={slug}>{(org) => <Inner orgId={org.id} slug={slug} id={params?.connectionId ?? ""} />}</OrgScope>;
 }
 
-function Inner({ orgId, id }: { orgId: string; id: string }) {
+function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string }) {
   const { client } = useSession();
+  const router = useRouter();
   const [prefix, setPrefix] = React.useState("");
   const [page, setPage] = React.useState<ConnectionFiles | null>(null);
-  const [label, setLabel] = React.useState("Files");
+  const [connections, setConnections] = React.useState<StorageConnection[]>([]);
+  const source = connections.find((c) => c.id === id);
+  // By ref, in one folder: opening another starts over.
+  const [chosen, setChosen] = React.useState<Set<string>>(new Set());
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   // The folder asked for last: an answer for another one comes too late.
   const wanted = React.useRef(prefix);
+  const shown = React.useRef(prefix);
 
   const open = React.useCallback(
     async (folder: string, cursor?: string) => {
       wanted.current = folder;
       setPrefix(folder);
+      setChosen((old) => (cursor || old.size === 0 || shown.current === folder ? old : new Set()));
+      shown.current = folder;
       const r = await wrap(() => client.photos.connectionFiles(orgId, id, { prefix: folder, ...(cursor ? { cursor } : {}) }));
       if (wanted.current !== folder) return;
       if (!r.ok) return setError(photosErrorMessage(r.error.code, r.error.message));
@@ -43,7 +53,7 @@ function Inner({ orgId, id }: { orgId: string; id: string }) {
 
   React.useEffect(() => {
     void open("");
-    void wrap(() => client.photos.connection(orgId, id)).then((r) => r.ok && setLabel(r.data.label));
+    void wrap(() => client.photos.connections(orgId)).then((r) => r.ok && setConnections(r.data));
   }, [client, id, open, orgId]);
 
   const paged = page !== null && page.entries.length > 100;
@@ -54,6 +64,31 @@ function Inner({ orgId, id }: { orgId: string; id: string }) {
     const timer = setInterval(() => void open(wanted.current), 5000);
     return () => clearInterval(timer);
   }, [listing, paged, open]);
+
+  const choose = (ref: string, on: boolean) =>
+    setChosen((old) => {
+      const next = new Set(old);
+      if (on) next.add(ref);
+      else next.delete(ref);
+      return next;
+    });
+
+  const start = async (kind: "copy" | "move", to: StorageConnection) => {
+    setBusy(true);
+    const refs = [...chosen];
+    // The API takes 100 files at a time.
+    for (let i = 0; i < refs.length; i += 100) {
+      const some = refs.slice(i, i + 100);
+      const r = await wrap(() => client.photos.createTransfers(orgId, { kind, fromConnectionId: id, toConnectionId: to.id, files: some.map((ref) => ({ ref })) }));
+      if (!r.ok) {
+        setBusy(false);
+        // What was taken before this stays taken; what is left stays ticked.
+        setChosen(new Set(refs.slice(i)));
+        return setError(photosErrorMessage(r.error.code, r.error.message));
+      }
+    }
+    router.push(`/orgs/${slug}/storage/transfers`);
+  };
 
   const refresh = async () => {
     setBusy(true);
@@ -67,7 +102,7 @@ function Inner({ orgId, id }: { orgId: string; id: string }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="break-words text-2xl font-semibold tracking-tight">{label}</h1>
+          <h1 className="break-words text-2xl font-semibold tracking-tight">{source?.label ?? "Files"}</h1>
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {page ? indexSummary(page.index) : "Reading…"}
           </p>
@@ -100,6 +135,8 @@ function Inner({ orgId, id }: { orgId: string; id: string }) {
         ))}
       </nav>
 
+      {source && chosen.size > 0 && <TransferBar source={source} connections={connections} count={chosen.size} busy={busy} onStart={start} onClear={() => setChosen(new Set())} />}
+
       <Card>
         <CardContent className="p-0">
           {page === null || page.prefix !== prefix ? (
@@ -118,6 +155,7 @@ function Inner({ orgId, id }: { orgId: string; id: string }) {
                   </li>
                 ) : (
                   <li key={`f:${e.ref}`} className="flex items-center gap-3 px-4 py-3 text-sm">
+                    <Checkbox aria-label={`Choose ${fileName(e.name)}`} checked={chosen.has(e.ref)} onCheckedChange={(on) => choose(e.ref, on === true)} />
                     <File className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                     <span className="min-w-0 flex-1 break-all">{fileName(e.name)}</span>
                     <span className="hidden shrink-0 text-muted-foreground sm:inline">{e.modifiedAt ? new Date(e.modifiedAt).toLocaleDateString() : ""}</span>

@@ -1,4 +1,5 @@
 import { bucketOf, controlScope, createTenant, indexScope, newId, resolveTenant, type TenantContext } from "@saas/photos-db";
+import { EXT, originalKey } from "./original-key.js";
 import type { PhotoAsset, PhotosLibrary, PhotosTenant, TimelineBucket } from "@saas/contracts/photos";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
@@ -17,11 +18,6 @@ export const ASSET_RE = /^\/v1\/organizations\/([^/]+)\/photos\/assets\/(ast_[0-
 
 const MAX_UPLOAD = 95 * 1024 * 1024;
 const PAGE = 200;
-const EXT: Record<string, string> = {
-  "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/heic": ".heic", "image/heif": ".heif",
-  "image/gif": ".gif", "image/avif": ".avif", "image/tiff": ".tif", "video/mp4": ".mp4", "video/quicktime": ".mov",
-};
-
 interface LibraryRow { id: string; name: string; policy_id: string | null; home_connection_id: string | null; created_at: number }
 interface AssetRow {
   id: string; library_id: string; owner_id: string; kind: PhotoAsset["kind"]; mime: string; size_bytes: number; original_name: string | null;
@@ -108,8 +104,7 @@ export async function handleUpload(request: Request, env: Env, org: string, lib:
   const ctx = await withTenantLibrary(env, org, lib, actorId, requestId);
   if (ctx instanceof Response) return ctx;
   const mime = (request.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-  const ext = EXT[mime];
-  if (!ext) return errorResponse("unsupported_media_type", `Unsupported type ${mime || "(none)"}`, 415, requestId);
+  if (!EXT[mime]) return errorResponse("unsupported_media_type", `Unsupported type ${mime || "(none)"}`, 415, requestId);
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (bytes.byteLength === 0) return errorResponse("validation_failed", "Empty file", 400, requestId);
   if (bytes.byteLength > MAX_UPLOAD) return errorResponse("payload_too_large", "Files over 95 MB use the large-upload side door", 413, requestId);
@@ -130,8 +125,7 @@ export async function handleUpload(request: Request, env: Env, org: string, lib:
   }
 
   const assetId = newId("ast", now);
-  const d = new Date(takenAt);
-  const key = `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${assetId}${ext}`;
+  const key = originalKey(assetId, takenAt, mime);
   let stored;
   try {
     stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, requestId);

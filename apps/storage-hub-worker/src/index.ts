@@ -8,6 +8,7 @@ ConnectionGovernor.check = scheduledCheck;
 export { ConnectionGovernor };
 export { FileIndexer } from "./file-indexer.js";
 export { PoolLedger } from "./pool-ledger.js";
+export { TransferQueue } from "./transfer-queue.js";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {

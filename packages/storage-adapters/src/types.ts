@@ -120,6 +120,8 @@ export interface StorageAdapter {
   /** Null when the object does not exist. With a range, the body is exactly those bytes. */
   get(path: string, opts?: GetOptions): Promise<Response | null>;
   head(path: string): Promise<StoredObject | null>;
+  /** The file that `put` wrote, or would replace, under this key; null when the name is free. */
+  find(key: string): Promise<StoredObject | null>;
   /** Deleting what is not there is not an error. */
   delete(path: string): Promise<void>;
   /** Replaces the bytes at an existing path (repair, and the scrub drill). */

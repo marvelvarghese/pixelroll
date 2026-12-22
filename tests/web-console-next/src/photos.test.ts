@@ -1,4 +1,6 @@
 import {
+  destinations,
+  transferDetail,
   fileName,
   indexSummary,
   pathSteps,
@@ -24,7 +26,7 @@ import {
   EMPTY_S3,
 } from "@web-console-next/components/photos/photos";
 import { buildNavSections } from "@web-console-next/components/shell/nav-items";
-import type { ConnectionProbe, ConnectionProbeReport, StorageConnection, StorageProviderManifest } from "@saas/contracts/photos";
+import type { ConnectionProbe, ConnectionProbeReport, StorageConnection, StorageProviderManifest, StorageTransfer } from "@saas/contracts/photos";
 
 const conn = (role: StorageConnection["role"], state: StorageConnection["state"] = "active") => ({ role, state }) as StorageConnection;
 
@@ -222,5 +224,23 @@ describe("browsing a connection's files", () => {
     expect(indexSummary({ ...s, state: "listing", seen: 1200 })).toBe("Listing files: 1,200 so far.");
     expect(indexSummary({ ...s, state: "waiting" })).toBe("Listing files. This can take a while.");
     expect(indexSummary({ ...s, error: "unavailable: x" })).toMatch(/could not look/);
+  });
+});
+
+describe("transfers", () => {
+  const t: StorageTransfer = { id: "trf_1", kind: "move", state: "failed", from: { connectionId: "con_1", ref: "r", name: "a.jpg" }, to: { connectionId: "con_2", name: "a.jpg" }, sizeBytes: 1, attempts: 1, error: "name_taken: x", verifiedBy: null, createdAt: "", finishedAt: null, nextTryAt: null };
+
+  it("say what happened, and that a file that was not moved is still there", () => {
+    expect(transferDetail(t)).toBe("A file with that name is already there. The file is still where it was.");
+    expect(transferDetail({ ...t, kind: "copy" })).toBe("A file with that name is already there.");
+    expect(transferDetail({ ...t, state: "queued", error: "unavailable: x" })).toBe("It was interrupted. It is tried again soon.");
+    expect(transferDetail({ ...t, state: "queued", error: null })).toBe("");
+    expect(transferDetail({ ...t, state: "done", error: null, verifiedBy: "reading" })).toMatch(/reading the copy back/);
+  });
+
+  it("go only to connections that take files", () => {
+    const c = (id: string, over: Partial<StorageConnection> = {}) => ({ id, state: "active", mode: "rw", ...over }) as StorageConnection;
+    const all = [c("a"), c("b"), c("c", { mode: "ro" }), c("d", { state: "draining" }), c("e", { mode: "append" })];
+    expect(destinations(all[0]!, all).map((x) => x.id)).toEqual(["b", "e"]);
   });
 });

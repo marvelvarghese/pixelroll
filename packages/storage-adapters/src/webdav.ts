@@ -276,6 +276,10 @@ export class WebDavAdapter implements StorageAdapter {
     return rangedResponse(res, opts.range);
   }
 
+  async find(key: string): Promise<StoredObject | null> {
+    return this.head(this.pathFor(key));
+  }
+
   async head(path: string): Promise<StoredObject | null> {
     const xml = await this.propfind(this.urlOf(path), "0", PROPS, "metadata");
     const f = xml === null ? null : this.parse(xml);

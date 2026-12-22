@@ -85,3 +85,12 @@ it("stops when the Drive is full, leaving nothing", async () => {
   await expect(a.put("six.jpg", sampleBytes(6 * MIB), "image/jpeg")).rejects.toMatchObject({ code: "quota" });
   expect(d.files.size).toBe(0);
 });
+
+it("finds a key with what Drive's queries must escape, and not a longer one", async () => {
+  const { a } = world("app");
+  const key = "it's/a \\ b.jpg";
+  const s = await a.put(key, sampleBytes(10, 1), "image/jpeg");
+  await a.put(`${"x".repeat(96)}y`, sampleBytes(10, 1), "image/jpeg");
+  expect((await a.find(key))?.path).toBe(s.path);
+  expect(await a.find("x".repeat(96))).toBeNull();
+});
