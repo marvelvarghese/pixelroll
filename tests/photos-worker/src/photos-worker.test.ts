@@ -30,8 +30,16 @@ function membership(orgs: string[] = [ORG_UUID]): Fetcher {
   } as unknown as Fetcher;
 }
 
+/** A DurableObjectNamespace whose objects answer the ledger's ping. */
+function ledgerNs(): DurableObjectNamespace {
+  return {
+    idFromName: (n: string) => n,
+    get: () => ({ fetch: async () => Response.json({ data: { ok: true } }) }),
+  } as unknown as DurableObjectNamespace;
+}
+
 function hubEnv() {
-  return { ENVIRONMENT: "test", DB_CONTROL: d1(), MEMBERSHIP_WORKER: membership() };
+  return { ENVIRONMENT: "test", DB_CONTROL: d1(), MEMBERSHIP_WORKER: membership(), POOL_LEDGER: ledgerNs() };
 }
 
 function hubFetcher(): Fetcher {

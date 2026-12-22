@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-13
+  title: "The PoolLedger Durable Object, rendezvous placement, spill and under-replication, and the role-based default"
+spec:
+  goal: "storage-hub places each asset's guaranteed copies by role and weighted rendezvous, spills to spares, reports under-replication, and reserves capacity through a PoolLedger Durable Object."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "packages/contracts/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+  doneWhen:
+    - "Roles make the default rule: one copy on a primary plus one per backup, spread across failure domains; spares only take spill."
+    - "Weighted rendezvous gives each asset a stable order, spreads evenly, and moves only a removed connection's share (tested)."
+    - "Full, tripped, paused and read-only connections are skipped; with no candidate left the asset is under-replicated."
+    - "PoolLedger never lets two reservations share the last free bytes; reservations expire; commit and release work (tested)."
+    - "On stage the PoolLedger binding answers in storage health, and POST …/storage/placement:dry-run plans a proposed set."
+  gates: []
