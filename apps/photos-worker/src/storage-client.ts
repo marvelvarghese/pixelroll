@@ -3,7 +3,7 @@
 export interface StoredObject {
   path: string;
   providerChecksum: string | null;
-  checksumKind: "md5" | "etag" | "sha256" | "content_hash" | "quickxor";
+  checksumKind: "md5" | "etag" | "sha256" | "sha1" | "content_hash" | "quickxor";
   sizeBytes: number;
 }
 

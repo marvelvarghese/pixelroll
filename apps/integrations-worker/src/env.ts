@@ -41,6 +41,9 @@ export interface Env {
   /** Microsoft Entra app for OneDrive, personal and work or school. */
   ONEDRIVE_CLIENT_ID?: string;
   ONEDRIVE_CLIENT_SECRET?: string;
+  /** Box app (User Authentication, OAuth 2.0). */
+  BOX_CLIENT_ID?: string;
+  BOX_CLIENT_SECRET?: string;
   /** Public API origin (the OAuth redirect URI's base) and the console origin. */
   PUBLIC_API_URL?: string;
   CONSOLE_URL?: string;

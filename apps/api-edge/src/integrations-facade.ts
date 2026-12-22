@@ -27,7 +27,7 @@ const GITHUB_WEBHOOK_PATH = "/ingress/github/webhook";
 // provider redirects the connecting user's browser here. Like the GitHub setup
 // callback, they authenticate by the single-use state integrations-worker
 // verifies; GET only, rate-limited, and only for the providers named here.
-const STORAGE_OAUTH_PROVIDERS = ["google-drive", "dropbox", "onedrive"];
+const STORAGE_OAUTH_PROVIDERS = ["google-drive", "dropbox", "onedrive", "box"];
 const STORAGE_CALLBACK_PATHS = new Set(STORAGE_OAUTH_PROVIDERS.map((p) => `/ingress/${p}/callback`));
 
 const FORWARDED_WEBHOOK_HEADERS = [

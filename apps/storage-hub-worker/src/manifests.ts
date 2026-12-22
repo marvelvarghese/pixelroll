@@ -3,10 +3,10 @@
 // console builds its "Add connection" form from these; storage-hub builds an
 // adapter from a manifest plus a credential minted from custody.
 import type { StorageProviderManifest } from "@saas/contracts/photos";
-import { DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, ONEDRIVE_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS, WEBDAV_CAPABILITIES, WEBDAV_PRESETS } from "@saas/storage-adapters";
+import { BOX_CAPABILITIES, DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, ONEDRIVE_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS, WEBDAV_CAPABILITIES, WEBDAV_PRESETS } from "@saas/storage-adapters";
 
 export interface StorageManifest extends StorageProviderManifest {
-  id: "s3-compatible" | "google-drive" | "dropbox" | "onedrive" | "webdav";
+  id: "s3-compatible" | "google-drive" | "dropbox" | "onedrive" | "box" | "webdav";
 }
 
 export const MANIFESTS: StorageManifest[] = [
@@ -64,6 +64,19 @@ export const MANIFESTS: StorageManifest[] = [
       { id: "full", label: "Read the whole OneDrive", notes: "PixelRoll can also list and read the photos already in the OneDrive. It can write only to its own folder." },
     ],
     notes: "Personal and work or school accounts. New files go to PixelRoll's folder under Apps.",
+  },
+  {
+    id: "box",
+    displayName: "Box",
+    connect: "oauth",
+    fields: [],
+    capabilities: BOX_CAPABILITIES,
+    presets: [],
+    access: [
+      { id: "app", label: "Only PixelRoll's folder", notes: "PixelRoll uses its own folder and looks at nothing else. Box has no permission as narrow as that: the one it asks for allows more." },
+      { id: "full", label: "Read the whole Box", notes: "PixelRoll can also list and read the photos already in the Box. It writes only to its own folder, but the permission Box asks for allows more." },
+    ],
+    notes: "New files go to a PixelRoll folder.",
   },
   {
     id: "webdav",
