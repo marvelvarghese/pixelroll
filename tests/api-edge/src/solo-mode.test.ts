@@ -186,3 +186,10 @@ describe("worker.fetch with SOLO_MODE off (baseline restored)", () => {
     expect(res.status).not.toBe(404);
   });
 });
+
+describe("Solo profile keeps the Google Drive storage callback", () => {
+  it("does not suppress /ingress/google-drive/callback, but still suppresses GitHub ingress", () => {
+    expect(isSoloSuppressed("/ingress/google-drive/callback", "GET")).toBe(false);
+    expect(isSoloSuppressed("/ingress/github/setup", "GET")).toBe(true);
+  });
+});

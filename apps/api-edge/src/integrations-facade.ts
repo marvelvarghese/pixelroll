@@ -27,7 +27,7 @@ const GITHUB_WEBHOOK_PATH = "/ingress/github/webhook";
 // Google redirects the connecting user's browser here. Like the GitHub setup
 // callback, it authenticates by the single-use state integrations-worker
 // verifies; GET only, rate-limited.
-const GOOGLE_DRIVE_CALLBACK_PATH = "/ingress/google-drive/callback";
+export const GOOGLE_DRIVE_CALLBACK_PATH = "/ingress/google-drive/callback";
 
 const FORWARDED_WEBHOOK_HEADERS = [
   "content-type",

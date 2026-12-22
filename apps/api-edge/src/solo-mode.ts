@@ -18,7 +18,7 @@ import type { Env } from "./env";
 import { isProjectRoute } from "./project-facade";
 import { isMeteringRoute } from "./metering-facade";
 import { isWebhooksRoute } from "./webhooks-facade";
-import { isIntegrationsRoute, isIntegrationsIngressRoute } from "./integrations-facade";
+import { GOOGLE_DRIVE_CALLBACK_PATH, isIntegrationsRoute, isIntegrationsIngressRoute } from "./integrations-facade";
 
 /**
  * Is this instance running the M0/Solo profile? Deploy-time wrangler var; an
@@ -54,6 +54,8 @@ const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys(?:\/[^/]+)?$/;
  *   - config: settings & feature flags
  *   - notifications, silent audit logging
  *   - reading and using the one personal org (GET /v1/organizations[/:id])
+ *   - the Google Drive OAuth callback: connecting one's own photo storage is
+ *     a single-user surface (photos PX-12), unlike GitHub installs
  *   - BOOTSTRAPPING that one personal org (POST /v1/organizations) — see below
  *
  * `POST /v1/organizations` is deliberately NOT suppressed here. The Solo rule is
@@ -77,6 +79,7 @@ export function isSoloSuppressed(pathname: string, _method: string): boolean {
   if (isProjectRoute(pathname)) return true;
   if (isMeteringRoute(pathname)) return true;
   if (isWebhooksRoute(pathname)) return true;
+  if (pathname === GOOGLE_DRIVE_CALLBACK_PATH) return false;
   if (isIntegrationsRoute(pathname) || isIntegrationsIngressRoute(pathname)) return true;
 
   // Org collaboration + credential sub-resources.
