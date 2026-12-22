@@ -2,7 +2,7 @@ apiVersion: sourceplane.io/v1
 kind: Component
 metadata:
   name: photos-db
-  description: The photos tenancy layer: tenant-scoped queries over D1 shards (no raw SQL outside it)
+  description: "The photos tenancy layer, tenant-scoped queries over D1 shards (no raw SQL outside it)"
 spec:
   type: turbo-package
   lifecycle: production
