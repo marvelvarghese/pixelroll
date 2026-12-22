@@ -1,0 +1,115 @@
+// Pure helpers for the Photos and Storage pages (PX-16). No React, so they
+// are unit-tested in tests/web-console-next.
+
+import type { PhotoAsset, StorageConnection, TimelineBucket } from "@saas/contracts/photos";
+
+export const ROLE_LABEL: Record<StorageConnection["role"], string> = {
+  primary: "Primary",
+  backup: "Backup",
+  spare: "Spare",
+};
+
+export const ROLE_HELP: Record<StorageConnection["role"], string> = {
+  primary: "Holds the library's main copy.",
+  backup: "Keeps a guaranteed copy of every photo.",
+  spare: "Holds no guaranteed copy; takes overflow when others are full.",
+};
+
+/** "2 of 2 copies", or "1 of 2 copies" when one is missing. */
+export function copiesLabel(c: PhotoAsset["copies"]): string {
+  return `${c.verified} of ${c.wanted} ${c.wanted === 1 ? "copy" : "copies"}`;
+}
+
+export function copiesTone(c: PhotoAsset["copies"]): "ok" | "warn" | "bad" {
+  if (c.verified === 0) return "bad";
+  return c.verified >= c.wanted ? "ok" : "warn";
+}
+
+export function formatBytes(n: number | null | undefined): string {
+  if (n === null || n === undefined) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let v = n;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+
+/** "May 2023" for "2023-05". */
+export function bucketLabel(bucket: string): string {
+  const [y, m] = bucket.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+export function totalPhotos(buckets: TimelineBucket[]): number {
+  return buckets.reduce((n, b) => n + b.count, 0);
+}
+
+/** The role a new connection gets by default: primary first, then backup. */
+export function defaultRole(existing: StorageConnection[]): StorageConnection["role"] {
+  return existing.some((c) => c.state !== "removed") ? "backup" : "primary";
+}
+
+/**
+ * The Google Drive connect returns the browser to the Storage page with
+ * `?storageCredential=isc_…&provider=google-drive`, or `?connectError=…`.
+ */
+export function readConnectReturn(search: string): { ref: string } | { error: string } | null {
+  const q = new URLSearchParams(search);
+  const ref = q.get("storageCredential");
+  if (ref && /^isc_[0-9a-f]{32}$/.test(ref) && q.get("provider") === "google-drive") return { ref };
+  const err = q.get("connectError");
+  if (err) return { error: err === "denied" || err === "access_denied" ? "Google Drive access was not granted." : "Google Drive could not be connected. Try again." };
+  return null;
+}
+
+export interface S3Form {
+  label: string;
+  endpoint: string;
+  bucket: string;
+  region: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  role: StorageConnection["role"];
+}
+
+export const EMPTY_S3: S3Form = { label: "", endpoint: "", bucket: "", region: "auto", accessKeyId: "", secretAccessKey: "", role: "primary" };
+
+export function s3Problems(f: S3Form): string[] {
+  const out: string[] = [];
+  try {
+    if (new URL(f.endpoint).protocol !== "https:") out.push("The endpoint must be an https URL.");
+  } catch {
+    out.push("The endpoint must be an https URL.");
+  }
+  if (!/^[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]$/.test(f.bucket)) out.push("Enter the bucket name.");
+  if (!f.accessKeyId.trim()) out.push("Enter the access key ID.");
+  if (f.secretAccessKey.length < 8) out.push("Enter the secret access key.");
+  return out;
+}
+
+/** A friendly line for an API error code from these pages. */
+export function photosErrorMessage(code: string | undefined, fallback: string): string {
+  switch (code) {
+    case "no_connections":
+      return "Add a storage connection before uploading.";
+    case "provider_not_configured":
+      return "Google Drive isn't set up on this server yet. Ask the owner to register a Google OAuth client.";
+    case "connection_check_failed":
+      return "That storage didn't accept a test file. Check the endpoint, bucket and keys.";
+    case "not_drained":
+      return "This connection still holds copies. Move them off it before removing it.";
+    case "policy_invalid":
+      return "A library keeps at least one primary connection.";
+    case "unsupported_media_type":
+      return "That file type isn't supported yet.";
+    case "payload_too_large":
+      return "Files over 95 MB aren't supported yet.";
+    default:
+      return fallback;
+  }
+}
+
+export const UPLOAD_TYPES = "image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif,image/gif,image/tiff,video/mp4,video/quicktime";
