@@ -1,0 +1,188 @@
+import { controlScope, indexScope, newId, resolveTenant, type TenantContext } from "@saas/photos-db";
+import type { StorageConnection } from "@saas/contracts/photos";
+import { createDriveFolder } from "./adapters/gdrive.js";
+import { adapterFrom, CustodyError, mintCredential, revokeCredential, storeS3Credential } from "./custody.js";
+import type { Env } from "./env.js";
+import { errorResponse, successResponse } from "./http.js";
+import { manifest } from "./manifests.js";
+import { ledgerFor } from "./pool-ledger.js";
+import { DEFAULT_POOL } from "./store.js";
+
+// Storage connections (design §2.2, §3; PX-16): list, add (S3 keys, or a
+// Google Drive grant from the OAuth callback), change, remove. Adding one
+// proves it works: a small file is written and deleted before the row exists.
+
+export const CONNECTIONS_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections$/;
+export const CONNECTION_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/(con_[0-9A-HJKMNP-TV-Z]{26})$/;
+const ROLES = ["primary", "backup", "spare"] as const;
+const CHECK_KEY = ".pixelroll/connection-check";
+
+interface Row {
+  id: string;
+  provider: string;
+  integration_ref: string;
+  label: string;
+  root_path: string;
+  mode: StorageConnection["mode"];
+  role: StorageConnection["role"];
+  cap_bytes: number | null;
+  priority: number;
+  tier: StorageConnection["tier"];
+  health_score: number;
+  breaker: StorageConnection["breaker"];
+  quota_used: number | null;
+  quota_total: number | null;
+  state: StorageConnection["state"];
+  created_at: number;
+}
+
+export function toWire(r: Row): StorageConnection {
+  return {
+    id: r.id,
+    provider: r.provider,
+    label: r.label,
+    rootPath: r.provider === "google-drive" ? "" : r.root_path,
+    mode: r.mode,
+    role: r.role,
+    capBytes: r.cap_bytes,
+    priority: r.priority,
+    tier: r.tier,
+    healthScore: r.health_score,
+    breaker: r.breaker,
+    quotaUsed: r.quota_used,
+    quotaTotal: r.quota_total,
+    state: r.state,
+    createdAt: new Date(r.created_at).toISOString(),
+  };
+}
+
+async function tenant(env: Env, org: string, actorId: string, requestId: string): Promise<TenantContext | Response> {
+  const ctx = await resolveTenant(env, org, actorId);
+  return ctx ?? errorResponse("tenant_not_found", "Set up photos for this workspace first", 404, requestId);
+}
+
+function fail(err: unknown, requestId: string): Response {
+  if (err instanceof CustodyError) return errorResponse(err.code, err.message, err.status, requestId);
+  return errorResponse("connection_check_failed", `The connection did not accept a test file: ${err instanceof Error ? err.message : String(err)}`, 422, requestId);
+}
+
+export async function handleConnections(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
+  const ctx = await tenant(env, org, actorId, requestId);
+  if (ctx instanceof Response) return ctx;
+  const scope = controlScope(env, ctx);
+  if (request.method === "GET") {
+    const rows = await scope.select<Row>("storage_connection", { state: { not: "removed" } }, { orderBy: [["created_at", "asc"]] });
+    return successResponse(rows.map(toWire), requestId);
+  }
+  if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+
+  const b = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  const m = manifest(String(b.provider ?? ""));
+  if (!m) return errorResponse("validation_failed", "provider must be s3-compatible or google-drive", 400, requestId);
+  const existing = await scope.count("storage_connection", { state: { not: "removed" } });
+  const role = ROLES.includes(b.role as (typeof ROLES)[number]) ? (b.role as Row["role"]) : existing === 0 ? "primary" : "backup";
+  if (existing === 0 && role !== "primary") return errorResponse("policy_invalid", "The first connection is the library's primary", 400, requestId);
+  const label = typeof b.label === "string" && b.label.trim() ? b.label.trim().slice(0, 80) : m.displayName;
+  const capBytes = Number.isInteger(b.capBytes) && (b.capBytes as number) > 0 ? (b.capBytes as number) : null;
+  const priority = Number.isInteger(b.priority) && (b.priority as number) >= 1 && (b.priority as number) <= 9 ? (b.priority as number) : 5;
+
+  let ref: string;
+  let rootPath = "";
+  let failureDomain: Record<string, string>;
+  try {
+    if (m.id === "s3-compatible") {
+      const stored = await storeS3Credential(env.INTEGRATIONS_WORKER, org, actorId, (b.credentials ?? {}) as Record<string, unknown>, requestId);
+      ref = stored.ref;
+      rootPath = typeof b.rootPath === "string" ? b.rootPath.replace(/^\/+|\/+$/g, "").slice(0, 200) : "pixelroll";
+      const host = new URL(String(stored.facts.endpoint)).host;
+      failureDomain = { provider: `s3:${host}`, account: `${host}/${String(stored.facts.bucket)}` };
+    } else {
+      if (typeof b.integrationRef !== "string") return errorResponse("validation_failed", "integrationRef from the Google Drive connect is required", 400, requestId);
+      ref = b.integrationRef;
+      const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);
+      if (minted.kind !== "oauth") return errorResponse("validation_failed", "Not a Google Drive credential", 400, requestId);
+      rootPath = await createDriveFolder(minted.accessToken, "PixelRoll");
+      failureDomain = { provider: "google", account: minted.facts.accountEmail ?? ref };
+    }
+    // Prove it: write and delete a small file.
+    const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);
+    const adapter = adapterFrom(minted, { label, rootPath: m.id === "google-drive" ? "" : rootPath, ...(m.id === "google-drive" ? { folderId: rootPath } : {}) });
+    const probe = await adapter.put(CHECK_KEY, new TextEncoder().encode(`pixelroll ${new Date().toISOString()}`), "text/plain");
+    await adapter.delete(probe.path);
+  } catch (err) {
+    return fail(err, requestId);
+  }
+
+  const now = Date.now();
+  const id = newId("con", now);
+  await scope.insert("storage_connection", {
+    id,
+    provider: m.id,
+    integration_ref: ref,
+    label,
+    root_path: rootPath,
+    role,
+    cap_bytes: capBytes,
+    priority,
+    failure_domain: JSON.stringify(failureDomain),
+    created_at: now,
+    updated_at: now,
+  });
+  if (env.POOL_LEDGER) await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call({ op: "set", connectionId: id, capBytes, usedBytes: 0 });
+  const row = await scope.first<Row>("storage_connection", { id });
+  return successResponse(toWire(row!), requestId, 201);
+}
+
+export async function handleConnection(request: Request, env: Env, org: string, connectionId: string, actorId: string, requestId: string): Promise<Response> {
+  const ctx = await tenant(env, org, actorId, requestId);
+  if (ctx instanceof Response) return ctx;
+  const scope = controlScope(env, ctx);
+  const row = await scope.first<Row>("storage_connection", { id: connectionId, state: { not: "removed" } });
+  if (!row) return errorResponse("not_found", "No such connection", 404, requestId);
+
+  if (request.method === "GET") return successResponse(toWire(row), requestId);
+
+  if (request.method === "PATCH") {
+    const b = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+    const patch: Record<string, string | number | null> = { updated_at: Date.now() };
+    if (typeof b.label === "string" && b.label.trim()) patch.label = b.label.trim().slice(0, 80);
+    if (b.role !== undefined) {
+      if (!ROLES.includes(b.role as (typeof ROLES)[number])) return errorResponse("validation_failed", "role is primary, backup or spare", 400, requestId);
+      if (row.role === "primary" && b.role !== "primary") {
+        const primaries = await scope.count("storage_connection", { role: "primary", state: { not: "removed" } });
+        if (primaries <= 1) return errorResponse("policy_invalid", "A library keeps at least one primary", 409, requestId);
+      }
+      patch.role = b.role as string;
+    }
+    if (b.capBytes !== undefined) patch.cap_bytes = Number.isInteger(b.capBytes) && (b.capBytes as number) > 0 ? (b.capBytes as number) : null;
+    if (b.priority !== undefined) {
+      if (!Number.isInteger(b.priority) || (b.priority as number) < 1 || (b.priority as number) > 9) return errorResponse("validation_failed", "priority is 1..9", 400, requestId);
+      patch.priority = b.priority as number;
+    }
+    if (b.state !== undefined) {
+      if (b.state !== "active" && b.state !== "paused") return errorResponse("validation_failed", "state is active or paused", 400, requestId);
+      patch.state = b.state;
+    }
+    await scope.update("storage_connection", { id: connectionId }, patch);
+    if (patch.cap_bytes !== undefined && env.POOL_LEDGER) {
+      const ledger = ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL);
+      const u = await ledger.call<{ usedBytes: number }>({ op: "usage", connectionId });
+      await ledger.call({ op: "set", connectionId, capBytes: patch.cap_bytes as number | null, usedBytes: u.usedBytes });
+    }
+    return successResponse(toWire((await scope.first<Row>("storage_connection", { id: connectionId }))!), requestId);
+  }
+
+  if (request.method === "DELETE") {
+    const held = await indexScope(env, ctx).count("photos_replica", { connection_id: connectionId, state: { in: ["ok", "suspect", "pending"] } });
+    if (held > 0) return errorResponse("not_drained", `This connection still holds ${held} copies; drain it first`, 409, requestId);
+    if (row.role === "primary") {
+      const primaries = await scope.count("storage_connection", { role: "primary", state: { not: "removed" } });
+      const others = await scope.count("storage_connection", { state: { not: "removed" } });
+      if (primaries <= 1 && others > 1) return errorResponse("policy_invalid", "Make another connection primary first", 409, requestId);
+    }
+    await scope.update("storage_connection", { id: connectionId }, { state: "removed", updated_at: Date.now() });
+    await revokeCredential(env.INTEGRATIONS_WORKER, org, row.integration_ref, requestId).catch(() => undefined);
+    return successResponse({ id: connectionId, state: "removed" }, requestId);
+  }
+  return errorResponse("unsupported", "Method not allowed", 405, requestId);
+}

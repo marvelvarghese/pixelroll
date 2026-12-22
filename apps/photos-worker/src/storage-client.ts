@@ -53,3 +53,21 @@ export async function headObject(hub: Fetcher, tenantId: string, connectionId: s
   if (!res.ok) return fail(res);
   return ((await res.json()) as { data: StoredObject }).data;
 }
+
+export interface StoreResult {
+  wanted: number;
+  copies: { connectionId: string; path: string; providerChecksum: string | null; checksumKind: string; sizeBytes: number }[];
+  failed: { connectionId: string; error: string }[];
+}
+
+/** Places and writes an asset's original copies (storage-hub chooses where). */
+export async function storeOriginal(hub: Fetcher, tenantId: string, assetId: string, key: string, body: Uint8Array, contentType: string, requestId: string): Promise<StoreResult> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/assets/${assetId}:store?key=${encodeURIComponent(key)}`, {
+    method: "POST",
+    headers: headers(requestId, { "content-type": contentType }),
+    body: new Uint8Array(body),
+  });
+  if (res.status === 502) return ((await res.json()) as { data: StoreResult }).data;
+  if (!res.ok) return fail(res);
+  return ((await res.json()) as { data: StoreResult }).data;
+}
