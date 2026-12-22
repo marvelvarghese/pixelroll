@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-19
+  title: "Immich auth, server and users/me endpoints, plus OAuth through identity's OIDC"
+spec:
+  goal: "The pinned Immich app can sign in to a virtual server with email and an app password, or with OAuth through PixelRoll sign-in, and read the server and its user."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "packages/contracts/**"
+    - "tests/photos-worker/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "auth/login (app passwords, PBKDF2), logout, validateToken and status work; tokens are accepted as bearer, x-immich-user-token or cookie."
+    - "server version, features, config, media-types, storage, public/config and users/me (and preferences) answer in v4.0.1's required fields."
+    - "OAuth: authorize points at a console confirmation; it returns a one-time, PKCE-bound code to app.immich:///oauth-callback; callback signs in."
+    - "The console creates and deletes app passwords (shown once) and confirms OAuth sign-ins; deployed on stage and prod."
+    - "On stage, an app password signs in at <server>/api/auth/login and /api/users/me answers."
+  gates: []

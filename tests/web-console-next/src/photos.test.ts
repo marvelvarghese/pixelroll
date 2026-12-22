@@ -85,3 +85,14 @@ describe("Immich server page helpers", () => {
     expect(slugPreview("Family Photos!")).toBe("family-photos");
   });
 });
+
+describe("Immich OAuth confirmation", () => {
+  it("accepts only the app's own callback and a valid server name", async () => {
+    const { readAuthorizeRequest } = await import("@web-console-next/components/photos/immich");
+    expect(readAuthorizeRequest("?server=home&redirect_uri=app.immich%3A%2F%2F%2Foauth-callback&state=s&code_challenge=c")).toEqual({
+      server: "home", redirectUri: "app.immich:///oauth-callback", state: "s", codeChallenge: "c",
+    });
+    expect(readAuthorizeRequest("?server=home&redirect_uri=https%3A%2F%2Fevil.test")).toBeNull();
+    expect(readAuthorizeRequest("?server=..&redirect_uri=app.immich%3A%2F%2F%2Foauth-callback")).toBeNull();
+  });
+});

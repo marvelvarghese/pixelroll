@@ -1,0 +1,126 @@
+{
+ "LoginResponseDto": [
+  "accessToken",
+  "isAdmin",
+  "isOnboarded",
+  "name",
+  "profileImagePath",
+  "shouldChangePassword",
+  "userEmail",
+  "userId"
+ ],
+ "ValidateAccessTokenResponseDto": [
+  "authStatus"
+ ],
+ "AuthStatusResponseDto": [
+  "isElevated",
+  "password",
+  "pinCode"
+ ],
+ "ServerVersionResponseDto": [
+  "featureLevel",
+  "major",
+  "minor",
+  "patch",
+  "prerelease"
+ ],
+ "ServerFeaturesDto": [
+  "configFile",
+  "duplicateDetection",
+  "email",
+  "facialRecognition",
+  "importFaces",
+  "map",
+  "oauth",
+  "oauthAutoLaunch",
+  "ocr",
+  "passwordLogin",
+  "realtimeTranscoding",
+  "reverseGeocoding",
+  "search",
+  "sidecar",
+  "smartSearch",
+  "trash"
+ ],
+ "ServerConfigDto": [
+  "externalDomain",
+  "isInitialized",
+  "isOnboarded",
+  "loginPageMessage",
+  "maintenanceMode",
+  "mapDarkStyleUrl",
+  "mapLightStyleUrl",
+  "minFaces",
+  "oauthButtonText",
+  "publicUsers",
+  "trashDays",
+  "userDeleteDelay"
+ ],
+ "ServerMediaTypesResponseDto": [
+  "image",
+  "sidecar",
+  "video"
+ ],
+ "ServerStorageResponseDto": [
+  "diskAvailable",
+  "diskAvailableRaw",
+  "diskSize",
+  "diskSizeRaw",
+  "diskUsagePercentage",
+  "diskUse",
+  "diskUseRaw"
+ ],
+ "UserAdminResponseDto": [
+  "avatarColor",
+  "clusterGroupId",
+  "createdAt",
+  "deletedAt",
+  "email",
+  "id",
+  "isAdmin",
+  "license",
+  "name",
+  "oauthId",
+  "profileChangedAt",
+  "profileImagePath",
+  "quotaSizeInBytes",
+  "quotaUsageInBytes",
+  "shouldChangePassword",
+  "status",
+  "storageLabel",
+  "updatedAt"
+ ],
+ "UserPreferencesResponseDto": [
+  "albums",
+  "appriseNotifications",
+  "cast",
+  "download",
+  "emailNotifications",
+  "folders",
+  "memories",
+  "people",
+  "purchase",
+  "ratings",
+  "recentlyAdded",
+  "sharedLinks",
+  "tags"
+ ],
+ "OAuthAuthorizeResponseDto": [
+  "url"
+ ],
+ "LogoutResponseDto": [
+  "redirectUri",
+  "successful"
+ ],
+ "PublicConfigDto": [
+  "ffmpeg",
+  "map",
+  "oauth",
+  "passkey",
+  "passwordLogin",
+  "server"
+ ],
+ "ServerPingResponse": [
+  "res"
+ ]
+}

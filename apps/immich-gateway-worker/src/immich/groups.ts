@@ -1,0 +1,194 @@
+import { controlScope } from "@saas/photos-db";
+import { authenticate, sha256Hex, startSession, userUuid, verifyPassword, type AppUser } from "./auth.js";
+import { immichError, immichJson } from "./http.js";
+import { on, type ServerRequest } from "./surface.js";
+
+// PX-19: the groups the pinned app needs to sign in and look around (immich-
+// server design §2.3, USED-ENDPOINTS.md): server, public config, auth, OAuth,
+// users/me. Shapes are Immich v4.0.1's.
+
+export const PINNED = { major: 4, minor: 0, patch: 1, featureLevel: 5 };
+
+/** Wraps a handler that needs a signed-in app user. */
+export function signedIn(h: (r: ServerRequest, u: AppUser) => Promise<Response> | Response) {
+  return async (r: ServerRequest) => {
+    const u = await authenticate(r.env, r.ctx, r.server, r.request);
+    return u ? h(r, u) : immichError(401, "Authentication required");
+  };
+}
+
+function loginResponse(token: string, u: { userId: string; email: string; name: string | null; isAdmin: boolean }) {
+  return {
+    accessToken: token,
+    userId: userUuid(u.userId),
+    userEmail: u.email,
+    name: u.name ?? u.email.split("@")[0],
+    isAdmin: u.isAdmin,
+    isOnboarded: true,
+    profileImagePath: "",
+    shouldChangePassword: false,
+  };
+}
+
+// ── server ──────────────────────────────────────────────────────────────────
+
+on("GET", "/server/version", () => immichJson({ major: PINNED.major, minor: PINNED.minor, patch: PINNED.patch, prerelease: null, featureLevel: PINNED.featureLevel }));
+
+const features = (oauth: boolean) => ({
+  configFile: false, duplicateDetection: false, email: false, facialRecognition: false, importFaces: false, map: false,
+  oauth, oauthAutoLaunch: false, ocr: false, passwordLogin: true, realtimeTranscoding: false, reverseGeocoding: false,
+  search: false, sidecar: false, smartSearch: false, trash: true,
+});
+on("GET", "/server/features", () => immichJson(features(true)));
+
+on("GET", "/server/config", (r) =>
+  immichJson({
+    externalDomain: "", isInitialized: true, isOnboarded: true, loginPageMessage: `PixelRoll · ${r.server.name}`, maintenanceMode: false,
+    mapDarkStyleUrl: "", mapLightStyleUrl: "", minFaces: 3, oauthButtonText: "Sign in with PixelRoll", publicUsers: false, trashDays: 30, userDeleteDelay: 7,
+  }),
+);
+
+on("GET", "/server/media-types", () =>
+  immichJson({
+    image: [".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".avif", ".gif", ".tif", ".tiff"],
+    video: [".mp4", ".mov"],
+    sidecar: [],
+  }),
+);
+
+on(
+  "GET",
+  "/server/storage",
+  signedIn(() => {
+    // The library's storage is the user's own connections; report a generous
+    // figure until per-connection quotas are read (placement epic).
+    const size = 1024 ** 4;
+    return immichJson({ diskAvailable: "1 TiB", diskAvailableRaw: size, diskSize: "1 TiB", diskSizeRaw: size, diskUsagePercentage: 0, diskUse: "0 B", diskUseRaw: 0 });
+  }),
+);
+
+on("GET", "/public/config", () =>
+  immichJson({
+    ffmpeg: { realtime: { enabled: false } },
+    map: { darkStyle: "", enabled: false, lightStyle: "" },
+    oauth: { autoLaunch: false, buttonText: "Sign in with PixelRoll", enabled: true },
+    passkey: { enabled: false },
+    passwordLogin: { enabled: true },
+    server: { loginPageMessage: "" },
+  }),
+);
+
+// ── auth ────────────────────────────────────────────────────────────────────
+
+on("POST", "/auth/login", async (r) => {
+  const b = (await r.request.json().catch(() => null)) as { email?: unknown; password?: unknown } | null;
+  const email = typeof b?.email === "string" ? b.email.trim().toLowerCase() : "";
+  const password = typeof b?.password === "string" ? b.password.trim() : "";
+  if (!email || !password) return immichError(400, "email and password are required");
+  const c = controlScope(r.env, r.ctx);
+  const candidates = await c.select<{ id: string; user_id: string; password_hash: string }>("immich_app_password", { server_id: r.server.id, email });
+  for (const p of candidates) {
+    if (await verifyPassword(password, p.password_hash)) {
+      const now = Date.now();
+      await c.update("immich_app_password", { id: p.id }, { last_used_at: now });
+      const member = await c.first<{ role: string }>("immich_server_member", { server_id: r.server.id, user_id: p.user_id });
+      const device = r.request.headers.get("user-agent")?.includes("Dart") ? "mobile" : null;
+      const token = await startSession(r.env, r.ctx, r.server, { userId: p.user_id, email }, { type: device }, now);
+      return immichJson(loginResponse(token, { userId: p.user_id, email, name: null, isAdmin: member?.role === "admin" }), 201);
+    }
+  }
+  return immichError(401, "Incorrect email or password");
+});
+
+on(
+  "POST",
+  "/auth/logout",
+  signedIn(async (r, u) => {
+    await controlScope(r.env, r.ctx).delete("immich_session", { id: u.sessionId });
+    return immichJson({ successful: true, redirectUri: "/auth/login?autoLaunch=0" });
+  }),
+);
+
+on("POST", "/auth/validateToken", signedIn(() => immichJson({ authStatus: true })));
+on("GET", "/auth/status", signedIn(() => immichJson({ password: true, pinCode: false, isElevated: false })));
+
+// ── OAuth through PixelRoll sign-in ─────────────────────────────────────────
+
+const APP_REDIRECT_RE = /^app\.immich:\/\/\/oauth-callback$/;
+
+on("POST", "/oauth/authorize", async (r) => {
+  const b = (await r.request.json().catch(() => null)) as { redirectUri?: unknown; state?: unknown; codeChallenge?: unknown } | null;
+  const redirectUri = typeof b?.redirectUri === "string" ? b.redirectUri : "";
+  if (!APP_REDIRECT_RE.test(redirectUri)) return immichError(400, "Unsupported redirect URI");
+  const console = (r.env.CONSOLE_URL ?? "").replace(/\/+$/, "");
+  const url = new URL(`${console || "https://invalid.example"}/immich/authorize`);
+  url.searchParams.set("server", r.server.slug);
+  url.searchParams.set("redirect_uri", redirectUri);
+  if (typeof b?.state === "string" && b.state.length <= 200) url.searchParams.set("state", b.state);
+  if (typeof b?.codeChallenge === "string" && /^[A-Za-z0-9_-]{43,128}$/.test(b.codeChallenge)) url.searchParams.set("code_challenge", b.codeChallenge);
+  return immichJson({ url: url.toString() }, 201);
+});
+
+async function s256(verifier: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  return btoa(String.fromCharCode(...d)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+on("POST", "/oauth/callback", async (r) => {
+  const b = (await r.request.json().catch(() => null)) as { url?: unknown; codeVerifier?: unknown } | null;
+  let code: string | null = null;
+  try {
+    code = new URL(String(b?.url ?? "")).searchParams.get("code");
+  } catch {
+    code = null;
+  }
+  if (!code || code.length > 200) return immichError(400, "No code in the callback URL");
+  const c = controlScope(r.env, r.ctx);
+  const hash = await sha256Hex(code);
+  const row = await c.first<{ user_id: string; email: string; code_challenge: string | null; expires_at: number }>("immich_oauth_code", { server_id: r.server.id, code_hash: hash });
+  await c.delete("immich_oauth_code", { code_hash: hash }); // single use
+  if (!row || row.expires_at < Date.now()) return immichError(401, "This sign-in link has expired. Try again.");
+  if (row.code_challenge) {
+    if (typeof b?.codeVerifier !== "string" || (await s256(b.codeVerifier)) !== row.code_challenge) return immichError(401, "The sign-in could not be verified");
+  }
+  const member = await c.first<{ role: string }>("immich_server_member", { server_id: r.server.id, user_id: row.user_id });
+  const token = await startSession(r.env, r.ctx, r.server, { userId: row.user_id, email: row.email }, { type: "mobile" });
+  return immichJson(loginResponse(token, { userId: row.user_id, email: row.email, name: null, isAdmin: member?.role === "admin" }), 201);
+});
+
+// ── users ───────────────────────────────────────────────────────────────────
+
+on(
+  "GET",
+  "/users/me",
+  signedIn((r, u) => {
+    const at = new Date(r.server.created_at).toISOString();
+    return immichJson({
+      id: userUuid(u.userId), email: u.email, name: u.name ?? u.email.split("@")[0], isAdmin: u.isAdmin, avatarColor: "primary",
+      profileImagePath: "", profileChangedAt: at, createdAt: at, updatedAt: at, deletedAt: null, oauthId: null, shouldChangePassword: false,
+      status: "active", storageLabel: null, quotaSizeInBytes: null, quotaUsageInBytes: null, license: null, clusterGroupId: "",
+    });
+  }),
+);
+
+on(
+  "GET",
+  "/users/me/preferences",
+  signedIn(() =>
+    immichJson({
+      albums: { defaultAssetOrder: "desc" },
+      appriseNotifications: { albumInvite: false, albumUpdate: false, enabled: false, tag: "", urls: [], useServerConfig: true },
+      cast: { gCastEnabled: false },
+      download: { archiveSize: 4 * 1024 ** 3, includeEmbeddedVideos: false },
+      emailNotifications: { albumInvite: false, albumUpdate: false, enabled: false },
+      folders: { enabled: false, sidebarWeb: false },
+      memories: { duration: 5, enabled: false, sidebarWeb: false },
+      people: { enabled: false, sidebarWeb: false, updateStrategy: "self" },
+      purchase: { hideBuyButtonUntil: "2100-01-01T00:00:00.000Z", showSupportBadge: false },
+      ratings: { enabled: false },
+      recentlyAdded: { sidebarWeb: false },
+      sharedLinks: { enabled: false, sidebarWeb: false },
+      tags: { enabled: false, sidebarWeb: false },
+    }),
+  ),
+);

@@ -37,7 +37,8 @@
       "@immich-gateway-worker/*": [
         "../../apps/immich-gateway-worker/src/*.ts"
       ]
-    }
+    },
+    "resolveJsonModule": true
   },
   "include": [
     "src/**/*.ts",
