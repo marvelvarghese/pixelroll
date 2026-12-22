@@ -13,6 +13,7 @@ export const CONTROL_TABLES = {
   storage_pool: ["id", "tenant_id", "name", "strategy", "created_at"],
   storage_pool_member: ["tenant_id", "pool_id", "connection_id"],
   storage_policy: ["id", "tenant_id", "name", "version", "rules", "created_at"],
+  storage_scrub_run: ["id", "tenant_id", "kind", "started_at", "finished_at", "checked", "ok", "missing", "mismatch", "errors", "repaired"],
   storage_transfer: [
     "id", "tenant_id", "kind", "priority", "asset_id", "from_connection_id", "to_connection_id", "state", "attempts",
     "error", "created_at", "updated_at",

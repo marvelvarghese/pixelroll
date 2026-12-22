@@ -45,6 +45,26 @@
           "binding": "DB_CONTROL",
           "database_name": "pixelroll-stage-photos-control",
           "database_id": "@@wiring(cloudflare-d1/stage:photos_control_id)@@"
+        },
+        {
+          "binding": "DB_IDX_00",
+          "database_name": "pixelroll-stage-photos-idx-00",
+          "database_id": "@@wiring(cloudflare-d1/stage:photos_idx_00_id)@@"
+        },
+        {
+          "binding": "DB_IDX_01",
+          "database_name": "pixelroll-stage-photos-idx-01",
+          "database_id": "@@wiring(cloudflare-d1/stage:photos_idx_01_id)@@"
+        },
+        {
+          "binding": "DB_IDX_02",
+          "database_name": "pixelroll-stage-photos-idx-02",
+          "database_id": "@@wiring(cloudflare-d1/stage:photos_idx_02_id)@@"
+        },
+        {
+          "binding": "DB_IDX_03",
+          "database_name": "pixelroll-stage-photos-idx-03",
+          "database_id": "@@wiring(cloudflare-d1/stage:photos_idx_03_id)@@"
         }
       ],
       "services": [
@@ -84,6 +104,26 @@
           "binding": "DB_CONTROL",
           "database_name": "pixelroll-prod-photos-control",
           "database_id": "@@wiring(cloudflare-d1/prod:photos_control_id)@@"
+        },
+        {
+          "binding": "DB_IDX_00",
+          "database_name": "pixelroll-prod-photos-idx-00",
+          "database_id": "@@wiring(cloudflare-d1/prod:photos_idx_00_id)@@"
+        },
+        {
+          "binding": "DB_IDX_01",
+          "database_name": "pixelroll-prod-photos-idx-01",
+          "database_id": "@@wiring(cloudflare-d1/prod:photos_idx_01_id)@@"
+        },
+        {
+          "binding": "DB_IDX_02",
+          "database_name": "pixelroll-prod-photos-idx-02",
+          "database_id": "@@wiring(cloudflare-d1/prod:photos_idx_02_id)@@"
+        },
+        {
+          "binding": "DB_IDX_03",
+          "database_name": "pixelroll-prod-photos-idx-03",
+          "database_id": "@@wiring(cloudflare-d1/prod:photos_idx_03_id)@@"
         }
       ],
       "services": [

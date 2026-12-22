@@ -33,7 +33,8 @@ export interface StorageHealth {
   controlShard: ProbeResult;
   poolLedger: ProbeResult;
   connections: { total: number; tripped: number };
-  replicas: { underReplicated: number; lastCopy: number };
+  replicas: { underReplicated: number; lastCopy: number; lost: number };
+  lastScrub: { kind: string; startedAt: string; checked: number; missing: number; mismatch: number; repaired: number } | null;
 }
 
 export type ReplicaState = "ok" | "under" | "last_copy" | "lost";

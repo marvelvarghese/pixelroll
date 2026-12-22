@@ -10,6 +10,8 @@ export interface Env extends ShardEnv {
   MEDIA?: MediaBinding;
   /** The asset pipeline Workflow (PX-14 gives it its steps). */
   ASSET_PIPELINE?: Workflow;
+  /** The scrub Workflow (PX-15). */
+  SCRUB?: Workflow;
   /** storage-hub-worker, over a service binding. */
   STORAGE_HUB_WORKER?: Fetcher;
   /** membership-worker: is the actor a member of the org. */

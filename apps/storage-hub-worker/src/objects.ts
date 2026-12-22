@@ -69,6 +69,10 @@ export async function handleObject(request: Request, env: Env, tenantId: string,
     if (request.method === "GET") {
       const path = url.searchParams.get("path") ?? "";
       if (!path || path.length > 512) return errorResponse("validation_failed", "Invalid path", 400, requestId);
+      if (url.searchParams.get("head") === "1") {
+        const head = await adapter.head(path);
+        return head ? successResponse(head, requestId) : errorResponse("not_found", "Object not found", 404, requestId);
+      }
       const res = await adapter.get(path);
       if (!res) return errorResponse("not_found", "Object not found", 404, requestId);
       return new Response(res.body, { headers: { "content-type": res.headers.get("content-type") ?? "application/octet-stream", "x-pixelroll-replica": connectionId } });
