@@ -27,7 +27,11 @@
     "stage": {
       "workers_dev": false,
       "vars": {
-        "ENVIRONMENT": "stage"
+        "ENVIRONMENT": "stage",
+        // Photos storage connections (PX-12): the Google OAuth redirect URI's
+        // base, and where the callback sends the browser back to.
+        "PUBLIC_API_URL": "https://pixelroll-api-edge-stage.cookpool.workers.dev",
+        "CONSOLE_URL": "https://pixelroll-web-console-next-stage.cookpool.workers.dev"
         // Secrets (set via `wrangler secret put <NAME> --env stage` once the
         // GitHub App for stage is registered — saas-integrations D1):
         //   SECRET_ENCRYPTION_KEY, INTEGRATIONS_STATE_SECRET,
@@ -63,7 +67,9 @@
     "prod": {
       "workers_dev": false,
       "vars": {
-        "ENVIRONMENT": "prod"
+        "ENVIRONMENT": "prod",
+        "PUBLIC_API_URL": "https://pixelroll-api-edge-prod.cookpool.workers.dev",
+        "CONSOLE_URL": "https://pixelroll-web-console-next-prod.cookpool.workers.dev"
         // Secrets: same set as stage, via `wrangler secret put <NAME> --env prod`
       },
       "d1_databases": [

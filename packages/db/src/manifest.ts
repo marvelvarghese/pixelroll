@@ -183,5 +183,14 @@ export const manifest: MigrationManifest = {
       description:
         "Connection pointer on the inbound-delivery inbox (nullable connection_id + partial index) — lets the per-connection delivery log scope precisely; attributed by the IG2 cron drain",
     },
+    {
+      id: "200_integrations_storage_credentials",
+      context: "integrations",
+      path: "200_integrations_storage_credentials/up.sql",
+      checksum:
+        "f11e32d596d9c3f0eb7303cf199712228cb13b2f9adf3ff0c69f599fcf01a0b0",
+      description:
+        "Storage credential custody — encrypted provider keys and OAuth refresh tokens for photos storage connections, and single-use OAuth states",
+    },
   ],
 };

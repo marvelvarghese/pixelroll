@@ -1,0 +1,67 @@
+import { DriveAdapter } from "./adapters/gdrive.js";
+import { S3Adapter } from "./adapters/s3.js";
+import type { StorageAdapter } from "./adapters/types.js";
+
+// The custody client: storage-hub stores and mints credentials through
+// integrations-worker's internal routes (PX-12) and never keeps a secret.
+
+export type Minted =
+  | { kind: "s3"; provider: "s3-compatible"; endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string }
+  | { kind: "oauth"; provider: "google-drive"; accessToken: string; expiresIn: number; facts: { accountEmail?: string } };
+
+export class CustodyError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(integrations: Fetcher | undefined, path: string, body: unknown, requestId: string): Promise<T> {
+  if (!integrations) throw new CustodyError(503, "internal_error", "Integrations service unavailable");
+  const res = await integrations.fetch(`https://integrations.internal${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-request-id": requestId, "x-internal-caller": "storage-hub-worker" },
+    body: JSON.stringify(body),
+  });
+  const parsed = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string; message?: string; details?: unknown } } | null;
+  if (!res.ok || !parsed?.data) {
+    throw new CustodyError(res.status, parsed?.error?.code ?? "internal_error", parsed?.error?.message ?? `custody answered ${res.status}`);
+  }
+  return parsed.data;
+}
+
+export function storeS3Credential(integrations: Fetcher | undefined, orgId: string, actorId: string, credentials: Record<string, unknown>, requestId: string) {
+  return call<{ ref: string; facts: Record<string, unknown> }>(integrations, "/v1/internal/storage-credentials", { orgId, actorId, provider: "s3-compatible", credentials }, requestId);
+}
+
+export function mintCredential(integrations: Fetcher | undefined, orgId: string, ref: string, requestId: string) {
+  return call<Minted>(integrations, `/v1/internal/storage-credentials/${encodeURIComponent(ref)}/mint`, { orgId }, requestId);
+}
+
+export function revokeCredential(integrations: Fetcher | undefined, orgId: string, ref: string, requestId: string) {
+  return call<{ ref: string }>(integrations, `/v1/internal/storage-credentials/${encodeURIComponent(ref)}/revoke`, { orgId }, requestId);
+}
+
+export function startGoogleDrive(integrations: Fetcher | undefined, orgId: string, actorId: string, returnTo: string, requestId: string) {
+  return call<{ url: string }>(integrations, "/v1/internal/storage-oauth/google-drive/start", { orgId, actorId, returnTo }, requestId);
+}
+
+/** The adapter for one connection, from a credential minted for this call. */
+export function adapterFrom(minted: Minted, conn: { label: string; rootPath: string; folderId?: string }): StorageAdapter {
+  if (minted.kind === "s3") {
+    return new S3Adapter({
+      endpoint: minted.endpoint,
+      bucket: minted.bucket,
+      region: minted.region,
+      accessKeyId: minted.accessKeyId,
+      secretAccessKey: minted.secretAccessKey,
+      rootPath: conn.rootPath,
+      label: conn.label,
+    });
+  }
+  if (!conn.folderId) throw new CustodyError(409, "connection_tripped", "Google Drive connection has no folder yet");
+  return new DriveAdapter({ accessToken: minted.accessToken, folderId: conn.folderId, label: conn.label });
+}

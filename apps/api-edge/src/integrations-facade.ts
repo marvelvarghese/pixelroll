@@ -23,6 +23,12 @@ const GITHUB_SETUP_PATH = "/ingress/github/setup";
 // billing webhook). Allowlist-routed; rate-limited per source.
 const GITHUB_WEBHOOK_PATH = "/ingress/github/webhook";
 
+// Public OAuth callback for Google Drive storage connections (photos PX-12):
+// Google redirects the connecting user's browser here. Like the GitHub setup
+// callback, it authenticates by the single-use state integrations-worker
+// verifies; GET only, rate-limited.
+const GOOGLE_DRIVE_CALLBACK_PATH = "/ingress/google-drive/callback";
+
 const FORWARDED_WEBHOOK_HEADERS = [
   "content-type",
   "x-github-delivery",
@@ -42,7 +48,7 @@ export function isIntegrationsRoute(pathname: string): boolean {
 }
 
 export function isIntegrationsIngressRoute(pathname: string): boolean {
-  return pathname === GITHUB_SETUP_PATH || pathname === GITHUB_WEBHOOK_PATH;
+  return pathname === GITHUB_SETUP_PATH || pathname === GITHUB_WEBHOOK_PATH || pathname === GOOGLE_DRIVE_CALLBACK_PATH;
 }
 
 export async function handleIntegrationsIngressRoute(

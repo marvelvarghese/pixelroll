@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-12
+  title: "S3-compatible and Google Drive manifests and adapters, with credentials in integrations custody"
+spec:
+  goal: "Storage providers are manifests; their credentials live encrypted in integrations custody and storage-hub mints them per call to build its S3 and Drive adapters."
+  affects:
+    - "apps/integrations-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/api-edge/src/integrations-facade.ts"
+    - "packages/db/**"
+    - "tests/integrations-worker/**"
+    - "tests/photos-worker/**"
+    - "tests/api-edge/**"
+    - "tests/db/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "Migration 200 adds integrations_storage_credentials and single-use OAuth states; it is applied on stage and prod."
+    - "S3 keys are stored AES-256-GCM encrypted, minted only for their org, and revocable; tests show no plaintext in the table."
+    - "Google Drive connects by OAuth (drive.file scope, offline grant, single-use hashed state) and mints fresh access tokens."
+    - "GET …/storage/providers lists the S3-compatible and Google Drive manifests on stage."
+    - "Without a Google OAuth client, the Drive connect answers 409 provider_not_configured on stage."
+  gates: []

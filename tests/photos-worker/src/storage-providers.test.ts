@@ -1,0 +1,91 @@
+import { route as hubRoute } from "@storage-hub-worker/router";
+import { adapterFrom, CustodyError, mintCredential } from "@storage-hub-worker/custody";
+import { MANIFESTS, manifest } from "@storage-hub-worker/manifests";
+import { S3Adapter } from "@storage-hub-worker/adapters/s3";
+import { DriveAdapter } from "@storage-hub-worker/adapters/gdrive";
+
+const ORG = "org_588df0a755204f96a6bf0da326e9daa0";
+const ORG_UUID = "588df0a7-5520-4f96-a6bf-0da326e9daa0";
+
+const membership = {
+  fetch: async (_u: string, init?: RequestInit) => {
+    const { orgId } = JSON.parse(String(init?.body)) as { orgId: string };
+    return Response.json({ data: { memberships: orgId === ORG_UUID ? [{ kind: "role_assignment", role: "owner", scope: { kind: "organization", orgId } }] : [] } });
+  },
+} as unknown as Fetcher;
+
+function integrations(answer: (path: string, body: unknown) => Response): Fetcher & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    fetch: async (u: string, init?: RequestInit) => {
+      const path = new URL(u).pathname;
+      calls.push(path);
+      return answer(path, JSON.parse(String(init?.body)));
+    },
+  } as unknown as Fetcher & { calls: string[] };
+}
+
+const edge = (path: string, method = "GET", body?: unknown) =>
+  new Request(`https://h${path}`, { method, headers: { "x-actor-subject-id": "usr_1", "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+
+describe("storage provider manifests", () => {
+  it("lists S3-compatible and Google Drive to a member", async () => {
+    const res = await hubRoute(edge(`/v1/organizations/${ORG}/storage/providers`), { ENVIRONMENT: "t", MEMBERSHIP_WORKER: membership });
+    const ids = ((await res.json()) as { data: { id: string }[] }).data.map((m) => m.id);
+    expect(ids).toEqual(["s3-compatible", "google-drive"]);
+  });
+
+  it("marks secret fields so the console never echoes them", () => {
+    const s3 = manifest("s3-compatible")!;
+    expect(s3.fields.filter((f) => f.secret).map((f) => f.key)).toEqual(["accessKeyId", "secretAccessKey"]);
+    expect(manifest("google-drive")!.connect).toBe("oauth");
+    expect(MANIFESTS.every((m) => m.checksumKind === "etag" || m.checksumKind === "md5")).toBe(true);
+    expect(manifest("dropbox")).toBeNull();
+  });
+});
+
+describe("custody client", () => {
+  it("builds an S3 adapter from minted keys, under the connection's root", () => {
+    const a = adapterFrom(
+      { kind: "s3", provider: "s3-compatible", endpoint: "https://e", bucket: "b", region: "auto", accessKeyId: "k", secretAccessKey: "s" },
+      { label: "R2", rootPath: "photos" },
+    );
+    expect(a).toBeInstanceOf(S3Adapter);
+    expect(a.label).toBe("R2");
+  });
+
+  it("builds a Drive adapter from a minted access token, and needs the folder", () => {
+    const minted = { kind: "oauth" as const, provider: "google-drive" as const, accessToken: "ya29", expiresIn: 3600, facts: {} };
+    expect(adapterFrom(minted, { label: "Drive", rootPath: "", folderId: "fld1234567890" })).toBeInstanceOf(DriveAdapter);
+    expect(() => adapterFrom(minted, { label: "Drive", rootPath: "" })).toThrow(CustodyError);
+  });
+
+  it("surfaces custody's error code and status", async () => {
+    const i = integrations(() => Response.json({ error: { code: "connection_tripped", message: "reconnect" } }, { status: 409 }));
+    await expect(mintCredential(i, ORG, "isc_x", "r")).rejects.toMatchObject({ status: 409, code: "connection_tripped" });
+  });
+});
+
+describe("Google Drive connect", () => {
+  it("returns the consent URL from custody", async () => {
+    const i = integrations(() => Response.json({ data: { url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" } }));
+    const res = await hubRoute(edge(`/v1/organizations/${ORG}/storage/connections/google-drive:connect`, "POST", { returnTo: "/storage/connections" }), {
+      ENVIRONMENT: "t",
+      MEMBERSHIP_WORKER: membership,
+      INTEGRATIONS_WORKER: i,
+    });
+    expect(((await res.json()) as { data: { url: string } }).data.url).toMatch(/^https:\/\/accounts\.google\.com/);
+    expect(i.calls).toEqual(["/v1/internal/storage-oauth/google-drive/start"]);
+  });
+
+  it("passes provider_not_configured through as 409", async () => {
+    const i = integrations(() => Response.json({ error: { code: "provider_not_configured", message: "no" } }, { status: 409 }));
+    const res = await hubRoute(edge(`/v1/organizations/${ORG}/storage/connections/google-drive:connect`, "POST", {}), {
+      ENVIRONMENT: "t",
+      MEMBERSHIP_WORKER: membership,
+      INTEGRATIONS_WORKER: i,
+    });
+    expect(res.status).toBe(409);
+  });
+});

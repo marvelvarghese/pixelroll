@@ -1,10 +1,14 @@
 import type { StorageHealth } from "@saas/contracts/photos";
 import { pingDb } from "@saas/photos-db";
 import { requireMember } from "./access.js";
+import { CustodyError, startGoogleDrive } from "./custody.js";
+import { MANIFESTS } from "./manifests.js";
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 
 const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/storage\/health$/;
+const PROVIDERS_RE = /^\/v1\/organizations\/([^/]+)\/storage\/providers$/;
+const GDRIVE_CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/google-drive:connect$/;
 
 async function controlProbe(env: Env) {
   if (!env.DB_CONTROL) return { bound: false, ok: false };
@@ -48,6 +52,32 @@ export async function route(request: Request, env: Env): Promise<Response> {
       replicas: { underReplicated: 0, lastCopy: 0 },
     };
     return successResponse(data, requestId);
+  }
+
+  const providers = PROVIDERS_RE.exec(url.pathname);
+  if (providers && actorId) {
+    if (request.method !== "GET") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    const actor = { id: actorId, type: request.headers.get("x-actor-subject-type") ?? "user" };
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, providers[1]!, requestId);
+    if (denied) return denied;
+    return successResponse(MANIFESTS, requestId);
+  }
+
+  const gdrive = GDRIVE_CONNECT_RE.exec(url.pathname);
+  if (gdrive && actorId) {
+    if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    const org = gdrive[1]!;
+    const actor = { id: actorId, type: request.headers.get("x-actor-subject-type") ?? "user" };
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, org, requestId);
+    if (denied) return denied;
+    const body = (await request.json().catch(() => ({}))) as { returnTo?: unknown };
+    try {
+      const out = await startGoogleDrive(env.INTEGRATIONS_WORKER, org, actorId, typeof body.returnTo === "string" ? body.returnTo : "/storage/connections", requestId);
+      return successResponse(out, requestId);
+    } catch (err) {
+      if (err instanceof CustodyError) return errorResponse(err.code, err.message, err.status, requestId);
+      throw err;
+    }
   }
 
   return errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);
