@@ -10,6 +10,10 @@ export interface Env {
   BILLING_WORKER?: Fetcher;
   NOTIFICATIONS_WORKER?: Fetcher;
   INTEGRATIONS_WORKER?: Fetcher;
+  PHOTOS_WORKER?: Fetcher;
+  STORAGE_HUB_WORKER?: Fetcher;
+  // PX1 spike switch: "true" answers /photos/spike/… (stage only).
+  PHOTOS_SPIKE?: string;
   // Optional KV binding backing the Stripe-style idempotency replay store
   // (Task 0095). Absent on `dev` (no live worker) and absent on the older
   // verify-only stages. When unbound, `replayOrExecute` degrades to a

@@ -43,7 +43,8 @@
       "vars": {
         "ENVIRONMENT": "stage",
         "CONSOLE_CUSTOM_DOMAIN": "stage.pixelroll.app",
-        "SOLO_MODE": "true"
+        "SOLO_MODE": "true",
+        "PHOTOS_SPIKE": "true"
       },
       "d1_databases": [
         {
@@ -98,6 +99,14 @@
         {
           "binding": "INTEGRATIONS_WORKER",
           "service": "pixelroll-integrations-worker-stage"
+        },
+        {
+          "binding": "PHOTOS_WORKER",
+          "service": "pixelroll-photos-worker-stage"
+        },
+        {
+          "binding": "STORAGE_HUB_WORKER",
+          "service": "pixelroll-storage-hub-worker-stage"
         }
       ],
       "durable_objects": {
@@ -168,6 +177,14 @@
         {
           "binding": "INTEGRATIONS_WORKER",
           "service": "pixelroll-integrations-worker-prod"
+        },
+        {
+          "binding": "PHOTOS_WORKER",
+          "service": "pixelroll-photos-worker-prod"
+        },
+        {
+          "binding": "STORAGE_HUB_WORKER",
+          "service": "pixelroll-storage-hub-worker-prod"
         }
       ],
       "durable_objects": {

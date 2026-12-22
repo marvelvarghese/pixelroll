@@ -48,6 +48,20 @@ spec:
     - component: membership-worker
     - component: metering-worker
     - component: notifications-worker
+    # Photos (PX-2): enforced on main so a first deploy of either worker lands
+    # before the edge binds to it.
+    - component: photos-worker
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
+    - component: storage-hub-worker
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
     - component: policy-worker
       mode: enforced
       modeRules:
