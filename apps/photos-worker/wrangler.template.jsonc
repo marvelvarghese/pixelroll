@@ -2,6 +2,12 @@
 // Resource IDs are NEVER committed: @@wiring(<component>/<env>:<key>)@@ tokens are
 // resolved from the workspace's orun secrets at deploy time (wire-live) or from the
 // committed wiring.fixture.json for offline dry-runs (wire-fixture).
+// VEC_SPIKE (PX-7) is unbound until the workspace's Cloudflare connection can
+// read and edit Vectorize: the deploy token got HTTP 403 on
+// /vectorize/v2/indexes. Re-add per env:
+//   "vectorize": [{ "binding": "VEC_SPIKE", "index_name": "pixelroll-vec-spike-512-<env>",
+//     "x_dimensions": 512, "x_metric": "cosine",
+//     "x_metadata_indexes": [{ "property": "tenant_id", "type": "string" }, { "property": "library_id", "type": "string" }] }]
 {
   "name": "pixelroll-photos-worker",
   "compatibility_date": "2025-05-01",
@@ -49,24 +55,6 @@
           "binding": "STORAGE_HUB_WORKER",
           "service": "pixelroll-storage-hub-worker-stage"
         }
-      ],
-      "vectorize": [
-        {
-          "binding": "VEC_SPIKE",
-          "index_name": "pixelroll-vec-spike-512-stage",
-          "x_dimensions": 512,
-          "x_metric": "cosine",
-          "x_metadata_indexes": [
-            {
-              "property": "tenant_id",
-              "type": "string"
-            },
-            {
-              "property": "library_id",
-              "type": "string"
-            }
-          ]
-        }
       ]
     },
     "prod": {
@@ -98,24 +86,6 @@
         {
           "binding": "STORAGE_HUB_WORKER",
           "service": "pixelroll-storage-hub-worker-prod"
-        }
-      ],
-      "vectorize": [
-        {
-          "binding": "VEC_SPIKE",
-          "index_name": "pixelroll-vec-spike-512-prod",
-          "x_dimensions": 512,
-          "x_metric": "cosine",
-          "x_metadata_indexes": [
-            {
-              "property": "tenant_id",
-              "type": "string"
-            },
-            {
-              "property": "library_id",
-              "type": "string"
-            }
-          ]
         }
       ]
     }
