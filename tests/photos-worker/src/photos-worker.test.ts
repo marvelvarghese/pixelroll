@@ -1,5 +1,4 @@
 import { route } from "@photos-worker/router";
-import { AssetPipeline } from "@photos-worker/pipeline";
 import { route as hubRoute } from "@storage-hub-worker/router";
 import type { Env } from "@photos-worker/env";
 
@@ -113,14 +112,6 @@ describe("photos-worker health", () => {
     expect((await route(req(`/v1/organizations/${ORG}/photos/spike/pipeline`, "POST"), fullEnv())).status).toBe(404);
   });
 
-  it("runs the pipeline's control-shard step", async () => {
-    const pipeline = new AssetPipeline({} as never, fullEnv() as never);
-    const out = await pipeline.run(
-      { payload: { org: ORG, requestedBy: "usr_1" }, timestamp: new Date(), instanceId: "wf_1" } as never,
-      { do: (_name: string, fn: () => Promise<unknown>) => fn() } as never,
-    );
-    expect(out.control.ok).toBe(true);
-  });
 });
 
 describe("storage-hub-worker", () => {

@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-14
+  title: "The asset pipeline Workflow: EXIF, thumbnails and previews via Images, derived files to .photos/, and replica commit"
+spec:
+  goal: "Each new asset runs a durable Workflow that reads its original from the user's storage, extracts EXIF, renders a thumbnail and a preview with Images, writes them beside the original, and commits the metadata."
+  affects:
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "packages/photos-db/**"
+    - "tests/photos-worker/**"
+    - "tests/photos-db/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+  doneWhen:
+    - "AssetPipeline runs load, derive and commit as durable steps; derive retries with backoff."
+    - "EXIF (camera, capture time with offset, GPS, exposure) is read from JPEG without dependencies and survives truncated input."
+    - "A 250 px thumbnail and a 1440 px preview are written to .photos/<asset>/ on every connection holding the original."
+    - "Commit records derivatives and their replicas, capture time, size, GPS, bucket counts and a change-feed entry in one batch."
+    - "storage-hub serves internal object read, write and read-first routes for photos-worker only; deployed on stage and prod."
+  gates: []

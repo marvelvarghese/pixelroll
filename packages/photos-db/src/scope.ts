@@ -157,8 +157,24 @@ export class TenantScope<T extends Table> {
     return res.meta.changes ?? 0;
   }
 
+  /**
+   * Adds `delta` to a library's month bucket (index shard), creating the row
+   * on first use and never going below zero. The timeline's first call reads
+   * these counts instead of grouping assets (PX-7).
+   */
+  bucketDelta(libraryId: string, bucket: string, delta: number): D1PreparedStatement {
+    this.table("photos_bucket_count" as T);
+    if (!/^\d{4}-\d{2}$/.test(bucket) || !Number.isInteger(delta)) throw new TenancyError("bad bucket or delta");
+    return this.db
+      .prepare(
+        "INSERT INTO photos_bucket_count (tenant_id, library_id, bucket, n) VALUES (?, ?, ?, max(0, ?)) " +
+          "ON CONFLICT (library_id, bucket) DO UPDATE SET n = max(0, n + ?) WHERE tenant_id = ?",
+      )
+      .bind(this.ctx.tenantId, libraryId, bucket, delta, delta, this.ctx.tenantId);
+  }
+
   /** Runs this scope's statements atomically (D1 batch). */
-  async batch(statements: D1PreparedStatement[]): Promise<void> {
+  async atomically(statements: D1PreparedStatement[]): Promise<void> {
     await this.db.batch(statements);
   }
 }

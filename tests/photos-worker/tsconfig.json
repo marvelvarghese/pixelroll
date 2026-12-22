@@ -30,6 +30,9 @@
       ],
       "@saas/photos-db": [
         "../../packages/photos-db/src/index.ts"
+      ],
+      "@saas/db/photos-manifest": [
+        "../../packages/db/src/photos-manifest.ts"
       ]
     }
   },

@@ -1,0 +1,60 @@
+import { readFileSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import type { photosControlManifest } from "@saas/db/photos-manifest";
+
+type MigrationManifest = typeof photosControlManifest;
+
+// A D1Database over node:sqlite (the SQLite D1 runs), enough for the tenancy
+// layer: prepare/bind/all/first/run and batch.
+
+type Stmt = { run(...p: unknown[]): { changes: number | bigint }; all(...p: unknown[]): unknown[] };
+type Db = { exec(sql: string): void; prepare(sql: string): Stmt };
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as { DatabaseSync: new (p: string) => Db };
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..", "packages/db/src/migrations");
+
+export interface SqlLog {
+  sql: string;
+  params: unknown[];
+}
+
+export function d1(manifest: MigrationManifest, log: SqlLog[] = []): D1Database {
+  const db = new DatabaseSync(":memory:");
+  for (const m of manifest.migrations) db.exec(readFileSync(resolve(ROOT, m.path), "utf8"));
+  const prepared = (sql: string, params: unknown[] = []) => {
+    const s = {
+      bind: (...p: unknown[]) => prepared(sql, p),
+      async all<T>() {
+        log.push({ sql, params });
+        return { results: db.prepare(sql).all(...params) as T[], success: true, meta: { duration: 0 } };
+      },
+      async first<T>() {
+        log.push({ sql, params });
+        return ((db.prepare(sql).all(...params) as T[])[0] ?? null) as T | null;
+      },
+      async run() {
+        log.push({ sql, params });
+        const r = db.prepare(sql).run(...params);
+        return { success: true, results: [], meta: { changes: Number(r.changes), duration: 0 } };
+      },
+    };
+    return s;
+  };
+  return {
+    prepare: (sql: string) => prepared(sql),
+    async batch(stmts: { run(): Promise<unknown> }[]) {
+      db.exec("BEGIN");
+      try {
+        const out = [];
+        for (const s of stmts) out.push(await s.run());
+        db.exec("COMMIT");
+        return out;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
+  } as unknown as D1Database;
+}

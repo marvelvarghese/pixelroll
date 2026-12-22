@@ -1,0 +1,45 @@
+// photos-worker's calls to storage-hub's internal object routes.
+
+export interface StoredObject {
+  path: string;
+  providerChecksum: string | null;
+  checksumKind: "md5" | "etag" | "sha256" | "content_hash" | "quickxor";
+  sizeBytes: number;
+}
+
+const BASE = "https://storage-hub.internal";
+const headers = (requestId: string, extra: Record<string, string> = {}) => ({ "x-internal-actor": "photos-worker", "x-request-id": requestId, ...extra });
+
+export class StorageCallError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(`storage-hub: ${code} (${status})`);
+  }
+}
+
+async function fail(res: Response): Promise<never> {
+  const b = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+  throw new StorageCallError(res.status, b?.error?.code ?? "upstream_error");
+}
+
+export async function putObject(hub: Fetcher, tenantId: string, connectionId: string, key: string, body: Uint8Array, contentType: string, requestId: string): Promise<StoredObject> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/objects?key=${encodeURIComponent(key)}`, {
+    method: "PUT",
+    headers: headers(requestId, { "content-type": contentType }),
+    body: new Uint8Array(body),
+  });
+  if (!res.ok) return fail(res);
+  return ((await res.json()) as { data: StoredObject }).data;
+}
+
+export async function readFirst(hub: Fetcher, tenantId: string, replicas: { connectionId: string; path: string }[], requestId: string): Promise<Response> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/objects:read-first`, {
+    method: "POST",
+    headers: headers(requestId, { "content-type": "application/json" }),
+    body: JSON.stringify({ replicas }),
+  });
+  if (!res.ok) return fail(res);
+  return res;
+}
