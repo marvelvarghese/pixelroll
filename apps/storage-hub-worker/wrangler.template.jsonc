@@ -35,6 +35,10 @@
         {
           "binding": "MEMBERSHIP_WORKER",
           "service": "pixelroll-membership-worker-stage"
+        },
+        {
+          "binding": "INTEGRATIONS_WORKER",
+          "service": "pixelroll-integrations-worker-stage"
         }
       ]
     },
@@ -54,6 +58,10 @@
         {
           "binding": "MEMBERSHIP_WORKER",
           "service": "pixelroll-membership-worker-prod"
+        },
+        {
+          "binding": "INTEGRATIONS_WORKER",
+          "service": "pixelroll-integrations-worker-prod"
         }
       ]
     }

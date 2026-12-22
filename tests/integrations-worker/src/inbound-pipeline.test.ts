@@ -25,7 +25,20 @@ function fakeExecutor(respond: SqlResponder): { executor: SqlExecutor; queries: 
       params?: unknown[],
     ): Promise<SqlExecutorResult<T>> {
       queries.push({ text, params: params ?? [] });
-      const rows = (respond(text, params ?? []) ?? []) as unknown as T[];
+      // The events repository appends an event and its audit entry as two
+      // INSERT … RETURNING statements. A responder that answers the event
+      // insert with EVENT_ROW gets the event half there and the audit half on
+      // the audit insert; a responder that fails the event insert fails both.
+      if (text.includes("INSERT INTO events_audit_entries")) {
+        const ev = queries.slice(0, -1).reverse().find((q) => q.text.includes("INSERT INTO events_event_log"));
+        const evRows = ev ? respond(ev.text, ev.params) ?? [] : [];
+        const rows = (evRows.length ? [EVENT_ROW._audit] : []) as unknown as T[];
+        return { rows, rowCount: rows.length };
+      }
+      const raw = respond(text, params ?? []) ?? [];
+      const rows = (text.includes("INSERT INTO events_event_log")
+        ? raw.map((r) => (r === EVENT_ROW ? EVENT_ROW._event : r))
+        : raw) as unknown as T[];
       return { rows, rowCount: rows.length };
     },
   };

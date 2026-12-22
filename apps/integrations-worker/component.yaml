@@ -57,6 +57,11 @@ spec:
     GITHUB_APP_PRIVATE_KEY: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/GITHUB_APP_PRIVATE_KEY"
     GITHUB_APP_WEBHOOK_SECRET: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/GITHUB_APP_WEBHOOK_SECRET"
     GITHUB_APP_CLIENT_SECRET: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/GITHUB_APP_CLIENT_SECRET"
+    # Photos storage connections (PX-12). Google Drive stays "not configured"
+    # (409 provider_not_configured) until the owner registers a Google OAuth
+    # client and seeds both values.
+    GOOGLE_DRIVE_CLIENT_ID: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/GOOGLE_DRIVE_CLIENT_ID"
+    GOOGLE_DRIVE_CLIENT_SECRET: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/GOOGLE_DRIVE_CLIENT_SECRET"
 
   subscribe:
     environments:
@@ -98,7 +103,7 @@ spec:
 
     # Runtime worker secrets, pushed by the secrets-live step from the
     # values orun resolves for the optionalSecretEnv references below.
-    runtimeSecrets: "SECRET_ENCRYPTION_KEY,INTEGRATIONS_STATE_SECRET,GITHUB_APP_PRIVATE_KEY,GITHUB_APP_WEBHOOK_SECRET,GITHUB_APP_CLIENT_SECRET"
+    runtimeSecrets: "SECRET_ENCRYPTION_KEY,INTEGRATIONS_STATE_SECRET,GITHUB_APP_PRIVATE_KEY,GITHUB_APP_WEBHOOK_SECRET,GITHUB_APP_CLIENT_SECRET,GOOGLE_DRIVE_CLIENT_ID,GOOGLE_DRIVE_CLIENT_SECRET"
     turboFilter: "@saas/integrations-worker"
     wranglerConfig: wrangler.jsonc
     wranglerTemplate: wrangler.template.jsonc
@@ -110,7 +115,21 @@ spec:
     typecheckCommand: pnpm exec turbo run typecheck --filter=@saas/integrations-worker
     dryRunCommand: pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --env prod
     deployCommand: pnpm exec wrangler deploy --config wrangler.jsonc --env prod
-    preDeployCommand: "echo 'No pre-deploy step configured.'"
+    # Storage credential custody (PX-12) needs its encryption key on every
+    # deploy target before the worker ships. Generate-if-missing, idempotent,
+    # as config-worker does for its key: `wrangler secret list` is the probe,
+    # the key is generated in CI and pushed straight to Cloudflare, never
+    # logged. A key that exists is never replaced (that would make every
+    # stored credential unreadable).
+    preDeployCommand: |
+      for e in stage prod; do
+        if ! pnpm exec wrangler secret list --config wrangler.jsonc --env "$e" 2>/dev/null | grep -q '"STORAGE_CREDENTIALS_KEY"'; then
+          echo "Provisioning STORAGE_CREDENTIALS_KEY for env $e"
+          openssl rand -hex 32 | pnpm exec wrangler secret put STORAGE_CREDENTIALS_KEY --config wrangler.jsonc --env "$e"
+        else
+          echo "STORAGE_CREDENTIALS_KEY already present for env $e"
+        fi
+      done
     migrationCommand: "echo 'No migrations configured.'"
     smokeCommand: "echo 'No smoke test configured.'"
   labels:

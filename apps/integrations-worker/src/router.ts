@@ -1,4 +1,5 @@
 import type { Env } from "./env.js";
+import { handleGoogleCallback, handleGoogleStart, handleMintCredential, handleRevokeCredential, handleStoreCredential } from "./storage-custody.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleGithubSetupCallback } from "./handlers/setup.js";
 import { handleGithubWebhookIngest } from "./handlers/ingest.js";
@@ -62,6 +63,10 @@ const PROJECT_REPO_LINKS_RE =
 const PROJECT_REPO_LINK_RE =
   /^\/v1\/organizations\/([^/]+)\/projects\/([^/]+)\/repo-links\/([^/]+)$/;
 const GITHUB_SETUP_PATH = "/ingress/github/setup";
+const GOOGLE_DRIVE_CALLBACK_PATH = "/ingress/google-drive/callback";
+const STORAGE_CREDENTIALS_PATH = "/v1/internal/storage-credentials";
+const STORAGE_CREDENTIAL_ACTION_RE = /^\/v1\/internal\/storage-credentials\/(isc_[0-9a-f]{32})\/(mint|revoke)$/;
+const GOOGLE_DRIVE_START_PATH = "/v1/internal/storage-oauth/google-drive/start";
 const GITHUB_WEBHOOK_PATH = "/ingress/github/webhook";
 
 export async function route(request: Request, env: Env): Promise<Response> {
@@ -76,6 +81,28 @@ export async function route(request: Request, env: Env): Promise<Response> {
 
   // Install-callback ingress (design §4/§5): authenticated by signed state,
   // not by a bearer token — reached only via api-edge's allowlisted forward.
+  // Storage credential custody (PX-12): internal routes, plus the one public
+  // OAuth callback. See storage-custody.ts.
+  if (pathname === GOOGLE_DRIVE_CALLBACK_PATH) {
+    if (request.method !== "GET") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    return handleGoogleCallback(request, env, requestId);
+  }
+  if (pathname === STORAGE_CREDENTIALS_PATH) {
+    if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    return handleStoreCredential(request, env, requestId);
+  }
+  if (pathname === GOOGLE_DRIVE_START_PATH) {
+    if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    return handleGoogleStart(request, env, requestId);
+  }
+  const credentialAction = STORAGE_CREDENTIAL_ACTION_RE.exec(pathname);
+  if (credentialAction) {
+    if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    return credentialAction[2] === "mint"
+      ? handleMintCredential(credentialAction[1]!, request, env, requestId)
+      : handleRevokeCredential(credentialAction[1]!, request, env, requestId);
+  }
+
   if (pathname === GITHUB_SETUP_PATH) {
     if (request.method !== "GET") return methodNotAllowed(requestId);
     return handleGithubSetupCallback(request, env, requestId);
