@@ -17,7 +17,23 @@
     "dev": {
       "vars": {
         "ENVIRONMENT": "dev"
-      }
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "POOL_LEDGER",
+            "class_name": "PoolLedger"
+          }
+        ]
+      },
+      "migrations": [
+        {
+          "tag": "v1",
+          "new_sqlite_classes": [
+            "PoolLedger"
+          ]
+        }
+      ]
     },
     "stage": {
       "workers_dev": false,
@@ -35,6 +51,26 @@
         {
           "binding": "MEMBERSHIP_WORKER",
           "service": "pixelroll-membership-worker-stage"
+        },
+        {
+          "binding": "INTEGRATIONS_WORKER",
+          "service": "pixelroll-integrations-worker-stage"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "POOL_LEDGER",
+            "class_name": "PoolLedger"
+          }
+        ]
+      },
+      "migrations": [
+        {
+          "tag": "v1",
+          "new_sqlite_classes": [
+            "PoolLedger"
+          ]
         }
       ]
     },
@@ -54,6 +90,26 @@
         {
           "binding": "MEMBERSHIP_WORKER",
           "service": "pixelroll-membership-worker-prod"
+        },
+        {
+          "binding": "INTEGRATIONS_WORKER",
+          "service": "pixelroll-integrations-worker-prod"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "POOL_LEDGER",
+            "class_name": "PoolLedger"
+          }
+        ]
+      },
+      "migrations": [
+        {
+          "tag": "v1",
+          "new_sqlite_classes": [
+            "PoolLedger"
+          ]
         }
       ]
     }

@@ -31,6 +31,7 @@ export interface StorageHealth {
   environment: string;
   status: "ok" | "degraded";
   controlShard: ProbeResult;
+  poolLedger: ProbeResult;
   connections: { total: number; tripped: number };
   replicas: { underReplicated: number; lastCopy: number };
 }
