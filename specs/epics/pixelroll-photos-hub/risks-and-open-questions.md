@@ -22,7 +22,7 @@ Facts marked "not verified" come from the research's own caveats and must be che
 - No joins between vectors and rows, so search does a Vectorize query filtered by tenant, then a D1 lookup.
 - Per-database size limits drive sharding (PX-B).
 
-## PX-B: D1 per-database size limit (RISK, mitigated)
+## PX-B: D1 per-database size limit (RESOLVED for the asset table by PX1; the file index is still to measure)
 D1 caps the size of each database; 10 GB per database on Workers Paid is from general knowledge and not verified. A large tenant (hundreds of thousands of assets, plus replicas, the file index and faces) could approach it.
 
 **Mitigation.**
@@ -33,6 +33,8 @@ D1 caps the size of each database; 10 GB per database on Workers Paid is from ge
 
 The account-level limit on the number of D1 databases is also not verified; check it in PX1.
 
+**PX1 measured (PX-7).** 200k synthetic assets in one shard on stage: 520 bytes per asset including the timeline and checksum indexes (103.9 MB). At D1's 10 GB that is about 19M assets per shard, far above one tenant's library. **Shard fill threshold: 8 GB** (new tenants go to the next shard). Replicas, derivatives and `file_entry` rows add to this per asset and are measured when PX-9 lands their tables; the library→shard split stays the fallback.
+
 ## PX-C: Vectorize limits: one index per model and dimension (RISK, mitigated)
 Each embedding model needs its own Vectorize index, because vectors from different models or dimensions cannot be compared. Per-account index counts, vectors per index, metadata-filter cardinality and query latency with a `tenant_id` filter are not verified.
 
@@ -42,10 +44,12 @@ Each embedding model needs its own Vectorize index, because vectors from differe
 - PX1 measures filtered queries at 200k vectors.
 - A model switch creates a new index and drops the old one only after re-index coverage reaches 100%.
 
-## PX-D: No face model on Workers AI (ACCEPTED)
+**PX1 status (PX-7): still RISK, not measured.** The workspace's Cloudflare connection cannot read or create Vectorize indexes (HTTP 403 in photos-worker's pre-deploy), so the index was never created. The load and query routes and the ensure tool are in place; the measurement runs once the connection grants Vectorize read and edit.
+
+## PX-D: No face model on Workers AI (ACCEPTED, unchanged by PX1)
 Faces and people turn on only when a user connects an Immich ML server (home, tunnel, agent or rented GPU) or another face-capable endpoint. Until then the app shows People as empty or off. This is consistent with decision D6 (AI is integrations only). The cost is that users with no hardware and no GPU account get no faces.
 
-## PX-E: Media Transformations input cap of 100 MB (ACCEPTED, with fallback)
+## PX-E: Media Transformations input cap of 100 MB (ACCEPTED, with fallback; unchanged by PX1: the binding deploys and is bound on stage and prod)
 Video thumbnails and previews come from Media Transformations only for inputs under 100 MB, ideally H.264 MP4. Larger or HEVC videos are handled by the home agent's ffmpeg or a GPU job (home-agent and large-uploads epics). With neither connected, the video gets an icon thumbnail and plays as its original by range request.
 
 ## PX-F: Default placement policy for a new library (RESOLVED)
