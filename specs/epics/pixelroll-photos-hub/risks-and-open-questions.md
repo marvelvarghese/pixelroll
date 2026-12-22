@@ -120,3 +120,6 @@ At planning time, the cloud session could not install the orun CLI or use `gh`, 
 ## PX-Q: Product name (RESOLVED)
 The plan was drafted as "Skyroll". During bootstrap, `skyroll.app` turned out to serve an existing, unrelated app called Skyroll. **Decision:** the product owner renamed it **PixelRoll** (repo `pixelroll`, epic code PX, domain `pixelroll.app`). At the time of the rename, `pixelroll.app` was unregistered, `pixelroll.com` resolved to an address with no site title, and a few small GitHub repositories used the name. This is not a trademark search; run one before launch (open-source epic, PXO).
 
+## PX-R: The Cache API does nothing on workers.dev (RISK, found in PX1)
+The PX-4 bench got no cache hits on stage: cache operations on `*.workers.dev` have no effect, so every thumbnail request re-runs an Images transform and re-reads the original. **Mitigation:** serve the photos surface from the product's own zone (the custom domain, `infra/terraform/cloudflare-domain`, parked until the owner sets it up), and re-run the bench there. Until then, thumbnail cost is one transform per view (measured in `docs/spikes/phase-0.md`), and derived files written to `.photos/` (PX-14) become the cache.
+

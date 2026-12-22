@@ -2,6 +2,8 @@ import type { Env } from "./env.js";
 import { readFirst, writeCopies } from "./adapters/copies.js";
 import { DriveAdapter } from "./adapters/gdrive.js";
 import { S3Adapter } from "./adapters/s3.js";
+import { scrubAll } from "./adapters/scrub.js";
+import { sha256Hex } from "./adapters/sigv4.js";
 import type { StorageAdapter } from "./adapters/types.js";
 import { errorResponse, successResponse } from "./http.js";
 
@@ -41,6 +43,9 @@ interface CopyRef {
   p: string; // provider
   c: string; // connection label
   path: string;
+  k: string | null; // provider checksum at write
+  s: number; // size at write
+  h: string; // sha-256 of the bytes written
 }
 
 function encodeRefs(refs: CopyRef[]): string {
@@ -68,7 +73,10 @@ export async function handleSpikeWrite(request: Request, env: Env, requestId: st
   const contentType = request.headers.get("content-type") ?? "application/octet-stream";
   const key = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}`;
   const replicas = await writeCopies(adapters, key, body, contentType);
-  const okRefs = replicas.filter((r) => r.ok && r.stored).map((r) => ({ p: r.provider, c: r.connection, path: r.stored!.path }));
+  const sha = await sha256Hex(body);
+  const okRefs: CopyRef[] = replicas
+    .filter((r) => r.ok && r.stored)
+    .map((r) => ({ p: r.provider, c: r.connection, path: r.stored!.path, k: r.stored!.providerChecksum, s: r.stored!.sizeBytes, h: sha }));
   return successResponse(
     { id: okRefs.length ? encodeRefs(okRefs) : null, key, sizeBytes: body.byteLength, copies: `${okRefs.length} of ${adapters.length}`, replicas },
     requestId,
@@ -93,4 +101,44 @@ export async function handleSpikeRead(id: string, env: Env, requestId: string, a
   } catch {
     return errorResponse("not_found", "No replica answered with the bytes", 404, requestId);
   }
+}
+
+function resolve(id: string, adapters: StorageAdapter[]) {
+  const refs = decodeRefs(id);
+  if (!refs) return null;
+  const byLabel = new Map(adapters.map((a) => [a.label, a]));
+  return refs.flatMap((r) => (byLabel.has(r.c) ? [{ ref: r, adapter: byLabel.get(r.c)! }] : []));
+}
+
+/** POST …/storage/spike/copies/{id}:scrub[?deep=1]: one scrub pass over every copy. */
+export async function handleSpikeScrub(id: string, deep: boolean, env: Env, requestId: string, adapters = spikeAdapters(env)): Promise<Response> {
+  const found = resolve(id, adapters);
+  if (!found) return errorResponse("bad_request", "Invalid copy id", 400, requestId);
+  if (found.length === 0) return errorResponse("not_found", "No configured connection holds this copy", 404, requestId);
+  const results = await scrubAll(
+    found.map(({ ref, adapter }) => ({ adapter, path: ref.path, providerChecksum: ref.k, sizeBytes: ref.s, sha256: ref.h })),
+    deep,
+  );
+  const healthy = results.filter((r) => r.state === "ok").length;
+  return successResponse(
+    { deep, copies: `${healthy} of ${results.length} verified`, replicaState: healthy === results.length ? "ok" : healthy === 1 ? "last_copy" : healthy === 0 ? "lost" : "under", results },
+    requestId,
+  );
+}
+
+/**
+ * POST …/storage/spike/copies/{id}:corrupt {connection}: the scrub drill.
+ * Overwrites one replica with the same number of different bytes, so only a
+ * checksum, not a size, can tell.
+ */
+export async function handleSpikeCorrupt(id: string, body: unknown, env: Env, requestId: string, adapters = spikeAdapters(env)): Promise<Response> {
+  const found = resolve(id, adapters);
+  if (!found) return errorResponse("bad_request", "Invalid copy id", 400, requestId);
+  const connection = (body as { connection?: unknown } | null)?.connection;
+  const target = found.find((f) => f.ref.c === connection);
+  if (!target) return errorResponse("not_found", "No such replica", 404, requestId);
+  const bytes = new Uint8Array(target.ref.s);
+  crypto.getRandomValues(bytes.subarray(0, Math.min(bytes.length, 65536)));
+  const stored = await target.adapter.overwrite(target.ref.path, bytes, "application/octet-stream");
+  return successResponse({ corrupted: target.ref.c, path: stored.path, sizeBytes: stored.sizeBytes }, requestId);
 }

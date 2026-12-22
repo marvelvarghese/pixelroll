@@ -1,9 +1,9 @@
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
-import { handleSpikeRead, handleSpikeWrite, spikeAdapters } from "./spike.js";
+import { handleSpikeCorrupt, handleSpikeRead, handleSpikeScrub, handleSpikeWrite, spikeAdapters } from "./spike.js";
 
 const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/storage\/health$/;
-const SPIKE_COPIES_RE = /^\/v1\/organizations\/[^/]+\/storage\/spike\/copies(?:\/([A-Za-z0-9_-]{1,4096}))?$/;
+const SPIKE_COPIES_RE = /^\/v1\/organizations\/[^/]+\/storage\/spike\/copies(?:\/([A-Za-z0-9_-]{1,4096})(?::(scrub|corrupt))?)?$/;
 
 export async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
@@ -37,7 +37,13 @@ export async function route(request: Request, env: Env): Promise<Response> {
   const spike = SPIKE_COPIES_RE.exec(url.pathname);
   if (spike) {
     if (!spike[1] && request.method === "POST") return handleSpikeWrite(request, env, requestId);
-    if (spike[1] && request.method === "GET") return handleSpikeRead(spike[1], env, requestId);
+    if (spike[1] && !spike[2] && request.method === "GET") return handleSpikeRead(spike[1], env, requestId);
+    if (spike[1] && spike[2] === "scrub" && request.method === "POST") {
+      return handleSpikeScrub(spike[1], url.searchParams.get("deep") === "1", env, requestId);
+    }
+    if (spike[1] && spike[2] === "corrupt" && request.method === "POST") {
+      return handleSpikeCorrupt(spike[1], await request.json().catch(() => null), env, requestId);
+    }
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
