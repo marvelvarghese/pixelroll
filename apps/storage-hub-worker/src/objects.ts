@@ -1,0 +1,103 @@
+import { contextForTenant, controlScope, type TenantContext } from "@saas/photos-db";
+import { readFirst } from "./adapters/copies.js";
+import type { StorageAdapter } from "./adapters/types.js";
+import { adapterFrom, CustodyError, mintCredential } from "./custody.js";
+import type { Env } from "./env.js";
+import { errorResponse, successResponse } from "./http.js";
+
+// Internal object routes (service binding only; api-edge never forwards
+// /v1/internal/…): photos-worker reads and writes a tenant's files on a
+// connection by id. Credentials are minted from custody per call.
+//
+//   PUT  /v1/internal/tenants/{ten}/connections/{con}/objects?key=…   body: bytes
+//   GET  /v1/internal/tenants/{ten}/connections/{con}/objects?path=…
+//   POST /v1/internal/tenants/{ten}/objects:read-first  {replicas: [{connectionId, path}]}
+
+export const OBJECT_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/connections\/(con_[0-9A-HJKMNP-TV-Z]{26})\/objects$/;
+export const READ_FIRST_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/objects:read-first$/;
+const KEY_RE = /^[A-Za-z0-9._\-/]{1,512}$/;
+const MAX_INTERNAL_BYTES = 95 * 1024 * 1024;
+
+interface ConnectionRow {
+  id: string;
+  provider: string;
+  integration_ref: string;
+  label: string;
+  root_path: string;
+  state: string;
+  mode: string;
+}
+
+/** The adapter for a tenant's connection, with a credential minted for this call. */
+export async function connectionAdapter(env: Env, ctx: TenantContext, connectionId: string, requestId: string): Promise<{ adapter: StorageAdapter; row: ConnectionRow }> {
+  const row = await controlScope(env, ctx).first<ConnectionRow>("storage_connection", { id: connectionId });
+  if (!row || row.state === "removed") throw new CustodyError(404, "not_found", "No such connection");
+  const minted = await mintCredential(env.INTEGRATIONS_WORKER, ctx.orgId, row.integration_ref, requestId);
+  const adapter = adapterFrom(minted, {
+    label: row.id,
+    rootPath: row.provider === "google-drive" ? "" : row.root_path,
+    ...(row.provider === "google-drive" ? { folderId: row.root_path } : {}),
+  });
+  return { adapter, row };
+}
+
+async function context(env: Env, tenantId: string, requestId: string): Promise<TenantContext | Response> {
+  const ctx = await contextForTenant(env, tenantId, "internal:photos-worker");
+  return ctx ?? errorResponse("tenant_not_found", "No such tenant", 404, requestId);
+}
+
+function custodyError(err: unknown, requestId: string): Response {
+  if (err instanceof CustodyError) return errorResponse(err.code, err.message, err.status, requestId);
+  return errorResponse("upstream_error", String(err), 502, requestId);
+}
+
+export async function handleObject(request: Request, env: Env, tenantId: string, connectionId: string, requestId: string): Promise<Response> {
+  const ctx = await context(env, tenantId, requestId);
+  if (ctx instanceof Response) return ctx;
+  const url = new URL(request.url);
+  try {
+    const { adapter, row } = await connectionAdapter(env, ctx, connectionId, requestId);
+    if (request.method === "PUT") {
+      if (row.mode !== "rw" && row.mode !== "append") return errorResponse("connection_read_only", "Connection does not take writes", 409, requestId);
+      const key = url.searchParams.get("key") ?? "";
+      if (!KEY_RE.test(key) || key.includes("..")) return errorResponse("validation_failed", "Invalid key", 400, requestId);
+      const body = new Uint8Array(await request.arrayBuffer());
+      if (body.byteLength > MAX_INTERNAL_BYTES) return errorResponse("payload_too_large", "Too large for one request", 413, requestId);
+      const stored = await adapter.put(key, body, request.headers.get("content-type") ?? "application/octet-stream");
+      return successResponse(stored, requestId, 201);
+    }
+    if (request.method === "GET") {
+      const path = url.searchParams.get("path") ?? "";
+      if (!path || path.length > 512) return errorResponse("validation_failed", "Invalid path", 400, requestId);
+      const res = await adapter.get(path);
+      if (!res) return errorResponse("not_found", "Object not found", 404, requestId);
+      return new Response(res.body, { headers: { "content-type": res.headers.get("content-type") ?? "application/octet-stream", "x-pixelroll-replica": connectionId } });
+    }
+    return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  } catch (err) {
+    return custodyError(err, requestId);
+  }
+}
+
+export async function handleReadFirst(request: Request, env: Env, tenantId: string, requestId: string): Promise<Response> {
+  const ctx = await context(env, tenantId, requestId);
+  if (ctx instanceof Response) return ctx;
+  const body = (await request.json().catch(() => null)) as { replicas?: { connectionId?: unknown; path?: unknown }[] } | null;
+  const want = (body?.replicas ?? []).filter((r) => typeof r.connectionId === "string" && typeof r.path === "string").slice(0, 8);
+  if (want.length === 0) return errorResponse("validation_failed", "replicas: [{connectionId, path}]", 400, requestId);
+  const opened = await Promise.allSettled(want.map((r) => connectionAdapter(env, ctx, r.connectionId as string, requestId)));
+  const replicas = opened.flatMap((o, i) => (o.status === "fulfilled" ? [{ adapter: o.value.adapter, path: want[i]!.path as string }] : []));
+  if (replicas.length === 0) return errorResponse("not_found", "No replica's connection is usable", 404, requestId);
+  try {
+    const w = await readFirst(replicas);
+    return new Response(w.response.body, {
+      headers: {
+        "content-type": w.response.headers.get("content-type") ?? "application/octet-stream",
+        "x-pixelroll-replica": w.connection,
+        "x-pixelroll-replica-latency-ms": String(w.latencyMs),
+      },
+    });
+  } catch {
+    return errorResponse("not_found", "No replica answered with the bytes", 404, requestId);
+  }
+}

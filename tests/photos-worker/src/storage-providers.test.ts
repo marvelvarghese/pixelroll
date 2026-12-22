@@ -89,3 +89,24 @@ describe("Google Drive connect", () => {
     expect(res.status).toBe(409);
   });
 });
+
+describe("internal object routes", () => {
+  const TEN = "ten_01JFQ8Y0Z2K5N7R9T1V3X5Z7B9";
+  const CON = "con_01JFQ8Y0Z2K5N7R9T1V3X5Z7B9";
+  it("are only for photos-worker", async () => {
+    const res = await hubRoute(
+      new Request(`https://h/v1/internal/tenants/${TEN}/connections/${CON}/objects?key=a`, { method: "PUT", headers: { "x-actor-subject-id": "usr_1" } }),
+      { ENVIRONMENT: "t", MEMBERSHIP_WORKER: membership },
+    );
+    expect(res.status).toBe(404);
+  });
+
+  it("answer 404 for a tenant that does not exist", async () => {
+    const db = { prepare: () => ({ bind: () => ({ first: async () => null }) }) } as unknown as D1Database;
+    const res = await hubRoute(
+      new Request(`https://h/v1/internal/tenants/${TEN}/connections/${CON}/objects?path=x`, { headers: { "x-internal-actor": "photos-worker" } }),
+      { ENVIRONMENT: "t", DB_CONTROL: db },
+    );
+    expect(res.status).toBe(404);
+  });
+});

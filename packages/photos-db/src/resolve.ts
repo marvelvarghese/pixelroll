@@ -87,3 +87,13 @@ export async function pingDb(db: D1Database): Promise<number> {
   if (row?.one !== 1) throw new TenancyError("ping returned no row");
   return Date.now() - started;
 }
+
+/**
+ * The context for a tenant by id, for internal callers that already resolved
+ * it (photos-worker calling storage-hub over a service binding, a Workflow
+ * step). Never built from a public request.
+ */
+export async function contextForTenant(env: ShardEnv, tenantId: string, actorId: string): Promise<TenantContext | null> {
+  const row = await controlDb(env).prepare("SELECT * FROM photos_tenant WHERE id = ?").bind(tenantId).first<TenantRow>();
+  return row ? makeContext({ tenantId: row.id, shardId: row.shard_id, orgId: row.org_id, actorId }) : null;
+}

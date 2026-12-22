@@ -5,6 +5,7 @@ import { CustodyError, startGoogleDrive } from "./custody.js";
 import { MANIFESTS } from "./manifests.js";
 import { handleDryRun } from "./dry-run.js";
 import { ledgerFor } from "./pool-ledger.js";
+import { handleObject, handleReadFirst, OBJECT_RE, READ_FIRST_RE } from "./objects.js";
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 
@@ -46,6 +47,17 @@ export async function route(request: Request, env: Env): Promise<Response> {
   const actorId = request.headers.get("x-actor-subject-id");
   const internal = request.headers.get("x-internal-actor");
   if (!actorId && !internal) return errorResponse("unauthenticated", "Missing actor", 401, requestId);
+
+  // Internal object routes: photos-worker only (never forwarded by the edge).
+  if (internal === "photos-worker") {
+    const obj = OBJECT_RE.exec(url.pathname);
+    if (obj) return handleObject(request, env, obj[1]!, obj[2]!, requestId);
+    const rf = READ_FIRST_RE.exec(url.pathname);
+    if (rf) {
+      if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+      return handleReadFirst(request, env, rf[1]!, requestId);
+    }
+  }
 
   const health = HEALTH_RE.exec(url.pathname);
   if (health) {
