@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-9
+  title: "Index-shard schema and migrations: asset, replica, derivative, album, change, device_cursor, file_entry"
+spec:
+  goal: "Four photos index shards exist per environment and db-migrate applies the index schema (design §1.2) to each on stage and prod."
+  affects:
+    - "packages/db/**"
+    - "tests/db/**"
+    - "infra/terraform/cloudflare-d1/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "cloudflare-d1 creates photos-idx-01 to 03 beside 00 and publishes their ids in the wiring."
+    - "photosIndexManifest holds the asset, bucket count, derivative, replica, album, change, device cursor and file index tables."
+    - "The deploy log on stage and prod shows photos_index_001_core applied to all four shards."
+    - "The PX-7 spike table is dropped; tests run the schema on SQLite, including the timeline query plan."
+  gates: []

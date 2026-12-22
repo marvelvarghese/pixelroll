@@ -120,3 +120,90 @@ describe("photos shards from the wiring", () => {
     expect(photosShardsFromWiring("")).toEqual([]);
   });
 });
+
+describe("photos index shard schema (SQLite)", () => {
+  const now = 1_797_900_000_000;
+  const sha1 = "a".repeat(40);
+  const insAsset =
+    "INSERT INTO photos_asset (id, tenant_id, library_id, owner_id, checksum_sha1, kind, mime, size_bytes, taken_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+  function seeded() {
+    const db = apply(photosIndexManifest);
+    db.prepare(insAsset).run("ast_1", "ten_A", "lib_1", "usr_1", sha1, "image", "image/jpeg", 100, now, now, now);
+    return db;
+  }
+
+  it("creates every index table and drops the spike table", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE spike_asset (id TEXT)");
+    for (const m of photosIndexManifest.migrations) db.exec(readFileSync(resolve(ROOT, m.path), "utf8"));
+    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name);
+    expect(tables).toEqual(
+      expect.arrayContaining([
+        "photos_asset",
+        "photos_bucket_count",
+        "photos_derivative",
+        "photos_replica",
+        "photos_album",
+        "photos_album_asset",
+        "photos_change",
+        "photos_device_cursor",
+        "storage_file_entry",
+      ]),
+    );
+    expect(tables).not.toContain("spike_asset");
+  });
+
+  it("applies twice without error", () => {
+    const db = apply(photosIndexManifest);
+    for (const m of photosIndexManifest.migrations) db.exec(readFileSync(resolve(ROOT, m.path), "utf8"));
+  });
+
+  it("de-duplicates an asset by checksum within a library, not across libraries", () => {
+    const db = seeded();
+    expect(() => db.prepare(insAsset).run("ast_2", "ten_A", "lib_1", "usr_1", sha1, "image", "image/jpeg", 100, now, now, now)).toThrow(/UNIQUE/);
+    db.prepare(insAsset).run("ast_3", "ten_A", "lib_2", "usr_1", sha1, "image", "image/jpeg", 100, now, now, now);
+  });
+
+  it("starts an asset under-replicated and its pipeline pending", () => {
+    const db = seeded();
+    expect(db.prepare("SELECT replica_state, pipeline_state, visibility FROM photos_asset WHERE id = 'ast_1'").get()).toEqual({
+      replica_state: "under",
+      pipeline_state: "pending",
+      visibility: "timeline",
+    });
+  });
+
+  it("serves the timeline from its index", () => {
+    const db = seeded();
+    const plan = db
+      .prepare("EXPLAIN QUERY PLAN SELECT id FROM photos_asset WHERE tenant_id = ? AND library_id = ? AND trashed_at IS NULL AND taken_at < ? ORDER BY taken_at DESC LIMIT 200")
+      .all("ten_A", "lib_1", now) as { detail: string }[];
+    expect(plan.map((p) => p.detail).join(" ")).toMatch(/USING (COVERING )?INDEX photos_asset_timeline/);
+  });
+
+  it("holds a replica of an asset or of a derivative, never both or neither", () => {
+    const db = seeded();
+    const ins = "INSERT INTO photos_replica (id, tenant_id, asset_id, derivative_id, connection_id, path, checksum_kind, size_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    db.prepare(ins).run("rep_1", "ten_A", "ast_1", null, "con_1", "a.jpg", "md5", 100, now);
+    expect(() => db.prepare(ins).run("rep_2", "ten_A", null, null, "con_1", "a.jpg", "md5", 100, now)).toThrow(/CHECK/);
+    db.prepare("INSERT INTO photos_derivative (id, tenant_id, asset_id, kind, created_at) VALUES (?, ?, ?, ?, ?)").run("drv_1", "ten_A", "ast_1", "thumb", now);
+    expect(() => db.prepare(ins).run("rep_3", "ten_A", "ast_1", "drv_1", "con_1", "a.jpg", "md5", 100, now)).toThrow(/CHECK/);
+  });
+
+  it("orders the change feed by seq", () => {
+    const db = seeded();
+    const ins = "INSERT INTO photos_change (id, tenant_id, entity, entity_id, op, at) VALUES (?, ?, ?, ?, ?, ?)";
+    db.prepare(ins).run("chg_b", "ten_A", "asset", "ast_1", "upsert", now);
+    db.prepare(ins).run("chg_a", "ten_A", "asset", "ast_1", "delete", now);
+    const rows = db.prepare("SELECT id, seq FROM photos_change WHERE tenant_id = ? ORDER BY seq").all("ten_A") as { id: string; seq: number }[];
+    expect(rows.map((r) => r.id)).toEqual(["chg_b", "chg_a"]);
+    expect(rows[1]!.seq).toBeGreaterThan(rows[0]!.seq);
+  });
+
+  it("checks bucket keys are year-month", () => {
+    const db = seeded();
+    db.prepare("INSERT INTO photos_bucket_count (tenant_id, library_id, bucket, n) VALUES (?, ?, ?, ?)").run("ten_A", "lib_1", "2026-12", 1);
+    expect(() => db.prepare("INSERT INTO photos_bucket_count (tenant_id, library_id, bucket, n) VALUES (?, ?, ?, ?)").run("ten_A", "lib_1", "Dec 2026", 1)).toThrow(/CHECK/);
+  });
+});
