@@ -97,3 +97,9 @@ export async function contextForTenant(env: ShardEnv, tenantId: string, actorId:
   const row = await controlDb(env).prepare("SELECT * FROM photos_tenant WHERE id = ?").bind(tenantId).first<TenantRow>();
   return row ? makeContext({ tenantId: row.id, shardId: row.shard_id, orgId: row.org_id, actorId }) : null;
 }
+
+/** Every tenant's id, for scheduled work (scrub). */
+export async function listTenantIds(env: ShardEnv): Promise<string[]> {
+  const rows = await controlDb(env).prepare("SELECT id FROM photos_tenant ORDER BY id").all<{ id: string }>();
+  return rows.results.map((r) => r.id);
+}

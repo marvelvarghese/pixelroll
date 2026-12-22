@@ -1,5 +1,5 @@
 import type { StorageHealth } from "@saas/contracts/photos";
-import { pingDb } from "@saas/photos-db";
+import { controlScope, indexScope, pingDb, resolveTenant } from "@saas/photos-db";
 import { requireMember } from "./access.js";
 import { CustodyError, startGoogleDrive } from "./custody.js";
 import { MANIFESTS } from "./manifests.js";
@@ -13,6 +13,30 @@ const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/storage\/health$/;
 const DRY_RUN_RE = /^\/v1\/organizations\/([^/]+)\/storage\/placement:dry-run$/;
 const PROVIDERS_RE = /^\/v1\/organizations\/([^/]+)\/storage\/providers$/;
 const GDRIVE_CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/google-drive:connect$/;
+
+/** Per-tenant counts for storage health: connections, copies at risk, the last scrub. */
+async function tenantCounts(env: Env, org: string, actorId: string) {
+  if (!env.DB_CONTROL) return null;
+  const ctx = await resolveTenant(env, org, actorId);
+  if (!ctx) return null;
+  const c = controlScope(env, ctx);
+  const i = indexScope(env, ctx);
+  const [total, tripped, under, lastCopy, lost, last] = await Promise.all([
+    c.count("storage_connection", { state: { not: "removed" } }),
+    c.count("storage_connection", { breaker: "open" }),
+    i.count("photos_asset", { replica_state: "under", trashed_at: null }),
+    i.count("photos_asset", { replica_state: "last_copy", trashed_at: null }),
+    i.count("photos_asset", { replica_state: "lost", trashed_at: null }),
+    c.first<Record<string, number | string>>("storage_scrub_run", {}, { orderBy: [["started_at", "desc"]] }),
+  ]);
+  return {
+    connections: { total, tripped },
+    replicas: { underReplicated: under, lastCopy, lost },
+    lastScrub: last
+      ? { kind: String(last.kind), startedAt: new Date(Number(last.started_at)).toISOString(), checked: Number(last.checked), missing: Number(last.missing), mismatch: Number(last.mismatch), repaired: Number(last.repaired) }
+      : null,
+  };
+}
 
 async function ledgerProbe(env: Env) {
   if (!env.POOL_LEDGER) return { bound: false, ok: false };
@@ -68,15 +92,16 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (denied) return denied;
     }
     const [controlShard, poolLedger] = await Promise.all([controlProbe(env), ledgerProbe(env)]);
-    // Connections and replicas are counted per tenant once PX3 adds them.
+    const counts = await tenantCounts(env, health[1]!, actorId ?? "internal").catch(() => null);
     const data: StorageHealth = {
       service: "storage-hub-worker",
       environment: env.ENVIRONMENT,
       status: controlShard.ok && poolLedger.ok ? "ok" : "degraded",
       controlShard,
       poolLedger,
-      connections: { total: 0, tripped: 0 },
-      replicas: { underReplicated: 0, lastCopy: 0 },
+      connections: counts?.connections ?? { total: 0, tripped: 0 },
+      replicas: counts?.replicas ?? { underReplicated: 0, lastCopy: 0, lost: 0 },
+      lastScrub: counts?.lastScrub ?? null,
     };
     return successResponse(data, requestId);
   }

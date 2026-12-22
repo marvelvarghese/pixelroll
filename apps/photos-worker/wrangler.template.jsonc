@@ -65,6 +65,11 @@
           "name": "pixelroll-asset-pipeline-stage",
           "binding": "ASSET_PIPELINE",
           "class_name": "AssetPipeline"
+        },
+        {
+          "name": "pixelroll-scrub-stage",
+          "binding": "SCRUB",
+          "class_name": "ScrubWorkflow"
         }
       ],
       "services": [
@@ -76,7 +81,13 @@
           "binding": "MEMBERSHIP_WORKER",
           "service": "pixelroll-membership-worker-stage"
         }
-      ]
+      ],
+      "triggers": {
+        "crons": [
+          "0 3 * * 0",
+          "0 4 * * *"
+        ]
+      }
     },
     "prod": {
       "workers_dev": false,
@@ -121,6 +132,11 @@
           "name": "pixelroll-asset-pipeline-prod",
           "binding": "ASSET_PIPELINE",
           "class_name": "AssetPipeline"
+        },
+        {
+          "name": "pixelroll-scrub-prod",
+          "binding": "SCRUB",
+          "class_name": "ScrubWorkflow"
         }
       ],
       "services": [
@@ -132,7 +148,13 @@
           "binding": "MEMBERSHIP_WORKER",
           "service": "pixelroll-membership-worker-prod"
         }
-      ]
+      ],
+      "triggers": {
+        "crons": [
+          "0 3 * * 0",
+          "0 4 * * *"
+        ]
+      }
     }
   }
 }

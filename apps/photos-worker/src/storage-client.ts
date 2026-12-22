@@ -43,3 +43,13 @@ export async function readFirst(hub: Fetcher, tenantId: string, replicas: { conn
   if (!res.ok) return fail(res);
   return res;
 }
+
+/** What the provider reports for an object now; null when it is gone. */
+export async function headObject(hub: Fetcher, tenantId: string, connectionId: string, path: string, requestId: string): Promise<StoredObject | null> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/objects?path=${encodeURIComponent(path)}&head=1`, {
+    headers: headers(requestId),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) return fail(res);
+  return ((await res.json()) as { data: StoredObject }).data;
+}

@@ -23,6 +23,13 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "127cc422a40012a22733253e823d4af5036b60015d4ae005c522281994855148",
       description: "Photos control shard: tenants, libraries, members, storage connections, pools, policies, transfers",
     },
+    {
+      id: "photos_control_002_scrub_runs",
+      context: "storage",
+      path: "photos-control/002_scrub_runs/up.sql",
+      checksum: "77f1f062722d8747a52d6e484971f93e40065410e51b55089de0ee2fbcb0a8a1",
+      description: "Scrub runs: one row per pass over a tenant's copies",
+    },
   ],
 };
 

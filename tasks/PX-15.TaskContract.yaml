@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-15
+  title: "The scrub Workflow (weekly checksum compare, daily 0.5% sample read) and health counts"
+spec:
+  goal: "A scheduled scrub checks every copy against the provider's checksum weekly and re-reads a 0.5% sample daily, repairs missing or changed copies from a healthy one, and storage health counts copies at risk."
+  affects:
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/contracts/**"
+    - "tests/photos-worker/**"
+    - "tests/photos-db/**"
+    - "tests/db/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "photos-worker runs crons 0 3 * * 0 (full) and 0 4 * * * (sample) and starts one ScrubWorkflow per tenant."
+    - "A full pass compares provider checksum and size; a sample pass also compares SHA-256 of the bytes."
+    - "A missing or changed copy is rewritten from a healthy copy; the asset's replica_state is recomputed (tested)."
+    - "Each run is recorded (storage_scrub_run, applied on stage and prod)."
+    - "GET …/storage/health reports connections, under-replicated, last-copy and lost counts, and the last scrub."
+  gates: []
