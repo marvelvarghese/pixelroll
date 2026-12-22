@@ -17,7 +17,7 @@ spec:
     - "specs/epics/pixelroll-photos-hub/**"
     - "tasks/**"
   doneWhen:
-    - "photos-worker runs crons 0 3 * * 0 (full) and 0 4 * * * (sample) and starts one ScrubWorkflow per tenant."
+    - "photos-worker runs crons 0 3 * * SUN (full) and 0 4 * * * (sample) and starts one ScrubWorkflow per tenant."
     - "A full pass compares provider checksum and size; a sample pass also compares SHA-256 of the bytes."
     - "A missing or changed copy is rewritten from a healthy copy; the asset's replica_state is recomputed (tested)."
     - "Each run is recorded (storage_scrub_run, applied on stage and prod)."

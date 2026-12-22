@@ -6,7 +6,7 @@ import { scrubTenant, type ScrubKind } from "./scrub.js";
 // The scrub Workflow (PX-15), one instance per tenant per run. The cron starts
 // them: a full compare every Sunday, a 0.5% deep sample every day.
 
-export const CRON_FULL = "0 3 * * 0";
+export const CRON_FULL = "0 3 * * SUN";
 export const CRON_SAMPLE = "0 4 * * *";
 
 export interface ScrubParams {
