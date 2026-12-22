@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-18
+  title: "Virtual-server hostnames (KV map, wildcard route, TLS on the chosen domain) and the gateway Worker with service bindings to the core"
+spec:
+  goal: "Each virtual Immich server answers the Immich app at its own public address, resolved to its tenant, with the gateway bound to the native photos API."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "packages/photos-db/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "The gateway is public on stage and prod and serves /s/<slug>/api/… for every live server."
+    - "On stage, GET <server url>/api/server/ping answers {res: pong} with no sign-in."
+    - "An unknown server or route answers Immich's error shape; a paused server answers 503 with retry-after."
+    - "The gateway binds photos-worker, storage-hub-worker, the control shard and the index shards."
+    - "The status file records that wildcard hostnames, the KV map and TLS wait for the product's domain."
+  gates: []
