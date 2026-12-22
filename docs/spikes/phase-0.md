@@ -31,6 +31,29 @@ End to end from a client in India through api-edge (20 requests per pass, 250 px
 
 **Still open:** the Drive and R2 legs of the source read (needs a storage connection added in the app; PX-3), and writing derived files to `.photos/` (PX-14).
 
+## D1 index shard at 200k assets (PX-7)
+
+A spike copy of design §1.2's `asset` table with its timeline index `(tenant_id, library_id, trashed_at, taken_at DESC)` and the per-library checksum unique index, in `DB_IDX_00` on stage. 200,000 deterministic synthetic assets for one tenant: twelve years of `taken_at`, 8% video, EXIF as JSON (~200 bytes), 60% geotagged.
+
+| Measure | Result |
+|---|---|
+| Load | 40 requests of 5,000 rows (5 rows per INSERT, 200 statements per batch): 172 s in all, 3.8–5.4 s per 5,000 rows |
+| Database size after 200k | 103.9 MB (`meta.size_after`) |
+| **Bytes per asset** (row and both indexes) | **520** |
+| Assets per 10 GB shard | about 19 million |
+| Bucket list: 144 month buckets, `GROUP BY` over 200k rows (30 runs) | SQL p50 214 ms, p95 275 ms; wall p50 438 ms, p95 503 ms |
+| One month's bucket, ~1,400 rows (30 runs, months spread over the span) | SQL p50 9.6 ms, p95 15.6 ms; wall p50 310 ms, p95 467 ms |
+| Plan for one bucket | `SEARCH spike_asset USING INDEX spike_asset_timeline (tenant_id=? AND library_id=? AND trashed_at=? AND taken_at>? AND taken_at<?)` |
+
+What this changes:
+- **The bucket list should not be a `GROUP BY` per request** at this size: keep a per-library `bucket_count` table updated with each asset change (PX-9), or cache the list per change-feed position. It is the timeline's first call.
+- **One bucket's wall time is transfer, not SQL** (9.6 ms of 310 ms): page buckets (e.g. 200 rows with a cursor on `taken_at, id`) rather than returning a whole month.
+- Wall times are from photos-worker on stage to D1 and back; D1's own `duration` is the SQL figure.
+
+## Vectorize at 200k vectors (PX-7): not measured
+
+The workspace's Cloudflare connection gets HTTP 403 on `/vectorize/v2/indexes`, so the 512-dim index was never created and the binding is out (PR #12). The load (`sizing:vectors`, three in four vectors in one tenant and the rest across 50) and the query timing (`sizing:vquery`, filtered top-20, cross-tenant matches counted) are ready to run once the connection grants Vectorize read and edit.
+
 ## Two copies (PX-3) and scrub (PX-5)
 
 Adapters and the corruption drill are proven against fakes (tests in `tests/photos-worker`). The live run (upload throughput to R2 and Drive, the first-replica-wins read, a corrupted copy caught by the next scrub) waits for a storage connection; on stage the routes answer `409 no_connections` until then.
