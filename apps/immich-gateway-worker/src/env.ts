@@ -11,5 +11,7 @@ export interface Env extends ShardEnv {
   CONSOLE_URL?: string;
   /** Where virtual servers are reached until the product has a domain: `<url>/s/<slug>`. */
   PUBLIC_GATEWAY_URL?: string;
+  /** The source of this deployment, named by `/api/server/about` (AGPL-3.0 §13, PXO-1). */
+  SOURCE_URL?: string;
   ENVIRONMENT: string;
 }

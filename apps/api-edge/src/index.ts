@@ -1,5 +1,6 @@
 import { createD1Adapter } from "@saas/db/d1";
 import type { HealthStatus } from "@saas/contracts/health";
+import { LICENSE_SPDX, sourceUrl } from "@saas/contracts/source";
 import type { Env } from "./env";
 import { resolveRequestId, notFound } from "./http";
 import { handlePreflight, applyCorsHeaders } from "./cors";
@@ -102,6 +103,9 @@ async function handleHealth(env: Env): Promise<Response> {
       service: "api-edge",
       environment: env.ENVIRONMENT ?? "local",
       timestamp: new Date().toISOString(),
+      // AGPL-3.0 §13: the source of what this deployment runs (PXO-1).
+      source: sourceUrl(env),
+      license: LICENSE_SPDX,
       checks: { database: db, identity, membership },
     },
     { status: code },

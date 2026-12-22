@@ -8,6 +8,7 @@ import {
   type AppConfig,
 } from "@web-console-next/lib/app-config";
 import { apiTargets, deployEnv, isLocked } from "@web-console-next/lib/api";
+import { DEFAULT_SOURCE_URL } from "@saas/contracts/source";
 
 // saas-console-artifact CA1: one console build serves any product, because the
 // product's identity comes from the Worker's `vars` at runtime.
@@ -34,7 +35,13 @@ describe("resolveAppConfig", () => {
       storagePrefix: "acme-cloud.next",
       salesEmail: "sales@acme.dev",
       deployEnv: "stage",
+      sourceUrl: DEFAULT_APP_CONFIG.sourceUrl,
     });
+  });
+
+  it("links the source of this repository, or a fork's own (PXO-1)", () => {
+    expect(DEFAULT_APP_CONFIG.sourceUrl).toBe(DEFAULT_SOURCE_URL);
+    expect(resolveAppConfig({ CONSOLE_SOURCE_URL: "https://git.example.org/me/photos/" }).sourceUrl).toBe("https://git.example.org/me/photos");
   });
 
   it("ignores empty and blank vars", () => {

@@ -6,6 +6,7 @@ import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
 import { BottomTabs } from "@/components/shell/bottom-tabs";
 import { LastOrgRecorder } from "@/components/shell/last-org-recorder";
+import { SourceFooter } from "@/components/shell/source-footer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRequireAuth } from "@/lib/use-async";
 import { useSession } from "@/lib/session";
@@ -44,9 +45,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             aria-hidden
           />
         )}
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-[calc(env(safe-area-inset-bottom)+4.5rem)] pt-6 md:px-8 md:pb-6">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-6 pt-6 md:px-8">
           {ready ? children : <ShellSkeleton />}
         </main>
+        {/* Reserves the bottom tab bar's space on mobile, as <main> did. */}
+        <SourceFooter className="mx-auto w-full max-w-7xl px-4 pb-[calc(env(safe-area-inset-bottom)+4.5rem)] md:px-8 md:pb-4" />
         {ready && <BottomTabs />}
       </div>
       {ready && <LastOrgRecorder />}

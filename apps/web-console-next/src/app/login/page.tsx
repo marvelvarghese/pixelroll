@@ -12,6 +12,7 @@ import { useSession } from "@/lib/session";
 import { resolvePostAuthDestination } from "@/lib/last-org";
 import { wrap, createClient } from "@/lib/api";
 import { consoleTitle } from "@/lib/app-config";
+import { SourceFooter } from "@/components/shell/source-footer";
 import { useToast } from "@/components/ui/toast";
 import { ZodForm } from "@/components/ui/zod-form";
 import type { OAuthProviderInfo } from "@saas/contracts/auth";
@@ -256,6 +257,7 @@ export default function LoginPage() {
         <p className="text-center text-[11px] text-muted-foreground">
           By signing in you agree to the Acceptable Use Policy.
         </p>
+        <SourceFooter className="text-center" />
       </div>
     </div>
   );

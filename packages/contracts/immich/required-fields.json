@@ -1,4 +1,5 @@
 {
+ "$comment": "Ported from immich-app/immich open-api/immich-openapi-specs.json @ 276e3c4d6ad2090ae82fbd530a3cef6912ecae1a (AGPL-3.0). Tag v4.0.1. The required fields of each response the gateway serves; see NOTICE.",
  "LoginResponseDto": [
   "accessToken",
   "isAdmin",
@@ -247,5 +248,10 @@
  ],
  "SyncAssetDeleteV1": [
   "assetId"
+ ],
+ "ServerAboutResponseDto": [
+  "licensed",
+  "version",
+  "versionUrl"
  ]
 }

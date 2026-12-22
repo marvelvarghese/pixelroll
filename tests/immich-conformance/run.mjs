@@ -105,12 +105,15 @@ async function main() {
       ["/server/features", "ServerFeaturesDto"],
       ["/server/config", "ServerConfigDto"],
       ["/server/media-types", "ServerMediaTypesResponseDto"],
+      ["/server/about", "ServerAboutResponseDto"],
       ["/public/config", "PublicConfigDto"],
     ]) {
       const r = await app("GET", p);
       check(`GET ${p} answers 200`, r.status === 200, String(r.status));
       if (r.json) conforms(`GET ${p}`, schema, r.json);
     }
+    const about = (await app("GET", "/server/about")).json;
+    check("server/about names the source (AGPL-3.0, PXO-1)", typeof about?.sourceUrl === "string" && about.sourceUrl.startsWith("https://"), JSON.stringify(about));
     const v = (await app("GET", "/server/version")).json;
     check(`reports the pinned version ${version}`, v && `v${v.major}.${v.minor}.${v.patch}` === version, JSON.stringify(v));
 

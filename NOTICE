@@ -1,0 +1,62 @@
+PixelRoll
+Copyright (C) 2026 The PixelRoll authors
+
+PixelRoll is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, version 3 (AGPL-3.0-only). See LICENSE.
+
+If you run a modified version of PixelRoll where others use it over a
+network, AGPL-3.0 section 13 asks you to offer them its source. Every public
+surface names it: api-edge's /health ("source"), the console footer, and a
+virtual Immich server's /api/server/about ("sourceUrl"). A fork sets
+SOURCE_URL (the Workers) and CONSOLE_SOURCE_URL (the console) to its own
+repository; see docs/self-host/.
+
+
+Upstream projects
+=================
+
+Immich
+  https://github.com/immich-app/immich
+  Copyright (C) Immich contributors
+  Licence: GNU Affero General Public License v3.0 (AGPL-3.0)
+
+  PixelRoll serves an Immich-compatible API so that the Immich mobile app
+  can back up to it. The files listed below are derived from Immich (data
+  extracted from its OpenAPI specification and its mobile app's source) at
+  tag v4.0.1, commit 276e3c4d6ad2090ae82fbd530a3cef6912ecae1a.
+
+  The gateway that serves the API (apps/immich-gateway-worker) is written
+  for PixelRoll against that interface. PixelRoll is not affiliated with or
+  endorsed by the Immich project; "Immich" names the app it is compatible
+  with, never this product.
+
+
+Ported files
+============
+
+Each file below carries a header naming its upstream path, commit and
+licence. In code: a comment on its first lines,
+
+  // Ported from immich-app/immich <path> @ <commit> (AGPL-3.0)
+
+and in JSON, which has no comments, the same text as the file's top-level
+"$comment". The attribution check in CI holds the tree and this list to each
+other: a ported file without its header, or a header not listed here, fails.
+
+  packages/contracts/immich/required-fields.json
+    <= immich-app/immich open-api/immich-openapi-specs.json
+       @ 276e3c4d6ad2090ae82fbd530a3cef6912ecae1a (AGPL-3.0)
+  packages/contracts/immich/used-endpoints.json
+    <= immich-app/immich mobile/lib,open-api/immich-openapi-specs.json
+       @ 276e3c4d6ad2090ae82fbd530a3cef6912ecae1a (AGPL-3.0)
+  tests/immich-conformance/schemas/immich-px4.json
+    <= immich-app/immich open-api/immich-openapi-specs.json
+       @ 276e3c4d6ad2090ae82fbd530a3cef6912ecae1a (AGPL-3.0)
+
+
+Built on
+========
+
+PixelRoll was bootstrapped from Sourceplane's cirrus baseline. Its
+third-party dependencies (pnpm-lock.yaml) are under their own licences.

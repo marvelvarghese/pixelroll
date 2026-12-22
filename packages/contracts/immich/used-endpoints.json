@@ -1,755 +1,758 @@
-[
- {
-  "tag": "Activities",
-  "method": "GET",
-  "path": "/activities",
-  "operationId": "getActivities",
-  "deprecated": false,
-  "files": [
-   "data/server/activity.dart"
-  ]
- },
- {
-  "tag": "Activities",
-  "method": "POST",
-  "path": "/activities",
-  "operationId": "createActivity",
-  "deprecated": false,
-  "files": [
-   "data/server/activity.dart"
-  ]
- },
- {
-  "tag": "Activities",
-  "method": "DELETE",
-  "path": "/activities/{id}",
-  "operationId": "deleteActivity",
-  "deprecated": false,
-  "files": [
-   "data/server/activity.dart"
-  ]
- },
- {
-  "tag": "Albums",
-  "method": "POST",
-  "path": "/albums",
-  "operationId": "createAlbum",
-  "deprecated": false,
-  "files": [
-   "presentation/widgets/album/album_selector.widget.dart",
-   "providers/infrastructure/remote_album.provider.dart",
-   "repositories/album_api_repository.dart"
-  ]
- },
- {
-  "tag": "Albums",
-  "method": "DELETE",
-  "path": "/albums/{id}",
-  "operationId": "deleteAlbum",
-  "deprecated": false,
-  "files": [
-   "domain/services/local_sync.service.dart",
-   "domain/services/remote_album.service.dart",
-   "presentation/pages/remote_album.page.dart"
-  ]
- },
- {
-  "tag": "Albums",
-  "method": "PATCH",
-  "path": "/albums/{id}",
-  "operationId": "updateAlbumInfo",
-  "deprecated": false,
-  "files": [
-   "repositories/album_api_repository.dart"
-  ]
- },
- {
-  "tag": "Albums",
-  "method": "DELETE",
-  "path": "/albums/{id}/assets",
-  "operationId": "removeAssetFromAlbum",
-  "deprecated": false,
-  "files": [
-   "repositories/album_api_repository.dart"
-  ]
- },
- {
-  "tag": "Albums",
-  "method": "PUT",
-  "path": "/albums/{id}/assets",
-  "operationId": "addAssetsToAlbum",
-  "deprecated": false,
-  "files": [
-   "presentation/pages/remote_album.page.dart",
-   "providers/infrastructure/remote_album.provider.dart",
-   "repositories/album_api_repository.dart"
-  ]
- },
- {
-  "tag": "Albums",
-  "method": "DELETE",
-  "path": "/albums/{id}/user/{userId}",
-  "operationId": "removeUserFromAlbum",
-  "deprecated": false,
-  "files": [
-   "repositories/album_api_repository.dart"
-  ]
- },
- {
-  "tag": "Albums",
-  "method": "PUT",
-  "path": "/albums/{id}/users",
-  "operationId": "addUsersToAlbum",
-  "deprecated": false,
-  "files": [
-   "repositories/album_api_repository.dart"
-  ]
- },
- {
-  "tag": "Assets",
-  "method": "DELETE",
-  "path": "/assets",
-  "operationId": "deleteAssets",
-  "deprecated": false,
-  "files": [
-   "domain/services/asset.service.dart",
-   "repositories/asset_api.repository.dart",
-   "services/cleanup.service.dart"
-  ]
- },
- {
-  "tag": "Assets",
-  "method": "PATCH",
-  "path": "/assets",
-  "operationId": "updateAssets",
-  "deprecated": false,
-  "files": [
-   "domain/services/asset.service.dart",
-   "repositories/asset_api.repository.dart"
-  ]
- },
- {
-  "tag": "Assets",
-  "method": "PUT",
-  "path": "/assets/metadata",
-  "operationId": "updateBulkAssetMetadata",
-  "deprecated": false,
-  "files": [
-   "domain/utils/migrate_cloud_ids.dart"
-  ]
- },
- {
-  "tag": "Assets",
-  "method": "GET",
-  "path": "/assets/{id}",
-  "operationId": "getAssetInfo",
-  "deprecated": false,
-  "files": [
-   "repositories/asset_api.repository.dart"
-  ]
- },
- {
-  "tag": "Assets",
-  "method": "PATCH",
-  "path": "/assets/{id}",
-  "operationId": "updateAsset",
-  "deprecated": false,
-  "files": [
-   "repositories/asset_api.repository.dart"
-  ]
- },
- {
-  "tag": "Assets",
-  "method": "DELETE",
-  "path": "/assets/{id}/edits",
-  "operationId": "removeAssetEdits",
-  "deprecated": false,
-  "files": [
-   "repositories/asset_api.repository.dart"
-  ]
- },
- {
-  "tag": "Assets",
-  "method": "GET",
-  "path": "/assets/{id}/edits",
-  "operationId": "getAssetEdits",
-  "deprecated": false,
-  "files": [
-   "presentation/actions/edit_asset.action.dart"
-  ]
- },
- {
-  "tag": "Assets",
-  "method": "PUT",
-  "path": "/assets/{id}/edits",
-  "operationId": "editAsset",
-  "deprecated": false,
-  "files": [
-   "domain/services/asset.service.dart",
-   "repositories/asset_api.repository.dart"
-  ]
- },
- {
-  "tag": "Authentication",
-  "method": "POST",
-  "path": "/auth/change-password",
-  "operationId": "changePassword",
-  "deprecated": false,
-  "files": [
-   "providers/auth.provider.dart",
-   "repositories/auth_api.repository.dart",
-   "services/auth.service.dart"
-  ]
- },
- {
-  "tag": "Authentication",
-  "method": "POST",
-  "path": "/auth/exchange",
-  "operationId": "exchangeAuthCode",
-  "deprecated": false,
-  "files": [
-   "data/server/passkey.dart"
-  ]
- },
- {
-  "tag": "Authentication",
-  "method": "POST",
-  "path": "/auth/login",
-  "operationId": "login",
-  "deprecated": false,
-  "files": [
-   "providers/auth.provider.dart",
-   "repositories/auth_api.repository.dart",
-   "services/auth.service.dart"
-  ]
- },
- {
-  "tag": "Authentication",
-  "method": "POST",
-  "path": "/auth/logout",
-  "operationId": "logout",
-  "deprecated": false,
-  "files": [
-   "pages/common/splash_screen.page.dart",
-   "providers/auth.provider.dart",
-   "repositories/auth_api.repository.dart"
-  ]
- },
- {
-  "tag": "Authentication",
-  "method": "POST",
-  "path": "/auth/pin-code",
-  "operationId": "setupPinCode",
-  "deprecated": false,
-  "files": [
-   "providers/auth.provider.dart",
-   "repositories/auth_api.repository.dart",
-   "services/auth.service.dart"
-  ]
- },
- {
-  "tag": "Authentication",
-  "method": "POST",
-  "path": "/auth/session/lock",
-  "operationId": "lockAuthSession",
-  "deprecated": false,
-  "files": [
-   "repositories/auth_api.repository.dart"
-  ]
- },
- {
-  "tag": "Authentication",
-  "method": "POST",
-  "path": "/auth/session/unlock",
-  "operationId": "unlockAuthSession",
-  "deprecated": false,
-  "files": [
-   "repositories/auth_api.repository.dart",
-   "routing/locked_guard.dart"
-  ]
- },
- {
-  "tag": "Authentication",
-  "method": "GET",
-  "path": "/auth/status",
-  "operationId": "getAuthStatus",
-  "deprecated": false,
-  "files": [
-   "routing/locked_guard.dart"
-  ]
- },
- {
-  "tag": "Authentication",
-  "method": "POST",
-  "path": "/auth/validateToken",
-  "operationId": "validateAccessToken",
-  "deprecated": false,
-  "files": [
-   "routing/auth_guard.dart"
-  ]
- },
- {
-  "tag": "Authentication",
-  "method": "POST",
-  "path": "/oauth/authorize",
-  "operationId": "startOAuth",
-  "deprecated": false,
-  "files": [
-   "services/oauth.service.dart"
-  ]
- },
- {
-  "tag": "Authentication",
-  "method": "POST",
-  "path": "/oauth/callback",
-  "operationId": "finishOAuth",
-  "deprecated": false,
-  "files": [
-   "services/oauth.service.dart"
-  ]
- },
- {
-  "tag": "Config (public)",
-  "method": "GET",
-  "path": "/public/config",
-  "operationId": "getPublicConfig",
-  "deprecated": false,
-  "files": [
-   "data/server/passkey.dart"
-  ]
- },
- {
-  "tag": "Libraries",
-  "method": "POST",
-  "path": "/libraries/{id}/validate",
-  "operationId": "validate",
-  "deprecated": false,
-  "files": [
-   "presentation/pages/remote_album.page.dart",
-   "widgets/forms/change_password_form.dart"
-  ]
- },
- {
-  "tag": "Partners",
-  "method": "POST",
-  "path": "/partners",
-  "operationId": "createPartner",
-  "deprecated": false,
-  "files": [
-   "repositories/partner_api.repository.dart"
-  ]
- },
- {
-  "tag": "Partners",
-  "method": "DELETE",
-  "path": "/partners/{id}",
-  "operationId": "removePartner",
-  "deprecated": false,
-  "files": [
-   "repositories/partner_api.repository.dart"
-  ]
- },
- {
-  "tag": "Partners",
-  "method": "PUT",
-  "path": "/partners/{id}",
-  "operationId": "updatePartner",
-  "deprecated": false,
-  "files": [
-   "domain/services/partner.service.dart",
-   "repositories/partner_api.repository.dart"
-  ]
- },
- {
-  "tag": "Passkeys",
-  "method": "GET",
-  "path": "/passkeys",
-  "operationId": "searchPasskeys",
-  "deprecated": false,
-  "files": [
-   "data/server/passkey.dart"
-  ]
- },
- {
-  "tag": "Passkeys",
-  "method": "DELETE",
-  "path": "/passkeys/{id}",
-  "operationId": "deletePasskey",
-  "deprecated": false,
-  "files": [
-   "data/server/passkey.dart"
-  ]
- },
- {
-  "tag": "Passkeys",
-  "method": "PATCH",
-  "path": "/passkeys/{id}",
-  "operationId": "updatePasskey",
-  "deprecated": false,
-  "files": [
-   "data/server/passkey.dart"
-  ]
- },
- {
-  "tag": "People",
-  "method": "PATCH",
-  "path": "/people/{id}",
-  "operationId": "updatePerson",
-  "deprecated": false,
-  "files": [
-   "data/server/person.dart"
-  ]
- },
- {
-  "tag": "Search",
-  "method": "GET",
-  "path": "/search/cities",
-  "operationId": "getAssetsByCity",
-  "deprecated": false,
-  "files": [
-   "services/search.service.dart"
-  ]
- },
- {
-  "tag": "Search",
-  "method": "GET",
-  "path": "/search/explore",
-  "operationId": "getExploreData",
-  "deprecated": false,
-  "files": [
-   "services/search.service.dart"
-  ]
- },
- {
-  "tag": "Search",
-  "method": "POST",
-  "path": "/search/metadata",
-  "operationId": "searchAssets",
-  "deprecated": false,
-  "files": [
-   "infrastructure/repositories/search_api.repository.dart"
-  ]
- },
- {
-  "tag": "Search",
-  "method": "POST",
-  "path": "/search/smart",
-  "operationId": "searchSmart",
-  "deprecated": false,
-  "files": [
-   "infrastructure/repositories/search_api.repository.dart"
-  ]
- },
- {
-  "tag": "Search",
-  "method": "GET",
-  "path": "/search/suggestions",
-  "operationId": "getSearchSuggestions",
-  "deprecated": false,
-  "files": [
-   "infrastructure/repositories/search_api.repository.dart",
-   "providers/search/search_filter.provider.dart",
-   "services/search.service.dart"
-  ]
- },
- {
-  "tag": "Server",
-  "method": "GET",
-  "path": "/server/config",
-  "operationId": "getServerConfig",
-  "deprecated": true,
-  "files": [
-   "pages/library/shared_link/shared_link_edit.page.dart",
-   "providers/server_info.provider.dart",
-   "providers/websocket.provider.dart"
-  ]
- },
- {
-  "tag": "Server",
-  "method": "GET",
-  "path": "/server/features",
-  "operationId": "getServerFeatures",
-  "deprecated": true,
-  "files": [
-   "providers/server_info.provider.dart",
-   "providers/websocket.provider.dart",
-   "services/server_info.service.dart"
-  ]
- },
- {
-  "tag": "Server",
-  "method": "GET",
-  "path": "/server/media-types",
-  "operationId": "getSupportedMediaTypes",
-  "deprecated": false,
-  "files": [
-   "services/server_info.service.dart"
-  ]
- },
- {
-  "tag": "Server",
-  "method": "GET",
-  "path": "/server/ping",
-  "operationId": "pingServer",
-  "deprecated": false,
-  "files": [
-   "services/api.service.dart"
-  ]
- },
- {
-  "tag": "Server",
-  "method": "GET",
-  "path": "/server/storage",
-  "operationId": "getStorage",
-  "deprecated": false,
-  "files": [
-   "services/server_info.service.dart"
-  ]
- },
- {
-  "tag": "Server",
-  "method": "GET",
-  "path": "/server/version",
-  "operationId": "getServerVersion",
-  "deprecated": false,
-  "files": [
-   "domain/services/sync_stream.service.dart",
-   "providers/app_life_cycle.provider.dart",
-   "providers/server_info.provider.dart"
-  ]
- },
- {
-  "tag": "Sessions",
-  "method": "POST",
-  "path": "/sessions",
-  "operationId": "createSession",
-  "deprecated": false,
-  "files": [
-   "repositories/sessions_api.repository.dart",
-   "services/gcast.service.dart"
-  ]
- },
- {
-  "tag": "Shared links",
-  "method": "GET",
-  "path": "/shared-links",
-  "operationId": "getAllSharedLinks",
-  "deprecated": false,
-  "files": [
-   "providers/shared_link.provider.dart",
-   "services/shared_link.service.dart"
-  ]
- },
- {
-  "tag": "Shared links",
-  "method": "POST",
-  "path": "/shared-links",
-  "operationId": "createSharedLink",
-  "deprecated": false,
-  "files": [
-   "pages/library/shared_link/shared_link_edit.page.dart",
-   "services/shared_link.service.dart"
-  ]
- },
- {
-  "tag": "Shared links",
-  "method": "DELETE",
-  "path": "/shared-links/{id}",
-  "operationId": "removeSharedLink",
-  "deprecated": false,
-  "files": [
-   "services/shared_link.service.dart"
-  ]
- },
- {
-  "tag": "Shared links",
-  "method": "PATCH",
-  "path": "/shared-links/{id}",
-  "operationId": "updateSharedLink",
-  "deprecated": false,
-  "files": [
-   "pages/library/shared_link/shared_link_edit.page.dart",
-   "services/shared_link.service.dart"
-  ]
- },
- {
-  "tag": "Stacks",
-  "method": "DELETE",
-  "path": "/stacks",
-  "operationId": "deleteStacks",
-  "deprecated": false,
-  "files": [
-   "repositories/asset_api.repository.dart"
-  ]
- },
- {
-  "tag": "Stacks",
-  "method": "POST",
-  "path": "/stacks",
-  "operationId": "createStack",
-  "deprecated": false,
-  "files": [
-   "repositories/asset_api.repository.dart"
-  ]
- },
- {
-  "tag": "Stacks",
-  "method": "GET",
-  "path": "/stacks/{id}",
-  "operationId": "getStack",
-  "deprecated": false,
-  "files": [
-   "presentation/widgets/asset_viewer/asset_stack.provider.dart"
-  ]
- },
- {
-  "tag": "Sync",
-  "method": "DELETE",
-  "path": "/sync/ack",
-  "operationId": "deleteSyncAck",
-  "deprecated": false,
-  "files": [
-   "domain/services/sync_stream.service.dart",
-   "infrastructure/repositories/sync_api.repository.dart"
-  ]
- },
- {
-  "tag": "Sync",
-  "method": "POST",
-  "path": "/sync/ack",
-  "operationId": "sendSyncAck",
-  "deprecated": false,
-  "files": [
-   "infrastructure/repositories/sync_api.repository.dart"
-  ]
- },
- {
-  "tag": "Tags",
-  "method": "GET",
-  "path": "/tags",
-  "operationId": "getAllTags",
-  "deprecated": false,
-  "files": [
-   "data/server/tag.dart"
-  ]
- },
- {
-  "tag": "Tags",
-  "method": "PUT",
-  "path": "/tags",
-  "operationId": "upsertTags",
-  "deprecated": false,
-  "files": [
-   "data/server/tag.dart"
-  ]
- },
- {
-  "tag": "Tags",
-  "method": "PUT",
-  "path": "/tags/assets",
-  "operationId": "bulkTagAssets",
-  "deprecated": false,
-  "files": [
-   "data/server/tag.dart",
-   "data/store/tag.dart"
-  ]
- },
- {
-  "tag": "Tags",
-  "method": "DELETE",
-  "path": "/tags/{id}/assets",
-  "operationId": "untagAssets",
-  "deprecated": false,
-  "files": [
-   "data/server/tag.dart",
-   "data/store/tag.dart"
-  ]
- },
- {
-  "tag": "Trash",
-  "method": "POST",
-  "path": "/trash/empty",
-  "operationId": "emptyTrash",
-  "deprecated": false,
-  "files": [
-   "providers/infrastructure/action.provider.dart",
-   "repositories/asset_api.repository.dart",
-   "services/action.service.dart"
-  ]
- },
- {
-  "tag": "Trash",
-  "method": "POST",
-  "path": "/trash/restore",
-  "operationId": "restoreTrash",
-  "deprecated": false,
-  "files": [
-   "domain/services/asset.service.dart",
-   "presentation/actions/delete.action.dart",
-   "presentation/actions/restore.action.dart"
-  ]
- },
- {
-  "tag": "Trash",
-  "method": "POST",
-  "path": "/trash/restore/assets",
-  "operationId": "restoreAssets",
-  "deprecated": false,
-  "files": [
-   "repositories/asset_api.repository.dart"
-  ]
- },
- {
-  "tag": "Users",
-  "method": "GET",
-  "path": "/users/me",
-  "operationId": "getMyUser",
-  "deprecated": false,
-  "files": [
-   "domain/services/user.service.dart",
-   "infrastructure/repositories/user_api.repository.dart"
-  ]
- },
- {
-  "tag": "Users",
-  "method": "GET",
-  "path": "/users/me/preferences",
-  "operationId": "getMyPreferences",
-  "deprecated": false,
-  "files": [
-   "infrastructure/repositories/user_api.repository.dart"
-  ]
- },
- {
-  "tag": "Users",
-  "method": "POST",
-  "path": "/users/profile-image",
-  "operationId": "createProfileImage",
-  "deprecated": false,
-  "files": [
-   "domain/services/user.service.dart",
-   "infrastructure/repositories/user_api.repository.dart",
-   "providers/upload_profile_image.provider.dart"
-  ]
- },
- {
-  "tag": "Views",
-  "method": "GET",
-  "path": "/view/folder",
-  "operationId": "getAssetsByOriginalPath",
-  "deprecated": false,
-  "files": [
-   "repositories/folder_api.repository.dart"
-  ]
- },
- {
-  "tag": "Views",
-  "method": "GET",
-  "path": "/view/folder/unique-paths",
-  "operationId": "getUniqueOriginalPaths",
-  "deprecated": false,
-  "files": [
-   "repositories/folder_api.repository.dart"
-  ]
- }
-]
+{
+ "$comment": "Ported from immich-app/immich mobile/lib,open-api/immich-openapi-specs.json @ 276e3c4d6ad2090ae82fbd530a3cef6912ecae1a (AGPL-3.0). Tag v4.0.1. The endpoints the pinned app calls (from its source) matched against the spec's operations; see USED-ENDPOINTS.md and NOTICE.",
+ "endpoints": [
+  {
+   "tag": "Activities",
+   "method": "GET",
+   "path": "/activities",
+   "operationId": "getActivities",
+   "deprecated": false,
+   "files": [
+    "data/server/activity.dart"
+   ]
+  },
+  {
+   "tag": "Activities",
+   "method": "POST",
+   "path": "/activities",
+   "operationId": "createActivity",
+   "deprecated": false,
+   "files": [
+    "data/server/activity.dart"
+   ]
+  },
+  {
+   "tag": "Activities",
+   "method": "DELETE",
+   "path": "/activities/{id}",
+   "operationId": "deleteActivity",
+   "deprecated": false,
+   "files": [
+    "data/server/activity.dart"
+   ]
+  },
+  {
+   "tag": "Albums",
+   "method": "POST",
+   "path": "/albums",
+   "operationId": "createAlbum",
+   "deprecated": false,
+   "files": [
+    "presentation/widgets/album/album_selector.widget.dart",
+    "providers/infrastructure/remote_album.provider.dart",
+    "repositories/album_api_repository.dart"
+   ]
+  },
+  {
+   "tag": "Albums",
+   "method": "DELETE",
+   "path": "/albums/{id}",
+   "operationId": "deleteAlbum",
+   "deprecated": false,
+   "files": [
+    "domain/services/local_sync.service.dart",
+    "domain/services/remote_album.service.dart",
+    "presentation/pages/remote_album.page.dart"
+   ]
+  },
+  {
+   "tag": "Albums",
+   "method": "PATCH",
+   "path": "/albums/{id}",
+   "operationId": "updateAlbumInfo",
+   "deprecated": false,
+   "files": [
+    "repositories/album_api_repository.dart"
+   ]
+  },
+  {
+   "tag": "Albums",
+   "method": "DELETE",
+   "path": "/albums/{id}/assets",
+   "operationId": "removeAssetFromAlbum",
+   "deprecated": false,
+   "files": [
+    "repositories/album_api_repository.dart"
+   ]
+  },
+  {
+   "tag": "Albums",
+   "method": "PUT",
+   "path": "/albums/{id}/assets",
+   "operationId": "addAssetsToAlbum",
+   "deprecated": false,
+   "files": [
+    "presentation/pages/remote_album.page.dart",
+    "providers/infrastructure/remote_album.provider.dart",
+    "repositories/album_api_repository.dart"
+   ]
+  },
+  {
+   "tag": "Albums",
+   "method": "DELETE",
+   "path": "/albums/{id}/user/{userId}",
+   "operationId": "removeUserFromAlbum",
+   "deprecated": false,
+   "files": [
+    "repositories/album_api_repository.dart"
+   ]
+  },
+  {
+   "tag": "Albums",
+   "method": "PUT",
+   "path": "/albums/{id}/users",
+   "operationId": "addUsersToAlbum",
+   "deprecated": false,
+   "files": [
+    "repositories/album_api_repository.dart"
+   ]
+  },
+  {
+   "tag": "Assets",
+   "method": "DELETE",
+   "path": "/assets",
+   "operationId": "deleteAssets",
+   "deprecated": false,
+   "files": [
+    "domain/services/asset.service.dart",
+    "repositories/asset_api.repository.dart",
+    "services/cleanup.service.dart"
+   ]
+  },
+  {
+   "tag": "Assets",
+   "method": "PATCH",
+   "path": "/assets",
+   "operationId": "updateAssets",
+   "deprecated": false,
+   "files": [
+    "domain/services/asset.service.dart",
+    "repositories/asset_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Assets",
+   "method": "PUT",
+   "path": "/assets/metadata",
+   "operationId": "updateBulkAssetMetadata",
+   "deprecated": false,
+   "files": [
+    "domain/utils/migrate_cloud_ids.dart"
+   ]
+  },
+  {
+   "tag": "Assets",
+   "method": "GET",
+   "path": "/assets/{id}",
+   "operationId": "getAssetInfo",
+   "deprecated": false,
+   "files": [
+    "repositories/asset_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Assets",
+   "method": "PATCH",
+   "path": "/assets/{id}",
+   "operationId": "updateAsset",
+   "deprecated": false,
+   "files": [
+    "repositories/asset_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Assets",
+   "method": "DELETE",
+   "path": "/assets/{id}/edits",
+   "operationId": "removeAssetEdits",
+   "deprecated": false,
+   "files": [
+    "repositories/asset_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Assets",
+   "method": "GET",
+   "path": "/assets/{id}/edits",
+   "operationId": "getAssetEdits",
+   "deprecated": false,
+   "files": [
+    "presentation/actions/edit_asset.action.dart"
+   ]
+  },
+  {
+   "tag": "Assets",
+   "method": "PUT",
+   "path": "/assets/{id}/edits",
+   "operationId": "editAsset",
+   "deprecated": false,
+   "files": [
+    "domain/services/asset.service.dart",
+    "repositories/asset_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Authentication",
+   "method": "POST",
+   "path": "/auth/change-password",
+   "operationId": "changePassword",
+   "deprecated": false,
+   "files": [
+    "providers/auth.provider.dart",
+    "repositories/auth_api.repository.dart",
+    "services/auth.service.dart"
+   ]
+  },
+  {
+   "tag": "Authentication",
+   "method": "POST",
+   "path": "/auth/exchange",
+   "operationId": "exchangeAuthCode",
+   "deprecated": false,
+   "files": [
+    "data/server/passkey.dart"
+   ]
+  },
+  {
+   "tag": "Authentication",
+   "method": "POST",
+   "path": "/auth/login",
+   "operationId": "login",
+   "deprecated": false,
+   "files": [
+    "providers/auth.provider.dart",
+    "repositories/auth_api.repository.dart",
+    "services/auth.service.dart"
+   ]
+  },
+  {
+   "tag": "Authentication",
+   "method": "POST",
+   "path": "/auth/logout",
+   "operationId": "logout",
+   "deprecated": false,
+   "files": [
+    "pages/common/splash_screen.page.dart",
+    "providers/auth.provider.dart",
+    "repositories/auth_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Authentication",
+   "method": "POST",
+   "path": "/auth/pin-code",
+   "operationId": "setupPinCode",
+   "deprecated": false,
+   "files": [
+    "providers/auth.provider.dart",
+    "repositories/auth_api.repository.dart",
+    "services/auth.service.dart"
+   ]
+  },
+  {
+   "tag": "Authentication",
+   "method": "POST",
+   "path": "/auth/session/lock",
+   "operationId": "lockAuthSession",
+   "deprecated": false,
+   "files": [
+    "repositories/auth_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Authentication",
+   "method": "POST",
+   "path": "/auth/session/unlock",
+   "operationId": "unlockAuthSession",
+   "deprecated": false,
+   "files": [
+    "repositories/auth_api.repository.dart",
+    "routing/locked_guard.dart"
+   ]
+  },
+  {
+   "tag": "Authentication",
+   "method": "GET",
+   "path": "/auth/status",
+   "operationId": "getAuthStatus",
+   "deprecated": false,
+   "files": [
+    "routing/locked_guard.dart"
+   ]
+  },
+  {
+   "tag": "Authentication",
+   "method": "POST",
+   "path": "/auth/validateToken",
+   "operationId": "validateAccessToken",
+   "deprecated": false,
+   "files": [
+    "routing/auth_guard.dart"
+   ]
+  },
+  {
+   "tag": "Authentication",
+   "method": "POST",
+   "path": "/oauth/authorize",
+   "operationId": "startOAuth",
+   "deprecated": false,
+   "files": [
+    "services/oauth.service.dart"
+   ]
+  },
+  {
+   "tag": "Authentication",
+   "method": "POST",
+   "path": "/oauth/callback",
+   "operationId": "finishOAuth",
+   "deprecated": false,
+   "files": [
+    "services/oauth.service.dart"
+   ]
+  },
+  {
+   "tag": "Config (public)",
+   "method": "GET",
+   "path": "/public/config",
+   "operationId": "getPublicConfig",
+   "deprecated": false,
+   "files": [
+    "data/server/passkey.dart"
+   ]
+  },
+  {
+   "tag": "Libraries",
+   "method": "POST",
+   "path": "/libraries/{id}/validate",
+   "operationId": "validate",
+   "deprecated": false,
+   "files": [
+    "presentation/pages/remote_album.page.dart",
+    "widgets/forms/change_password_form.dart"
+   ]
+  },
+  {
+   "tag": "Partners",
+   "method": "POST",
+   "path": "/partners",
+   "operationId": "createPartner",
+   "deprecated": false,
+   "files": [
+    "repositories/partner_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Partners",
+   "method": "DELETE",
+   "path": "/partners/{id}",
+   "operationId": "removePartner",
+   "deprecated": false,
+   "files": [
+    "repositories/partner_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Partners",
+   "method": "PUT",
+   "path": "/partners/{id}",
+   "operationId": "updatePartner",
+   "deprecated": false,
+   "files": [
+    "domain/services/partner.service.dart",
+    "repositories/partner_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Passkeys",
+   "method": "GET",
+   "path": "/passkeys",
+   "operationId": "searchPasskeys",
+   "deprecated": false,
+   "files": [
+    "data/server/passkey.dart"
+   ]
+  },
+  {
+   "tag": "Passkeys",
+   "method": "DELETE",
+   "path": "/passkeys/{id}",
+   "operationId": "deletePasskey",
+   "deprecated": false,
+   "files": [
+    "data/server/passkey.dart"
+   ]
+  },
+  {
+   "tag": "Passkeys",
+   "method": "PATCH",
+   "path": "/passkeys/{id}",
+   "operationId": "updatePasskey",
+   "deprecated": false,
+   "files": [
+    "data/server/passkey.dart"
+   ]
+  },
+  {
+   "tag": "People",
+   "method": "PATCH",
+   "path": "/people/{id}",
+   "operationId": "updatePerson",
+   "deprecated": false,
+   "files": [
+    "data/server/person.dart"
+   ]
+  },
+  {
+   "tag": "Search",
+   "method": "GET",
+   "path": "/search/cities",
+   "operationId": "getAssetsByCity",
+   "deprecated": false,
+   "files": [
+    "services/search.service.dart"
+   ]
+  },
+  {
+   "tag": "Search",
+   "method": "GET",
+   "path": "/search/explore",
+   "operationId": "getExploreData",
+   "deprecated": false,
+   "files": [
+    "services/search.service.dart"
+   ]
+  },
+  {
+   "tag": "Search",
+   "method": "POST",
+   "path": "/search/metadata",
+   "operationId": "searchAssets",
+   "deprecated": false,
+   "files": [
+    "infrastructure/repositories/search_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Search",
+   "method": "POST",
+   "path": "/search/smart",
+   "operationId": "searchSmart",
+   "deprecated": false,
+   "files": [
+    "infrastructure/repositories/search_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Search",
+   "method": "GET",
+   "path": "/search/suggestions",
+   "operationId": "getSearchSuggestions",
+   "deprecated": false,
+   "files": [
+    "infrastructure/repositories/search_api.repository.dart",
+    "providers/search/search_filter.provider.dart",
+    "services/search.service.dart"
+   ]
+  },
+  {
+   "tag": "Server",
+   "method": "GET",
+   "path": "/server/config",
+   "operationId": "getServerConfig",
+   "deprecated": true,
+   "files": [
+    "pages/library/shared_link/shared_link_edit.page.dart",
+    "providers/server_info.provider.dart",
+    "providers/websocket.provider.dart"
+   ]
+  },
+  {
+   "tag": "Server",
+   "method": "GET",
+   "path": "/server/features",
+   "operationId": "getServerFeatures",
+   "deprecated": true,
+   "files": [
+    "providers/server_info.provider.dart",
+    "providers/websocket.provider.dart",
+    "services/server_info.service.dart"
+   ]
+  },
+  {
+   "tag": "Server",
+   "method": "GET",
+   "path": "/server/media-types",
+   "operationId": "getSupportedMediaTypes",
+   "deprecated": false,
+   "files": [
+    "services/server_info.service.dart"
+   ]
+  },
+  {
+   "tag": "Server",
+   "method": "GET",
+   "path": "/server/ping",
+   "operationId": "pingServer",
+   "deprecated": false,
+   "files": [
+    "services/api.service.dart"
+   ]
+  },
+  {
+   "tag": "Server",
+   "method": "GET",
+   "path": "/server/storage",
+   "operationId": "getStorage",
+   "deprecated": false,
+   "files": [
+    "services/server_info.service.dart"
+   ]
+  },
+  {
+   "tag": "Server",
+   "method": "GET",
+   "path": "/server/version",
+   "operationId": "getServerVersion",
+   "deprecated": false,
+   "files": [
+    "domain/services/sync_stream.service.dart",
+    "providers/app_life_cycle.provider.dart",
+    "providers/server_info.provider.dart"
+   ]
+  },
+  {
+   "tag": "Sessions",
+   "method": "POST",
+   "path": "/sessions",
+   "operationId": "createSession",
+   "deprecated": false,
+   "files": [
+    "repositories/sessions_api.repository.dart",
+    "services/gcast.service.dart"
+   ]
+  },
+  {
+   "tag": "Shared links",
+   "method": "GET",
+   "path": "/shared-links",
+   "operationId": "getAllSharedLinks",
+   "deprecated": false,
+   "files": [
+    "providers/shared_link.provider.dart",
+    "services/shared_link.service.dart"
+   ]
+  },
+  {
+   "tag": "Shared links",
+   "method": "POST",
+   "path": "/shared-links",
+   "operationId": "createSharedLink",
+   "deprecated": false,
+   "files": [
+    "pages/library/shared_link/shared_link_edit.page.dart",
+    "services/shared_link.service.dart"
+   ]
+  },
+  {
+   "tag": "Shared links",
+   "method": "DELETE",
+   "path": "/shared-links/{id}",
+   "operationId": "removeSharedLink",
+   "deprecated": false,
+   "files": [
+    "services/shared_link.service.dart"
+   ]
+  },
+  {
+   "tag": "Shared links",
+   "method": "PATCH",
+   "path": "/shared-links/{id}",
+   "operationId": "updateSharedLink",
+   "deprecated": false,
+   "files": [
+    "pages/library/shared_link/shared_link_edit.page.dart",
+    "services/shared_link.service.dart"
+   ]
+  },
+  {
+   "tag": "Stacks",
+   "method": "DELETE",
+   "path": "/stacks",
+   "operationId": "deleteStacks",
+   "deprecated": false,
+   "files": [
+    "repositories/asset_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Stacks",
+   "method": "POST",
+   "path": "/stacks",
+   "operationId": "createStack",
+   "deprecated": false,
+   "files": [
+    "repositories/asset_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Stacks",
+   "method": "GET",
+   "path": "/stacks/{id}",
+   "operationId": "getStack",
+   "deprecated": false,
+   "files": [
+    "presentation/widgets/asset_viewer/asset_stack.provider.dart"
+   ]
+  },
+  {
+   "tag": "Sync",
+   "method": "DELETE",
+   "path": "/sync/ack",
+   "operationId": "deleteSyncAck",
+   "deprecated": false,
+   "files": [
+    "domain/services/sync_stream.service.dart",
+    "infrastructure/repositories/sync_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Sync",
+   "method": "POST",
+   "path": "/sync/ack",
+   "operationId": "sendSyncAck",
+   "deprecated": false,
+   "files": [
+    "infrastructure/repositories/sync_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Tags",
+   "method": "GET",
+   "path": "/tags",
+   "operationId": "getAllTags",
+   "deprecated": false,
+   "files": [
+    "data/server/tag.dart"
+   ]
+  },
+  {
+   "tag": "Tags",
+   "method": "PUT",
+   "path": "/tags",
+   "operationId": "upsertTags",
+   "deprecated": false,
+   "files": [
+    "data/server/tag.dart"
+   ]
+  },
+  {
+   "tag": "Tags",
+   "method": "PUT",
+   "path": "/tags/assets",
+   "operationId": "bulkTagAssets",
+   "deprecated": false,
+   "files": [
+    "data/server/tag.dart",
+    "data/store/tag.dart"
+   ]
+  },
+  {
+   "tag": "Tags",
+   "method": "DELETE",
+   "path": "/tags/{id}/assets",
+   "operationId": "untagAssets",
+   "deprecated": false,
+   "files": [
+    "data/server/tag.dart",
+    "data/store/tag.dart"
+   ]
+  },
+  {
+   "tag": "Trash",
+   "method": "POST",
+   "path": "/trash/empty",
+   "operationId": "emptyTrash",
+   "deprecated": false,
+   "files": [
+    "providers/infrastructure/action.provider.dart",
+    "repositories/asset_api.repository.dart",
+    "services/action.service.dart"
+   ]
+  },
+  {
+   "tag": "Trash",
+   "method": "POST",
+   "path": "/trash/restore",
+   "operationId": "restoreTrash",
+   "deprecated": false,
+   "files": [
+    "domain/services/asset.service.dart",
+    "presentation/actions/delete.action.dart",
+    "presentation/actions/restore.action.dart"
+   ]
+  },
+  {
+   "tag": "Trash",
+   "method": "POST",
+   "path": "/trash/restore/assets",
+   "operationId": "restoreAssets",
+   "deprecated": false,
+   "files": [
+    "repositories/asset_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Users",
+   "method": "GET",
+   "path": "/users/me",
+   "operationId": "getMyUser",
+   "deprecated": false,
+   "files": [
+    "domain/services/user.service.dart",
+    "infrastructure/repositories/user_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Users",
+   "method": "GET",
+   "path": "/users/me/preferences",
+   "operationId": "getMyPreferences",
+   "deprecated": false,
+   "files": [
+    "infrastructure/repositories/user_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Users",
+   "method": "POST",
+   "path": "/users/profile-image",
+   "operationId": "createProfileImage",
+   "deprecated": false,
+   "files": [
+    "domain/services/user.service.dart",
+    "infrastructure/repositories/user_api.repository.dart",
+    "providers/upload_profile_image.provider.dart"
+   ]
+  },
+  {
+   "tag": "Views",
+   "method": "GET",
+   "path": "/view/folder",
+   "operationId": "getAssetsByOriginalPath",
+   "deprecated": false,
+   "files": [
+    "repositories/folder_api.repository.dart"
+   ]
+  },
+  {
+   "tag": "Views",
+   "method": "GET",
+   "path": "/view/folder/unique-paths",
+   "operationId": "getUniqueOriginalPaths",
+   "deprecated": false,
+   "files": [
+    "repositories/folder_api.repository.dart"
+   ]
+  }
+ ]
+}
