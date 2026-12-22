@@ -49,6 +49,24 @@
           "binding": "STORAGE_HUB_WORKER",
           "service": "pixelroll-storage-hub-worker-stage"
         }
+      ],
+      "vectorize": [
+        {
+          "binding": "VEC_SPIKE",
+          "index_name": "pixelroll-vec-spike-512-stage",
+          "x_dimensions": 512,
+          "x_metric": "cosine",
+          "x_metadata_indexes": [
+            {
+              "property": "tenant_id",
+              "type": "string"
+            },
+            {
+              "property": "library_id",
+              "type": "string"
+            }
+          ]
+        }
       ]
     },
     "prod": {
@@ -80,6 +98,24 @@
         {
           "binding": "STORAGE_HUB_WORKER",
           "service": "pixelroll-storage-hub-worker-prod"
+        }
+      ],
+      "vectorize": [
+        {
+          "binding": "VEC_SPIKE",
+          "index_name": "pixelroll-vec-spike-512-prod",
+          "x_dimensions": 512,
+          "x_metric": "cosine",
+          "x_metadata_indexes": [
+            {
+              "property": "tenant_id",
+              "type": "string"
+            },
+            {
+              "property": "library_id",
+              "type": "string"
+            }
+          ]
         }
       ]
     }
