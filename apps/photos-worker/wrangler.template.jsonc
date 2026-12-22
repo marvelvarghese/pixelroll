@@ -2,12 +2,9 @@
 // Resource IDs are NEVER committed: @@wiring(<component>/<env>:<key>)@@ tokens are
 // resolved from the workspace's orun secrets at deploy time (wire-live) or from the
 // committed wiring.fixture.json for offline dry-runs (wire-fixture).
-// VEC_SPIKE (PX-7) is unbound until the workspace's Cloudflare connection can
-// read and edit Vectorize: the deploy token got HTTP 403 on
-// /vectorize/v2/indexes. Re-add per env:
-//   "vectorize": [{ "binding": "VEC_SPIKE", "index_name": "pixelroll-vec-spike-512-<env>",
-//     "x_dimensions": 512, "x_metric": "cosine",
-//     "x_metadata_indexes": [{ "property": "tenant_id", "type": "string" }, { "property": "library_id", "type": "string" }] }]
+// Vectorize (PX-7) is unbound until the workspace's Cloudflare connection can read
+// and edit Vectorize (HTTP 403). tooling/deploy/vectorize-ensure.mjs creates an
+// index before deploy once a binding is added (see its header for the shape).
 {
   "name": "pixelroll-photos-worker",
   "compatibility_date": "2025-05-01",
@@ -32,9 +29,29 @@
       },
       "d1_databases": [
         {
+          "binding": "DB_CONTROL",
+          "database_name": "pixelroll-stage-photos-control",
+          "database_id": "@@wiring(cloudflare-d1/stage:photos_control_id)@@"
+        },
+        {
           "binding": "DB_IDX_00",
           "database_name": "pixelroll-stage-photos-idx-00",
           "database_id": "@@wiring(cloudflare-d1/stage:photos_idx_00_id)@@"
+        },
+        {
+          "binding": "DB_IDX_01",
+          "database_name": "pixelroll-stage-photos-idx-01",
+          "database_id": "@@wiring(cloudflare-d1/stage:photos_idx_01_id)@@"
+        },
+        {
+          "binding": "DB_IDX_02",
+          "database_name": "pixelroll-stage-photos-idx-02",
+          "database_id": "@@wiring(cloudflare-d1/stage:photos_idx_02_id)@@"
+        },
+        {
+          "binding": "DB_IDX_03",
+          "database_name": "pixelroll-stage-photos-idx-03",
+          "database_id": "@@wiring(cloudflare-d1/stage:photos_idx_03_id)@@"
         }
       ],
       "images": {
@@ -54,6 +71,10 @@
         {
           "binding": "STORAGE_HUB_WORKER",
           "service": "pixelroll-storage-hub-worker-stage"
+        },
+        {
+          "binding": "MEMBERSHIP_WORKER",
+          "service": "pixelroll-membership-worker-stage"
         }
       ]
     },
@@ -64,9 +85,29 @@
       },
       "d1_databases": [
         {
+          "binding": "DB_CONTROL",
+          "database_name": "pixelroll-prod-photos-control",
+          "database_id": "@@wiring(cloudflare-d1/prod:photos_control_id)@@"
+        },
+        {
           "binding": "DB_IDX_00",
           "database_name": "pixelroll-prod-photos-idx-00",
           "database_id": "@@wiring(cloudflare-d1/prod:photos_idx_00_id)@@"
+        },
+        {
+          "binding": "DB_IDX_01",
+          "database_name": "pixelroll-prod-photos-idx-01",
+          "database_id": "@@wiring(cloudflare-d1/prod:photos_idx_01_id)@@"
+        },
+        {
+          "binding": "DB_IDX_02",
+          "database_name": "pixelroll-prod-photos-idx-02",
+          "database_id": "@@wiring(cloudflare-d1/prod:photos_idx_02_id)@@"
+        },
+        {
+          "binding": "DB_IDX_03",
+          "database_name": "pixelroll-prod-photos-idx-03",
+          "database_id": "@@wiring(cloudflare-d1/prod:photos_idx_03_id)@@"
         }
       ],
       "images": {
@@ -86,6 +127,10 @@
         {
           "binding": "STORAGE_HUB_WORKER",
           "service": "pixelroll-storage-hub-worker-prod"
+        },
+        {
+          "binding": "MEMBERSHIP_WORKER",
+          "service": "pixelroll-membership-worker-prod"
         }
       ]
     }

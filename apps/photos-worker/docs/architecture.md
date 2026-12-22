@@ -1,9 +1,10 @@
 # photos-worker: architecture
 
-- `src/router.ts`: routes. `/health` (internal liveness) and `/v1/organizations/{org}/photos/health`, which probes every binding.
-- `src/probes.ts`: one probe per binding: the index shard (`SELECT 1`), the Images binding (reads a 1×1 PNG), the Media binding (bound), storage-hub-worker (its storage health).
-- `src/pipeline.ts`: the `AssetPipeline` Workflow class, bound as `ASSET_PIPELINE`. In the PX1 spike it runs two probe steps; PX-14 makes it the asset pipeline (EXIF, thumbnails, previews, replica commit).
+- `src/router.ts`: `/health` (internal liveness) and `GET /v1/organizations/{org}/photos/health`. Org routes need the actor api-edge sets, and membership of the org (`src/access.ts`, via membership-worker); a non-member gets 404.
+- `src/probes.ts`: the control shard and each index shard (a ping through `@saas/photos-db`), Images (reads a 1×1 PNG), Media (bound), the Workflow binding, storage-hub-worker's health.
+- `src/pipeline.ts`: the `AssetPipeline` Workflow (`ASSET_PIPELINE`). PX-14 gives it its steps.
+- `src/thumbs.ts`: thumbnail rendering through Images and the Cache API, kept from the PX1 spike for PX-14.
 
-Bindings per environment (stage, prod): `DB_IDX_00` (D1), `IMAGES`, `MEDIA`, `ASSET_PIPELINE` (Workflow `pixelroll-asset-pipeline-<env>`), `STORAGE_HUB_WORKER` (service). The wrangler config is rendered from `wrangler.template.jsonc` at deploy time.
+Data: every query goes through `@saas/photos-db` (tenant-scoped); the lint rule refuses raw D1 calls here.
 
-The actor comes from api-edge (`x-actor-subject-id`); the worker refuses requests without one.
+Bindings per environment (stage, prod): `DB_CONTROL`, `DB_IDX_00`–`DB_IDX_03` (D1), `IMAGES`, `MEDIA`, `ASSET_PIPELINE` (Workflow `pixelroll-asset-pipeline-<env>`), `STORAGE_HUB_WORKER`, `MEMBERSHIP_WORKER` (services). The wrangler config is rendered from `wrangler.template.jsonc` at deploy time.

@@ -363,6 +363,9 @@ importers:
       '@saas/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@saas/photos-db':
+        specifier: workspace:*
+        version: link:../../packages/photos-db
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^4.20250508.0

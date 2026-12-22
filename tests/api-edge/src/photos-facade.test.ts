@@ -1,4 +1,4 @@
-import { isPhotosRoute, isSpikeRoute, handlePhotosRoute } from "@api-edge/photos-facade";
+import { isPhotosRoute, handlePhotosRoute } from "@api-edge/photos-facade";
 
 interface FetchCall {
   url: string;
@@ -88,11 +88,6 @@ describe("photos facade: matching", () => {
     expect(isPhotosRoute("/v1/photos/health")).toBe(false);
   });
 
-  it("recognises spike routes", () => {
-    expect(isSpikeRoute("/v1/organizations/org_1/photos/spike/pipeline")).toBe(true);
-    expect(isSpikeRoute("/v1/organizations/org_1/photos/health")).toBe(false);
-    expect(isSpikeRoute("/v1/organizations/org_1/storage/spike/copies")).toBe(true);
-  });
 });
 
 describe("photos facade: forwarding", () => {
@@ -137,13 +132,6 @@ describe("photos facade: forwarding", () => {
     expect(res.status).toBe(503);
   });
 
-  it("hides spike routes unless PHOTOS_SPIKE is true", async () => {
-    const path = "/v1/organizations/org_1/photos/spike/pipeline";
-    const off = await handlePhotosRoute(req(path, "POST"), createEnv() as never, "req_1", path);
-    expect(off.status).toBe(404);
-    const on = await handlePhotosRoute(req(path, "POST"), createEnv({ PHOTOS_SPIKE: "true" }) as never, "req_2", path);
-    expect(on.status).toBe(200);
-  });
 
   it("refuses methods outside the surface", async () => {
     const path = "/v1/organizations/org_1/photos/health";

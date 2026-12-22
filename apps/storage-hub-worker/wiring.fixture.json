@@ -1,0 +1,8 @@
+{
+  "cloudflare-d1/stage": {
+    "photos_control_id": "00000000000000000000000000000100"
+  },
+  "cloudflare-d1/prod": {
+    "photos_control_id": "00000000000000000000000000000300"
+  }
+}
