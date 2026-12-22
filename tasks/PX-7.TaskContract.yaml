@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-7
+  title: "D1 and Vectorize sizing: a synthetic 200k-asset tenant and 200k filtered vectors"
+spec:
+  goal: "Measured on stage: D1 bytes per asset and timeline bucket query time at 200k assets in one shard, and tenant-filtered Vectorize query time at 200k vectors."
+  affects:
+    - "apps/photos-worker/**"
+    - "tooling/deploy/vectorize-ensure.mjs"
+    - "tests/photos-worker/**"
+    - "docs/spikes/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "photos-worker binds a 512-dim Vectorize index per environment, created with tenant_id and library_id metadata indexes before deploy."
+    - "On stage, 200k synthetic assets are loaded into the index shard and 200k vectors into the index."
+    - "docs/spikes/phase-0.md records bytes per asset, bucket list and one-bucket query p50/p95, and filtered top-20 p50/p95."
+    - "No tenant-filtered query returns another tenant's vector."
+    - "Risks PX-B and PX-C are marked with what the numbers show."
+  gates: []

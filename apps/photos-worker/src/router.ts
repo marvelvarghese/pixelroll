@@ -2,11 +2,13 @@ import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 import { probeImages, probeMedia, probeShard, probeStorageHub } from "./probes.js";
 import { handleBench, handleThumb } from "./thumbs.js";
+import { handleLoad, handleStats, handleVectorQuery, handleVectors } from "./sizing.js";
 
 const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/photos\/health$/;
 const SPIKE_PIPELINE_RE = /^\/v1\/organizations\/([^/]+)\/photos\/spike\/pipeline(?:\/([^/]+))?$/;
 const SPIKE_THUMB_RE = /^\/v1\/organizations\/([^/]+)\/photos\/spike\/thumbs\/(\d{1,9})$/;
 const SPIKE_BENCH_RE = /^\/v1\/organizations\/([^/]+)\/photos\/spike\/thumbs:bench$/;
+const SPIKE_SIZING_RE = /^\/v1\/organizations\/[^/]+\/photos\/spike\/sizing:(load|stats|vectors|vquery)$/;
 const INSTANCE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export async function route(request: Request, env: Env): Promise<Response> {
@@ -75,6 +77,22 @@ export async function route(request: Request, env: Env): Promise<Response> {
   if (bench) {
     if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
     return handleBench(env, bench[1]!, await request.json().catch(() => ({})), requestId);
+  }
+
+  const sizing = SPIKE_SIZING_RE.exec(url.pathname);
+  if (sizing) {
+    const op = sizing[1];
+    const runs = Number(url.searchParams.get("runs") ?? 20);
+    const tenant = url.searchParams.get("tenant") ?? "";
+    try {
+      if (op === "load" && request.method === "POST") return await handleLoad(env, await request.json().catch(() => ({})), requestId);
+      if (op === "vectors" && request.method === "POST") return await handleVectors(env, await request.json().catch(() => ({})), requestId);
+      if (op === "stats" && request.method === "GET") return await handleStats(env, tenant, runs, requestId);
+      if (op === "vquery" && request.method === "GET") return await handleVectorQuery(env, tenant, runs, requestId);
+    } catch (err) {
+      return errorResponse("internal_error", String(err), 500, requestId);
+    }
+    return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
   return errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);

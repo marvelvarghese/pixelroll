@@ -90,7 +90,9 @@ spec:
     typecheckCommand: pnpm exec turbo run typecheck --filter=@saas/photos-worker
     dryRunCommand: pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --env prod
     deployCommand: pnpm exec wrangler deploy --config wrangler.jsonc --env prod
-    preDeployCommand: "echo 'No pre-deploy step configured.'"
+    # Vectorize indexes (and their metadata indexes) must exist before a
+    # deploy that binds them (tooling/deploy/vectorize-ensure.mjs).
+    preDeployCommand: "node ../../tooling/deploy/vectorize-ensure.mjs --config wrangler.template.jsonc"
     migrationCommand: "echo 'No migrations configured.'"
     smokeCommand: "echo 'No smoke test configured.'"
   labels:
