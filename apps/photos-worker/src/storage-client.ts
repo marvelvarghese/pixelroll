@@ -7,6 +7,10 @@ export interface StoredObject {
   sizeBytes: number;
 }
 
+/** How urgent a call is: a person is waiting (the default), a copy is being repaired, or it can wait. */
+export type StoragePriority = "interactive" | "repair" | "background";
+const pace = (p: StoragePriority | undefined): Record<string, string> => (p ? { "x-storage-priority": p } : {});
+
 const BASE = "https://storage-hub.internal";
 const headers = (requestId: string, extra: Record<string, string> = {}) => ({ "x-internal-actor": "photos-worker", "x-request-id": requestId, ...extra });
 
@@ -24,20 +28,20 @@ async function fail(res: Response): Promise<never> {
   throw new StorageCallError(res.status, b?.error?.code ?? "upstream_error");
 }
 
-export async function putObject(hub: Fetcher, tenantId: string, connectionId: string, key: string, body: Uint8Array, contentType: string, requestId: string): Promise<StoredObject> {
+export async function putObject(hub: Fetcher, tenantId: string, connectionId: string, key: string, body: Uint8Array, contentType: string, requestId: string, priority?: StoragePriority): Promise<StoredObject> {
   const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/objects?key=${encodeURIComponent(key)}`, {
     method: "PUT",
-    headers: headers(requestId, { "content-type": contentType }),
+    headers: headers(requestId, { "content-type": contentType, ...pace(priority) }),
     body: new Uint8Array(body),
   });
   if (!res.ok) return fail(res);
   return ((await res.json()) as { data: StoredObject }).data;
 }
 
-export async function readFirst(hub: Fetcher, tenantId: string, replicas: { connectionId: string; path: string }[], requestId: string): Promise<Response> {
+export async function readFirst(hub: Fetcher, tenantId: string, replicas: { connectionId: string; path: string }[], requestId: string, priority?: StoragePriority): Promise<Response> {
   const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/objects:read-first`, {
     method: "POST",
-    headers: headers(requestId, { "content-type": "application/json" }),
+    headers: headers(requestId, { "content-type": "application/json", ...pace(priority) }),
     body: JSON.stringify({ replicas }),
   });
   if (!res.ok) return fail(res);
@@ -45,9 +49,9 @@ export async function readFirst(hub: Fetcher, tenantId: string, replicas: { conn
 }
 
 /** What the provider reports for an object now; null when it is gone. */
-export async function headObject(hub: Fetcher, tenantId: string, connectionId: string, path: string, requestId: string): Promise<StoredObject | null> {
+export async function headObject(hub: Fetcher, tenantId: string, connectionId: string, path: string, requestId: string, priority?: StoragePriority): Promise<StoredObject | null> {
   const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/objects?path=${encodeURIComponent(path)}&head=1`, {
-    headers: headers(requestId),
+    headers: headers(requestId, pace(priority)),
   });
   if (res.status === 404) return null;
   if (!res.ok) return fail(res);

@@ -6,6 +6,8 @@ export interface Env extends ShardEnv {
   INTEGRATIONS_WORKER?: Fetcher;
   /** PoolLedger Durable Objects: capacity reservations, one per tenant pool. */
   POOL_LEDGER?: DurableObjectNamespace;
+  /** ConnectionGovernor Durable Objects: pacing and the breaker, one per connection. */
+  CONNECTION_GOVERNOR?: DurableObjectNamespace;
   /** membership-worker: is the actor a member of the org. */
   MEMBERSHIP_WORKER?: Fetcher;
   ENVIRONMENT: string;

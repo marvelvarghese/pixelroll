@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-8
+  title: "ConnectionGovernor DO (bucket, AIMD, breaker)"
+spec:
+  goal: "Every call to a storage provider is paced by its connection's governor, which learns the rate the provider bears and stops calling one that is down or has lost its access."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "A fault-injection test forces 429s: the connection's rate halves, the upload still lands, and the rate recovers."
+    - "Access lost, or five outages in a row, opens the breaker; one trial request after a doubling wait closes it or opens it again."
+    - "A tripped connection shows as open in the connections list, is not called, and reads are served from another copy."
+    - "Scrub runs at background priority and leaves places free for uploads and reads."
+    - "The ConnectionGovernor Durable Object is deployed on stage and prod."
+  gates: []

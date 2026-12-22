@@ -4,8 +4,9 @@ import { AdapterError, type StorageAdapter } from "@saas/storage-adapters";
 import { CHECK_KEY, toWire, type ConnectionRow } from "./connections.js";
 import { CustodyError } from "./custody.js";
 import type { Env } from "./env.js";
+import { outcomeOf } from "./governed.js";
 import { errorResponse, successResponse } from "./http.js";
-import { connectionAdapter } from "./objects.js";
+import { connectionAdapter, governorOf, recordBreaker } from "./objects.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { DEFAULT_POOL } from "./store.js";
 
@@ -23,12 +24,13 @@ export function probeError(err: unknown): string {
   return "unavailable: the provider could not be reached";
 }
 
-async function timed(kind: ProbeKind, work: () => Promise<void>): Promise<Omit<ConnectionProbe, "id" | "at">> {
+async function timed(kind: ProbeKind, work: () => Promise<void>, onError?: (err: unknown) => void): Promise<Omit<ConnectionProbe, "id" | "at">> {
   const started = Date.now();
   try {
     await work();
     return { kind, ok: true, latencyMs: Date.now() - started, error: null };
   } catch (err) {
+    onError?.(err);
     return { kind, ok: false, latencyMs: Date.now() - started, error: probeError(err) };
   }
 }
@@ -41,12 +43,13 @@ export async function probeConnection(env: Env, ctx: TenantContext, row: Connect
   let checksumKind = "";
   const quota: ConnectionProbeReport["quota"] = { usedBytes: null, totalBytes: null, source: "none" };
 
+  let refusal: unknown = null;
   results.push(
     await timed("auth", async () => {
-      adapter = (await connectionAdapter(env, ctx, row.id, requestId)).adapter;
+      adapter = (await connectionAdapter(env, ctx, row.id, requestId, { ungoverned: true })).adapter;
       checksumKind = adapter.capabilities.checksumKind;
       await adapter.list({ limit: 1 });
-    }),
+    }, (err) => (refusal = err)),
   );
 
   // Without a working credential the other checks would only repeat the failure.
@@ -70,6 +73,14 @@ export async function probeConnection(env: Env, ctx: TenantContext, row: Connect
         }),
       );
     }
+  }
+
+  // The breaker learns from a check too: one that passes closes it, a lost credential opens it.
+  const governor = governorOf(env, ctx, row);
+  if (governor) {
+    const ok = results.every((r) => r.ok);
+    const change = ok ? await governor.reset().catch(() => null) : outcomeOf(refusal).outcome === "auth" && refusal ? await governor.report(null, "auth").catch(() => null) : null;
+    if (change && change.breaker !== row.breaker) await recordBreaker(env, ctx, row.id, change.breaker);
   }
 
   const at = Date.now();

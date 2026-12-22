@@ -6,8 +6,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 |---|---|---|
 | PXH0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXH1 — Adapter contract and S3 at full breadth | ⚠️ Shipped 2026-12-22; the check on real R2 and B2 buckets is the owner's (below) | [#41](https://github.com/marvelvarghese/pixelroll/pull/41), [#42](https://github.com/marvelvarghese/pixelroll/pull/42) |
-| PXH2 — Drive, Dropbox, OneDrive, WebDAV | ⚠️ Built; the checks on real accounts are the owner's (below) | [#43](https://github.com/marvelvarghese/pixelroll/pull/43), [#44](https://github.com/marvelvarghese/pixelroll/pull/44), [#45](https://github.com/marvelvarghese/pixelroll/pull/45), and this PR |
-| PXH3 — Governor, health and management | | |
+| PXH2 — Drive, Dropbox, OneDrive, WebDAV | ⚠️ Built; the checks on real accounts are the owner's (below) | [#43](https://github.com/marvelvarghese/pixelroll/pull/43), [#44](https://github.com/marvelvarghese/pixelroll/pull/44), [#45](https://github.com/marvelvarghese/pixelroll/pull/45), [#46](https://github.com/marvelvarghese/pixelroll/pull/46) |
+| PXH3 — Governor, health and management | In progress: the governor (PXH-8) built | this PR |
 | PXH4 — File index and transfers | | |
 | PXH5 — Second-wave providers | | |
 
@@ -20,6 +20,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXH-5, Dropbox.** Upload sessions, the change list, quota (a team's shared space too) and `content_hash`, which Dropbox also checks on arrival. The adapter knows a file by its lower-cased path, because deletions are reported only that way.
 - **PXH-6, OneDrive.** Personal and work or school accounts through Microsoft Graph. Files go to PixelRoll's folder under Apps; full access adds read-only permission for the rest. Upload sessions, the change list, quota and `quickXorHash`. The access token is sent to Graph only.
 - **PXH-7, WebDAV.** Presets for Nextcloud, ownCloud, Synology and Koofr build the address from a server name. Large files are streamed under a temporary name and moved into place whole. Nextcloud is asked to hash what it wrote, which proves a copy; elsewhere a copy is proven by reading it back. The suite runs on a real WsgiDAV in CI. Forms for typed-in credentials are now built from the provider's manifest.
+- **PXH-8, the governor.** One Durable Object per connection paces every provider call. A 429 halves its rate, once for a burst of them, and success raises it again, up to four times the manifest's hint. Lost access opens the breaker at once, five outages in a row open it too, and one trial request after a wait that doubles from 30 seconds to an hour decides whether it closes. A tripped connection is not called, so reads go to another copy. A throttled call is tried again before anyone hears of it.
 
 ## Open for the owner
 - **PXH1: R2 and B2 on stage.** On the console's Storage page add one R2 and one B2 bucket with a cap set, then press Check on each. R2 needs the account ID and an R2 API token with Object Read & Write on the bucket; B2 needs the region and an application key. No secret or redirect URI has to be set up first.

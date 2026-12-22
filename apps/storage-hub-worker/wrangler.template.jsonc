@@ -23,6 +23,10 @@
           {
             "name": "POOL_LEDGER",
             "class_name": "PoolLedger"
+          },
+          {
+            "name": "CONNECTION_GOVERNOR",
+            "class_name": "ConnectionGovernor"
           }
         ]
       },
@@ -31,6 +35,12 @@
           "tag": "v1",
           "new_sqlite_classes": [
             "PoolLedger"
+          ]
+        },
+        {
+          "tag": "v2",
+          "new_sqlite_classes": [
+            "ConnectionGovernor"
           ]
         }
       ]
@@ -82,6 +92,10 @@
           {
             "name": "POOL_LEDGER",
             "class_name": "PoolLedger"
+          },
+          {
+            "name": "CONNECTION_GOVERNOR",
+            "class_name": "ConnectionGovernor"
           }
         ]
       },
@@ -90,6 +104,12 @@
           "tag": "v1",
           "new_sqlite_classes": [
             "PoolLedger"
+          ]
+        },
+        {
+          "tag": "v2",
+          "new_sqlite_classes": [
+            "ConnectionGovernor"
           ]
         }
       ]
@@ -141,6 +161,10 @@
           {
             "name": "POOL_LEDGER",
             "class_name": "PoolLedger"
+          },
+          {
+            "name": "CONNECTION_GOVERNOR",
+            "class_name": "ConnectionGovernor"
           }
         ]
       },
@@ -149,6 +173,12 @@
           "tag": "v1",
           "new_sqlite_classes": [
             "PoolLedger"
+          ]
+        },
+        {
+          "tag": "v2",
+          "new_sqlite_classes": [
+            "ConnectionGovernor"
           ]
         }
       ]
