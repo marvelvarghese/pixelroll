@@ -211,7 +211,8 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
     check("quota", async () => {
       const q = await a.quota();
       if (!a.capabilities.quotaApi) return assert(q === null, "quota answered, but the capability says the provider has none");
-      assert(q && q.usedBytes !== null && q.usedBytes >= 0, `quota answered ${JSON.stringify(q)}`);
+      // A WebDAV server need not know; then it says so with null.
+      assert(q && (q.usedBytes === null ? a.provider === "webdav" : q.usedBytes >= 0), `quota answered ${JSON.stringify(q)}`);
       assert(q.totalBytes === null || q.totalBytes > 0, `quota answered ${JSON.stringify(q)}`);
     }),
   ];

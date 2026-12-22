@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { KeysFormCard } from "@/components/photos/keys-form-card";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import {
@@ -117,6 +118,20 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
     setForm({ ...EMPTY_S3, preset: form.preset, role: "backup" });
     setNotice(`${r.data.label} is connected as ${ROLE_LABEL[r.data.role].toLowerCase()}.`);
     await load();
+  };
+
+  const addKeys = async (provider: string, input: { label: string; role: StorageConnection["role"]; credentials: Record<string, string> }): Promise<boolean> => {
+    setBusy(true);
+    setError(null);
+    const r = await wrap(() => client.photos.addConnection(orgId, { provider, ...input }));
+    setBusy(false);
+    if (!r.ok) {
+      setError(photosErrorMessage(r.error.code, r.error.message));
+      return false;
+    }
+    setNotice(`${r.data.label} is connected as ${ROLE_LABEL[r.data.role].toLowerCase()}.`);
+    await load();
+    return true;
   };
 
   const signIn = async (provider: StorageProviderManifest) => {
@@ -362,6 +377,12 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
               })}
           </CardContent>
         </Card>
+
+        {providers
+          .filter((p) => p.connect === "keys" && p.id !== "s3-compatible")
+          .map((p) => (
+            <KeysFormCard key={p.id} manifest={p} role={form.role} busy={busy} onProblems={setError} onSubmit={(input) => addKeys(p.id, input)} />
+          ))}
       </div>
     </div>
   );

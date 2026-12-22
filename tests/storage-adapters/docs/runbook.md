@@ -18,3 +18,4 @@ CONFORMANCE_SETTLE_MS=15000 pnpm --filter @saas/storage-adapters-tests test:live
 | `google-drive` | `{"accessToken","folderId","access":"app"}` (or `"full"`), or `refresh: {"clientId","clientSecret","refreshToken"}` in place of the token |
 | `dropbox` | `{"accessToken"}` for an App folder app; add `"root":"PixelRoll","access":"full"` for a Full Dropbox app |
 | `onedrive` | `{"accessToken","access":"app"}` (or `"full"`) |
+| `webdav` | `{"url","username","password","rootPath"}` |

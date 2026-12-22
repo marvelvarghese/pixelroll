@@ -16,19 +16,11 @@ const STATE_TTL_MS = 10 * 60 * 1000;
 const REF_RE = /^isc_[0-9a-f]{32}$/;
 const ORG_RE = /^org_[0-9a-f]{32}$/;
 
-interface S3Secret {
-  endpoint: string;
-  bucket: string;
-  region: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-}
-
 interface Row {
   id: string;
   org_id: string;
   provider: string;
-  kind: "s3_keys" | "oauth_refresh";
+  kind: "s3_keys" | "basic" | "oauth_refresh";
   envelope: string;
   facts: string;
   access_envelope: string | null;
@@ -66,6 +58,50 @@ export function validateS3(c: Record<string, unknown>): Record<string, string[]>
   return errs;
 }
 
+/** Validates a WebDAV sign-in; returns the problems, if any. */
+export function validateWebDav(c: Record<string, unknown>): Record<string, string[]> {
+  const errs: Record<string, string[]> = {};
+  try {
+    const u = new URL(String(c.url ?? ""));
+    if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash) errs.url = ["Must be an https address, without a user name in it"];
+  } catch {
+    errs.url = ["Must be an https address"];
+  }
+  // Basic auth ends the name at the first colon.
+  if (typeof c.username !== "string" || !c.username || c.username.length > 256 || c.username.includes(":")) errs.username = ["Required, without a colon"];
+  if (typeof c.password !== "string" || !c.password || c.password.length > 1024) errs.password = ["Required"];
+  return errs;
+}
+
+/** Providers whose credential is typed in: how it is checked, kept, and described without its secrets. */
+interface KeyProvider {
+  kind: Row["kind"];
+  validate(c: Record<string, unknown>): Record<string, string[]>;
+  secret(c: Record<string, unknown>): Record<string, string>;
+  facts(s: Record<string, string>): Record<string, string>;
+}
+
+const KEY_PROVIDERS: Record<string, KeyProvider> = {
+  "s3-compatible": {
+    kind: "s3_keys",
+    validate: validateS3,
+    secret: (c) => ({
+      endpoint: String(c.endpoint).replace(/\/+$/, ""),
+      bucket: String(c.bucket),
+      region: typeof c.region === "string" ? c.region : "auto",
+      accessKeyId: String(c.accessKeyId),
+      secretAccessKey: String(c.secretAccessKey),
+    }),
+    facts: (s) => ({ endpoint: s.endpoint!, bucket: s.bucket!, region: s.region!, accessKeyIdHint: `…${s.accessKeyId!.slice(-4)}` }),
+  },
+  webdav: {
+    kind: "basic",
+    validate: validateWebDav,
+    secret: (c) => ({ url: String(c.url).replace(/\/+$/, ""), username: String(c.username), password: String(c.password) }),
+    facts: (s) => ({ url: s.url!, username: s.username! }),
+  },
+};
+
 async function store(env: Env, v: { orgId: string; provider: string; kind: Row["kind"]; secret: unknown; facts: Record<string, unknown>; actorId: string }): Promise<string> {
   const enc = await cipher(env);
   if (!enc) throw new Error("STORAGE_CREDENTIALS_KEY is not configured");
@@ -99,22 +135,16 @@ export async function handleStoreCredential(request: Request, env: Env, requestI
   if (!body || typeof body.orgId !== "string" || !ORG_RE.test(body.orgId) || typeof body.actorId !== "string") {
     return errorResponse("validation_failed", "orgId and actorId are required", 400, requestId);
   }
-  if (body.provider !== "s3-compatible") {
-    return errorResponse("validation_failed", "Only s3-compatible credentials are stored directly; the other providers connect by OAuth", 400, requestId);
-  }
+  const id = String(body.provider);
+  const keys = Object.hasOwn(KEY_PROVIDERS, id) ? KEY_PROVIDERS[id]! : null;
+  if (!keys) return errorResponse("validation_failed", `Only ${Object.keys(KEY_PROVIDERS).join(" and ")} credentials are stored directly; the other providers connect by OAuth`, 400, requestId);
   const c = (body.credentials ?? {}) as Record<string, unknown>;
-  const errs = validateS3(c);
+  const errs = keys.validate(c);
   if (Object.keys(errs).length) return errorResponse("validation_failed", "Invalid credentials", 400, requestId, { fields: errs });
-  const secret: S3Secret = {
-    endpoint: String(c.endpoint).replace(/\/+$/, ""),
-    bucket: String(c.bucket),
-    region: typeof c.region === "string" ? c.region : "auto",
-    accessKeyId: String(c.accessKeyId),
-    secretAccessKey: String(c.secretAccessKey),
-  };
-  const facts = { endpoint: secret.endpoint, bucket: secret.bucket, region: secret.region, accessKeyIdHint: `…${secret.accessKeyId.slice(-4)}` };
-  const ref = await store(env, { orgId: body.orgId, provider: "s3-compatible", kind: "s3_keys", secret, facts, actorId: body.actorId });
-  return successResponse({ ref, provider: "s3-compatible", facts }, requestId, 201);
+  const secret = keys.secret(c);
+  const facts = keys.facts(secret);
+  const ref = await store(env, { orgId: body.orgId, provider: id, kind: keys.kind, secret, facts, actorId: body.actorId });
+  return successResponse({ ref, provider: id, facts }, requestId, 201);
 }
 
 /** POST /v1/internal/storage-credentials/{ref}/mint {orgId}: a usable credential, for one call. */
@@ -127,8 +157,8 @@ export async function handleMintCredential(ref: string, request: Request, env: E
   if (!row) return errorResponse("not_found", "No such credential", 404, requestId);
   const secret = JSON.parse(await (await cipher(env))!.decrypt(JSON.parse(row.envelope) as CiphertextEnvelope)) as Record<string, string>;
   const facts = JSON.parse(row.facts) as Record<string, unknown>;
-  if (row.kind === "s3_keys") {
-    return successResponse({ kind: "s3", provider: row.provider, facts, ...secret }, requestId);
+  if (row.kind !== "oauth_refresh") {
+    return successResponse({ kind: row.kind === "s3_keys" ? "s3" : row.kind, provider: row.provider, facts, ...secret }, requestId);
   }
   const provider = oauthProvider(row.provider);
   const client = provider?.client(env, String(facts.access ?? "app"));

@@ -1,0 +1,94 @@
+import { createHash } from "node:crypto";
+import type { FetchFn } from "@saas/storage-adapters";
+
+// An in-memory WebDAV server for what a real one makes hard to provoke: odd
+// but legal answers, failures part-way, servers without quota or ranges. The
+// suite also runs on a real server (WsgiDAV) in the conformance workflow.
+
+export interface DavOptions {
+  user: string;
+  pass: string;
+  base?: string;
+  /** Nextcloud answers with the hash it computed. */
+  hashes?: boolean;
+  ignoreRange?: boolean;
+  noQuota?: boolean;
+  noPutEtag?: boolean;
+  /** Absolute hrefs, `D:` prefix, weak ETags. */
+  odd?: boolean;
+  /** Refuse a streamed upload with this status before reading it. */
+  refuseStream?: number;
+}
+
+export function fakeWebDav(o: DavOptions) {
+  const base = o.base ?? "/dav";
+  const files = new Map<string, { body: Uint8Array; rev: number }>();
+  const folders = new Set<string>([""]);
+  const requests: string[] = [];
+  let rev = 0;
+  const p = o.odd ? "D" : "d";
+  const etag = (path: string) => `${o.odd ? "W/" : ""}"r${files.get(path)!.rev}"`;
+  const enc = (path: string) => path.split("/").map(encodeURIComponent).join("/");
+  const parent = (path: string) => path.split("/").slice(0, -1).join("/");
+  const entry = (path: string): string => {
+    const f = files.get(path);
+    const href = `${o.odd ? "https://dav.test" : ""}${base}/${enc(path)}${f || !path ? "" : "/"}`;
+    const props = f ? `<${p}:resourcetype/><${p}:getcontentlength>${f.body.byteLength}</${p}:getcontentlength><${p}:getetag>${etag(path).replace(/"/g, "&quot;")}</${p}:getetag>` : `<${p}:resourcetype><${p}:collection/></${p}:resourcetype>`;
+    return `<${p}:response><${p}:href>${href}</${p}:href><${p}:propstat><${p}:prop>${props}</${p}:prop><${p}:status>HTTP/1.1 200 OK</${p}:status></${p}:propstat>${f ? "" : `<${p}:propstat><${p}:prop><${p}:getcontentlength/><${p}:getetag/></${p}:prop><${p}:status>HTTP/1.1 404 Not Found</${p}:status></${p}:propstat>`}</${p}:response>`;
+  };
+  const multi = (body: string) => new Response(`<?xml version="1.0"?>\n<${p}:multistatus xmlns:${p}="DAV:">${body}</${p}:multistatus>`, { status: 207 });
+
+  const fetchFn: FetchFn = async (input, init) => {
+    const u = new URL(input);
+    const method = init?.method ?? "GET";
+    const h = new Headers(init?.headers);
+    requests.push(`${method} ${decodeURIComponent(u.pathname)}`);
+    if (h.get("authorization") !== `Basic ${btoa(`${o.user}:${o.pass}`)}`) return new Response(null, { status: 401 });
+    if (!`${u.pathname}/`.startsWith(`${base}/`)) return new Response(null, { status: 302, headers: { location: "https://dav.test/login" } });
+    const path = decodeURIComponent(u.pathname.slice(base.length)).replace(/^\/+|\/+$/g, "");
+    const f = files.get(path);
+    switch (method) {
+      case "MKCOL":
+        if (folders.has(path) || f) return new Response(null, { status: 405 });
+        if (!folders.has(parent(path))) return new Response(null, { status: 409 });
+        folders.add(path);
+        return new Response(null, { status: 201 });
+      case "PUT": {
+        if (init!.body instanceof ReadableStream && o.refuseStream) return new Response(null, { status: o.refuseStream });
+        const body = new Uint8Array(await new Response(init!.body as BodyInit).arrayBuffer());
+        if (!folders.has(parent(path))) return new Response(null, { status: 409 });
+        files.set(path, { body, rev: ++rev });
+        const headers: Record<string, string> = o.noPutEtag ? {} : { etag: etag(path) };
+        if (o.hashes && h.get("x-hash") === "sha256") headers["x-hash-sha256"] = createHash("sha256").update(body).digest("hex");
+        return new Response(null, { status: f ? 204 : 201, headers });
+      }
+      case "MOVE": {
+        const to = decodeURIComponent(new URL(h.get("destination")!).pathname.slice(base.length + 1));
+        if (!f) return new Response(null, { status: 404 });
+        files.set(to, f);
+        files.delete(path);
+        return new Response(null, { status: 201 });
+      }
+      case "DELETE":
+        if (!f && !folders.has(path)) return new Response(null, { status: 404 });
+        files.delete(path);
+        return new Response(null, { status: 204 });
+      case "PROPFIND": {
+        if (String(init!.body).includes("quota")) {
+          return multi(`<${p}:response><${p}:href>${base}</${p}:href><${p}:propstat><${p}:prop>${o.noQuota ? "" : `<${p}:quota-used-bytes>100</${p}:quota-used-bytes><${p}:quota-available-bytes>${o.odd ? -3 : 900}</${p}:quota-available-bytes>`}</${p}:prop><${p}:status>HTTP/1.1 200 OK</${p}:status></${p}:propstat></${p}:response>`);
+        }
+        if (!f && !folders.has(path)) return new Response(null, { status: 404 });
+        const kids = h.get("depth") === "1" ? [...folders, ...files.keys()].filter((x) => x && parent(x) === path) : [];
+        // The folder itself need not come first.
+        return multi([...(o.odd ? [...kids, path] : [path, ...kids])].map(entry).join(""));
+      }
+      case "GET": {
+        if (!f) return new Response(null, { status: 404 });
+        const r = o.ignoreRange ? null : /^bytes=(\d+)-(\d*)$/.exec(h.get("range") ?? "");
+        return r ? new Response(f.body.slice(Number(r[1]), r[2] ? Number(r[2]) + 1 : undefined), { status: 206 }) : new Response(f.body);
+      }
+    }
+    return new Response(null, { status: 405 });
+  };
+  return { files, folders, requests, fetchFn };
+}

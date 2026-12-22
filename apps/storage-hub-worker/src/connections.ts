@@ -1,7 +1,7 @@
 import { controlScope, indexScope, newId, resolveTenant, type TenantContext } from "@saas/photos-db";
 import type { StorageConnection } from "@saas/contracts/photos";
 import { createDriveFolder, s3PresetForEndpoint } from "@saas/storage-adapters";
-import { adapterFrom, CustodyError, mintCredential, revokeCredential, storeS3Credential } from "./custody.js";
+import { adapterFrom, CustodyError, mintCredential, revokeCredential, storeCredential } from "./custody.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { manifest, MANIFESTS } from "./manifests.js";
@@ -104,15 +104,17 @@ export async function handleConnections(request: Request, env: Env, org: string,
   let rootPath = "";
   let failureDomain: Record<string, string>;
   try {
-    if (m.id === "s3-compatible") {
-      const stored = await storeS3Credential(env.INTEGRATIONS_WORKER, org, actorId, (b.credentials ?? {}) as Record<string, unknown>, requestId);
+    if (m.connect === "keys") {
+      const stored = await storeCredential(env.INTEGRATIONS_WORKER, m.id, org, actorId, (b.credentials ?? {}) as Record<string, unknown>, requestId);
       ref = stored.ref;
       rootPath = typeof b.rootPath === "string" ? b.rootPath.replace(/^\/+|\/+$/g, "").slice(0, 200) : "pixelroll";
-      const host = new URL(String(stored.facts.endpoint)).host;
-      // Two regions of one service are one provider in different places, so a
-      // known service is named by its preset, not by its host.
-      const service = s3PresetForEndpoint(String(stored.facts.endpoint))?.id;
-      failureDomain = { provider: `s3:${service ?? host}`, account: `${host}/${String(stored.facts.bucket)}`, location: host };
+      const host = new URL(String(stored.facts.endpoint ?? stored.facts.url)).host;
+      if (m.id === "s3-compatible") {
+        // Two regions of one service are one provider in different places, so a
+        // known service is named by its preset, not by its host.
+        const service = s3PresetForEndpoint(String(stored.facts.endpoint))?.id;
+        failureDomain = { provider: `s3:${service ?? host}`, account: `${host}/${String(stored.facts.bucket)}`, location: host };
+      } else failureDomain = { provider: `${m.id}:${host}`, account: `${String(stored.facts.username)}@${host}`, location: host };
     } else {
       if (typeof b.integrationRef !== "string") return errorResponse("validation_failed", `integrationRef from the ${m.displayName} sign-in is required`, 400, requestId);
       ref = b.integrationRef;

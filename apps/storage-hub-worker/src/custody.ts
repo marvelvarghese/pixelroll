@@ -1,10 +1,11 @@
-import { DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, type StorageAdapter } from "@saas/storage-adapters";
+import { DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, WebDavAdapter, type StorageAdapter } from "@saas/storage-adapters";
 
 // The custody client: storage-hub stores and mints credentials through
 // integrations-worker's internal routes (PX-12) and never keeps a secret.
 
 export type Minted =
   | { kind: "s3"; provider: "s3-compatible"; endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string }
+  | { kind: "basic"; provider: "webdav"; url: string; username: string; password: string }
   | { kind: "oauth"; provider: "google-drive" | "dropbox" | "onedrive"; accessToken: string; expiresIn: number; facts: { accountEmail?: string; access?: "app" | "full" } };
 
 export class CustodyError extends Error {
@@ -31,8 +32,8 @@ async function call<T>(integrations: Fetcher | undefined, path: string, body: un
   return parsed.data;
 }
 
-export function storeS3Credential(integrations: Fetcher | undefined, orgId: string, actorId: string, credentials: Record<string, unknown>, requestId: string) {
-  return call<{ ref: string; facts: Record<string, unknown> }>(integrations, "/v1/internal/storage-credentials", { orgId, actorId, provider: "s3-compatible", credentials }, requestId);
+export function storeCredential(integrations: Fetcher | undefined, provider: string, orgId: string, actorId: string, credentials: Record<string, unknown>, requestId: string) {
+  return call<{ ref: string; facts: Record<string, unknown> }>(integrations, "/v1/internal/storage-credentials", { orgId, actorId, provider, credentials }, requestId);
 }
 
 export function mintCredential(integrations: Fetcher | undefined, orgId: string, ref: string, requestId: string) {
@@ -60,6 +61,7 @@ export function adapterFrom(minted: Minted, conn: { label: string; rootPath: str
       label: conn.label,
     });
   }
+  if (minted.kind === "basic") return new WebDavAdapter({ url: minted.url, username: minted.username, password: minted.password, rootPath: conn.rootPath, label: conn.label });
   const access = minted.facts.access ?? "app";
   if (minted.provider === "dropbox") return new DropboxAdapter({ accessToken: minted.accessToken, root: conn.rootPath, access, label: conn.label });
   if (minted.provider === "onedrive") return new OneDriveAdapter({ accessToken: minted.accessToken, access, label: conn.label });
