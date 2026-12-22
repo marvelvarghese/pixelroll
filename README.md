@@ -102,3 +102,12 @@ secret in the workspace.
 The product answers on workers.dev from its first deploy. To serve it on
 your own domain, follow "Setting the domain later" in
 [ai/context/operations.md](ai/context/operations.md).
+
+## Contributing and licence
+
+PixelRoll is free software under the [GNU AGPL v3](LICENSE); [NOTICE](NOTICE)
+lists the upstream projects and the files derived from them. Contributions
+are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[code of conduct](CODE_OF_CONDUCT.md), and report security problems
+privately as [SECURITY.md](SECURITY.md) says. PixelRoll works with the
+Immich app; it is not affiliated with or endorsed by the Immich project.

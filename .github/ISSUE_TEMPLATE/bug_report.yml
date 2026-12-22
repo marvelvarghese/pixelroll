@@ -1,0 +1,49 @@
+name: Bug report
+description: Something in PixelRoll does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **A security problem goes to the private reporting form, not here** (see SECURITY.md).
+        A problem in the Immich app itself belongs to the Immich project; report it here only if it happens with a PixelRoll server and not with an Immich server.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      description: Steps, a request and its response, or a failing test. Remove tokens, passwords and personal data.
+      placeholder: |
+        1. …
+        2. …
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - The console
+        - The API (api-edge or a Worker)
+        - The Immich app against a PixelRoll server
+        - Storage connections or the photo pipeline
+        - Deploying or self-hosting
+        - Somewhere else
+    validations:
+      required: true
+  - type: input
+    id: instance
+    attributes:
+      label: Instance and version
+      description: The hosted stage or prod, or your own instance and the commit it runs. For the Immich app, its version.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      render: text

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/marvelvarghese/pixelroll/security/advisories/new
+    about: Never in a public issue. See SECURITY.md.
+  - name: Run your own instance
+    url: https://github.com/marvelvarghese/pixelroll/tree/main/docs/self-host
+    about: The self-host guide.

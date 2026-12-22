@@ -1,0 +1,32 @@
+name: Feature or change
+description: Propose a feature, or a change larger than a small fix, before you build it.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Larger changes are agreed here first, so the work lands as a task with a contract (see CONTRIBUTING.md). The design of record is in `specs/epics/`.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: Who needs this, and what they cannot do today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: The change as you see it, and what would be true when it is done.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Building it
+      options:
+        - label: I would like to build this myself (a maintainer will give it a task key).
