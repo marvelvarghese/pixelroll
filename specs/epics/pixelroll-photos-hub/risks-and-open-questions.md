@@ -66,6 +66,8 @@ Immich shipped majors in Oct 2025, 2026 and Dec 2026. The app's sync endpoints c
 - Keep Immich's shapes out of the core: a major changes only the gateway's mappings, never the native API (design §2.3).
 - The server reports its supported version, so older or newer apps get a clear message.
 
+**PX1 finding (PX-6), still RISK, mitigation updated.** Pinned v4.0.1, released the day before the probe. The v4 app builds its timeline from `POST /sync/stream` (20 typed streams, JSON lines, acks) and no longer calls `/timeline/buckets` or `bulk-upload-check`, so the sync stream is the app's critical path, not a PXK extra: PX-20 moves sync ahead of timeline buckets. Ids must be UUIDs on the wire; a lossless ULID↔UUID mapping (`packages/contracts/src/immich-ids.ts`) keeps native ids unchanged. A x.0.1 pin is young: re-check the pin against the latest v4 patch before PX4 lands. Full list: `packages/contracts/immich/USED-ENDPOINTS.md`.
+
 ## PX-H: Provider app reviews for restricted scopes (RISK)
 Google Drive's broad scopes need restricted-scope verification (a security assessment). Dropbox production approval and Microsoft publisher verification also apply; their review rules were not verified.
 

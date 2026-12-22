@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-6
+  title: "The official app probe: the endpoints and sync calls the pinned Immich app makes"
+spec:
+  goal: "The pinned Immich major is recorded, and every endpoint and sync call its app makes is committed with how each maps onto the native API."
+  affects:
+    - "packages/contracts/**"
+    - "tests/contracts/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "packages/contracts/immich/PINNED.md names the pinned Immich version and source tag."
+    - "packages/contracts/immich/USED-ENDPOINTS.md lists every operation and raw path the app calls, with its milestone and native mapping."
+    - "It answers whether uploads are chunked, whether ids must be UUIDs, and how the sync API maps onto the native change feed."
+    - "A lossless PixelRoll-id to UUID mapping is in packages/contracts with tests."
+    - "Risk PX-G records what the probe found."
+  gates: []
