@@ -53,6 +53,16 @@ export function buildNavSections(scope: NavScope, soloMode: boolean = SOLO_MODE)
   // signed-in identity lives in the account chip at the bottom of the sidebar.
 
   if (orgBase) {
+    // Photos (PX-16): the product itself, first in every profile.
+    sections.push({
+      id: "photos",
+      label: "Photos",
+      links: [
+        { href: `${orgBase}/photos`, label: "Photos", icon: "Images" },
+        { href: `${orgBase}/storage`, label: "Storage", icon: "HardDrive" },
+      ],
+    });
+
     // The primary sidebar is product-focused: the day-to-day surfaces an
     // operator works in. Organization administration (members, billing, API
     // keys, webhooks, config, audit, identity) lives behind a single Settings

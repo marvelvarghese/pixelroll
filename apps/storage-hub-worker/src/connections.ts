@@ -86,7 +86,7 @@ export async function handleConnections(request: Request, env: Env, org: string,
   const capBytes = Number.isInteger(b.capBytes) && (b.capBytes as number) > 0 ? (b.capBytes as number) : null;
   const priority = Number.isInteger(b.priority) && (b.priority as number) >= 1 && (b.priority as number) <= 9 ? (b.priority as number) : 5;
 
-  let ref: string;
+  let ref: string | undefined;
   let rootPath = "";
   let failureDomain: Record<string, string>;
   try {
@@ -110,8 +110,12 @@ export async function handleConnections(request: Request, env: Env, org: string,
     const probe = await adapter.put(CHECK_KEY, new TextEncoder().encode(`pixelroll ${new Date().toISOString()}`), "text/plain");
     await adapter.delete(probe.path);
   } catch (err) {
+    // A credential stored for a connection that never came to be is revoked,
+    // not left in custody. (A Drive grant is revoked too: the user reconnects.)
+    if (ref) await revokeCredential(env.INTEGRATIONS_WORKER, org, ref, requestId).catch(() => undefined);
     return fail(err, requestId);
   }
+  if (!ref) return errorResponse("internal_error", "No credential", 500, requestId);
 
   const now = Date.now();
   const id = newId("con", now);

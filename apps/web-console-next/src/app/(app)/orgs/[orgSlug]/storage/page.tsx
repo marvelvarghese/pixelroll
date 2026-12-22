@@ -1,0 +1,278 @@
+"use client";
+
+import * as React from "react";
+import { useParams } from "next/navigation";
+import { HardDrive, Cloud, Trash2 } from "lucide-react";
+import type { StorageConnection, StorageHealth } from "@saas/contracts/photos";
+import { OrgScope } from "@/components/shell/org-scope";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { wrap } from "@/lib/api";
+import { useSession } from "@/lib/session";
+import {
+  EMPTY_S3,
+  ROLE_HELP,
+  ROLE_LABEL,
+  defaultRole,
+  formatBytes,
+  photosErrorMessage,
+  readConnectReturn,
+  s3Problems,
+  type S3Form,
+} from "@/components/photos/photos";
+
+export default function StoragePage() {
+  const params = useParams<{ orgSlug: string }>();
+  const slug = params?.orgSlug ?? "";
+  return <OrgScope slug={slug}>{(org) => <Inner orgId={org.id} slug={slug} />}</OrgScope>;
+}
+
+function Inner({ orgId, slug }: { orgId: string; slug: string }) {
+  const { client } = useSession();
+  const [conns, setConns] = React.useState<StorageConnection[] | null>(null);
+  const [health, setHealth] = React.useState<StorageHealth | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [notice, setNotice] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [form, setForm] = React.useState<S3Form>(EMPTY_S3);
+  const finishing = React.useRef(false);
+
+  const load = React.useCallback(async () => {
+    const setup = await wrap(() => client.photos.setup(orgId));
+    if (!setup.ok) return setError(setup.error.message);
+    const [c, h] = await Promise.all([wrap(() => client.photos.connections(orgId)), wrap(() => client.photos.storageHealth(orgId))]);
+    if (c.ok) {
+      setConns(c.data);
+      setForm((f) => ({ ...f, role: defaultRole(c.data) }));
+    } else setError(c.error.message);
+    if (h.ok) setHealth(h.data);
+  }, [client, orgId]);
+
+  React.useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Returning from Google: finish the Drive connection with the granted ref.
+  React.useEffect(() => {
+    if (finishing.current || typeof window === "undefined") return;
+    const back = readConnectReturn(window.location.search);
+    if (!back) return;
+    finishing.current = true;
+    window.history.replaceState(null, "", window.location.pathname);
+    if ("error" in back) {
+      setError(back.error);
+      return;
+    }
+    void (async () => {
+      setBusy(true);
+      const existing = await wrap(() => client.photos.connections(orgId));
+      const role = existing.ok ? defaultRole(existing.data) : "backup";
+      const r = await wrap(() => client.photos.addConnection(orgId, { provider: "google-drive", integrationRef: back.ref, role, label: "Google Drive" }));
+      setBusy(false);
+      if (r.ok) setNotice("Google Drive is connected.");
+      else setError(photosErrorMessage(r.error.code, r.error.message));
+      await load();
+    })();
+  }, [client, orgId, load]);
+
+  const addS3 = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const problems = s3Problems(form);
+    if (problems.length) return setError(problems.join(" "));
+    setBusy(true);
+    setError(null);
+    const r = await wrap(() =>
+      client.photos.addConnection(orgId, {
+        provider: "s3-compatible",
+        label: form.label || "S3 bucket",
+        role: form.role,
+        credentials: { endpoint: form.endpoint, bucket: form.bucket, region: form.region || "auto", accessKeyId: form.accessKeyId, secretAccessKey: form.secretAccessKey },
+      }),
+    );
+    setBusy(false);
+    if (!r.ok) return setError(photosErrorMessage(r.error.code, r.error.message));
+    setForm({ ...EMPTY_S3, role: "backup" });
+    setNotice(`${r.data.label} is connected as ${ROLE_LABEL[r.data.role].toLowerCase()}.`);
+    await load();
+  };
+
+  const connectDrive = async () => {
+    setBusy(true);
+    setError(null);
+    const r = await wrap(() => client.photos.connectGoogleDrive(orgId, `/orgs/${slug}/storage`));
+    setBusy(false);
+    if (r.ok) window.location.assign(r.data.url);
+    else setError(photosErrorMessage(r.error.code, r.error.message));
+  };
+
+  const changeRole = async (c: StorageConnection, role: StorageConnection["role"]) => {
+    const r = await wrap(() => client.photos.updateConnection(orgId, c.id, { role }));
+    if (!r.ok) setError(photosErrorMessage(r.error.code, r.error.message));
+    await load();
+  };
+
+  const remove = async (c: StorageConnection) => {
+    if (!window.confirm(`Remove ${c.label}? PixelRoll stops using it; the files on it stay where they are.`)) return;
+    const r = await wrap(() => client.photos.removeConnection(orgId, c.id));
+    if (!r.ok) setError(photosErrorMessage(r.error.code, r.error.message));
+    await load();
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Storage</h1>
+        <p className="text-sm text-muted-foreground">Your photos live on storage you connect. PixelRoll keeps a copy on each primary and backup connection.</p>
+      </div>
+
+      {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">{error}</div>}
+      {notice && <div role="status" className="rounded-md border border-success/40 bg-success/10 px-4 py-3 text-sm">{notice}</div>}
+
+      {health && (health.replicas.underReplicated > 0 || health.replicas.lastCopy > 0 || health.replicas.lost > 0) && (
+        <div role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          {health.replicas.lastCopy} photos are down to their last copy, {health.replicas.underReplicated} are missing a copy, and {health.replicas.lost} have no reachable copy.
+        </div>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Connections</CardTitle>
+          <CardDescription>
+            {health?.lastScrub ? `Last check ${new Date(health.lastScrub.startedAt).toLocaleString()}: ${health.lastScrub.checked} copies checked, ${health.lastScrub.repaired} repaired.` : "Copies are checked every week."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {conns === null ? (
+            <Skeleton className="h-24 w-full" />
+          ) : conns.length === 0 ? (
+            <EmptyState icon={HardDrive} title="No storage yet" description="Connect a bucket or Google Drive below. The first one becomes your library's primary copy." />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Connection</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Used</TableHead>
+                  <TableHead>Health</TableHead>
+                  <TableHead className="w-10" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {conns.map((c) => (
+                  <TableRow key={c.id}>
+                    <TableCell>
+                      <div className="font-medium">{c.label}</div>
+                      <div className="text-xs text-muted-foreground">{c.provider === "google-drive" ? "Google Drive" : "S3-compatible"}</div>
+                    </TableCell>
+                    <TableCell>
+                      <Select value={c.role} onValueChange={(v) => void changeRole(c, v as StorageConnection["role"])}>
+                        <SelectTrigger className="w-32" aria-label={`Role of ${c.label}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(["primary", "backup", "spare"] as const).map((r) => (
+                            <SelectItem key={r} value={r}>
+                              {ROLE_LABEL[r]}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </TableCell>
+                    <TableCell className="text-sm">{c.capBytes ? `${formatBytes(c.quotaUsed ?? 0)} of ${formatBytes(c.capBytes)}` : formatBytes(c.quotaUsed)}</TableCell>
+                    <TableCell>
+                      {c.state === "paused" ? (
+                        <Badge variant="secondary">Paused</Badge>
+                      ) : c.breaker === "open" ? (
+                        <Badge variant="destructive">Not responding</Badge>
+                      ) : (
+                        <Badge variant="success">Healthy</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Button variant="ghost" size="icon" aria-label={`Remove ${c.label}`} onClick={() => void remove(c)}>
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Add an S3-compatible bucket</CardTitle>
+            <CardDescription>Cloudflare R2, Amazon S3, Backblaze B2 or MinIO. Use a key that can reach this one bucket only.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form className="space-y-3" onSubmit={(e) => void addS3(e)}>
+              {(
+                [
+                  ["label", "Name", "My R2 bucket", "text"],
+                  ["endpoint", "Endpoint", "https://<account>.r2.cloudflarestorage.com", "url"],
+                  ["bucket", "Bucket", "photos", "text"],
+                  ["region", "Region", "auto", "text"],
+                  ["accessKeyId", "Access key ID", "", "text"],
+                  ["secretAccessKey", "Secret access key", "", "password"],
+                ] as const
+              ).map(([key, label, placeholder, type]) => (
+                <div key={key} className="space-y-1">
+                  <Label htmlFor={`s3-${key}`}>{label}</Label>
+                  <Input
+                    id={`s3-${key}`}
+                    type={type}
+                    autoComplete="off"
+                    placeholder={placeholder}
+                    value={form[key]}
+                    onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                  />
+                </div>
+              ))}
+              <div className="space-y-1">
+                <Label htmlFor="s3-role">Use as</Label>
+                <Select value={form.role} onValueChange={(v) => setForm({ ...form, role: v as S3Form["role"] })}>
+                  <SelectTrigger id="s3-role">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(["primary", "backup", "spare"] as const).map((r) => (
+                      <SelectItem key={r} value={r}>
+                        {ROLE_LABEL[r]}: {ROLE_HELP[r]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button type="submit" disabled={busy}>
+                {busy ? "Checking…" : "Connect bucket"}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Connect Google Drive</CardTitle>
+            <CardDescription>PixelRoll asks only for the files it creates, in a “PixelRoll” folder. Nothing else in your Drive is visible to it.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button variant="outline" disabled={busy} onClick={() => void connectDrive()}>
+              <Cloud className="mr-2 h-4 w-4" />
+              Connect Google Drive
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

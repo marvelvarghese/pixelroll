@@ -37,6 +37,8 @@ afterAll(() => {
   globalThis.fetch = realFetch;
 });
 
+const revoked: string[] = [];
+
 /** integrations custody: store returns a ref per endpoint, mint returns keys. */
 function custody() {
   const refs = new Map<string, Record<string, string>>();
@@ -51,7 +53,8 @@ function custody() {
       }
       const mint = /storage-credentials\/(isc_\w+)\/mint$/.exec(p);
       if (mint) return Response.json({ data: { kind: "s3", provider: "s3-compatible", region: "auto", ...refs.get(mint[1]!) } });
-      if (p.endsWith("/revoke")) return Response.json({ data: { ref: "x" } });
+      const rev = /storage-credentials\/(isc_\w+)\/revoke$/.exec(p);
+      if (rev) return revoked.push(rev[1]!), Response.json({ data: { ref: rev[1] } });
       return new Response(null, { status: 404 });
     },
   } as unknown as Fetcher;
@@ -171,6 +174,15 @@ describe("first library, end to end", () => {
     expect(conns).toHaveLength(2);
     expect((await call("hub", `/storage/connections/${conns[1]!.id}`, { method: "DELETE" })).status).toBe(409);
     expect((await call("hub", `/storage/connections/${conns[0]!.id}`, { method: "PATCH", body: JSON.stringify({ role: "spare" }) })).status).toBe(409);
+  });
+
+  it("revokes the stored credential when the connection check fails", async () => {
+    const { call } = world();
+    await call("photos", "/photos/tenants", { method: "POST" });
+    const res = await call("hub", "/storage/connections", { method: "POST", body: JSON.stringify({ provider: "s3-compatible", credentials: s3("unreachable.test") }) });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("connection_check_failed");
+    expect(revoked).toEqual(["isc_00000000000000000000000000000001"]);
   });
 
   it("refuses an unsupported type and an empty body", async () => {
