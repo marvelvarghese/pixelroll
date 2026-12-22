@@ -1,9 +1,12 @@
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 import { probeImages, probeMedia, probeShard, probeStorageHub } from "./probes.js";
+import { handleBench, handleThumb } from "./thumbs.js";
 
 const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/photos\/health$/;
 const SPIKE_PIPELINE_RE = /^\/v1\/organizations\/([^/]+)\/photos\/spike\/pipeline(?:\/([^/]+))?$/;
+const SPIKE_THUMB_RE = /^\/v1\/organizations\/([^/]+)\/photos\/spike\/thumbs\/(\d{1,9})$/;
+const SPIKE_BENCH_RE = /^\/v1\/organizations\/([^/]+)\/photos\/spike\/thumbs:bench$/;
 const INSTANCE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export async function route(request: Request, env: Env): Promise<Response> {
@@ -60,6 +63,18 @@ export async function route(request: Request, env: Env): Promise<Response> {
       }
     }
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  }
+
+  const thumb = SPIKE_THUMB_RE.exec(url.pathname);
+  if (thumb) {
+    if (request.method !== "GET") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    return handleThumb(env, thumb[1]!, Number(thumb[2]), url.searchParams.get("size"), requestId);
+  }
+
+  const bench = SPIKE_BENCH_RE.exec(url.pathname);
+  if (bench) {
+    if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    return handleBench(env, bench[1]!, await request.json().catch(() => ({})), requestId);
   }
 
   return errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);
