@@ -1,0 +1,50 @@
+name: Fleet rules
+
+# PX-23: the fleet's rules are checked on every pull request, whatever it
+# changes. `orun plan --changed` (ci.yml) runs a test suite only when the
+# suite's own directory changes, so a Worker's component.yaml or wrangler
+# template could break a rule and stay green.
+#
+# - tests/config-worker reads every apps/*: which Workers may be public, and
+#   that each service binding is a declared dependsOn edge.
+# - tests/photos-worker pins what makes the public Immich gateway safe to be
+#   one: its platform routes ignore x-actor-* headers on the public address.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fleet-rules-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fleet-rules:
+    name: Fleet rules (public Workers and binding edges)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # The store ci.yml's lanes fill; restored here, never saved.
+      npm_config_store_dir: /home/runner/.pnpm-store
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-
+      - name: Install
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+      # --force: turbo's cache key covers the suites' own files, not the apps/*
+      # they read, so a cached pass would hide the drift this looks for.
+      - name: Check the fleet
+        run: pnpm exec turbo run test --force --filter=@saas/config-worker-tests --filter=@saas/photos-worker-tests

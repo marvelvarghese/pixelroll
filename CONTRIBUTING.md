@@ -55,6 +55,11 @@ the check green.
    `prod`. A milestone's last task also updates its epic's
    `IMPLEMENTATION-STATUS.md`.
 
+The fleet rules check (`.github/workflows/fleet-rules.yml`) runs on every
+pull request: a Worker is public only if `tests/config-worker` lists it, and
+every service binding in a wrangler template is a `dependsOn` edge in the
+Worker's `component.yaml`.
+
 ## Code from other projects
 
 PixelRoll serves an API compatible with the Immich app, and a few files are
