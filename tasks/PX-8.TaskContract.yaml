@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-8
+  title: "Control-shard schema and migrations: tenant, library, connection, pool, policy, transfer"
+spec:
+  goal: "A photos control shard exists per environment and db-migrate applies its schema (design §1.1, §1.3) on stage and prod."
+  affects:
+    - "packages/db/**"
+    - "tests/db/**"
+    - "infra/terraform/cloudflare-d1/**"
+    - "infra/db-migrate/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "cloudflare-d1 creates a photos-control D1 per environment and publishes photos_control_id in the wiring."
+    - "photosControlManifest holds the ledger and the control tables, with prefix, enum, JSON and foreign-key checks."
+    - "db-migrate applies the photos manifests to every photos shard named in the wiring, after the platform database."
+    - "The deploy log on stage and prod shows photos_control_001_core applied."
+    - "Tests run the schema on SQLite, including a rerun of every migration."
+  gates: []

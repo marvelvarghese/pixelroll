@@ -2,8 +2,9 @@
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { manifest } from "../manifest.js";
+import { photosControlManifest, photosIndexManifest } from "../photos-manifest.js";
 import { runMigrations } from "./runner.js";
-import { loadD1CredentialsFromEnv } from "./secrets.js";
+import { loadD1CredentialsFromEnv, photosShardsFromWiring } from "./secrets.js";
 import { D1ApiAdapter } from "./d1-api-adapter.js";
 import type { MigrationAdapter, RunMode } from "./types.js";
 
@@ -80,6 +81,38 @@ async function resolveAdapter(mode: RunMode): Promise<MigrationAdapter | null> {
   return new D1ApiAdapter(credentials.accountId, credentials.databaseId, credentials.apiToken);
 }
 
+/** Applies (or plans) the photos manifests on every photos shard in the wiring. */
+async function runPhotosShards(mode: RunMode): Promise<Record<string, { applied: string[]; skipped: string[] }>> {
+  const out: Record<string, { applied: string[]; skipped: string[] }> = {};
+  if (mode === "plan") {
+    for (const [name, m] of [["photos-control", photosControlManifest], ["photos-index", photosIndexManifest]] as const) {
+      const r = await runMigrations(m, { mode, migrationsDir: MIGRATIONS_DIR, adapter: null });
+      out[name] = { applied: r.applied, skipped: r.skipped };
+    }
+    return out;
+  }
+  const targets = photosShardsFromWiring();
+  if (targets.length === 0) {
+    process.stderr.write("db-migrate: no photos shards in the wiring; skipping photos manifests\n");
+    return out;
+  }
+  const { accountId, apiToken } = loadD1CredentialsFromEnv();
+  for (const t of targets) {
+    process.stderr.write(`db-migrate: photos ${t.kind} shard ${t.key}\n`);
+    const r = await runMigrations(t.kind === "control" ? photosControlManifest : photosIndexManifest, {
+      mode,
+      migrationsDir: MIGRATIONS_DIR,
+      adapter: new D1ApiAdapter(accountId, t.databaseId, apiToken),
+    });
+    if (r.failed) {
+      process.stderr.write(`FAILED: ${t.key} migration ${r.failed.id} — ${r.failed.error}\n`);
+      process.exit(1);
+    }
+    out[t.key] = { applied: r.applied, skipped: r.skipped };
+  }
+  return out;
+}
+
 async function main(): Promise<void> {
   const { mode, env } = parseArgs(process.argv);
 
@@ -100,11 +133,14 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  const photos = await runPhotosShards(mode);
+
   const output = {
     mode,
     env,
     applied: result.applied,
     skipped: result.skipped,
+    photos,
   };
 
   process.stdout.write(JSON.stringify(output, null, 2) + "\n");

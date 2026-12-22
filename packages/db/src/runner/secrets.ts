@@ -56,3 +56,33 @@ export function loadD1CredentialsFromEnv(): D1Credentials {
     apiToken: requireEnv("CLOUDFLARE_API_TOKEN"),
   };
 }
+
+export interface PhotosShardTarget {
+  /** Wiring key, e.g. photos_control_id, photos_idx_00_id. */
+  key: string;
+  kind: "control" | "index";
+  databaseId: string;
+}
+
+/**
+ * The photos shards named in the cloudflare-d1 wiring document (design §1.5):
+ * `photos_control_id` and every `photos_idx_NN_id`, index shards in order.
+ * Empty when the wiring has none (a product without photos).
+ */
+export function photosShardsFromWiring(raw = process.env["WIRING_CLOUDFLARE_D1"]): PhotosShardTarget[] {
+  if (!raw?.trim()) return [];
+  let doc: Record<string, unknown>;
+  try {
+    doc = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    throw new Error("WIRING_CLOUDFLARE_D1 is set but is not valid JSON");
+  }
+  const out: PhotosShardTarget[] = [];
+  const control = doc["photos_control_id"];
+  if (typeof control === "string" && control) out.push({ key: "photos_control_id", kind: "control", databaseId: control });
+  for (const key of Object.keys(doc).filter((k) => /^photos_idx_\d{2}_id$/.test(k)).sort()) {
+    const id = doc[key];
+    if (typeof id === "string" && id) out.push({ key, kind: "index", databaseId: id });
+  }
+  return out;
+}
