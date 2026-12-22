@@ -4,6 +4,8 @@ import { errorResponse, requestIdOf, successResponse } from "./http.js";
 import { handleServer, handleServers, handleSessions, SERVER_RE, SERVERS_RE, SESSIONS_RE } from "./servers.js";
 import { handleSurface, SURFACE_RE } from "./immich/surface.js";
 import "./immich/groups.js";
+import "./immich/assets.js";
+import "./immich/sync.js";
 import { APP_PASSWORDS_RE, handleAppPasswords, handleOAuthCode, OAUTH_CODES_RE } from "./app-auth.js";
 
 export async function route(request: Request, env: Env): Promise<Response> {

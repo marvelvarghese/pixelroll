@@ -28,6 +28,12 @@ export function on(method: string, path: string, h: Handler): void {
   ROUTES.set(`${method} ${path}`, h);
 }
 
+/** Routes with ids in the path (`/assets/{id}/…`), tried in order after exact ones. */
+export const PATTERNS: { method: string; match: (path: string) => boolean; handler: Handler }[] = [];
+export function onMatch(method: string, match: (path: string) => boolean, handler: Handler): void {
+  PATTERNS.push({ method, match, handler });
+}
+
 // The `server` group's liveness probe: the app calls it to check an address.
 on("GET", "/server/ping", () => immichJson({ res: "pong" }));
 
@@ -39,7 +45,7 @@ export async function handleSurface(request: Request, env: Env, slug: string, re
   if (!found) return immichError(404, "No such server");
   if (found.server.state === "paused") return immichError(503, "This server is paused. Ask its owner to resume it.", { "retry-after": "3600" });
   const path = rest.slice(4) || "/";
-  const handler = ROUTES.get(`${request.method} ${path}`);
+  const handler = ROUTES.get(`${request.method} ${path}`) ?? PATTERNS.find((p) => p.method === request.method && p.match(path))?.handler;
   if (!handler) return immichError(404, `Cannot ${request.method} /api${path}`);
   return handler({ request, env, server: found.server, ctx: found.ctx, path, url });
 }
