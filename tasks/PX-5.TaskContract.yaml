@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-5
+  title: "One scrub pass: compare provider checksums with the index, and prove a corrupted copy is caught"
+spec:
+  goal: "A scrub pass compares each copy's Drive md5Checksum or R2 ETag (and, deep, its SHA-256) with what was recorded at write, and a deliberately corrupted copy is reported."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "tests/photos-worker/**"
+    - "docs/spikes/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "A scrub reports each replica ok, missing, mismatch or error, and the asset ok, under, last_copy or lost."
+    - "The quick pass catches a changed Drive md5Checksum or R2 ETag; the deep pass catches changed bytes the provider checksum misses."
+    - "POST …/storage/spike/copies/{id}:corrupt overwrites one replica with same-size bytes; the next scrub reports it mismatch."
+    - "Both adapters can overwrite in place (S3 PUT, Drive media PATCH), which repair will use."
+    - "Tests drive the drill against the S3 and Drive fakes."
+  gates: []

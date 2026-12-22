@@ -88,6 +88,17 @@ export class DriveAdapter implements StorageAdapter {
     return { path: file.id, providerChecksum: file.md5Checksum ?? null, checksumKind: "md5", sizeBytes: Number(file.size ?? body.byteLength) };
   }
 
+  async overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
+    const res = await this.call(`${UPLOAD}/files/${this.checkId(path)}?uploadType=media&fields=id,md5Checksum,size`, {
+      method: "PATCH",
+      headers: { "content-type": contentType },
+      body: new Uint8Array(body),
+    });
+    if (!res.ok) throw new AdapterError(this.provider, res.status, `overwrite failed (${res.status})`);
+    const f = (await res.json()) as { id: string; md5Checksum?: string; size?: string };
+    return { path: f.id, providerChecksum: f.md5Checksum ?? null, checksumKind: "md5", sizeBytes: Number(f.size ?? body.byteLength) };
+  }
+
   async get(path: string): Promise<Response | null> {
     const res = await this.call(`${API}/files/${this.checkId(path)}?alt=media`);
     if (res.status === 404) return null;

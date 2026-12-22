@@ -21,6 +21,8 @@ export interface StorageAdapter {
   get(path: string): Promise<Response | null>;
   head(path: string): Promise<StoredObject | null>;
   delete(path: string): Promise<void>;
+  /** Replaces the bytes at an existing path (repair, and the scrub drill). */
+  overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject>;
 }
 
 export class AdapterError extends Error {

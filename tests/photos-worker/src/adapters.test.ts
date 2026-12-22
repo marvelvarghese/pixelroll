@@ -3,7 +3,7 @@ import { S3Adapter } from "@storage-hub-worker/adapters/s3";
 import { DriveAdapter } from "@storage-hub-worker/adapters/gdrive";
 import { readFirst, writeCopies } from "@storage-hub-worker/adapters/copies";
 import type { StorageAdapter, StoredObject } from "@storage-hub-worker/adapters/types";
-import { handleSpikeRead, handleSpikeWrite } from "@storage-hub-worker/spike";
+import { handleSpikeCorrupt, handleSpikeRead, handleSpikeScrub, handleSpikeWrite } from "@storage-hub-worker/spike";
 
 const enc = new TextEncoder();
 
@@ -91,6 +91,12 @@ function fakeDrive() {
     }
     if (new Headers(init?.headers).get("authorization") !== "Bearer ya29.test") return new Response(null, { status: 401 });
     const u = new URL(url);
+    const up = /^\/upload\/drive\/v3\/files\/([^/]+)$/.exec(u.pathname);
+    if (up && init?.method === "PATCH") {
+      const body = new TextDecoder().decode(init.body as Uint8Array);
+      files.set(up[1]!, { body, md5: `md5-${body}` });
+      return Response.json({ id: up[1], md5Checksum: `md5-${body}`, size: String(body.length) });
+    }
     if (u.pathname === "/upload/drive/v3/files" && init?.method === "POST") {
       const id = `file${files.size + 1}xxxxxxxx`;
       const raw = new TextDecoder().decode(init.body as Uint8Array);
@@ -160,10 +166,17 @@ function memAdapter(label: string, delayMs: number, fail = false): StorageAdapte
       const b = store.get(path);
       return b ? new Response(b) : null;
     },
-    async head() {
-      return null;
+    async head(path: string) {
+      const b = store.get(path);
+      return b ? { path, providerChecksum: "x", checksumKind: "sha256" as const, sizeBytes: b.byteLength } : null;
     },
-    async delete() {},
+    async delete(path: string) {
+      store.delete(path);
+    },
+    async overwrite(path: string, body: Uint8Array): Promise<StoredObject> {
+      store.set(path, body);
+      return { path, providerChecksum: "x", checksumKind: "sha256", sizeBytes: body.byteLength };
+    },
   };
 }
 
@@ -223,5 +236,63 @@ describe("spike routes", () => {
   it("400s a garbled copy id", async () => {
     const r = await handleSpikeRead("!!!", env, "r", [memAdapter("a", 1)]);
     expect(r.status).toBe(400);
+  });
+});
+
+describe("scrub", () => {
+  const env = { ENVIRONMENT: "test" };
+  const asJson = async (r: Response) => ((await r.json()) as { data: Record<string, unknown> }).data;
+
+  async function twoCopies() {
+    const s3 = fakeS3();
+    const drive = fakeDrive();
+    const adapters = [
+      new S3Adapter({ endpoint: "https://acc.r2.cloudflarestorage.com", bucket: "b", region: "auto", accessKeyId: "k", secretAccessKey: "s", label: "r2" }, s3.fetchFn),
+      new DriveAdapter({ folderId: "f", accessToken: "ya29.test", label: "drive" }, drive.fetchFn),
+    ];
+    const w = await handleSpikeWrite(new Request("https://h/", { method: "POST", body: "original-bytes" }), env, "r", adapters);
+    const id = ((await asJson(w)).id) as string;
+    return { s3, drive, adapters, id };
+  }
+
+  it("verifies two healthy copies", async () => {
+    const { adapters, id } = await twoCopies();
+    const out = await asJson(await handleSpikeScrub(id, true, env, "r", adapters));
+    expect(out.copies).toBe("2 of 2 verified");
+    expect(out.replicaState).toBe("ok");
+  });
+
+  it("detects a corrupted Drive copy by its md5Checksum", async () => {
+    const { adapters, id } = await twoCopies();
+    const c = await handleSpikeCorrupt(id, { connection: "drive" }, env, "r", adapters);
+    expect(c.status).toBe(200);
+    const out = await asJson(await handleSpikeScrub(id, false, env, "r", adapters));
+    const results = out.results as { connection: string; state: string }[];
+    expect(results.find((r) => r.connection === "drive")!.state).toBe("mismatch");
+    expect(results.find((r) => r.connection === "r2")!.state).toBe("ok");
+    expect(out.replicaState).toBe("last_copy");
+  });
+
+  it("detects a corrupted R2 copy by its ETag", async () => {
+    const { adapters, id } = await twoCopies();
+    await handleSpikeCorrupt(id, { connection: "r2" }, env, "r", adapters);
+    const out = await asJson(await handleSpikeScrub(id, false, env, "r", adapters));
+    expect((out.results as { connection: string; state: string }[]).find((r) => r.connection === "r2")!.state).toBe("mismatch");
+  });
+
+  it("reports a deleted copy as missing", async () => {
+    const { s3, adapters, id } = await twoCopies();
+    s3.objects.clear();
+    const out = await asJson(await handleSpikeScrub(id, false, env, "r", adapters));
+    expect((out.results as { connection: string; state: string }[]).find((r) => r.connection === "r2")!.state).toBe("missing");
+  });
+
+  it("needs the deep pass when the provider checksum cannot see the change", async () => {
+    const a = memAdapter("a", 0);
+    const w = await handleSpikeWrite(new Request("https://h/", { method: "POST", body: "same-size" }), env, "r", [a]);
+    const id = (await asJson(w)).id as string;
+    await handleSpikeCorrupt(id, { connection: "a" }, env, "r", [a]);
+    expect((await asJson(await handleSpikeScrub(id, false, env, "r", [a]))).replicaState).toBe("ok");
+    expect((await asJson(await handleSpikeScrub(id, true, env, "r", [a]))).replicaState).toBe("lost");
   });
 });

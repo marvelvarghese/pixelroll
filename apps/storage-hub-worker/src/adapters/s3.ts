@@ -66,6 +66,14 @@ export class S3Adapter implements StorageAdapter {
     return { path, providerChecksum: etag, checksumKind: "etag", sizeBytes: body.byteLength };
   }
 
+  async overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
+    const sha = await sha256Hex(body);
+    const res = await this.send("PUT", path, body, { "content-type": contentType, "x-amz-meta-sha256": sha });
+    if (!res.ok) throw new AdapterError(this.provider, res.status, `overwrite failed (${res.status})`);
+    const etag = res.headers.get("etag")?.replace(/"/g, "") ?? null;
+    return { path, providerChecksum: etag, checksumKind: "etag", sizeBytes: body.byteLength };
+  }
+
   async get(path: string): Promise<Response | null> {
     const res = await this.send("GET", path);
     if (res.status === 404) return null;
