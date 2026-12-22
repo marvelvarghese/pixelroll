@@ -6,7 +6,8 @@ Not publicly routable: reached through `api-edge` under `/v1/organizations/{org}
 
 ## Depends on
 
-Nothing yet. PX2 adds the control shard; PX3 the PoolLedger Durable Object.
+- **cloudflare-d1**: the photos control shard (`DB_CONTROL`).
+- **membership-worker**: org membership.
 
 ## Depended on by
 

@@ -43,8 +43,7 @@
       "vars": {
         "ENVIRONMENT": "stage",
         "CONSOLE_CUSTOM_DOMAIN": "stage.pixelroll.app",
-        "SOLO_MODE": "true",
-        "PHOTOS_SPIKE": "true"
+        "SOLO_MODE": "true"
       },
       "d1_databases": [
         {

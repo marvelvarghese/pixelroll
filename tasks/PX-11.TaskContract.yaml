@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-11
+  title: "Worker skeletons behind api-edge, GET /v1/organizations/{org}/photos/health, and contracts and SDK types"
+spec:
+  goal: "photos-worker and storage-hub-worker run their production skeletons on stage and prod, bound to the control and index shards, member-only, with contract types and an SDK client, and the spike routes are gone."
+  affects:
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/api-edge/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/photos-worker/**"
+    - "tests/api-edge/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "docs/spikes/**"
+    - "tasks/**"
+    - ".gitignore"
+    - "pnpm-lock.yaml"
+  doneWhen:
+    - "photos-worker binds DB_CONTROL, DB_IDX_00 to 03 and membership; storage-hub-worker binds DB_CONTROL and membership."
+    - "GET …/photos/health through api-edge answers ok on stage with the control shard and all four index shards; a non-member gets 404."
+    - "Prod answers the photos health route through api-edge (401 without a session)."
+    - "packages/contracts/photos and an SDK PhotosClient (health, storageHealth) exist."
+    - "No /spike/ route answers anywhere; PHOTOS_SPIKE is gone. The PX2 status row is filled."
+  gates: []

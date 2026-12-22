@@ -57,3 +57,5 @@ The workspace's Cloudflare connection gets HTTP 403 on `/vectorize/v2/indexes`, 
 ## Two copies (PX-3) and scrub (PX-5)
 
 Adapters and the corruption drill are proven against fakes (tests in `tests/photos-worker`). The live run (upload throughput to R2 and Drive, the first-replica-wins read, a corrupted copy caught by the next scrub) waits for a storage connection; on stage the routes answer `409 no_connections` until then.
+
+_The spike routes (`/photos/spike/…`, `/storage/spike/…`) were removed in PX2 (PX-11). The measurements above are what they produced._

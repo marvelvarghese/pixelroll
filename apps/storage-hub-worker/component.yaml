@@ -18,6 +18,22 @@ spec:
       - { path: docs/runbook.md, role: runbook, title: Runbook }
   domain: starter-runtime
   path: apps/storage-hub-worker
+  dependsOn:
+    # ENFORCED ON MAIN: the control shard exists (cloudflare-d1 publishes its
+    # id in the wiring) before this deploys. A pull request deploys nothing.
+    - component: cloudflare-d1
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
+  # BF6 wiring documents from orun secrets (SEC-JOB): lease-published by
+  # the infra components; wire-live renders the wrangler template from
+  # these instead of Secrets Manager documents.
+  secretEnv:
+    WIRING_CLOUDFLARE_D1_STAGE: "secret://ws_1VR83ZKC/pixelroll/stage/WIRING_CLOUDFLARE_D1"
+    WIRING_CLOUDFLARE_D1_PROD: "secret://ws_1VR83ZKC/pixelroll/prod/WIRING_CLOUDFLARE_D1"
+
   subscribe:
     environments:
       - name: dev
@@ -55,6 +71,10 @@ spec:
 
     turboFilter: "@saas/storage-hub-worker"
     wranglerConfig: wrangler.jsonc
+    wranglerTemplate: wrangler.template.jsonc
+    wiringComponents: "cloudflare-d1"
+    wiringEnvs: "stage,prod"
+    wiringFixture: wiring.fixture.json
     installCommand: pnpm install --frozen-lockfile
     buildCommand: pnpm exec turbo run build --filter=@saas/storage-hub-worker
     typecheckCommand: pnpm exec turbo run typecheck --filter=@saas/storage-hub-worker

@@ -8,18 +8,12 @@ import { resolveActor } from "./resolve-actor.js";
 // through this facade, which authenticates and forwards the actor.
 const PHOTOS_RE = /^\/v1\/organizations\/[^/]+\/photos(?:\/.*)?$/;
 const STORAGE_RE = /^\/v1\/organizations\/[^/]+\/storage(?:\/.*)?$/;
-// PX1 spike routes: answered only where PHOTOS_SPIKE is "true" (stage).
-const SPIKE_RE = /^\/v1\/organizations\/[^/]+\/(?:photos|storage)\/spike(?:\/.*)?$/;
 
 const FORWARDED_HEADERS = ["content-type", "traceparent", "idempotency-key"];
 const ALLOWED_METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"];
 
 export function isPhotosRoute(pathname: string): boolean {
   return PHOTOS_RE.test(pathname) || STORAGE_RE.test(pathname);
-}
-
-export function isSpikeRoute(pathname: string): boolean {
-  return SPIKE_RE.test(pathname);
 }
 
 export async function handlePhotosRoute(
@@ -30,9 +24,6 @@ export async function handlePhotosRoute(
 ): Promise<Response> {
   if (!ALLOWED_METHODS.includes(request.method)) {
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
-  }
-  if (isSpikeRoute(pathname) && env.PHOTOS_SPIKE !== "true") {
-    return errorResponse("not_found", `Route not found: ${pathname}`, 404, requestId);
   }
 
   const toStorage = STORAGE_RE.test(pathname);
