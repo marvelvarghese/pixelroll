@@ -5,6 +5,7 @@ import { route as hub } from "@storage-hub-worker/router";
 import { fakeDrive } from "../../storage-adapters/src/fakes/drive";
 import { fakeDropbox } from "../../storage-adapters/src/fakes/dropbox";
 import { fakeBox } from "../../storage-adapters/src/fakes/box";
+import { fakePCloud } from "../../storage-adapters/src/fakes/pcloud";
 import { fakeOneDrive } from "../../storage-adapters/src/fakes/onedrive";
 import { fakeWebDav } from "../../storage-adapters/src/fakes/webdav";
 import { d1 } from "./d1-sqlite";
@@ -24,6 +25,7 @@ afterEach(() => {
 
 async function world(opts: { limit?: number; provider?: string; access?: string } = {}) {
   const dropbox = fakeDropbox({ token: "ya29" });
+  const pcloud = fakePCloud({ tokens: ["ya29"], host: "eapi.pcloud.com" });
   const box = fakeBox({ token: "ya29", total: 10_000_000_000 });
   const onedrive = fakeOneDrive({ token: "ya29", access: opts.access === "full" ? "full" : "app" });
   const drive = fakeDrive({ token: "ya29", limit: opts.limit ?? 15_000_000_000 });
@@ -31,6 +33,7 @@ async function world(opts: { limit?: number; provider?: string; access?: string 
   globalThis.fetch = (async (u: string, i?: RequestInit) => {
     if (/microsoft\.com$|1drv\.test$/.test(new URL(u).host)) return onedrive.fetchFn(u, i);
     if (/\.box\.com$|boxcloud\.com$/.test(new URL(u).host)) return box.fetchFn(u, i);
+    if (new URL(u).host.endsWith("pcloud.com")) return pcloud.fetchFn(u, i);
     if (new URL(u).host.endsWith("dropboxapi.com")) return dropbox.fetchFn(u, i);
     if (i?.method === "POST" && new URL(u).pathname === "/drive/v3/files") {
       const meta = JSON.parse(String(i.body)) as { name: string; mimeType: string };
@@ -45,7 +48,7 @@ async function world(opts: { limit?: number; provider?: string; access?: string 
       const path = new URL(u).pathname;
       if (path.endsWith("/start")) return started.push({ path, body: JSON.parse(String(i?.body)) }), Response.json({ data: { url: "https://accounts.google.com/x" } });
       if (path.endsWith("/revoke")) return revoked.push(path.split("/")[4]!), Response.json({ data: {} });
-      return Response.json({ data: { kind: "oauth", provider: opts.provider ?? "google-drive", accessToken: "ya29", expiresIn: 3600, facts: { accountEmail: "me@example.com", access: opts.access ?? "app" } } });
+      return Response.json({ data: { kind: "oauth", provider: opts.provider ?? "google-drive", accessToken: "ya29", expiresIn: 3600, facts: { accountEmail: "me@example.com", access: opts.access ?? "app", ...(opts.provider === "pcloud" ? { apiHost: "eapi.pcloud.com" } : {}) } } });
     },
   } as unknown as Fetcher;
   const env = { ENVIRONMENT: "t", MEMBERSHIP_WORKER: membership, INTEGRATIONS_WORKER: custody, DB_CONTROL: d1(photosControlManifest), DB_IDX_00: d1(photosIndexManifest), DB_IDX_01: d1(photosIndexManifest), DB_IDX_02: d1(photosIndexManifest), DB_IDX_03: d1(photosIndexManifest) };
@@ -54,7 +57,7 @@ async function world(opts: { limit?: number; provider?: string; access?: string 
     return path.startsWith("/photos") ? photos(req, env as never) : hub(req, { ...env, INTEGRATIONS_WORKER: integrations } as never);
   };
   await call("/photos/tenants", "POST");
-  return { call, drive, dropbox, onedrive, box, revoked, started };
+  return { call, drive, dropbox, onedrive, box, pcloud, revoked, started };
 }
 const body = async <T>(r: Response) => (await r.json()) as { data: T; error: { code: string } };
 
@@ -135,6 +138,17 @@ it.each(["app", "full"])("connects Box with %s access, in a folder it finds agai
   await call(`/storage/connections/${con.id}`, "DELETE");
   expect((await call("/storage/connections", "POST", { provider: "box", integrationRef: REF })).status).toBe(201);
   expect([...box.items.values()].filter((i) => i.name === "PixelRoll")).toHaveLength(1);
+});
+
+it.each(["app", "full"])("connects pCloud with %s access, on the server its account is on", async (access) => {
+  const { call, pcloud } = await world({ provider: "pcloud", access });
+  const res = await call("/storage/connections", "POST", { provider: "pcloud", integrationRef: REF });
+  expect(res.status).toBe(201);
+  const con = (await body<StorageConnection>(res)).data;
+  expect(con).toMatchObject({ provider: "pcloud", label: "pCloud", account: "me@example.com", access, rootPath: "", failureDomain: { provider: "pcloud", location: "Europe" } });
+  const r = (await body<ConnectionProbeReport>(await call(`/storage/connections/${con.id}:probe`, "POST"))).data;
+  expect(r).toMatchObject({ ok: true, checksumKind: "sha1", quota: { usedBytes: 0, totalBytes: 10_000_000_000, source: "provider" } });
+  expect(pcloud.files("ya29")).toEqual([]);
 });
 
 it("connects a WebDAV server with a typed password, in a pixelroll folder", async () => {
