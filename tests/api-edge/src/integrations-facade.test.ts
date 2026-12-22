@@ -91,6 +91,8 @@ describe("integrations facade — route matching", () => {
     expect(isIntegrationsIngressRoute("/ingress/github/setup")).toBe(true);
     expect(isIntegrationsIngressRoute("/ingress/github/webhook")).toBe(true);
     expect(isIntegrationsIngressRoute("/ingress/google-drive/callback")).toBe(true);
+    expect(isIntegrationsIngressRoute("/ingress/dropbox/callback")).toBe(true);
+    expect(isIntegrationsIngressRoute("/ingress/other/callback")).toBe(false);
     expect(isIntegrationsIngressRoute("/ingress/google-drive/callback/x")).toBe(false);
     expect(isIntegrationsIngressRoute("/ingress/github/setup/extra")).toBe(false);
     expect(isIntegrationsIngressRoute("/ingress/github/other")).toBe(false);

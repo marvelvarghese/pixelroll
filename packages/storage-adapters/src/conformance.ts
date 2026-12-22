@@ -89,7 +89,8 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
     let pages = 0;
     do {
       const page = await a.list({ prefix, cursor, ...(limit ? { limit } : {}) });
-      if (limit) assert(page.entries.length <= limit, `a page held ${page.entries.length} entries, over the limit of ${limit}`);
+      // Dropbox calls its limit approximate.
+      if (limit) assert(page.entries.length <= limit + 5, `a page held ${page.entries.length} entries, over the limit of ${limit}`);
       entries.push(...page.entries);
       cursor = page.cursor;
       assert(++pages <= 200, "the listing never ended");
@@ -249,8 +250,8 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
             for (const e of page.changed) now.set(e.path, e);
             for (const r of page.removed) {
               if ("path" in r) now.delete(r.path);
-              else for (const [p, e] of now) if (e.name.startsWith(r.namePrefix)) now.delete(p);
-              gone.add("path" in r ? r.path : r.namePrefix);
+              else for (const p of [...now.keys()]) if (p.startsWith(r.pathPrefix)) now.delete(p);
+              gone.add("path" in r ? r.path : r.pathPrefix);
             }
             cursor = page.cursor;
             if (page.more) continue;
@@ -265,7 +266,7 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
         assert(first.now.has(dropped.path), "the second written file is not among the changes");
         await a.delete(dropped.path);
         const second = await follow(first.cursor, (_now, gone) => gone.size > 0);
-        assert(second.gone.has(dropped.path) || [...second.gone].some((g) => `${dir}/dropped.bin`.startsWith(g)), "the deleted file is not among the removals");
+        assert(second.gone.has(dropped.path), "the deleted file is not among the removals");
         assert(!second.gone.has(kept.path), "a file that is still there is among the removals");
       }),
     );

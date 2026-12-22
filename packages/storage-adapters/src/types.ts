@@ -38,12 +38,12 @@ export interface ListOptions {
   /** Only names that start with this. */
   prefix?: string;
   cursor?: string | null;
-  /** Entries per page, at most; providers may return fewer, even none, with a cursor. */
+  /** Entries per page; providers may return fewer, even none, with a cursor, and Dropbox a few more. */
   limit?: number;
 }
 
-/** A file that is gone: by its `path`, or everything whose name starts with `namePrefix` (a removed folder). */
-export type Removed = { path: string } | { namePrefix: string };
+/** What is gone: a file by its `path`, or, where paths are paths, everything whose path starts with `pathPrefix` (a removed folder). */
+export type Removed = { path: string } | { pathPrefix: string };
 
 export interface ChangePage {
   changed: FileEntry[];
@@ -133,7 +133,8 @@ export interface StorageAdapter {
   /**
    * With `capabilities.delta`: what changed since a cursor. Called with null it
    * returns no changes, only the cursor for "from now on"; take it before a
-   * full listing, so nothing written meanwhile is missed.
+   * full listing, so nothing written meanwhile is missed. A cursor the provider
+   * no longer knows fails with `cursor_expired`: list everything again.
    */
   changes?(cursor: string | null): Promise<ChangePage>;
   /** With `capabilities.presign`: a URL that needs no credential. `path` is as `put` returns it. */
@@ -141,7 +142,7 @@ export interface StorageAdapter {
 }
 
 /** Why a provider call failed, in the terms the governor and the API act on. */
-export type AdapterErrorCode = "auth" | "scope" | "throttled" | "quota" | "not_found" | "conflict" | "unavailable" | "invalid";
+export type AdapterErrorCode = "auth" | "scope" | "throttled" | "quota" | "not_found" | "conflict" | "unavailable" | "invalid" | "cursor_expired";
 
 export function codeForStatus(status: number): AdapterErrorCode {
   if (status === 401) return "auth";

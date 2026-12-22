@@ -18,15 +18,18 @@ export interface OAuthProvider {
   displayName: string;
   authorizeUrl: string;
   tokenUrl: string;
-  client(env: Env): { id: string; secret: string } | null;
+  /** The app registered for this access level; null when the owner has not set one up. */
+  client(env: Env, access: string): { id: string; secret: string } | null;
   /** Scopes per access level; the first level is the default and the narrowest. */
   access: Record<string, string[]>;
   /** Sent with the consent redirect. */
   params: Record<string, string>;
   /** Which asked-for scopes must be in the answer; a user can untick some. */
   required(access: string): string[];
-  /** Public facts about the account, for the console. */
-  identify(t: TokenAnswer): Record<string, string>;
+  /** Send a PKCE challenge. Dropbox documents it in place of the client secret, not beside it. */
+  pkce: boolean;
+  /** Public facts about the account, for the console. Best effort: no name is no failure. */
+  identify(t: TokenAnswer, fetchFn: (input: string, init?: RequestInit) => Promise<Response>): Promise<Record<string, string>>;
 }
 
 /** The claims of an id token that came straight from the token endpoint over TLS. */
@@ -39,6 +42,8 @@ export function idTokenClaims(t: TokenAnswer): Record<string, unknown> {
   }
 }
 
+const pair = (id: string | undefined, secret: string | undefined) => (id && secret ? { id, secret } : null);
+
 const DRIVE = "https://www.googleapis.com/auth/";
 
 const googleDrive: OAuthProvider = {
@@ -46,7 +51,7 @@ const googleDrive: OAuthProvider = {
   displayName: "Google Drive",
   authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
   tokenUrl: "https://oauth2.googleapis.com/token",
-  client: (env) => (env.GOOGLE_DRIVE_CLIENT_ID && env.GOOGLE_DRIVE_CLIENT_SECRET ? { id: env.GOOGLE_DRIVE_CLIENT_ID, secret: env.GOOGLE_DRIVE_CLIENT_SECRET } : null),
+  client: (env) => pair(env.GOOGLE_DRIVE_CLIENT_ID, env.GOOGLE_DRIVE_CLIENT_SECRET),
   access: {
     // Only files the app creates: the least-privileged Drive scope (risk PXH-A).
     app: [`${DRIVE}drive.file`, "openid", "email"],
@@ -54,14 +59,36 @@ const googleDrive: OAuthProvider = {
     full: [`${DRIVE}drive.file`, `${DRIVE}drive.readonly`, "openid", "email"],
   },
   params: { access_type: "offline", prompt: "consent" },
+  pkce: true,
   required: (access) => (access === "full" ? [`${DRIVE}drive.file`, `${DRIVE}drive.readonly`] : [`${DRIVE}drive.file`]),
-  identify: (t) => {
+  identify: async (t) => {
     const email = idTokenClaims(t).email;
     return typeof email === "string" ? { accountEmail: email } : {};
   },
 };
 
-export const OAUTH_PROVIDERS: Record<string, OAuthProvider> = { [googleDrive.id]: googleDrive };
+const DROPBOX_SCOPES = ["account_info.read", "files.metadata.read", "files.content.read", "files.content.write"];
+
+const dropbox: OAuthProvider = {
+  id: "dropbox",
+  displayName: "Dropbox",
+  authorizeUrl: "https://www.dropbox.com/oauth2/authorize",
+  tokenUrl: "https://api.dropboxapi.com/oauth2/token",
+  // How much an app sees is fixed when it is registered, not asked for in a
+  // scope, so each access level is an app of its own.
+  client: (env, access) => (access === "full" ? pair(env.DROPBOX_FULL_CLIENT_ID, env.DROPBOX_FULL_CLIENT_SECRET) : pair(env.DROPBOX_CLIENT_ID, env.DROPBOX_CLIENT_SECRET)),
+  access: { app: DROPBOX_SCOPES, full: DROPBOX_SCOPES },
+  params: { token_access_type: "offline" },
+  pkce: false,
+  required: () => DROPBOX_SCOPES,
+  identify: async (t, fetchFn) => {
+    const res = await fetchFn("https://api.dropboxapi.com/2/users/get_current_account", { method: "POST", headers: { authorization: `Bearer ${t.access_token}`, "content-type": "application/json" }, body: "null" });
+    const email = res.ok ? ((await res.json()) as { email?: unknown }).email : undefined;
+    return typeof email === "string" ? { accountEmail: email } : {};
+  },
+};
+
+export const OAUTH_PROVIDERS: Record<string, OAuthProvider> = Object.fromEntries([googleDrive, dropbox].map((p) => [p.id, p]));
 
 export function oauthProvider(id: string): OAuthProvider | null {
   return Object.hasOwn(OAUTH_PROVIDERS, id) ? OAUTH_PROVIDERS[id]! : null;
