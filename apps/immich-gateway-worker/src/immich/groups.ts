@@ -166,7 +166,7 @@ on(
     return immichJson({
       id: userUuid(u.userId), email: u.email, name: u.name ?? u.email.split("@")[0], isAdmin: u.isAdmin, avatarColor: "primary",
       profileImagePath: "", profileChangedAt: at, createdAt: at, updatedAt: at, deletedAt: null, oauthId: null, shouldChangePassword: false,
-      status: "active", storageLabel: null, quotaSizeInBytes: null, quotaUsageInBytes: null, license: null, clusterGroupId: "",
+      status: "active", storageLabel: null, quotaSizeInBytes: null, quotaUsageInBytes: null, license: null, clusterGroupId: userUuid(u.userId),
     });
   }),
 );

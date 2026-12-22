@@ -1,0 +1,45 @@
+name: Immich conformance
+
+# PX-21: after main deploys to stage, check a stage virtual Immich server
+# against the pinned Immich release's API schemas (tests/immich-conformance).
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: immich-conformance
+  cancel-in-progress: false
+
+jobs:
+  conformance:
+    name: Immich v4 conformance (stage)
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validator self-test
+        run: node --test tests/immich-conformance/validate.test.mjs
+      - name: Conformance against stage
+        env:
+          API_URL: https://pixelroll-api-edge-stage.cookpool.workers.dev
+          REPORT_PATH: immich-conformance.json
+        run: node tests/immich-conformance/run.mjs
+      - name: Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: immich-conformance
+          path: immich-conformance.json
+          if-no-files-found: ignore

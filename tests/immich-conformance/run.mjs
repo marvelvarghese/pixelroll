@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+// Immich conformance (PX-21): a black-box run against a stage virtual
+// server, checking every PX4 endpoint's response against the JSON schemas of
+// the pinned Immich release (schemas/immich-px4.json, from the v4.0.1 spec).
+//
+// Immich's own e2e suite cannot run against PixelRoll: it resets Immich's
+// Postgres database directly and signs up an admin. This lane checks the same
+// thing, the wire contract the app reads, from the outside.
+//
+//   API_URL=https://pixelroll-api-edge-stage.cookpool.workers.dev \
+//   node tests/immich-conformance/run.mjs
+//
+// It signs in a stage test user by emailed code (stage returns codes inline),
+// sets up photos and a virtual server for that user's workspace, creates an
+// app password, signs the "app" in at the server's address, and walks the PX4
+// subset. Writes a JSON report (REPORT_PATH) and exits 1 on any failure.
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { validate } from "./validate.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const { schemas, version } = JSON.parse(fs.readFileSync(path.join(HERE, "schemas", "immich-px4.json"), "utf8"));
+const API = (process.env.API_URL ?? "").replace(/\/+$/, "");
+const EMAIL = process.env.TEST_EMAIL ?? "ci-immich-conformance@pixelroll.test";
+const REPORT = process.env.REPORT_PATH ?? "immich-conformance.json";
+if (!API) {
+  console.error("API_URL is required");
+  process.exit(2);
+}
+
+const results = [];
+function check(name, ok, detail = "") {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? "✓" : "✕"} ${name}${detail ? ` — ${detail}` : ""}`);
+}
+
+async function api(method, p, { token, body, headers } = {}) {
+  const h = { ...(headers ?? {}) };
+  if (token) h.authorization = `Bearer ${token}`;
+  if (body !== undefined && !(body instanceof FormData)) h["content-type"] = "application/json";
+  const res = await fetch(`${API}${p}`, { method, headers: h, body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body) });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = null;
+  }
+  return { status: res.status, json, text, headers: res.headers };
+}
+
+function conforms(name, schema, value) {
+  const problems = validate(schemas, { $ref: `#/components/schemas/${schema}` }, value);
+  check(`${name} matches ${schema}`, problems.length === 0, problems.slice(0, 5).join("; "));
+}
+
+async function main() {
+  // 1. A stage session for the test user.
+  const start = await api("POST", "/v1/auth/login/start", { body: { email: EMAIL } });
+  const code = start.json?.data?.delivery?.code;
+  if (!code) throw new Error(`stage did not return a login code (status ${start.status}); conformance runs on stage only`);
+  const done = await api("POST", "/v1/auth/login/complete", { body: { challengeId: start.json.data.challengeId, code } });
+  const token = done.json?.data?.accessToken ?? done.json?.data?.token ?? done.json?.data?.session?.token;
+  if (!token) throw new Error("sign-in did not return a session");
+  const orgs = await api("GET", "/v1/organizations", { token });
+  const org = orgs.json?.data?.organizations?.[0]?.id;
+  if (!org) throw new Error("the test user has no workspace");
+
+  // 2. Photos and a virtual server for that workspace.
+  await api("POST", `/v1/organizations/${org}/photos/tenants`, { token });
+  let servers = (await api("GET", `/v1/organizations/${org}/immich-servers`, { token })).json?.data ?? [];
+  if (servers.length === 0) {
+    const slug = `conformance-${org.slice(4, 12)}`;
+    const made = await api("POST", `/v1/organizations/${org}/immich-servers`, { token, body: { name: "Conformance", slug } });
+    if (made.status !== 201) throw new Error(`could not create a server: ${made.text}`);
+    servers = [made.json.data];
+  }
+  const server = servers[0];
+  const base = `${server.url}/api`;
+  check("server address is served", (await fetch(`${base}/server/ping`)).ok, base);
+
+  const pw = await api("POST", `/v1/organizations/${org}/immich-servers/${server.id}/app-passwords`, { token, body: { label: "conformance" } });
+  const app = async (method, p, opts = {}) => {
+    const h = { ...(opts.headers ?? {}) };
+    if (opts.token) h.authorization = `Bearer ${opts.token}`;
+    if (opts.body !== undefined && !(opts.body instanceof FormData)) h["content-type"] = "application/json";
+    const res = await fetch(`${base}${p}`, { method, headers: h, body: opts.body === undefined ? undefined : opts.body instanceof FormData ? opts.body : JSON.stringify(opts.body) });
+    const text = await res.text();
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+    return { status: res.status, json, text, headers: res.headers };
+  };
+
+  try {
+    // 3. The unauthenticated server group.
+    for (const [p, schema] of [
+      ["/server/ping", "ServerPingResponse"],
+      ["/server/version", "ServerVersionResponseDto"],
+      ["/server/features", "ServerFeaturesDto"],
+      ["/server/config", "ServerConfigDto"],
+      ["/server/media-types", "ServerMediaTypesResponseDto"],
+      ["/public/config", "PublicConfigDto"],
+    ]) {
+      const r = await app("GET", p);
+      check(`GET ${p} answers 200`, r.status === 200, String(r.status));
+      if (r.json) conforms(`GET ${p}`, schema, r.json);
+    }
+    const v = (await app("GET", "/server/version")).json;
+    check(`reports the pinned version ${version}`, v && `v${v.major}.${v.minor}.${v.patch}` === version, JSON.stringify(v));
+
+    // 4. Sign-in.
+    const bad = await app("POST", "/auth/login", { body: { email: pw.json.data.email, password: "not-the-password" } });
+    check("a wrong password is refused with 401", bad.status === 401, String(bad.status));
+    const login = await app("POST", "/auth/login", { body: { email: pw.json.data.email, password: pw.json.data.password } });
+    check("POST /auth/login answers 201", login.status === 201, String(login.status));
+    conforms("POST /auth/login", "LoginResponseDto", login.json);
+    const t = login.json?.accessToken;
+
+    for (const [method, p, schema, okStatus] of [
+      ["POST", "/auth/validateToken", "ValidateAccessTokenResponseDto", 200],
+      ["GET", "/auth/status", "AuthStatusResponseDto", 200],
+      ["GET", "/users/me", "UserAdminResponseDto", 200],
+      ["GET", "/users/me/preferences", "UserPreferencesResponseDto", 200],
+      ["GET", "/server/storage", "ServerStorageResponseDto", 200],
+    ]) {
+      const r = await app(method, p, { token: t });
+      check(`${method} ${p} answers ${okStatus}`, r.status === okStatus, String(r.status));
+      if (r.json) conforms(`${method} ${p}`, schema, r.json);
+    }
+    const oauth = await app("POST", "/oauth/authorize", { body: { redirectUri: "app.immich:///oauth-callback", state: "x" } });
+    conforms("POST /oauth/authorize", "OAuthAuthorizeResponseDto", oauth.json);
+
+    // 5. Timeline, bulk-upload-check and the sync stream.
+    const buckets = await app("GET", "/timeline/buckets", { token: t });
+    check("GET /timeline/buckets answers 200", buckets.status === 200, String(buckets.status));
+    for (const b of buckets.json ?? []) conforms("a time bucket", "TimeBucketsResponseDto", b);
+    const bulk = await app("POST", "/assets/bulk-upload-check", { token: t, body: { assets: [{ id: "x", checksum: Buffer.alloc(20, 7).toString("base64") }] } });
+    conforms("POST /assets/bulk-upload-check", "AssetBulkUploadCheckResponseDto", bulk.json);
+
+    const stream = await app("POST", "/sync/stream", { token: t, body: { types: ["AuthUsersV2", "UsersV1", "AssetsV2", "AssetExifsV1"], reset: true } });
+    check("POST /sync/stream answers JSON lines", stream.status === 200 && stream.headers.get("content-type") === "application/jsonlines+json", `${stream.status} ${stream.headers.get("content-type")}`);
+    const lines = stream.text.trim().split("\n").map((l) => JSON.parse(l));
+    check("the stream ends with SyncCompleteV1", lines.at(-1)?.type === "SyncCompleteV1");
+    const shapeOf = { AuthUserV2: "SyncAuthUserV2", UserV1: "SyncUserV1", AssetV2: "SyncAssetV2", AssetExifV1: "SyncAssetExifV1", AssetDeleteV1: "SyncAssetDeleteV1" };
+    for (const l of lines) {
+      if (shapeOf[l.type]) conforms(`sync ${l.type}`, shapeOf[l.type], l.data);
+      check(`sync ${l.type} carries an ack`, typeof l.ack === "string" && l.ack.startsWith(`${l.type}|`));
+    }
+    const ack = await app("POST", "/sync/ack", { token: t, body: { acks: lines.map((l) => l.ack) } });
+    check("POST /sync/ack answers 204", ack.status === 204, String(ack.status));
+
+    // 6. Out.
+    const out = await app("POST", "/auth/logout", { token: t });
+    conforms("POST /auth/logout", "LogoutResponseDto", out.json);
+    check("the token is dead after logout", (await app("POST", "/auth/validateToken", { token: t })).status === 401);
+  } finally {
+    if (pw.json?.data?.id) await api("DELETE", `/v1/organizations/${org}/immich-servers/${server.id}/app-passwords/${pw.json.data.id}`, { token });
+  }
+}
+
+main()
+  .catch((err) => check("conformance run", false, String(err?.message ?? err)))
+  .finally(() => {
+    const failed = results.filter((r) => !r.ok);
+    fs.writeFileSync(REPORT, JSON.stringify({ version, api: API, at: new Date().toISOString(), passed: results.length - failed.length, failed: failed.length, results }, null, 2));
+    console.log(`\n${results.length - failed.length} passed, ${failed.length} failed (Immich ${version})`);
+    process.exit(failed.length ? 1 : 0);
+  });

@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-21
+  title: "The conformance lane: Immich e2e API tests at the pinned tag, run against a stage virtual server, with a required check for the PX4 subset"
+spec:
+  goal: "After every deploy, a stage virtual Immich server is checked against the pinned Immich release's API schemas for the PX4 subset, and the result is published."
+  affects:
+    - "tests/immich-conformance/**"
+    - ".github/workflows/immich-conformance.yml"
+    - "apps/immich-gateway-worker/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "tests/immich-conformance validates the PX4 subset's responses against JSON schemas extracted from the v4.0.1 spec, with a tested validator."
+    - "The Immich conformance workflow runs after each successful CI run on main, against stage, and uploads its report."
+    - "The lane passes on stage after this PR deploys (the clusterGroupId fix included)."
+    - "The status file records why Immich's own e2e suite is not used and that requiring the check is the owner's branch-protection choice."
+  gates: []
