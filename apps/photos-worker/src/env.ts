@@ -10,8 +10,6 @@ export interface Env {
   MEDIA?: MediaBinding;
   /** The asset pipeline Workflow (PX-2 spike: a probe pipeline). */
   ASSET_PIPELINE?: Workflow;
-  /** PX-7 sizing index (512 dims, cosine, metadata indexes on tenant_id and library_id). */
-  VEC_SPIKE?: VectorizeIndex;
   /** storage-hub-worker, over a service binding. */
   STORAGE_HUB_WORKER?: Fetcher;
   ENVIRONMENT: string;

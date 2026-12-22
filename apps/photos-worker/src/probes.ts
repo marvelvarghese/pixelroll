@@ -1,3 +1,4 @@
+import { pingDb } from "@saas/photos-db";
 import type { Env } from "./env.js";
 
 // A 1×1 transparent PNG: the smallest real image the Images binding can read.
@@ -27,8 +28,7 @@ async function timed<T>(fn: () => Promise<T>): Promise<{ value: T; latencyMs: nu
 export async function probeShard(env: Env): Promise<ProbeResult> {
   if (!env.DB_IDX_00) return { bound: false, ok: false };
   try {
-    const { value, latencyMs } = await timed(() => env.DB_IDX_00!.prepare("SELECT 1 AS one").first<{ one: number }>());
-    return { bound: true, ok: value?.one === 1, latencyMs };
+    return { bound: true, ok: true, latencyMs: await pingDb(env.DB_IDX_00) };
   } catch (err) {
     return { bound: true, ok: false, error: String(err) };
   }

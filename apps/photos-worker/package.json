@@ -19,6 +19,7 @@
     "wrangler": "^4.14.4"
   },
   "dependencies": {
-    "@saas/contracts": "workspace:*"
+    "@saas/contracts": "workspace:*",
+    "@saas/photos-db": "workspace:*"
   }
 }

@@ -1,0 +1,89 @@
+import { CONTROL_TABLES, INDEX_TABLES, TenancyError, type ControlTable, type IndexTable } from "./schema.js";
+import { makeContext, TenantScope, type TenantContext } from "./scope.js";
+
+// Tenant lookup and creation, and the tenant→shard router (design §1.5).
+// These read photos_tenant by org (and project), the one lookup that is not
+// tenant-scoped: it is how a tenant scope is made. The caller must already
+// have checked that the actor belongs to the org (photos-worker asks
+// membership before calling).
+
+export const SHARD_COUNT = 4;
+
+export interface ShardEnv {
+  DB_CONTROL?: D1Database;
+  DB_IDX_00?: D1Database;
+  DB_IDX_01?: D1Database;
+  DB_IDX_02?: D1Database;
+  DB_IDX_03?: D1Database;
+}
+
+export interface TenantRow {
+  id: string;
+  org_id: string;
+  project_id: string;
+  shard_id: number;
+  created_at: number;
+}
+
+export function controlDb(env: ShardEnv): D1Database {
+  if (!env.DB_CONTROL) throw new TenancyError("DB_CONTROL is not bound");
+  return env.DB_CONTROL;
+}
+
+/** The index shard a tenant lives in. */
+export function indexDb(env: ShardEnv, shardId: number): D1Database {
+  if (!Number.isInteger(shardId) || shardId < 0 || shardId >= SHARD_COUNT) throw new TenancyError(`no index shard ${shardId}`);
+  const db = env[`DB_IDX_0${shardId}` as keyof ShardEnv];
+  if (!db) throw new TenancyError(`DB_IDX_0${shardId} is not bound`);
+  return db;
+}
+
+/** The tenant of an org's project (or its only tenant), as a context for this actor. */
+export async function resolveTenant(env: ShardEnv, orgId: string, actorId: string, projectId?: string): Promise<TenantContext | null> {
+  const db = controlDb(env);
+  const row = projectId
+    ? await db.prepare("SELECT * FROM photos_tenant WHERE org_id = ? AND project_id = ?").bind(orgId, projectId).first<TenantRow>()
+    : await db.prepare("SELECT * FROM photos_tenant WHERE org_id = ? ORDER BY created_at LIMIT 1").bind(orgId).first<TenantRow>();
+  if (!row) return null;
+  return makeContext({ tenantId: row.id, shardId: row.shard_id, orgId: row.org_id, actorId });
+}
+
+/**
+ * Picks the shard for a new tenant: the one with the fewest tenants. PX-B's
+ * fill threshold (8 GB) is enforced by marking a shard full in config later;
+ * until a shard nears it, spreading by count is enough.
+ */
+export async function pickShard(env: ShardEnv): Promise<number> {
+  const rows = await controlDb(env).prepare("SELECT shard_id, count(*) AS n FROM photos_tenant GROUP BY shard_id").all<{ shard_id: number; n: number }>();
+  const counts = Array.from({ length: SHARD_COUNT }, (_, i) => rows.results.find((r) => r.shard_id === i)?.n ?? 0);
+  return counts.indexOf(Math.min(...counts));
+}
+
+export async function createTenant(
+  env: ShardEnv,
+  v: { id: string; orgId: string; projectId: string; actorId: string; now: number },
+): Promise<TenantContext> {
+  if (!/^ten_[0-9A-HJKMNP-TV-Z]{26}$/.test(v.id)) throw new TenancyError("tenant id must be ten_<ULID>");
+  const shardId = await pickShard(env);
+  await controlDb(env)
+    .prepare("INSERT INTO photos_tenant (id, org_id, project_id, shard_id, created_at) VALUES (?, ?, ?, ?, ?)")
+    .bind(v.id, v.orgId, v.projectId, shardId, v.now)
+    .run();
+  return makeContext({ tenantId: v.id, shardId, orgId: v.orgId, actorId: v.actorId });
+}
+
+export function controlScope(env: ShardEnv, ctx: TenantContext): TenantScope<ControlTable> {
+  return new TenantScope(controlDb(env), ctx, Object.keys(CONTROL_TABLES) as ControlTable[]);
+}
+
+export function indexScope(env: ShardEnv, ctx: TenantContext): TenantScope<IndexTable> {
+  return new TenantScope(indexDb(env, ctx.shardId), ctx, Object.keys(INDEX_TABLES) as IndexTable[]);
+}
+
+/** One round trip to a shard, for health checks; returns its latency in ms. */
+export async function pingDb(db: D1Database): Promise<number> {
+  const started = Date.now();
+  const row = await db.prepare("SELECT 1 AS one").first<{ one: number }>();
+  if (row?.one !== 1) throw new TenancyError("ping returned no row");
+  return Date.now() - started;
+}
