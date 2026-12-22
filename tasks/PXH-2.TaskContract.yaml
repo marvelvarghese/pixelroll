@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-2
+  title: "S3-compatible adapter with multipart and presigned URLs"
+spec:
+  goal: "A file of any size is streamed to an S3-compatible bucket in bounded memory, hashed on the way and proven by what the server reports."
+  affects:
+    - "packages/storage-adapters/**"
+    - "tests/storage-adapters/**"
+    - "tasks/**"
+  doneWhen:
+    - "Files over 8 MiB are written with a multipart upload; a failed, short or long source leaves no object and no open upload."
+    - "A multipart ETag is recomputed from the parts and proves the whole file; an ETag that proves nothing is reported as unknown, never as verified."
+    - "Presigned GET and PUT URLs match AWS's published example and work on MinIO; a tampered one is refused."
+    - "The conformance suite's upload-session and presign checks pass on MinIO in CI."
+  gates: []

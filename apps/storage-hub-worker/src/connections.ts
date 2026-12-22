@@ -1,6 +1,6 @@
 import { controlScope, indexScope, newId, resolveTenant, type TenantContext } from "@saas/photos-db";
 import type { StorageConnection } from "@saas/contracts/photos";
-import { createDriveFolder } from "@saas/storage-adapters";
+import { createDriveFolder, s3PresetForEndpoint } from "@saas/storage-adapters";
 import { adapterFrom, CustodyError, mintCredential, revokeCredential, storeS3Credential } from "./custody.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
@@ -15,9 +15,9 @@ import { DEFAULT_POOL } from "./store.js";
 export const CONNECTIONS_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections$/;
 export const CONNECTION_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/(con_[0-9A-HJKMNP-TV-Z]{26})$/;
 const ROLES = ["primary", "backup", "spare"] as const;
-const CHECK_KEY = ".pixelroll/connection-check";
+export const CHECK_KEY = ".pixelroll/connection-check";
 
-interface Row {
+export interface ConnectionRow {
   id: string;
   provider: string;
   integration_ref: string;
@@ -36,7 +36,7 @@ interface Row {
   created_at: number;
 }
 
-export function toWire(r: Row): StorageConnection {
+export function toWire(r: ConnectionRow): StorageConnection {
   return {
     id: r.id,
     provider: r.provider,
@@ -71,7 +71,7 @@ export async function handleConnections(request: Request, env: Env, org: string,
   if (ctx instanceof Response) return ctx;
   const scope = controlScope(env, ctx);
   if (request.method === "GET") {
-    const rows = await scope.select<Row>("storage_connection", { state: { not: "removed" } }, { orderBy: [["created_at", "asc"]] });
+    const rows = await scope.select<ConnectionRow>("storage_connection", { state: { not: "removed" } }, { orderBy: [["created_at", "asc"]] });
     return successResponse(rows.map(toWire), requestId);
   }
   if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
@@ -80,7 +80,7 @@ export async function handleConnections(request: Request, env: Env, org: string,
   const m = manifest(String(b.provider ?? ""));
   if (!m) return errorResponse("validation_failed", "provider must be s3-compatible or google-drive", 400, requestId);
   const existing = await scope.count("storage_connection", { state: { not: "removed" } });
-  const role = ROLES.includes(b.role as (typeof ROLES)[number]) ? (b.role as Row["role"]) : existing === 0 ? "primary" : "backup";
+  const role = ROLES.includes(b.role as (typeof ROLES)[number]) ? (b.role as ConnectionRow["role"]) : existing === 0 ? "primary" : "backup";
   if (existing === 0 && role !== "primary") return errorResponse("policy_invalid", "The first connection is the library's primary", 400, requestId);
   const label = typeof b.label === "string" && b.label.trim() ? b.label.trim().slice(0, 80) : m.displayName;
   const capBytes = Number.isInteger(b.capBytes) && (b.capBytes as number) > 0 ? (b.capBytes as number) : null;
@@ -95,7 +95,10 @@ export async function handleConnections(request: Request, env: Env, org: string,
       ref = stored.ref;
       rootPath = typeof b.rootPath === "string" ? b.rootPath.replace(/^\/+|\/+$/g, "").slice(0, 200) : "pixelroll";
       const host = new URL(String(stored.facts.endpoint)).host;
-      failureDomain = { provider: `s3:${host}`, account: `${host}/${String(stored.facts.bucket)}` };
+      // Two regions of one service are one provider in different places, so a
+      // known service is named by its preset, not by its host.
+      const service = s3PresetForEndpoint(String(stored.facts.endpoint))?.id;
+      failureDomain = { provider: `s3:${service ?? host}`, account: `${host}/${String(stored.facts.bucket)}`, location: host };
     } else {
       if (typeof b.integrationRef !== "string") return errorResponse("validation_failed", "integrationRef from the Google Drive connect is required", 400, requestId);
       ref = b.integrationRef;
@@ -133,7 +136,7 @@ export async function handleConnections(request: Request, env: Env, org: string,
     updated_at: now,
   });
   if (env.POOL_LEDGER) await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call({ op: "set", connectionId: id, capBytes, usedBytes: 0 });
-  const row = await scope.first<Row>("storage_connection", { id });
+  const row = await scope.first<ConnectionRow>("storage_connection", { id });
   return successResponse(toWire(row!), requestId, 201);
 }
 
@@ -141,7 +144,7 @@ export async function handleConnection(request: Request, env: Env, org: string, 
   const ctx = await tenant(env, org, actorId, requestId);
   if (ctx instanceof Response) return ctx;
   const scope = controlScope(env, ctx);
-  const row = await scope.first<Row>("storage_connection", { id: connectionId, state: { not: "removed" } });
+  const row = await scope.first<ConnectionRow>("storage_connection", { id: connectionId, state: { not: "removed" } });
   if (!row) return errorResponse("not_found", "No such connection", 404, requestId);
 
   if (request.method === "GET") return successResponse(toWire(row), requestId);
@@ -173,7 +176,7 @@ export async function handleConnection(request: Request, env: Env, org: string, 
       const u = await ledger.call<{ usedBytes: number }>({ op: "usage", connectionId });
       await ledger.call({ op: "set", connectionId, capBytes: patch.cap_bytes as number | null, usedBytes: u.usedBytes });
     }
-    return successResponse(toWire((await scope.first<Row>("storage_connection", { id: connectionId }))!), requestId);
+    return successResponse(toWire((await scope.first<ConnectionRow>("storage_connection", { id: connectionId }))!), requestId);
   }
 
   if (request.method === "DELETE") {

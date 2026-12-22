@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { FetchFn } from "@saas/storage-adapters";
+import { presignV4, type FetchFn } from "@saas/storage-adapters";
 
 // An in-memory S3 that behaves like the real one where the adapter depends on
 // it: quoted MD5 ETags, x-amz-meta-*, ranges, ListObjectsV2 pages with URL
@@ -16,12 +16,26 @@ export function xmlError(status: number, code: string, headers: Record<string, s
 export interface FakeS3 {
   objects: Map<string, { body: Uint8Array; etag: string; meta: Record<string, string>; at: number }>;
   requests: { method: string; url: URL }[];
+  /** Multipart uploads neither completed nor aborted. */
+  uploads: Map<string, { key: string; meta: Record<string, string>; parts: Map<number, Uint8Array> }>;
   fetchFn: FetchFn;
 }
 
-export function fakeS3(opts: { bucket: string; accessKeyId: string; now?: () => number }): FakeS3 {
+export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccessKey?: string; now?: () => number }): FakeS3 {
   const objects: FakeS3["objects"] = new Map();
   const requests: FakeS3["requests"] = [];
+  const uploads: FakeS3["uploads"] = new Map();
+  let nextUpload = 1;
+
+  /** A presigned URL is good when signing the same request again gives the same signature. */
+  const presigned = async (method: string, url: URL): Promise<boolean> => {
+    const q = url.searchParams;
+    const [accessKeyId, , region] = (q.get("X-Amz-Credential") ?? "").split("/");
+    const bare = new URL(url);
+    for (const k of [...q.keys()]) if (k.startsWith("X-Amz-")) bare.searchParams.delete(k);
+    const again = await presignV4({ method, url: bare, expiresIn: Number(q.get("X-Amz-Expires")), accessKeyId: accessKeyId!, secretAccessKey: opts.secretAccessKey ?? "secret", region: region!, amzDate: q.get("X-Amz-Date")! });
+    return accessKeyId === opts.accessKeyId && new URL(again).searchParams.get("X-Amz-Signature") === q.get("X-Amz-Signature");
+  };
   const now = opts.now ?? (() => Date.UTC(2026, 11, 22));
 
   const list = (url: URL): Response => {
@@ -48,16 +62,44 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; now?: () => 
     const method = init?.method ?? "GET";
     requests.push({ method, url });
     const h = new Headers(init?.headers);
-    if (!h.get("authorization")?.startsWith(`AWS4-HMAC-SHA256 Credential=${opts.accessKeyId}/`)) return xmlError(403, "InvalidAccessKeyId");
+    if (url.searchParams.has("X-Amz-Signature")) {
+      if (!(await presigned(method, url))) return xmlError(403, "SignatureDoesNotMatch");
+    } else if (!h.get("authorization")?.startsWith(`AWS4-HMAC-SHA256 Credential=${opts.accessKeyId}/`)) return xmlError(403, "InvalidAccessKeyId");
     const [, bucket, ...rest] = url.pathname.split("/");
     if (decodeURIComponent(bucket!) !== opts.bucket) return xmlError(404, "NoSuchBucket");
     const key = decodeURIComponent(rest.join("/"));
     if (!key) return method === "GET" ? list(url) : xmlError(405, "MethodNotAllowed");
     const o = objects.get(key);
+    const meta: Record<string, string> = {};
+    h.forEach((v, k) => void (k.startsWith("x-amz-meta-") && (meta[k] = v)));
+
+    if (method === "POST" && url.searchParams.has("uploads")) {
+      const id = `upload-${nextUpload++}`;
+      uploads.set(id, { key, meta, parts: new Map() });
+      return new Response(`<InitiateMultipartUploadResult><Bucket>${opts.bucket}</Bucket><UploadId>${id}</UploadId></InitiateMultipartUploadResult>`);
+    }
+    const uploadId = url.searchParams.get("uploadId");
+    if (uploadId) {
+      const u = uploads.get(uploadId);
+      if (!u || u.key !== key) return xmlError(404, "NoSuchUpload");
+      if (method === "DELETE") return uploads.delete(uploadId), new Response(null, { status: 204 });
+      if (method === "PUT") {
+        const part = new Uint8Array(init!.body as Uint8Array);
+        u.parts.set(Number(url.searchParams.get("partNumber")), part);
+        return new Response(null, { headers: { etag: `"${md5(part)}"` } });
+      }
+      const listed = [...new TextDecoder().decode(init!.body as Uint8Array).matchAll(/<PartNumber>(\d+)<\/PartNumber><ETag>&quot;(\w+)&quot;<\/ETag>/g)];
+      const parts = listed.map((m) => ({ part: u.parts.get(Number(m[1])), etag: m[2] }));
+      if (!parts.length || parts.some((p) => !p.part || md5(p.part) !== p.etag)) return xmlError(400, "InvalidPart");
+      if (parts.slice(0, -1).some((p) => p.part!.byteLength < 5 * 1024 * 1024)) return xmlError(400, "EntityTooSmall");
+      const body = new Uint8Array(Buffer.concat(parts.map((p) => p.part!)));
+      const etag = `${createHash("md5").update(Buffer.concat(parts.map((p) => Buffer.from(p.etag!, "hex")))).digest("hex")}-${parts.length}`;
+      objects.set(key, { body, etag, meta: u.meta, at: now() });
+      uploads.delete(uploadId);
+      return new Response(`<?xml version="1.0"?><CompleteMultipartUploadResult><Key>${esc(key)}</Key><ETag>&quot;${etag}&quot;</ETag></CompleteMultipartUploadResult>`);
+    }
     if (method === "PUT") {
       const body = new Uint8Array(init!.body as Uint8Array);
-      const meta: Record<string, string> = {};
-      h.forEach((v, k) => void (k.startsWith("x-amz-meta-") && (meta[k] = v)));
       objects.set(key, { body, etag: md5(body), meta, at: now() });
       return new Response(null, { headers: { etag: `"${md5(body)}"` } });
     }
@@ -71,5 +113,5 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; now?: () => 
     if (from >= o.body.byteLength) return xmlError(416, "InvalidRange");
     return new Response(o.body.slice(from, r[2] ? Number(r[2]) + 1 : undefined), { status: 206, headers });
   };
-  return { objects, requests, fetchFn };
+  return { objects, requests, uploads, fetchFn };
 }

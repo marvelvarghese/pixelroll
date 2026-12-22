@@ -1,7 +1,7 @@
 import { route as hubRoute } from "@storage-hub-worker/router";
 import { adapterFrom, CustodyError, mintCredential } from "@storage-hub-worker/custody";
 import { MANIFESTS, manifest } from "@storage-hub-worker/manifests";
-import { DriveAdapter, S3Adapter } from "@saas/storage-adapters";
+import { DriveAdapter, S3Adapter, s3PresetForEndpoint } from "@saas/storage-adapters";
 
 const ORG = "org_588df0a755204f96a6bf0da326e9daa0";
 const ORG_UUID = "588df0a7-5520-4f96-a6bf-0da326e9daa0";
@@ -39,8 +39,30 @@ describe("storage provider manifests", () => {
     const s3 = manifest("s3-compatible")!;
     expect(s3.fields.filter((f) => f.secret).map((f) => f.key)).toEqual(["accessKeyId", "secretAccessKey"]);
     expect(manifest("google-drive")!.connect).toBe("oauth");
-    expect(MANIFESTS.every((m) => m.checksumKind === "etag" || m.checksumKind === "md5")).toBe(true);
+    expect(MANIFESTS.map((m) => m.capabilities.checksumKind)).toEqual(["etag", "md5"]);
     expect(manifest("dropbox")).toBeNull();
+  });
+});
+
+describe("S3 presets", () => {
+  const { presets } = manifest("s3-compatible")!;
+  it("cover the services in the design", () => {
+    expect(presets.map((p) => p.id)).toEqual(["r2", "aws", "b2", "wasabi", "storj", "idrive-e2", "hetzner", "scaleway", "gcs", "minio", "garage", "ceph", "other"]);
+  });
+  it("name the service of the endpoint they fill in", () => {
+    for (const p of presets.filter((x) => x.endpoint)) {
+      const endpoint = p.endpoint!.replace(/\{\w+\}/g, "eu-west-1");
+      expect([p.id, s3PresetForEndpoint(endpoint)?.id]).toEqual([p.id, p.id]);
+      expect(new URL(endpoint).protocol).toBe("https:");
+      const used = [...`${p.endpoint}${p.region}`.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+      expect(p.variables.map((v) => v.key).sort()).toEqual([...new Set(used)].sort());
+    }
+    expect(s3PresetForEndpoint("https://minio.example.com")).toBeNull();
+    expect(s3PresetForEndpoint("https://backblazeb2.com.evil.example")).toBeNull();
+    expect(s3PresetForEndpoint("not a url")).toBeNull();
+  });
+  it("keep how they match hosts to themselves", () => {
+    expect(presets.every((p) => !("host" in p))).toBe(true);
   });
 });
 

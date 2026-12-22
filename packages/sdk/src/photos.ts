@@ -1,30 +1,18 @@
 import type {
+  ConnectionProbeReport,
   PhotoAsset,
   PhotosHealth,
   PhotosLibrary,
   PhotosTenant,
   StorageConnection,
   StorageHealth,
+  StorageProviderManifest,
   TimelineBucket,
 } from "@saas/contracts/photos";
 
 import type { Transport, RequestOptions } from "./transport.js";
 
-export interface StorageManifestField {
-  key: string;
-  label: string;
-  secret: boolean;
-  required: boolean;
-  placeholder?: string;
-}
-
-export interface StorageProviderManifest {
-  id: "s3-compatible" | "google-drive";
-  displayName: string;
-  connect: "keys" | "oauth";
-  fields: StorageManifestField[];
-  notes: string;
-}
+export type { StorageManifestField, StorageProviderManifest, StorageProviderPreset } from "@saas/contracts/photos";
 
 export interface CreateConnectionInput {
   provider: "s3-compatible" | "google-drive";
@@ -124,6 +112,11 @@ export class PhotosClient {
   /** PATCH …/storage/connections/:con */
   updateConnection(orgId: string, connectionId: string, patch: Partial<Pick<CreateConnectionInput, "label" | "role" | "capBytes" | "priority">> & { state?: "active" | "paused" }, opts: RequestOptions = {}): Promise<StorageConnection> {
     return this.transport.request({ method: "PATCH", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}`, body: patch }, opts);
+  }
+
+  /** POST …/storage/connections/:con:probe: checks its credential, quota, speed and a write. */
+  probeConnection(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<ConnectionProbeReport> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}:probe` }, opts);
   }
 
   /** DELETE …/storage/connections/:con (409 not_drained while it holds copies). */

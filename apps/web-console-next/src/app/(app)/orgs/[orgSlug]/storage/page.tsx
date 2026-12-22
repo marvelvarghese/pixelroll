@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { useParams } from "next/navigation";
-import { HardDrive, Cloud, Trash2 } from "lucide-react";
-import type { StorageConnection, StorageHealth } from "@saas/contracts/photos";
+import { Activity, HardDrive, Cloud, Trash2 } from "lucide-react";
+import type { StorageConnection, StorageHealth, StorageProviderPreset } from "@saas/contracts/photos";
 import { OrgScope } from "@/components/shell/org-scope";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -21,8 +21,11 @@ import {
   ROLE_HELP,
   ROLE_LABEL,
   defaultRole,
+  fillPreset,
   formatBytes,
   photosErrorMessage,
+  presetProblems,
+  probeSummary,
   readConnectReturn,
   s3Problems,
   type S3Form,
@@ -42,12 +45,20 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
   const [notice, setNotice] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [form, setForm] = React.useState<S3Form>(EMPTY_S3);
+  const [presets, setPresets] = React.useState<StorageProviderPreset[]>([]);
+  const [checking, setChecking] = React.useState<string | null>(null);
+  const preset = presets.find((p) => p.id === form.preset);
   const finishing = React.useRef(false);
 
   const load = React.useCallback(async () => {
     const setup = await wrap(() => client.photos.setup(orgId));
     if (!setup.ok) return setError(setup.error.message);
-    const [c, h] = await Promise.all([wrap(() => client.photos.connections(orgId)), wrap(() => client.photos.storageHealth(orgId))]);
+    const [c, h, m] = await Promise.all([
+      wrap(() => client.photos.connections(orgId)),
+      wrap(() => client.photos.storageHealth(orgId)),
+      wrap(() => client.photos.providers(orgId)),
+    ]);
+    if (m.ok) setPresets(m.data.find((p) => p.id === "s3-compatible")?.presets ?? []);
     if (c.ok) {
       setConns(c.data);
       setForm((f) => ({ ...f, role: defaultRole(c.data) }));
@@ -84,21 +95,23 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
 
   const addS3 = async (e: React.FormEvent) => {
     e.preventDefault();
-    const problems = s3Problems(form);
+    const { endpoint, region } = fillPreset(form, preset);
+    const missing = presetProblems(form, preset);
+    const problems = missing.length ? missing : s3Problems({ ...form, endpoint });
     if (problems.length) return setError(problems.join(" "));
     setBusy(true);
     setError(null);
     const r = await wrap(() =>
       client.photos.addConnection(orgId, {
         provider: "s3-compatible",
-        label: form.label || "S3 bucket",
+        label: form.label || preset?.label || "S3 bucket",
         role: form.role,
-        credentials: { endpoint: form.endpoint, bucket: form.bucket, region: form.region || "auto", accessKeyId: form.accessKeyId, secretAccessKey: form.secretAccessKey },
+        credentials: { endpoint, bucket: form.bucket, region, accessKeyId: form.accessKeyId, secretAccessKey: form.secretAccessKey },
       }),
     );
     setBusy(false);
     if (!r.ok) return setError(photosErrorMessage(r.error.code, r.error.message));
-    setForm({ ...EMPTY_S3, role: "backup" });
+    setForm({ ...EMPTY_S3, preset: form.preset, role: "backup" });
     setNotice(`${r.data.label} is connected as ${ROLE_LABEL[r.data.role].toLowerCase()}.`);
     await load();
   };
@@ -115,6 +128,18 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
   const changeRole = async (c: StorageConnection, role: StorageConnection["role"]) => {
     const r = await wrap(() => client.photos.updateConnection(orgId, c.id, { role }));
     if (!r.ok) setError(photosErrorMessage(r.error.code, r.error.message));
+    await load();
+  };
+
+  const check = async (c: StorageConnection) => {
+    setChecking(c.id);
+    setError(null);
+    setNotice(null);
+    const r = await wrap(() => client.photos.probeConnection(orgId, c.id));
+    setChecking(null);
+    if (!r.ok) setError(photosErrorMessage(r.error.code, r.error.message));
+    else if (r.data.ok) setNotice(probeSummary(r.data));
+    else setError(probeSummary(r.data));
     await load();
   };
 
@@ -161,7 +186,7 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
                   <TableHead>Role</TableHead>
                   <TableHead>Used</TableHead>
                   <TableHead>Health</TableHead>
-                  <TableHead className="w-10" />
+                  <TableHead className="w-24" />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -195,7 +220,10 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
                         <Badge variant="success">Healthy</Badge>
                       )}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <Button variant="ghost" size="icon" aria-label={`Check ${c.label}`} disabled={checking !== null} onClick={() => void check(c)}>
+                        <Activity className={checking === c.id ? "h-4 w-4 animate-pulse" : "h-4 w-4"} />
+                      </Button>
                       <Button variant="ghost" size="icon" aria-label={`Remove ${c.label}`} onClick={() => void remove(c)}>
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -212,20 +240,51 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
         <Card>
           <CardHeader>
             <CardTitle>Add an S3-compatible bucket</CardTitle>
-            <CardDescription>Cloudflare R2, Amazon S3, Backblaze B2 or MinIO. Use a key that can reach this one bucket only.</CardDescription>
+            <CardDescription>Cloudflare R2, Amazon S3, Backblaze B2, your own server and others. Use a key that can reach this one bucket only.</CardDescription>
           </CardHeader>
           <CardContent>
             <form className="space-y-3" onSubmit={(e) => void addS3(e)}>
+              <div className="space-y-1">
+                <Label htmlFor="s3-preset">Service</Label>
+                <Select value={form.preset} onValueChange={(v) => setForm({ ...form, preset: v, variables: {}, endpoint: "" })}>
+                  <SelectTrigger id="s3-preset">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {presets.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {preset && <p className="text-xs text-muted-foreground">{preset.notes}</p>}
+              </div>
+              {preset?.variables.map((v) => (
+                <div key={v.key} className="space-y-1">
+                  <Label htmlFor={`s3-var-${v.key}`}>{v.label}</Label>
+                  <Input
+                    id={`s3-var-${v.key}`}
+                    autoComplete="off"
+                    placeholder={v.placeholder}
+                    value={form.variables[v.key] ?? ""}
+                    onChange={(e) => setForm({ ...form, variables: { ...form.variables, [v.key]: e.target.value } })}
+                  />
+                </div>
+              ))}
               {(
                 [
-                  ["label", "Name", "My R2 bucket", "text"],
-                  ["endpoint", "Endpoint", "https://<account>.r2.cloudflarestorage.com", "url"],
+                  ["label", "Name", preset?.label ?? "My bucket", "text"],
+                  ["endpoint", "Endpoint", "https://s3.example.com", "url"],
                   ["bucket", "Bucket", "photos", "text"],
                   ["region", "Region", "auto", "text"],
                   ["accessKeyId", "Access key ID", "", "text"],
                   ["secretAccessKey", "Secret access key", "", "password"],
                 ] as const
-              ).map(([key, label, placeholder, type]) => (
+              )
+                // A preset that knows its endpoint and region does not ask for them.
+                .filter(([key]) => (key !== "endpoint" || !preset || preset.endpoint === null) && (key !== "region" || !preset || preset.id === "other"))
+                .map(([key, label, placeholder, type]) => (
                 <div key={key} className="space-y-1">
                   <Label htmlFor={`s3-${key}`}>{label}</Label>
                   <Input

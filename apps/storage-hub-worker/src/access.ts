@@ -16,18 +16,26 @@ export function orgUuid(publicId: string): string | null {
  * a non-member, or an org id that is not one, gets 404 (not 403), so an org's
  * existence does not leak. Membership answers through the membership worker's
  * internal route, which takes the org's UUID.
+ *
+ * With `manage`, the member must also be an owner or admin of the org (design
+ * §2.2: connections, pools and policies); another member gets 403.
  */
 export async function requireMember(
   membership: Fetcher | undefined,
   actor: { id: string; type: string },
   orgId: string,
   requestId: string,
+  need: "read" | "manage" = "read",
 ): Promise<Response | null> {
   const uuid = orgUuid(orgId);
   if (!uuid) return errorResponse("not_found", "Organization not found", 404, requestId);
   if (!membership) return errorResponse("internal_error", "Membership service unavailable", 503, requestId);
   const ctx = await fetchAuthorizationContext(membership, actor.id, actor.type, uuid, requestId);
   if (!ctx.ok) return errorResponse("internal_error", "Membership service unavailable", 503, requestId);
-  const member = ctx.memberships.some((m) => m.scope.orgId === uuid);
-  return member ? null : errorResponse("not_found", "Organization not found", 404, requestId);
+  const mine = ctx.memberships.filter((m) => m.scope.orgId === uuid);
+  if (mine.length === 0) return errorResponse("not_found", "Organization not found", 404, requestId);
+  if (need === "manage" && !mine.some((m) => m.scope.kind === "organization" && (m.role === "owner" || m.role === "admin"))) {
+    return errorResponse("forbidden", "Only an owner or admin of the workspace can change its storage", 403, requestId);
+  }
+  return null;
 }

@@ -9,8 +9,8 @@ describe("S3-compatible (fake)", () => {
   const s3 = fakeS3({ bucket: "photos", accessKeyId: "AKIAGOOD" });
   const a = new S3Adapter(s3Cfg, s3.fetchFn);
   const denied = new S3Adapter({ ...s3Cfg, accessKeyId: "AKIABAD" }, s3.fetchFn);
-  it.each(conformanceChecks(a, { denied }).map((c) => [c.name, c] as const))("%s", (_n, c) => c.run());
-  it("left nothing behind", () => expect([...s3.objects.keys()]).toEqual([]));
+  it.each(conformanceChecks(a, { denied, fetchFn: s3.fetchFn }).map((c) => [c.name, c] as const))("%s", (_n, c) => c.run());
+  it("left nothing behind", () => expect([[...s3.objects.keys()], [...s3.uploads.keys()]]).toEqual([[], []]));
 
   it("lists only what is under the connection's root", async () => {
     s3.objects.set("elsewhere/x.jpg", { body: new Uint8Array(1), etag: "e", meta: {}, at: 0 });

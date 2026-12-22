@@ -1,7 +1,7 @@
 // Pure helpers for the Photos and Storage pages (PX-16). No React, so they
 // are unit-tested in tests/web-console-next.
 
-import type { PhotoAsset, StorageConnection, TimelineBucket } from "@saas/contracts/photos";
+import type { ConnectionProbeReport, PhotoAsset, StorageConnection, StorageProviderPreset, TimelineBucket } from "@saas/contracts/photos";
 
 export const ROLE_LABEL: Record<StorageConnection["role"], string> = {
   primary: "Primary",
@@ -67,6 +67,10 @@ export function readConnectReturn(search: string): { ref: string } | { error: st
 
 export interface S3Form {
   label: string;
+  /** A preset id from the provider's manifest. */
+  preset: string;
+  /** What the preset asks for: a region, an account ID. */
+  variables: Record<string, string>;
   endpoint: string;
   bucket: string;
   region: string;
@@ -75,7 +79,47 @@ export interface S3Form {
   role: StorageConnection["role"];
 }
 
-export const EMPTY_S3: S3Form = { label: "", endpoint: "", bucket: "", region: "auto", accessKeyId: "", secretAccessKey: "", role: "primary" };
+export const EMPTY_S3: S3Form = { label: "", preset: "r2", variables: {}, endpoint: "", bucket: "", region: "auto", accessKeyId: "", secretAccessKey: "", role: "primary" };
+
+/**
+ * The endpoint and region a preset gives with what was typed into it. A
+ * preset without an endpoint of its own keeps the typed one.
+ */
+export function fillPreset(f: S3Form, preset: StorageProviderPreset | undefined): { endpoint: string; region: string } {
+  const typed = { endpoint: f.endpoint.trim(), region: f.region.trim() || "auto" };
+  if (!preset) return typed;
+  const fill = (t: string) => t.replace(/\{(\w+)\}/g, (_all, key: string) => (f.variables[key] ?? "").trim().toLowerCase());
+  const endpoint = preset.endpoint === null ? typed.endpoint : fill(preset.endpoint);
+  // "Other" has no region to suggest, so the typed one counts.
+  return { endpoint, region: preset.id === "other" ? typed.region : fill(preset.region) || "auto" };
+}
+
+/** What a preset still needs before it can be used. */
+export function presetProblems(f: S3Form, preset: StorageProviderPreset | undefined): string[] {
+  return (preset?.variables ?? []).filter((v) => !/^[A-Za-z0-9-]+$/.test((f.variables[v.key] ?? "").trim())).map((v) => `Enter the ${v.label.charAt(0).toLowerCase()}${v.label.slice(1)}.`.replace("cloudflare", "Cloudflare"));
+}
+
+/** One line for what a connection check found. */
+export function probeSummary(r: ConnectionProbeReport): string {
+  if (!r.ok) {
+    const failed = r.probes.find((p) => !p.ok);
+    switch (failed?.error?.split(":")[0]) {
+      case "auth":
+      case "connection_tripped":
+        return `${r.connection.label} no longer accepts its credentials. Reconnect it.`;
+      case "scope":
+        return `${r.connection.label} refused access. Check what its key is allowed to do.`;
+      case "quota":
+        return `${r.connection.label} is full.`;
+      case "throttled":
+        return `${r.connection.label} is limiting requests right now. Try again in a few minutes.`;
+      default:
+        return `${r.connection.label} did not answer as expected. Try again in a few minutes.`;
+    }
+  }
+  const ms = r.probes.find((p) => p.kind === "latency")?.latencyMs;
+  return `${r.connection.label} works${ms === undefined ? "" : ` and answered in ${ms} ms`}.`;
+}
 
 export function s3Problems(f: S3Form): string[] {
   const out: string[] = [];
@@ -99,6 +143,8 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
       return "Google Drive isn't set up on this server yet. Ask the owner to register a Google OAuth client.";
     case "connection_check_failed":
       return "That storage didn't accept a test file. Check the endpoint, bucket and keys.";
+    case "forbidden":
+      return "Only an owner or admin of this workspace can change its storage.";
     case "not_drained":
       return "This connection still holds copies. Move them off it before removing it.";
     case "policy_invalid":
