@@ -115,6 +115,9 @@ export async function handleUpload(request: Request, env: Env, org: string, lib:
   if (bytes.byteLength > MAX_UPLOAD) return errorResponse("payload_too_large", "Files over 95 MB use the large-upload side door", 413, requestId);
   const name = (request.headers.get("x-pixelroll-filename") ?? "").replace(/[^\w.\- ()]/g, "_").slice(0, 200) || null;
   const takenHeader = Date.parse(request.headers.get("x-pixelroll-taken-at") ?? "");
+  const deviceId = (request.headers.get("x-pixelroll-device-id") ?? "").slice(0, 128) || null;
+  const deviceAssetId = (request.headers.get("x-pixelroll-device-asset-id") ?? "").slice(0, 256) || null;
+  const favourite = request.headers.get("x-pixelroll-favourite") === "true" ? 1 : 0;
   const now = Date.now();
   const takenAt = Number.isFinite(takenHeader) ? takenHeader : now;
   const [sha1, sha256] = await Promise.all([sha("SHA-1", bytes), sha("SHA-256", bytes)]);
@@ -144,6 +147,7 @@ export async function handleUpload(request: Request, env: Env, org: string, lib:
     s.insertStatement("photos_asset", {
       id: assetId, library_id: lib, owner_id: actorId, checksum_sha1: sha1, kind, mime, size_bytes: bytes.byteLength, original_name: name,
       taken_at: takenAt, replica_state: state, pipeline_state: "pending", created_at: now, updated_at: now,
+      device_id: deviceId, device_asset_id: deviceAssetId, favourite,
     }),
     ...stored.copies.map((c) =>
       s.insertStatement("photos_replica", {

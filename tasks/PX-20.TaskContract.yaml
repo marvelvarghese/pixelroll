@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-20
+  title: "Immich assets upload, bulk-upload-check and timeline buckets, plus the sync endpoints from USED-ENDPOINTS.md over the native change feed"
+spec:
+  goal: "The pinned Immich app backs photos up to a virtual server, reads them back, and builds its timeline from the sync stream, all translated onto the native photos API."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+  doneWhen:
+    - "POST /api/assets (multipart) stores through the native upload and answers created or duplicate; bulk-upload-check rejects duplicates."
+    - "GET /api/assets/{id}, thumbnail, original and the timeline buckets and bucket answer in v4.0.1's shapes."
+    - "POST /api/sync/stream serves AuthUsers, Users, Assets (with deletes) and AssetExifs as JSON lines ending in SyncCompleteV1."
+    - "Acks become native device cursors; the next stream starts after them; reset starts over."
+    - "On stage, the signed-in test user's sync stream answers and an upload without storage is refused with a clear message."
+  gates: []
