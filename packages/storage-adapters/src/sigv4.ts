@@ -46,16 +46,9 @@ export function amzDateOf(d: Date): string {
   return d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 }
 
-/** Returns the headers to send, `authorization` included. */
-export async function signV4(input: SignInput): Promise<Record<string, string>> {
-  const service = input.service ?? "s3";
+async function signature(input: Pick<SignInput, "method" | "url" | "payloadHash" | "secretAccessKey" | "region" | "amzDate"> & { headers: Record<string, string>; service: string }): Promise<{ scope: string; signedHeaders: string; signature: string }> {
+  const { headers, service } = input;
   const date = input.amzDate.slice(0, 8);
-  const headers: Record<string, string> = {
-    ...Object.fromEntries(Object.entries(input.headers).map(([k, v]) => [k.toLowerCase(), v.trim()])),
-    host: input.url.host,
-    "x-amz-date": input.amzDate,
-    "x-amz-content-sha256": input.payloadHash,
-  };
   const names = Object.keys(headers).sort();
   const canonicalHeaders = names.map((n) => `${n}:${headers[n]}\n`).join("");
   const signedHeaders = names.join(";");
@@ -73,9 +66,36 @@ export async function signV4(input: SignInput): Promise<Record<string, string>> 
   key = await hmac(key, input.region);
   key = await hmac(key, service);
   key = await hmac(key, "aws4_request");
-  const signature = toHex(await hmac(key, stringToSign));
-  return {
-    ...headers,
-    authorization: `AWS4-HMAC-SHA256 Credential=${input.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+  return { scope, signedHeaders, signature: toHex(await hmac(key, stringToSign)) };
+}
+
+/** Returns the headers to send, `authorization` included. */
+export async function signV4(input: SignInput): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {
+    ...Object.fromEntries(Object.entries(input.headers).map(([k, v]) => [k.toLowerCase(), v.trim()])),
+    host: input.url.host,
+    "x-amz-date": input.amzDate,
+    "x-amz-content-sha256": input.payloadHash,
   };
+  const s = await signature({ ...input, headers, service: input.service ?? "s3" });
+  return { ...headers, authorization: `AWS4-HMAC-SHA256 Credential=${input.accessKeyId}/${s.scope}, SignedHeaders=${s.signedHeaders}, Signature=${s.signature}` };
+}
+
+/**
+ * A presigned URL (query-string authentication): whoever holds it can make
+ * this one request until it expires, with no credential.
+ * https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html
+ */
+export async function presignV4(input: Omit<SignInput, "headers" | "payloadHash"> & { expiresIn: number }): Promise<string> {
+  if (!Number.isInteger(input.expiresIn) || input.expiresIn < 1 || input.expiresIn > 604_800) throw new RangeError("expiresIn is 1 to 604800 seconds");
+  const service = input.service ?? "s3";
+  const url = new URL(input.url);
+  url.searchParams.set("X-Amz-Algorithm", "AWS4-HMAC-SHA256");
+  url.searchParams.set("X-Amz-Credential", `${input.accessKeyId}/${input.amzDate.slice(0, 8)}/${input.region}/${service}/aws4_request`);
+  url.searchParams.set("X-Amz-Date", input.amzDate);
+  url.searchParams.set("X-Amz-Expires", String(input.expiresIn));
+  url.searchParams.set("X-Amz-SignedHeaders", "host");
+  const s = await signature({ ...input, url, headers: { host: url.host }, payloadHash: "UNSIGNED-PAYLOAD", service });
+  url.searchParams.set("X-Amz-Signature", s.signature);
+  return url.toString();
 }

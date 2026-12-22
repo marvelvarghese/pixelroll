@@ -19,10 +19,12 @@ export function retryAfterMs(res: Response, now = Date.now()): number | null {
 }
 
 /** The error for a failed response; its body is drained so the connection frees. */
-export async function failure(provider: string, what: string, res: Response, classify?: (status: number, body: string) => AdapterErrorCode | undefined): Promise<AdapterError> {
+export async function failure(provider: string, what: string, res: Response, classify?: (status: number, body: string) => AdapterErrorCode | undefined, reason?: (body: string) => string | null): Promise<AdapterError> {
   const body = await res.text().catch(() => "");
   const code = classify?.(res.status, body);
-  return new AdapterError(provider, res.status, `${what} failed (${res.status})`, { ...(code ? { code } : {}), retryAfterMs: retryAfterMs(res) });
+  // The provider's own word for it (S3's AuthorizationHeaderMalformed, say), never its message, which can quote the request.
+  const why = reason?.(body);
+  return new AdapterError(provider, res.status, `${what} failed (${res.status}${why && /^[\w.]{1,60}$/.test(why) ? ` ${why}` : ""})`, { ...(code ? { code } : {}), retryAfterMs: retryAfterMs(res) });
 }
 
 /**

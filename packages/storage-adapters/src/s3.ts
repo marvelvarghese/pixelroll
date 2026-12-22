@@ -1,5 +1,6 @@
 import { checkKey, failure, rangedResponse, rangeHeader, trimSlashes, underRoot } from "./http.js";
-import { amzDateOf, sha256Hex, signV4, uriEncode } from "./sigv4.js";
+import { hashOf } from "./hash.js";
+import { amzDateOf, presignV4, sha256Hex, signV4, uriEncode } from "./sigv4.js";
 import {
   AdapterError,
   defaultFetch,
@@ -10,8 +11,11 @@ import {
   type GetOptions,
   type ListOptions,
   type ListPage,
+  type PresignOptions,
   type StorageAdapter,
   type StoredObject,
+  type UploadOptions,
+  type UploadSession,
 } from "./types.js";
 import { elements, text } from "./xml.js";
 
@@ -27,14 +31,28 @@ export interface S3Config {
   label?: string;
 }
 
+const MIB = 1024 * 1024;
+/** S3's rules: 5 MiB to 5 GiB a part (the last may be smaller), 10,000 parts. */
+const MIN_PART = 8 * MIB;
+const MAX_PARTS = 10_000;
+
+/** 8 MiB parts, or bigger ones for a file that would need over 10,000 of them. */
+export function s3PartBytes(sizeBytes: number): number {
+  const need = Math.ceil(sizeBytes / MAX_PARTS / MIB) * MIB;
+  const part = Math.max(MIN_PART, need);
+  if (part > 64 * MIB) throw new RangeError(`a file of ${sizeBytes} bytes is over the 625 GiB this adapter can write`);
+  return part;
+}
+
 export const S3_CAPABILITIES: AdapterCapabilities = {
   checksumKind: "etag",
   quotaApi: false,
   objectLock: false,
-  presign: false,
-  uploadSession: false,
+  presign: true,
+  uploadSession: true,
   delta: false,
-  maxPartBytes: null,
+  // S3 allows 5 GiB; a part is held in a Worker's memory, so it stays small.
+  maxPartBytes: 64 * MIB,
   rateLimitHint: { requestsPerSecond: 50, concurrency: 8 },
 };
 
@@ -97,10 +115,14 @@ export class S3Adapter implements StorageAdapter {
     return this.fetchFn(url.toString(), init);
   }
 
+  private failed(what: string, res: Response): Promise<AdapterError> {
+    return failure(this.provider, what, res, classify, (body) => text(body, "Code"));
+  }
+
   private async write(path: string, body: Uint8Array, contentType: string, what: string): Promise<StoredObject> {
     const sha256 = await sha256Hex(body);
     const res = await this.send("PUT", this.objectUrl(path), body, { "content-type": contentType, "x-amz-meta-sha256": sha256 });
-    if (!res.ok) throw await failure(this.provider, what, res, classify);
+    if (!res.ok) throw await this.failed(what, res);
     return { path, providerChecksum: unquote(res.headers.get("etag")), checksumKind: "etag", sizeBytes: body.byteLength, sha256 };
   }
 
@@ -118,14 +140,14 @@ export class S3Adapter implements StorageAdapter {
       await res.body?.cancel();
       return null;
     }
-    if (!res.ok) throw await failure(this.provider, "get", res, classify);
+    if (!res.ok) throw await this.failed("get", res);
     return rangedResponse(res, opts.range);
   }
 
   async head(path: string): Promise<StoredObject | null> {
     const res = await this.send("HEAD", this.objectUrl(path));
     if (res.status === 404) return null;
-    if (!res.ok) throw await failure(this.provider, "head", res, classify);
+    if (!res.ok) throw await this.failed("head", res);
     const modified = Date.parse(res.headers.get("last-modified") ?? "");
     return {
       path,
@@ -139,7 +161,7 @@ export class S3Adapter implements StorageAdapter {
 
   async delete(path: string): Promise<void> {
     const res = await this.send("DELETE", this.objectUrl(path));
-    if (!res.ok && res.status !== 404) throw await failure(this.provider, "delete", res, classify);
+    if (!res.ok && res.status !== 404) throw await this.failed("delete", res);
     await res.body?.cancel();
   }
 
@@ -155,7 +177,7 @@ export class S3Adapter implements StorageAdapter {
     // URLSearchParams writes a space as `+`; SigV4 signs %20, so send that.
     url.search = url.search.replace(/\+/g, "%20");
     const res = await this.send("GET", url);
-    if (!res.ok) throw await failure(this.provider, "list", res, classify);
+    if (!res.ok) throw await this.failed("list", res);
     const xml = await res.text();
     const encoded = text(xml, "EncodingType") === "url";
     const entries: FileEntry[] = [];
@@ -177,6 +199,75 @@ export class S3Adapter implements StorageAdapter {
     const next = text(xml, "IsTruncated") === "true" ? text(xml, "NextContinuationToken") : null;
     if (text(xml, "IsTruncated") === "true" && !next) throw new AdapterError(this.provider, 502, "list was cut short without a continuation token");
     return { entries, cursor: next };
+  }
+
+  /**
+   * Multipart upload. Each part is signed with its SHA-256, so the server
+   * refuses a damaged one; the final ETag is the MD5 of the parts' MD5s where
+   * the bucket is not encrypted with its own keys, and then proves the whole.
+   */
+  async startUpload(key: string, opts: UploadOptions): Promise<UploadSession> {
+    const path = this.keyFor(key);
+    const partBytes = s3PartBytes(opts.sizeBytes);
+    const target = (params: Record<string, string>): URL => {
+      const url = this.objectUrl(path);
+      for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+      return url;
+    };
+    const created = await this.send("POST", target({ uploads: "" }), undefined, {
+      "content-type": opts.contentType,
+      ...(opts.sha256 ? { "x-amz-meta-sha256": opts.sha256 } : {}),
+    });
+    if (!created.ok) throw await this.failed("start upload", created);
+    const uploadId = text(await created.text(), "UploadId");
+    if (!uploadId) throw new AdapterError(this.provider, 502, "start upload returned no upload id");
+    const parts: { etag: string; md5: string }[] = [];
+    let sent = 0;
+
+    return {
+      partBytes,
+      write: async (part) => {
+        const partNumber = String(parts.length + 1);
+        const res = await this.send("PUT", target({ partNumber, uploadId }), part);
+        if (!res.ok) throw await this.failed(`part ${partNumber}`, res);
+        const etag = res.headers.get("etag");
+        if (!etag) throw new AdapterError(this.provider, 502, `part ${partNumber} returned no ETag`);
+        parts.push({ etag, md5: hashOf("md5", part) });
+        sent += part.byteLength;
+      },
+      complete: async () => {
+        const xml = `<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${parts
+          .map((p, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>&quot;${unquote(p.etag)}&quot;</ETag></Part>`)
+          .join("")}</CompleteMultipartUpload>`;
+        const res = await this.send("POST", target({ uploadId }), new TextEncoder().encode(xml), { "content-type": "application/xml" });
+        if (!res.ok) throw await this.failed("complete upload", res);
+        // S3 can answer 200 and then report an error in the body.
+        const body = await res.text();
+        const error = text(body, "Code");
+        const etag = unquote(text(body, "ETag"));
+        if (error || !etag) throw new AdapterError(this.provider, 502, `complete upload failed (${error ?? "no ETag"})`, { code: classify(200, body) ?? "unavailable" });
+        const md5s = new Uint8Array(parts.flatMap((p) => p.md5.match(/../g)!.map((h) => parseInt(h, 16))));
+        const verified = etag === `${hashOf("md5", md5s)}-${parts.length}`;
+        return { path, providerChecksum: etag, checksumKind: "etag", sizeBytes: sent, sha256: opts.sha256 ?? null, ...(verified ? { verified } : {}) };
+      },
+      abort: async () => {
+        const res = await this.send("DELETE", target({ uploadId }));
+        if (!res.ok && res.status !== 404) throw await this.failed("abort upload", res);
+        await res.body?.cancel();
+      },
+    };
+  }
+
+  async presign(path: string, opts: PresignOptions): Promise<string> {
+    return presignV4({
+      method: opts.method,
+      url: this.objectUrl(path),
+      expiresIn: opts.expiresIn,
+      accessKeyId: this.cfg.accessKeyId,
+      secretAccessKey: this.cfg.secretAccessKey,
+      region: this.cfg.region,
+      amzDate: amzDateOf(this.now()),
+    });
   }
 
   /** S3 has no quota call: usage comes from the ledger, the limit from the cap. */

@@ -10,6 +10,7 @@ export const CONTROL_TABLES = {
     "failure_domain", "tier", "health_score", "breaker", "quota_used", "quota_total", "quota_read_at", "state",
     "created_at", "updated_at",
   ],
+  storage_connection_probe: ["id", "tenant_id", "connection_id", "kind", "ok", "latency_ms", "error", "at"],
   storage_pool: ["id", "tenant_id", "name", "strategy", "created_at"],
   storage_pool_member: ["tenant_id", "pool_id", "connection_id"],
   storage_policy: ["id", "tenant_id", "name", "version", "rules", "created_at"],

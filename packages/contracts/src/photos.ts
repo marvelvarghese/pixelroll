@@ -79,6 +79,75 @@ export interface StorageConnection {
   createdAt: string;
 }
 
+export type ProbeKind = "auth" | "quota" | "latency" | "write";
+
+/** One check of a connection, as stored (`prb_…`). */
+export interface ConnectionProbe {
+  id: string;
+  kind: ProbeKind;
+  ok: boolean;
+  latencyMs: number;
+  /** An AdapterErrorCode and what failed, in our words. */
+  error: string | null;
+  at: string;
+}
+
+/** POST …/storage/connections/{con}:probe */
+export interface ConnectionProbeReport {
+  connection: StorageConnection;
+  ok: boolean;
+  checksumKind: string;
+  quota: {
+    usedBytes: number | null;
+    totalBytes: number | null;
+    /** Who says so: the provider's own quota, or our ledger against the cap. */
+    source: "provider" | "cap" | "none";
+  };
+  probes: ConnectionProbe[];
+}
+
+export interface StorageManifestField {
+  key: string;
+  label: string;
+  secret: boolean;
+  required: boolean;
+  placeholder?: string;
+}
+
+export interface StorageProviderCapabilities {
+  checksumKind: string;
+  quotaApi: boolean;
+  objectLock: boolean;
+  presign: boolean;
+  uploadSession: boolean;
+  delta: boolean;
+  maxPartBytes: number | null;
+  rateLimitHint: { requestsPerSecond: number; concurrency: number };
+}
+
+/** A service that speaks a provider's protocol, with its endpoint filled in. */
+export interface StorageProviderPreset {
+  id: string;
+  label: string;
+  /** `{name}` is filled from `variables`; null when only the owner knows it. */
+  endpoint: string | null;
+  region: string;
+  variables: { key: string; label: string; placeholder: string }[];
+  notes: string;
+}
+
+/** GET …/storage/providers */
+export interface StorageProviderManifest {
+  id: string;
+  displayName: string;
+  /** keys: fields typed into the console; oauth: a consent redirect. */
+  connect: "keys" | "oauth";
+  fields: StorageManifestField[];
+  capabilities: StorageProviderCapabilities;
+  presets: StorageProviderPreset[];
+  notes: string;
+}
+
 export interface PhotoAsset {
   id: string;
   libraryId: string;
@@ -113,4 +182,6 @@ export type PhotosErrorCode =
   | "policy_invalid"
   | "under_replicated"
   | "hostname_taken"
-  | "tenant_not_found";
+  | "tenant_not_found"
+  | "scope_insufficient"
+  | "provider_rate_limited";

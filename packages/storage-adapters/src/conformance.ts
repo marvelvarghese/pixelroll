@@ -1,5 +1,6 @@
 import { hashOf } from "./hash.js";
-import { AdapterError, type FileEntry, type StorageAdapter, type StoredObject } from "./types.js";
+import { writeStream } from "./stream.js";
+import { AdapterError, defaultFetch, type FetchFn, type FileEntry, type StorageAdapter, type StoredObject } from "./types.js";
 
 // The conformance suite every adapter must pass (storage-hub plan, PXH-1): the
 // same checks run in Jest against fakes and local servers, and against a real
@@ -15,6 +16,8 @@ export interface ConformanceOptions {
   denied?: StorageAdapter;
   /** How long to keep asking a provider whose listings lag its writes. */
   settleMs?: number;
+  /** For presigned URLs, which are fetched without the adapter. */
+  fetchFn?: FetchFn;
 }
 
 export interface ConformanceCheck {
@@ -211,6 +214,72 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
       assert(q.totalBytes === null || q.totalBytes > 0, `quota answered ${JSON.stringify(q)}`);
     }),
   ];
+
+  checks.push(
+    check("a stream is written whole and proven by its checksum", async (dir) => {
+      const body = sampleBytes(300_000, 7);
+      const w = await writeStream(a, `${dir}/stream.bin`, new Blob([new Uint8Array(body)]).stream(), { sizeBytes: body.byteLength, contentType: "application/octet-stream" });
+      try {
+        assert(w.proven !== false, "the provider's checksum says it holds other bytes");
+        assert(w.sha256 === hashOf("sha256", body), "the stream was hashed wrong");
+        assert(same(await bytesOf(await a.get(w.stored.path), "get"), body), "get returned other bytes");
+      } finally {
+        await a.delete(w.stored.path);
+      }
+    }),
+  );
+
+  assert(a.capabilities.uploadSession === Boolean(a.startUpload), "capabilities.uploadSession does not match startUpload");
+  assert(a.capabilities.presign === Boolean(a.presign), "capabilities.presign does not match presign");
+
+  if (a.startUpload) {
+    const type = "application/octet-stream";
+    checks.push(
+      check("a file in several parts is published whole", async (dir) => {
+        const probe = await a.startUpload!(`${dir}/size.bin`, { sizeBytes: 20 * 1024 * 1024, contentType: type });
+        await probe.abort();
+        const body = sampleBytes(probe.partBytes * 2 + 12_345, 8);
+        const w = await writeStream(a, `${dir}/parts.bin`, new Blob([new Uint8Array(body)]).stream(), { sizeBytes: body.byteLength, contentType: type });
+        try {
+          assert(w.proven !== false, "the provider's checksum says it holds other bytes");
+          assert(w.stored.sizeBytes === body.byteLength, `reported ${w.stored.sizeBytes} bytes, wrote ${body.byteLength}`);
+          const h = await a.head(w.stored.path);
+          assert(h?.sizeBytes === body.byteLength, `head reported ${h?.sizeBytes} bytes`);
+          assert(h.providerChecksum === w.stored.providerChecksum, "head's checksum is not the upload's");
+          assert(hashOf("sha256", await bytesOf(await a.get(w.stored.path), "get")) === w.sha256, "get returned other bytes");
+        } finally {
+          await a.delete(w.stored.path);
+        }
+      }),
+      check("an aborted upload leaves nothing", async (dir) => {
+        const u = await a.startUpload!(`${dir}/aborted.bin`, { sizeBytes: 20 * 1024 * 1024, contentType: type });
+        await u.write(sampleBytes(u.partBytes, 9));
+        await u.abort();
+        const { entries } = await listAll(`${dir}/`);
+        assert(entries.length === 0, `the listing shows ${entries.map((e) => e.name).join(", ")}`);
+      }),
+    );
+  }
+
+  if (a.presign) {
+    const fetchFn = opts.fetchFn ?? defaultFetch;
+    checks.push(
+      check("presigned URLs read and write without a credential", async (dir, put) => {
+        const body = sampleBytes(2_000, 11);
+        const s = await put(`${dir}/signed (1).bin`, body);
+        const got = await fetchFn(await a.presign!(s.path, { method: "GET", expiresIn: 60 }));
+        assert(got.ok, `the read URL answered ${got.status}`);
+        assert(same(new Uint8Array(await got.arrayBuffer()), body), "the read URL returned other bytes");
+        const next = sampleBytes(1_500, 12);
+        const wrote = await fetchFn(await a.presign!(s.path, { method: "PUT", expiresIn: 60 }), { method: "PUT", body: new Uint8Array(next) });
+        assert(wrote.ok, `the write URL answered ${wrote.status}`);
+        assert(same(await bytesOf(await a.get(s.path), "get"), next), "the write URL did not change the file");
+        const tampered = (await a.presign!(s.path, { method: "GET", expiresIn: 60 })).replace(/.$/, (c) => (c === "0" ? "1" : "0"));
+        const refused = await fetchFn(tampered);
+        assert(refused.status === 403, `a tampered URL answered ${refused.status}`);
+      }),
+    );
+  }
 
   if (opts.denied) {
     const denied = opts.denied;

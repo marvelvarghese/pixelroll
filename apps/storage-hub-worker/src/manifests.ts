@@ -2,54 +2,36 @@
 // manifests"). What a provider is, how it connects, what it guarantees. The
 // console builds its "Add connection" form from these; storage-hub builds an
 // adapter from a manifest plus a credential minted from custody.
+import type { StorageProviderManifest } from "@saas/contracts/photos";
+import { DRIVE_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS } from "@saas/storage-adapters";
 
-export interface ManifestField {
-  key: string;
-  label: string;
-  secret: boolean;
-  required: boolean;
-  placeholder?: string;
-}
-
-export interface StorageManifest {
+export interface StorageManifest extends StorageProviderManifest {
   id: "s3-compatible" | "google-drive";
-  displayName: string;
-  /** keys: fields typed into the console; oauth: a consent redirect. */
-  connect: "keys" | "oauth";
-  fields: ManifestField[];
-  checksumKind: "etag" | "md5";
-  /** Can the provider report its own quota? */
-  reportsQuota: boolean;
-  /** Failure-domain defaults, for spread (design §1.4). */
-  failureDomain: { provider: string };
-  notes: string;
 }
 
 export const MANIFESTS: StorageManifest[] = [
   {
     id: "s3-compatible",
-    displayName: "S3-compatible bucket (R2, S3, B2, MinIO)",
+    displayName: "S3-compatible bucket",
     connect: "keys",
     fields: [
-      { key: "endpoint", label: "Endpoint", secret: false, required: true, placeholder: "https://<account>.r2.cloudflarestorage.com" },
+      { key: "endpoint", label: "Endpoint", secret: false, required: true, placeholder: "https://s3.example.com" },
       { key: "bucket", label: "Bucket", secret: false, required: true },
       { key: "region", label: "Region", secret: false, required: false, placeholder: "auto" },
       { key: "accessKeyId", label: "Access key ID", secret: true, required: true },
       { key: "secretAccessKey", label: "Secret access key", secret: true, required: true },
     ],
-    checksumKind: "etag",
-    reportsQuota: false,
-    failureDomain: { provider: "s3" },
-    notes: "Path-style requests signed with SigV4. Use a key scoped to this one bucket.",
+    capabilities: S3_CAPABILITIES,
+    presets: S3_PRESETS.map(({ id, label, endpoint, region, variables, notes }) => ({ id, label, endpoint, region, variables, notes })),
+    notes: "Path-style requests signed with SigV4. Use a key scoped to this one bucket. S3 reports no quota: set a cap to have one.",
   },
   {
     id: "google-drive",
     displayName: "Google Drive",
     connect: "oauth",
     fields: [],
-    checksumKind: "md5",
-    reportsQuota: true,
-    failureDomain: { provider: "google" },
+    capabilities: DRIVE_CAPABILITIES,
+    presets: [],
     notes: "Asks for the drive.file scope only: PixelRoll sees the files it creates, nothing else in the Drive.",
   },
 ];

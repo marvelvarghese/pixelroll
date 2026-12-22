@@ -44,6 +44,13 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "57629195091629e64d4909f12b59953eb1f0135ae15eed2f341eae9dc16d81d9",
       description: "Immich sign-in: app passwords (PBKDF2), one-time OAuth codes, and app users per server",
     },
+    {
+      id: "photos_control_005_connection_probes",
+      context: "storage",
+      path: "photos-control/005_connection_probes/up.sql",
+      checksum: "c4755530bad39bcb778e95f5fa37d5f1f5d26519c6fe7021b475086ba63f3de7",
+      description: "Connection probes: what each check of a storage connection found",
+    },
   ],
 };
 

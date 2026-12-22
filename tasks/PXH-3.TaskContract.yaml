@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-3
+  title: "S3 presets and the connection probe"
+spec:
+  goal: "Connecting a known S3 service needs only its region or account ID, and an owner can check that a connection works."
+  affects:
+    - "packages/storage-adapters/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "GET …/storage/providers on stage lists the R2, AWS, B2, Wasabi, Storj, IDrive e2, Hetzner, Scaleway, GCS, MinIO, Garage and Ceph presets and each provider's capabilities."
+    - "POST …/connections/{con}:probe checks the credential, quota, latency and a write, stores each result, and reports quota from the cap and the checksum kind."
+    - "Only an owner or admin of the workspace can add, change, check or remove a connection; other members can read, and non-members get 404."
+    - "Migration photos_control_005 is applied on stage and prod."
+    - "An R2 and a B2 connection on stage pass :probe (needs the owner's buckets)."
+  gates: []

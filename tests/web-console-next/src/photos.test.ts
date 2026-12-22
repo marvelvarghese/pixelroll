@@ -3,15 +3,18 @@ import {
   copiesLabel,
   copiesTone,
   defaultRole,
+  fillPreset,
   formatBytes,
   photosErrorMessage,
+  presetProblems,
+  probeSummary,
   readConnectReturn,
   s3Problems,
   totalPhotos,
   EMPTY_S3,
 } from "@web-console-next/components/photos/photos";
 import { buildNavSections } from "@web-console-next/components/shell/nav-items";
-import type { StorageConnection } from "@saas/contracts/photos";
+import type { ConnectionProbeReport, StorageConnection } from "@saas/contracts/photos";
 
 const conn = (role: StorageConnection["role"], state: StorageConnection["state"] = "active") => ({ role, state }) as StorageConnection;
 
@@ -95,4 +98,32 @@ describe("Immich OAuth confirmation", () => {
     expect(readAuthorizeRequest("?server=home&redirect_uri=https%3A%2F%2Fevil.test")).toBeNull();
     expect(readAuthorizeRequest("?server=..&redirect_uri=app.immich%3A%2F%2F%2Foauth-callback")).toBeNull();
   });
+});
+
+describe("S3 presets in the connection form", () => {
+  const aws = { id: "aws", label: "Amazon S3", endpoint: "https://s3.{region}.amazonaws.com", region: "{region}", variables: [{ key: "region", label: "Region", placeholder: "" }], notes: "" };
+  const minio = { id: "minio", label: "MinIO", endpoint: null, region: "us-east-1", variables: [], notes: "" };
+  const other = { ...minio, id: "other", region: "auto" };
+
+  it("fill in the endpoint and region", () => {
+    expect(fillPreset({ ...EMPTY_S3, variables: { region: " EU-West-1 " } }, aws)).toEqual({ endpoint: "https://s3.eu-west-1.amazonaws.com", region: "eu-west-1" });
+    expect(fillPreset({ ...EMPTY_S3, endpoint: "https://m.example" }, minio)).toEqual({ endpoint: "https://m.example", region: "us-east-1" });
+    expect(fillPreset({ ...EMPTY_S3, endpoint: "https://m.example", region: "home" }, other)).toEqual({ endpoint: "https://m.example", region: "home" });
+  });
+
+  it("say what is missing", () => {
+    expect(presetProblems(EMPTY_S3, aws)).toEqual(["Enter the region."]);
+    expect(presetProblems({ ...EMPTY_S3, variables: { region: "a/b" } }, aws)).toEqual(["Enter the region."]);
+    expect(presetProblems(EMPTY_S3, minio)).toEqual([]);
+  });
+});
+
+describe("connection check result", () => {
+  const r = (ok: boolean, error: string | null): ConnectionProbeReport => ({ connection: { label: "R2" } as StorageConnection, ok, checksumKind: "etag", quota: { usedBytes: null, totalBytes: null, source: "none" }, probes: [{ id: "prb_1", kind: "latency", ok, latencyMs: 42, error, at: "" }] });
+  it.each([
+    [r(true, null), "R2 works and answered in 42 ms."],
+    [r(false, "auth: x"), "R2 no longer accepts its credentials. Reconnect it."],
+    [r(false, "throttled: x"), "R2 is limiting requests right now. Try again in a few minutes."],
+    [r(false, "unavailable: x"), "R2 did not answer as expected. Try again in a few minutes."],
+  ])("%#", (report, line) => expect(probeSummary(report)).toBe(line));
 });

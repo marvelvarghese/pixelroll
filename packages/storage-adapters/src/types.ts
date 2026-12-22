@@ -19,6 +19,8 @@ export interface StoredObject {
   sha256?: string | null;
   /** Epoch ms. */
   modifiedAt?: number | null;
+  /** The adapter itself proved the provider holds these bytes (a multipart ETag it could recompute). */
+  verified?: boolean;
 }
 
 export interface FileEntry extends StoredObject {
@@ -56,6 +58,30 @@ export interface GetOptions {
   range?: ByteRange;
 }
 
+/**
+ * A file written in parts, in order. Every part but the last holds exactly
+ * `partBytes`; `complete` publishes the file, `abort` drops what was sent.
+ */
+export interface UploadSession {
+  readonly partBytes: number;
+  write(part: Uint8Array): Promise<void>;
+  complete(): Promise<StoredObject>;
+  abort(): Promise<void>;
+}
+
+export interface UploadOptions {
+  sizeBytes: number;
+  contentType: string;
+  /** Kept beside the object where the provider stores metadata, when the caller already knows it. */
+  sha256?: string;
+}
+
+export interface PresignOptions {
+  method: "GET" | "PUT";
+  /** Seconds, 1 to 604,800 (7 days). */
+  expiresIn: number;
+}
+
 /** What a provider can do; the manifest shows it and the governor starts from its hint. */
 export interface AdapterCapabilities {
   checksumKind: ChecksumKind;
@@ -90,6 +116,10 @@ export interface StorageAdapter {
   list(opts?: ListOptions): Promise<ListPage>;
   /** Null when the provider does not report one. */
   quota(): Promise<Quota | null>;
+  /** With `capabilities.uploadSession`: files too big for one `put`. */
+  startUpload?(key: string, opts: UploadOptions): Promise<UploadSession>;
+  /** With `capabilities.presign`: a URL that needs no credential. `path` is as `put` returns it. */
+  presign?(path: string, opts: PresignOptions): Promise<string>;
 }
 
 /** Why a provider call failed, in the terms the governor and the API act on. */
