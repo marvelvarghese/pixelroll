@@ -24,7 +24,8 @@
       "workers_dev": true,
       "vars": {
         "ENVIRONMENT": "stage",
-        "PUBLIC_GATEWAY_URL": "https://pixelroll-immich-gateway-worker-stage.cookpool.workers.dev"
+        "PUBLIC_GATEWAY_URL": "https://pixelroll-immich-gateway-worker-stage.cookpool.workers.dev",
+        "CONSOLE_URL": "https://pixelroll-web-console-next-stage.cookpool.workers.dev"
       },
       "d1_databases": [
         {
@@ -72,7 +73,8 @@
       "workers_dev": true,
       "vars": {
         "ENVIRONMENT": "prod",
-        "PUBLIC_GATEWAY_URL": "https://pixelroll-immich-gateway-worker-prod.cookpool.workers.dev"
+        "PUBLIC_GATEWAY_URL": "https://pixelroll-immich-gateway-worker-prod.cookpool.workers.dev",
+        "CONSOLE_URL": "https://pixelroll-web-console-next-prod.cookpool.workers.dev"
       },
       "d1_databases": [
         {

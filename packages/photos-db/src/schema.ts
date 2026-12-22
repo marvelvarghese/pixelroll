@@ -20,6 +20,9 @@ export const CONTROL_TABLES = {
   immich_server_library: ["tenant_id", "server_id", "library_id", "as_default"],
   immich_server_member: ["tenant_id", "server_id", "user_id", "role"],
   immich_session: ["id", "tenant_id", "server_id", "user_id", "token_hash", "device_id", "device_type", "last_seen_at", "created_at"],
+  immich_app_password: ["id", "tenant_id", "server_id", "user_id", "email", "label", "password_hash", "created_at", "last_used_at"],
+  immich_oauth_code: ["code_hash", "tenant_id", "server_id", "user_id", "email", "redirect_uri", "code_challenge", "expires_at"],
+  immich_user: ["tenant_id", "server_id", "user_id", "email", "name", "created_at"],
   immich_api_key: ["id", "tenant_id", "server_id", "user_id", "key_hash", "name", "permissions", "created_at"],
   storage_scrub_run: ["id", "tenant_id", "kind", "started_at", "finished_at", "checked", "ok", "missing", "mismatch", "errors", "repaired"],
   storage_transfer: [

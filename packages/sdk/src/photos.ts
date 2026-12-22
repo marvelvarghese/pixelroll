@@ -149,6 +149,14 @@ export interface ImmichServer {
   createdAt: string;
 }
 
+export interface ImmichAppPassword {
+  id: string;
+  label: string;
+  email: string;
+  createdAt: string;
+  lastUsedAt?: string | null;
+}
+
 export interface ImmichSession {
   id: string;
   userId: string;
@@ -192,6 +200,25 @@ export class ImmichServersClient {
 
   sessions(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichSession[]> {
     return this.transport.request({ method: "GET", path: `${this.base(orgId)}/${encodeURIComponent(id)}/sessions` }, opts);
+  }
+
+  /** The signed-in user's app passwords for this server (labels only). */
+  appPasswords(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichAppPassword[]> {
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/${encodeURIComponent(id)}/app-passwords` }, opts);
+  }
+
+  /** Creates an app password; the response is the only time it is shown. */
+  createAppPassword(orgId: string, id: string, label: string, opts: RequestOptions = {}): Promise<ImmichAppPassword & { password: string }> {
+    return this.transport.request({ method: "POST", path: `${this.base(orgId)}/${encodeURIComponent(id)}/app-passwords`, body: { label } }, opts);
+  }
+
+  deleteAppPassword(orgId: string, id: string, passwordId: string, opts: RequestOptions = {}): Promise<{ id: string; deleted: true }> {
+    return this.transport.request({ method: "DELETE", path: `${this.base(orgId)}/${encodeURIComponent(id)}/app-passwords/${encodeURIComponent(passwordId)}` }, opts);
+  }
+
+  /** Approves the app's "Login with OAuth": returns where to send the browser back to the app. */
+  approveOAuth(orgId: string, id: string, input: { redirectUri: string; state?: string; codeChallenge?: string }, opts: RequestOptions = {}): Promise<{ redirect: string }> {
+    return this.transport.request({ method: "POST", path: `${this.base(orgId)}/${encodeURIComponent(id)}/oauth-codes`, body: input }, opts);
   }
 
   revokeSession(orgId: string, id: string, sessionId: string, opts: RequestOptions = {}): Promise<{ id: string; revoked: true }> {

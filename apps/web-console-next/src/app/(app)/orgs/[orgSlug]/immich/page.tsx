@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useParams } from "next/navigation";
 import { Smartphone, Pause, Play, Trash2 } from "lucide-react";
-import type { ImmichServer, ImmichSession } from "@saas/sdk";
+import type { ImmichAppPassword, ImmichServer, ImmichSession } from "@saas/sdk";
 import { OrgScope } from "@/components/shell/org-scope";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -155,6 +155,7 @@ function Server({ orgId, server, onChange }: { orgId: string; server: ImmichServ
               <li key={s}>{s}</li>
             ))}
           </ol>
+          <AppPasswords orgId={orgId} serverId={server.id} />
           <div>
             <h3 className="mb-1 text-sm font-medium">Signed-in devices</h3>
             {sessions === null ? (
@@ -177,5 +178,58 @@ function Server({ orgId, server, onChange }: { orgId: string; server: ImmichServ
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function AppPasswords({ orgId, serverId }: { orgId: string; serverId: string }) {
+  const { client } = useSession();
+  const [list, setList] = React.useState<ImmichAppPassword[] | null>(null);
+  const [fresh, setFresh] = React.useState<{ email: string; password: string } | null>(null);
+  const [label, setLabel] = React.useState("");
+  const load = React.useCallback(async () => {
+    const r = await wrap(() => client.immichServers.appPasswords(orgId, serverId));
+    setList(r.ok ? r.data : []);
+  }, [client, orgId, serverId]);
+  React.useEffect(() => {
+    void load();
+  }, [load]);
+  const create = async () => {
+    const r = await wrap(() => client.immichServers.createAppPassword(orgId, serverId, label.trim() || "Immich app"));
+    if (r.ok) setFresh({ email: r.data.email, password: r.data.password });
+    setLabel("");
+    await load();
+  };
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-medium">App passwords</h3>
+      <p className="text-xs text-muted-foreground">PixelRoll signs you in with an emailed code, so the app needs a password of its own. Make one per phone.</p>
+      {fresh && (
+        <div role="status" className="rounded-md border border-success/40 bg-success/10 p-3 text-sm">
+          <p className="mb-1">Sign in to the app with <strong>{fresh.email}</strong> and this password. It is shown only once.</p>
+          <div className="flex items-center gap-2">
+            <code className="rounded bg-muted px-2 py-1 text-base tracking-wide">{fresh.password}</code>
+            <CopyButton value={fresh.password} />
+          </div>
+        </div>
+      )}
+      <div className="flex flex-wrap items-end gap-2">
+        <Input aria-label="App password name" className="w-48" placeholder="My phone" value={label} onChange={(e) => setLabel(e.target.value)} />
+        <Button size="sm" onClick={() => void create()}>
+          Create app password
+        </Button>
+      </div>
+      {list && list.length > 0 && (
+        <ul className="space-y-1 text-sm">
+          {list.map((p) => (
+            <li key={p.id} className="flex items-center gap-2">
+              {p.label} · {p.lastUsedAt ? `last used ${new Date(p.lastUsedAt).toLocaleDateString()}` : "not used yet"}
+              <Button variant="link" size="sm" onClick={() => void wrap(() => client.immichServers.deleteAppPassword(orgId, serverId, p.id)).then(load)}>
+                Delete
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

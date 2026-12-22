@@ -37,6 +37,13 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "a37a39f451f630ad313a5068ecd20a584da47e827daf7f3dac75b078c565bbea",
       description: "Virtual Immich servers: servers, their libraries and members, hashed sessions and API keys",
     },
+    {
+      id: "photos_control_004_immich_auth",
+      context: "photos",
+      path: "photos-control/004_immich_auth/up.sql",
+      checksum: "57629195091629e64d4909f12b59953eb1f0135ae15eed2f341eae9dc16d81d9",
+      description: "Immich sign-in: app passwords (PBKDF2), one-time OAuth codes, and app users per server",
+    },
   ],
 };
 
