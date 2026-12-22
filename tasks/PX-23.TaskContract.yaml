@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-23
+  title: "CI checks the fleet's rules on every pull request, not only when the suite itself changes"
+spec:
+  goal: "A pull request that makes a Worker public, binds a service without its dependsOn edge, or lets the public gateway trust actor headers fails CI, whichever files it changes."
+  affects:
+    - ".github/workflows/fleet-rules.yml"
+    - "CONTRIBUTING.md"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "The Fleet rules workflow runs tests/config-worker and tests/photos-worker on every pull request and on main."
+    - "It runs and passes on this PR, which changes neither suite nor any Worker."
+    - "Each drift fails its suite when tried: a missing dependsOn edge, an internal Worker made public, and the gateway trusting actor headers on its public address."
+  gates: []
