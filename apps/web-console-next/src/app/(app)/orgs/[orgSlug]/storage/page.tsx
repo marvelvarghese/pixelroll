@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Activity, HardDrive, Cloud, Trash2 } from "lucide-react";
+import { Activity, ChevronRight, HardDrive, Cloud } from "lucide-react";
 import type { StorageConnection, StorageHealth, StorageProviderManifest } from "@saas/contracts/photos";
 import { OrgScope } from "@/components/shell/org-scope";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,14 +23,15 @@ import {
   PROVIDER_NAMES,
   ROLE_HELP,
   ROLE_LABEL,
+  connectionStatus,
   defaultRole,
   fillPreset,
-  formatBytes,
   photosErrorMessage,
   presetProblems,
   probeSummary,
   readConnectReturn,
   s3Problems,
+  spaceOf,
   type S3Form,
 } from "@/components/photos/photos";
 
@@ -162,13 +164,6 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
     await load();
   };
 
-  const remove = async (c: StorageConnection) => {
-    if (!window.confirm(`Remove ${c.label}? PixelRoll stops using it; the files on it stay where they are.`)) return;
-    const r = await wrap(() => client.photos.removeConnection(orgId, c.id));
-    if (!r.ok) setError(photosErrorMessage(r.error.code, r.error.message));
-    await load();
-  };
-
   return (
     <div className="space-y-6">
       <div>
@@ -202,20 +197,28 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Connection</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead>Used</TableHead>
+                  <TableHead className="hidden sm:table-cell">Role</TableHead>
+                  <TableHead className="hidden sm:table-cell">Used</TableHead>
                   <TableHead>Health</TableHead>
-                  <TableHead className="w-24" />
+                  <TableHead className="hidden w-24 sm:table-cell" />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {conns.map((c) => (
+                {conns.map((c) => {
+                  const status = connectionStatus(c);
+                  return (
                   <TableRow key={c.id}>
                     <TableCell>
-                      <div className="font-medium">{c.label}</div>
+                      <Link className="font-medium hover:underline" href={`/orgs/${slug}/storage/${c.id}`}>
+                        {c.label}
+                      </Link>
                       <div className="text-xs text-muted-foreground">{[PROVIDER_NAMES[c.provider] ?? c.provider, c.account, c.access === "full" ? "reads everything" : null].filter(Boolean).join(" · ")}</div>
+                      {/* On a phone, what the hidden columns say. */}
+                      <div className="text-xs text-muted-foreground sm:hidden">
+                        {ROLE_LABEL[c.role]} · {spaceOf(c).text}
+                      </div>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="hidden sm:table-cell">
                       <Select value={c.role} onValueChange={(v) => void changeRole(c, v as StorageConnection["role"])}>
                         <SelectTrigger className="w-32" aria-label={`Role of ${c.label}`}>
                           <SelectValue />
@@ -229,26 +232,23 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
                         </SelectContent>
                       </Select>
                     </TableCell>
-                    <TableCell className="text-sm">{c.capBytes ? `${formatBytes(c.quotaUsed ?? 0)} of ${formatBytes(c.capBytes)}` : formatBytes(c.quotaUsed)}</TableCell>
+                    <TableCell className="hidden text-sm sm:table-cell">{spaceOf(c).text}</TableCell>
                     <TableCell>
-                      {c.state === "paused" ? (
-                        <Badge variant="secondary">Paused</Badge>
-                      ) : c.breaker === "open" ? (
-                        <Badge variant="destructive">Not responding</Badge>
-                      ) : (
-                        <Badge variant="success">Healthy</Badge>
-                      )}
+                      <Badge variant={status.tone}>{status.label}</Badge>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
+                    <TableCell className="hidden whitespace-nowrap sm:table-cell">
                       <Button variant="ghost" size="icon" aria-label={`Check ${c.label}`} disabled={checking !== null} onClick={() => void check(c)}>
                         <Activity className={checking === c.id ? "h-4 w-4 animate-pulse" : "h-4 w-4"} />
                       </Button>
-                      <Button variant="ghost" size="icon" aria-label={`Remove ${c.label}`} onClick={() => void remove(c)}>
-                        <Trash2 className="h-4 w-4" />
+                      <Button asChild variant="ghost" size="icon">
+                        <Link aria-label={`Manage ${c.label}`} href={`/orgs/${slug}/storage/${c.id}`}>
+                          <ChevronRight className="h-4 w-4" />
+                        </Link>
                       </Button>
                     </TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
           )}

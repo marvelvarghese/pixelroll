@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-10
+  title: "Connection management routes and limits"
+spec:
+  goal: "An owner or admin can reconnect, pause, limit, prioritise, drain and remove a storage connection from its own page, without losing the copies on it, and nobody can have more connections than the server allows."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "POST …/connections/{con}:reauth replaces a credential only with one that reaches the copies the connection holds, and closes its breaker."
+    - "PATCH changes label, role, mode, tier, limit, priority, place and pause, and refuses bad values by field."
+    - "A draining connection gets no new copy and can be removed once it holds none."
+    - "A 51st connection for one person, counted over their workspaces, and a 21st in one pool are refused with the configured limit."
+    - "Each route answers 403 to a viewer and 404 to another workspace."
+    - "The console's connection page works on a desktop and on a phone."
+    - "Migration photos_control_007 is applied on stage and prod."
+  gates: []

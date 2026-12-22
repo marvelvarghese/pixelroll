@@ -104,6 +104,18 @@ export async function listTenantIds(env: ShardEnv): Promise<string[]> {
   return rows.results.map((r) => r.id);
 }
 
+/**
+ * How many storage connections a person has, in every workspace, for the limit
+ * per person. A number about the caller alone: nothing of a tenant is read out.
+ */
+export async function countConnectionsOf(env: ShardEnv, actorId: string): Promise<number> {
+  const row = await controlDb(env)
+    .prepare("SELECT count(*) AS n FROM storage_connection_health h JOIN storage_connection c ON c.id = h.connection_id WHERE h.created_by = ? AND c.state <> 'removed'")
+    .bind(actorId)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
 export interface ImmichServerRow {
   id: string;
   tenant_id: string;

@@ -1,4 +1,4 @@
-import { controlScope, indexScope, newId, resolveTenant, type TenantContext } from "@saas/photos-db";
+import { controlScope, newId, resolveTenant, type TenantContext } from "@saas/photos-db";
 import type { StorageConnection } from "@saas/contracts/photos";
 import { createDriveFolder, s3PresetForEndpoint } from "@saas/storage-adapters";
 import { adapterFrom, CustodyError, mintCredential, revokeCredential, storeCredential } from "./custody.js";
@@ -6,19 +6,19 @@ import { audit } from "./alerts.js";
 import type { Env } from "./env.js";
 import { saveHealth } from "./health.js";
 import { errorResponse, successResponse } from "./http.js";
+import { overLimit } from "./limits.js";
 import { manifest, MANIFESTS } from "./manifests.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { DEFAULT_POOL } from "./store.js";
 
-// Storage connections (design §2.2, §3; PX-16): list, add (S3 keys, or a
-// Google Drive grant from the OAuth callback), change, remove. Adding one
+// Storage connections (design §2.2, §3; PX-16): list and add. Adding one
 // proves it works: a small file is written and deleted before the row exists.
+// What is done to one that exists is in manage.ts.
 
 export const CONNECTIONS_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections$/;
-export const CONNECTION_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/(con_[0-9A-HJKMNP-TV-Z]{26})$/;
 /** Who runs a provider, for spreading copies: one outage or one lost account takes all of it. */
 const COMPANY: Record<string, string> = { "google-drive": "google", onedrive: "microsoft" };
-const ROLES = ["primary", "backup", "spare"] as const;
+export const ROLES = ["primary", "backup", "spare"] as const;
 export const CHECK_KEY = ".pixelroll/connection-check";
 
 export interface ConnectionRow {
@@ -49,12 +49,37 @@ export interface HealthRow {
   checked_at: number | null;
 }
 
+/** Where a connection's copies would be lost together, and the account and access it was made with. */
+export interface Domain {
+  provider?: string;
+  account?: string;
+  location?: string;
+  access?: string;
+}
+
+export const domainOfRow = (r: Pick<ConnectionRow, "failure_domain">): Domain => JSON.parse(r.failure_domain || "{}") as Domain;
+
+/** The failure domain a credential's facts describe. */
+export function domainOf(provider: string, facts: Record<string, unknown>, ref: string): Domain {
+  if (provider === "s3-compatible") {
+    // Two regions of one service are one provider in different places, so a
+    // known service is named by its preset, not by its host.
+    const host = new URL(String(facts.endpoint)).host;
+    return { provider: `s3:${s3PresetForEndpoint(String(facts.endpoint))?.id ?? host}`, account: `${host}/${String(facts.bucket)}`, location: host };
+  }
+  if (provider === "webdav") {
+    const host = new URL(String(facts.url)).host;
+    return { provider: `webdav:${host}`, account: `${String(facts.username)}@${host}`, location: host };
+  }
+  return { provider: COMPANY[provider] ?? provider, account: typeof facts.accountEmail === "string" ? facts.accountEmail : ref, access: typeof facts.access === "string" ? facts.access : "app" };
+}
+
 export function healthOf(env: Env, ctx: TenantContext, connectionId: string): Promise<HealthRow | null> {
   return controlScope(env, ctx).first<HealthRow>("storage_connection_health", { connection_id: connectionId });
 }
 
 export function toWire(r: ConnectionRow, h: HealthRow | null = null): StorageConnection {
-  const domain = JSON.parse(r.failure_domain || "{}") as { account?: string; access?: string };
+  const domain = domainOfRow(r);
   const oauth = manifest(r.provider)?.connect === "oauth";
   return {
     id: r.id,
@@ -74,6 +99,7 @@ export function toWire(r: ConnectionRow, h: HealthRow | null = null): StorageCon
     breakerReason: r.breaker === "closed" ? null : (h?.breaker_reason ?? null),
     latencyMs: h?.latency_ms ?? null,
     checkedAt: h?.checked_at ? new Date(h.checked_at).toISOString() : null,
+    failureDomain: { provider: domain.provider ?? null, location: domain.location ?? null },
     quotaUsed: r.quota_used,
     quotaTotal: r.quota_total,
     state: r.state,
@@ -88,12 +114,12 @@ export interface Actor {
   email: string | null;
 }
 
-async function tenant(env: Env, org: string, actorId: string, requestId: string): Promise<TenantContext | Response> {
+export async function tenant(env: Env, org: string, actorId: string, requestId: string): Promise<TenantContext | Response> {
   const ctx = await resolveTenant(env, org, actorId);
   return ctx ?? errorResponse("tenant_not_found", "Set up photos for this workspace first", 404, requestId);
 }
 
-function fail(err: unknown, requestId: string): Response {
+export function fail(err: unknown, requestId: string): Response {
   if (err instanceof CustodyError) return errorResponse(err.code, err.message, err.status, requestId);
   return errorResponse("connection_check_failed", `The connection did not accept a test file: ${err instanceof Error ? err.message : String(err)}`, 422, requestId);
 }
@@ -126,21 +152,22 @@ export async function handleConnections(request: Request, env: Env, org: string,
     return errorResponse("credential_in_use", "That sign-in is already a connection", 409, requestId);
   }
 
+  const refused = await overLimit(env, ctx, actorId, requestId);
+  if (refused) {
+    // The sign-in was for this connection alone.
+    if (typeof b.integrationRef === "string") await revokeCredential(env.INTEGRATIONS_WORKER, org, b.integrationRef, requestId).catch(() => undefined);
+    return refused;
+  }
+
   let ref: string | undefined;
   let rootPath = "";
-  let failureDomain: Record<string, string>;
+  let failureDomain: Domain;
   try {
     if (m.connect === "keys") {
       const stored = await storeCredential(env.INTEGRATIONS_WORKER, m.id, org, actorId, (b.credentials ?? {}) as Record<string, unknown>, requestId);
       ref = stored.ref;
       rootPath = typeof b.rootPath === "string" ? b.rootPath.replace(/^\/+|\/+$/g, "").slice(0, 200) : "pixelroll";
-      const host = new URL(String(stored.facts.endpoint ?? stored.facts.url)).host;
-      if (m.id === "s3-compatible") {
-        // Two regions of one service are one provider in different places, so a
-        // known service is named by its preset, not by its host.
-        const service = s3PresetForEndpoint(String(stored.facts.endpoint))?.id;
-        failureDomain = { provider: `s3:${service ?? host}`, account: `${host}/${String(stored.facts.bucket)}`, location: host };
-      } else failureDomain = { provider: `${m.id}:${host}`, account: `${String(stored.facts.username)}@${host}`, location: host };
+      failureDomain = domainOf(m.id, stored.facts, ref);
     } else {
       if (typeof b.integrationRef !== "string") return errorResponse("validation_failed", `integrationRef from the ${m.displayName} sign-in is required`, 400, requestId);
       ref = b.integrationRef;
@@ -150,7 +177,7 @@ export async function handleConnections(request: Request, env: Env, org: string,
       // are in their own folder already.
       if (m.id === "google-drive") rootPath = await createDriveFolder(minted.accessToken, "PixelRoll");
       else rootPath = m.id === "dropbox" && minted.facts.access === "full" ? "PixelRoll" : "";
-      failureDomain = { provider: COMPANY[m.id] ?? m.id, account: minted.facts.accountEmail ?? ref, access: minted.facts.access ?? "app" };
+      failureDomain = domainOf(m.id, minted.facts, ref);
     }
     // Prove it: write and delete a small file.
     const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);
@@ -185,64 +212,4 @@ export async function handleConnections(request: Request, env: Env, org: string,
   const row = (await scope.first<ConnectionRow>("storage_connection", { id }))!;
   await audit(env, ctx, "storage.connection.created", row, `Storage connection "${row.label}" added`, { actor, requestId, payload: { role: row.role } });
   return successResponse(toWire(row, await healthOf(env, ctx, id)), requestId, 201);
-}
-
-export async function handleConnection(request: Request, env: Env, org: string, connectionId: string, actor: Actor, requestId: string): Promise<Response> {
-  const actorId = actor.id;
-  const ctx = await tenant(env, org, actorId, requestId);
-  if (ctx instanceof Response) return ctx;
-  const scope = controlScope(env, ctx);
-  const row = await scope.first<ConnectionRow>("storage_connection", { id: connectionId, state: { not: "removed" } });
-  if (!row) return errorResponse("not_found", "No such connection", 404, requestId);
-
-  if (request.method === "GET") return successResponse(toWire(row, await healthOf(env, ctx, connectionId)), requestId);
-
-  if (request.method === "PATCH") {
-    const b = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
-    const patch: Record<string, string | number | null> = { updated_at: Date.now() };
-    if (typeof b.label === "string" && b.label.trim()) patch.label = b.label.trim().slice(0, 80);
-    if (b.role !== undefined) {
-      if (!ROLES.includes(b.role as (typeof ROLES)[number])) return errorResponse("validation_failed", "role is primary, backup or spare", 400, requestId);
-      if (row.role === "primary" && b.role !== "primary") {
-        const primaries = await scope.count("storage_connection", { role: "primary", state: { not: "removed" } });
-        if (primaries <= 1) return errorResponse("policy_invalid", "A library keeps at least one primary", 409, requestId);
-      }
-      patch.role = b.role as string;
-    }
-    if (b.capBytes !== undefined) patch.cap_bytes = Number.isInteger(b.capBytes) && (b.capBytes as number) > 0 ? (b.capBytes as number) : null;
-    if (b.priority !== undefined) {
-      if (!Number.isInteger(b.priority) || (b.priority as number) < 1 || (b.priority as number) > 9) return errorResponse("validation_failed", "priority is 1..9", 400, requestId);
-      patch.priority = b.priority as number;
-    }
-    if (b.state !== undefined) {
-      if (b.state !== "active" && b.state !== "paused") return errorResponse("validation_failed", "state is active or paused", 400, requestId);
-      patch.state = b.state;
-    }
-    await scope.update("storage_connection", { id: connectionId }, patch);
-    if (patch.cap_bytes !== undefined && env.POOL_LEDGER) {
-      const ledger = ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL);
-      const u = await ledger.call<{ usedBytes: number }>({ op: "usage", connectionId });
-      await ledger.call({ op: "set", connectionId, capBytes: patch.cap_bytes as number | null, usedBytes: u.usedBytes });
-    }
-    const changed = Object.keys(patch).filter((k) => k !== "updated_at");
-    if (changed.length) await audit(env, ctx, "storage.connection.updated", row, `Storage connection "${row.label}" changed`, { actor, requestId, payload: { changed } });
-    return successResponse(toWire((await scope.first<ConnectionRow>("storage_connection", { id: connectionId }))!, await healthOf(env, ctx, connectionId)), requestId);
-  }
-
-  if (request.method === "DELETE") {
-    const held = await indexScope(env, ctx).count("photos_replica", { connection_id: connectionId, state: { in: ["ok", "suspect", "pending"] } });
-    if (held > 0) return errorResponse("not_drained", `This connection still holds ${held} copies; drain it first`, 409, requestId);
-    if (row.role === "primary") {
-      const primaries = await scope.count("storage_connection", { role: "primary", state: { not: "removed" } });
-      const others = await scope.count("storage_connection", { state: { not: "removed" } });
-      if (primaries <= 1 && others > 1) return errorResponse("policy_invalid", "Make another connection primary first", 409, requestId);
-    }
-    await scope.update("storage_connection", { id: connectionId }, { state: "removed", updated_at: Date.now() });
-    await revokeCredential(env.INTEGRATIONS_WORKER, org, row.integration_ref, requestId).catch(() => undefined);
-    // Nobody is to be written to about a connection that is gone.
-    await saveHealth(env, ctx, connectionId, { alert_email: null });
-    await audit(env, ctx, "storage.connection.removed", row, `Storage connection "${row.label}" removed`, { actor, requestId });
-    return successResponse({ id: connectionId, state: "removed" }, requestId);
-  }
-  return errorResponse("unsupported", "Method not allowed", 405, requestId);
 }

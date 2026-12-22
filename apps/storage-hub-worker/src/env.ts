@@ -14,5 +14,8 @@ export interface Env extends ShardEnv {
   PLATFORM_DB?: D1Database;
   /** notifications-worker: "reconnect …" emails. */
   NOTIFICATIONS_WORKER?: Fetcher;
+  /** Limits on connections (limits.ts); the defaults are 50 per person and 20 per pool. */
+  MAX_CONNECTIONS_PER_USER?: string;
+  MAX_CONNECTIONS_PER_POOL?: string;
   ENVIRONMENT: string;
 }

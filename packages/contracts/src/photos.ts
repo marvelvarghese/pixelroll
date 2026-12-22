@@ -81,10 +81,32 @@ export interface StorageConnection {
   breakerReason: "auth" | "unavailable" | null;
   latencyMs: number | null;
   checkedAt: string | null;
+  /** What it shares a fate with; copies are spread across these. */
+  failureDomain: { provider: string | null; location: string | null };
   quotaUsed: number | null;
   quotaTotal: number | null;
   state: ConnectionState;
   createdAt: string;
+}
+
+/** GET …/storage/connections/{con} */
+export interface StorageConnectionDetail extends StorageConnection {
+  /** Copies of photos it holds; it can be removed once there are none. */
+  copies: number;
+}
+
+/** PATCH …/storage/connections/{con}: only what is to change. */
+export interface UpdateConnectionInput {
+  label?: string;
+  role?: ConnectionRole;
+  mode?: ConnectionMode;
+  tier?: ConnectionTier;
+  /** null for no limit. */
+  capBytes?: number | null;
+  /** 1 to 9; higher is preferred. */
+  priority?: number;
+  state?: "active" | "paused";
+  failureDomain?: { provider?: string; location?: string | null };
 }
 
 export type ProbeKind = "auth" | "quota" | "latency" | "write";

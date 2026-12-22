@@ -7,7 +7,9 @@ import { handleDryRun } from "./dry-run.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { handleObject, handleReadFirst, OBJECT_RE, READ_FIRST_RE } from "./objects.js";
 import { handleStore, STORE_RE } from "./store.js";
-import { CONNECTION_RE, CONNECTIONS_RE, handleConnection, handleConnections } from "./connections.js";
+import { CONNECTIONS_RE, handleConnections } from "./connections.js";
+import { overLimit } from "./limits.js";
+import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, REAUTH_RE } from "./manage.js";
 import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
@@ -144,6 +146,18 @@ export async function route(request: Request, env: Env): Promise<Response> {
     return handleConnection(request, env, conn[1]!, conn[2]!, { ...actor, email: request.headers.get("x-actor-email") || null }, requestId);
   }
 
+  const reauth = REAUTH_RE.exec(url.pathname);
+  const drain = DRAIN_RE.exec(url.pathname);
+  const act = reauth ?? drain;
+  if (act && actorId) {
+    if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    const actor = { id: actorId, type: request.headers.get("x-actor-subject-type") ?? "user" };
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, act[1]!, requestId, "manage");
+    if (denied) return denied;
+    const person = { ...actor, email: request.headers.get("x-actor-email") || null };
+    return reauth ? handleReauth(request, env, act[1]!, act[2]!, person, requestId) : handleDrain(env, act[1]!, act[2]!, person, requestId);
+  }
+
   const probe = PROBE_RE.exec(url.pathname);
   if (probe && actorId) {
     if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
@@ -171,8 +185,12 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (denied) return denied;
     const m = manifest(connect[2]!);
     if (m?.connect !== "oauth") return errorResponse("validation_failed", "Not a provider that connects by sign-in", 400, requestId);
-    const body = ((await request.json().catch(() => null)) ?? {}) as { returnTo?: unknown; access?: unknown };
+    const body = ((await request.json().catch(() => null)) ?? {}) as { returnTo?: unknown; access?: unknown; reconnect?: unknown };
     if (body.access !== undefined && !m.access.some((a) => a.id === body.access)) return errorResponse("validation_failed", `access is ${m.access.map((a) => a.id).join(" or ")}`, 400, requestId);
+    // Better said before the sign-in than after it. Reconnecting adds none.
+    const ctx = body.reconnect === true ? null : await resolveTenant(env, org, actorId);
+    const refused = ctx && (await overLimit(env, ctx, actorId, requestId));
+    if (refused) return refused;
     try {
       const out = await startOAuth(
         env.INTEGRATIONS_WORKER,
