@@ -36,6 +36,9 @@
       ],
       "@immich-gateway-worker/*": [
         "../../apps/immich-gateway-worker/src/*.ts"
+      ],
+      "@saas/storage-adapters": [
+        "../../packages/storage-adapters/src/index.ts"
       ]
     },
     "resolveJsonModule": true

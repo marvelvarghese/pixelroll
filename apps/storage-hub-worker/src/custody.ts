@@ -1,6 +1,4 @@
-import { DriveAdapter } from "./adapters/gdrive.js";
-import { S3Adapter } from "./adapters/s3.js";
-import type { StorageAdapter } from "./adapters/types.js";
+import { DriveAdapter, S3Adapter, type StorageAdapter } from "@saas/storage-adapters";
 
 // The custody client: storage-hub stores and mints credentials through
 // integrations-worker's internal routes (PX-12) and never keeps a secret.

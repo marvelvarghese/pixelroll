@@ -15,11 +15,13 @@
     "@cloudflare/workers-types": "^4.20250508.0",
     "@saas/eslint-config": "workspace:*",
     "@saas/tsconfig": "workspace:*",
+    "@types/node": "^20.17.0",
     "typescript": "^5.8.3",
     "wrangler": "^4.14.4"
   },
   "dependencies": {
     "@saas/contracts": "workspace:*",
-    "@saas/photos-db": "workspace:*"
+    "@saas/photos-db": "workspace:*",
+    "@saas/storage-adapters": "workspace:*"
   }
 }

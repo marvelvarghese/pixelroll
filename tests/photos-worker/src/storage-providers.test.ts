@@ -1,8 +1,7 @@
 import { route as hubRoute } from "@storage-hub-worker/router";
 import { adapterFrom, CustodyError, mintCredential } from "@storage-hub-worker/custody";
 import { MANIFESTS, manifest } from "@storage-hub-worker/manifests";
-import { S3Adapter } from "@storage-hub-worker/adapters/s3";
-import { DriveAdapter } from "@storage-hub-worker/adapters/gdrive";
+import { DriveAdapter, S3Adapter } from "@saas/storage-adapters";
 
 const ORG = "org_588df0a755204f96a6bf0da326e9daa0";
 const ORG_UUID = "588df0a7-5520-4f96-a6bf-0da326e9daa0";

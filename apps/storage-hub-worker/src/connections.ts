@@ -1,6 +1,6 @@
 import { controlScope, indexScope, newId, resolveTenant, type TenantContext } from "@saas/photos-db";
 import type { StorageConnection } from "@saas/contracts/photos";
-import { createDriveFolder } from "./adapters/gdrive.js";
+import { createDriveFolder } from "@saas/storage-adapters";
 import { adapterFrom, CustodyError, mintCredential, revokeCredential, storeS3Credential } from "./custody.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";

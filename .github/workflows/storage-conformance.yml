@@ -1,0 +1,84 @@
+name: Storage conformance
+
+# PXH-1: the storage adapters against real servers, not fakes: the same
+# conformance suite tests/storage-adapters runs in Jest, over the network.
+# Providers without a self-hosted server (Google Drive, …) are run by hand on a
+# real account; see tests/storage-adapters/docs/runbook.md.
+on:
+  pull_request:
+    paths:
+      - "packages/storage-adapters/**"
+      - "tests/storage-adapters/**"
+      - ".github/workflows/storage-conformance.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/storage-adapters/**"
+      - "tests/storage-adapters/**"
+      - ".github/workflows/storage-conformance.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: storage-conformance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  s3:
+    name: Storage conformance (S3 on MinIO)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      npm_config_store_dir: /home/runner/.pnpm-store
+      MINIO_VERSION: v0.0.0-20260212201848-7aac2a2c5b7c
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # The store ci.yml's lanes fill; restored here, never saved.
+      - uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-
+      - name: Install
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile --filter @saas/storage-adapters-tests...
+      # Neither Docker Hub nor quay.io serves MinIO images to anonymous pulls
+      # any more, so the server is built from its source at a pinned version
+      # (the Go checksum database verifies it) and the binary is cached.
+      - name: MinIO binary cache
+        id: minio
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/minio-bin
+          key: minio-${{ runner.os }}-${{ env.MINIO_VERSION }}
+      - uses: actions/setup-go@v5
+        if: steps.minio.outputs.cache-hit != 'true'
+        with:
+          go-version: stable
+          cache: false
+      - name: Build MinIO
+        if: steps.minio.outputs.cache-hit != 'true'
+        run: GOBIN=/home/runner/minio-bin go install "github.com/minio/minio@$MINIO_VERSION"
+      # A throwaway server on the runner: the credentials open nothing else.
+      - name: Start MinIO
+        env:
+          MINIO_ROOT_USER: conformance
+          MINIO_ROOT_PASSWORD: conformance-secret
+        run: |
+          mkdir -p "$RUNNER_TEMP/minio/conformance"
+          nohup /home/runner/minio-bin/minio server "$RUNNER_TEMP/minio" --address 127.0.0.1:9000 > "$RUNNER_TEMP/minio.log" 2>&1 &
+          for _ in $(seq 30); do curl -sf http://127.0.0.1:9000/minio/health/live && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/minio.log"; exit 1
+      - name: Conformance
+        env:
+          CONFORMANCE_PROVIDER: s3-compatible
+          CONFORMANCE_CONFIG: '{"endpoint":"http://127.0.0.1:9000","bucket":"conformance","region":"us-east-1","accessKeyId":"conformance","secretAccessKey":"conformance-secret","rootPath":"pixelroll"}'
+          CONFORMANCE_DENIED: '{"secretAccessKey":"wrong-secret"}'
+        run: pnpm --filter @saas/storage-adapters-tests test:live
