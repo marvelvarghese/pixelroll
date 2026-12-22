@@ -28,7 +28,7 @@ async function world() {
     await controlScope(env, ctx).insert("photos_library", { id: newId("lib"), name: "Photos", created_at: 1 });
   }
   const call = (org: string, path: string, init: RequestInit = {}) =>
-    route(new Request(`https://x/v1/organizations/${org}${path}`, { ...init, headers: { "x-actor-subject-id": "usr_1", "content-type": "application/json" } }), env as never);
+    route(new Request(`https://immich-gateway.internal/v1/organizations/${org}${path}`, { ...init, headers: { "x-actor-subject-id": "usr_1", "content-type": "application/json" } }), env as never);
   return { env, call };
 }
 const data = async <T>(r: Response) => ((await r.json()) as { data: T }).data;
@@ -42,6 +42,25 @@ describe("virtual Immich servers", () => {
     expect(s).toMatchObject({ slug: "family-photos", url: "https://gw.test/s/family-photos", appVersion: "v4.0.1", state: "active" });
     expect(s.libraryIds).toHaveLength(1);
     expect(await data<unknown[]>(await call(ORGS.a, "/immich-servers"))).toHaveLength(1);
+  });
+
+  it("ignores actor headers on the public address: platform routes answer only over api-edge's binding", async () => {
+    const { env } = await world();
+    const id = "/ims_01JFQ8Y0Z2K5N7R9T1V3X5Z7B9";
+    for (const path of ["", id, `${id}/sessions`, `${id}/app-passwords`, `${id}/oauth-codes`]) {
+      for (const method of ["GET", "POST"]) {
+        const r = await route(
+          new Request(`https://gw.test/v1/organizations/${ORGS.a}/immich-servers${path}`, {
+            method,
+            headers: { "x-actor-subject-id": "usr_1", "x-actor-email": "me@example.com", "content-type": "application/json" },
+            ...(method === "POST" ? { body: JSON.stringify({ name: "Mine" }) } : {}),
+          }),
+          env as never,
+        );
+        expect({ path, method, status: r.status }).toEqual({ path, method, status: 404 });
+        expect(((await r.json()) as { error: { message: string } }).error.message).toMatch(/^Route not found/);
+      }
+    }
   });
 
   it("allows one per workspace for now, and a slug only once across workspaces", async () => {

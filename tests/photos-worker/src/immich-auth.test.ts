@@ -36,7 +36,7 @@ async function world() {
   await controlScope(env, ctx).insert("photos_library", { id: newId("lib"), name: "Photos", created_at: 1 });
   const platform = (path: string, init: RequestInit = {}) =>
     route(
-      new Request(`https://x/v1/organizations/${ORG}${path}`, { ...init, headers: { "x-actor-subject-id": USER, "x-actor-email": "Me@Example.com", "content-type": "application/json" } }),
+      new Request(`https://immich-gateway.internal/v1/organizations/${ORG}${path}`, { ...init, headers: { "x-actor-subject-id": USER, "x-actor-email": "Me@Example.com", "content-type": "application/json" } }),
       env as never,
     );
   const app = (path: string, init: RequestInit = {}) => route(new Request(`https://gw.test/s/home/api${path}`, init), env as never);

@@ -120,7 +120,7 @@ function world() {
     PHOTOS_WORKER: { fetch: (u: string, init?: RequestInit) => photos(new Request(u, init), photosEnv as never) } as unknown as Fetcher,
   };
   const platform = (path: string, init: RequestInit = {}) =>
-    gateway(new Request(`https://x/v1/organizations/${ORG}${path}`, { ...init, headers: { "x-actor-subject-id": USER, "x-actor-email": "me@example.com", "content-type": "application/json" } }), gwEnv as never);
+    gateway(new Request(`https://immich-gateway.internal/v1/organizations/${ORG}${path}`, { ...init, headers: { "x-actor-subject-id": USER, "x-actor-email": "me@example.com", "content-type": "application/json" } }), gwEnv as never);
   const app = (path: string, init: RequestInit = {}) => gateway(new Request(`https://gw.test/s/home/api${path}`, init), gwEnv as never);
   const call = (worker: "photos" | "hub", path: string, init: RequestInit = {}) => {
     const req = new Request(`https://x/v1/organizations/${ORG}${path}`, { ...init, headers: { "x-actor-subject-id": USER, ...(init.headers as Record<string, string>) } });

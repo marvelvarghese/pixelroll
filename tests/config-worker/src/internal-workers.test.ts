@@ -1,16 +1,20 @@
-// Only the edge and the console are public. Every other Worker trusts the
+// Only the edge, the console and the Immich gateway are public. The gateway is
+// public so the Immich app can reach virtual servers (PX-18), and it takes the
+// x-actor-* headers only on api-edge's binding hostname, never on its public
+// address (pinned in tests/photos-worker/src/immich-servers.test.ts). A Worker
+// joins PUBLIC only with the same guarantee. Every other Worker trusts the
 // x-actor-* headers the edge sets, so a public workers.dev address on any of
 // them lets a caller claim to be anyone (identity-worker's API-key admin
 // routes would mint a key for whoever the headers name). This pins
 // `workers_dev: false` in the environments that deploy (stage, prod) for
-// every worker under apps/ except the two public ones.
+// every worker under apps/ except the public ones.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(__filename), "..", "..", "..");
-const PUBLIC = new Set(["api-edge", "web-console-next"]);
+const PUBLIC = new Set(["api-edge", "web-console-next", "immich-gateway-worker"]);
 const DEPLOYED_ENVS = ["stage", "prod"] as const;
 
 /** JSONC → JSON: drops // and /* *\/ comments and trailing commas, never inside a string. */

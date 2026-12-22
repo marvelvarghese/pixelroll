@@ -8,6 +8,14 @@ import "./immich/assets.js";
 import "./immich/sync.js";
 import { APP_PASSWORDS_RE, handleAppPasswords, handleOAuthCode, OAUTH_CODES_RE } from "./app-auth.js";
 
+/**
+ * The hostname api-edge uses on its service binding (photos-facade.ts). This
+ * Worker also has a public address, where anyone can send any header, so the
+ * `x-actor-*` headers count only on a request that came over the binding. A
+ * public request cannot carry this hostname: Cloudflare routes by it.
+ */
+const EDGE_HOSTNAME = "immich-gateway.internal";
+
 export async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const requestId = requestIdOf(request);
@@ -20,7 +28,10 @@ export async function route(request: Request, env: Env): Promise<Response> {
   const surface = SURFACE_RE.exec(url.pathname);
   if (surface) return handleSurface(request, env, surface[1]!, surface[2] ?? "");
 
-  // Platform routes: through api-edge, which sets the actor.
+  // Platform routes: only through api-edge, which sets the actor.
+  if (url.hostname !== EDGE_HOSTNAME) {
+    return errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);
+  }
   const actorId = request.headers.get("x-actor-subject-id");
   if (!actorId) return errorResponse("unauthenticated", "Missing actor", 401, requestId);
   const actor = { id: actorId, type: request.headers.get("x-actor-subject-type") ?? "user" };
