@@ -27,6 +27,19 @@ spec:
         - mode: advisory
           when:
             triggerRef: github-pull-request
+    # ENFORCED ON MAIN: policy-worker's pre-deploy places a placeholder for
+    # every binding target that does not exist yet
+    # (tooling/deploy/fleet-stubs.mjs), so a first deploy carries its full
+    # bindings.
+    - component: policy-worker
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
+    # Peer edges stay advisory: runtime calls, not deploy order.
+    - component: membership-worker
+    - component: integrations-worker
   # BF6 wiring documents from orun secrets (SEC-JOB): lease-published by
   # the infra components; wire-live renders the wrangler template from
   # these instead of Secrets Manager documents.

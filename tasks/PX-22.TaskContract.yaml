@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-22
+  title: "The photos workers follow the fleet's config rules, and the public Immich gateway takes the actor only from api-edge"
+spec:
+  goal: "The config-worker suite passes on main: every photos worker declares its binding prerequisites, and the gateway may be public because its platform routes answer only over api-edge's service binding."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "tests/config-worker/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "tests/config-worker passes with no test skipped; the gateway is listed as a public Worker, with the reason it is safe to be one."
+    - "photos-worker, storage-hub-worker and immich-gateway-worker declare a dependsOn edge for every service binding, and wait on policy-worker on main."
+    - "On the gateway's public address the platform routes answer 404 whatever x-actor headers are sent; over api-edge they work as before."
+    - "The Immich surface at /s/<slug>/api/… stays public on stage and prod."
+  gates: []

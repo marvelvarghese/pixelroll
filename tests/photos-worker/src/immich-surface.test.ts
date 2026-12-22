@@ -54,6 +54,6 @@ describe("Immich surface", () => {
 
   it("keeps the platform routes behind the edge", async () => {
     const call = await world();
-    expect((await call("/v1/organizations/org_a/immich-servers")).status).toBe(401);
+    expect((await call("/v1/organizations/org_a/immich-servers")).status).toBe(404);
   });
 });
