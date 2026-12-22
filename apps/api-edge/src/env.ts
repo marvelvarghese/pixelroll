@@ -29,4 +29,7 @@ export interface Env {
   // ./solo-mode.ts); absent or any other value keeps the full multi-tenant
   // baseline. Deploy-time wrangler var, not a secret.
   SOLO_MODE?: string;
+  // The source of this deployment, named by /health (AGPL-3.0 §13). Unset is
+  // this repository; a fork that changes the code sets its own (PXO-1).
+  SOURCE_URL?: string;
 }

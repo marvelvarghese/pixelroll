@@ -1,6 +1,6 @@
 # Immich endpoints the pinned app calls
 
-Pinned: **Immich v4.0.1** (app and server, released 2026-12-21; see `PINNED.md`). Derived by PX-6 from the app's source at that tag (`mobile/lib`), matched against the server's OpenAPI spec (`open-api/immich-openapi-specs.json`, 303 operations). Generated list: `used-endpoints.json`.
+Pinned: **Immich v4.0.1** (app and server, released 2026-12-21; see `PINNED.md`). Derived by PX-6 from the app's source at that tag (`mobile/lib`), matched against the server's OpenAPI spec (`open-api/immich-openapi-specs.json`, 303 operations). Generated list: `used-endpoints.json` (under `endpoints`; its `$comment` is the upstream header, see NOTICE).
 
 ## How this was found, and what it does not cover
 

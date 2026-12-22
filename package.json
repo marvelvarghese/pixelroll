@@ -1,6 +1,7 @@
 {
   "name": "pixelroll",
   "private": true,
+  "license": "AGPL-3.0-only",
   "version": "0.0.0",
   "packageManager": "pnpm@10.12.1",
   "engines": {

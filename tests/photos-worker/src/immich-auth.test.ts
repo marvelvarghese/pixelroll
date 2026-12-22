@@ -103,6 +103,13 @@ describe("signing the Immich app in", () => {
     expectShape("ServerPingResponse", await json(await app("/server/ping")));
   });
 
+  it("names the source in /server/about (AGPL-3.0, PXO-1)", async () => {
+    const { app } = await world();
+    const about = await json(await app("/server/about"));
+    expectShape("ServerAboutResponseDto", about);
+    expect(about).toMatchObject({ version: "v4.0.1", licensed: false, sourceUrl: "https://github.com/marvelvarghese/pixelroll", repository: "marvelvarghese/pixelroll" });
+  });
+
   it("signs in through OAuth: authorize URL, console approval, single-use PKCE code", async () => {
     const { platform, app, serverId } = await world();
     const verifier = "v".repeat(50);

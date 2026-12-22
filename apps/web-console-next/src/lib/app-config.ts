@@ -27,6 +27,8 @@ export interface AppConfig {
   salesEmail: string;
   /** The single environment this deploy serves; unset offers every target. */
   deployEnv: string | undefined;
+  /** Where this deployment's source is, linked from the footer (AGPL-3.0 §13, PXO-1). */
+  sourceUrl: string;
 }
 
 // `process.env.NEXT_PUBLIC_DEPLOY_ENV` is inlined at build time and must stay
@@ -46,6 +48,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   storagePrefix: "pixelroll.next",
   salesEmail: "sales@sourceplane.ai",
   deployEnv: BUILD_DEPLOY_ENV,
+  sourceUrl: "https://github.com/marvelvarghese/pixelroll",
 };
 
 /** The Worker `vars` that override each field at runtime. */
@@ -57,6 +60,7 @@ export const RUNTIME_KEYS: Record<keyof AppConfig, string> = {
   storagePrefix: "CONSOLE_STORAGE_PREFIX",
   salesEmail: "CONSOLE_SALES_EMAIL",
   deployEnv: "CONSOLE_DEPLOY_ENV",
+  sourceUrl: "CONSOLE_SOURCE_URL",
 };
 
 /** The environments a console deploy can be locked to: the API targets. */
@@ -98,6 +102,7 @@ export function resolveAppConfig(
     storagePrefix: pick("storagePrefix") ?? defaults.storagePrefix,
     salesEmail: pick("salesEmail") ?? defaults.salesEmail,
     deployEnv: pick("deployEnv") ?? defaults.deployEnv ?? environmentFromHost(host),
+    sourceUrl: (pick("sourceUrl") ?? defaults.sourceUrl).replace(/\/+$/, ""),
   };
 }
 

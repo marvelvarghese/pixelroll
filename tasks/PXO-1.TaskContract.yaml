@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXO-1
+  title: "LICENSE, NOTICE and source link: AGPL-3.0, the Immich-derived files headed and listed, and the source URL on every public surface"
+spec:
+  goal: "The repository is AGPL-3.0 licensed with a NOTICE that lists every file derived from Immich, each carrying the upstream header, and every surface a user reaches over the network links to the source."
+  affects:
+    - "LICENSE"
+    - "NOTICE"
+    - "package.json"
+    - "packages/contracts/**"
+    - "apps/immich-gateway-worker/**"
+    - "apps/api-edge/**"
+    - "apps/web-console-next/src/**"
+    - "tests/immich-conformance/**"
+    - "tests/photos-worker/**"
+    - "tests/api-edge/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/pixelroll-open-source/**"
+    - "tasks/**"
+  doneWhen:
+    - "LICENSE holds the AGPL-3.0 text and the root package.json declares AGPL-3.0-only."
+    - "NOTICE lists every Immich-derived file with its upstream path, commit and licence, and each such file carries the header convention."
+    - "A virtual server's /api/server/about answers Immich v4.0.1's ServerAboutResponseDto with the source URL, on stage."
+    - "api-edge /health returns the source URL on stage and prod, and the console footer links to the source and licence."
+  gates: []

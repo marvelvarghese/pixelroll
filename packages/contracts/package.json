@@ -25,7 +25,8 @@
     "./integrations": "./src/integrations.ts",
     "./idempotency": "./src/idempotency.ts",
     "./immich-ids": "./src/immich-ids.ts",
-    "./photos": "./src/photos.ts"
+    "./photos": "./src/photos.ts",
+    "./source": "./src/source.ts"
   },
   "scripts": {
     "build": "tsc --project tsconfig.build.json",

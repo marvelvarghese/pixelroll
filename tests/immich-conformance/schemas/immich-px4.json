@@ -1,5 +1,5 @@
 {
- "$comment": "JSON schemas of the Immich API responses PixelRoll serves in PX4, extracted from immich-app/immich open-api/immich-openapi-specs.json at tag v4.0.1 (the interface PixelRoll must match). Used by tests/immich-conformance.",
+ "$comment": "Ported from immich-app/immich open-api/immich-openapi-specs.json @ 276e3c4d6ad2090ae82fbd530a3cef6912ecae1a (AGPL-3.0). Tag v4.0.1. JSON schemas of the Immich API responses PixelRoll serves (the interface it must match), used by tests/immich-conformance; see NOTICE.",
  "version": "v4.0.1",
  "schemas": {
   "AlbumsResponse": {
@@ -1286,6 +1286,100 @@
    },
    "required": [
     "sidebarWeb"
+   ],
+   "type": "object"
+  },
+  "ServerAboutResponseDto": {
+   "properties": {
+    "build": {
+     "description": "Build identifier",
+     "type": "string"
+    },
+    "buildImage": {
+     "description": "Build image name",
+     "type": "string"
+    },
+    "buildImageUrl": {
+     "description": "Build image URL",
+     "type": "string"
+    },
+    "buildUrl": {
+     "description": "Build URL",
+     "type": "string"
+    },
+    "exiftool": {
+     "description": "ExifTool version",
+     "type": "string"
+    },
+    "ffmpeg": {
+     "description": "FFmpeg version",
+     "type": "string"
+    },
+    "imagemagick": {
+     "description": "ImageMagick version",
+     "type": "string"
+    },
+    "libvips": {
+     "description": "libvips version",
+     "type": "string"
+    },
+    "licensed": {
+     "description": "Whether the server is licensed",
+     "type": "boolean"
+    },
+    "nodejs": {
+     "description": "Node.js version",
+     "type": "string"
+    },
+    "repository": {
+     "description": "Repository name",
+     "type": "string"
+    },
+    "repositoryUrl": {
+     "description": "Repository URL",
+     "type": "string"
+    },
+    "sourceCommit": {
+     "description": "Source commit hash",
+     "type": "string"
+    },
+    "sourceRef": {
+     "description": "Source reference (branch/tag)",
+     "type": "string"
+    },
+    "sourceUrl": {
+     "description": "Source URL",
+     "type": "string"
+    },
+    "thirdPartyBugFeatureUrl": {
+     "description": "Third-party bug/feature URL",
+     "type": "string"
+    },
+    "thirdPartyDocumentationUrl": {
+     "description": "Third-party documentation URL",
+     "type": "string"
+    },
+    "thirdPartySourceUrl": {
+     "description": "Third-party source URL",
+     "type": "string"
+    },
+    "thirdPartySupportUrl": {
+     "description": "Third-party support URL",
+     "type": "string"
+    },
+    "version": {
+     "description": "Server version",
+     "type": "string"
+    },
+    "versionUrl": {
+     "description": "URL to version information",
+     "type": "string"
+    }
+   },
+   "required": [
+    "licensed",
+    "version",
+    "versionUrl"
    ],
    "type": "object"
   },

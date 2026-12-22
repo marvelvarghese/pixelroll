@@ -1,4 +1,5 @@
 import { controlScope } from "@saas/photos-db";
+import { sourceUrl } from "@saas/contracts/source";
 import { authenticate, sha256Hex, startSession, userUuid, verifyPassword, type AppUser } from "./auth.js";
 import { immichError, immichJson } from "./http.js";
 import { on, type ServerRequest } from "./surface.js";
@@ -33,6 +34,22 @@ function loginResponse(token: string, u: { userId: string; email: string; name: 
 // ── server ──────────────────────────────────────────────────────────────────
 
 on("GET", "/server/version", () => immichJson({ major: PINNED.major, minor: PINNED.minor, patch: PINNED.patch, prerelease: null, featureLevel: PINNED.featureLevel }));
+
+// PXO-1: AGPL-3.0 §13. The app's "About" page reads this; it names the source
+// of what this server runs. Immich asks for a session here; the gateway answers
+// without one, since nothing in it is the user's.
+on("GET", "/server/about", (r) => {
+  const source = sourceUrl(r.env);
+  return immichJson({
+    version: `v${PINNED.major}.${PINNED.minor}.${PINNED.patch}`,
+    versionUrl: source,
+    licensed: false,
+    repository: source.replace(/^https:\/\/github\.com\//, ""),
+    repositoryUrl: source,
+    sourceUrl: source,
+    thirdPartySourceUrl: source,
+  });
+});
 
 const features = (oauth: boolean) => ({
   configFile: false, duplicateDetection: false, email: false, facialRecognition: false, importFaces: false, map: false,
