@@ -79,6 +79,8 @@ describe("photos facade: matching", () => {
     expect(isPhotosRoute("/v1/organizations/org_1/photos")).toBe(true);
     expect(isPhotosRoute("/v1/organizations/org_1/storage/health")).toBe(true);
     expect(isPhotosRoute("/v1/organizations/org_1/storage/connections/con_1")).toBe(true);
+    expect(isPhotosRoute("/v1/organizations/org_1/immich-servers")).toBe(true);
+    expect(isPhotosRoute("/v1/organizations/org_1/immich-serversx")).toBe(false);
   });
 
   it("does not match other org routes or look-alikes", () => {
@@ -116,6 +118,14 @@ describe("photos facade: forwarding", () => {
     await handlePhotosRoute(req(path), env as never, "req_1", path);
     expect(hub.calls).toHaveLength(1);
     expect(photos.calls).toHaveLength(0);
+  });
+
+  it("forwards /immich-servers to immich-gateway-worker", async () => {
+    const gw = createFakeFetcher();
+    const env = createEnv({ IMMICH_GATEWAY_WORKER: gw.fetcher });
+    const path = "/v1/organizations/org_1/immich-servers";
+    await handlePhotosRoute(req(path), env as never, "req_1", path);
+    expect(gw.calls[0]!.url).toBe(`https://immich-gateway.internal${path}`);
   });
 
   it("answers 503 when the worker is not bound", async () => {

@@ -36,7 +36,8 @@
       "^@storage-hub-worker/(.*)$": "<rootDir>/../../apps/storage-hub-worker/src/$1.ts",
       "^cloudflare:workers$": "<rootDir>/src/stubs/cloudflare-workers.ts",
       "^@saas/photos-db$": "<rootDir>/../../packages/photos-db/src/index.ts",
-      "^@saas/db/photos-manifest$": "<rootDir>/../../packages/db/src/photos-manifest.ts"
+      "^@saas/db/photos-manifest$": "<rootDir>/../../packages/db/src/photos-manifest.ts",
+      "^@immich-gateway-worker/(.*)$": "<rootDir>/../../apps/immich-gateway-worker/src/$1.ts"
     },
     "transform": {
       "^.+\\.ts$": [

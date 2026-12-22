@@ -40,3 +40,4 @@ apps/integrations-worker/wrangler.jsonc
 apps/webhooks-worker/wrangler.jsonc
 apps/photos-worker/wrangler.jsonc
 apps/storage-hub-worker/wrangler.jsonc
+apps/immich-gateway-worker/wrangler.jsonc

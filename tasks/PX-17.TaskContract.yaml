@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-17
+  title: "The immich_server resource, its platform routes, and a minimal Apps → Immich servers console page (create, URL, QR code, app steps)"
+spec:
+  goal: "A workspace owner creates a virtual Immich server from the console and sees its address, a QR code and the app steps; the server holds no photos."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/api-edge/**"
+    - "apps/web-console-next/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "tests/photos-worker/**"
+    - "tests/api-edge/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/pixelroll-photos-hub/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+    - ".gitignore"
+    - "pnpm-lock.yaml"
+  doneWhen:
+    - "photos-control migration 003 adds immich_server, its libraries, members, hashed sessions and API keys; applied on stage and prod."
+    - "immich-gateway-worker serves list, create, read, rename, pause, resume, delete and sessions through api-edge, member-only."
+    - "A slug is unique across workspaces (409 hostname_taken); one server per workspace for now; delete removes no photos."
+    - "The console's Immich app page creates a server and shows its address, a QR code and the app steps; deployed on stage and prod."
+    - "On stage, POST …/immich-servers creates a server and GET lists it."
+  gates: []

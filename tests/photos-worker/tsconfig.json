@@ -33,13 +33,17 @@
       ],
       "@saas/db/photos-manifest": [
         "../../packages/db/src/photos-manifest.ts"
+      ],
+      "@immich-gateway-worker/*": [
+        "../../apps/immich-gateway-worker/src/*.ts"
       ]
     }
   },
   "include": [
     "src/**/*.ts",
     "../../apps/photos-worker/src/**/*.ts",
-    "../../apps/storage-hub-worker/src/**/*.ts"
+    "../../apps/storage-hub-worker/src/**/*.ts",
+    "../../apps/immich-gateway-worker/src/**/*.ts"
   ],
   "exclude": [
     "node_modules",

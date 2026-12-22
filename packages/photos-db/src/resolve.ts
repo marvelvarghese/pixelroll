@@ -103,3 +103,31 @@ export async function listTenantIds(env: ShardEnv): Promise<string[]> {
   const rows = await controlDb(env).prepare("SELECT id FROM photos_tenant ORDER BY id").all<{ id: string }>();
   return rows.results.map((r) => r.id);
 }
+
+export interface ImmichServerRow {
+  id: string;
+  tenant_id: string;
+  name: string;
+  slug: string;
+  hostname: string;
+  custom_hostname: string | null;
+  state: "active" | "paused" | "deleted";
+  app_major_pinned: string;
+  oauth_enabled: number;
+  created_by: string;
+  created_at: number;
+  updated_at: number;
+}
+
+/**
+ * A virtual Immich server by its slug, across tenants, with a context for its
+ * tenant. This is how the gateway learns which tenant a request on
+ * `/s/<slug>/api/…` (or `<slug>.<domain>`) belongs to; deleted servers are not found.
+ */
+export async function immichServerBySlug(env: ShardEnv, slug: string, actorId: string): Promise<{ server: ImmichServerRow; ctx: TenantContext } | null> {
+  if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug)) return null;
+  const server = await controlDb(env).prepare("SELECT * FROM immich_server WHERE slug = ? AND state <> 'deleted'").bind(slug).first<ImmichServerRow>();
+  if (!server) return null;
+  const ctx = await contextForTenant(env, server.tenant_id, actorId);
+  return ctx ? { server, ctx } : null;
+}

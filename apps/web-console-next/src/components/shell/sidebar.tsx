@@ -26,6 +26,7 @@ import {
   GitBranch,
   Images,
   HardDrive,
+  Smartphone,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -56,6 +57,7 @@ const ICONS: Record<string, LucideIcon> = {
   GitBranch,
   Images,
   HardDrive,
+  Smartphone,
 };
 
 /**

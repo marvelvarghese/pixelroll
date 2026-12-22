@@ -30,6 +30,13 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "77f1f062722d8747a52d6e484971f93e40065410e51b55089de0ee2fbcb0a8a1",
       description: "Scrub runs: one row per pass over a tenant's copies",
     },
+    {
+      id: "photos_control_003_immich_servers",
+      context: "photos",
+      path: "photos-control/003_immich_servers/up.sql",
+      checksum: "a37a39f451f630ad313a5068ecd20a584da47e827daf7f3dac75b078c565bbea",
+      description: "Virtual Immich servers: servers, their libraries and members, hashed sessions and API keys",
+    },
   ],
 };
 
