@@ -1,11 +1,11 @@
-import { DriveAdapter, DropboxAdapter, S3Adapter, type StorageAdapter } from "@saas/storage-adapters";
+import { DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, type StorageAdapter } from "@saas/storage-adapters";
 
 // The custody client: storage-hub stores and mints credentials through
 // integrations-worker's internal routes (PX-12) and never keeps a secret.
 
 export type Minted =
   | { kind: "s3"; provider: "s3-compatible"; endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string }
-  | { kind: "oauth"; provider: "google-drive" | "dropbox"; accessToken: string; expiresIn: number; facts: { accountEmail?: string; access?: "app" | "full" } };
+  | { kind: "oauth"; provider: "google-drive" | "dropbox" | "onedrive"; accessToken: string; expiresIn: number; facts: { accountEmail?: string; access?: "app" | "full" } };
 
 export class CustodyError extends Error {
   constructor(
@@ -62,6 +62,7 @@ export function adapterFrom(minted: Minted, conn: { label: string; rootPath: str
   }
   const access = minted.facts.access ?? "app";
   if (minted.provider === "dropbox") return new DropboxAdapter({ accessToken: minted.accessToken, root: conn.rootPath, access, label: conn.label });
+  if (minted.provider === "onedrive") return new OneDriveAdapter({ accessToken: minted.accessToken, access, label: conn.label });
   if (!conn.folderId) throw new CustodyError(409, "connection_tripped", "Google Drive connection has no folder yet");
   return new DriveAdapter({ accessToken: minted.accessToken, folderId: conn.folderId, access, label: conn.label });
 }

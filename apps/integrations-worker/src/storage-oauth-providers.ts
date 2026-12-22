@@ -88,7 +88,31 @@ const dropbox: OAuthProvider = {
   },
 };
 
-export const OAUTH_PROVIDERS: Record<string, OAuthProvider> = Object.fromEntries([googleDrive, dropbox].map((p) => [p.id, p]));
+// Personal and work or school accounts alike. The app keeps to its own folder;
+// `full` adds reading, never writing, the rest. No permission here needs an
+// administrator's consent by default.
+const onedrive: OAuthProvider = {
+  id: "onedrive",
+  displayName: "OneDrive",
+  authorizeUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+  tokenUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+  client: (env) => pair(env.ONEDRIVE_CLIENT_ID, env.ONEDRIVE_CLIENT_SECRET),
+  access: {
+    app: ["offline_access", "openid", "email", "Files.ReadWrite.AppFolder"],
+    full: ["offline_access", "openid", "email", "Files.ReadWrite.AppFolder", "Files.Read"],
+  },
+  // Several accounts can be connected, so always ask which.
+  params: { prompt: "select_account" },
+  pkce: true,
+  required: (access) => (access === "full" ? ["Files.ReadWrite.AppFolder", "Files.Read"] : ["Files.ReadWrite.AppFolder"]),
+  identify: async (t) => {
+    const c = idTokenClaims(t);
+    const name = [c.email, c.preferred_username].find((v) => typeof v === "string" && v);
+    return name ? { accountEmail: String(name) } : {};
+  },
+};
+
+export const OAUTH_PROVIDERS: Record<string, OAuthProvider> = Object.fromEntries([googleDrive, dropbox, onedrive].map((p) => [p.id, p]));
 
 export function oauthProvider(id: string): OAuthProvider | null {
   return Object.hasOwn(OAUTH_PROVIDERS, id) ? OAUTH_PROVIDERS[id]! : null;

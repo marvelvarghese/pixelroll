@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-6
+  title: "OneDrive adapter (personal and business)"
+spec:
+  goal: "A workspace can connect a personal, work or school OneDrive as photo storage, writing only to PixelRoll's own folder and reading the rest only when that is chosen."
+  affects:
+    - "packages/storage-adapters/**"
+    - "apps/integrations-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/api-edge/**"
+    - "apps/web-console-next/**"
+    - "docs/self-host/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "The OneDrive adapter passes the conformance suite on a faithful fake with app-folder and with full access: upload sessions, the change list, quota and quickXorHash."
+    - "The access token goes to Microsoft Graph only: not to upload or download hosts, and not to an address in a stored cursor."
+    - "Granted scopes are checked in either spelling, and each new refresh token replaces the last."
+    - "On stage GET …/storage/providers lists OneDrive, and its connect answers 409 provider_not_configured until the owner registers an app."
+    - "The suite passes on real personal and work accounts on stage (needs the owner's Entra app)."
+  gates: []

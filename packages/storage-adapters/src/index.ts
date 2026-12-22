@@ -5,6 +5,7 @@ export { S3Adapter, S3_CAPABILITIES, s3PartBytes, type S3Config } from "./s3.js"
 export { S3_PRESETS, s3PresetForEndpoint, type S3Preset, type S3PresetVariable } from "./s3-presets.js";
 export { DriveAdapter, DRIVE_CAPABILITIES, createDriveFolder, type DriveConfig } from "./gdrive.js";
 export { DropboxAdapter, DROPBOX_CAPABILITIES, headerJson, type DropboxConfig } from "./dropbox.js";
+export { OneDriveAdapter, ONEDRIVE_CAPABILITIES, type OneDriveConfig } from "./onedrive.js";
 export { readFirst, writeCopies, type RaceWinner, type ReplicaResult } from "./copies.js";
 export { scrubAll, scrubReplica, type ExpectedReplica, type ScrubResult, type ScrubState } from "./scrub.js";
 export { presignV4, sha256Hex, signV4 } from "./sigv4.js";

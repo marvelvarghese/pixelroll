@@ -118,6 +118,7 @@ deploy; the Worker that needs it says so when it is missing.
 | `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` | integrations | Connecting Google Drive as photo storage. |
 | `DROPBOX_CLIENT_ID`, `DROPBOX_CLIENT_SECRET` | integrations | Connecting Dropbox as photo storage: an app with App folder access. |
 | `DROPBOX_FULL_CLIENT_ID`, `DROPBOX_FULL_CLIENT_SECRET` | integrations | Optional: a second Dropbox app with Full Dropbox access, for reading photos already there. |
+| `ONEDRIVE_CLIENT_ID`, `ONEDRIVE_CLIENT_SECRET` | integrations | Connecting OneDrive (personal, work or school) as photo storage. |
 | `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` | billing | Paid plans through Polar; leave unset for a free instance. |
 | `GITHUB_APP_*` | integrations | The GitHub App integration; not used by the photos product. |
 
