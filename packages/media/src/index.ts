@@ -1,6 +1,7 @@
 import { settleTakenAt, readExifBlock } from "./exif.js";
 import { readHeif } from "./heif.js";
 import { readJpeg } from "./jpeg.js";
+import { readMovie } from "./quicktime.js";
 import { readCr3, readRaf, readTiffFile } from "./raw.js";
 import { ascii, bytesSource, utf8, view, type ByteSource } from "./source.js";
 import { isRawType, sniff } from "./sniff.js";
@@ -9,6 +10,7 @@ import { applyXmp, Xmp } from "./xmp.js";
 
 export { bytesSource, rangedSource, ReadBudgetError, type ByteSource } from "./source.js";
 export { offsetMinutes } from "./exif.js";
+export { iso6709 } from "./quicktime.js";
 export { extensionOf, isRawType, isSupportedType, isVideoType, sniff, typeOf } from "./sniff.js";
 export { tiffOf } from "./raw.js";
 export type { Container, EmbeddedBitmap, EmbeddedJpeg, Gps, MediaMetadata } from "./types.js";
@@ -74,7 +76,8 @@ export async function readMetadata(src: ByteSource, type = ""): Promise<MediaMet
   const raw = container === "cr3" || container === "raf" || (container === "tiff" && isRawType(type));
   const out: MediaMetadata = { container, kind: video ? "video" : raw ? "raw" : "image" };
   try {
-    if (container === "jpeg") await readJpeg(out, src);
+    if (video) await readMovie(out, src);
+    else if (container === "jpeg") await readJpeg(out, src);
     else if (container === "png") await readPng(out, src);
     else if (container === "webp") await readWebp(out, src);
     else if (container === "heif" || container === "avif") await readHeif(out, src);
