@@ -148,3 +148,24 @@ test("a member sees how storage is doing, and nothing to change it with", async 
   await page.getByText(/only owners and admins/).waitFor();
   assert.deepEqual(page.problems, []);
 });
+
+test("a folder the phone fills is added, and removed with a yes", async () => {
+  const headers = { authorization: "Bearer usr_owner" };
+  const O = `${API}/v1/organizations/org_588df0a755204f96a6bf0da326e9daa0`;
+  const get = async (path) => (await (await fetch(`${O}${path}`, { headers })).json()).data;
+  const c = (await get("/storage/connections")).find((x) => x.access !== "app");
+  const page = await open(browser);
+  await page.goto(`${AT}/storage/${c.id}`);
+  await page.getByLabel("Folder", { exact: true }).fill("Pictures/Camera Roll/");
+  await page.getByRole("button", { name: "Add folder" }).click();
+  const list = page.getByRole("list", { name: "Camera folders" });
+  await list.getByText("Pictures/Camera Roll", { exact: true }).first().waitFor();
+  assert.deepEqual((await get("/photos/camera-folders")).map((f) => [f.connectionId, f.folder, f.state]), [[c.id, "Pictures/Camera Roll", "on"]]);
+  await page.getByLabel("Folder", { exact: true }).fill("Pictures/Camera Roll");
+  await page.getByRole("button", { name: "Add folder" }).click();
+  await page.getByText("That folder is set up for this library already.").waitFor();
+  await list.getByRole("button", { name: /^Remove/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await list.waitFor({ state: "detached" });
+  assert.deepEqual(await get("/photos/camera-folders"), []);
+});

@@ -55,6 +55,8 @@ export const REPAIR_REASONS: Record<RepairReason, { label: string; help: string;
   copy_missing: { label: "A copy is missing", help: "It is being made again from another copy.", needsYou: false },
   copy_damaged: { label: "A copy is damaged", help: "It is being replaced from a good one.", needsYou: false },
   copy_wanted: { label: "Waiting for another copy", help: "Photos are copied a few at a time.", needsYou: false },
+  lock_wanted: { label: "Waiting to be locked", help: "A rule locks these copies against deletion, and that is still to be done.", needsYou: false },
+  shards_wanted: { label: "Waiting to be split up", help: "A rule spreads these photos in parts over several connections, and that is still to be done.", needsYou: false },
   thumbnails: { label: "Only a thumbnail lacks a copy", help: "The photos themselves are safe.", needsYou: false },
   copy_moving: { label: "A copy is moving", help: "The old one goes once the new one has been checked.", needsYou: false },
   check: { label: "About to be looked at", help: "They changed, and may need another copy.", needsYou: false },

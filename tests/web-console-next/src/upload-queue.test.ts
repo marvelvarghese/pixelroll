@@ -19,7 +19,7 @@ function world(atOnce = 2) {
         going.set(f.name, {
           ok: ({ duplicate = false, ...asset } = {}) => resolve({ asset: { id: `ast_${f.name}`, trashedAt: null, ...asset } as Sent["asset"], duplicate }),
           fail: (code) => reject(code ? Object.assign(new Error(code), { code }) : new Error("cut off")),
-          tell: (n, checking = false) => how.onProgress(n, checking),
+          tell: (n, checking = false) => how.onProgress({ phase: checking ? "checking" : "sending", bytes: n, uploadId: null }),
           signal: how.signal,
         });
         how.signal.addEventListener("abort", () => reject(how.signal.reason));

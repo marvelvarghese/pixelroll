@@ -14,6 +14,7 @@ import { PhotosHead, PhotosPage } from "@/components/photos/photos-page";
 import { PhotosView } from "@/components/photos/photos-view";
 import { canManage } from "@/components/photos/problems";
 import { useConnections, usePhotosQuery, useTenant } from "@/components/photos/storage-data";
+import { UnfinishedUploads } from "@/components/photos/unfinished-uploads";
 import { useUpload } from "@/components/photos/uploads";
 import { useFreshPhotos } from "@/components/photos/use-fresh-photos";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -89,6 +90,7 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
         {filter}
         {!noStorage && upload.button}
       </PhotosHead>
+      {!partnerId && <UnfinishedUploads orgId={orgId} />}
       {everything && memories.data && source.status() === "ready" && source.sections().length > 0 && <MemoriesStrip orgId={orgId} memories={memories.data} onOpen={(m) => router.push(`/orgs/${slug}/photos/memories/${m.day}`)} />}
       <PhotosView
         orgId={orgId}
