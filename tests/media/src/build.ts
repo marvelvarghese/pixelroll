@@ -78,10 +78,10 @@ export const box = (type: string, ...body: (number[] | Uint8Array | string)[]): 
 };
 const EPOCH = 2_082_844_800;
 /** A small MP4: one video track, and what the caller puts in `moov`. */
-export function movie(o: { created?: number; seconds?: number; extra?: Uint8Array[]; before?: Uint8Array[]; brand?: string } = {}): Uint8Array {
+export function movie(o: { created?: number; seconds?: number; extra?: Uint8Array[]; before?: Uint8Array[]; brand?: string; codec?: string } = {}): Uint8Array {
   const created = o.created === undefined ? 0 : o.created / 1000 + EPOCH;
   const mvhd = box("mvhd", u32(0), u32(created), u32(created), u32(1000), u32((o.seconds ?? 2) * 1000), new Uint8Array(80));
   const matrix = [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000].flatMap((n) => u32(n));
-  const trak = box("trak", box("tkhd", u32(0), new Uint8Array(36), matrix, u32(640 << 16), u32(480 << 16)), box("mdia", box("mdhd", u32(0), u32(0), u32(0), u32(1000), u32(2000), u32(0)), box("hdlr", u32(0), u32(0), "vide", new Uint8Array(13)), box("minf", box("stbl", box("stsd", u32(0), u32(1), box("avc1", new Uint8Array(8))), box("stts", u32(0), u32(1), u32(60), u32(33))))));
+  const trak = box("trak", box("tkhd", u32(0), new Uint8Array(36), matrix, u32(640 << 16), u32(480 << 16)), box("mdia", box("mdhd", u32(0), u32(0), u32(0), u32(1000), u32(2000), u32(0)), box("hdlr", u32(0), u32(0), "vide", new Uint8Array(13)), box("minf", box("stbl", box("stsd", u32(0), u32(1), box(o.codec ?? "avc1", new Uint8Array(8))), box("stts", u32(0), u32(1), u32(60), u32(33))))));
   return bytes(box("ftyp", o.brand ?? "isom", u32(0)), ...(o.before ?? []), box("moov", mvhd, trak, ...(o.extra ?? [])));
 }

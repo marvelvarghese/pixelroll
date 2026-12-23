@@ -28,7 +28,8 @@ export async function sha(algo: "SHA-1" | "SHA-256", b: Uint8Array): Promise<str
 async function liveVideo(s: IndexScope, id: string, libraryId: string, ownerId: string) {
   if (!ASSET_ID_RE.test(id)) return null;
   const v = await s.first<AssetRow>("photos_asset", { id, library_id: libraryId, owner_id: ownerId, trashed_at: null });
-  return v && isVideoType(v.mime) ? v : null;
+  // One that is another photo's already stays that photo's.
+  return v && isVideoType(v.mime) && !(await s.first("photos_asset_media", { motion_asset_id: id }, { columns: ["asset_id"] })) ? v : null;
 }
 
 /** Stores the request's body as an asset of `ownerId` in a library the caller has checked. */
@@ -48,8 +49,10 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   const takenAt = Number.isFinite(takenHeader) ? takenHeader : now;
   const [sha1, sha256] = await Promise.all([sha("SHA-1", bytes), sha("SHA-256", bytes)]);
 
-  const duplicate = async (): Promise<UploadedAsset | null> => {
+  const duplicate = async (): Promise<UploadedAsset | Response | null> => {
     const dup = await s.first<AssetRow>("photos_asset", { library_id: libraryId, checksum_sha1: sha1 });
+    // Someone else's locked photo: that this file is here, and all else about it, is for them alone.
+    if (dup?.visibility === "locked" && dup.owner_id !== ownerId) return errorResponse("conflict", "This file could not be added to the library", 409, requestId);
     return dup && { asset: (await assetViews(s, [dup]))[0]!, duplicate: true };
   };
   const known = await duplicate();

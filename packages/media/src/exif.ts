@@ -9,7 +9,7 @@ export const TAG = {
   subfileType: 0x00fe, width: 0x0100, height: 0x0101, compression: 0x0103, photometric: 0x0106, description: 0x010e, make: 0x010f, model: 0x0110,
   stripOffsets: 0x0111, orientation: 0x0112, stripBytes: 0x0117, software: 0x0131, dateTime: 0x0132, subIfds: 0x014a,
   jpegOffset: 0x0201, jpegLength: 0x0202, xmp: 0x02bc, rating: 0x4746, exifIfd: 0x8769, gpsIfd: 0x8825,
-  exposureTime: 0x829a, fNumber: 0x829d, iso: 0x8827, dateTimeOriginal: 0x9003, dateTimeDigitized: 0x9004, offsetTime: 0x9010, offsetTimeOriginal: 0x9011,
+  exposureTime: 0x829a, fNumber: 0x829d, iso: 0x8827, dateTimeOriginal: 0x9003, dateTimeDigitized: 0x9004, offsetTime: 0x9010, offsetTimeOriginal: 0x9011, subSecTimeOriginal: 0x9291,
   focalLength: 0x920a, makerNote: 0x927c, exifWidth: 0xa002, exifHeight: 0xa003, focalLength35: 0xa405, lensModel: 0xa434,
   defaultCropSize: 0xc620,
 } as const;
@@ -42,7 +42,7 @@ export function formatOffset(minutes: number): string {
 
 /** Sets `takenAt` from the wall clock and its offset. */
 export function settleTakenAt(out: MediaMetadata): void {
-  if (out.dateTimeOriginal) out.takenAt = Date.parse(`${out.dateTimeOriginal}${out.offsetTimeOriginal ?? "Z"}`);
+  if (out.dateTimeOriginal) out.takenAt = Date.parse(`${out.dateTimeOriginal}${out.offsetTimeOriginal ?? "Z"}`) + (out.subSecond ?? 0);
 }
 
 export function validGps(lat: number, lon: number, alt?: number): Gps | undefined {
@@ -69,11 +69,13 @@ export async function readTags(out: MediaMetadata, ifd0: Ifd | null, exif: Ifd |
     if (r !== undefined && r >= 1 && r <= 5) set("rating", r);
   }
   let written: string | undefined;
+  let part: string | undefined;
   let offset: string | undefined;
   // DNGs from phones keep the camera's settings in the first directory, as TIFF/EP did.
   for (const from of [exif, ifd0]) {
     if (!from) continue;
     written ??= wallClock(await from.text(TAG.dateTimeOriginal)) ?? wallClock(await from.text(TAG.dateTimeDigitized));
+    part ??= await from.text(TAG.subSecTimeOriginal);
     offset ??= (await from.text(TAG.offsetTimeOriginal)) ?? (await from.text(TAG.offsetTime));
     set("lensModel", (await from.text(TAG.lensModel))?.replace(/^-+$/, "") || undefined);
     const f = await from.number(TAG.fNumber);
@@ -110,6 +112,9 @@ export async function readTags(out: MediaMetadata, ifd0: Ifd | null, exif: Ifd |
   }
   if (written && !out.dateTimeOriginal) {
     out.dateTimeOriginal = written;
+    // Digits after the point: "5" is half a second.
+    const digits = /^\d{1,9}/.exec(part ?? "")?.[0];
+    if (digits) out.subSecond = Math.floor(Number(`0.${digits}`) * 1000);
     if (offset && offsetMinutes(offset) !== null) out.offsetTimeOriginal = offset;
     else if (utc !== undefined && Number.isFinite(utc)) {
       // The GPS clock is UTC. A fix can be minutes old, so it only counts when
@@ -118,7 +123,22 @@ export async function readTags(out: MediaMetadata, ifd0: Ifd | null, exif: Ifd |
       const quarter = Math.round(diff / 15) * 15;
       if (Math.abs(diff - quarter) <= 3 && quarter >= -12 * 60 && quarter <= 14 * 60) out.offsetTimeOriginal = formatOffset(quarter);
     }
+    // Before there was a tag for it, Nikon kept the clock's zone in its own notes.
+    if (!out.offsetTimeOriginal && exif) set("offsetTimeOriginal", await nikonOffset(exif));
   }
+}
+
+/** Nikon's maker note, tag 0x24: minutes from UTC, and whether it was summer time. */
+async function nikonOffset(exif: Ifd): Promise<string | undefined> {
+  const e = exif.entries.get(TAG.makerNote);
+  const b = e && e.bytes >= 32 ? await exif.raw(TAG.makerNote, 256 * 1024) : null;
+  if (!b || ascii(b, 0, 6) !== "Nikon\0") return undefined;
+  const src: ByteSource = { size: b.length, read: async (o, n) => b.subarray(o, o + n) };
+  const t = await Tiff.open(src, 10);
+  const clock = await (t ? await t.ifd(t.first) : null)?.raw(0x0024, 16);
+  if (!t || !clock || clock.length < 4 || clock[2]! > 1) return undefined;
+  const minutes = new DataView(clock.buffer, clock.byteOffset).getInt16(0, t.le) + clock[2]! * 60;
+  return minutes % 15 === 0 && minutes >= -12 * 60 && minutes <= 14 * 60 ? formatOffset(minutes) : undefined;
 }
 
 /** Apple's maker note, tag 17: the id a Live Photo's still shares with its video. */

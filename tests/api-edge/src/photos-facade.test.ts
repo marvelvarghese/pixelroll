@@ -171,6 +171,22 @@ describe("photos files through the edge", () => {
   });
 });
 
+describe("the storage hub's internal routes", () => {
+  const INTERNAL = "/v1/internal/tenants/ten_1/connections/con_1/objects?path=x";
+  it("are not reached from outside, by their path, a way round it, or a header", async () => {
+    for (const p of [INTERNAL, "/v1/organizations/org_1/storage/../../../internal/tenants/ten_1/connections/con_1/objects", "/v1/organizations/org_1/storage/%2e%2e/%2e%2e/%2e%2e/internal/tenants/ten_1/connections/con_1/objects"]) {
+      const { pathname } = new URL(p, "https://edge.test");
+      expect([isPhotosRoute(pathname), isShareRoute(pathname)]).toEqual([false, false]);
+    }
+    const { fetcher, calls } = createFakeFetcher();
+    const r = req("/v1/organizations/org_1/storage/health", "DELETE");
+    r.headers.set("x-internal-actor", "photos-worker");
+    await handlePhotosRoute(r, createEnv({ STORAGE_HUB_WORKER: fetcher }) as never, "req_1", new URL(r.url).pathname);
+    expect(calls).toHaveLength(1);
+    expect(new Headers(calls[0]!.init.headers).get("x-internal-actor")).toBeNull();
+  });
+});
+
 describe("a shared link's visitor", () => {
   const visitor = (rest: string, init: RequestInit = {}) => new Request(`https://edge.test/v1/public/photos/shares/${"k".repeat(43)}${rest}`, init);
 

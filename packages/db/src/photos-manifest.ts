@@ -104,8 +104,15 @@ export const photosControlManifest: MigrationManifest = {
       id: "photos_control_020_shared_links",
       context: "photos",
       path: "photos-control/020_shared_links/up.sql",
-      checksum: "70d71582b6e23b469d72f7518875660f08b0445a3922dd8699f21b8dbfef61dd",
+      checksum: "ac446c7883c3c628dd9ff435488ef2112e106c6805db5dd7566fce9f4d39a532",
       description: "Shared links to an album or photos, by the hash of their key",
+    },
+    {
+      id: "photos_control_030_ai_connections",
+      context: "photos",
+      path: "photos-control/030_ai_connections/up.sql",
+      checksum: "663b8f34c6e0b9f93218a5065f61aec309bb6fc937276493445019cb285bebba",
+      description: "AI connections: a connected model, what its probe found it can do, and its monthly call cap",
     },
   ],
 };
@@ -189,6 +196,20 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/022_library_features/up.sql",
       checksum: "82fd11cb7736897b442b9b26db77c30815e2e6e408439e13d12bdb5726e32d3c",
       description: "Tags, stacks, memories, places, folders, edits by hand, and files still to be deleted",
+    },
+    {
+      id: "photos_index_030_ai_jobs",
+      context: "photos",
+      path: "photos-index/030_ai_jobs/up.sql",
+      checksum: "1fb6bbe5da25b16f487aa40ff358ac6f891cfa502c4884759ccbdc8579a656e4",
+      description: "AI jobs: one row per photo and task, the queue and the record of what was done",
+    },
+    {
+      id: "photos_index_031_ai_results",
+      context: "photos",
+      path: "photos-index/031_ai_results/up.sql",
+      checksum: "513d702723a2de955d4e79aad0e534d2c6e2cdbafe18bb95c39a5f4afcb3c5c0",
+      description: "AI results: captions, tags and text read in photos, per model, with a trigram search index",
     },
   ],
 };

@@ -1,6 +1,6 @@
 import { indexScope, newId, fileIndex, type TenantContext } from "@saas/photos-db";
-import { AdapterError, verifyCopy } from "@saas/storage-adapters";
-import { CustodyError } from "./custody.js";
+import { verifyCopy, type StorageAdapter } from "@saas/storage-adapters";
+import { CHECK_KEY } from "./connections.js";
 import type { Env } from "./env.js";
 import { connectionAdapter } from "./objects.js";
 import { evaluate, placeKey, type CopyGroup, type Layout, type Spread } from "./placement.js";
@@ -16,18 +16,48 @@ import { COPY_COLUMNS, held, type CopyRow } from "./survey.js";
 //   3. Ask each provider that is to keep a copy, now. Every copy the photo
 //      should have must be there and be right; if only one is left to rely on,
 //      its bytes are read.
-//   4. Delete the file, unless it is not the one we wrote.
-//   5. Forget the row.
+//   4. Say that this was found: the row becomes `trashed`. Until then its
+//      connection still holds a copy, and cannot be taken away (manage.ts).
+//   5. Delete the file, unless it is not the one we wrote.
+//   6. Forget the row.
 //
-// Stopped anywhere, it begins again at 2. If the others are not all there, the
+// Stopped anywhere, it begins again at 1. If the others are not all there, the
 // copy is asked about and gets its row back.
+//
+// Whatever a provider answers that is not a yes is a "not now" for this photo:
+// one file that cannot be deleted must not keep the others waiting.
 
 export type Removed =
   | { done: true }
   /** Not now: another copy is not where it should be, or a provider does not answer. */
   | { done: false; why: "copies_missing" | "unreachable" | "locked" };
 
-const unreachable = (err: unknown) => err instanceof CustodyError || (err instanceof AdapterError && ["auth", "scope", "throttled", "unavailable"].includes(err.code)) || !(err instanceof AdapterError);
+/**
+ * Whether two connections with a file at the same path hold one file: a bucket
+ * can have a second name that nobody noticed, and then the "other copy" is the
+ * one about to be deleted. A mark written through one is looked for through the
+ * other, once for each pair of them. Null: they could not be asked.
+ */
+const oneFolder = new WeakMap<Layout, Map<string, boolean>>();
+async function sameFolder(layout: Layout, a: string, b: string, open: (id: string) => Promise<StorageAdapter>): Promise<boolean | null> {
+  const known = oneFolder.get(layout) ?? new Map<string, boolean>();
+  oneFolder.set(layout, known);
+  const pair = [a, b].sort().join(" ");
+  if (known.has(pair)) return known.get(pair)!;
+  for (const [write, read] of [[a, b], [b, a]] as const) {
+    try {
+      const [here, there] = [await open(write), await open(read)];
+      const mark = `${CHECK_KEY}-${crypto.randomUUID()}`;
+      const file = await here.put(mark, new TextEncoder().encode(`pixelroll ${new Date().toISOString()}`), "text/plain");
+      const seen = await there.find(mark).finally(() => here.delete(file.path).catch(() => undefined));
+      known.set(pair, seen !== null);
+      return seen !== null;
+    } catch {
+      // One may take no files, being full or read-only: then the other way round.
+    }
+  }
+  return null;
+}
 
 export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, row: CopyRow, size: number, by: { groups: CopyGroup[]; spread: Spread | null }, requestId: string, now = Date.now()): Promise<Removed> {
   const s = indexScope(env, ctx);
@@ -42,9 +72,10 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
     try {
       const v = await verifyCopy(await open(row.connection_id), { path: row.path, providerChecksum: row.provider_checksum, sizeBytes: row.size_bytes, sha256: row.sha256 }, { read: false });
       state = v.state === "ok" ? "ok" : v.state === "missing" ? "missing" : "suspect";
-    } catch (err) {
-      if (!unreachable(err)) throw err;
+    } catch {
+      // Not known: it stays as it was.
     }
+    if (state === "trashed") state = "draining";
     if (state !== "draining") await s.update("photos_replica", { id: row.id, state: "draining" }, { state });
     return { done: false, why };
   };
@@ -57,7 +88,7 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
   if (!own) return void (await s.delete("photos_replica", { id: row.id, state: "draining" })), { done: true };
   // Another row for the very same file, through a second connection to the same
   // folder: the row goes and the file stays.
-  const forget = [s.deleteStatement("photos_replica", { id: row.id, state: "draining" }), s.insertStatement("photos_change", { id: newId("chg", now), entity: "replica", entity_id: row.id, op: "delete", at: now })];
+  const forget = [s.deleteStatement("photos_replica", { id: row.id, state: { in: ["draining", "trashed"] } }), s.insertStatement("photos_change", { id: newId("chg", now), entity: "replica", entity_id: row.id, op: "delete", at: now })];
   if (others.some((r) => r.path === row.path && at.get(r.connection_id) && placeKey(at.get(r.connection_id)!) === placeKey(own))) return void (await s.atomically(forget)), { done: true };
   const elsewhere = others.filter((r) => {
     const c = at.get(r.connection_id);
@@ -78,12 +109,17 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
         changed = true;
         await s.update("photos_replica", { id: r.id, state: "ok", path: r.path }, { state: v.state === "missing" ? "missing" : "suspect" });
       }
-    } catch (err) {
-      if (!unreachable(err)) throw err;
+    } catch {
       silent = true;
     }
   }
   if (good < e.wanted) return keep(changed || !silent ? "copies_missing" : "unreachable");
+  for (const r of elsewhere.filter((x) => x.path === row.path)) {
+    const same = await sameFolder(layout, row.connection_id, r.connection_id, open);
+    if (same === null) return keep("unreachable");
+    if (same) return void (await s.atomically(forget)), { done: true };
+  }
+  if ((await s.update("photos_replica", { id: row.id, state: "draining" }, { state: "trashed" })) === 0) return { done: false, why: "copies_missing" };
 
   try {
     const { adapter, row: connection } = await connectionAdapter(env, ctx, row.connection_id, requestId, { priority: 8 });
@@ -95,9 +131,8 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
       await giveBack(env, ctx, row.connection_id, row.size_bytes);
     }
     await fileIndex(env, ctx, row.connection_id).forget([{ path: row.path }]);
-  } catch (err) {
-    if (!unreachable(err)) throw err;
-    // The row stays `draining`: no copy any more, and no reason to keep the
+  } catch {
+    // The row stays `trashed`: no copy any more, and no reason to keep the
     // connection. When it answers again, all of this is asked again first.
     return { done: false, why: "unreachable" };
   }
