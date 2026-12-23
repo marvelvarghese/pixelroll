@@ -41,6 +41,8 @@ export function immichServer() {
   const calls: { method: string; path: string; redirect: string | undefined; range: string | null }[] = [];
   /** Answers in its place, when a test says so. */
   const hook: { answer?: (path: string, init: RequestInit | undefined) => Response | undefined | Promise<Response | undefined> } = {};
+  /** What a photo is said to be, changed on its way out. */
+  const edit: { asset?: (a: Record<string, unknown>) => unknown } = {};
   const add = (...a: Theirs[]) => a.forEach((x) => assets.set(uuid(x.n), x));
   const wire = (a: Theirs) => ({
     id: uuid(a.n), ownerId: a.owner ?? ME, type: /\.(mov|mp4)$/i.test(a.name) ? "VIDEO" : "IMAGE", originalPath: `/data/${a.name}`, originalFileName: a.name, originalMimeType: /\.mov$/i.test(a.name) ? "video/quicktime" : /\.mp4$/i.test(a.name) ? "video/mp4" : /\.jpg$/i.test(a.name) ? "image/jpeg" : "application/octet-stream",
@@ -72,7 +74,7 @@ export function immichServer() {
       const q = JSON.parse(String(init.body)) as { albumIds?: string[]; tagIds?: string[]; personIds?: string[]; page: number; size: number };
       const of = [...(q.albumIds ? albums : []), ...(q.tagIds ? tags : []), ...(q.personIds ? people : [])].find((s) => [q.albumIds, q.tagIds, q.personIds].some((ids) => ids?.includes(uuid(s.n))))?.of;
       const all = [...assets.values()].filter((a) => !a.trashed && a.visibility !== "locked" && a.visibility !== "hidden" && (of ? of.includes(a.n) : (a.owner ?? ME) === ME));
-      const items = all.slice((q.page - 1) * q.size, q.page * q.size).map(wire);
+      const items = all.slice((q.page - 1) * q.size, q.page * q.size).map(wire).map((x) => (edit.asset ? edit.asset(x) : x));
       return Response.json({ albums: { items: [] }, assets: { items, count: items.length, total: items.length, nextPage: all.length > q.page * q.size ? String(q.page + 1) : null, nextCursor: null } });
     }
     const one = /^\/assets\/([0-9a-f-]{36})(\/original)?$/.exec(path);
@@ -83,7 +85,7 @@ export function immichServer() {
     const part = r ? a.body.slice(Number(r[1]), r[2] ? Number(r[2]) + 1 : undefined) : a.body;
     return new Response(part as BodyInit, { status: r ? 206 : 200, headers: { "content-length": String(part.byteLength), "content-type": wire(a).originalMimeType } });
   };
-  return { assets, albums, tags, people, state, calls, hook, add, fetchFn };
+  return { assets, albums, tags, people, state, calls, hook, edit, add, fetchFn };
 }
 
 export async function immichWorld() {

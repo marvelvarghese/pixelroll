@@ -127,7 +127,7 @@ export const INDEX_TABLES = {
   photos_import_item: ["tenant_id", "import_id", "ref", "name", "size_bytes", "state", "reason", "asset_id", "attempts", "detail", "upload_id", "updated_at"],
   photos_import_set: ["tenant_id", "import_id", "ref", "kind", "name", "description", "next"],
   photos_import_member: ["tenant_id", "import_id", "set_ref", "item_ref"],
-  photos_import_file: ["tenant_id", "import_id", "dir", "name", "zip", "at", "packed", "size", "method", "crc"],
+  photos_import_file: ["tenant_id", "import_id", "part_of", "dir", "name", "zip", "at", "packed", "size", "method", "crc"],
   photos_import_album: ["tenant_id", "user_id", "ref", "album_id"],
   storage_file_entry: ["id", "tenant_id", "connection_id", "path", "size", "provider_checksum", "mtime", "seen_at"],
 } as const;

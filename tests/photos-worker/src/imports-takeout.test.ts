@@ -2,13 +2,17 @@ import type { PhotoAlbum, PhotoAsset, PhotoAssetDetail, PhotoTag } from "@saas/c
 import type { PhotoImport } from "@saas/contracts/photos-imports";
 import { LIMITS } from "@photos-worker/imports/bring";
 import { movie } from "../../media/src/build";
+import { PAIRED } from "@photos-worker/imports/takeout";
+import { DamagedError, unpack, unpackSmall } from "@photos-worker/imports/zip-read";
 import { data, errorCode, restoreGlobals } from "./hub-world";
 import { importsWorld, liveClip, liveStill, shot, type ImportsWorld } from "./imports-world";
 import { side, zipOf, type Put } from "./takeout-zip";
 
 const { small } = LIMITS;
+const { files } = PAIRED;
 afterEach(() => {
   LIMITS.small = small;
+  PAIRED.files = files;
   restoreGlobals();
 });
 const P = "Takeout/Google Photos";
@@ -83,6 +87,60 @@ describe("a Google Takeout", () => {
     const again = await takeout({}, { into: w });
     expect(again.done.counts).toMatchObject({ found: 3, added: 0, duplicate: 3 });
     expect(await inAlbums(w)).toEqual({ Nepal: ["1.jpg", "2.jpg", "3.jpg"] });
+  });
+
+  const words = async (w: ImportsWorld) =>
+    (await Promise.all((await w.rows<{ id: string }>("SELECT id FROM photos_asset")).map(async ({ id }) => { const a = await w.json<PhotoAssetDetail>(`/assets/${id}`); return `${a.originalName} ${a.details.description ?? "-"}`; }))).sort();
+  /** Photo `n` as IMG_0001.jpg, and what `who` says of it. */
+  const theirs = (who: string, n: number): [Put, Put] => [
+    { name: `${P}/Photos from 2023/IMG_0001.jpg`, body: shot(n) },
+    { name: `${P}/Photos from 2023/IMG_0001.jpg.json`, body: side({ title: "IMG_0001.jpg", description: who }) },
+  ];
+
+  it.each([
+    ["by the time in their names", ["takeout-20240131T101500Z-001.zip", "takeout-20240131T101500Z-002.zip", "takeout-20240202T090000Z-001.zip", "takeout-20240202T090000Z-002.zip"]],
+    ["by what they were renamed to", ["ann-1.zip", "ann-2.zip", "bob-1.zip", "bob-2.zip"]],
+  ])("keeps two exports in one folder apart, %s", async (_how, [a1, a2, b1, b2]) => {
+    const [ann, annSays] = theirs("Ann's", 1);
+    const [bob, bobSays] = theirs("Bob's", 2);
+    // Each photo is in another part than its sidecar, and one part has a photo twice.
+    const w = await takeout({ [a1!]: [ann], [a2!]: [annSays, ann], [b1!]: [bobSays], [b2!]: [bob] });
+    expect(w.done.counts).toMatchObject({ found: 2, added: 2, skipped: 0, failed: 0 });
+    expect(await words(w)).toEqual(["IMG_0001.jpg Ann's", "IMG_0001.jpg Bob's"]);
+  });
+
+  it("never takes one export's words for another's, not even when they are the only ones", async () => {
+    const [ann] = theirs("Ann's", 1);
+    const [, bobSays] = theirs("Bob's", 2);
+    const w = await takeout({ "takeout-20240131T101500Z-001.zip": [ann], "takeout-20240202T090000Z-001.zip": [bobSays] });
+    expect(await words(w)).toEqual(["IMG_0001.jpg -"]);
+  });
+
+  it("gives a photo no words when it cannot tell whose they are", async () => {
+    const [ann, annSays] = theirs("Ann's", 1);
+    const [bob] = theirs("Bob's", 2);
+    const w = await takeout({ "x.zip": [ann], "y.zip": [bob], "z.zip": [annSays] });
+    expect(await words(w)).toEqual(["IMG_0001.jpg -", "IMG_0001.jpg -"]);
+  });
+
+  it("brings all of a folder with more files than are looked at together, each with its sidecar", async () => {
+    PAIRED.files = 5;
+    const all = Array.from({ length: 13 }, (_, i) => `IMG_2019030${i % 7}_0506${String(i).padStart(2, "0")}`);
+    const w = await takeout({
+      "takeout-1.zip": [...all.map((n, i) => ({ name: `${P}/Photos from 2019/${n}.jpg`, body: shot(i + 1) })), { name: `${P}/Photos from 2019/notes.txt`, body: "x" }],
+      "takeout-2.zip": all.map((n) => ({ name: `${P}/Photos from 2019/${n}.jpg.supplemental-metadata.json`, body: side({ title: `${n}.jpg`, description: n }) })),
+    });
+    expect(w.done.counts).toMatchObject({ found: 13, added: 13, otherFiles: 1 });
+    expect(await words(w)).toEqual(all.map((n) => `${n}.jpg ${n}`).sort());
+  });
+
+  it("counts what is too much of one name, and goes on", async () => {
+    PAIRED.files = 3;
+    const same = (n: number) => ({ name: `${P}/Photos from 2019/a.jpg`, body: shot(n) });
+    const w = await takeout({ "t.zip": [same(1), same(2), same(3), same(4), same(5), { name: `${P}/Photos from 2019/b.jpg`, body: shot(9) }] });
+    expect(w.done.counts.found + w.done.counts.otherFiles).toBe(6);
+    expect((await words(w)).at(-1)).toBe("b.jpg -");
+    expect(w.done.state).toBe("done");
   });
 
   it("keeps what is locked locked, and leaves the trash behind", async () => {
@@ -164,20 +222,38 @@ describe("an archive nobody should trust", () => {
         { name: at("elsewhere"), body: shot(4), lie: { at: 3 } },
         { name: at("locked up"), body: shot(5), lie: { flags: 0x801 } },
         { name: at("other method"), body: shot(6), lie: { method: 12 } },
+        // It would want 3 GB of room before a byte of it is read.
+        { name: at("greedy"), body: shot(8), lie: { packed: 3_000_000_000 } },
+        { name: at("greedy words"), body: shot(10) }, { name: `${at("greedy words")}.json`, body: side({ title: "greedy words.jpg" }), lie: { packed: 3_000_000_000 } },
         { name: at("not deflate"), body: shot(7), stored: true, lie: { method: 8 } },
       ],
     });
-    expect(await outcome(w, w.id)).toEqual({ "good.jpg": "added", ...Object.fromEntries(["bomb", "short", "sum", "elsewhere", "locked up", "other method", "not deflate"].map((n) => [`${n}.jpg`, "damaged"])) });
+    expect(await outcome(w, w.id)).toEqual({ "good.jpg": "added", "greedy words.jpg": "added", ...Object.fromEntries(["bomb", "short", "sum", "elsewhere", "locked up", "other method", "greedy", "not deflate"].map((n) => [`${n}.jpg`, "damaged"])) });
     expect(w.done.state).toBe("done");
+  });
+
+  it.each([["stored", 0], ["deflated", 8]])("makes no room for a %s file that is said to be packed larger than it is", async (_how, method) => {
+    let read = 0;
+    const range = async () => {
+      read++;
+      return new Response(new Uint8Array(100)).body!;
+    };
+    const entry = { name: "a.json", at: 0, packed: 3_000_000_000, size: 1000, method, crc: 0, encrypted: false };
+    await expect(unpackSmall(range, 5_000_000_000, entry, 1_000_000, () => 0)).rejects.toThrow(DamagedError);
+    await expect(unpack(range, 5_000_000_000, entry)).rejects.toThrow(DamagedError);
+    expect(read).toBe(0);
   });
 
   it("says which archives it could not use", async () => {
     const whole = zipOf([good, { name: `${P}/Photos from 2019/b.jpg`, body: shot(2) }]);
     const w = await takeout({
       "good.zip": [good], "cut.zip": whole.slice(0, whole.length - 60), "text.zip": new TextEncoder().encode("not a zip at all"), "other.zip": [{ name: "Documents/a.jpg", body: shot(9) }], "old.tgz": new Uint8Array(100),
-      "outside.zip": zipOf([{ ...good, lie: { at: 4_000_000 } }]),
+      // Two of its files are said to be where nothing is; the same photo in good.zip still comes.
+      "outside.zip": zipOf([{ ...good, lie: { at: 4_000_000 } }, { name: `${P}/Photos from 2019/far.jpg`, body: shot(3), lie: { at: 4_000_000 } }, { name: `${P}/Photos from 2019/near.jpg`, body: shot(4) }]),
     });
-    expect(await outcome(w, w.id)).toEqual({ "good.jpg": "added", "cut.zip": "damaged", "text.zip": "damaged", "outside.zip": "damaged", "other.zip": "not_takeout", "old.tgz": "unsupported_type" });
+    const { "good.jpg": _, ...rest } = await outcome(w, w.id);
+    expect(rest).toEqual({ "cut.zip": "damaged", "text.zip": "damaged", "far.jpg": "damaged", "near.jpg": "added", "other.zip": "not_takeout", "old.tgz": "unsupported_type" });
+    expect((await w.items(w.id)).filter((i) => i.name.endsWith("good.jpg")).map((i) => i.reason ?? i.state).sort()).toEqual(["added", "damaged"]);
   });
 
   it("is only for someone who may see the storage's folders", async () => {

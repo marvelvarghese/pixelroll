@@ -147,6 +147,20 @@ describe("an Immich server's photos", () => {
     expect(await outcome(w, done.id)).toMatchObject({ "other.jpg": "added" });
   });
 
+  it("one the server says nonsense about does not keep the others from coming", async () => {
+    const w = await world();
+    w.server.add({ n: 11, name: "a.jpg", body: shot(1) }, { n: 12, name: "b.jpg", body: shot(2) }, { n: 13, name: "c.jpg", body: shot(3) }, { n: 14, name: "d.jpg", body: shot(4) });
+    w.server.edit.asset = (a) => {
+      if (a.id === uuid(11)) return { ...a, originalFileName: undefined };
+      if (a.id === uuid(12)) return null;
+      if (a.id === uuid(13)) return { ...a, exifInfo: { fileSizeInByte: "many", dateTimeOriginal: 5, description: {}, latitude: "north", rating: [] }, livePhotoVideoId: 7, originalMimeType: 1 };
+      return a;
+    };
+    const done = await w.imported();
+    expect(done).toMatchObject({ state: "done", counts: { found: 3, added: 2, skipped: 1, otherFiles: 1 } });
+    expect(await outcome(w, done.id)).toEqual({ [uuid(11)]: "damaged", "c.jpg": "added", "d.jpg": "added" });
+  });
+
   it("undone, they are in the trash, and nothing over there was ever changed", async () => {
     const w = await world();
     w.server.add({ n: 11, name: "a.jpg", body: shot(1) });

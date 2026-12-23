@@ -92,7 +92,11 @@ async function find(j: Job, c: ImmichClient): Promise<Outcome> {
   const at = j.cursor as Look;
   const import_id = j.row.id;
 
-  const write = async (assets: ImmichAsset[], setRef?: string): Promise<void> => {
+  const write = async ({ items: assets, broken }: { items: ImmichAsset[]; broken: (string | null)[] }, setRef?: string): Promise<void> => {
+    // One the server says something unreadable about is left out and named; the others come.
+    at.other = (at.other ?? 0) + broken.filter((id) => id === null).length;
+    const ids = broken.filter((id) => id !== null);
+    if (ids.length) await s.atomically([s.insertManyStatement("photos_import_item", ids.map((id) => ({ import_id, ref: id, name: id, size_bytes: 0, state: "skipped", reason: "damaged", updated_at: Date.now() })), { skip: true })]);
     // The moving half of a live photo comes with its still; what is locked or in the trash stays there.
     const seen = assets.filter((a) => !a.isTrashed && (a.visibility === "timeline" || a.visibility === "archive"));
     const rows = seen.map((a) => {
@@ -119,7 +123,7 @@ async function find(j: Job, c: ImmichClient): Promise<Outcome> {
     switch (at.at ?? "photos") {
       case "photos": {
         const r = await c.search({ withExif: true }, page, PAGE);
-        await write(r.items);
+        await write(r);
         if (r.next) at.page = r.next;
         else Object.assign(at, { at: "albums", page: 1 });
         break;
@@ -151,10 +155,10 @@ async function find(j: Job, c: ImmichClient): Promise<Outcome> {
         const [kind, id] = set.ref.split(":") as ["album" | "tag" | "person", string];
         // Deleted over there a moment ago: then nothing is in it.
         const r = await c.search({ ...(kind === "album" ? { albumIds: [id] } : kind === "tag" ? { tagIds: [id] } : { personIds: [id] }), withExif: true }, page, PAGE).catch((err: unknown) => {
-          if (err instanceof SourceError && err.code === "not_found") return { items: [], next: null };
+          if (err instanceof SourceError && err.code === "not_found") return { items: [], broken: [], next: null };
           throw err;
         });
-        await write(r.items, set.ref);
+        await write(r, set.ref);
         Object.assign(at, { set: set.ref, page: r.next ?? 1 });
         break;
       }
