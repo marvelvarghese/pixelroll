@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-9
+  title: "Tags and stacks"
+spec:
+  goal: "A person names their photos with tags and shows a burst, or a RAW and its JPEG, as one."
+  affects:
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "apps/photos-worker/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "A tag's name is its whole path; asking for one finds the photos under it, and renaming or deleting it takes the tags below with it."
+    - "A person's tags are seen by nobody else, and a file's own keywords become its owner's tags once."
+    - "A photo is in one stack at most; a stack left with one photo ends; a timeline can show one photo for each stack."
+  gates: []

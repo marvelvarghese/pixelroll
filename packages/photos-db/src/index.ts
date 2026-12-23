@@ -12,7 +12,7 @@ export { editableAssets, ensureLibrary, leaveLibrary, readableAssets, viewerOf }
 export type { LibraryRole, Viewer } from "./library-access.js";
 export { Albums, sharedLinkByKey, takeLinkTry, takeLinkUpload } from "./albums.js";
 export type { AlbumRole, AlbumRow, SharedLinkRow } from "./albums.js";
-export { AssetQuery } from "./asset-query.js";
-export type { AssetFilter, AssetPage } from "./asset-query.js";
+export { AssetQuery, SUGGEST } from "./asset-query.js";
+export type { AssetFilter, AssetPage, PlaceCount, SuggestField } from "./asset-query.js";
 export { nextTransfer } from "./transfers.js";
 export type { QueuedTransfer, TransferKind } from "./transfers.js";

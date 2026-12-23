@@ -127,5 +127,12 @@ export const photosIndexManifest: MigrationManifest = {
       checksum: "b27d4af97314a74cc581d0156b17c1e0c2e3a77c74444b981fc67d70d58ded91",
       description: "Album members and settings, activities (likes and comments), and partners",
     },
+    {
+      id: "photos_index_022_library_features",
+      context: "photos",
+      path: "photos-index/022_library_features/up.sql",
+      checksum: "82fd11cb7736897b442b9b26db77c30815e2e6e408439e13d12bdb5726e32d3c",
+      description: "Tags, stacks, memories, places, folders, edits by hand, and files still to be deleted",
+    },
   ],
 };

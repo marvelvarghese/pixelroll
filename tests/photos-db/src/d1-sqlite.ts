@@ -27,6 +27,7 @@ export function d1(manifest: MigrationManifest, log: SqlLog[] = []): D1Database 
     const s = {
       bind: (...p: unknown[]) => {
         if (p.length > 100) throw new Error("D1_ERROR: too many SQL variables"); // D1's limit, which SQLite does not have
+        if (/\b(LIKE|GLOB)\s+\?/i.test(sql) && p.some((x) => typeof x === "string" && Buffer.byteLength(x) > 50)) throw new Error("D1_ERROR: LIKE or GLOB pattern too complex");
         return prepared(sql, p);
       },
       async all<T>() {

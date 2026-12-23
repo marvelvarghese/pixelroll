@@ -268,6 +268,8 @@ export interface PhotoAsset {
   durationMs: number | null;
   favourite: boolean;
   archived: boolean;
+  /** hidden: the moving half of a live photo. */
+  visibility: "timeline" | "archive" | "hidden" | "locked";
   trashedAt: string | null;
   replicaState: ReplicaState;
   /** "2 of 2" */
@@ -279,6 +281,8 @@ export interface PhotoAsset {
   playback: "preview" | "original" | null;
   /** A live or motion photo: its video is at …/motion. */
   motion: boolean;
+  /** Photos shown as one, and the one that stands for them. */
+  stack: { id: string; primaryAssetId: string; count: number } | null;
 }
 
 /** POST …/photos/libraries/{lib}/assets */
@@ -313,7 +317,13 @@ export interface PhotoAssetDetail extends PhotoAsset {
     localTime: string | null;
     /** "+05:30" */
     timeZone: string | null;
-    place: { lat: number; lon: number; altitude: number | null } | null;
+    place: { lat: number; lon: number; altitude: number | null; city: string | null; state: string | null; country: string | null } | null;
+    /** The asker's own. */
+    tags: { id: string; name: string }[];
+    /** The folder it came from. */
+    folder: string | null;
+    /** What a person changed by hand, over what the file says. */
+    edited: string[];
     motionAssetId: string | null;
     /** Why there is an icon in place of a thumbnail. */
     iconReason: string | null;
@@ -421,6 +431,132 @@ export interface SharedAsset {
   takenAt?: string;
 }
 
+/** A person's tag; its name is its whole path, "Places/Nepal". */
+export interface PhotoTag {
+  id: string;
+  name: string;
+  color: string | null;
+  createdAt: string;
+}
+
+export interface PhotoStack {
+  id: string;
+  primaryAssetId: string;
+  /** The one that stands for them first. */
+  assets: PhotoAsset[];
+}
+
+/** What was photographed on this day in a year past. */
+export interface PhotoMemory {
+  /** YYYY-MM-DD */
+  day: string;
+  saved: boolean;
+  seen: boolean;
+  assets: PhotoAsset[];
+}
+
+export interface MapMarker {
+  assetId: string;
+  lat: number;
+  lon: number;
+  city: string | null;
+  state: string | null;
+  /** ISO 3166-1 alpha-2 */
+  country: string | null;
+}
+
+export interface MapCluster {
+  count: number;
+  lat: number;
+  lon: number;
+  coverAssetId: string;
+}
+
+export interface PhotoPlace {
+  country: string;
+  countryName: string;
+  state: string | null;
+  city: string | null;
+  count: number;
+  coverAssetId: string;
+}
+
+export interface PhotoCount {
+  total: number;
+  images: number;
+  videos: number;
+  bytes: number;
+}
+
+/** GET …/photos/statistics */
+export interface PhotosStats {
+  timeline: PhotoCount;
+  archive: PhotoCount;
+  trash: PhotoCount;
+  favourites: number;
+  albums: { owned: number; sharedWithMe: number };
+}
+
+export interface FolderView {
+  path: string;
+  folders: { name: string; path: string; count: number }[];
+  assets: PhotoAsset[];
+}
+
+/** POST …/photos/search. Everything given must hold. */
+export interface PhotoSearch {
+  /** Words that must each be in the name, title, description, camera, place or tags. */
+  query?: string;
+  filename?: string;
+  libraryId?: string;
+  kinds?: AssetKind[];
+  takenAfter?: string;
+  takenBefore?: string;
+  addedAfter?: string;
+  addedBefore?: string;
+  make?: string;
+  model?: string;
+  lensModel?: string;
+  city?: string;
+  state?: string;
+  /** ISO 3166-1 alpha-2 */
+  country?: string;
+  /** This tag, or one under it. */
+  tag?: string;
+  folder?: string;
+  /** At least so many stars. */
+  rating?: number;
+  favourite?: boolean;
+  hasPlace?: boolean;
+  notInAlbum?: boolean;
+  /** Default: timeline. */
+  visibility?: "timeline" | "archive" | "locked";
+  trashed?: boolean;
+  /** One photo for each stack. */
+  collapseStacks?: boolean;
+  order?: "asc" | "desc";
+  by?: "takenAt" | "addedAt";
+  limit?: number;
+  cursor?: string;
+}
+
+/** POST …/photos/assets:update */
+export interface AssetUpdate {
+  favourite?: boolean;
+  visibility?: "timeline" | "archive" | "locked";
+  /** ISO time with its offset: when, on the clock where it was taken. */
+  takenAt?: string;
+  place?: { lat: number; lon: number } | null;
+  title?: string | null;
+  description?: string | null;
+  rating?: number | null;
+}
+
+/** POST …/photos/downloads:plan: the archives to ask for, one after another. */
+export interface DownloadPlan {
+  archives: { count: number; sizeBytes: number; assetIds: string[] }[];
+}
+
 /** GET …/photos/jobs */
 export interface PhotosJobs {
   pipeline: { pending: number; running: number; failed: number };
@@ -461,6 +597,8 @@ export type PhotosErrorCode =
   | "share_password_required"
   | "share_password_wrong"
   | "share_forbidden"
+  | "conflict"
+  | "feature_off"
   | "scope_insufficient"
   | "credential_in_use"
   | "provider_unavailable"
