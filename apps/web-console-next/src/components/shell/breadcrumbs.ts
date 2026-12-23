@@ -36,6 +36,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   storage: "Storage",
   files: "Files",
   transfers: "Transfers",
+  immich: "Immich servers",
 };
 
 /**
@@ -46,6 +47,7 @@ const SEGMENT_LABELS: Record<string, string> = {
 const DYNAMIC_CHILD_HREF: Record<string, string> = {
   projects: "/environments",
   storage: "",
+  immich: "",
 };
 
 /**
@@ -86,7 +88,7 @@ export function buildBreadcrumbs(args: {
       // Dynamic segment (slug/id): label is the raw value; link it onward to
       // its canonical child page when we know one (project → environments).
       // A storage connection's id says nothing to a person; its page has its name.
-      label = prev === "storage" ? "Connection" : segment;
+      label = prev === "storage" ? "Connection" : prev === "immich" ? "Server" : segment;
       const childSuffix = prev ? DYNAMIC_CHILD_HREF[prev] : undefined;
       crumbHref = childSuffix !== undefined ? `${href}${childSuffix}` : undefined;
     }

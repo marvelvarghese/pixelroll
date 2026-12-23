@@ -29,23 +29,36 @@ export interface AlbumRow {
 }
 
 const SHOWN = "a.trashed_at IS NULL AND a.visibility <> 'locked'";
+/** The request's libraries (`LIBRARY_SCOPE`): always the ninth parameter, null for all of them. */
+const SCOPE = "(?9 IS NULL OR a.library_id IN (SELECT value FROM json_each(?9)))";
 const COLUMNS = `b.id, b.owner_id, b.name, b.description, b.cover_asset_id, b.created_at, b.updated_at,
   coalesce(s.activity, 1) AS activity, coalesce(s.sort, 'desc') AS sort,
   (SELECT count(*) FROM photos_album_member y WHERE y.album_id = b.id) AS members,
   c.n, c.first_at, c.last_at,
-  (SELECT a.id FROM photos_album_asset x JOIN photos_asset a ON a.id = x.asset_id WHERE x.album_id = b.id AND ${SHOWN} ORDER BY a.taken_at DESC, a.id DESC LIMIT 1) AS newest,
-  (SELECT a.id FROM photos_album_asset x JOIN photos_asset a ON a.id = x.asset_id WHERE x.album_id = b.id AND x.asset_id = b.cover_asset_id AND ${SHOWN}) AS chosen`;
+  (SELECT a.id FROM photos_album_asset x JOIN photos_asset a ON a.id = x.asset_id WHERE x.album_id = b.id AND ${SHOWN} AND ${SCOPE} ORDER BY a.taken_at DESC, a.id DESC LIMIT 1) AS newest,
+  (SELECT a.id FROM photos_album_asset x JOIN photos_asset a ON a.id = x.asset_id WHERE x.album_id = b.id AND x.asset_id = b.cover_asset_id AND ${SHOWN} AND ${SCOPE}) AS chosen`;
 const COUNTS = `(SELECT x.album_id, count(*) AS n, min(a.taken_at) AS first_at, max(a.taken_at) AS last_at
-  FROM photos_album_asset x JOIN photos_asset a ON a.id = x.asset_id WHERE x.tenant_id = ?1 AND ${SHOWN} AND x.album_id IN (SELECT id FROM mine) GROUP BY x.album_id)`;
+  FROM photos_album_asset x JOIN photos_asset a ON a.id = x.asset_id WHERE x.tenant_id = ?1 AND ${SHOWN} AND ${SCOPE} AND x.album_id IN (SELECT id FROM mine) GROUP BY x.album_id)`;
+/** An album of photos from other libraries only is not this request's; an empty one is. */
+const HERE = `(?9 IS NULL OR NOT EXISTS (SELECT 1 FROM photos_album_asset x WHERE x.album_id = b.id)
+  OR EXISTS (SELECT 1 FROM photos_album_asset x JOIN photos_asset a ON a.id = x.asset_id WHERE x.album_id = b.id AND ${SCOPE}))`;
 
 export class Albums {
   private readonly db: D1Database;
+
+  private readonly scope: string | null;
 
   constructor(
     env: ShardEnv,
     private readonly ctx: TenantContext,
   ) {
     this.db = indexDb(env, ctx.shardId);
+    this.scope = env.LIBRARY_SCOPE ? JSON.stringify(env.LIBRARY_SCOPE) : null;
+  }
+
+  /** The tenant, then these, then the scope as the ninth. */
+  private bound(...params: (string | number)[]): (string | number | null)[] {
+    return [this.ctx.tenantId, ...params, ...Array<null>(7 - params.length).fill(null), this.scope];
   }
 
   private async query(mine: string, ...params: (string | number)[]): Promise<AlbumRow[]> {
@@ -53,9 +66,9 @@ export class Albums {
       .prepare(
         `WITH mine (id, role) AS (${mine}) SELECT ${COLUMNS}, mine.role FROM mine JOIN photos_album b ON b.id = mine.id
          LEFT JOIN photos_album_setting s ON s.album_id = b.id LEFT JOIN ${COUNTS} c ON c.album_id = b.id
-         WHERE b.tenant_id = ?1 ORDER BY coalesce(c.last_at, b.created_at) DESC, b.id DESC`,
+         WHERE b.tenant_id = ?1 AND ${HERE} ORDER BY coalesce(c.last_at, b.created_at) DESC, b.id DESC`,
       )
-      .bind(this.ctx.tenantId, ...params)
+      .bind(...this.bound(...params))
       .all<AlbumRow>();
     return res.results.map((r) => ({ ...r, n: r.n ?? 0 }));
   }
@@ -88,10 +101,10 @@ export class Albums {
     const res = await this.db
       .prepare(
         `SELECT a.* FROM photos_album_asset x JOIN photos_asset a ON a.id = x.asset_id
-         WHERE x.tenant_id = ?1 AND x.album_id = ?2 AND a.tenant_id = ?1 AND ${SHOWN}${opts.after ? ` AND (a.taken_at, a.id) ${op} (?4, ?5)` : ""}
+         WHERE x.tenant_id = ?1 AND x.album_id = ?2 AND a.tenant_id = ?1 AND ${SHOWN} AND ${SCOPE}${opts.after ? ` AND (a.taken_at, a.id) ${op} (?4, ?5)` : ""}
          ORDER BY a.taken_at ${dir}, a.id ${dir} LIMIT ?3`,
       )
-      .bind(this.ctx.tenantId, id, opts.limit, ...(opts.after ? [opts.after.takenAt, opts.after.id] : []))
+      .bind(...this.bound(id, opts.limit, ...(opts.after ? [opts.after.takenAt, opts.after.id] : [])))
       .all<R>();
     return res.results;
   }
@@ -99,8 +112,8 @@ export class Albums {
   /** Of these assets, the ones an album shows (a photo in the trash is in it, but not shown). */
   async shown<R = Record<string, unknown>>(id: string, assetIds: string[]): Promise<R[]> {
     const res = await this.db
-      .prepare(`SELECT a.* FROM photos_album_asset x JOIN photos_asset a ON a.id = x.asset_id WHERE x.tenant_id = ?1 AND x.album_id = ?2 AND a.tenant_id = ?1 AND a.id IN (SELECT value FROM json_each(?3)) AND ${SHOWN}`)
-      .bind(this.ctx.tenantId, id, JSON.stringify(assetIds))
+      .prepare(`SELECT a.* FROM photos_album_asset x JOIN photos_asset a ON a.id = x.asset_id WHERE x.tenant_id = ?1 AND x.album_id = ?2 AND a.tenant_id = ?1 AND a.id IN (SELECT value FROM json_each(?3)) AND ${SHOWN} AND ${SCOPE}`)
+      .bind(...this.bound(id, JSON.stringify(assetIds)))
       .all<R>();
     return res.results;
   }
@@ -108,8 +121,9 @@ export class Albums {
   /** Likes and comments counted for an album, or a photo in it. */
   async activityCounts(id: string, assetId?: string): Promise<{ likes: number; comments: number }> {
     const row = await this.db
-      .prepare(`SELECT sum(kind = 'like') AS likes, sum(kind = 'comment') AS comments FROM photos_activity WHERE tenant_id = ?1 AND album_id = ?2${assetId ? " AND asset_id = ?3" : ""}`)
-      .bind(this.ctx.tenantId, id, ...(assetId ? [assetId] : []))
+      .prepare(`SELECT sum(kind = 'like') AS likes, sum(kind = 'comment') AS comments FROM photos_activity v WHERE tenant_id = ?1 AND album_id = ?2${assetId ? " AND asset_id = ?3" : ""}
+        AND (?9 IS NULL OR v.asset_id IS NULL OR EXISTS (SELECT 1 FROM photos_asset a WHERE a.id = v.asset_id AND ${SCOPE}))`)
+      .bind(...this.bound(id, ...(assetId ? [assetId] : [])))
       .first<{ likes: number | null; comments: number | null }>();
     return { likes: row?.likes ?? 0, comments: row?.comments ?? 0 };
   }

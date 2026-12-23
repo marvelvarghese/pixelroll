@@ -2,7 +2,7 @@ import { toImmichId } from "@saas/contracts/immich-ids";
 import type { AppUser } from "./auth.js";
 import { userUuid } from "./auth.js";
 import { syncAsset, syncExif, type FeedAsset } from "./assets.js";
-import { signedIn } from "./groups.js";
+import { sessionOf, signedIn } from "./groups.js";
 import { immichError } from "./http.js";
 import { nativeFetch, nativeJson, serverLibraries } from "./native.js";
 import { peopleLines } from "./people.js";
@@ -32,7 +32,7 @@ const line = (type: string, data: unknown, seq: number) => `${JSON.stringify({ t
 const iso = (ms: number) => new Date(ms).toISOString();
 
 async function cursors(r: ServerRequest, u: AppUser): Promise<Record<string, number>> {
-  return nativeJson<Record<string, number>>(r, u, `/photos/cursors?device=${u.sessionId}`);
+  return nativeJson<Record<string, number>>(r, u, `/photos/cursors?device=${sessionOf(u)}`);
 }
 
 /** Every change after `after` in the server's libraries, merged in feed order. */
@@ -60,7 +60,7 @@ on(
     const b = (await r.request.json().catch(() => null)) as { types?: unknown; reset?: unknown } | null;
     const types = Array.isArray(b?.types) ? (b!.types as unknown[]).filter((t): t is string => typeof t === "string") : [];
     if (types.length === 0) return immichError(400, "types is required");
-    if (b?.reset === true) await nativeFetch(r, u, `/photos/cursors?device=${u.sessionId}`, { method: "DELETE" });
+    if (b?.reset === true) await nativeFetch(r, u, `/photos/cursors?device=${sessionOf(u)}`, { method: "DELETE" });
     const at = await cursors(r, u);
     let out = "";
     let top = 0;
@@ -119,7 +119,7 @@ on(
       if (stream) next[stream] = Math.max(next[stream] ?? 0, Number(m![2]));
     }
     if (Object.keys(next).length) {
-      await nativeFetch(r, u, "/photos/cursors", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ device: u.sessionId, cursors: next }) });
+      await nativeFetch(r, u, "/photos/cursors", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ device: sessionOf(u), cursors: next }) });
     }
     return new Response(null, { status: 204 });
   }),
@@ -129,7 +129,7 @@ on(
   "DELETE",
   "/sync/ack",
   signedIn(async (r, u) => {
-    await nativeFetch(r, u, `/photos/cursors?device=${u.sessionId}`, { method: "DELETE" });
+    await nativeFetch(r, u, `/photos/cursors?device=${sessionOf(u)}`, { method: "DELETE" });
     return new Response(null, { status: 204 });
   }),
 );
