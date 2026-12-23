@@ -4,6 +4,7 @@ import * as React from "react";
 import { ImageOff } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/lib/session";
+import { asPicture } from "./encryption";
 
 /** A square picture read through the API, which needs the session's token. */
 export function BlobImage({ load, alt }: { load: () => Promise<Blob>; alt: string }) {
@@ -17,7 +18,7 @@ export function BlobImage({ load, alt }: { load: () => Promise<Blob>; alt: strin
     load()
       .then((blob) => {
         if (!alive) return;
-        url = URL.createObjectURL(blob);
+        url = URL.createObjectURL(asPicture(blob));
         setSrc(url);
       })
       .catch(() => alive && setMissing(true));

@@ -41,8 +41,10 @@ export function fits(act: PhotoAct, a: PhotoAsset, who: Who): boolean {
     case "leaveAlbum":
     case "cover":
       return a.trashedAt === null;
-    case "album":
     case "share":
+      // Whoever opens a link has no key for an encrypted one.
+      return !a.encrypted && fits("album", a, who);
+    case "album":
       // Only their own go to others, and a locked one to nobody.
       return a.trashedAt === null && a.visibility !== "locked" && mayEdit(a, who);
     case "unstack":

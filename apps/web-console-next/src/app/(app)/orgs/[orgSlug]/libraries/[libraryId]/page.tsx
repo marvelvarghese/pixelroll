@@ -3,16 +3,19 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import type { PhotosLibrary } from "@saas/contracts/photos";
+import type { PhotosLibrary, UpdateLibraryInput } from "@saas/contracts/photos";
 import { OrgScope } from "@/components/shell/org-scope";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SAME_NAME, sameNameEncrypted } from "@/components/photos/encryption";
+import { EncryptionCard } from "@/components/photos/encryption-card";
 import { LibraryDownload } from "@/components/photos/library-download";
 import { LibraryPeopleCard } from "@/components/photos/library-people-card";
 import { Field, LoadError, Notice, PageHeader } from "@/components/photos/page-parts";
+import { useAskedSend } from "@/components/photos/hard-lock-dialog";
 import { ruleText } from "@/components/photos/policy";
 import { usePolicyNames } from "@/components/photos/policy-names";
 import { photosKeys, usePhotosQuery, usePolicies, useStorageAction, useTenant } from "@/components/photos/storage-data";
@@ -46,18 +49,22 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
   const { client } = useSession();
   const qc = useQueryClient();
   const mine = library.role === "owner";
-  const { busy, problem, run } = useStorageAction(orgId);
+  const { busy, problem, setProblem, run } = useStorageAction(orgId);
   const policies = usePolicies(orgId);
+  const tenant = useTenant(orgId);
   const names = usePolicyNames(orgId);
+  const asked = useAskedSend(orgId, setProblem);
   const ai = usePhotosQuery(orgId, ["ai", library.id], () => client.photosAi.settings(orgId, library.id));
   const [name, setName] = React.useState(library.name);
   React.useEffect(() => setName(library.name), [library.name]);
   const fallback = policies.data?.find((p) => p.isDefault);
   const followed = library.policyId ? policies.data?.find((p) => p.id === library.policyId) : fallback;
-  const change = async (patch: { name?: string; policyId?: string | null }, done: string) => {
+  const change = async (patch: UpdateLibraryInput, done: string) => {
     const r = await run(() => client.photos.updateLibrary(orgId, library.id, patch), done);
     if (r.ok) await qc.invalidateQueries({ queryKey: photosKeys.tenant(orgId) });
+    return r;
   };
+  const follow = (policyId: string | null) => asked.send((yes) => change({ policyId, ...yes }, "Saved. Its photos are looked at again."));
   const uses = ai.data?.optedIn ? Object.values(ai.data.routes).filter((r) => r && r.length > 0).length : 0;
 
   return (
@@ -68,6 +75,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
         </Button>
       </PageHeader>
       {problem && <Notice tone="error">{problem.text}</Notice>}
+      {asked.dialog}
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className="space-y-6">
           {mine && (
@@ -77,6 +85,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
                   className="space-y-4"
                   onSubmit={(e) => {
                     e.preventDefault();
+                    if (sameNameEncrypted(tenant.data?.libraries, name, library)) return setProblem({ code: "", text: SAME_NAME });
                     if (name.trim() && name.trim() !== library.name) void change({ name: name.trim() }, "Saved.");
                   }}
                 >
@@ -105,7 +114,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
                   {mine ? (
                     <Field id="library-policy" label="Policy">
                       {(p) => (
-                        <Select value={library.policyId ?? DEFAULT} disabled={busy} onValueChange={(v) => void change({ policyId: v === DEFAULT ? null : v }, "Saved. Its photos are looked at again.")}>
+                        <Select value={library.policyId ?? DEFAULT} disabled={busy} onValueChange={(v) => void follow(v === DEFAULT ? null : v)}>
                           <SelectTrigger {...p}>
                             <SelectValue />
                           </SelectTrigger>
@@ -144,8 +153,9 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
         </div>
         <div className="space-y-6">
           <LibraryPeopleCard orgId={orgId} library={library} />
+          <EncryptionCard orgId={orgId} library={library} />
           {mine && <LibraryDownload orgId={orgId} library={library} />}
-          <Card>
+          {!library.encryption && <Card>
             <CardHeader>
               <CardTitle>AI</CardTitle>
               <CardDescription>Off until the library’s owner turns it on. Locked photos are never sent to a model.</CardDescription>
@@ -162,7 +172,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
                 {mine ? "Choose what it is used for" : "See the AI page"}
               </Link>
             </CardContent>
-          </Card>
+          </Card>}
         </div>
       </div>
     </div>

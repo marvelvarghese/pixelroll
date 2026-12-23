@@ -18,8 +18,10 @@ import { useUnsavedChangesGuard } from "@/lib/use-unsaved-guard";
 import { cn } from "@/lib/cn";
 import { Field, Notice, PageHeader } from "./page-parts";
 import { usePeople, type People } from "./people";
-import { ALL_POOL, FIELDS, KINDS, PRESETS, SPREAD_LABEL, formOf, newRule, poolOfAll, presetRules, rulesOf, sameRules, serverProblems, usable, warningText, type Condition, type Field as ConditionField, type Preset, type Problems, type RuleForm, type Unit } from "./policy";
+import { ALL_POOL, FIELDS, KINDS, PRESETS, SPREAD_LABEL, formOf, hardLocks, locksToAccept, newRule, poolOfAll, presetRules, rulesOf, sameRules, serverProblems, usable, warningText, type Condition, type Field as ConditionField, type HardLock, type Preset, type Problems, type RuleForm, type Unit } from "./policy";
+import { RuleProtection } from "./policy-protection";
 import { PolicyTrial } from "./policy-trial";
+import { HardLockDialog } from "./hard-lock-dialog";
 import { usePhotosQuery, useStorageAction } from "./storage-data";
 
 /** A policy as a form over its rules, with what it would do to the newest photos beside it. */
@@ -37,6 +39,7 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
   const [wrong, setWrong] = React.useState<Problems>({});
   const [asking, setAsking] = React.useState(false);
   const [leaving, setLeaving] = React.useState(false);
+  const [locking, setLocking] = React.useState<HardLock[] | null>(null);
   const box = React.useRef<HTMLFormElement>(null);
   const said = React.useId();
   const [moved, setMoved] = React.useState("");
@@ -53,7 +56,7 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
     setWrong({});
   };
   React.useEffect(() => {
-    if (now && policy && now.version > policy.version && !changed) take(now);
+    if (now && policy && !changed && (now.version > policy.version || (now.version === policy.version && now.isDefault !== policy.isDefault))) take(now);
   }, [now, policy, changed]);
 
   const list = `/orgs/${slug}/storage/policies`;
@@ -85,9 +88,21 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
     const problems: Problems = { ...("problems" in made ? made.problems : {}), ...(name.trim() ? {} : { name: "Enter a name." }) };
     setWrong(problems);
     if (!rules || Object.keys(problems).length) return void toFirstProblem();
-    const input = { name: name.trim(), rules, isDefault };
-    const r = await run(() => (policy ? client.storagePlacement.updatePolicy(orgId, policy.id, { ...input, version: policy.version }) : client.storagePlacement.createPolicy(orgId, input)), "Saved. PixelRoll now sees to it that every photo has these copies.");
+    const locks = locksToAccept({ rules, isDefault }, policy);
+    if (locks.length) return setLocking(locks);
+    await store(rules, false);
+  };
+  /** `accepted` only after a person said yes: it is what the server takes for their word. */
+  const store = async (rules: PolicyRule[], accepted: boolean) => {
+    // The default may have become another since: it is changed only by somebody who touched the switch.
+    const input = { name: name.trim(), ...(isDefault === (policy?.isDefault ?? false) ? {} : { isDefault }), ...(accepted ? { acceptCompliance: true } : {}) };
+    const r = await run(() => (policy ? client.storagePlacement.updatePolicy(orgId, policy.id, { ...input, ...(sameRules(rules, policy.rules) ? {} : { rules }), version: policy.version }) : client.storagePlacement.createPolicy(orgId, { ...input, rules })), "Saved. PixelRoll now sees to it that every photo has these copies.");
     if (!r.ok) {
+      // The dialog that asked closes itself after this: only a save nobody was asked about asks now.
+      if (r.error.code === "confirmation_required" && !accepted) {
+        setProblem(null);
+        return setLocking(hardLocks(rules));
+      }
       const list = r.error.details?.problems;
       if (r.error.code === "policy_invalid" && Array.isArray(list)) {
         setWrong(serverProblems(list as PolicyProblem[], form));
@@ -249,6 +264,7 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
         <PolicyTrial orgId={orgId} slug={slug} rules={form.length ? rules : null} connections={connections} />
       </div>
 
+      <HardLockDialog orgId={orgId} locks={locking} onClose={() => setLocking(null)} onConfirm={() => (rules ? store(rules, true) : undefined)} />
       {policy && <ConfirmDialog open={asking} onOpenChange={setAsking} title="Delete this policy?" description="No photo is moved or deleted. A policy that is in use cannot be deleted." resourceName={policy.name} confirmLabel="Delete" onConfirm={remove} />}
     </form>
   );
@@ -317,6 +333,7 @@ function RuleCard({ rule, i, last, wrong, pools, albums, people, onChange, onMov
         <fieldset className="space-y-3">
           <legend className="mb-2 text-sm font-medium">Copies</legend>
           {at("copies") && <p className="text-xs font-medium text-destructive-text">{at("copies")}</p>}
+          {rule.copies.length === 0 && <p className="text-sm text-muted-foreground">No whole copy, only the pieces below.</p>}
           {rule.copies.map((c, j) => {
             const [badCount, badPool] = [at(`copies.${j}.count`), at(`copies.${j}.pool`) ?? at(`copies.${j}`)];
             const set = (patch: Partial<typeof c>) => onChange({ copies: rule.copies.map((x, y) => (y === j ? { ...x, ...patch } : x)) });
@@ -340,7 +357,7 @@ function RuleCard({ rule, i, last, wrong, pools, albums, people, onChange, onMov
                       </SelectContent>
                     </Select>
                   </div>
-                  {rule.copies.length > 1 && (
+                  {(rule.copies.length > 1 || rule.pieces) && (
                     <Button type="button" variant="ghost" size="icon" aria-label={`Remove copies ${j + 1} from rule ${i + 1}`} onClick={() => onChange({ copies: rule.copies.filter((_, y) => y !== j) })}>
                       <X aria-hidden />
                     </Button>
@@ -355,7 +372,7 @@ function RuleCard({ rule, i, last, wrong, pools, albums, people, onChange, onMov
             );
           })}
           <Button type="button" variant="outline" size="sm" disabled={rule.copies.length >= 10} onClick={() => onChange({ copies: [...rule.copies, { pool: pools.find((p) => !rule.copies.some((c) => c.pool === p.id))?.id ?? pools[0]?.id ?? "", count: "1" }] })}>
-            <Plus aria-hidden /> And in another pool
+            <Plus aria-hidden /> {rule.copies.length ? "And in another pool" : "A whole copy too"}
           </Button>
         </fieldset>
 
@@ -377,6 +394,7 @@ function RuleCard({ rule, i, last, wrong, pools, albums, people, onChange, onMov
             )}
           </Field>
         )}
+        <RuleProtection rule={rule} i={i} pools={pools} wrong={at} onChange={onChange} />
         {more.length > 0 && <Notice>This rule also has settings that can only be changed through the API: {more.join(", ")}. They are kept as they are.</Notice>}
       </CardContent>
     </Card>
