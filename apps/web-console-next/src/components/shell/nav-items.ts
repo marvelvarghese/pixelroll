@@ -60,6 +60,7 @@ export function buildNavSections(scope: NavScope, soloMode: boolean = SOLO_MODE)
       id: "photos",
       label: "Photos",
       links: [
+        { href: `${orgBase}/home`, label: "Home", icon: "House" },
         { href: `${orgBase}/photos`, label: "Photos", icon: "Images" },
         { href: `${orgBase}/albums`, label: "Albums", icon: "FolderHeart" },
         { href: `${orgBase}/search`, label: "Search", icon: "Search" },

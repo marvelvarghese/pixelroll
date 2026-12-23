@@ -249,7 +249,7 @@ function Step({ side, onClick }: { side: "left" | "right"; onClick: () => void }
       type="button"
       aria-label={side === "left" ? "Photo before" : "Next photo"}
       onClick={onClick}
-      className={cn("absolute top-1/2 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", side === "left" ? "left-2" : "right-2")}
+      className={cn("absolute top-1/2 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-scrim text-scrim-foreground transition-colors hover:bg-scrim-solid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", side === "left" ? "left-2" : "right-2")}
     >
       <Icon className="h-6 w-6" aria-hidden />
     </button>
@@ -357,11 +357,11 @@ function Movie({ orgId, asset, part, type, onEnded }: { orgId: string; asset: Ph
             <Play aria-hidden /> Play ({formatBytes(asset.sizeBytes)})
           </Button>
         ) : state === "loading" ? (
-          <span className="flex items-center gap-2 rounded-md bg-black/70 px-3 py-2">
+          <span className="flex items-center gap-2 rounded-md bg-scrim px-3 py-2">
             <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden /> Loading the video
           </span>
         ) : (
-          <span className="space-y-3 rounded-md bg-black/80 px-4 py-3">
+          <span className="space-y-3 rounded-md bg-scrim px-4 py-3">
             <span className="block">{state === "failed" ? "The video could not be loaded." : "This browser cannot play this video. You can download it."}</span>
             {state === "failed" && (
               <Button variant="outline" size="sm" onClick={() => setAgain(again + 1)}>

@@ -1,8 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import "../styles/globals.css";
-import { Providers } from "./providers";
+import { sans, sansExt } from "./fonts";
 import { headers } from "next/headers";
-import { consoleTitle, rememberRequestHost, resolveAppConfig, type AppConfig } from "@/lib/app-config";
+import { rememberRequestHost, resolveAppConfig, type AppConfig } from "@/lib/app-config";
 
 // The product's identity for this request, from the Worker's `vars` (OpenNext
 // copies them into process.env per request), falling back to the compiled-in
@@ -18,9 +18,11 @@ async function requestConfig(): Promise<AppConfig> {
 export async function generateMetadata(): Promise<Metadata> {
   const config = await requestConfig();
   return {
-    title: consoleTitle(config),
+    title: config.productName,
     description: config.productDescription,
     manifest: "/manifest.webmanifest",
+    // Only the landing page is for search engines; it says so itself.
+    robots: { index: false, follow: false },
     appleWebApp: {
       capable: true,
       title: config.productName,
@@ -37,37 +39,29 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#09090b" },
+    { media: "(prefers-color-scheme: dark)", color: "#000000" },
   ],
 };
 
-// The whole console is session-authenticated and renders nothing of value
-// statically — the root Providers tree (SessionProvider, theme, CommandPalette)
-// is fully client-only and trips Next.js 15's static export with
-// `TypeError: Cannot read properties of undefined (reading 'url')` inside
-// useMemo on every route including /_not-found. Opt the entire app out of
-// static prerender at the root; per-route fixes don't help because the
-// failing code paths live in the layout's Providers.
+// The product's name comes from the request, so nothing is rendered ahead of
+// it. (The console's own providers are client-only and would trip a static
+// export besides: see (console)/layout.tsx.)
 export const dynamic = "force-dynamic";
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const config = await requestConfig();
+/**
+ * Before anything is painted: the theme this browser chose, or the system's.
+ * next-themes does the same in the console; pages outside it have only this.
+ * `__name` is esbuild's `keepNames` helper, which the inline script of
+ * next-themes refers to in the @opennextjs/cloudflare build and no browser has.
+ */
+const BEFORE_PAINT = `globalThis.__name=globalThis.__name||function(t){return t};try{var t=localStorage.getItem("theme");if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.classList.add(t);document.documentElement.style.colorScheme=t}catch(e){}`;
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={`${sans.variable} ${sansExt.variable}`} suppressHydrationWarning>
       <body className="min-h-screen bg-background text-foreground antialiased">
-        {/*
-          esbuild's `keepNames` helper (`__name`) is referenced by the
-          next-themes inline theme script in the @opennextjs/cloudflare build,
-          but it isn't defined in the browser — so without this shim every page
-          throws `ReferenceError: __name is not defined` and crashes before
-          hydration. Define a no-op (returning the target) ahead of that script.
-        */}
-        <script
-          dangerouslySetInnerHTML={{
-            __html: "globalThis.__name=globalThis.__name||function(t){return t};",
-          }}
-        />
-        <Providers config={config}>{children}</Providers>
+        <script dangerouslySetInnerHTML={{ __html: BEFORE_PAINT }} />
+        {children}
       </body>
     </html>
   );

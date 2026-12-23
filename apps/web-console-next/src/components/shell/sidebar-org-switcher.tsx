@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useSession } from "@/lib/session";
 import { wrap } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { useApiQuery, qk } from "@/lib/query";
 import { SOLO_MODE, orgHomePath } from "@/lib/solo-mode";
 
@@ -21,7 +22,7 @@ import { SOLO_MODE, orgHomePath } from "@/lib/solo-mode";
  * pattern): the current org as an avatar + name, opening a dropdown of orgs to
  * switch between, plus shortcuts to the full list and creating one.
  */
-export function SidebarOrgSwitcher({ onNavigate }: { onNavigate?: () => void } = {}) {
+export function SidebarOrgSwitcher({ onNavigate, rail = false }: { onNavigate?: () => void; /** Only the workspace's letter; nothing at all where there is only one. */ rail?: boolean } = {}) {
   const params = useParams<{ orgSlug?: string }>();
   const router = useRouter();
   const { client, token } = useSession();
@@ -48,9 +49,10 @@ export function SidebarOrgSwitcher({ onNavigate }: { onNavigate?: () => void } =
   // there is nothing to switch. Whoever was let into another one (PXC-12) goes
   // between them here. Nobody makes a second.
   if (SOLO_MODE && (orgs?.length ?? 0) <= 1) {
+    if (rail) return null;
     return (
       <div className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left">
-        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-gradient-to-br from-primary to-primary/40 text-xs font-bold text-primary-foreground">
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-accent text-sm font-semibold text-primary">
           {seed}
         </span>
         <span className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight">{label}</span>
@@ -60,11 +62,11 @@ export function SidebarOrgSwitcher({ onNavigate }: { onNavigate?: () => void } =
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger aria-label={`Workspace: ${label}`} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-gradient-to-br from-primary to-primary/40 text-xs font-bold text-primary-foreground">
+      <DropdownMenuTrigger aria-label={`Workspace: ${label}`} title={rail ? label : undefined} className={cn("flex items-center rounded-lg transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring", rail ? "mx-auto gap-0.5 p-1.5" : "w-full gap-2 px-2 py-1.5 text-left")}>
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-accent text-sm font-semibold text-primary">
           {seed}
         </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight">{label}</span>
+        {!rail && <span className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight">{label}</span>}
         <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-[240px]">

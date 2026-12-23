@@ -62,9 +62,7 @@ export function clearLastOrgSlug(): void {
  */
 export function defaultOrgDestination(lastOrgSlug: string | null, soloMode: boolean = SOLO_MODE): string {
   if (!lastOrgSlug) return "/onboarding";
-  // Solo: projects are suppressed, so the personal workspace's "dashboard" is
-  // its Account (settings) surface — where the kept single-user features live
-  // (account, notifications, billing, config). Baseline lands on projects.
+  // Solo lands on the workspace's home page, the baseline on projects.
   return orgHomePath(lastOrgSlug, soloMode);
 }
 

@@ -25,10 +25,10 @@ import { cn } from "@/lib/cn";
  * theme, Logout). This is the single home for the signed-in identity on desktop
  * — the topbar account icon is hidden there.
  */
-export function SidebarAccount() {
+export function SidebarAccount({ rail = false }: { /** Only the picture, with the name for a screen reader. */ rail?: boolean }) {
   const router = useRouter();
   const { client, signOut } = useSession();
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme: theme, setTheme } = useTheme();
   const profile = useApiQuery(qk.profile(), () =>
     wrap(async () => (await client.auth.getProfile()).user),
   );
@@ -36,9 +36,9 @@ export function SidebarAccount() {
 
   if (profile.loading && !user) {
     return (
-      <div className="flex items-center gap-2 px-2 py-1.5">
-        <Skeleton className="h-7 w-7 rounded-full" />
-        <div className="flex-1 space-y-1">
+      <div className={rail ? "grid place-items-center p-1" : "flex items-center gap-2 px-2 py-1.5"}>
+        <Skeleton className="h-10 w-10 rounded-full" />
+        <div className={rail ? "hidden" : "flex-1 space-y-1"}>
           <Skeleton className="h-3 w-24" />
           <Skeleton className="h-2.5 w-32" />
         </div>
@@ -54,22 +54,22 @@ export function SidebarAccount() {
     <DropdownMenu>
       <DropdownMenuTrigger
         className={cn(
-          "flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left transition-colors",
+          rail ? "mx-auto grid place-items-center rounded-full p-1 transition-colors" : "flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors",
           "hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         )}
       >
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary to-primary/40 text-[11px] font-bold text-primary-foreground">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
           {seed}
         </span>
-        <span className="flex min-w-0 flex-1 flex-col">
+        <span className={rail ? "sr-only" : "flex min-w-0 flex-1 flex-col"}>
           <span className="truncate text-sm font-medium leading-tight">{name}</span>
           {email && email !== name && (
-            <span className="truncate text-[11px] leading-tight text-muted-foreground">{email}</span>
+            <span className="truncate text-xs leading-tight text-muted-foreground">{email}</span>
           )}
         </span>
-        <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+        {!rail && <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" />}
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="min-w-[220px]">
+      <DropdownMenuContent side={rail ? "right" : "top"} align="end" className="min-w-[220px]">
         {email && <DropdownMenuLabel className="truncate font-normal text-muted-foreground">{email}</DropdownMenuLabel>}
         <DropdownMenuItem onSelect={() => router.push("/account")}>
           <User2 className="h-4 w-4 opacity-70" /> Profile

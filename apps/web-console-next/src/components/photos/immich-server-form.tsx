@@ -96,7 +96,7 @@ export function ImmichServerForm({
         {value.access === "members" && <ul>{people.map((p) => option(p.userId, Boolean(value.people[p.userId]), `${p.label} · ${p.role}`, (on) => choose(p.userId, on ? "user" : null)))}</ul>}
       </fieldset>
       {tried && problems.length > 0 && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive-text">
           {problems.join(" ")}
         </p>
       )}

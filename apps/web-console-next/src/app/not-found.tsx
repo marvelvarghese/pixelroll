@@ -23,7 +23,7 @@ export default function NotFound() {
         <div className="flex items-center justify-center gap-2">
           <Link
             href="/orgs"
-            className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90"
+            className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             Back to organizations
           </Link>
@@ -34,7 +34,7 @@ export default function NotFound() {
             Account
           </Link>
         </div>
-        <p className="font-mono text-[11px] text-muted-foreground/70">404 · not_found</p>
+        <p className="font-mono text-xs text-muted-foreground">404 · not_found</p>
       </div>
     </div>
   );

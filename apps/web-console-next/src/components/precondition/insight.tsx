@@ -148,7 +148,7 @@ export function PreconditionInsight({
           className={cn(
             "flex h-9 w-9 items-center justify-center rounded-full",
             tone === "warning" && "bg-warning/20 text-warning-foreground",
-            tone === "destructive" && "bg-destructive/20 text-destructive",
+            tone === "destructive" && "bg-destructive/20 text-destructive-text",
             tone === "default" && "bg-primary/20 text-primary",
           )}
         >
@@ -157,7 +157,7 @@ export function PreconditionInsight({
         <div className="flex-1">
           <div className="flex items-center gap-2">
             <CardTitle className="text-base">{title}</CardTitle>
-            <Badge variant="outline" className="text-[10px] uppercase tracking-wide">
+            <Badge variant="outline" className="text-xs ">
               {reason.replace(/_/g, " ")}
             </Badge>
           </div>

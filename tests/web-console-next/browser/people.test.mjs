@@ -52,7 +52,7 @@ test("somebody without an account opens the link, signs up, joins, and can go be
   assert.equal(await guest.getByRole("button", { name: "Join", exact: true }).isDisabled(), true, "the others see a name");
   await guest.getByLabel("Your name").fill("Mira");
   await guest.getByRole("button", { name: "Join", exact: true }).click();
-  await guest.waitForURL(`${AT}/photos`);
+  await guest.waitForURL(`${AT}/home`);
   await guest.getByText("No photos yet").waitFor();
   const secret = link.split(".").at(-1);
   assert.deepEqual(asked.filter((u) => u.includes(secret)), []);
@@ -82,7 +82,7 @@ test("a link for one address does not work for another, and a cancelled one for 
   const guest = await open(browser, { who: null, viewport: PHONE });
   await guest.goto(`${CONSOLE}/login`);
   await signIn(guest, "someone@example.com");
-  await guest.waitForURL(/\/photos$/);
+  await guest.waitForURL(/\/home$/);
   await guest.goto(link);
   await guest.getByText("This invitation does not work").waitFor();
   const session = await guest.evaluate(() => localStorage.getItem("pixelroll.next.token"));

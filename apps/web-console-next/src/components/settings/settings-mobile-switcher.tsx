@@ -29,7 +29,7 @@ export function SettingsMobileSwitcher() {
         aria-label="Settings section"
         value={current}
         onChange={(e) => router.push(e.target.value)}
-        className="h-11 w-full appearance-none rounded-md border border-input bg-card px-3 pr-10 text-base font-medium text-foreground shadow-sm focus:outline-none focus:ring-2 focus:ring-ring"
+        className="h-11 w-full appearance-none rounded-lg border border-input bg-background px-3 pr-10 text-base font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
       >
         {links.map((link) => (
           <option key={link.href} value={link.href}>

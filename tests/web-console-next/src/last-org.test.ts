@@ -12,8 +12,8 @@ describe("defaultOrgDestination", () => {
     expect(defaultOrgDestination(null)).toBe("/onboarding");
   });
 
-  it("Solo: lands on the photos, not projects", () => {
-    expect(defaultOrgDestination("acme", true)).toBe("/orgs/acme/photos");
+  it("Solo: lands on the workspace's home page, not projects", () => {
+    expect(defaultOrgDestination("acme", true)).toBe("/orgs/acme/home");
     // No remembered org still routes to onboarding (which forwards to the
     // auto-provisioned personal org once it loads).
     expect(defaultOrgDestination(null, true)).toBe("/onboarding");

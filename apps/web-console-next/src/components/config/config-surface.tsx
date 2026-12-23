@@ -498,7 +498,7 @@ function SecretsTab({ scope, scopeKey }: { scope: ConfigScope; scopeKey: string 
                   <TableCell>
                     <div className="font-mono text-xs">{s.secretKey}</div>
                     {s.displayName ? (
-                      <div className="text-[11px] text-muted-foreground">{s.displayName}</div>
+                      <div className="text-xs text-muted-foreground">{s.displayName}</div>
                     ) : null}
                   </TableCell>
                   <TableCell className="hidden md:table-cell">
@@ -546,7 +546,7 @@ function LoadError({ title, message }: { title: string; message: string }) {
   return (
     <Card>
       <CardContent className="pt-6">
-        <div className="text-sm font-medium text-destructive">{title}</div>
+        <div className="text-sm font-medium text-destructive-text">{title}</div>
         <div className="text-xs text-muted-foreground">{message}</div>
       </CardContent>
     </Card>

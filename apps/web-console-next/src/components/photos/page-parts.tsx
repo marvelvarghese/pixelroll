@@ -6,16 +6,18 @@ import { usePathname } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { usePageTitle } from "@/lib/page-title";
 import { loadProblem } from "./problems";
 import type { SectionTab } from "./tabs";
 
 // What the Photos and Storage pages are put together from.
 
 export function PageHeader({ title, description, children }: { title: string; description?: React.ReactNode; children?: React.ReactNode }) {
+  usePageTitle(title);
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
       <div className={cn("min-w-0 flex-1", description ? "basis-72" : "basis-32")}>
-        <h1 className="break-words text-2xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="break-words text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{title}</h1>
         {description && <p className="mt-1 max-w-2xl break-words text-sm text-muted-foreground">{description}</p>}
       </div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
@@ -25,17 +27,17 @@ export function PageHeader({ title, description, children }: { title: string; de
 
 export type Tone = "info" | "success" | "warning" | "error";
 const NOTICE: Record<Tone, { box: string; icon: typeof Info; mark: string }> = {
-  info: { box: "bg-muted/40", icon: Info, mark: "text-muted-foreground" },
-  success: { box: "border-success/40 bg-success/10", icon: CheckCircle2, mark: "text-success-text" },
-  warning: { box: "border-warning/50 bg-warning/10", icon: AlertTriangle, mark: "text-warning-text" },
-  error: { box: "border-destructive/40 bg-destructive/10", icon: XCircle, mark: "text-destructive-text" },
+  info: { box: "border-transparent bg-muted", icon: Info, mark: "text-muted-foreground" },
+  success: { box: "border-transparent bg-success/10", icon: CheckCircle2, mark: "text-success-text" },
+  warning: { box: "border-transparent bg-warning/15", icon: AlertTriangle, mark: "text-warning-text" },
+  error: { box: "border-transparent bg-destructive/10", icon: XCircle, mark: "text-destructive-text" },
 };
 
 /** Something to know. An error or a warning that comes up while the page is open is read out at once. */
 export function Notice({ tone = "info", title, children, action, live = tone === "error" || tone === "success", className }: { tone?: Tone; title?: string; children?: React.ReactNode; action?: React.ReactNode; live?: boolean; className?: string }) {
   const { box, icon: Icon, mark } = NOTICE[tone];
   return (
-    <div {...(live ? { role: tone === "error" ? "alert" : "status" } : {})} className={cn("flex flex-wrap items-start gap-x-4 gap-y-3 rounded-md border px-4 py-3 text-sm", box, className)}>
+    <div {...(live ? { role: tone === "error" ? "alert" : "status" } : {})} className={cn("flex flex-wrap items-start gap-x-4 gap-y-3 rounded-lg border px-4 py-3 text-sm", box, className)}>
       <div className="flex min-w-0 flex-1 basis-64 gap-3">
         <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", mark)} aria-hidden />
         <div className="min-w-0 space-y-1 break-words">
@@ -73,7 +75,7 @@ export function Meter({ share, label, tone }: { share: number; label: string; to
   const at = Math.round(share * 100);
   const color = tone ?? (share > 0.95 ? "destructive" : share > 0.9 ? "warning" : "primary");
   return (
-    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={at} aria-valuetext={`${at}%`} className="h-2 overflow-hidden rounded-full bg-muted">
+    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={at} aria-valuetext={`${at}%`} className="h-1.5 overflow-hidden rounded-full bg-border">
       <div className={cn("h-full rounded-full", { primary: "bg-primary", warning: "bg-warning", destructive: "bg-destructive" }[color])} style={{ width: `${share > 0 ? Math.max(share * 100, 1) : 0}%` }} />
     </div>
   );
@@ -130,7 +132,7 @@ export function ChoiceCards<T extends string>({ legend, name, value, choices, on
         <label
           key={c.value}
           className={cn(
-            "flex cursor-pointer gap-3 rounded-md border p-3 text-sm transition-colors has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+            "flex cursor-pointer gap-3 rounded-lg border p-3 text-sm transition-colors has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
             c.disabled ? "cursor-not-allowed opacity-60" : "hover:bg-accent/50",
           )}
         >
@@ -150,7 +152,7 @@ export function Field({ id, label, hint, error, children }: { id: string; label:
   const by = [error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(" ");
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className="text-sm font-medium leading-none">
+      <label htmlFor={id} className="text-sm font-medium leading-tight">
         {label}
       </label>
       {children({ id, ...(by ? { "aria-describedby": by } : {}), ...(error ? { "aria-invalid": true as const } : {}) })}

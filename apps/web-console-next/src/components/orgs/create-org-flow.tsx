@@ -403,12 +403,12 @@ function DetailsStep({
           maxLength={64}
           autoFocus
         />
-        {nameError ? <p className="text-xs text-destructive">{nameError}</p> : null}
+        {nameError ? <p className="text-xs text-destructive-text">{nameError}</p> : null}
       </div>
 
       <div className="space-y-2">
         <Label htmlFor="org-slug">Slug</Label>
-        <div className="flex rounded-md shadow-sm focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background">
+        <div className="flex rounded-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background">
           <span className="inline-flex items-center rounded-l-md border border-r-0 border-input bg-muted px-3 text-sm text-muted-foreground">
             /orgs/
           </span>
@@ -424,13 +424,13 @@ function DetailsStep({
             className="h-11 w-full rounded-r-md border border-input bg-background px-3 text-base placeholder:text-muted-foreground focus-visible:outline-none sm:h-9 sm:text-sm"
           />
         </div>
-        <p className={cn("text-xs", slugError ? "text-destructive" : "text-muted-foreground")}>
+        <p className={cn("text-xs", slugError ? "text-destructive-text" : "text-muted-foreground")}>
           {slugError ?? "Auto-filled from the name; edit to override."}
         </p>
       </div>
 
       <div className="rounded-lg border bg-card p-4">
-        <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <div className="text-xs font-medium text-muted-foreground">
           Preview
         </div>
         <div className="mt-3 flex items-center gap-3">
@@ -538,7 +538,7 @@ function ReviewStep({
 function ReviewRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center">
-      <dt className="w-36 shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <dt className="w-36 shrink-0 text-xs font-medium text-muted-foreground">
         {label}
       </dt>
       <dd className="min-w-0">{children}</dd>

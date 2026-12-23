@@ -2,6 +2,9 @@
 export default {
   darkMode: "class",
   content: ["./src/**/*.{ts,tsx}"],
+  // The digits that line up have a zero with a stroke in this face, which reads as
+  // code; its ordinary digits are close enough in width.
+  corePlugins: { fontVariantNumeric: false },
   theme: {
     container: {
       center: true,
@@ -46,6 +49,11 @@ export default {
           foreground: "hsl(var(--success-foreground))",
           text: "hsl(var(--success-text))",
         },
+        field: { DEFAULT: "hsl(var(--field))", foreground: "hsl(var(--field-foreground))" },
+        "on-photo": "hsl(var(--on-photo))",
+        "ink-on-photo": "hsl(var(--ink-on-photo))",
+        "destructive-on-photo": "hsl(var(--destructive-on-photo))",
+        scrim: { DEFAULT: "hsl(var(--scrim) / 0.72)", solid: "hsl(var(--scrim))", foreground: "hsl(var(--scrim-foreground))" },
         card: {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
@@ -61,9 +69,16 @@ export default {
         sm: "calc(var(--radius) - 4px)",
       },
       fontFamily: {
-        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
-        mono: ["var(--font-mono)", "ui-monospace", "monospace"],
+        sans: ["var(--font-sans)", "var(--font-sans-ext)", "system-ui", "sans-serif"],
+        mono: ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
       },
+      // Nothing is set smaller than 13 px.
+      fontSize: {
+        xs: ["0.8125rem", { lineHeight: "1.2rem" }],
+        sm: ["0.9375rem", { lineHeight: "1.4rem" }],
+      },
+      fontWeight: { medium: "560", semibold: "660", bold: "720" },
+      letterSpacing: { tight: "-0.02em" },
       keyframes: {
         "fade-in": {
           from: { opacity: "0" },

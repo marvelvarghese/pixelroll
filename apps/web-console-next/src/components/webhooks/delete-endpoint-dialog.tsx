@@ -89,7 +89,7 @@ export function DeleteEndpointDialog({
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Trash2 className="h-4 w-4 text-destructive" />
+              <Trash2 className="h-4 w-4 text-destructive-text" />
               Delete webhook endpoint
             </DialogTitle>
             <DialogDescription>
@@ -99,7 +99,7 @@ export function DeleteEndpointDialog({
           </DialogHeader>
           <div className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground space-y-1">
             <div className="flex items-start gap-2">
-              <AlertTriangle className="h-3.5 w-3.5 mt-0.5 text-amber-500 shrink-0" />
+              <AlertTriangle className="h-3.5 w-3.5 mt-0.5 text-warning-text shrink-0" />
               <p>
                 To confirm, type the endpoint URL exactly. This protects against
                 accidental deletion of the wrong endpoint.
@@ -119,7 +119,7 @@ export function DeleteEndpointDialog({
               aria-invalid={typed.length > 0 && !matches ? true : undefined}
             />
             {typed.length > 0 && !matches && (
-              <p className="text-xs text-destructive">
+              <p className="text-xs text-destructive-text">
                 URL doesn&rsquo;t match — case and characters must be exact.
               </p>
             )}

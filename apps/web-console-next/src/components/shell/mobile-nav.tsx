@@ -20,13 +20,13 @@ export function MobileNav() {
   const [open, setOpen] = React.useState(false);
   const router = useRouter();
   const { signOut } = useSession();
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme: theme, setTheme } = useTheme();
   const close = () => setOpen(false);
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger
-        className="md:hidden -ml-1.5 inline-flex h-11 w-11 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-accent focus:outline-none focus:ring-2 focus:ring-ring"
+        className="md:hidden -ml-1.5 inline-flex h-11 w-11 items-center justify-center rounded-full border border-transparent text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-accent focus:outline-none focus:ring-2 focus:ring-ring"
         aria-label="Open navigation"
       >
         <Menu className="h-5 w-5" />
@@ -40,7 +40,7 @@ export function MobileNav() {
         </div>
 
         <div className="flex-1 overflow-y-auto">
-          <NavContent mobile onNavigate={close} />
+          <NavContent onNavigate={close} />
         </div>
 
         <div className="mt-auto space-y-0.5 border-t px-2 pt-2 pb-safe">
@@ -99,7 +99,7 @@ function FooterButton({
     <button
       type="button"
       onClick={onClick}
-      className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-[15px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground active:bg-accent"
+      className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-base text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground active:bg-accent"
     >
       {icon}
       {label}

@@ -482,7 +482,7 @@ function Large({ source, assetId, fileOf, plainOf, hasPass, download, onGo, onCl
     if (next) onGo(next.id);
   };
   const s = (a as ReturnType<typeof asPhoto>).shared;
-  const arrow = "absolute top-1/2 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const arrow = "absolute top-1/2 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-scrim text-scrim-foreground hover:bg-scrim-solid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const film = a.playback !== null ? "playback" : moving ? "motion" : null;
   return (
     <DialogPrimitive.Root open onOpenChange={(on) => !on && onClose()}>
@@ -536,7 +536,7 @@ function Large({ source, assetId, fileOf, plainOf, hasPass, download, onGo, onCl
             ) : (
               <p className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">{a.thumbnail === "pending" ? "The picture is getting ready." : "There is no picture of this file to show."}</p>
             )}
-            {(broken || (s.kind === "video" && a.playback === null)) && <p className="absolute inset-x-0 bottom-6 mx-auto w-fit rounded bg-black/75 px-3 py-2 text-sm text-white">This video cannot be played here.</p>}
+            {(broken || (s.kind === "video" && a.playback === null)) && <p className="absolute inset-x-0 bottom-6 mx-auto w-fit rounded bg-scrim px-3 py-2 text-sm text-scrim-foreground">This video cannot be played here.</p>}
             {before && (
               <button type="button" aria-label="Photo before" className={`${arrow} left-2`} onClick={() => go(before)}>
                 <ChevronLeft className="h-6 w-6" aria-hidden />

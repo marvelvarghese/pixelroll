@@ -23,7 +23,7 @@ const SheetOverlay = React.forwardRef<
     ref={ref}
     className={cn(
       // Solid scrim (no backdrop-blur) so the slide stays at 60fps on mobile.
-      "fixed inset-0 z-50 bg-black/50 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out",
+      "fixed inset-0 z-50 bg-black/60 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out",
       className,
     )}
     {...props}

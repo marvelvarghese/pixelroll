@@ -144,7 +144,7 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
         empty
       ) : (
         <>
-          <div className="sticky top-12 z-20 -mx-4 flex min-h-[3.25rem] items-center gap-2 border-b bg-background/95 px-4 py-1.5 backdrop-blur md:-mx-8 md:px-8">
+          <div className="sticky top-14 z-20 -mx-4 flex min-h-[3.25rem] items-center gap-2 border-b bg-background px-4 py-1.5 md:top-0 md:-ml-3 md:-mr-8 md:pl-3 md:pr-8">
             {toolbar}
             <p className="ml-auto whitespace-nowrap text-xs tabular-nums text-muted-foreground">
               {plural(total, "photo")}

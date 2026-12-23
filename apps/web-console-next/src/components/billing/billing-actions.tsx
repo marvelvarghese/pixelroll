@@ -156,7 +156,7 @@ export function BillingActions({
                 {card ? (
                   <span className="text-sm text-muted-foreground">
                     {capitalize(card.brand)} •••• {card.last4}
-                    <span className="text-muted-foreground/70">
+                    <span className="text-muted-foreground">
                       {" "}· exp {String(card.expMonth).padStart(2, "0")}/{String(card.expYear).slice(-2)}
                     </span>
                   </span>

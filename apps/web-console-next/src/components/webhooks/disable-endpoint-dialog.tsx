@@ -104,7 +104,7 @@ export function DisableEndpointDialog({
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <ShieldOff className="h-4 w-4 text-destructive" />
+              <ShieldOff className="h-4 w-4 text-destructive-text" />
               Disable webhook endpoint
             </DialogTitle>
             <DialogDescription>
@@ -124,7 +124,7 @@ export function DisableEndpointDialog({
               aria-invalid={!reasonCheck.ok || undefined}
             />
             {!reasonCheck.ok ? (
-              <p className="text-xs text-destructive">{reasonCheck.message}</p>
+              <p className="text-xs text-destructive-text">{reasonCheck.message}</p>
             ) : (
               <p className="text-xs text-muted-foreground">
                 Surfaced on the detail page so your team knows why it&rsquo;s off.

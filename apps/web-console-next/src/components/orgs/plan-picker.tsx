@@ -28,7 +28,7 @@ export function PlanPicker({
             className={cn(
               "relative flex flex-col rounded-lg border bg-card p-5 text-left transition-all",
               selected
-                ? "border-primary shadow-sm ring-1 ring-primary"
+                ? "border-primary ring-1 ring-primary"
                 : "border-border hover:border-foreground/30",
             )}
           >

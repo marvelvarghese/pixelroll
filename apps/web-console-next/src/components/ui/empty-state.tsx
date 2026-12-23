@@ -19,17 +19,17 @@ export function EmptyState({ icon: Icon, title, description, primaryAction, seco
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center text-center rounded-xl border border-dashed bg-card/50 px-6 py-14",
+        "flex flex-col items-center justify-center text-center rounded-xl bg-muted px-6 py-16",
         className,
       )}
     >
       {Icon && (
-        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <Icon className="h-6 w-6" />
+        <div className="mb-4 text-primary">
+          <Icon className="h-8 w-8" strokeWidth={1.75} aria-hidden />
         </div>
       )}
-      <h2 className="text-base font-semibold tracking-tight">{title}</h2>
-      {description && <p className="mt-1 max-w-md text-sm text-muted-foreground">{description}</p>}
+      <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+      {description && <p className="mt-2 max-w-md text-sm text-muted-foreground">{description}</p>}
       {(primaryAction || secondaryAction) && (
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
           {primaryAction &&

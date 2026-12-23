@@ -60,7 +60,7 @@ export function OrgScope({
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-destructive flex items-center gap-2">
+          <CardTitle className="text-destructive-text flex items-center gap-2">
             <AlertTriangle className="h-4 w-4" />
             Failed to load organization
           </CardTitle>
@@ -96,6 +96,8 @@ export function OrgScope({
 function OrgBreadcrumbs({ orgSlug, orgName }: { orgSlug: string; orgName: string }) {
   const pathname = usePathname();
   const crumbs = buildBreadcrumbs({ orgSlug, orgName, pathname });
+  // A page of the first level is named by its heading, and the way home is beside it.
+  if (crumbs.length <= 2) return null;
 
   return (
     <nav aria-label="Breadcrumb">
@@ -105,7 +107,7 @@ function OrgBreadcrumbs({ orgSlug, orgName }: { orgSlug: string; orgName: string
           return (
             <li key={`${crumb.label}-${i}`} className="flex min-w-0 items-center gap-1">
               {i > 0 && (
-                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" aria-hidden />
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
               )}
               {crumb.href && !last ? (
                 <Link

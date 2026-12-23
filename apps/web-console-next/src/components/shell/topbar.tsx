@@ -1,14 +1,19 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
 import { Search, Sun, Moon, LogOut, User2, Building2, Command as CommandIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { ScopeSwitcher } from "./scope-switcher";
 import { MobileNav } from "./mobile-nav";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Wordmark } from "@/components/brand";
+import { appConfig } from "@/lib/app-config";
+import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
+import { SOLO_MODE, orgHomePath } from "@/lib/solo-mode";
 import { usePalette } from "./command-palette";
 import {
   DropdownMenu,
@@ -19,17 +24,27 @@ import {
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
 
+function TopbarHome() {
+  const slug = useParams<{ orgSlug?: string }>()?.orgSlug;
+  return (
+    <Link href={slug ? orgHomePath(slug) : "/"} className="min-w-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <Wordmark name={appConfig().productName} className="text-lg" />
+    </Link>
+  );
+}
+
 export function Topbar() {
   const { token, target, isLocked, signOut } = useSession();
   const palette = usePalette();
   const router = useRouter();
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme: theme, setTheme } = useTheme();
   const toggleTheme = () => setTheme(theme === "dark" ? "light" : "dark");
 
   return (
-    <header className="sticky top-0 z-30 border-b bg-background/80 backdrop-blur-md pt-safe">
-      <div className="flex h-12 items-center gap-2 px-3 sm:gap-3 sm:px-4">
+    <header className={cn("sticky top-0 z-30 border-b bg-background pt-safe", SOLO_MODE && "md:hidden")}>
+      <div className="flex h-14 items-center gap-2 px-3 sm:gap-3 sm:px-4">
         <MobileNav />
+        {SOLO_MODE && <TopbarHome />}
         <ScopeSwitcher />
 
         <div className="ml-auto flex items-center gap-1 sm:gap-2">
@@ -44,7 +59,7 @@ export function Topbar() {
           >
             <Search className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
             <span className="hidden text-xs text-muted-foreground sm:inline">Search…</span>
-            <kbd className="hidden items-center gap-1 rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] sm:inline-flex">
+            <kbd className="hidden items-center gap-1 rounded border bg-muted px-1.5 py-0.5 font-mono text-xs sm:inline-flex">
               <CommandIcon className="h-3 w-3" /> K
             </kbd>
           </Button>
@@ -77,9 +92,11 @@ export function Topbar() {
               <DropdownMenuItem onSelect={() => router.push("/account")}>
                 <User2 className="h-4 w-4 opacity-70" /> Profile
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => router.push("/orgs")}>
-                <Building2 className="h-4 w-4 opacity-70" /> Organizations
-              </DropdownMenuItem>
+              {!SOLO_MODE && (
+                <DropdownMenuItem onSelect={() => router.push("/orgs")}>
+                  <Building2 className="h-4 w-4 opacity-70" /> Organizations
+                </DropdownMenuItem>
+              )}
               {/* Theme toggle — this account menu is the mobile theme control. */}
               <DropdownMenuItem
                 onSelect={(e) => {

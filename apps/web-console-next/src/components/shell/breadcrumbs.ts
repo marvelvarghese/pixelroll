@@ -32,6 +32,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   audit: "Audit log",
   notifications: "Notifications",
   ai: "AI",
+  home: "Home",
   photos: "Photos",
   favourites: "Favourites",
   archive: "Archive",

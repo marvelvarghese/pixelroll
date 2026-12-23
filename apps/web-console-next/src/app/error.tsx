@@ -29,7 +29,7 @@ export default function RootError({
           The console hit an unexpected error. Retry, or return to your organizations.
         </p>
         {error.digest && (
-          <p className="font-mono text-[11px] text-muted-foreground/70">ref: {error.digest}</p>
+          <p className="font-mono text-xs text-muted-foreground">ref: {error.digest}</p>
         )}
         <div className="flex items-center justify-center gap-2">
           <button
