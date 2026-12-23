@@ -4,7 +4,7 @@ import * as React from "react";
 import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { useRouter } from "next/navigation";
 import { LogOut, User2 } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -77,7 +77,7 @@ export default function AccountPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Account" description="Who you are here, and where you are signed in." />
+      <PageHeader title="Account" />
 
       <AccountTabs active="profile" />
 
@@ -96,7 +96,6 @@ export default function AccountPage() {
           <Card>
             <CardHeader>
               <CardTitle>Profile</CardTitle>
-              <CardDescription>Others in your workspaces see your name.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex items-center gap-3">
@@ -113,9 +112,6 @@ export default function AccountPage() {
                 <div className="space-y-1.5">
                   <Label htmlFor="email">Email</Label>
                   <Input id="email" value={user.email} disabled />
-                  <p className="text-xs text-muted-foreground">
-                    It cannot be changed here yet.
-                  </p>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="displayName">Name</Label>
@@ -161,7 +157,6 @@ export default function AccountPage() {
           <Card>
             <CardHeader>
               <CardTitle>Session</CardTitle>
-              <CardDescription>Signing out ends the session on this device.</CardDescription>
             </CardHeader>
             <CardContent>
               <Button variant="outline" onClick={leave}>

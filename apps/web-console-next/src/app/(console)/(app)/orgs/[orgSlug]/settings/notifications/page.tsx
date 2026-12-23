@@ -68,7 +68,7 @@ function Inner({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Notifications" description="Which emails you get about this workspace. They are for you only." />
+      <PageHeader title="Notifications" />
 
       {prefs.loading || profile.loading ? (
         <Card>
@@ -89,7 +89,7 @@ function Inner({ orgId }: { orgId: string }) {
                   <div className="text-sm font-medium" id={`pref-${c.key}`}>
                     {c.label}
                   </div>
-                  <div className="text-xs text-muted-foreground">{c.description}</div>
+                  {c.description && <div className="text-xs text-muted-foreground">{c.description}</div>}
                 </div>
                 <Switch
                   checked={current[c.key]}

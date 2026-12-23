@@ -34,33 +34,33 @@ export interface Safety {
 
 export function safetyOf(h: Pick<StorageHealth, "replicas">, connections: StorageConnection[] | null): Safety {
   // Not counted is not none.
-  if (!h.replicas) return { lastCopy: 0, missing: 0, lost: 0, tone: "warning", unknown: true, text: "PixelRoll could not check just now whether every photo has its copies. It tries again by itself." };
+  if (!h.replicas) return { lastCopy: 0, missing: 0, lost: 0, tone: "warning", unknown: true, text: "Could not check just now. Trying again." };
   const { lastCopy, underReplicated: missing, lost } = h.replicas;
   const base = { lastCopy, missing, lost };
   if (lost > 0) return { ...base, tone: "destructive", text: `${plural(lost, "photo has", "photos have")} no good copy that PixelRoll can reach.` };
-  if (lastCopy > 0) return { ...base, tone: "destructive", text: "They have one good copy left, and should have more. PixelRoll copies them first." };
-  if (missing > 0) return { ...base, tone: "warning", text: "Every photo has two copies or more, but some should have another." };
+  if (lastCopy > 0) return { ...base, tone: "destructive", text: "They are copied first." };
+  if (missing > 0) return { ...base, tone: "warning", text: "Some should have another copy." };
   // Nothing is owed, but one copy is all that was asked for.
   const keepers = connections?.filter((c) => c.role !== "spare" && (c.state === "active" || c.state === "paused"));
-  if (keepers && keepers.length > 0 && !keepers.some((c) => c.role === "backup")) return { ...base, tone: "warning", text: "Every photo has the copies you asked for, which is one unless a rule says more. Add a backup to be safe if that storage fails." };
+  if (keepers && keepers.length > 0 && !keepers.some((c) => c.role === "backup")) return { ...base, tone: "warning", text: "Every photo has only one copy. Add a backup." };
   return { ...base, tone: "success", text: "Every photo has the copies it should have." };
 }
 
 /** Why photos wait for a copy, and what a person can do about it, most pressing first. */
 export const REPAIR_REASONS: Record<RepairReason, { label: string; help: string; needsYou: boolean }> = {
-  lost: { label: "No good copy left", help: "Reconnect or repair the storage they were on. If you have the files elsewhere, upload them again.", needsYou: true },
-  no_connection: { label: "No storage to copy to", help: "Add storage, or change what your connections are used for.", needsYou: true },
-  connections_full: { label: "Storage is full", help: "Free some space, raise a limit, or add storage.", needsYou: true },
-  connections_unavailable: { label: "Storage does not answer", help: "It is tried again by itself. If a connection says it needs reconnecting, do that.", needsYou: true },
-  connections_read_only: { label: "Storage takes no new files", help: "Let PixelRoll write to one of these connections, in its settings.", needsYou: true },
-  copy_missing: { label: "A copy is missing", help: "It is being made again from another copy.", needsYou: false },
-  copy_damaged: { label: "A copy is damaged", help: "It is being replaced from a good one.", needsYou: false },
-  copy_wanted: { label: "Waiting for another copy", help: "Photos are copied a few at a time.", needsYou: false },
+  lost: { label: "No good copy left", help: "Reconnect that storage, or upload them again.", needsYou: true },
+  no_connection: { label: "No storage to copy to", help: "Add storage.", needsYou: true },
+  connections_full: { label: "Storage is full", help: "Free some space or add storage.", needsYou: true },
+  connections_unavailable: { label: "Storage does not answer", help: "Tried again by itself.", needsYou: true },
+  connections_read_only: { label: "Storage takes no new files", help: "Allow new files in its settings.", needsYou: true },
+  copy_missing: { label: "A copy is missing", help: "Being made again.", needsYou: false },
+  copy_damaged: { label: "A copy is damaged", help: "Being replaced.", needsYou: false },
+  copy_wanted: { label: "Waiting for another copy", help: "Copied a few at a time.", needsYou: false },
   lock_wanted: { label: "Waiting to be locked", help: "A rule locks these copies against deletion, and that is still to be done.", needsYou: false },
   shards_wanted: { label: "Waiting to be split up", help: "A rule spreads these photos in parts over several connections, and that is still to be done.", needsYou: false },
-  thumbnails: { label: "Only a thumbnail lacks a copy", help: "The photos themselves are safe.", needsYou: false },
+  thumbnails: { label: "Only a thumbnail lacks a copy", help: "The photos are safe.", needsYou: false },
   copy_moving: { label: "A copy is moving", help: "The old one goes once the new one has been checked.", needsYou: false },
-  check: { label: "About to be looked at", help: "They changed, and may need another copy.", needsYou: false },
+  check: { label: "About to be looked at", help: "They changed.", needsYou: false },
 };
 export const REASON_ORDER = Object.keys(REPAIR_REASONS) as RepairReason[];
 
@@ -170,10 +170,10 @@ export interface StorageOption {
   group: "drive" | "cloud" | "own" | "home";
 }
 export const OPTION_GROUPS: Record<StorageOption["group"], { title: string; help: string }> = {
-  drive: { title: "Cloud drives", help: "You sign in there. PixelRoll never sees your password." },
-  cloud: { title: "Cloud storage", help: "A bucket you rent, connected with a key." },
-  own: { title: "Your own server", help: "Reachable from the internet over https." },
-  home: { title: "At home", help: "A computer or NAS that the internet cannot reach, through the PixelRoll agent on it." },
+  drive: { title: "Cloud drives", help: "" },
+  cloud: { title: "Cloud storage", help: "" },
+  own: { title: "Your own server", help: "Reachable over https" },
+  home: { title: "At home", help: "Through the PixelRoll agent" },
 };
 const OWN = new Set(["minio", "garage", "ceph", "other", "nextcloud", "owncloud", "synology"]);
 

@@ -46,10 +46,10 @@ export function ReconnectCard({
         <CardTitle>Reconnect</CardTitle>
         <CardDescription>
           {manifest.connect === "oauth"
-            ? `Sign in again${connection.account ? ` as ${connection.account}` : ""}, for instance after changing the password there. Your photos stay where they are.`
+            ? `Sign in again${connection.account ? ` as ${connection.account}` : ""}.`
             : manifest.connect === "agent"
-              ? "Reach the same files through another agent, for instance when the disk is in another computer now. Your photos stay where they are."
-              : "Give it a new key or password. Leave a field empty to keep what it has. Your photos stay where they are."}
+              ? "For a disk that is in another computer now."
+              : "Leave a field empty to keep what it has."}
         </CardDescription>
       </CardHeader>
       <CardContent>

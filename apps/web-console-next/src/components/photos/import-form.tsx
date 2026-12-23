@@ -105,10 +105,10 @@ export function ImportForm({ orgId, slug, manage, libraries, connections, onStar
                     <a href="https://takeout.google.com/settings/takeout/custom/photos" target="_blank" rel="noreferrer" className="underline underline-offset-4">
                       takeout.google.com
                     </a>{" "}
-                    ask for Google Photos as .zip files. Google can put them on Drive, Dropbox, OneDrive or Box for you.
+                    export Google Photos as .zip files.
                   </li>
-                  <li>Have all of them in one folder on storage you connected here.</li>
-                  <li>Choose that folder. The ZIP files stay as they are; you can delete them once the import is done.</li>
+                  <li>Put them in one folder on your storage.</li>
+                  <li>Choose it below.</li>
                 </ol>
               )}
               <div className="max-w-sm space-y-1.5">
@@ -139,10 +139,10 @@ export function ImportForm({ orgId, slug, manage, libraries, connections, onStar
 
           {kind === "immich" && (
             <div className="max-w-xl space-y-4">
-              <Field id="import-url" label="Server address" hint="It has to start with https:// and be reachable from the internet.">
+              <Field id="import-url" label="Server address" hint="Starts with https://">
                 {(p) => <Input {...p} type="url" required inputMode="url" placeholder="https://photos.example.com" value={url} onChange={change(setUrl)} />}
               </Field>
-              <Field id="import-key" label="API key" hint="In Immich under Account Settings, API Keys. It is kept encrypted while the import needs it, then erased.">
+              <Field id="import-key" label="API key" hint="In Immich: Account Settings, API Keys. Erased after the import.">
                 {(p) => <Input {...p} type="password" required autoComplete="off" value={apiKey} onChange={change(setApiKey)} />}
               </Field>
               {check && (
@@ -166,7 +166,7 @@ export function ImportForm({ orgId, slug, manage, libraries, connections, onStar
             </div>
           )}
 
-          {kind === "picker" && <p className="max-w-2xl text-sm text-muted-foreground">PixelRoll sees only what you choose. Google leaves out where photos were taken and albums, and converts videos. To bring everything as it was, use a Google Takeout.</p>}
+          {kind === "picker" && <p className="max-w-2xl text-sm text-muted-foreground">Comes without places and albums. Google Takeout brings everything.</p>}
 
           {problem && <Notice tone="error">{problem.text}</Notice>}
           <Button type="submit" disabled={busy || blocked}>

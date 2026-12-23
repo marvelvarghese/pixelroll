@@ -57,19 +57,18 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Storage" description="Your photos live on storage you connect. PixelRoll only keeps track of them." />
+      <PageHeader title="Storage" />
       <SectionTabs label="Storage" tabs={storageTabs(slug)} />
       {!manage ? (
         <Notice tone="warning">Transfers name the files on your storage, so only owners and admins of this workspace see them.</Notice>
       ) : (
         <>
-          <p className="max-w-2xl text-sm text-muted-foreground">Files on their way between your connections: those you copy or move, and those PixelRoll copies to keep photos safe. They go on when you leave this page.</p>
           {problem && <Notice tone="error">{problem.text}</Notice>}
           {transfers.error && <LoadError what="the transfers" error={transfers.error} onRetry={transfers.reload} stale={all !== null} />}
           {all === null ? (
             transfers.loading && <SkeletonTable rows={4} />
           ) : all.length === 0 ? (
-            <EmptyState icon={ArrowRightLeft} title="No transfers" description="Open a connection, browse its files, and choose some to copy or move." primaryAction={{ label: "See connections", href: `/orgs/${slug}/storage` }} />
+            <EmptyState icon={ArrowRightLeft} title="No transfers" description="Copy or move files from a connection." primaryAction={{ label: "See connections", href: `/orgs/${slug}/storage` }} />
           ) : (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">

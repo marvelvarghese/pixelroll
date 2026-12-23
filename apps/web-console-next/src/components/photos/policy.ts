@@ -222,9 +222,9 @@ export interface Preset {
   copies: number;
 }
 export const PRESETS: Preset[] = [
-  { id: "one", label: "One copy", help: "Uses the least space. If that storage fails, the photos are gone.", copies: 1 },
-  { id: "two", label: "Two services", help: "Two copies, with two different companies where you have them.", copies: 2 },
-  { id: "three", label: "3-2-1", help: "Three copies, on as many different services as you have, at least one away from home.", copies: 3 },
+  { id: "one", label: "One copy", help: "If that storage fails, the photos are gone.", copies: 1 },
+  { id: "two", label: "Two services", help: "Two copies, two companies.", copies: 2 },
+  { id: "three", label: "3-2-1", help: "Three copies, one away from home.", copies: 3 },
 ];
 export const ALL_POOL = "All storage";
 

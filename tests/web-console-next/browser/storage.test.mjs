@@ -179,10 +179,10 @@ test("when it cannot be counted how many copies there are, no page says that all
   });
   for (const path of ["/storage", "/storage/health"]) {
     await page.goto(`${AT}${path}`);
-    await page.getByText("could not check just now whether every photo has its copies").waitFor();
+    await page.getByText("Could not check just now").waitFor();
     for (const id of ["last-copy", "missing", "lost"]) assert.equal(await page.getByTestId(id).innerText(), "?");
     assert.equal(await page.getByText(/Every photo has|Nothing is waiting/).count(), 0);
   }
-  await page.getByText("PixelRoll could not count them just now.").waitFor();
+  await page.getByText("Could not count them.").waitFor();
   assert.deepEqual(page.problems, []);
 });

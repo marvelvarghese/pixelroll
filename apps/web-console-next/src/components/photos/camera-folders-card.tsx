@@ -41,7 +41,7 @@ export function CameraFoldersCard({ orgId, connection: c }: { orgId: string; con
     <Card>
       <CardHeader>
         <CardTitle>Camera folders</CardTitle>
-        <CardDescription>The Immich app cannot send videos over 95 MB. If your phone uploads its camera to a folder here with this service’s own app, PixelRoll takes the large ones from it. It only reads the folder.</CardDescription>
+        <CardDescription>Takes videos over 95 MB, which the Immich app cannot send, from a folder this service’s app fills.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         {all.error && <LoadError what="the camera folders" error={all.error} onRetry={all.reload} stale={all.data !== null} />}
@@ -74,7 +74,7 @@ export function CameraFoldersCard({ orgId, connection: c }: { orgId: string; con
             if (r.ok) setFolder("");
           }}
         >
-          <Field id="camera-folder" label="Folder" hint="As in Pictures/Camera Roll, or Camera Uploads.">
+          <Field id="camera-folder" label="Folder" hint="Such as Camera Uploads">
             {(p) => <Input {...p} value={folder} maxLength={500} autoComplete="off" onChange={(e) => setFolder(e.target.value)} />}
           </Field>
           {libraries.length > 1 && (
@@ -104,7 +104,7 @@ export function CameraFoldersCard({ orgId, connection: c }: { orgId: string; con
         open={asking !== null}
         onOpenChange={(on) => !on && setAsking(null)}
         title="Stop using this folder?"
-        description="New videos in it are no longer taken. The folder, its files and the photos it brought stay."
+        description="New videos are no longer taken. Everything else stays."
         resourceName={asking?.folder}
         confirmLabel="Remove"
         onConfirm={async () => void (await run(() => client.photoUploads.removeCameraFolder(orgId, asking!.id), "Removed."))}

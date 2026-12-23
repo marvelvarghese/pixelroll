@@ -55,11 +55,11 @@ export function PolicyTrial({ orgId, slug, rules, connections }: { orgId: string
     <Card className="xl:sticky xl:top-20">
       <CardHeader>
         <CardTitle>What it would do</CardTitle>
-        <CardDescription>Your newest photos, as if they were added now. Nothing is moved.</CardDescription>
+        <CardDescription>Nothing is moved.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5" aria-busy={busy}>
         {!text ? (
-          <p className="text-sm text-muted-foreground">Finish the rules to see where photos would go.</p>
+          <p className="text-sm text-muted-foreground">Finish the rules first.</p>
         ) : error ? (
           <Notice
             tone="error"
@@ -74,7 +74,7 @@ export function PolicyTrial({ orgId, slug, rules, connections }: { orgId: string
         ) : !result ? (
           <Skeleton className="h-40" />
         ) : result.assets.length === 0 ? (
-          <p className="text-sm text-muted-foreground">You have no photos yet to try it on.</p>
+          <p className="text-sm text-muted-foreground">No photos yet.</p>
         ) : (
           <div className={busy ? "space-y-5 opacity-60" : "space-y-5"}>
             <p className="text-sm" role="status">

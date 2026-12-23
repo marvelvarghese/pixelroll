@@ -46,7 +46,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Storage" description="Your photos live on storage you connect. PixelRoll only keeps track of them.">
+      <PageHeader title="Storage">
         {manage && (connections.data?.length ?? 0) > 0 && (
           <Button variant="outline" disabled={busy || running} onClick={() => setAsking(true)}>
             {running ? "Checking copies" : "Check all copies"}
@@ -75,13 +75,12 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
       <Card>
         <CardHeader>
           <CardTitle>Waiting for a copy</CardTitle>
-          <CardDescription>Photos that should have another copy, most at risk first. PixelRoll works through them by itself.</CardDescription>
         </CardHeader>
         <CardContent>
           {!health.data ? (
             health.error ? <p className="text-sm text-muted-foreground">Could not be loaded.</p> : <Skeleton className="h-24" />
           ) : !health.data.repairs ? (
-            <p className="text-sm">PixelRoll could not count them just now. It tries again by itself.</p>
+            <p className="text-sm">Could not count them. Trying again.</p>
           ) : waiting.length === 0 ? (
             <p className="flex items-center gap-2 text-sm">
               <ShieldCheck className="h-4 w-4 text-success-text" aria-hidden /> Nothing is waiting.
@@ -99,7 +98,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
       <Card>
         <CardHeader>
           <CardTitle>Checks of your copies</CardTitle>
-          <CardDescription>Every week PixelRoll asks each service about every copy, and every day it reads a few files in full. A file over 4 GB is not read again: its size and the service&apos;s own checksum are compared. What it finds missing or damaged is made again from a good copy.</CardDescription>
+          <CardDescription>Every copy weekly, a sample in full daily. What is bad is made again.</CardDescription>
         </CardHeader>
         <CardContent>
           {scrubs.error && !scrubs.data ? (
@@ -107,7 +106,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
           ) : !scrubs.data ? (
             <Skeleton className="h-24" />
           ) : scrubs.data.length === 0 ? (
-            <p className="text-sm text-muted-foreground">None yet. The first one runs within a week.</p>
+            <p className="text-sm text-muted-foreground">None yet.</p>
           ) : (
             <ul className="divide-y">
               {scrubs.data.slice(0, 10).map((s) => {
@@ -201,7 +200,7 @@ function WaitingRow({ orgId, slug, w }: { orgId: string; slug: string; w: Waitin
         {items === null ? (
           !error && <Skeleton className="h-20" />
         ) : items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">None of these are photos you can see.</p>
+          <p className="text-sm text-muted-foreground">None that you can see.</p>
         ) : (
           <ul className="grid grid-cols-4 gap-2 sm:grid-cols-8 lg:grid-cols-10">
             {items.map((i) => (

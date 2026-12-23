@@ -41,7 +41,7 @@ export function HomePage({ org, slug }: { org: PublicOrganization; slug: string 
   const memories = useMemories(org.id, true);
   const servers = usePhotosQuery(org.id, ["immich", "home"], () => client.immichServers.list(org.id), { enabled: manage, staleTime: 5 * 60_000 });
   const invitations = useApiQuery(qk.invitations(org.id), () => wrap(async () => (await client.memberships.listInvitations(org.id)).invitations), { enabled: manage, staleTime: 5 * 60_000 });
-  const { skipped, toggle, all } = useSkipped(org.id);
+  const { skipped, toggle, all, none } = useSkipped(org.id);
   usePageTitle("Home");
 
   const photos = known({ data: months.data ? months.data.reduce((n, m) => n + m.count, 0) : null, error: months.error });
@@ -79,9 +79,11 @@ export function HomePage({ org, slug }: { org: PublicOrganization; slug: string 
           <h2 id="start" className="text-xl font-semibold tracking-tight sm:text-2xl">
             {lead.kind === "no_photos" ? "Now add photos" : "Start with storage"}
           </h2>
-          <div className="mt-3 border-y">
-            <FirstSteps slug={slug} steps={steps} skipped={skipped} onSkip={toggle} manage={manage} onAdd={mine.length ? upload.open : undefined} level="h3" />
-          </div>
+          {open.length > 0 && (
+            <div className="mt-3 border-y">
+              <FirstSteps slug={slug} steps={steps} manage={manage} onAdd={mine.length ? upload.open : undefined} level="h3" />
+            </div>
+          )}
         </section>
       ) : (
         <>
@@ -127,9 +129,9 @@ export function HomePage({ org, slug }: { org: PublicOrganization; slug: string 
           </section>
         </>
       )}
-      {fresh && open.length > 0 && (
-        <button type="button" onClick={all} className="min-h-9 rounded text-sm font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          Skip all
+      {fresh && (
+        <button type="button" onClick={open.length > 0 ? all : none} className="min-h-9 rounded text-sm font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {open.length > 0 ? "Skip all" : "Show the steps"}
         </button>
       )}
     </div>

@@ -23,22 +23,19 @@ function Inner({ org }: { org: { id: string; name: string; slug: string } }) {
   const nounLower = noun.toLowerCase();
   return (
     <div className="space-y-6">
-      <PageHeader title="General" description={`What this ${nounLower} is called, and how it is told from others.`} />
+      <PageHeader title="General" />
       <SettingsCard
         title={`${noun} name`}
-        description={`What everyone in this ${nounLower} sees it called.`}
-        footerHint={`A ${nounLower} cannot be renamed here yet.`}
+        footerHint={`Cannot be renamed yet.`}
       >
         <Input value={org.name} disabled className="max-w-md" aria-label={`${noun} name`} />
       </SettingsCard>
 
       <SettingsCard
         title="Address"
-        description={`The part of the address that stands for this ${nounLower}.`}
-        footerHint="It is in links to this workspace, and in requests to the API."
-        footerAction={<CopyButton value={org.slug} />}
       >
-        <div className="flex max-w-md items-stretch overflow-hidden rounded-md border bg-muted/40">
+        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full max-w-md items-stretch overflow-hidden rounded-md border bg-muted/40">
           <span className="select-none border-r px-3 py-2 text-sm text-muted-foreground">
             /orgs/
           </span>
@@ -49,22 +46,24 @@ function Inner({ org }: { org: { id: string; name: string; slug: string } }) {
             className="w-full bg-transparent px-3 py-2 text-sm text-foreground outline-none"
           />
         </div>
+          <CopyButton value={org.slug} />
+        </div>
       </SettingsCard>
 
       <SettingsCard
         title={`${noun} ID`}
-        description={`For the API, and when you ask for help with this ${nounLower}.`}
-        footerHint="It never changes."
-        footerAction={<CopyButton value={org.id} />}
       >
-        <Input value={org.id} disabled className="max-w-md font-mono text-xs" aria-label={`${noun} ID`} />
+        <div className="flex flex-wrap items-center gap-2">
+          <Input value={org.id} disabled className="max-w-md font-mono text-xs" aria-label={`${noun} ID`} />
+          <CopyButton value={org.id} />
+        </div>
       </SettingsCard>
 
       <SettingsCard
         tone="danger"
         title={`Delete this ${nounLower}`}
-        description={`This removes the ${nounLower} and everything ${appConfig().productName} knows about its photos. It cannot be undone.`}
-        footerHint={`It is done by support, so that it does not happen by accident.`}
+        description={`Everything ${appConfig().productName} knows about its photos goes with it. It cannot be undone.`}
+        footerHint={`Support does this.`}
         footerAction={
           <Button variant="outline" size="sm" disabled>
             Delete…

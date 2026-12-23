@@ -25,17 +25,17 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
   const state = servers.data ? (servers.data.length === 0 ? null : active ? { tone: "success" as const, text: `${plural(active, "server")} active` } : { tone: "secondary" as const, text: "Paused" }) : null;
   return (
     <div className="space-y-6">
-      <PageHeader title="Apps" description="Other ways to use the photos you keep with PixelRoll. An app never holds the only copy: your photos stay on your storage." />
+      <PageHeader title="Apps" />
       {servers.error && <LoadError what="your Immich servers" error={servers.error} onRetry={servers.reload} stale={servers.data !== null} />}
       <ul className="grid gap-4 lg:grid-cols-2">
         <App icon={Smartphone} title="Immich servers" href={`/orgs/${slug}/immich`} badge={servers.loading ? <Skeleton className="h-5 w-24" /> : state && <Badge variant={state.tone}>{state.text}</Badge>}>
-          Back up your phone and look at your photos with the official Immich app. You make a server here, and the app connects to its address.
+          Back up your phone with the Immich app.
         </App>
         <App icon={Terminal} title="Command line" href="https://github.com/marvelvarghese/pixelroll/tree/main/packages/cli">
-          Upload folders, search and restore from a terminal or a script. For now you build it from the source.
+          Upload, search and restore from a terminal.
         </App>
       </ul>
-      <p className="text-sm text-muted-foreground">PixelRoll is not made by, or connected to, the Immich project.</p>
+      <p className="text-sm text-muted-foreground">Not affiliated with Immich.</p>
     </div>
   );
 }

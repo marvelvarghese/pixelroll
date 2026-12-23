@@ -139,11 +139,21 @@ export function ChoiceCards<T extends string>({ legend, name, value, choices, on
           <input type="radio" className="mt-0.5 h-4 w-4 shrink-0 accent-[hsl(var(--primary))] focus-visible:outline-none" name={name} value={c.value} checked={value === c.value} disabled={c.disabled} onChange={() => onChange(c.value)} />
           <span className="min-w-0">
             <span className="block font-medium">{c.label}</span>
-            <span className="block text-muted-foreground">{c.help}</span>
+            {c.help && <span className={cn("text-muted-foreground", c.disabled || value === c.value ? "block" : "sr-only")}>{c.help}</span>}
           </span>
         </label>
       ))}
     </fieldset>
+  );
+}
+
+/** What only some want to read, a press away. */
+export function More({ label = "Learn more", children }: { label?: string; children: React.ReactNode }) {
+  return (
+    <details className="text-sm">
+      <summary className="inline-flex min-h-6 cursor-pointer list-none rounded underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">{label}</summary>
+      <div className="mt-3">{children}</div>
+    </details>
   );
 }
 

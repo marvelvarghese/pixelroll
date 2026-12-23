@@ -72,7 +72,7 @@ function Memory({ orgId, slug }: { orgId: string; slug: string }) {
           </>
         )}
       </PageHeader>
-      <PhotosView orgId={orgId} slug={slug} source={source} view="search" label="Photos of that day" act={albums.act} empty={<EmptyState icon={CalendarDays} title="Nothing from that day" description="There are no photos of it in your timeline." primaryAction={{ label: "All photos", href: `/orgs/${slug}/photos` }} />} />
+      <PhotosView orgId={orgId} slug={slug} source={source} view="search" label="Photos of that day" act={albums.act} empty={<EmptyState icon={CalendarDays} title="Nothing from that day" primaryAction={{ label: "All photos", href: `/orgs/${slug}/photos` }} />} />
       {albums.dialogs}
     </div>
   );

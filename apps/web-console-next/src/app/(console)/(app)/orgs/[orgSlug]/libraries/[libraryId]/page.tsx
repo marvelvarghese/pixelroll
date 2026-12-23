@@ -69,7 +69,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
 
   return (
     <div className="space-y-6">
-      <PageHeader title={library.name} description={mine ? "Your library. Only you and the people you let in see its photos." : "Somebody let you into this library. Only its owner changes these settings."}>
+      <PageHeader title={library.name} {...(mine ? {} : { description: "Only its owner changes these settings." })}>
         <Button asChild variant="outline">
           <Link href={`/orgs/${slug}/photos?library=${library.id}`}>See its photos</Link>
         </Button>
@@ -102,7 +102,6 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
           <Card>
             <CardHeader>
               <CardTitle>Where its photos are stored</CardTitle>
-              <CardDescription>Changing it moves nothing at once: missing copies are made, and copies no longer asked for stay until storage is rebalanced.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               {policies.error && !policies.data ? (
@@ -141,7 +140,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
                       ))}
                     </ol>
                   ) : (
-                    <p className="text-sm text-muted-foreground">One copy on a primary connection, and one on each backup.</p>
+                    <p className="text-sm text-muted-foreground">One main copy, and one on each backup.</p>
                   )}
                   <Link className="inline-block rounded text-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={`/orgs/${slug}/storage/policies${followed ? `/${followed.id}` : ""}`}>
                     {followed ? "See this policy" : "See the policies"}
@@ -158,7 +157,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
           {!library.encryption && <Card>
             <CardHeader>
               <CardTitle>AI</CardTitle>
-              <CardDescription>Off until the library’s owner turns it on. Locked photos are never sent to a model.</CardDescription>
+              <CardDescription>Locked photos are never sent to a model.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               {ai.error && !ai.data ? (

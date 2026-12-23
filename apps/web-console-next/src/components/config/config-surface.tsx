@@ -88,9 +88,6 @@ function SettingsTab({ scope, scopeKey }: { scope: ConfigScope; scopeKey: string
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">
-          Key–value configuration. Values accept JSON literals or plain strings.
-        </p>
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="mr-1.5 h-4 w-4" /> New setting

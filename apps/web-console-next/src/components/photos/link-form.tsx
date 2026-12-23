@@ -54,7 +54,7 @@ export function LinkOptions({ start, album, hasPassword = false, save, onSave, o
             {(p) => <Input {...p} type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} />}
           </Field>
         )}
-        <Field id={`${id}-password`} label={hasPassword ? "New password" : "Password"} error={wrong.password} hint={hasPassword ? "Empty: the one it has stays." : "Optional. Send it apart from the link."}>
+        <Field id={`${id}-password`} label={hasPassword ? "New password" : "Password"} error={wrong.password} hint={hasPassword ? "Empty: stays the same" : "Optional"}>
           {(p) => <Input {...p} type="text" value={f.password} disabled={f.dropPassword} autoComplete="off" onChange={(e) => set({ password: e.target.value })} />}
         </Field>
         <Field id={`${id}-note`} label="Note for visitors">
@@ -107,7 +107,7 @@ export function MadeLink({ linkKey, onClose }: { linkKey: string; onClose: () =>
   React.useEffect(() => box.current?.select(), []);
   return (
     <div className="space-y-4">
-      <Field id={id} label="The link" hint="Copy it now. PixelRoll does not keep it, so it cannot be shown again; you can always make a new one.">
+      <Field id={id} label="The link" hint="Copy it now. It is not shown again.">
         {(p) => (
           <div className="flex gap-2">
             <Input {...p} ref={box} readOnly value={address} onFocus={(e) => e.target.select()} />

@@ -202,7 +202,7 @@ test("a full plan says so in plain words", async () => {
   for (let n = (await api("/members")).data.members.length + (await api("/invitations")).data.invitations.filter((i) => i.status === "pending").length; n < 6; n++) await invite(page);
   await page.getByRole("button", { name: "Invite" }).click();
   await page.getByRole("button", { name: "Make link" }).click();
-  await page.getByText("Your plan has no room for another person.").waitFor();
+  await page.getByText("Your plan is full.").waitFor();
   assert.deepEqual(page.problems, []);
 });
 

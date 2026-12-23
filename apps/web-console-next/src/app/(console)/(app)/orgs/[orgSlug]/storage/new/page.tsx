@@ -88,7 +88,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
   }
   return (
     <div className="space-y-6">
-      <PageHeader title="Add storage" description="Where should PixelRoll keep your photos? You can connect several, also several accounts of one service." />
+      <PageHeader title="Add storage" />
       {back && "error" in back && <Notice tone="error">{back.error}</Notice>}
       <Picker options={options} here={here} />
     </div>
@@ -109,7 +109,7 @@ function Picker({ options, here }: { options: StorageOption[]; here: string }) {
       <p className="sr-only" role="status">
         {typed ? `${found.length} found` : ""}
       </p>
-      {found.length === 0 && <p className="text-sm text-muted-foreground">No service of that name. If it speaks S3 or WebDAV, choose “Another S3-compatible service” or “Another WebDAV server”.</p>}
+      {found.length === 0 && <p className="text-sm text-muted-foreground">Not found. Try “Another S3-compatible service” or “Another WebDAV server”.</p>}
       {(Object.keys(OPTION_GROUPS) as StorageOption["group"][]).map((g) => {
         const some = found.filter((o) => o.group === g);
         if (some.length === 0) return null;
@@ -120,7 +120,7 @@ function Picker({ options, here }: { options: StorageOption[]; here: string }) {
               <h2 id={`group-${g}`} className="font-semibold">
                 {OPTION_GROUPS[g].title}
               </h2>
-              <p className="text-sm text-muted-foreground">{OPTION_GROUPS[g].help}</p>
+              {OPTION_GROUPS[g].help && <p className="text-sm text-muted-foreground">{OPTION_GROUPS[g].help}</p>}
             </div>
             <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {some.map((o) => (
@@ -194,7 +194,6 @@ function SignIn({ orgId, slug, option, options }: { orgId: string; slug: string;
         <Button loading={busy || leaving} onClick={() => void go()}>
           Sign in to {option.name}
         </Button>
-        <p className="text-xs text-muted-foreground">You leave PixelRoll for a moment and come back here to finish.</p>
       </CardContent>
     </Card>
   );
@@ -229,7 +228,7 @@ function Finish({ orgId, slug, option, integrationRef, role: suggested }: { orgI
               </Notice>
             )}
             <RoleChoice first={suggested === "primary"} value={role} onChange={setRole} />
-            <Field id="finish-label" label="Name" hint="How it shows up here. Handy when you connect two accounts.">
+            <Field id="finish-label" label="Name">
               {(p) => <Input {...p} autoComplete="off" maxLength={80} placeholder={option.name} value={label} onChange={(e) => setLabel(e.target.value)} />}
             </Field>
             <Button type="submit" loading={busy}>
@@ -273,14 +272,14 @@ function AtHome({ orgId, slug, option, role: suggested }: { orgId: string; slug:
           {some && (
             <>
               <RoleChoice first={suggested === "primary"} value={role} onChange={setRole} />
-              <Field id="home-label" label="Name (optional)" hint="How it shows up here.">
+              <Field id="home-label" label="Name (optional)">
                 {(p) => <Input {...p} autoComplete="off" maxLength={80} placeholder={name ?? option.name} value={label} onChange={(e) => setLabel(e.target.value)} />}
               </Field>
               {problem && <Notice tone="error">{problem.text}</Notice>}
               <Button type="submit" loading={busy} disabled={!chosen}>
                 {busy ? "Trying it out" : "Connect this folder"}
               </Button>
-              <p className="text-xs text-muted-foreground">{reads ? "PixelRoll reads this folder and changes nothing in it. Bring its photos into a library with Import." : "PixelRoll keeps its files in a folder named pixelroll in it, and leaves everything else alone."}</p>
+              <p className="text-xs text-muted-foreground">{reads ? "Only read, never changed. Import brings its photos in." : "Uses its own folder there, named pixelroll."}</p>
             </>
           )}
         </form>
@@ -345,7 +344,7 @@ function Keys({ orgId, slug, option, role: suggested }: { orgId: string; slug: s
               )}
             </Field>
           ))}
-          <Field id="keys-label" label="Name (optional)" hint="How it shows up here.">
+          <Field id="keys-label" label="Name (optional)">
             {(p) => <Input {...p} autoComplete="off" maxLength={80} placeholder={option.name} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />}
           </Field>
           <RoleChoice first={suggested === "primary"} value={form.role} onChange={(role) => setForm({ ...form, role })} />

@@ -29,7 +29,7 @@ function Albums({ orgId, slug }: { orgId: string; slug: string }) {
   const others = albums.data?.filter((a) => a.role !== "owner") ?? [];
   return (
     <div className="space-y-6">
-      <PageHeader title="Albums" description="Photos you gather, and the only ones people see when you share an album.">
+      <PageHeader title="Albums">
         <Button onClick={() => setMaking(true)}>
           <Plus aria-hidden /> New album
         </Button>
@@ -42,7 +42,7 @@ function Albums({ orgId, slug }: { orgId: string; slug: string }) {
           ))}
         </div>
       )}
-      {albums.data?.length === 0 && <EmptyState icon={FolderHeart} title="No albums yet" description="Make one for a trip or a person, and share it with family or friends." primaryAction={{ label: "New album", onClick: () => setMaking(true) }} />}
+      {albums.data?.length === 0 && <EmptyState icon={FolderHeart} title="No albums yet" primaryAction={{ label: "New album", onClick: () => setMaking(true) }} />}
       {mine.length > 0 && <Shelf orgId={orgId} slug={slug} title={others.length > 0 ? "Your albums" : null} albums={mine} of={() => null} />}
       {others.length > 0 && <Shelf orgId={orgId} slug={slug} title="Shared with you" albums={others} of={(a) => `From ${people.name(a.ownerId)}`} />}
       {making && <AlbumForm orgId={orgId} onClose={() => setMaking(false)} onSaved={(a) => router.push(`/orgs/${slug}/albums/${a.id}`)} />}

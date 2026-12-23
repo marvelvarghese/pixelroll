@@ -51,7 +51,7 @@ function SearchPage({ orgId, slug }: { orgId: string; slug: string }) {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Search" description="By name, title, camera, place or tag. Every word has to match." />
+      <PageHeader title="Search" />
       <form
         role="search"
         className="space-y-4"
@@ -170,7 +170,7 @@ function Results({ orgId, slug, search }: { orgId: string; slug: string; search:
   const albums = useAlbumActs(orgId, slug);
   return (
     <>
-      <PhotosView orgId={orgId} slug={slug} source={source} view="search" label="Photos found" toolbar={<MonthPicker source={source} months={months} />} gridRef={months.grid} onSection={months.setAt} act={albums.act} empty={<EmptyState icon={SearchX} title="No photos found" description="Try fewer words, or take away a filter. Photos in the archive, locked ones and the trash are not searched." />} />
+      <PhotosView orgId={orgId} slug={slug} source={source} view="search" label="Photos found" toolbar={<MonthPicker source={source} months={months} />} gridRef={months.grid} onSection={months.setAt} act={albums.act} empty={<EmptyState icon={SearchX} title="No photos found" description="Try fewer words or filters." />} />
       {albums.dialogs}
     </>
   );
@@ -193,7 +193,7 @@ function Explore({ orgId, slug }: { orgId: string; slug: string }) {
     );
   }
   const nothing = !places.error && !tags.error && !places.data?.length && !tags.data?.length && !kept.data?.length;
-  if (nothing) return <EmptyState icon={Search} title="Nothing to look through yet" description="Places and tags show up here once your photos have them." />;
+  if (nothing) return <EmptyState icon={Search} title="Nothing to look through yet" />;
   return (
     <div className="space-y-8">
       {places.error && <LoadError what="places" error={places.error} onRetry={places.reload} />}

@@ -61,7 +61,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Storage" description="Your photos live on storage you connect. PixelRoll only keeps track of them.">
+      <PageHeader title="Storage">
         {manage && (pools.data?.length ?? 0) > 0 && (
           <Button onClick={() => (setProblem(null), setEditing("new"))}>
             <Plus aria-hidden /> New pool
@@ -69,7 +69,6 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
         )}
       </PageHeader>
       <SectionTabs label="Storage" tabs={storageTabs(slug)} />
-      <p className="max-w-2xl text-sm text-muted-foreground">A pool is a group of connections that a policy can name together, such as “our own servers”. You only need pools if you write policies; without them, photos go by what each connection is used for.</p>
 
       {problem && editing === null && <Notice tone="error">{problem.text}</Notice>}
       {pools.error && <LoadError what="the pools" error={pools.error} onRetry={pools.reload} stale={pools.data !== null} />}
@@ -84,7 +83,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
         )
       ) : pools.data.length === 0 ? (
         cons && cons.length === 0 ? (
-          <EmptyState icon={Layers} title="No pools, and no storage yet" description="A pool groups connections, so connect some storage first." {...(manage ? { primaryAction: { label: "Add storage", href: `/orgs/${slug}/storage/new` } } : {})} />
+          <EmptyState icon={Layers} title="No pools, and no storage yet" description="Connect storage first." {...(manage ? { primaryAction: { label: "Add storage", href: `/orgs/${slug}/storage/new` } } : {})} />
         ) : (
           <EmptyState icon={Layers} title="No pools yet" description={manage ? "Make one when a policy should say “one copy here, one copy there”." : "Owners and admins can make them."} {...(manage ? { primaryAction: { label: "New pool", onClick: () => (setProblem(null), setEditing("new")) } } : {})} />
         )
@@ -220,7 +219,7 @@ function PoolDialog({ pool, connections, busy, problem, onClose, onSave }: { poo
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{pool ? `Edit ${pool.name}` : "New pool"}</DialogTitle>
-          <DialogDescription>{pool ? "Copies that are stored already stay where they are until you rebalance." : "Choose the connections, and how a photo picks one of them."}</DialogDescription>
+          <DialogDescription>{pool ? "Stored copies stay until you rebalance." : "Connections that rules can name together."}</DialogDescription>
         </DialogHeader>
         <form noValidate className="space-y-5" onSubmit={(e) => void submit(e)}>
           <Field id="pool-name" label="Name" error={wrong.name}>
@@ -285,7 +284,7 @@ function Rebalances({ all, names, manage, busy, canStart, onStart, onCancel }: {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 basis-64 space-y-1.5">
             <CardTitle>Rebalancing</CardTitle>
-            <CardDescription>Nothing moves just because you add storage. A connection that is over 90% full is brought down to 80% by itself; for anything else, start it here.</CardDescription>
+            <CardDescription>A connection over 90% full is brought down to 80% by itself.</CardDescription>
           </div>
           {manage && canStart && (
             <Button variant="outline" size="sm" disabled={busy || everything} onClick={() => setAsking(true)}>
@@ -300,7 +299,7 @@ function Rebalances({ all, names, manage, busy, canStart, onStart, onCancel }: {
         ) : !all.data ? (
           <Skeleton className="h-12" />
         ) : all.data.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No copies have been moved this way yet.</p>
+          <p className="text-sm text-muted-foreground">None yet.</p>
         ) : (
           <ul className="divide-y">
             {all.data.slice(0, 10).map((r) => {
@@ -327,7 +326,7 @@ function Rebalances({ all, names, manage, busy, canStart, onStart, onCancel }: {
           </ul>
         )}
       </CardContent>
-      <ConfirmDialog open={asking} onOpenChange={setAsking} title="Rebalance everything?" description="Copies move between your connections until they lie where they would go if they were added now. Each is checked in its new place before the old file is deleted. It uses traffic, and you can stop it." confirmLabel="Rebalance" destructive={false} onConfirm={async () => void (await onStart())} />
+      <ConfirmDialog open={asking} onOpenChange={setAsking} title="Rebalance everything?" description="Copies move to where new photos would go. Each is checked before the old one is deleted. You can stop it." confirmLabel="Rebalance" destructive={false} onConfirm={async () => void (await onStart())} />
     </Card>
   );
 }

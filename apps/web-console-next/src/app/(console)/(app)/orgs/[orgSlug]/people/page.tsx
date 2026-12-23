@@ -15,7 +15,7 @@ import { givable, mayManage, PERSON_ROLE, roleFrom, roleOf, STORED, type PersonR
 import { plural } from "@/components/photos/storage";
 import { useTenant } from "@/components/photos/storage-data";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -39,7 +39,7 @@ function PeoplePage({ org, slug }: { org: PublicOrganization; slug: string }) {
   const manages = mine !== "member";
   return (
     <div className="space-y-6">
-      <PageHeader title="People" description="Everyone in this workspace keeps their own photos. Nobody sees another person's until they share them.">
+      <PageHeader title="People">
         {manages && (
           <Button onClick={() => setInviting(true)}>
             <UserPlus aria-hidden /> Invite
@@ -153,7 +153,7 @@ function Members({ org, mine }: { org: PublicOrganization; mine: PersonRole }) {
         open={less !== null}
         onOpenChange={(on) => !on && setLess(null)}
         title={`Become ${less ? PERSON_ROLE[less.role].label.toLowerCase() : ""}?`}
-        description="You can do less here from now on, and cannot change it back yourself. Somebody above you has to."
+        description="You cannot undo this yourself."
         confirmLabel="Change my role"
         onConfirm={async () => void (await setRole(less!.m, less!.role))}
       />
@@ -161,7 +161,7 @@ function Members({ org, mine }: { org: PublicOrganization; mine: PersonRole }) {
         open={crowning !== null}
         onOpenChange={(on) => !on && setCrowning(null)}
         title={`Make ${crowning ? people.name(crowning.subjectId) : ""} an owner?`}
-        description="An owner decides everything here: the storage, the plan, and who is in the workspace. They can also remove you."
+        description="An owner can do everything here, and can remove you."
         confirmLabel="Make owner"
         onConfirm={async () => {
           await setRole(crowning!, "owner");
@@ -223,7 +223,6 @@ function Invitations({ orgId }: { orgId: string }) {
     <Card>
       <CardHeader>
         <CardTitle>Open invitations</CardTitle>
-        <CardDescription>Each lets in one person, once. Until it is used or over it takes up a place.</CardDescription>
       </CardHeader>
       <CardContent className="text-sm">
         {all.error && <LoadError what="invitations" error={all.error} onRetry={all.reload} stale={all.data !== null} />}
@@ -255,7 +254,7 @@ function Invitations({ orgId }: { orgId: string }) {
         open={asking !== null}
         onOpenChange={(on) => !on && setAsking(null)}
         title="Cancel this invitation?"
-        description="Its link stops working at once. You can make another."
+        description="Its link stops working."
         cancelLabel="Keep it"
         confirmLabel="Cancel invitation"
         onConfirm={async () => {
@@ -291,7 +290,7 @@ function InviteDialog({ org, slug, mine, onClose }: { org: PublicOrganization; s
     setBusy(true);
     const r = await wrap(() => client.memberships.createInvitation(org.id, { role: STORED[role], ...(to ? { email: to } : {}) }));
     setBusy(false);
-    if (!r.ok) return setProblem(r.error.code === "precondition_failed" ? { full: true, text: "Your plan has no room for another person. It counts everyone here and every open invitation." } : { full: false, text: r.error.code === "forbidden" || r.error.code === "not_found" ? "You may not invite people here." : photosErrorMessage(r.error.code, "Could not make the invitation.") });
+    if (!r.ok) return setProblem(r.error.code === "precondition_failed" ? { full: true, text: "Your plan is full. Open invitations count too." } : { full: false, text: r.error.code === "forbidden" || r.error.code === "not_found" ? "You may not invite people here." : photosErrorMessage(r.error.code, "Could not make the invitation.") });
     const token = r.data.token ?? r.data.delivery?.token;
     if (!token) return setProblem({ full: false, text: "The invitation was made, but this server does not give out its link." });
     setAddress(invitationAddress(window.location.origin, { orgId: org.id, token }));
@@ -303,11 +302,11 @@ function InviteDialog({ org, slug, mine, onClose }: { org: PublicOrganization; s
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{address ? "Send them this link" : `Invite somebody to ${org.name}`}</DialogTitle>
-          <DialogDescription>{address ? "It lets in one person and works for 7 days. PixelRoll does not send it for you." : "You get a link to send them yourself."}</DialogDescription>
+          <DialogDescription>{address ? "For one person, for 7 days. Send it yourself." : "You get a link to send."}</DialogDescription>
         </DialogHeader>
         {address ? (
           <div className="space-y-4">
-            <Field id="invite-link" label="The link" hint="Copy it now. PixelRoll does not keep it, so it cannot be shown again.">
+            <Field id="invite-link" label="The link" hint="Copy it now. It is not shown again.">
               {(p) => (
                 <div className="flex gap-2">
                   <Input {...p} ref={box} readOnly value={address} onFocus={(e) => e.target.select()} />
@@ -322,7 +321,7 @@ function InviteDialog({ org, slug, mine, onClose }: { org: PublicOrganization; s
         ) : (
           <form noValidate className="space-y-4" onSubmit={(e) => void make(e)}>
             <ChoiceCards legend="They join as" name="invite-role" value={role} onChange={setRole} choices={givable(mine).filter((r) => r !== "owner").map((r) => ({ value: r, ...PERSON_ROLE[r] }))} />
-            <Field id="invite-email" label="Only for this e-mail address" error={wrong} hint="Optional. Then the link works only for somebody who signs in with it.">
+            <Field id="invite-email" label="Only for this e-mail address" error={wrong} hint="Optional">
               {(p) => <Input {...p} type="email" value={email} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />}
             </Field>
             {problem && (

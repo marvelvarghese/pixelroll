@@ -48,7 +48,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
   const list = imports.data;
   return (
     <div className="space-y-6">
-      <PageHeader title="Import" description="Bring in photos you have elsewhere. An import goes on when you leave this page, and can be stopped and taken up again." />
+      <PageHeader title="Import" />
       {(refused ?? problem) && <Notice tone="error">{refused ?? problem?.text}</Notice>}
       {(tenant.error ?? connections.error) && <LoadError what="your libraries and storage" error={(tenant.error ?? connections.error)!} onRetry={tenant.error ? tenant.reload : connections.reload} stale={editable !== undefined && connections.data !== null} />}
       {editable && connections.data ? (

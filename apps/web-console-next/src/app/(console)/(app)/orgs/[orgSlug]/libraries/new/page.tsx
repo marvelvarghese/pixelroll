@@ -208,7 +208,7 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
 
   return (
     <form noValidate className="max-w-2xl space-y-6" onSubmit={(e) => void start(e)}>
-      <PageHeader title="New library" description="A library has its own people, and its own policy." />
+      <PageHeader title="New library" />
       <Field id="library-name" label="Name" error={noName ? "Enter a name." : undefined}>
         {(p) => <Input {...p} autoComplete="off" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>

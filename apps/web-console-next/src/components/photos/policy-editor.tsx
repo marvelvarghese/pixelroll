@@ -7,7 +7,7 @@ import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import type { PhotoAlbum, StorageConnection } from "@saas/contracts/photos";
 import type { PolicyProblem, PolicyRule, StoragePolicy, StoragePool } from "@saas/contracts/placement";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
@@ -143,7 +143,7 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
 
   return (
     <form ref={box} noValidate onSubmit={(e) => void save(e)} className="space-y-6" aria-describedby={said}>
-      <PageHeader title={policy?.name ?? "New policy"} description="The first rule that fits a photo decides. A photo no rule fits goes by what your connections are used for.">
+      <PageHeader title={policy?.name ?? "New policy"} description="The first rule that fits a photo decides.">
         {policy && (
           <Button type="button" variant="outline" disabled={busy} onClick={() => setAsking(true)}>
             Delete
@@ -187,7 +187,6 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
                   <label id="policy-default-label" htmlFor="policy-default" className="text-sm font-medium">
                     Use it for every library
                   </label>
-                  <p className="text-sm text-muted-foreground">Unless a library’s owner chose another.</p>
                 </div>
               </div>
             </CardContent>
@@ -197,7 +196,6 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
             <Card>
               <CardHeader>
                 <CardTitle>Start from</CardTitle>
-                <CardDescription>You can change everything after.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 {wrong[""] && <Notice tone="error">{wrong[""]}</Notice>}
@@ -254,7 +252,7 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
             </>
           )}
           <p id={said} className="text-sm text-muted-foreground">
-            Saving makes the copies a rule asks for, also of photos you have already. Copies it no longer asks for stay until you rebalance.
+            Copies no longer asked for stay until you rebalance.
           </p>
           <p className="sr-only" role="status">
             {moved}

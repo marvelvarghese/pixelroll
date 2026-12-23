@@ -267,7 +267,7 @@ function Inner({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Audit log" description="Everything that happened in this workspace. It cannot be changed.">
+      <PageHeader title="Audit log">
         <div className="flex items-center gap-2">
           <Button
             type="button"

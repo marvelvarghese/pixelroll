@@ -11,12 +11,12 @@ describe("how safe the photos are", () => {
     expect(safetyOf(health(3, 5, 1), null)).toMatchObject({ lastCopy: 3, missing: 5, lost: 1 });
   });
   it("does not call them safe when they could not be counted", () => {
-    for (const all of [null, [], [con(), con({ role: "backup" })]]) expect(safetyOf({ replicas: null }, all)).toMatchObject({ unknown: true, tone: "warning", text: expect.stringContaining("could not check") });
+    for (const all of [null, [], [con(), con({ role: "backup" })]]) expect(safetyOf({ replicas: null }, all)).toMatchObject({ unknown: true, tone: "warning", text: expect.stringContaining("Could not check") });
     expect(safetyOf(health(0, 0, 0), [])).not.toHaveProperty("unknown");
   });
   it("speaks of the worst first", () => {
     expect(safetyOf(health(3, 5, 1), null)).toMatchObject({ tone: "destructive", text: "1 photo has no good copy that PixelRoll can reach." });
-    expect(safetyOf(health(3, 5, 0), null)).toMatchObject({ tone: "destructive", text: expect.stringContaining("one good copy left") });
+    expect(safetyOf(health(3, 5, 0), null)).toMatchObject({ tone: "destructive", text: expect.stringContaining("copied first") });
     expect(safetyOf(health(0, 5, 0), null)).toMatchObject({ tone: "warning" });
     expect(safetyOf(health(0, 0, 0), [con(), con({ role: "backup" })])).toMatchObject({ tone: "success" });
   });

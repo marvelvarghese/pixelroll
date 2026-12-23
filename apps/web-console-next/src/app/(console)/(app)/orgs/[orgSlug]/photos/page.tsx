@@ -110,15 +110,15 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
         act={albums.act}
         empty={
           partnerId || onlySee ? (
-            <EmptyState icon={Images} title="No photos here yet" description="They show up here when they are added." />
+            <EmptyState icon={Images} title="No photos here yet" />
           ) : noStorage ? (
             manage ? (
-              <EmptyState icon={Images} title="First, connect your storage" description="PixelRoll keeps your photos on storage that is yours: a bucket, Google Drive, Dropbox and others. Then you can upload." primaryAction={{ label: "Add storage", href: `/orgs/${slug}/storage/new` }} />
+              <EmptyState icon={Images} title="First, connect your storage" primaryAction={{ label: "Add storage", href: `/orgs/${slug}/storage/new` }} />
             ) : (
-              <EmptyState icon={Images} title="No storage yet" description="Ask an owner or admin of this workspace to connect storage. Then you can upload." />
+              <EmptyState icon={Images} title="No storage yet" description="Ask an owner or admin." />
             )
           ) : (
-            <EmptyState icon={Images} title="No photos yet" description="Upload your first ones. Each is copied to the storage you chose." primaryAction={{ label: "Upload photos", onClick: upload.open }} />
+            <EmptyState icon={Images} title="No photos yet" primaryAction={{ label: "Upload photos", onClick: upload.open }} />
           )
         }
       />

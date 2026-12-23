@@ -33,7 +33,7 @@ export function NewLinkDialog({ orgId, to, what, onClose }: { orgId: string; to:
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{key ? "Your link is ready" : `Share ${what} with a link`}</DialogTitle>
-          <DialogDescription>{key ? "Anyone who has it can open it, without an account." : "Anyone who has the link can open it, without an account."}</DialogDescription>
+          <DialogDescription>{key ? "Anyone who has it can open it." : "Anyone who has it can open it."}</DialogDescription>
         </DialogHeader>
         {key ? (
           <MadeLink linkKey={key} onClose={onClose} />
@@ -116,7 +116,7 @@ export function LinksList({ orgId, slug, links, albumNames, onChange }: { orgId:
           <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{key ? "Your new link is ready" : "Change this link"}</DialogTitle>
-              <DialogDescription>{key ? "The old one no longer works." : "It keeps its address. Changes apply at once."}</DialogDescription>
+              <DialogDescription>{key ? "The old one no longer works." : "Changes apply at once."}</DialogDescription>
             </DialogHeader>
             {key ? (
               <MadeLink linkKey={key} onClose={() => setKey(null)} />
@@ -144,7 +144,7 @@ export function LinksList({ orgId, slug, links, albumNames, onChange }: { orgId:
         open={open?.how === "delete"}
         onOpenChange={(on) => !on && close()}
         title="Delete this link?"
-        description="Whoever has it can no longer open it. The photos stay as they are."
+        description="It stops working. The photos stay."
         confirmLabel="Delete link"
         onConfirm={async () => {
           const r = await wrap(() => client.sharedLinks.remove(orgId, open!.link.id));
@@ -157,7 +157,7 @@ export function LinksList({ orgId, slug, links, albumNames, onChange }: { orgId:
         open={open?.how === "renew"}
         onOpenChange={(on) => !on && close()}
         title="Make a new link in its place?"
-        description="The old address stops working at once. What it shows and allows stays the same."
+        description="The old address stops working."
         confirmLabel="Make new link"
         onConfirm={async () => {
           const r = await wrap(() => client.sharedLinks.renew(orgId, open!.link.id));

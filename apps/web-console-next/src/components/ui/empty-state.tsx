@@ -22,7 +22,7 @@ export function EmptyState({ icon: Icon, title, description, primaryAction, seco
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center text-center rounded-xl bg-muted px-6 py-16",
+        "flex flex-col items-center justify-center text-center rounded-xl bg-muted px-6 py-10",
         className,
       )}
     >

@@ -77,7 +77,7 @@ export function ImmichServerForm({
       </div>
       <fieldset className="space-y-1">
         <legend className="text-sm font-medium">Libraries it shows</legend>
-        <p className="text-xs text-muted-foreground">Each person sees only the ones they are in. Someone who is in none of them gets their own, for themselves.</p>
+        <p className="text-xs text-muted-foreground">Each person sees only the ones they are in.</p>
         <ul>
           {libraries.map((l) => option(l.id, value.libraryIds.includes(l.id), libraryLabel(l), (on) => pick(l.id, on), Boolean(l.encryption) && !value.libraryIds.includes(l.id)))}
           {others.map((l) => option(l, value.libraryIds.includes(l), "Another person’s own library, which only they see here", (on) => pick(l, on)))}

@@ -5,9 +5,9 @@ import { AI_TASKS, type AiConnection, type AiLibrarySettings, type AiProviderFie
 
 export const TASK_LABEL: Record<AiTask, string> = { caption: "Captions and tags", ocr: "Text in photos", faces: "People" };
 export const TASK_HELP: Record<AiTask, string> = {
-  caption: "A sentence about each photo, and words to find it by.",
-  ocr: "Reads signs, receipts and screenshots, so you can search for what they say.",
-  faces: "Finds faces and groups the photos of each person.",
+  caption: "A sentence about each photo.",
+  ocr: "Makes text in photos searchable.",
+  faces: "Groups photos by person.",
 };
 
 export const KIND_LABEL: Record<AiProviderManifest["kind"], string> = { self_hosted: "Your own server", hosted: "Hosted model", rented_gpu: "Rented GPU" };

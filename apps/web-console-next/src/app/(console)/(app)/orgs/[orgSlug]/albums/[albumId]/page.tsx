@@ -191,7 +191,7 @@ function Shown({ orgId, slug, album }: { orgId: string; slug: string; album: Pho
         open={open === "delete"}
         onOpenChange={(on) => !on && setOpen(null)}
         title={`Delete ${album.name}?`}
-        description="The album, its comments and its links are gone for everyone. The photos stay in your library."
+        description="It is gone for everyone, with its comments and links. The photos stay."
         confirmLabel="Delete album"
         onConfirm={async () => {
           if (await attempt(() => client.albums.remove(orgId, id), "Album deleted")) router.push(`/orgs/${slug}/albums`);
@@ -201,7 +201,7 @@ function Shown({ orgId, slug, album }: { orgId: string; slug: string; album: Pho
         open={open === "leave"}
         onOpenChange={(on) => !on && setOpen(null)}
         title={`Leave ${album.name}?`}
-        description="You no longer see it. Photos you added stay in it until its owner takes them out."
+        description="You no longer see it. Photos you added stay in it."
         confirmLabel="Leave album"
         onConfirm={async () => {
           if (people.me && (await attempt(() => client.albums.removeMember(orgId, id, people.me!.id), "You left the album"))) router.push(`/orgs/${slug}/albums`);

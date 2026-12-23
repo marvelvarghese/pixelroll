@@ -10,7 +10,7 @@ import { OrgScope } from "@/components/shell/org-scope";
 import { PageHeader } from "@/components/photos/page-parts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { immichErrorMessage, newServerForm, peopleChoices, serverSummary, type PersonChoice, type ServerForm } from "@/components/photos/immich";
@@ -68,7 +68,7 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Immich servers" description="Use the official Immich app with your PixelRoll photos. Each server has its own address, libraries and people; the photos stay where they are.">
+      <PageHeader title="Immich servers">
         {manager && servers !== null && servers.length > 0 && !form && <Button onClick={() => setForm(newServerForm(libraries, me))}>Create server</Button>}
       </PageHeader>
       <Notice error={error} />
@@ -76,7 +76,6 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
         <Card>
           <CardHeader>
             <CardTitle>Create an Immich server</CardTitle>
-            <CardDescription>You can change all of this later.</CardDescription>
           </CardHeader>
           <CardContent>
             <ImmichServerForm value={form} onChange={setForm} libraries={libraries} people={people} busy={busy} submitLabel="Create server" onSubmit={() => void create()} onCancel={() => setForm(null)} />

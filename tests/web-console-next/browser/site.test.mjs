@@ -91,18 +91,23 @@ test("somebody new signs up, connects storage, and adds their first photo", asyn
   assert.equal(await page.locator("[data-testid=lead]").getAttribute("data-kind"), "one_copy");
 });
 
-test("every first step can be skipped, one by one or all, and put back", async () => {
+test("the first steps can be skipped, stay skipped, and be shown again", async () => {
   const page = await open(browser, { who: null, viewport: PHONE });
   await page.goto(`${CONSOLE}/login?new`);
   await signUp(page, `skip${Date.now()}@example.com`);
-  const skip = page.getByRole("button", { name: /^Skip ?: phone$/ });
-  await skip.click();
-  await page.reload();
-  await page.getByRole("button", { name: /^Undo skip ?: phone$/ }).click();
-  await skip.waitFor();
+  const choose = page.getByRole("link", { name: "Choose storage" });
+  await choose.waitFor();
   await page.getByRole("button", { name: "Skip all" }).click();
-  assert.equal(await page.getByRole("button", { name: /^Undo skip/ }).count(), 3);
-  assert.equal(await page.getByRole("link", { name: "Choose storage" }).count(), 0);
+  await choose.waitFor({ state: "detached" });
+  await page.reload();
+  await page.getByRole("button", { name: "Show the steps" }).waitFor();
+  assert.equal(await choose.count(), 0);
+  await page.getByRole("button", { name: "Show the steps" }).click();
+  await choose.waitFor();
+});
+
+test("the gallery for developers is not on a deployed console", async () => {
+  assert.equal((await fetch(`${CONSOLE}/demo`)).status, 404);
 });
 
 test("what is wrong is said at the field, and the way back is open", async () => {

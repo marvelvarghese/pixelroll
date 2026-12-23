@@ -41,7 +41,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Storage" description="Your photos live on storage you connect. PixelRoll only keeps track of them.">
+      <PageHeader title="Storage">
         {manage && (agents.data?.length ?? 0) > 0 && (
           <Button onClick={() => start({ what: "pair" })}>
             <Plus aria-hidden /> Pair a computer
@@ -50,7 +50,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
       </PageHeader>
       <SectionTabs label="Storage" tabs={storageTabs(slug)} />
       <p className="max-w-2xl text-sm text-muted-foreground">
-        An agent is a small program on a computer or NAS at home. It lets PixelRoll keep photos in a folder there, find faces with a server of yours, and convert large videos. It only calls out, and does what you set up on that computer. <Guide>Read the guide</Guide>
+        A small program at home, for storage, faces and large videos. <Guide>Read the guide</Guide>
       </p>
 
       {problem && open === null && <Notice tone="error">{problem.text}</Notice>}
@@ -67,7 +67,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
         <EmptyState
           icon={House}
           title="No computers paired yet"
-          description={manage ? "Install the agent at home, then pair it with a code." : "Owners and admins of this workspace can pair one."}
+          description={manage ? "Install the agent at home first." : "Owners and admins of this workspace can pair one."}
           {...(manage ? { primaryAction: { label: "Pair a computer", onClick: () => start({ what: "pair" }) } } : {})}
         />
       ) : (
@@ -188,7 +188,7 @@ function RenameDialog({ agent, busy, problem, onClose, onSave }: { agent: HomeAg
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Rename {agent.name}</DialogTitle>
-          <DialogDescription>Only what it is called here changes.</DialogDescription>
+          <DialogDescription>Its name here.</DialogDescription>
         </DialogHeader>
         <form noValidate className="space-y-5" onSubmit={(e) => void submit(e)}>
           <Field id="agent-rename" label="Name" error={wrong}>

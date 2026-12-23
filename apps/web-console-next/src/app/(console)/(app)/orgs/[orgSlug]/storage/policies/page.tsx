@@ -29,7 +29,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
   const list = policies.data;
   return (
     <div className="space-y-6">
-      <PageHeader title="Storage" description="Your photos live on storage you connect. PixelRoll only keeps track of them.">
+      <PageHeader title="Storage">
         {manage && list && list.length > 0 && (
           <Button asChild>
             <Link href={`${at}/new`}>
@@ -39,12 +39,11 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
         )}
       </PageHeader>
       <SectionTabs label="Storage" tabs={storageTabs(slug)} />
-      <p className="max-w-2xl text-sm text-muted-foreground">A policy says how many copies a photo gets, and where. Without one, every photo has a copy on a primary connection and one on each backup.</p>
       {policies.error && <LoadError what="the policies" error={policies.error} onRetry={policies.reload} stale={list !== null} />}
       {list === null ? (
         policies.loading && <SkeletonTable rows={2} />
       ) : list.length === 0 ? (
-        <EmptyState icon={Split} title="No policies yet" description={manage ? "You do not need one to be safe: a primary and a backup are enough. Make one for finer rules, such as more copies of favourites." : "Owners and admins can make them."} {...(manage ? { primaryAction: { label: "New policy", href: `${at}/new` } } : {})} />
+        <EmptyState icon={Split} title="No policies yet" {...(manage ? {} : { description: "Owners and admins can make them." })} {...(manage ? { primaryAction: { label: "New policy", href: `${at}/new` } } : {})} />
       ) : (
         <ul className="divide-y rounded-lg border bg-card">
           {list.map((p) => {

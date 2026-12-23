@@ -45,7 +45,7 @@ export function AiConnectCard({ orgId, slug, providers, onSay, onConnected }: { 
     <Card>
       <CardHeader>
         <CardTitle>Connect a model</CardTitle>
-        <CardDescription>PixelRoll tries it on two test pictures of its own before saving it.</CardDescription>
+        <CardDescription>Tried on two test pictures first.</CardDescription>
       </CardHeader>
       <CardContent>
         <form className="max-w-xl space-y-3" onSubmit={(e) => void submit(e)}>
@@ -123,7 +123,7 @@ export function AiConnectCard({ orgId, slug, providers, onSay, onConnected }: { 
           <div className="space-y-1">
             <Label htmlFor="ai-cap">Most calls a month</Label>
             <Input id="ai-cap" inputMode="numeric" autoComplete="off" placeholder="No limit" value={form.cap} onChange={(e) => setForm({ ...form, cap: e.target.value })} />
-            <p className="text-xs text-muted-foreground">Each photo takes one call per task. Work past the limit waits for the next month.</p>
+            <p className="text-xs text-muted-foreground">One call per photo and task.</p>
           </div>
           <div className="space-y-1">
             <Label htmlFor="ai-label">Name</Label>

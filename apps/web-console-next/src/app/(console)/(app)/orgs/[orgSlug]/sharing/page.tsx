@@ -27,7 +27,7 @@ export default function Page() {
     <PhotosPage>
       {(org, slug) => (
         <div className="space-y-6">
-          <PageHeader title="Sharing" description="Everything you show to others, in one place." />
+          <PageHeader title="Sharing" />
           <Links orgId={org.id} slug={slug} />
           <Partners orgId={org.id} slug={slug} />
         </div>
@@ -44,7 +44,7 @@ function Links({ orgId, slug }: { orgId: string; slug: string }) {
       <h2 className="text-base font-semibold">Links</h2>
       {links.error && <LoadError what="your links" error={links.error} onRetry={links.reload} stale={links.data !== null} />}
       {links.loading && <Skeleton role="status" aria-label="Loading" className="h-28 w-full" />}
-      {links.data?.length === 0 && <EmptyState icon={Link2} title="No links" description="A link shows an album or some photos to anybody who has it, without an account. Make one from an album or from photos you choose." primaryAction={{ label: "Go to albums", href: `/orgs/${slug}/albums` }} className="py-10" />}
+      {links.data?.length === 0 && <EmptyState icon={Link2} title="No links" primaryAction={{ label: "Go to albums", href: `/orgs/${slug}/albums` }} className="py-10" />}
       {links.data && links.data.length > 0 && <LinksList orgId={orgId} slug={slug} links={links.data} albumNames={new Map(albums.data?.map((a) => [a.id, a.name]))} onChange={links.reload} />}
     </section>
   );
@@ -70,7 +70,7 @@ function Partners({ orgId, slug }: { orgId: string; slug: string }) {
     <Card>
       <CardHeader>
         <CardTitle>Partners</CardTitle>
-        <CardDescription>A partner sees every photo in your timeline, also those you add later. Not what is archived, locked or in the trash.</CardDescription>
+        <CardDescription>They see your whole timeline, also new photos.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6 text-sm">
         {partners.error && <LoadError what="your partners" error={partners.error} onRetry={partners.reload} stale={p !== null} />}
@@ -118,7 +118,7 @@ function Partners({ orgId, slug }: { orgId: string; slug: string }) {
         open={asking !== null}
         onOpenChange={(on) => !on && setAsking(null)}
         title={`Stop sharing with ${asking ? people.name(asking) : ""}?`}
-        description="They no longer see your photos, except those in albums you share with them."
+        description="Albums you share with them stay shared."
         confirmLabel="Stop sharing"
         onConfirm={async () => {
           await run(() => client.partners.remove(orgId, asking!), "Stopped sharing");

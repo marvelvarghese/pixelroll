@@ -6,10 +6,10 @@ import { plural } from "./storage";
 
 /** What to choose from, the most common first. */
 export const IMPORT_KINDS: { value: ImportKind; label: string; help: string }[] = [
-  { value: "takeout", label: "Google Takeout", help: "Everything from Google Photos, with albums, dates and places, from the ZIP files Google makes for you." },
-  { value: "picker", label: "Choose from Google Photos", help: "Sign in and choose up to 2,000 photos and videos at a time." },
-  { value: "immich", label: "Another Immich server", help: "Photos, albums, favourites and archive. Nothing on that server is changed." },
-  { value: "folder", label: "A folder on your storage", help: "Photos stay in the folder and are shown from there. PixelRoll never moves, changes or deletes them." },
+  { value: "takeout", label: "Google Takeout", help: "Everything, with albums, dates and places." },
+  { value: "picker", label: "Choose from Google Photos", help: "Up to 2,000 at a time." },
+  { value: "immich", label: "Another Immich server", help: "Nothing on that server is changed." },
+  { value: "folder", label: "A folder on your storage", help: "Shown from there. Nothing is moved or changed." },
 ];
 
 /** Where an import takes its photos from, as a title. */

@@ -31,7 +31,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Storage" description="Your photos live on storage you connect. PixelRoll only keeps track of them.">
+      <PageHeader title="Storage">
         {manage && list && list.length > 0 && (
           <Button asChild>
             <Link href={add}>

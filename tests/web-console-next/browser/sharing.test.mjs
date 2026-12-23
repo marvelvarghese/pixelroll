@@ -199,7 +199,7 @@ test("an album that is deleted is gone, its photos are not", async () => {
   await page.goto(`${AT}/albums/${album.id}`);
   await page.getByRole("button", { name: "More for this album" }).click();
   await page.getByRole("menuitem", { name: "Delete album" }).click();
-  await page.getByText("The photos stay in your library.").waitFor();
+  await page.getByText("The photos stay.").waitFor();
   await page.getByRole("button", { name: "Delete album" }).click();
   await page.waitForURL(/\/albums$/);
   await page.getByText("No albums yet").waitFor();

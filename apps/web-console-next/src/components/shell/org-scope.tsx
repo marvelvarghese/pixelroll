@@ -70,7 +70,7 @@ export function OrgScope({
         level={1}
         icon={AlertTriangle}
         {...(SOLO_MODE
-          ? { title: "You are not in this workspace", description: "You may have left it, or somebody removed you. Your own workspace is still there.", primaryAction: { label: "Go to my photos", href: "/onboarding" } }
+          ? { title: "You are not in this workspace", description: "Your own workspace is still there.", primaryAction: { label: "Go to my photos", href: "/onboarding" } }
           : { title: "Organization not found", description: `No org matches slug “${slug}”. It may have been archived or you no longer have access.`, primaryAction: { label: "Back to organizations", href: "/orgs" } })}
       />
     );

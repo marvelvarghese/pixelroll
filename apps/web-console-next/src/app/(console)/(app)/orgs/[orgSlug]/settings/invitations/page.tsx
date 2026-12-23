@@ -50,7 +50,7 @@ function Inner({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Invitations" description="Invitations that are waiting, and earlier ones.">
+      <PageHeader title="Invitations">
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button>
@@ -114,7 +114,7 @@ function Inner({ orgId }: { orgId: string }) {
         <EmptyState
           icon={Mail}
           title="No invitations"
-          description="Invite teammates to collaborate in this workspace."
+         
           primaryAction={{ label: "Invite member", onClick: () => setOpen(true) }}
         />
       ) : (

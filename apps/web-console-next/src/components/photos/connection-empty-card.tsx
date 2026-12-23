@@ -21,10 +21,10 @@ export function ConnectionEmptyCard({ connection: c, all, busy, onDrain, onKeep,
           {draining
             ? at!.done
               ? at!.text
-              : "Each photo gets a copy elsewhere, which is checked before the one here is deleted. You can leave this page."
+              : "Each copy is checked before the one here is deleted."
             : c.copies === 0
-              ? "No photo counts on it, so it can be removed."
-              : `${plural(c.copies, "file")} of your photos, thumbnails among them, ${c.copies === 1 ? "has" : "have"} to move to your other storage first.`}
+              ? "It can be removed."
+              : `${plural(c.copies, "file")} ${c.copies === 1 ? "moves" : "move"} to your other storage first.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

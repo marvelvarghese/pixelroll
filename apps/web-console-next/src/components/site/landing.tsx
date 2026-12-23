@@ -107,7 +107,11 @@ export function Landing({ name, sourceUrl }: { name: string; sourceUrl: string }
         <section className="mt-14 lg:mt-24">
           <div className={wrap}>
             <h2 className={h2}>For you, or the whole family</h2>
-            <p className="mt-3 text-lg text-muted-foreground">Shared albums, and backup from your phone with the Immich app.</p>
+            <ul className="mt-4 flex flex-wrap gap-x-8 gap-y-1 text-lg font-medium">
+              {["A library each", "Shared albums", "Phone backup with the Immich app"].map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
           </div>
           <div tabIndex={0} role="region" aria-label="An example of a timeline, by month" className="mt-7 flex gap-[var(--wall)] overflow-x-auto pb-3 [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
             {MONTHS.map(([month, ids], i) => (

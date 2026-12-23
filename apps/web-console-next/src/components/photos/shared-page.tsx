@@ -223,7 +223,7 @@ function Opened({ linkKey, view, pass, onAgain, onLocked }: { linkKey: string; v
       ) : source.status() === "error" ? (
         <Notice tone="error" title="Could not load the photos" action={<Button variant="outline" size="sm" onClick={() => source.retry()}>Try again</Button>} />
       ) : total === 0 ? (
-        <EmptyState icon={Images} title="No photos yet" description="They show up here when they are added." />
+        <EmptyState icon={Images} title="No photos yet" />
       ) : (
         <PhotoGrid ref={grid} orgId="" source={source} label="Shared photos" nameOf={wordsOf} onOpen={(a) => setOpenId(a.id)} />
       )}

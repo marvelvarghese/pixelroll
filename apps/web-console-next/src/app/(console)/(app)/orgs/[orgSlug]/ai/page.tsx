@@ -52,7 +52,7 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="AI" description="PixelRoll has no AI of its own. Connect a model you trust, then choose what each library uses it for. Nothing is sent anywhere until you do both." />
+      <PageHeader title="AI" description="Off until you connect a model and choose what it does." />
       {error && <Notice tone="error">{error}</Notice>}
       {notice && <Notice tone="success">{notice}</Notice>}
       {connections === null ? (

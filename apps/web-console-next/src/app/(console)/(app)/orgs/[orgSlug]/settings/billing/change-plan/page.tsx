@@ -13,7 +13,7 @@ export default function ChangePlanPage() {
     <OrgScope slug={slug}>
       {(org) => (
         <div className="space-y-6">
-          <PageHeader title="Change plan" description="Choose another plan. You can change it again at any time." />
+          <PageHeader title="Change plan" />
           <ChangePlanCards orgId={org.id} orgSlug={slug} />
         </div>
       )}

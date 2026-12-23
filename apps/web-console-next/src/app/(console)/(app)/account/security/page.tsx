@@ -71,17 +71,11 @@ export default function AccountSecurityPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Account" description="Who you are here, and where you are signed in." />
+      <PageHeader title="Account" />
 
       <AccountTabs active="security" />
 
-      <header>
-        <h2 className="text-xl font-semibold tracking-tight">Security activity</h2>
-        <p className="text-sm text-muted-foreground">
-          Signing in and out of your account, the newest first. Something you do not
-          recognise may be somebody else.
-        </p>
-      </header>
+      <h2 className="text-xl font-semibold tracking-tight">Security activity</h2>
 
       {loading ? (
         <Card>
@@ -97,7 +91,7 @@ export default function AccountSecurityPage() {
         <EmptyState
           icon={ShieldCheck}
           title="Nothing yet"
-          description="When somebody signs in to your account, it shows here."
+         
         />
       ) : (
         <div>

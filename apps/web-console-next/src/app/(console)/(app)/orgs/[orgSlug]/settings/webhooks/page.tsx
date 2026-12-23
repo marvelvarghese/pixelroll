@@ -44,7 +44,7 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Webhooks" description="Addresses that are told when something happens in this workspace. Every message is signed.">
+      <PageHeader title="Webhooks">
         <Button onClick={() => setCreateOpen(true)}>
           <Plus className="h-4 w-4 mr-1.5" />
           New endpoint
@@ -65,7 +65,7 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
         <EmptyState
           icon={Webhook}
           title="No webhook endpoints"
-          description="Create your first endpoint to start receiving signed event deliveries from this workspace."
+         
           primaryAction={{ label: "Create endpoint", onClick: () => setCreateOpen(true) }}
         />
       ) : (

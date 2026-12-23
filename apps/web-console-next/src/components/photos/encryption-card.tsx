@@ -3,7 +3,7 @@
 import * as React from "react";
 import type { PhotosLibrary } from "@saas/contracts/photos";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PassphraseDialog, UnlockDialog, UnlockNotice } from "./unlock";
 import { useGate, useVault } from "./vault";
 
@@ -17,7 +17,6 @@ export function EncryptionCard({ orgId, library }: { orgId: string; library: Pho
     <Card>
       <CardHeader>
         <CardTitle>Encryption</CardTitle>
-        <CardDescription>Photos are encrypted in your browser before they leave it. PixelRoll and the services they are stored on cannot see them.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         {gate.at === "withdrawn" || gate.at === "changed" ? (
@@ -43,7 +42,7 @@ export function EncryptionCard({ orgId, library }: { orgId: string; library: Pho
             </div>
           </>
         )}
-        <WhatIsKnown />
+        <WhatIsKnown intro="Photos are encrypted in your browser before they leave it. PixelRoll and the services they are stored on cannot see them." />
       </CardContent>
       {asking === "open" && <UnlockDialog orgId={orgId} library={library} onClose={() => setAsking(null)} />}
       {asking === "passphrase" && gate.at === "open" && <PassphraseDialog orgId={orgId} library={library} libraryKey={gate.key} onClose={() => setAsking(null)} />}
@@ -51,11 +50,12 @@ export function EncryptionCard({ orgId, library }: { orgId: string; library: Pho
   );
 }
 
-export function WhatIsKnown() {
+export function WhatIsKnown({ intro }: { intro?: string }) {
   return (
     <details className="text-sm">
       <summary className="cursor-pointer font-medium">What PixelRoll still knows, and what does not work</summary>
       <div className="mt-2 space-y-2 text-muted-foreground">
+        {intro && <p>{intro}</p>}
         <p>PixelRoll knows the library’s name, who is in it, and that there is a photo: who added it, when it was taken, whether it is a video and how long, its size in bytes and in pixels, and whether the same file was added twice. It also knows what you do with it here: albums, tags, favourites, and any title, description, date or place you type in yourself.</p>
         <p>It does not know the picture, its name, its camera or its place. So search by those, the map, memories of a place and AI do not work for these photos. Nor do shared links and the Immich app, as whoever opens those has no key.</p>
         <p>Files can be up to 95 MB. For videos, RAW files and HEIC photos most browsers cannot make a small picture, so these show as an icon.</p>

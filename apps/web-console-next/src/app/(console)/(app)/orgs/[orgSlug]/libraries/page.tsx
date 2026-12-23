@@ -29,7 +29,7 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
   const list = tenant.data?.libraries;
   return (
     <div className="space-y-6">
-      <PageHeader title="Libraries" description="Your photos are in a library of your own. Nobody else sees it, not even an admin of this workspace, unless you let them in.">
+      <PageHeader title="Libraries">
         {list && (
           <Button asChild>
             <Link href={`/orgs/${slug}/libraries/new`}>
@@ -42,7 +42,7 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
       {!list ? (
         tenant.loading && <SkeletonTable rows={2} />
       ) : list.length === 0 ? (
-        <EmptyState icon={Library} title="No library yet" description="It is made the first time you open your photos." primaryAction={{ label: "Open photos", href: `/orgs/${slug}/photos` }} />
+        <EmptyState icon={Library} title="No library yet" primaryAction={{ label: "Open photos", href: `/orgs/${slug}/photos` }} />
       ) : (
         <ul className="divide-y rounded-lg border bg-card">
           {list.map((l) => (

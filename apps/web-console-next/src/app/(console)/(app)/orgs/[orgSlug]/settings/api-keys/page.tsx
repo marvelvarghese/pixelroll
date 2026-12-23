@@ -77,7 +77,7 @@ function Inner({ orgId }: { orgId: string }) {
         confirmLabel="Revoke key"
         onConfirm={() => (pendingRevoke ? revokeKey(pendingRevoke.id) : undefined)}
       />
-      <PageHeader title="API keys" description="Keys for programs that use this workspace. A key is shown once, when you make it.">
+      <PageHeader title="API keys">
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button>
@@ -165,7 +165,7 @@ function Inner({ orgId }: { orgId: string }) {
         <EmptyState
           icon={KeyRound}
           title="No API keys"
-          description="Create your first key to authenticate CI, scripts, or service-to-service traffic."
+         
           primaryAction={{ label: "New API key", onClick: () => setOpen(true) }}
         />
       ) : (

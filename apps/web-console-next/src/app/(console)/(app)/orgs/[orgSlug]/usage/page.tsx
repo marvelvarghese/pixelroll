@@ -62,7 +62,7 @@ export default function UsagePage() {
 function Inner({ orgId }: { orgId: string }) {
   return (
     <div className="space-y-5">
-      <PageHeader title="Usage and quota" description="What this workspace uses, and its limits." />
+      <PageHeader title="Usage and quota" />
       <UsageSummary orgId={orgId} />
       <QuotaViolations orgId={orgId} />
     </div>

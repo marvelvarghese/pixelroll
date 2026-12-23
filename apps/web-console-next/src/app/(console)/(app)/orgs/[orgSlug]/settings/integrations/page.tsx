@@ -101,7 +101,7 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Integrations" description="Services connected to this workspace." />
+      <PageHeader title="Integrations" />
 
       {gateError ? (
         <PreconditionInsight

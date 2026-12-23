@@ -4,7 +4,7 @@ import * as React from "react";
 import { PageHeader } from "@/components/photos/page-parts";
 import { useParams } from "next/navigation";
 import { OrgScope } from "@/components/shell/org-scope";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ConfigSurface } from "@/components/config/config-surface";
 
@@ -15,14 +15,13 @@ export default function ConfigPage() {
     <OrgScope slug={slug}>
       {(org) => (
         <div className="space-y-5">
-          <PageHeader title="Config" description="Settings and switches of this workspace, for whoever knows what they do." />
+          <PageHeader title="Config" />
 
           <ConfigSurface scope={{ kind: "organization", orgId: org.id }} />
 
           <Card>
             <CardHeader>
               <CardTitle>What this workspace is called in the API</CardTitle>
-              <CardDescription>These do not change.</CardDescription>
             </CardHeader>
             <CardContent>
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">

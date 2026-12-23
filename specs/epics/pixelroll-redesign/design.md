@@ -39,7 +39,14 @@ The owner chose **The wall** on 2026-12-23, from three directions drawn as worki
 - **The theme** follows the device until a person chooses.
 - **Photos on our own pages** are 22 by Carol M. Highsmith from the Library of Congress, which knows of no restrictions on them. No person can be recognised in any. NOTICE lists each.
 
-### 2.3 What the console does that must stay
+### 2.3 Words
+"I want less instruction set, make it simple, don't do it like a document" (the owner, 2026-12-23). So:
+- A page has a title and no introduction. A label or a button that is clear has no text beside it.
+- An empty page has one line and one button. A choice explains itself once it is chosen, or when it cannot be chosen; a screen reader hears it before.
+- What only some want to read is behind "Learn more" (`More` in `page-parts.tsx`).
+- What stays, in few words: what cannot be undone, an error with what to do, how many copies there are, names for screen readers, the licence and credits. What is said about locks and encryption is not shortened (§2.4); it is behind "Learn more" where nothing is being confirmed at that moment.
+
+### 2.4 What the console does that must stay
 - **Logging out** calls `signOut()` from `useSession`, which ends the session on the server. `setToken(null)` does not.
 - **A picture from the server** goes through `asPicture` before it is shown, on home as well.
 - **What is said about locks and encryption** is exactly what the server does. Those texts are not shortened or reworded without the console's owner.
@@ -55,21 +62,18 @@ The owner chose **The wall** on 2026-12-23, from three directions drawn as worki
 The page does not load the app: no query client, no command palette. Those providers move from the root layout to the layouts that need them.
 
 ### 3.2 What it says
+A headline, one sentence, one button; then where a photo is, the family, and the storage services as a plain row. Photos do the rest.
+
 | Said | Because |
 |---|---|
-| Photos stay on storage you own; PixelRoll keeps the index | grand design §1.5, D3 |
-| With a backup connection, every photo is there too | roles, grand design §1.4 |
-| Every copy is asked about weekly, a sample is read in full daily | PXP-6 |
-| A missing or damaged copy is made again from a good one | PXP-7 |
-| A connection is emptied before it is removed | PXP-8 |
-| The kinds of storage it works with: a cloud drive, a bucket, a server of your own | the manifests of `packages/storage-adapters`. They are named in plain text, all that the picker offers, by the owner's decision of 2026-12-23 (risk PXD-B); the names stand in `components/site/storage-names.ts` and nowhere else |
-| Own library each, invitations, albums, links with a password | PXC-8, PXC-12 |
-| Backup from the phone with the Immich app, and that we are not affiliated | PXK, NOTICE |
-| Free software under the AGPL v3, with the source link | NOTICE |
+| All your photos, on storage that is yours | grand design §1.5, D3 |
+| Connect two, and every photo is kept in both, checked and repaired | roles, grand design §1.4; PXP-6, PXP-7 |
+| See where every photo is, with an example of two copies | the photo's details |
+| A library each; shared albums; phone backup with the Immich app | PXC-8, PXC-12, PXK |
+| Names of storage services | what the console's picker offers (risk PXD-B); one list, `components/site/storage-names.ts` |
+| Not affiliated; GNU AGPL v3, source code; who took the photos | NOTICE |
 
-One storage means one copy, and the page says so. If captions, text in photos or faces are mentioned, the page says that a library's owner has to connect a model first. Only what is live on that deployment is on the page.
-
-**Not said:** smart search (paused), end-to-end encryption (waits for an outside review), prices, numbers of users, ratings, certifications, "never lose a photo". The home agent is not mentioned before it can be downloaded.
+**Not said:** smart search (paused), end-to-end encryption (waits for an outside review), prices, numbers of users, ratings, certifications, "never lose a photo", the home agent before it can be downloaded. That one storage means one copy follows from "Connect two", and home says so to whoever has one.
 
 ### 3.3 Found and shared
 Title, description, canonical address, Open Graph and Twitter tags, and a preview picture of ours at 1200×630 served from the console. The address comes from the request's host, because there is no domain yet. Only `/` may be indexed: every other page says `noindex`, `/share` and `/join` above all.
@@ -85,7 +89,7 @@ The calls stay as they are: `loginStart`, `loginComplete`, `listOAuthProviders`,
 - **Onboarding** makes the personal workspace where the login did not, as today, says what it is doing, and offers another try when it fails.
 
 ### 4.1 First steps
-Connect storage, add photos, connect the phone. Each is a link to the page that does it, and says when it is done from what the API knows: a connection exists, a photo exists, an Immich server exists. Each can be skipped, and all can be put away. They are shown after signing up and wait on the home page, in the same component. Who may not connect storage (a member or viewer) is told who can, and is not given the button.
+Connect storage, add photos, connect the phone. Each is a link to the page that does it, and says when it is done from what the API knows: a connection exists, a photo exists, an Immich server exists. They can be put away together, and shown again. They are shown after signing up and wait on the home page, in the same component. Who may not connect storage (a member or viewer) is told who can, and is not given the button.
 
 ## 5. Home (`/orgs/{slug}/home`)
 

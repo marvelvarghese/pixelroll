@@ -176,12 +176,12 @@ function Invited({ invitation }: { invitation: Invitation }) {
             }}
           >
             <ul className="divide-y border-y text-sm [&>li]:py-3">
-              <li>You get a place for your own photos there, on that workspace&apos;s storage.</li>
-              <li>Joining shows nobody your photos, and shows you nobody else&apos;s. That takes sharing.</li>
-              <li>Your own workspace stays as it is.</li>
+              <li>A place for your own photos</li>
+              <li>Nobody sees them until you share</li>
+              <li>Your own workspace stays</li>
             </ul>
             {nameless && (
-              <Field id="join-name" label="Your name" hint="So that the others know who you are. They do not see your e-mail address.">
+              <Field id="join-name" label="Your name" hint="The others see this.">
                 {(p) => <Input {...p} value={name} maxLength={100} autoComplete="name" onChange={(e) => setName(e.target.value)} />}
               </Field>
             )}

@@ -139,7 +139,7 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
           {mayUse && (
             <ImmichSecretsCard
               title="Your app passwords"
-              description="PixelRoll signs you in with an emailed code, so the app needs a password of its own. Make one for each phone."
+              description="One for each phone."
               placeholder="My phone"
               createLabel="Create app password"
               empty="None yet."
@@ -149,7 +149,6 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
           <Card>
             <CardHeader>
               <CardTitle>{server.canManage ? "Signed-in devices" : "Your devices"}</CardTitle>
-              <CardDescription>A device you sign out has to sign in again.</CardDescription>
             </CardHeader>
             <CardContent>
               {sessions === null ? (
@@ -182,7 +181,6 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
             <Card>
               <CardHeader>
                 <CardTitle>Libraries and people</CardTitle>
-                <CardDescription>Changes apply at once. Its address stays the same.</CardDescription>
               </CardHeader>
               <CardContent>
                 <ImmichServerForm
@@ -209,13 +207,13 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
             />
           )}
           {mayUse && (
-            <ImmichSecretsCard title="Your API keys" description="For Immich’s command line and other tools that work with an Immich server." placeholder="immich-go" createLabel="Create API key" empty="None yet." {...keys} />
+            <ImmichSecretsCard title="Your API keys" description="For other tools that work with Immich." placeholder="immich-go" createLabel="Create API key" empty="None yet." {...keys} />
           )}
           {server.canManage && (
             <Card>
               <CardHeader>
                 <CardTitle>Delete this server</CardTitle>
-                <CardDescription>Its address stops working and every device is signed out. No photo, album or library is deleted.</CardDescription>
+                <CardDescription>Every device is signed out. Your photos stay.</CardDescription>
               </CardHeader>
               <CardContent>
                 <Button variant="destructive" disabled={busy} onClick={() => setAsking("delete")}>
@@ -231,7 +229,7 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
         open={asking === "save"}
         onOpenChange={(open) => setAsking(open ? "save" : null)}
         title={out === 1 ? "Sign one person out?" : `Sign ${out} people out?`}
-        description="They can no longer use this server, and their app passwords and API keys for it end. Their photos stay."
+        description="Their app passwords and API keys end. Their photos stay."
         confirmLabel="Save and sign out"
         onConfirm={async () => void (await save())}
       />
@@ -239,7 +237,7 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
         open={asking === "delete"}
         onOpenChange={(open) => setAsking(open ? "delete" : null)}
         title="Delete this Immich server?"
-        description="Every device on it is signed out, and its address stops working. Your photos, albums and libraries are not touched."
+        description="Every device is signed out and the address stops working. Your photos stay."
         resourceName={server.name}
         confirmLabel="Delete server"
         onConfirm={async () => {

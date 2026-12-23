@@ -209,7 +209,7 @@ function HealthCard({ c, probes }: { c: StorageConnectionDetail; probes: { data:
         <CardTitle className="flex flex-wrap items-center gap-2">
           Health <Badge variant={status.tone}>{status.label}</Badge>
         </CardTitle>
-        <CardDescription>PixelRoll checks it every six hours{c.checkedAt ? `. Last time: ${new Date(c.checkedAt).toLocaleString()}` : ""}.</CardDescription>
+        <CardDescription>{c.checkedAt ? `Last checked ${new Date(c.checkedAt).toLocaleString()}` : "Not checked yet"}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         <dl className="space-y-4 text-sm">

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { SOLO_MODE, TENANT_NOUN } from "@/lib/solo-mode";
+import { SOLO_MODE } from "@/lib/solo-mode";
 import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { useParams } from "next/navigation";
 import { Receipt, ExternalLink } from "lucide-react";
@@ -31,7 +31,7 @@ function Inner({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Billing" description={`The plan of this ${TENANT_NOUN.toLowerCase()}, what it includes, and invoices.`} />
+      <PageHeader title="Billing" />
 
       {/* Plan / customer */}
       {summary.loading ? (
@@ -83,7 +83,7 @@ function Inner({ orgId }: { orgId: string }) {
                 </div>
                 {nextCharge ? (
                   <p className="text-xs text-muted-foreground">
-                    An estimate. Taxes are added when it is billed.
+                    Before tax
                   </p>
                 ) : null}
               </CardContent>
@@ -144,7 +144,7 @@ function Inner({ orgId }: { orgId: string }) {
         ) : inv.error ? (
           <LoadError what="the invoices" error={inv.error} onRetry={inv.reload} />
         ) : !inv.data || inv.data.invoices.length === 0 ? (
-          <EmptyState icon={Receipt} title="No invoices" description="They show here once something has been billed." />
+          <EmptyState icon={Receipt} title="No invoices" />
         ) : (
           <Card>
             <Table>

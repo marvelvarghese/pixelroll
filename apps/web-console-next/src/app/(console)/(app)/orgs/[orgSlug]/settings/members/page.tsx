@@ -50,12 +50,12 @@ function Inner({ orgId }: { orgId: string }) {
         open={pendingRemove !== null}
         onOpenChange={(open) => !open && setPendingRemove(null)}
         title="Remove member"
-        description="They immediately lose access to this workspace and all of its projects. You can re-invite them later."
+        description="They lose access at once."
         resourceName={pendingRemove?.subjectId}
         confirmLabel="Remove member"
         onConfirm={() => (pendingRemove ? removeMember(pendingRemove.id) : undefined)}
       />
-      <PageHeader title="Members" description="Who is in this workspace, and what they may do." />
+      <PageHeader title="Members" />
 
       {members.loading ? (
         <Card>
@@ -71,7 +71,7 @@ function Inner({ orgId }: { orgId: string }) {
         <EmptyState
           icon={Users}
           title="No members"
-          description="Invite teammates from the Invitations page."
+         
           primaryAction={{ label: "Go to invitations", href: `./invitations` }}
         />
       ) : (

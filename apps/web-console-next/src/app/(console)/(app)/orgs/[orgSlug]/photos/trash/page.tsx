@@ -53,7 +53,7 @@ function Trash({ orgId, slug }: { orgId: string; slug: string }) {
 
   return (
     <div className="space-y-4">
-      <PhotosHead slug={slug} title="Trash" description="Photos stay here for 30 days and are then deleted for good. Until then you can restore them.">
+      <PhotosHead slug={slug} title="Trash" description="Deleted for good after 30 days.">
         {count > 0 && (
           <>
             <Button variant="outline" disabled={busy} onClick={() => void all("restoreTrash")}>
@@ -67,7 +67,7 @@ function Trash({ orgId, slug }: { orgId: string; slug: string }) {
           </>
         )}
       </PhotosHead>
-      <PhotosView orgId={orgId} slug={slug} source={source} view="trash" label="Trash" empty={<EmptyState icon={Trash2} title="The trash is empty" description="Photos you delete come here first." />} />
+      <PhotosView orgId={orgId} slug={slug} source={source} view="trash" label="Trash" empty={<EmptyState icon={Trash2} title="The trash is empty" />} />
       <EraseDialog orgId={orgId} open={asking} onOpenChange={setAsking} title="Empty the trash?" what="PixelRoll forgets every photo in it that is yours to delete, at once." confirmLabel="Empty trash" onErase={(now) => all("emptyTrash", now)} />
     </div>
   );
