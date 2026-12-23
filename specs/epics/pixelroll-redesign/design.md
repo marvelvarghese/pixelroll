@@ -1,6 +1,6 @@
 # pixelroll-redesign: design
 
-Refines the grand design (`../pixelroll-photos-hub/design.md`) §3 and the console's design. Checked against the code of `orun/PXC-console` at 660d13b, and again at its final head, e75fc50.
+Refines the grand design (`../pixelroll-photos-hub/design.md`) §3 and the console's design. Checked against the code of `orun/PXC-console` at 660d13b, and again at its frozen head, 5efc97a on `orun/PXC-13-on-main`.
 
 ## 1. The resource
 None. No table, no migration, no new route. What a page remembers about first steps that were skipped is in the browser (§5.3).
@@ -23,6 +23,14 @@ The console's pages take their colours from CSS variables in `src/styles/globals
 - **Contrast.** 4.5:1 for words, 3:1 for the edges of controls and for the focus ring, in both themes.
 
 The direction itself, with its values, is written here once the owner has chosen.
+
+### 2.3 What the console does that must stay
+- **Logging out** calls `signOut()` from `useSession`, which ends the session on the server. `setToken(null)` does not.
+- **A picture from the server** goes through `asPicture` before it is shown, on home as well.
+- **What is said about locks and encryption** is exactly what the server does. Those texts are not shortened or reworded without the console's owner.
+- **Photos that are not encrypted in an encrypted library** stay marked wherever photos are shown.
+- **An upload** may ask first which library it goes to. Home's "Add photos" uses `useUpload` and so asks too.
+- **Names that people and tests find things by** (labels and roles) change only on purpose, with the browser tests.
 
 ## 3. The landing page (`/`)
 
@@ -75,7 +83,7 @@ Connect storage, add photos, connect the phone. Each is a link to the page that 
 | Copies: last copy, no good copy, missing a copy | `GET storage/health` | "could not be checked", with the last full check if known |
 | What needs you | health, `GET storage/connections`, `GET invitations` | the items that are known, and a line that says some could not be read |
 | Storage used | `GET storage/connections` | "not known" for the one that has no figure; no total is made up |
-| Recent photos | `GET photos/timeline/buckets`, then the newest month | an error with Try again, in its place |
+| Recent photos | `GET photos/timeline/buckets`, then the newest month | an error with Try again, in its place. Photos of an encrypted library that is not open in this tab show as closed, with the way to open it |
 | On this day | `GET photos/memories` | left out when there are none; an error is said |
 
 Each part loads and fails by itself. `safetyOf` in `components/photos/storage.ts` stays the one place that says what the counts mean, so home and the Storage page cannot disagree.
