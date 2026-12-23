@@ -1,6 +1,7 @@
 import type { Env } from "../env.js";
 import { connection, connections, listProviders } from "./connections.js";
 import { librarySettings, reindex } from "./library-settings.js";
+import { assetResults, modelResults, searchText } from "./results.js";
 
 // The AI routes of the native photos API (ai-integrations design §2). Each says
 // what a caller needs in the workspace per method: `read` is any member,
@@ -31,4 +32,7 @@ export const AI_ROUTES: AiRoute[] = [
   [at("/ai/connections/(aic_[0-9A-HJKMNP-TV-Z]{26}):(probe)"), { POST: "manage" }, connection],
   [at(`/libraries/${LIB}/ai`), { GET: "read", PUT: "read" }, librarySettings],
   [at(`/libraries/${LIB}/ai:reindex`), { POST: "read" }, reindex],
+  [at(`/libraries/${LIB}/ai/results`), { GET: "read", DELETE: "read" }, modelResults],
+  [at(`/libraries/${LIB}/ai/search`), { GET: "read" }, searchText],
+  [at("/assets/(ast_[0-9A-HJKMNP-TV-Z]{26})/ai"), { GET: "read" }, assetResults],
 ];
