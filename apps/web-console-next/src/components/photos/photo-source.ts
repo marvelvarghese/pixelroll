@@ -20,6 +20,8 @@ export interface PhotoSource {
   /** There are more than `sections` counts. */
   more(): boolean;
   at(place: GridPlace): PhotoAsset | undefined;
+  /** Those read so far. */
+  all(): readonly PhotoAsset[];
   /** What is on the screen, each time that changes. Only this is read. */
   look(seen: { section: number; to: number }[]): void;
   /** Reads a section at least that far. */
@@ -64,6 +66,17 @@ interface Month {
   failed: boolean;
 }
 
+/**
+ * A month as it is shown while it is read again: what was read since the
+ * reload, and after it the older ones from before that it has not come to yet.
+ */
+function asShown(m: Month): PhotoAsset[] {
+  if (!m.fresh?.length) return m.assets.length > m.count ? m.assets.slice(0, m.count) : m.assets;
+  const have = new Set(m.fresh.map((a) => a.id));
+  const end = m.fresh.at(-1)!.takenAt;
+  return [...m.fresh, ...m.assets.filter((a) => a.takenAt <= end && !have.has(a.id))].slice(0, m.count);
+}
+
 /** A timeline: how many photos each month has first, and a month's photos when they are looked at. */
 export class MonthSource extends Base implements PhotoSource {
   private months: Month[] = [];
@@ -71,6 +84,7 @@ export class MonthSource extends Base implements PhotoSource {
   private problem: unknown = null;
   private seen: { bucket: string; to: number }[] = [];
   private labels: GridSection[] = [];
+  private shown: PhotoAsset[][] = [];
   private run = 0;
 
   constructor(private readonly o: { buckets: () => Promise<TimelineBucket[]>; page: (bucket: string, cursor?: string) => Promise<Page>; keep?: (a: PhotoAsset) => boolean }) {
@@ -82,10 +96,12 @@ export class MonthSource extends Base implements PhotoSource {
   error = () => this.problem;
   more = () => false;
   sections = () => this.labels;
-  at = (p: GridPlace) => this.months[p.section]?.assets[p.index];
+  at = (p: GridPlace) => this.shown[p.section]?.[p.index];
+  all = () => this.shown.flat();
   broken = (section: number) => this.months[section]?.failed ?? false;
 
   protected override changed(): void {
+    this.shown = this.months.map(asShown);
     this.labels = this.months.map((m) => ({ id: m.bucket, label: bucketLabel(m.bucket), count: m.count }));
     super.changed();
   }
@@ -98,7 +114,7 @@ export class MonthSource extends Base implements PhotoSource {
       const old = new Map(this.months.map((m) => [m.bucket, m]));
       this.months = buckets.map((b) => {
         const was = old.get(b.bucket);
-        return { bucket: b.bucket, count: b.count, assets: was?.assets.slice(0, b.count) ?? [], cursor: undefined, fresh: was?.assets.length ? [] : null, reading: null, failed: false };
+        return { bucket: b.bucket, count: b.count, assets: was?.fresh ? was.assets.concat(was.fresh.filter((a) => !was.assets.some((x) => x.id === a.id))) : (was?.assets ?? []), cursor: undefined, fresh: was?.assets.length ? [] : null, reading: null, failed: false };
       });
       this.state = "ready";
       this.problem = null;
@@ -142,14 +158,16 @@ export class MonthSource extends Base implements PhotoSource {
       try {
         const page = await this.o.page(m.bucket, m.cursor ?? undefined);
         m.cursor = page.meta.cursor ?? null;
-        const now = [...(m.fresh ?? m.assets), ...page.data];
-        if (!m.fresh || m.cursor === null || now.length >= m.assets.length) {
+        const before = m.fresh ?? m.assets;
+        const have = new Set(before.map((a) => a.id));
+        const now = [...before, ...page.data.filter((a) => !have.has(a.id))];
+        if (!m.fresh || m.cursor === null || now.length >= Math.min(m.assets.length, m.count)) {
           m.assets = now;
           m.fresh = null;
         } else m.fresh = now;
         // What was read is right, if a photo came or went since they were counted.
         if (m.cursor === null) m.count = m.assets.length;
-        else m.count = Math.max(m.count, m.assets.length);
+        else m.count = Math.max(m.count, this.have(m));
       } catch {
         m.failed = true;
       }
@@ -170,8 +188,8 @@ export class MonthSource extends Base implements PhotoSource {
   }
 
   find(assetId: string): GridPlace | null {
-    for (const [section, m] of this.months.entries()) {
-      const index = m.assets.findIndex((a) => a.id === assetId);
+    for (const [section, assets] of this.shown.entries()) {
+      const index = assets.findIndex((a) => a.id === assetId);
       if (index >= 0) return { section, index };
     }
     return null;
@@ -179,10 +197,10 @@ export class MonthSource extends Base implements PhotoSource {
 
   async locate(asset: PhotoAsset): Promise<GridPlace | null> {
     const at = () => this.months.findIndex((m) => m.bucket === asset.takenAt.slice(0, 7));
-    for (let to = 1; ; to = (this.months[at()]?.assets.length ?? 0) + 1) {
+    for (let to = 1; ; to = (this.months[at()] ? this.have(this.months[at()]!) : 0) + 1) {
       const place = this.find(asset.id);
       const m = this.months[at()];
-      if (place || !m || m.assets.length >= m.count) return place;
+      if (place || !m || this.have(m) >= m.count) return place;
       try {
         await this.ensure(at(), to);
       } catch {
@@ -195,7 +213,10 @@ export class MonthSource extends Base implements PhotoSource {
     const now = new Map(changed.map((a) => [a.id, a]));
     const gone = changed.filter((a) => this.o.keep && !this.o.keep(a)).map((a) => a.id);
     for (const m of this.months) {
-      m.assets = m.assets.map((a) => now.get(a.id) ?? a);
+      // One whose date changed belongs to another month; it shows there once that is read again.
+      const left = m.assets.filter((a) => (now.get(a.id) ?? a).takenAt.slice(0, 7) === a.takenAt.slice(0, 7));
+      m.count = Math.max(0, m.count - (m.assets.length - left.length));
+      m.assets = left.map((a) => now.get(a.id) ?? a);
       if (m.fresh) m.fresh = m.fresh.map((a) => now.get(a.id) ?? a);
     }
     if (gone.length) this.remove(gone);
@@ -206,7 +227,7 @@ export class MonthSource extends Base implements PhotoSource {
     const gone = new Set(ids);
     for (const m of this.months) {
       const left = m.assets.filter((a) => !gone.has(a.id));
-      m.count -= m.assets.length - left.length;
+      m.count = Math.max(0, m.count - (m.assets.length - left.length));
       m.assets = left;
       if (m.fresh) m.fresh = m.fresh.filter((a) => !gone.has(a.id));
     }
@@ -236,6 +257,7 @@ export class ListSource extends Base implements PhotoSource {
   error = () => this.problem;
   more = () => this.cursor !== null;
   sections = () => this.shown.sections;
+  all = () => this.assets;
   at = (p: GridPlace) => this.assets[(this.shown.starts[p.section] ?? 0) + p.index];
   broken = (_section: number) => this.failed;
 

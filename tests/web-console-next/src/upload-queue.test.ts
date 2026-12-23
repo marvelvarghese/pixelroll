@@ -82,7 +82,7 @@ test("cancelled is cancelled, whatever comes of it, and the numbers leave it out
   w.queue.add([file("a", 1000), file("b", 1000), file("c", 1000)], TO);
   w.going.get("a")!.tell(1000);
   const [a, b] = w.queue.items();
-  w.queue.cancel(a!.id);
+  w.queue.cancel((i) => i.id === a!.id);
   expect(w.going.get("a")!.signal.aborted).toBe(true);
   w.going.get("a")!.tell(500);
   await tick();
@@ -94,4 +94,33 @@ test("cancelled is cancelled, whatever comes of it, and the numbers leave it out
   expect(b!.id).not.toBe(a!.id);
   w.queue.add([file("d")], TO);
   expect(w.states()).toEqual(["d sending"]);
+});
+
+test("one that arrives although it was cancelled is said to be there; what is done to some leaves the others", async () => {
+  const sent: ((s: Sent) => void)[] = [];
+  const arrived: string[] = [];
+  const queue = new UploadQueue({ atOnce: 1, send: () => new Promise((r) => sent.push(r)), arrived: async (i) => void arrived.push(i.file.name) });
+  queue.add([file("a")], { ...TO, slug: "one" });
+  queue.add([file("b")], { ...TO, slug: "two" });
+  const one = (i: UploadItem) => i.target.slug === "one";
+  queue.cancel(one);
+  expect(queue.items().map((i) => i.state)).toEqual(["cancelled", "waiting"]);
+  expect(queue.totals(one).files).toBe(0);
+  sent[0]!({ asset: { id: "ast_a", trashedAt: null } as Sent["asset"], duplicate: false });
+  await tick();
+  expect(queue.items().map((i) => i.state)).toEqual(["added", "sending"]);
+  expect(arrived).toEqual(["a"]);
+  queue.clear(one);
+  expect(queue.items().map((i) => i.file.name)).toEqual(["b"]);
+});
+
+test("a restored photo that does not get into its album says so", async () => {
+  const w = world();
+  w.queue.add([file("a")], TO);
+  w.going.get("a")!.ok({ duplicate: true, trashedAt: "2024-01-01T00:00:00.000Z" });
+  await tick();
+  w.o.broken = true;
+  w.queue.restored(["ast_a"]);
+  await tick();
+  expect(w.states()).toEqual(["a failed"]);
 });

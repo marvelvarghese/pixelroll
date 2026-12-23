@@ -14,6 +14,7 @@ import { plural } from "./storage";
 export function ConnectionTrashCard({ connection: c, manage, busy, onDays, onEmpty }: { connection: StorageConnectionDetail; manage: boolean; busy: boolean; onDays: (days: number) => Promise<void>; onEmpty: () => Promise<void> }) {
   const [days, setDays] = React.useState(String(c.trash.days));
   const [asking, setAsking] = React.useState(false);
+  const [shorter, setShorter] = React.useState(false);
   React.useEffect(() => setDays(String(c.trash.days)), [c.trash.days]);
   const n = Number(days);
   const wrong = days.trim() === "" || !Number.isInteger(n) || n < 0 || n > 90;
@@ -40,7 +41,9 @@ export function ConnectionTrashCard({ connection: c, manage, busy, onDays, onEmp
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!wrong) void onDays(n);
+              if (wrong) return;
+              if (n < c.trash.days && c.trash.files > 0) setShorter(true);
+              else void onDays(n);
             }}
           >
             <Field id="trash-days" label="Days to keep them" hint="0 to 90. With 0 they are deleted at once. They take up space until then." error={wrong ? "Enter a whole number from 0 to 90." : undefined}>
@@ -55,6 +58,14 @@ export function ConnectionTrashCard({ connection: c, manage, busy, onDays, onEmp
         )}
       </CardContent>
       <ConfirmDialog open={asking} onOpenChange={setAsking} title="Empty the trash?" description={`Everything in the trash of ${c.label} is deleted now (${held}), whoever deleted the photos. Nobody can bring them back after that.`} confirmLabel="Delete them" onConfirm={onEmpty} />
+      <ConfirmDialog
+        open={shorter}
+        onOpenChange={setShorter}
+        title={n === 0 ? "Delete them at once from now on?" : `Keep them for ${plural(n, "day")} only?`}
+        description={`This goes for what is in the trash now too (${held}). ${n === 0 ? "All of it is deleted right away" : "What has been there longer is deleted right away"}, and nobody can bring it back.`}
+        confirmLabel="Save and delete"
+        onConfirm={() => onDays(n)}
+      />
     </Card>
   );
 }

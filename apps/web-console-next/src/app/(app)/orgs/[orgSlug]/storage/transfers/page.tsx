@@ -13,7 +13,7 @@ import { LoadError, Notice, PageHeader, SectionTabs } from "@/components/photos/
 import { TRANSFER_KIND, TRANSFER_STATE, fileName, formatBytes, transferDetail } from "@/components/photos/photos";
 import { canManage } from "@/components/photos/problems";
 import { useConnections, usePhotosQuery, useStorageAction } from "@/components/photos/storage-data";
-import { TRANSFER_FILTERS, inFilter, storageTabs, type TransferFilter } from "@/components/photos/storage";
+import { TRANSFER_FILTERS, inFilter, plural, storageTabs, type TransferFilter } from "@/components/photos/storage";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
 
@@ -37,7 +37,22 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
   const failed = all?.filter((t) => t.state === "failed") ?? [];
 
   const retryAll = async () => {
-    for (const t of failed) if (!(await run(() => client.photos.transferAction(orgId, t.id, "retry"))).ok) return;
+    let refused = 0;
+    await run(
+      async () => {
+        for (const t of failed) {
+          try {
+            await client.photos.transferAction(orgId, t.id, "retry");
+          } catch (e) {
+            // One that is gone or already going does not keep the others waiting.
+            const { code } = e as { code?: string };
+            if (code !== "conflict" && code !== "not_found") throw e;
+            refused++;
+          }
+        }
+      },
+      () => (refused === failed.length ? "None of them could be tried again." : refused ? `${plural(failed.length - refused, "file")} tried again, ${refused} could not be.` : null),
+    );
   };
 
   return (

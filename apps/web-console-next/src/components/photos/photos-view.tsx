@@ -31,6 +31,15 @@ export function useWho(orgId: string): Who {
 export function useOpenPhoto() {
   const id = useSearchParams().get("photo");
   const pushed = React.useRef(false);
+  // Closed by the browser's own Back: there is nothing of ours to go back over.
+  React.useEffect(() => {
+    if (!id) pushed.current = false;
+  }, [id]);
+  const here = React.useRef(false);
+  React.useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
   const to = (assetId: string | null) => {
     const url = new URL(window.location.href);
     if (assetId) url.searchParams.set("photo", assetId);
@@ -39,6 +48,8 @@ export function useOpenPhoto() {
   };
   return {
     id,
+    /** The one open now, for an answer that comes later; null once the page is left. */
+    now: React.useCallback(() => (here.current ? new URL(window.location.href).searchParams.get("photo") : null), []),
     open: (assetId: string) => {
       pushed.current = true;
       window.history.pushState(null, "", to(assetId));
@@ -93,7 +104,8 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
     who,
     onDone: (what, ids) => {
       if (what !== "download" && what !== "edit") clear();
-      if (photo.id && ids.includes(photo.id) && !source.find(photo.id)) {
+      const open = photo.now();
+      if (open && ids.includes(open) && !source.find(open)) {
         if (next.current) photo.go(next.current);
         else photo.close();
       }
@@ -138,7 +150,7 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
               {plural(total, "photo")}
               {source.more() && " so far"}
             </p>
-            <Button variant={selection.on ? "secondary" : "outline"} size="sm" className="h-9 shrink-0" aria-pressed={selection.on} onClick={() => (selection.on ? clear() : selection.set(new Map(), true))}>
+            <Button variant={selection.on ? "secondary" : "outline"} size="sm" className="h-9 shrink-0" aria-pressed={selection.on} onClick={() => (selection.on ? clear() : selection.set(() => new Map(), true))}>
               <CheckSquare aria-hidden />
               Choose
             </Button>

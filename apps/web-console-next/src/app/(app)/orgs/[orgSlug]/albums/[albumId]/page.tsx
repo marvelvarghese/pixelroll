@@ -11,12 +11,14 @@ import { AlbumShareDialog } from "@/components/photos/album-share-dialog";
 import { AlbumTalk } from "@/components/photos/album-talk";
 import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { usePeople } from "@/components/photos/people";
-import { inPieces, type PhotoAct } from "@/components/photos/photo-rules";
+import { allPieces, inPieces, type PhotoAct } from "@/components/photos/photo-rules";
 import { ListSource } from "@/components/photos/photo-source";
 import { photosErrorMessage } from "@/components/photos/photos";
 import { PhotosPage } from "@/components/photos/photos-page";
 import { GridSkeleton, PhotosView } from "@/components/photos/photos-view";
 import { saveBlob } from "@/components/photos/save-file";
+import { useSource } from "@/components/photos/photo-grid";
+import { useFreshPhotos } from "@/components/photos/use-fresh-photos";
 import { spanOf } from "@/components/photos/sharing";
 import { plural } from "@/components/photos/storage";
 import { photosKeys, usePhotosQuery, useTenant } from "@/components/photos/storage-data";
@@ -39,7 +41,14 @@ function Album({ orgId, slug, albumId }: { orgId: string; slug: string; albumId:
   const album = usePhotosQuery(orgId, ["library", "albums", albumId], () => client.albums.get(orgId, albumId), { poll: () => 30_000 });
   if (album.error && !album.data) return <LoadError what="this album" error={album.error} onRetry={album.reload} />;
   if (!album.data) return <GridSkeleton />;
-  return <Shown orgId={orgId} slug={slug} album={album.data} />;
+  // No longer shared with this person, or deleted: what was read before is not theirs to see now.
+  if (album.error && (album.error.code === "not_found" || album.error.code === "forbidden")) return <LoadError what="this album" error={album.error} onRetry={album.reload} />;
+  return (
+    <>
+      {album.error && <LoadError stale what="this album" error={album.error} onRetry={album.reload} />}
+      <Shown orgId={orgId} slug={slug} album={album.data} />
+    </>
+  );
 }
 
 function Shown({ orgId, slug, album }: { orgId: string; slug: string; album: PhotoAlbum }) {
@@ -58,6 +67,11 @@ function Shown({ orgId, slug, album }: { orgId: string; slug: string; album: Pho
     if (count.current !== album.assetCount) void source.reload();
     count.current = album.assetCount;
   }, [album.assetCount, source]);
+
+  useSource(source);
+  const shown = Math.min(source.sections()[0]?.count ?? 0, 200);
+  const waiting = Array.from({ length: shown }, (_, index) => source.at({ section: 0, index })).some((a) => a?.thumbnail === "pending");
+  useFreshPhotos(orgId, source, () => false, waiting, id);
 
   const own = useTenant(orgId).data?.libraries.find((l) => l.role === "owner");
   const upload = useUpload({ target: own ? { orgId, libraryId: own.id, albumId: id } : null, onArrive: () => void source.reload() });
@@ -78,18 +92,19 @@ function Shown({ orgId, slug, album }: { orgId: string; slug: string; album: Pho
     if (what === "leaveAlbum") {
       const ids = photos.map((p) => p.id);
       void attempt(async () => {
-        const removed = (await inPieces(ids, 500, (some) => client.albums.removeAssets(orgId, id, some))).flatMap((r) => r.removed);
+        const { done: parts, error } = await inPieces(ids, 500, (some) => client.albums.removeAssets(orgId, id, some));
+        const removed = parts.flatMap((r) => r.removed);
         count.current -= removed.length;
         source.remove(removed);
         done();
         toast({
-          kind: "success",
-          title: `${plural(removed.length, "photo")} taken out of the album`,
+          kind: error ? "warning" : "success",
+          title: `${plural(removed.length, "photo")} taken out of the album${error ? ", then it stopped" : ""}`,
           action: {
             label: "Undo",
             onClick: () =>
               void attempt(async () => {
-                await inPieces(removed, 500, (some) => client.albums.addAssets(orgId, id, some));
+                await allPieces(removed, 500, (some) => client.albums.addAssets(orgId, id, some));
                 await source.reload();
               }, null),
           },
@@ -164,7 +179,7 @@ function Shown({ orgId, slug, album }: { orgId: string; slug: string; album: Pho
         act={act}
         mayTakeOut={role !== "viewer"}
         mayCover={role === "owner"}
-        side={(a) => <AlbumTalk orgId={orgId} album={album} assetId={a.id} people={people} className="mb-6 border-b pb-6" />}
+        side={(a) => <AlbumTalk key={a.id} orgId={orgId} album={album} assetId={a.id} people={people} className="mb-6 border-b pb-6" />}
         empty={<EmptyState icon={Images} title="Nothing in this album yet" description={role === "viewer" ? "Photos show up here when they are added." : "Upload some here, or choose photos in your timeline and add them."} {...(role === "viewer" ? {} : { primaryAction: { label: "Choose photos", href: `/orgs/${slug}/photos` } })} />}
       />
       {album.shared && <AlbumTalk orgId={orgId} album={album} people={people} className="max-w-xl border-t pt-6" />}

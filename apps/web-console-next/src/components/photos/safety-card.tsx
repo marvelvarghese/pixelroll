@@ -19,7 +19,7 @@ export function SafetyCard({ health, connections, error, onRetry, detailsHref }:
       <CardContent className="flex flex-wrap items-center justify-between gap-x-10 gap-y-4 p-6">
         <div className="flex min-w-0 flex-1 basis-80 items-center gap-5">
           <p className={cn("text-5xl font-semibold tabular-nums tracking-tight", s.lastCopy > 0 || s.lost > 0 ? "text-destructive-text" : s.tone === "warning" ? "text-foreground" : "text-success-text")} data-testid="last-copy">
-            {s.lastCopy.toLocaleString("en-US")}
+            {s.unknown ? <span aria-label="Not known">?</span> : s.lastCopy.toLocaleString("en-US")}
           </p>
           <div className="min-w-0">
             <h2 className="font-semibold">{s.lastCopy === 1 ? "photo is down to its last copy" : "photos are down to their last copy"}</h2>
@@ -30,13 +30,13 @@ export function SafetyCard({ health, connections, error, onRetry, detailsHref }:
           <div className="flex flex-col-reverse">
             <dt className="text-muted-foreground">missing a copy</dt>
             <dd className="text-xl font-semibold tabular-nums" data-testid="missing">
-              {s.missing.toLocaleString("en-US")}
+              {s.unknown ? "?" : s.missing.toLocaleString("en-US")}
             </dd>
           </div>
           <div className="flex flex-col-reverse">
             <dt className="text-muted-foreground">with no good copy</dt>
             <dd className={cn("text-xl font-semibold tabular-nums", s.lost > 0 && "text-destructive-text")} data-testid="lost">
-              {s.lost.toLocaleString("en-US")}
+              {s.unknown ? "?" : s.lost.toLocaleString("en-US")}
             </dd>
           </div>
         </dl>

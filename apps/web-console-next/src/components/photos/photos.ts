@@ -342,6 +342,8 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
       return "Another connection does not answer, so PixelRoll cannot tell whether this is the same storage.";
     case "pool_in_use":
       return "A policy uses this pool. Change the policy first.";
+    case "not_in_album":
+      return "Uploaded to your library, but not added to the album. Try again to add it.";
     case "network_error":
       return "PixelRoll could not be reached. Check your connection and try again.";
     case "internal_error":

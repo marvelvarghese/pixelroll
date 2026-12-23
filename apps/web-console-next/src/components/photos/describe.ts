@@ -8,6 +8,9 @@ const LONG: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: 
 /** The day, as the timeline's months have it. */
 export const dayOf = (iso: string): string => new Date(iso).toLocaleDateString("en-GB", { ...LONG, timeZone: "UTC" });
 
+/** The day a moment falls on where the reader is. */
+export const dayHere = (iso: string): string => new Date(iso).toLocaleDateString("en-GB", LONG);
+
 /** "14 May 2023, 18:04", by the clock where it was taken. */
 export function takenText(a: PhotoAsset, details?: PhotoAssetDetail["details"]): string {
   const local = details?.localTime ? `${details.localTime}Z` : a.takenAt;

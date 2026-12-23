@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { wrap } from "@/lib/api";
 import type { AsyncState } from "@/lib/query";
+import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
 import { cameraText, dayOf, exposureText, fileText, placeText, takenText } from "./describe";
 import { LoadError } from "./page-parts";
@@ -28,7 +29,8 @@ export function PhotoDetails({ orgId, slug, asset, detail, who, onEdit, onTag }:
   const edit = mayEdit(asset, who) && asset.trashedAt === null;
   const untag = async (tag: { id: string; name: string }) => {
     const r = await wrap(() => client.photoLibrary.unassignTags(orgId, [tag.id], [asset.id]));
-    if (r.ok) void qc.invalidateQueries({ queryKey: [...photosKeys.all(orgId), "library"] });
+    if (r.ok && r.data.refused.length) toast({ kind: "warning", title: "This photo is not yours to change" });
+    else if (r.ok) void qc.invalidateQueries({ queryKey: [...photosKeys.all(orgId), "library"] });
     else toast({ kind: "error", title: "Could not remove the tag", description: photosErrorMessage(r.error.code, "Try again in a moment.") });
   };
   return (
@@ -87,25 +89,27 @@ export function PhotoDetails({ orgId, slug, asset, detail, who, onEdit, onTag }:
         </dl>
       )}
 
-      {own && d && asset.trashedAt === null && (
+      {own && d && asset.trashedAt === null && (edit || d.tags.length > 0) && (
         <section aria-label="Tags" className="space-y-2">
           <h3 className="font-medium">Tags</h3>
           <ul className="flex flex-wrap gap-1.5">
             {d.tags.map((t) => (
               <li key={t.id} className="flex items-center rounded-full border text-xs">
-                <Link className="py-1.5 pl-3 [overflow-wrap:anywhere] hover:underline" href={`/orgs/${slug}/search?${new URLSearchParams({ tag: t.name })}`}>
+                <Link className={cn("py-1.5 pl-3 [overflow-wrap:anywhere] hover:underline", !edit && "pr-3")} href={`/orgs/${slug}/search?${new URLSearchParams({ tag: t.name })}`}>
                   {t.name}
                 </Link>
-                <button type="button" aria-label={`Remove the tag ${t.name}`} onClick={() => void untag(t)} className="flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                {edit && <button type="button" aria-label={`Remove the tag ${t.name}`} onClick={() => void untag(t)} className="flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <X className="h-3 w-3" aria-hidden />
-                </button>
+                </button>}
               </li>
             ))}
-            <li>
-              <Button variant="outline" size="sm" className="h-7 rounded-full" onClick={onTag}>
-                Add tags
-              </Button>
-            </li>
+            {edit && (
+              <li>
+                <Button variant="outline" size="sm" className="h-7 rounded-full" onClick={onTag}>
+                  Add tags
+                </Button>
+              </li>
+            )}
           </ul>
         </section>
       )}

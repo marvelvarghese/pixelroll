@@ -1,6 +1,6 @@
 import type { PhotoAsset, PhotoAssetDetail } from "@saas/contracts/photos";
 import { cameraText, exposureText, lengthOf, photoName, readPlace, takenText } from "@web-console-next/components/photos/describe";
-import { actsFor, doneText, fits, inPieces, type Who } from "@web-console-next/components/photos/photo-rules";
+import { actsFor, allPieces, doneText, fits, inPieces, type Who } from "@web-console-next/components/photos/photo-rules";
 import { filtersOn, readSearch, searchOf, writeSearch } from "@web-console-next/components/photos/search-query";
 import { applyChanges } from "@web-console-next/components/photos/use-fresh-photos";
 import type { PhotoSource } from "@web-console-next/components/photos/photo-source";
@@ -16,7 +16,7 @@ describe("what may be done with a photo", () => {
       for (const act of ["trash", "archive", "favourite", "edit", "lock", "share", "album", "stack"] as const) expect([act, fits(act, a, who)]).toEqual([act, false]);
       expect(fits("download", a, who)).toBe(true);
     }
-    expect(fits("tag", theirs("lib_look"), who)).toBe(true);
+    expect(fits("tag", theirs("lib_look"), who)).toBe(false);
     expect(fits("tag", theirs("lib_theirs"), who)).toBe(false);
   });
 
@@ -47,7 +47,15 @@ describe("what may be done with a photo", () => {
   test("says what was done, and what was not", async () => {
     expect(doneText("trash", 1, 0)).toBe("1 photo moved to the trash");
     expect(doneText("favourite", 1200, 2)).toBe("1,200 photos added to favourites. 2 are not yours to change.");
-    expect(await inPieces([1, 2, 3, 4, 5], 2, async (x) => x.length)).toEqual([2, 2, 1]);
+    expect(await inPieces([1, 2, 3, 4, 5], 2, async (x) => x.length)).toEqual({ done: [2, 2, 1], error: null });
+    const no = new Error("no");
+    const upTo = (n: number) => async (x: number[]) => {
+      if (x[0]! > n) throw no;
+      return x.length;
+    };
+    expect(await inPieces([1, 2, 3, 4, 5], 2, upTo(3))).toEqual({ done: [2, 2], error: no });
+    await expect(inPieces([1, 2, 3], 2, upTo(0))).rejects.toBe(no);
+    await expect(allPieces([1, 2, 3], 2, upTo(1))).rejects.toBe(no);
   });
 });
 

@@ -50,9 +50,8 @@ export function fits(act: PhotoAct, a: PhotoAsset, who: Who): boolean {
     case "stack":
     case "trash":
     case "edit":
-      return a.trashedAt === null && mayEdit(a, who);
     case "tag":
-      return a.trashedAt === null && isTheirs(a, who);
+      return a.trashedAt === null && mayEdit(a, who);
   }
 }
 
@@ -109,9 +108,25 @@ export function doneText(act: PhotoAct, done: number, left: number): string {
   return left > 0 ? `${text}. ${left === 1 ? "1 is" : `${left} are`} not yours to change.` : text;
 }
 
-/** So many at a time, one call after another. */
-export async function inPieces<T, R>(all: T[], size: number, work: (some: T[]) => Promise<R>): Promise<R[]> {
-  const out: R[] = [];
-  for (let i = 0; i < all.length; i += size) out.push(await work(all.slice(i, i + size)));
-  return out;
+/**
+ * So many at a time, one call after another. When one fails after others were
+ * done, `error` says so beside what was done: it is not undone by that.
+ */
+export async function inPieces<T, R>(all: T[], size: number, work: (some: T[]) => Promise<R>): Promise<{ done: R[]; error: unknown }> {
+  const done: R[] = [];
+  for (let i = 0; i < all.length; i += size) {
+    try {
+      done.push(await work(all.slice(i, i + size)));
+    } catch (error) {
+      if (done.length === 0) throw error;
+      return { done, error };
+    }
+  }
+  return { done, error: null };
+}
+/** For what can simply be tried again from the start. */
+export async function allPieces<T, R>(all: T[], size: number, work: (some: T[]) => Promise<R>): Promise<R[]> {
+  const { done, error } = await inPieces(all, size, work);
+  if (error) throw error;
+  return done;
 }

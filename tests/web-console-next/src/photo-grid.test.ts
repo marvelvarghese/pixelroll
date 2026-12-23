@@ -110,6 +110,35 @@ describe("a timeline's photos", () => {
     expect(source.find("ast_2024-05_4")).toEqual({ section: 1, index: 4 });
   });
 
+  test("after a reload a long month shows its new photos at once, before the old ones", async () => {
+    // Newest first, as the API gives them; 10 of them read, 3 at a time.
+    const day = (n: number) => ({ ...photo(n), takenAt: `2024-05-${String(n).padStart(2, "0")}T00:00:00.000Z` });
+    let month = Array.from({ length: 10 }, (_, i) => day(20 - i));
+    const source = new MonthSource({
+      buckets: async () => [{ bucket: "2024-05", count: month.length }],
+      page: async (_b, cursor) => ({ data: month.slice(Number(cursor ?? 0), Number(cursor ?? 0) + 3), meta: { cursor: Number(cursor ?? 0) + 3 < month.length ? String(Number(cursor ?? 0) + 3) : null } }),
+    });
+    await tick();
+    await source.ensure(0, 10);
+    source.look([{ section: 0, to: 2 }]);
+    month = [day(25), ...month.filter((a) => a.id !== day(19).id)];
+    await source.reload();
+    await tick();
+    const ids = Array.from({ length: 10 }, (_, index) => source.at({ section: 0, index })?.id);
+    expect(ids).toEqual(month.map((a) => a.id));
+    expect(source.find(day(25).id)).toEqual({ section: 0, index: 0 });
+    expect(source.find(day(19).id)).toBeNull();
+  });
+
+  test("a photo whose date changed leaves its month at once", async () => {
+    const { source } = timeline({ "2024-05": 3, "2024-04": 2 });
+    await tick();
+    await source.ensure(0, 3);
+    source.patch([{ ...photo(1), takenAt: "2024-04-03T00:00:00.000Z" }]);
+    expect(source.sections()[0]!.count).toBe(2);
+    expect(source.find(photo(1).id)).toBeNull();
+  });
+
   test("a month that cannot be read says so, and is tried again when asked", async () => {
     const { source, world, asked } = timeline({ "2024-05": 2 });
     await tick();

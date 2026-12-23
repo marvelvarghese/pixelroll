@@ -8,6 +8,8 @@ export interface Target {
   libraryId: string;
   /** An album they go into as well. */
   albumId?: string;
+  /** The workspace's name in the address: its files are shown only there. */
+  slug?: string;
 }
 
 export type UploadState = "waiting" | "sending" | "checking" | "added" | "already" | "trashed" | "failed" | "cancelled";
@@ -32,6 +34,9 @@ export type Send = (file: File, target: Target, how: { signal: AbortSignal; onPr
 const FOR_ALL = new Set(["no_connections", "unauthenticated", "forbidden", "library_forbidden", "not_found"]);
 const OVER = new Set<UploadState>(["added", "already", "trashed", "failed", "cancelled"]);
 export const isOver = (i: UploadItem): boolean => OVER.has(i.state);
+
+type Which = (i: UploadItem) => boolean;
+const every: Which = () => true;
 
 export interface Totals {
   files: number;
@@ -100,12 +105,12 @@ export class UploadQueue {
           this.set(i.id, { bytes, state: checking ? "checking" : "sending" });
         },
       });
-      if (stop.signal.aborted) return;
+      // Cancelled too late to matter: it is there, and is said to be.
       const done = this.set(i.id, { asset, bytes: i.file.size, state: !duplicate ? "added" : asset.trashedAt ? "trashed" : "already" });
       // Not in its album is not done: trying again finds the photo there, and adds it.
       if (done && done.state !== "trashed") await this.o.arrived?.(done);
     } catch (e) {
-      if (!stop.signal.aborted) {
+      if (!stop.signal.aborted || this.list.find((x) => x.id === i.id)?.asset) {
         failed = (e as { code?: string }).code ?? "network_error";
         this.set(i.id, { state: "failed", code: failed });
       }
@@ -120,18 +125,18 @@ export class UploadQueue {
   }
 
   /** Stops one, or all that are not over. */
-  cancel(id?: number): void {
+  cancel(which: Which = every): void {
     for (const i of this.list) {
-      if (isOver(i) || (id !== undefined && i.id !== id)) continue;
+      if (isOver(i) || !which(i)) continue;
       this.list = this.list.map((x) => (x.id === i.id ? { ...x, state: "cancelled" } : x));
       this.stops.get(i.id)?.abort();
     }
     this.changed();
   }
 
-  retry(): void {
+  retry(which: Which = every): void {
     this.list = this.list.map((i): UploadItem => {
-      if (i.state !== "failed") return i;
+      if (i.state !== "failed" || !which(i)) return i;
       const again: UploadItem = { ...i, state: "waiting", bytes: 0 };
       delete again.code;
       return again;
@@ -143,26 +148,30 @@ export class UploadQueue {
   /** Those in the trash were taken out of it. */
   restored(assetIds: string[]): void {
     this.list = this.list.map((i) => (i.state === "trashed" && i.asset && assetIds.includes(i.asset.id) ? { ...i, state: "already" } : i));
-    for (const i of this.list) if (i.asset && assetIds.includes(i.asset.id)) void this.o.arrived?.(i);
     this.changed();
+    for (const i of this.list) {
+      if (!i.asset || !assetIds.includes(i.asset.id)) continue;
+      Promise.resolve(this.o.arrived?.(i)).catch((e: { code?: string }) => this.set(i.id, { state: "failed", code: e.code ?? "network_error" }));
+    }
   }
 
   /** Forgets what is over. */
-  clear(): void {
-    this.list = this.list.filter((i) => !isOver(i));
+  clear(which: Which = every): void {
+    this.list = this.list.filter((i) => !isOver(i) || !which(i));
     this.changed();
   }
 
-  totals(): Totals {
+  totals(which: Which = every): Totals {
     const by: Totals["by"] = { waiting: 0, sending: 0, checking: 0, added: 0, already: 0, trashed: 0, failed: 0, cancelled: 0 };
     let [bytes, sent, over] = [0, 0, 0];
-    for (const i of this.list) {
+    const list = this.list.filter(which);
+    for (const i of list) {
       by[i.state]++;
       if (i.state === "cancelled") continue;
       bytes += i.file.size;
       sent += isOver(i) ? i.file.size : i.bytes;
       if (isOver(i)) over++;
     }
-    return { files: this.list.length - by.cancelled, over, bytes, sent, by };
+    return { files: list.length - by.cancelled, over, bytes, sent, by };
   }
 }

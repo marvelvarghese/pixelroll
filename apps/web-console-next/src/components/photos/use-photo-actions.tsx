@@ -29,6 +29,10 @@ export interface PhotoActions {
   dialogs: React.ReactNode;
 }
 
+/** What was done, and that it stopped before the end if it did. */
+const said = (text: string, error: unknown): { kind: "success" | "warning"; title: string; description?: string } =>
+  error ? { kind: "warning", title: `${text}, then it stopped`, description: `The rest is as it was. ${photosErrorMessage((error as { code?: string }).code, "Try again in a moment.")}` } : { kind: "success", title: text };
+
 /**
  * What can be done with photos, the same for one that is open and for many
  * that are chosen. What changed is told to the source at once, so the page is
@@ -65,26 +69,26 @@ export function usePhotoActions({ orgId, source, who, onDone }: { orgId: string;
       const ids = mine.map((a) => a.id);
       if (ids.length === 0) return;
       const library = client.photoLibrary;
-      const say = (done: number, refused: number, undo?: () => void) => toast({ kind: "success", title: doneText(act, done, refused + left), ...(undo ? { action: { label: "Undo", onClick: undo } } : {}) });
+      const say = (done: number, refused: number, error: unknown, undo?: () => void) => toast({ ...said(doneText(act, done, refused + left), error), ...(undo ? { action: { label: "Undo", onClick: undo } } : {}) });
       const change = async (patch: Parameters<typeof library.update>[2]) => {
-        const all = await inPieces(ids, 500, (some) => library.update(orgId, some, patch));
+        const { done: all, error } = await inPieces(ids, 500, (some) => library.update(orgId, some, patch));
         const assets = all.flatMap((r) => r.assets);
         source.patch(assets);
-        say(assets.length, all.flatMap((r) => r.refused).length);
+        say(assets.length, all.flatMap((r) => r.refused).length, error);
         finish(act, assets.map((a) => a.id));
       };
       const moved = async (how: "trash" | "restore" | "deleteForever", undo: boolean) => {
-        const all = await inPieces(ids, how === "deleteForever" ? 100 : 500, (some) => library[how](orgId, some));
+        const { done: all, error } = await inPieces(ids, how === "deleteForever" ? 100 : 500, (some) => library[how](orgId, some));
         const changed = all.flatMap((r) => r.changed);
         source.remove(changed);
         const back = () =>
           void attempt("Restoring", async () => {
-            await inPieces(changed, 500, (some) => library.restore(orgId, some));
+            const { done, error: stopped } = await inPieces(changed, 500, (some) => library.restore(orgId, some));
             await source.reload();
-            toast({ kind: "success", title: doneText("restore", changed.length, 0) });
+            toast(said(doneText("restore", done.flatMap((r) => r.changed).length, 0), stopped));
             finish("restore", changed);
           });
-        say(changed.length, all.flatMap((r) => r.refused).length, undo && changed.length ? back : undefined);
+        say(changed.length, all.flatMap((r) => r.refused).length, error, undo && changed.length ? back : undefined);
         finish(act, changed);
       };
       switch (act) {
@@ -145,10 +149,10 @@ export function usePhotoActions({ orgId, source, who, onDone }: { orgId: string;
         confirmLabel="Delete for good"
         onConfirm={() =>
           attempt("Deleting", async () => {
-            const all = await inPieces(erase!.map((a) => a.id), 100, (some) => client.photoLibrary.deleteForever(orgId, some));
+            const { done: all, error } = await inPieces(erase!.map((a) => a.id), 100, (some) => client.photoLibrary.deleteForever(orgId, some));
             const changed = all.flatMap((r) => r.changed);
             source.remove(changed);
-            toast({ kind: "success", title: doneText("erase", changed.length, all.flatMap((r) => r.refused).length) });
+            toast(said(doneText("erase", changed.length, all.flatMap((r) => r.refused).length), error));
             finish("erase", changed);
           })
         }

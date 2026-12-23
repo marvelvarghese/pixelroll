@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { Field, LoadError, Notice } from "./page-parts";
-import { inPieces } from "./photo-rules";
+import { allPieces, doneText } from "./photo-rules";
 import { photosErrorMessage } from "./photos";
 import { plural } from "./storage";
 import { photosKeys, usePhotosQuery } from "./storage-data";
@@ -39,12 +39,14 @@ export function TagDialog({ orgId, photos, onClose, onDone }: { orgId: string; p
     const r = await wrap(async () => {
       const ids = [...chosen];
       if (text.trim()) ids.push((await client.photoLibrary.createTag(orgId, { name: text.trim() })).id);
-      for (const some of [ids.slice(0, 20), ids.slice(20, 40)].filter((x) => x.length)) await inPieces(photos.map((p) => p.id), 500, (part) => client.photoLibrary.assignTags(orgId, some, part));
+      const refused = new Set<string>();
+      for (const some of [ids.slice(0, 20), ids.slice(20, 40)].filter((x) => x.length)) for (const x of await allPieces(photos.map((p) => p.id), 500, (part) => client.photoLibrary.assignTags(orgId, some, part))) for (const id of x.refused) refused.add(id);
+      return refused.size;
     });
     setBusy(false);
     void qc.invalidateQueries({ queryKey: [...photosKeys.all(orgId), "library"] });
     if (!r.ok) return setProblem(photosErrorMessage(r.error.code, "Could not save the tags."));
-    toast({ kind: "success", title: `Tags added to ${plural(photos.length, "photo")}` });
+    toast({ kind: r.data === photos.length ? "warning" : "success", title: doneText("tag", photos.length - r.data, r.data) });
     onDone(photos.map((p) => p.id));
     onClose();
   };

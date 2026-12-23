@@ -131,7 +131,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
         open={asking}
         onOpenChange={setAsking}
         title="Check all copies now?"
-        description={`PixelRoll asks each service about ${copies ? `about ${plural(copies, "copy", "copies")}` : "every copy"}. Nothing is moved or deleted; a copy that is missing or damaged is made again.`}
+        description={`PixelRoll asks each service about ${copies ? `some ${plural(copies, "copy", "copies")}` : "every copy"}. Nothing is moved or deleted; a copy that is missing or damaged is made again.`}
         confirmLabel="Check them"
         destructive={false}
         onConfirm={async () => void (await run(() => client.storagePlacement.startScrub(orgId), "The check has started."))}
@@ -147,10 +147,12 @@ function WaitingRow({ orgId, slug, w }: { orgId: string; slug: string; w: Waitin
   const [items, setItems] = React.useState<RepairItem[] | null>(null);
   const [cursor, setCursor] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
   const id = React.useId();
 
   const more = async (after?: string) => {
     setError(null);
+    setBusy(true);
     const r = await wrap(async () => {
       const found: RepairItem[] = [];
       // A page can hold none this person may see, and more can follow it.
@@ -162,6 +164,7 @@ function WaitingRow({ orgId, slug, w }: { orgId: string; slug: string; w: Waitin
         next = cursor;
       }
     });
+    setBusy(false);
     if (!r.ok) return setError(photosErrorMessage(r.error.code, "These photos could not be loaded."));
     setItems((old) => (after && old ? [...old, ...r.data.found] : r.data.found));
     setCursor(r.data.cursor);
@@ -184,7 +187,7 @@ function WaitingRow({ orgId, slug, w }: { orgId: string; slug: string; w: Waitin
           aria-controls={id}
           onClick={() => {
             setOpen(!open);
-            if (!open) void more();
+            if (!open && !busy) void more();
           }}
         >
           {open ? "Hide" : "Show"}
@@ -209,7 +212,7 @@ function WaitingRow({ orgId, slug, w }: { orgId: string; slug: string; w: Waitin
           </ul>
         )}
         {cursor && (
-          <Button variant="outline" size="sm" onClick={() => void more(cursor)}>
+          <Button variant="outline" size="sm" loading={busy} onClick={() => void more(cursor)}>
             Show more
           </Button>
         )}

@@ -15,7 +15,7 @@ import { useSession } from "@/lib/session";
 import { NewLinkDialog } from "./links-list";
 import { Field, LoadError, Notice } from "./page-parts";
 import { PhotoImage } from "./photo-image";
-import { fits, inPieces, type PhotoAct } from "./photo-rules";
+import { allPieces, fits, type PhotoAct } from "./photo-rules";
 import { photosErrorMessage } from "./photos";
 import { useWho } from "./photos-view";
 import { plural } from "./storage";
@@ -53,14 +53,16 @@ function AddToAlbumDialog({ orgId, slug, ids, onClose, onDone }: { orgId: string
   const [name, setName] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
+  const made = React.useRef<{ id: string; name: string } | null>(null);
   const into = albums.data?.filter((a) => a.role !== "viewer") ?? [];
 
   const add = async (album: { id: string; name: string } | null) => {
     setBusy(true);
     setProblem(null);
     const r = await wrap(async () => {
-      const to = album ?? (await client.albums.create(orgId, { name: name.trim() }));
-      const all = await inPieces(ids, 500, (some) => client.albums.addAssets(orgId, to.id, some));
+      // Made already, if adding to it is what failed the last time.
+      const to = album ?? (made.current?.name === name.trim() ? made.current : (made.current = await client.albums.create(orgId, { name: name.trim() })));
+      const all = await allPieces(ids, 500, (some) => client.albums.addAssets(orgId, to.id, some));
       return { to, added: all.flatMap((x) => x.added).length, refused: all.flatMap((x) => x.refused).length };
     });
     setBusy(false);

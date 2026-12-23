@@ -2,7 +2,7 @@
 
 import type { PhotoAlbum, SharedLink } from "@saas/contracts/photos";
 import type { SharedLinkInput } from "@saas/sdk";
-import { dayOf } from "./describe";
+import { dayHere } from "./describe";
 import { plural } from "./storage";
 
 export const ALBUM_ROLE: Record<"viewer" | "editor", { value: "viewer" | "editor"; label: string; help: string }> = {
@@ -64,7 +64,7 @@ export function linkInput(f: LinkForm, now = Date.now()): SharedLinkInput | { pr
 /** What a link allows, and until when, in one line. */
 export function linkText(l: SharedLink): string {
   return [
-    l.expired ? "Expired" : l.expiresAt ? `Until ${dayOf(l.expiresAt)}` : "No end date",
+    l.expired ? "Expired" : l.expiresAt ? `Until ${dayHere(l.expiresAt)}` : "No end date",
     l.hasPassword ? "password" : null,
     l.showMetadata ? "shows details" : null,
     l.allowDownload ? "downloads" : null,

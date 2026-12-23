@@ -21,14 +21,25 @@ export interface Selection {
   chosen: ReadonlyMap<string, PhotoAsset>;
   /** Photos are being chosen, even if none is yet. */
   on: boolean;
-  set: (next: Map<string, PhotoAsset>, on?: boolean) => void;
+  /** From what is chosen at that moment to what is chosen next. */
+  set: (next: (was: ReadonlyMap<string, PhotoAsset>) => Map<string, PhotoAsset>, on?: boolean) => void;
   clear: () => void;
+  /** Differs after each `clear`: what was still being gathered before it is no longer wanted. */
+  round: () => number;
 }
 export function useSelection(): Selection {
   const [s, setS] = React.useState<{ chosen: ReadonlyMap<string, PhotoAsset>; on: boolean }>({ chosen: new Map(), on: false });
-  const set = React.useCallback((chosen: Map<string, PhotoAsset>, on = chosen.size > 0) => setS({ chosen, on }), []);
-  const clear = React.useCallback(() => setS({ chosen: new Map(), on: false }), []);
-  return React.useMemo(() => ({ ...s, set, clear }), [s, set, clear]);
+  const rounds = React.useRef(0);
+  const set = React.useCallback<Selection["set"]>((next, on) => setS((was) => {
+    const chosen = next(was.chosen);
+    return { chosen, on: on ?? chosen.size > 0 };
+  }), []);
+  const clear = React.useCallback(() => {
+    rounds.current++;
+    setS({ chosen: new Map(), on: false });
+  }, []);
+  const round = React.useCallback(() => rounds.current, []);
+  return React.useMemo(() => ({ ...s, set, clear, round }), [s, set, clear, round]);
 }
 
 export interface GridHandle {
@@ -64,9 +75,10 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
   const box = React.useRef<HTMLDivElement>(null);
   const [width, setWidth] = React.useState(0);
   const [seen, setSeen] = React.useState({ top: 0, bottom: 1200 });
-  const [active, setActive] = React.useState<GridPlace>({ section: 0, index: 0 });
+  const [active, setPlace] = React.useState<Kept>({ place: { section: 0, index: 0 } });
+  const setActive = React.useCallback((place: GridPlace) => setPlace(keep(source, place)), [source]);
   const [inside, setInside] = React.useState(false);
-  const anchor = React.useRef<GridPlace | null>(null);
+  const anchor = React.useRef<Kept | null>(null);
   const focusNext = React.useRef(false);
   const layout = React.useMemo(() => layoutOf(sections, width || 716), [sections, width]);
 
@@ -119,7 +131,8 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
   }, [layout, width]);
 
   const rows = rowsBetween(sections, layout, seen.top, seen.bottom);
-  const here = clampPlace(sections.map((s) => s.count), active);
+  // The photo, not the square: others may have come or gone before it.
+  const here = clampPlace(sections.map((s) => s.count), placeOf(source, active));
   // The line with the focus stays on the page, or the focus would be lost with it.
   if (inside && here && !rows.some((r) => r.section === here.section && here.index >= r.from && here.index < r.to)) rows.push(rowAt(sections, layout, here.section, Math.floor(here.index / layout.columns)));
 
@@ -186,19 +199,32 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
   });
 
   // ── choosing ──
+  // Those that are no longer in the list are not chosen any more.
+  const chosen = selection?.chosen;
+  const put = selection?.set;
+  React.useEffect(() => {
+    if (!chosen?.size || !put || source.status() !== "ready") return;
+    const there = new Set(source.all().map((a) => a.id));
+    if ([...chosen.keys()].every((id) => there.has(id))) return;
+    put((was) => new Map([...was].filter(([id]) => there.has(id))), true);
+  }, [chosen, put, source, version]);
   const choose = React.useCallback(
     async (parts: { section: number; from: number; to: number }[], on: boolean) => {
       if (!selection) return;
-      await Promise.all(parts.map((p) => source.ensure(p.section, p.to))).catch(() => undefined);
-      const next = new Map(selection.chosen);
-      for (const p of parts) {
-        for (let index = p.from; index < p.to; index++) {
-          const a = source.at({ section: p.section, index });
-          if (a && on) next.set(a.id, a);
-          else if (a) next.delete(a.id);
+      const round = selection.round();
+      const missing = parts.filter((p) => Array.from({ length: p.to - p.from }, (_, i) => p.from + i).some((index) => !source.at({ section: p.section, index })));
+      if (missing.length) await Promise.all(missing.map((p) => source.ensure(p.section, p.to))).catch(() => undefined);
+      // Stopped, or another list, while these were read.
+      if (round !== selection.round()) return;
+      const these = parts.flatMap((p) => Array.from({ length: p.to - p.from }, (_, i) => source.at({ section: p.section, index: p.from + i })).filter((a) => a !== undefined));
+      selection.set((was) => {
+        const next = new Map(was);
+        for (const a of these) {
+          if (on) next.set(a.id, a);
+          else next.delete(a.id);
         }
-      }
-      selection.set(next, next.size > 0 || (on && selection.on));
+        return next;
+      });
     },
     [selection, source],
   );
@@ -206,12 +232,13 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
     (p: GridPlace, range: boolean) => {
       const a = source.at(p);
       if (!a || !selection) return;
-      if (range && anchor.current) void choose(stretch(sections, anchor.current, p), true);
+      const from = range && anchor.current ? placeOf(source, anchor.current) : null;
+      if (from && sections[from.section]) void choose(stretch(sections, from, p), true);
       else void choose([{ section: p.section, from: p.index, to: p.index + 1 }], !selection.chosen.has(a.id));
-      anchor.current = p;
+      anchor.current = keep(source, p);
       setActive(p);
     },
-    [choose, sections, selection, source],
+    [choose, sections, selection, setActive, source],
   );
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -221,8 +248,9 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
       e.preventDefault();
       const to = move(sections, layout.columns, here, how, Math.max(1, Math.floor((window.innerHeight - 160) / (layout.tile + layout.gap))));
       if (e.shiftKey && selection) {
-        const from = anchor.current ?? here;
-        anchor.current = from;
+        const kept = anchor.current && placeOf(source, anchor.current);
+        const from = kept && sections[kept.section] ? kept : here;
+        anchor.current = keep(source, from);
         void choose(stretch(sections, from, to), true);
       }
       show(to);
@@ -274,6 +302,20 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
     </div>
   );
 });
+
+/** A place, and the photo that was in it. */
+interface Kept {
+  id?: string;
+  place: GridPlace;
+}
+const keep = (source: PhotoSource, place: GridPlace): Kept => {
+  const id = source.at(place)?.id;
+  return id ? { id, place } : { place };
+};
+function placeOf(source: PhotoSource, k: Kept): GridPlace {
+  if (!k.id || source.at(k.place)?.id === k.id) return k.place;
+  return source.find(k.id) ?? k.place;
+}
 
 function clampPlace(counts: number[], p: GridPlace): GridPlace | null {
   if (counts[p.section]) return { section: p.section, index: Math.min(p.index, counts[p.section]! - 1) };

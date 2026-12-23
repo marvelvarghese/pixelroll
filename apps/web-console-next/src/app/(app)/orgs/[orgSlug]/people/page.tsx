@@ -62,6 +62,7 @@ function Members({ org, mine }: { org: PublicOrganization; mine: PersonRole }) {
   const [busy, setBusy] = React.useState(false);
   const [asking, setAsking] = React.useState<PublicMember | null>(null);
   const [crowning, setCrowning] = React.useState<PublicMember | null>(null);
+  const [less, setLess] = React.useState<{ m: PublicMember; role: PersonRole } | null>(null);
   const self = asking?.subjectId === people.me?.id;
   const sharing = useApiQuery(["member-sharing", org.id, asking?.id ?? null], () => wrap(() => client.memberships.memberSharing(org.id, asking!.id)), { enabled: asking !== null, staleTime: 0 });
   const everyone = members.data?.filter((m) => m.subjectType === "user");
@@ -104,7 +105,7 @@ function Members({ org, mine }: { org: PublicOrganization; mine: PersonRole }) {
                   </div>
                   <div className="flex items-center gap-2">
                     {mayManage(mine, role) && !only ? (
-                      <Select value={noRole ? "" : role} disabled={busy} onValueChange={(v) => (v === "owner" ? setCrowning(m) : void setRole(m, v as PersonRole))}>
+                      <Select value={noRole ? "" : role} disabled={busy} onValueChange={(v) => (v === "owner" ? setCrowning(m) : me ? setLess({ m, role: v as PersonRole }) : void setRole(m, v as PersonRole))}>
                         <SelectTrigger className="w-32" aria-label={`Role of ${me ? "you" : name}`}>
                           <SelectValue placeholder="Choose" />
                         </SelectTrigger>
@@ -145,6 +146,14 @@ function Members({ org, mine }: { org: PublicOrganization; mine: PersonRole }) {
           await qc.invalidateQueries({ queryKey: qk.orgs() });
           router.replace("/onboarding");
         }}
+      />
+      <ConfirmDialog
+        open={less !== null}
+        onOpenChange={(on) => !on && setLess(null)}
+        title={`Become ${less ? PERSON_ROLE[less.role].label.toLowerCase() : ""}?`}
+        description="You can do less here from now on, and cannot change it back yourself. Somebody above you has to."
+        confirmLabel="Change my role"
+        onConfirm={async () => void (await setRole(less!.m, less!.role))}
       />
       <ConfirmDialog
         open={crowning !== null}

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChevronDown, ChevronUp, Clock, Loader2, RotateCcw, Trash2, Upload, X, XCircle } from "lucide-react";
 import type { PixelRoll } from "@saas/sdk";
@@ -12,13 +13,13 @@ import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
 import { Meter } from "./page-parts";
 import { UPLOAD_TYPES, formatBytes, photosErrorMessage } from "./photos";
-import { inPieces } from "./photo-rules";
+import { allPieces } from "./photo-rules";
 import { plural } from "./storage";
 import { photosKeys } from "./storage-data";
 import { isOver, UploadQueue, type Send, type Target, type UploadItem } from "./upload-queue";
 
 /** Sends a file through the API, whole. */
-const sendWith = (client: PixelRoll): Send => async (file, target) => client.photos.upload(target.orgId, target.libraryId, file, { filename: file.name, takenAt: new Date(file.lastModified).toISOString() });
+const sendWith = (client: PixelRoll): Send => async (file, target, { signal }) => client.photos.upload(target.orgId, target.libraryId, file, { filename: file.name, takenAt: new Date(file.lastModified).toISOString() }, { signal });
 
 interface Uploads {
   queue: UploadQueue;
@@ -36,7 +37,7 @@ export function UploadsProvider({ children }: { children: React.ReactNode }) {
   const qc = useQueryClient();
   const value = React.useMemo<Uploads>(() => {
     const told = new Set<(t: Target) => void>();
-    const into = new Map<string, string[]>();
+    const into = new Map<string, { ids: string[]; done: Promise<Set<string>> }>();
     let timer: ReturnType<typeof setTimeout> | null = null;
     let last: Target | null = null;
     const tell = () => {
@@ -56,16 +57,19 @@ export function UploadsProvider({ children }: { children: React.ReactNode }) {
           last = i.target;
           const { orgId, albumId } = i.target;
           if (albumId) {
-            // Those that arrived together go in together.
-            const waiting = into.get(albumId);
-            if (waiting) waiting.push(i.asset!.id);
-            else {
-              into.set(albumId, [i.asset!.id]);
-              await new Promise((r) => setTimeout(r, 300));
-              const ids = into.get(albumId)!;
-              into.delete(albumId);
-              await inPieces(ids, 500, (some) => client.albums.addAssets(orgId, albumId, some));
+            // Those that arrived together go in together, and each is told how that went.
+            let batch = into.get(albumId);
+            if (!batch) {
+              const ids: string[] = [];
+              const done = new Promise((r) => setTimeout(r, 300)).then(async () => {
+                into.delete(albumId);
+                return new Set((await allPieces(ids, 500, (some) => client.albums.addAssets(orgId, albumId, some))).flatMap((r) => r.refused));
+              });
+              into.set(albumId, (batch = { ids, done }));
             }
+            batch.ids.push(i.asset!.id);
+            const refused = await batch.done.catch(() => null);
+            if (!refused || refused.has(i.asset!.id)) throw Object.assign(new Error("not in the album"), { code: "not_in_album" });
           }
           // Not a list read again for each of a thousand files.
           timer ??= setTimeout(tell, 1200);
@@ -97,9 +101,10 @@ export function useUpload({ target, onArrive }: { target: Target | null; onArriv
   const arrive = React.useRef(onArrive);
   arrive.current = onArrive;
   const library = target?.libraryId;
+  const slug = useParams<{ orgSlug?: string }>()?.orgSlug;
   React.useEffect(() => listen((t) => t.libraryId === library && arrive.current()), [listen, library]);
   const take = (files: File[]) => {
-    if (target && files.length) queue.add(files, target);
+    if (target && files.length) queue.add(files, slug ? { ...target, slug } : target);
   };
   return {
     open: () => input.current?.click(),
@@ -187,19 +192,29 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
   const { toast } = useToast();
   const [open, setOpen] = React.useState(false);
   const [asking, setAsking] = React.useState(false);
-  const items = queue.items();
-  const t = queue.totals();
-  const busy = queue.busy();
+  // Files of another workspace are not named here, nor anything done about them.
+  const slug = useParams<{ orgSlug?: string }>()?.orgSlug;
+  const here = (i: UploadItem) => i.target.slug === slug;
+  const items = queue.items().filter(here);
+  const t = queue.totals(here);
+  const busy = items.some((i) => !isOver(i));
+  const elsewhere = queue.items().some((i) => !here(i) && !isOver(i));
+  const any = busy || elsewhere;
 
   React.useEffect(() => {
-    if (!busy) return;
+    if (!any) return;
     // The browser asks in its own words before the page is left.
     const stay = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", stay);
     return () => window.removeEventListener("beforeunload", stay);
-  }, [busy]);
+  }, [any]);
 
-  if (items.length === 0) return null;
+  if (items.length === 0)
+    return elsewhere ? (
+      <p role="status" className="fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+4rem)] z-40 flex items-center gap-2 rounded-xl border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-xl sm:left-auto sm:right-4 md:bottom-4">
+        <Loader2 aria-hidden className="h-4 w-4 text-primary motion-safe:animate-spin" /> Uploads to another workspace go on
+      </p>
+    ) : null;
   const trashed = items.filter((i) => i.state === "trashed" && i.asset);
   const restore = async () => {
     const byOrg = new Map<string, string[]>();
@@ -227,7 +242,7 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
         <Button variant="ghost" size="icon" className="h-9 w-9" aria-expanded={open} aria-controls="upload-list" aria-label={open ? "Hide the files" : "Show the files"} onClick={() => setOpen(!open)}>
           {open ? <ChevronDown /> : <ChevronUp />}
         </Button>
-        <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={busy ? "Cancel uploads" : "Close"} onClick={() => (busy ? setAsking(true) : queue.clear())}>
+        <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={busy ? "Cancel uploads" : "Close"} onClick={() => (busy ? setAsking(true) : queue.clear(here))}>
           <X />
         </Button>
       </header>
@@ -253,7 +268,7 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
       {t.by.failed > 0 && !busy && (
         <div className="flex items-center gap-3 border-t px-4 py-3 text-sm">
           <p className="flex-1">{photosErrorMessage(items.find((i) => i.state === "failed")!.code, "It could not be uploaded.")}</p>
-          <Button variant="outline" size="sm" onClick={() => queue.retry()}>
+          <Button variant="outline" size="sm" onClick={() => queue.retry(here)}>
             <RotateCcw aria-hidden /> Try again
           </Button>
         </div>
@@ -270,7 +285,7 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
                   <p className="text-xs text-muted-foreground">{i.state === "failed" ? photosErrorMessage(i.code, "It could not be uploaded.") : i.state === "sending" && i.bytes > 0 ? `${formatBytes(i.bytes)} of ${formatBytes(i.file.size)}` : text}</p>
                 </div>
                 {!isOver(i) && (
-                  <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`Cancel ${i.file.name}`} onClick={() => queue.cancel(i.id)}>
+                  <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`Cancel ${i.file.name}`} onClick={() => queue.cancel((x) => x.id === i.id)}>
                     <X />
                   </Button>
                 )}
@@ -280,7 +295,7 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
           {items.length > ROWS && <li className="px-4 py-2 text-xs text-muted-foreground">And {(items.length - ROWS).toLocaleString("en-US")} more.</li>}
         </ul>
       )}
-      <ConfirmDialog open={asking} onOpenChange={setAsking} title="Cancel the uploads?" description={`${plural(t.files - t.over, "file")} would not be uploaded. What is uploaded already stays.`} cancelLabel="Keep uploading" confirmLabel="Cancel uploads" onConfirm={() => queue.cancel()} />
+      <ConfirmDialog open={asking} onOpenChange={setAsking} title="Cancel the uploads?" description={`${plural(t.files - t.over, "file")} would not be uploaded. What is uploaded already stays, and one that is almost there may still arrive.`} cancelLabel="Keep uploading" confirmLabel="Cancel uploads" onConfirm={() => queue.cancel(here)} />
     </section>
   );
 }

@@ -14,6 +14,7 @@ import { Notice } from "@/components/photos/page-parts";
 import { canManage } from "@/components/photos/problems";
 import { TransferBar } from "@/components/photos/transfer-bar";
 import { fileName, formatBytes, indexSummary, pathSteps, photosErrorMessage } from "@/components/photos/photos";
+import { plural } from "@/components/photos/storage";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
@@ -87,7 +88,7 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
         setBusy(false);
         // What was taken before this stays taken; what is left stays ticked.
         setChosen(new Set(refs.slice(i)));
-        return setError(photosErrorMessage(r.error.code, r.error.message));
+        return setError(`${i ? `${plural(i, "file")} of ${refs.length} ${i === 1 ? "is" : "are"} on the way, then it stopped. ` : ""}${photosErrorMessage(r.error.code, r.error.message)}`);
       }
     }
     router.push(`/orgs/${slug}/storage/transfers`);
