@@ -1,5 +1,5 @@
 import type { PolicyRule } from "@saas/contracts/placement";
-import { FIELDS, formOf, newHardLocks, newRule, PRESETS, presetRules, ruleText, rulesOf, serverProblems, warningText, type Field } from "@web-console-next/components/photos/policy";
+import { FIELDS, formOf, locksOfPool, locksToAccept, newRule, PRESETS, presetRules, ruleText, rulesOf, serverProblems, warningText, type Field } from "@web-console-next/components/photos/policy";
 import { parsePolicy } from "../../../packages/placement/src/policy";
 
 const ulid = (n: number) => String(n).padStart(26, "0");
@@ -102,12 +102,28 @@ describe("locks and pieces", () => {
     expect(rulesOf([{ ...f!, copies: [], lock: null, pieces: null }])).toEqual({ problems: { "0.copies": "A rule asks for at least one copy." } });
   });
 
-  it("a lock nobody can take off is asked about when it is new, or its rule is another", () => {
-    expect(newHardLocks([locked(30)], [])).toEqual([locked(30).lock]);
-    expect(newHardLocks([locked(30)], [locked(30)])).toEqual([]);
-    expect(newHardLocks([locked(31)], [locked(30)])).toHaveLength(1);
-    expect(newHardLocks([{ ...locked(30), match: { any: true } }], [{ ...locked(30), match: { favourite: true } }])).toHaveLength(1);
-    expect(newHardLocks([locked(30, "governance")], [])).toEqual([]);
+  it("a lock nobody can take off is asked about whenever other photos could get it", () => {
+    const [hard, other]: PolicyRule[] = [locked(30), { match: { kind: "video" }, copies: [{ pool: POOLS[1]!, count: 1 }] }];
+    const was = { rules: [other!, hard!], isDefault: false };
+    expect(locksToAccept({ rules: [hard!], isDefault: false }, null)).toEqual([hard!.lock]);
+    expect(locksToAccept(was, was)).toEqual([]);
+    const asked = (rules: PolicyRule[], isDefault = false) => locksToAccept({ rules, isDefault }, was).length;
+    expect(asked([other!, locked(31)])).toBe(1);
+    // The rule itself is as it was, but more photos come to it.
+    expect(asked([hard!])).toBe(1);
+    expect(asked([hard!, other!])).toBe(1);
+    expect(asked([{ ...other!, match: { kind: "video", favourite: true } }, hard!])).toBe(1);
+    expect(asked(was.rules, true)).toBe(1);
+    expect(asked([other!, locked(30, "governance")])).toBe(0);
+  });
+  it("so is a pool such a lock is in, when what is in it changes", () => {
+    const pool = { id: POOLS[0]!, name: "Ours", strategy: "rendezvous" as const, connectionIds: ["b", "a"], createdAt: "" };
+    const at = (id: string, next: Partial<typeof pool>, mode: "compliance" | "governance" = "compliance") => locksOfPool([{ rules: [locked(30, mode)] }], { ...pool, id }, { ...pool, ...next }).length;
+    expect(at(pool.id, { connectionIds: ["a", "b", "c"] })).toBe(1);
+    expect(at(pool.id, { strategy: "fill" as never })).toBe(1);
+    expect(at(pool.id, { name: "Mine", connectionIds: ["a", "b"] })).toBe(0);
+    expect(at(POOLS[1]!, { connectionIds: ["c"] })).toBe(0);
+    expect(at(pool.id, { connectionIds: ["c"] }, "governance")).toBe(0);
   });
 
   it("are said in the sentence", () => {

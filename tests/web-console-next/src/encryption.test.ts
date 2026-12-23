@@ -1,7 +1,7 @@
 import { encryptFile, newFileId, newLibraryKey, type LibraryKey } from "@saas/sdk";
 import { aboutFile, gateOf, LockedError, offersEncryption, openFile, safeType, tooLargeToEncrypt } from "@web-console-next/components/photos/encryption";
 import { sendWith } from "@web-console-next/components/photos/send-file";
-import type { Progress, Target } from "@web-console-next/components/photos/upload-queue";
+import { CANCELLED, type Progress, type Target } from "@web-console-next/components/photos/upload-queue";
 
 const bytes = (s: string) => new TextEncoder().encode(s);
 const text = async (b: Blob) => new TextDecoder().decode(await b.arrayBuffer());
@@ -68,6 +68,37 @@ describe("sending to a library", () => {
       await expect(w.send({ keyId: key!.keyId })).rejects.toMatchObject({ code: "library_locked" });
       expect(w.asked).toEqual([]);
     }
+  });
+  test("giving it up stops it, also once the photo is there and its pictures are not", async () => {
+    const stills = (["thumbnail", "preview"] as const).map((part) => ({ part, image: new Blob(["x"]), width: 1, height: 1 }));
+    const sent = async (o: { stopAt?: string; why?: string; duplicate?: boolean; thumbnail?: string }) => {
+      const asked: string[] = [];
+      const stop = new AbortController();
+      const step = async (name: string, signal?: AbortSignal) => {
+        asked.push(name);
+        if (o.stopAt === name) stop.abort(o.why);
+        signal?.throwIfAborted();
+      };
+      const client = {
+        photos: {
+          uploadEncrypted: async (..._a: unknown[]) => (await step("photo"), { asset: { id: "ast_1", trashedAt: null, thumbnail: o.thumbnail ?? "pending" }, duplicate: o.duplicate ?? false }),
+          uploadEncryptedStill: async (_o: string, _k: LibraryKey, _a: unknown, still: { part: string }, { signal }: { signal: AbortSignal }) => (signal.throwIfAborted(), step(still.part, signal)),
+        },
+        photoLibrary: { trash: async (_o: string, ids: string[]) => void asked.push(`trash ${ids.join()}`) },
+        photoUploads: {},
+      };
+      const send = sendWith(client as never, () => key!, async () => undefined, () => null, async () => ({ filename: "a.jpg", stills }));
+      const ok = await send(file, { orgId: "org_1", libraryId: "lib_1", keyId: key!.keyId }, { signal: stop.signal, onProgress: () => undefined }).then(() => true, () => false);
+      return { ok, asked };
+    };
+    expect(await sent({})).toEqual({ ok: true, asked: ["photo", "thumbnail", "preview"] });
+    expect(await sent({ stopAt: "photo", why: CANCELLED })).toEqual({ ok: false, asked: ["photo", "trash ast_1"] });
+    // Only the page was left: it stays, and the next time its pictures are made up for.
+    expect(await sent({ stopAt: "thumbnail" })).toEqual({ ok: false, asked: ["photo", "thumbnail"] });
+    expect(await sent({ duplicate: true })).toEqual({ ok: true, asked: ["photo", "thumbnail", "preview"] });
+    expect(await sent({ duplicate: true, thumbnail: "ready" })).toEqual({ ok: true, asked: ["photo"] });
+    // It was there before: giving up this file does not take it away.
+    expect(await sent({ duplicate: true, stopAt: "photo", why: CANCELLED })).toEqual({ ok: false, asked: ["photo"] });
   });
   test("one that this browser knows as encrypted gets nothing in the clear, whatever is said of it", async () => {
     const w = world({ known: key!.keyId });

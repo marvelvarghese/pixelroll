@@ -162,7 +162,13 @@ export function PassphraseDialog({ orgId, library, libraryKey, title = "Change t
             if (!p) return;
             setBusy(true);
             setProblem(null);
-            const wrapped = await libraryKey.wrap(p);
+            let wrapped;
+            try {
+              wrapped = await libraryKey.wrap(p);
+            } catch (err) {
+              setBusy(false);
+              return setProblem(encryptionProblem(err) ?? "This browser could not make the new passphrase. The old one still works.");
+            }
             const r = await wrap(() => client.photos.setLibraryEncryption(orgId, library.id, wrapped));
             setBusy(false);
             if (!r.ok) return setProblem(photosErrorMessage(r.error.code, "The passphrase was not changed. Try again in a moment."));

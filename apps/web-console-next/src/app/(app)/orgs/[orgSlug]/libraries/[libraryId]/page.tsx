@@ -14,9 +14,10 @@ import { EncryptionCard } from "@/components/photos/encryption-card";
 import { LibraryDownload } from "@/components/photos/library-download";
 import { LibraryPeopleCard } from "@/components/photos/library-people-card";
 import { Field, LoadError, Notice, PageHeader } from "@/components/photos/page-parts";
-import { ruleText } from "@/components/photos/policy";
+import { HardLockDialog } from "@/components/photos/hard-lock-dialog";
+import { hardLocks, ruleText } from "@/components/photos/policy";
 import { usePolicyNames } from "@/components/photos/policy-names";
-import { photosKeys, usePhotosQuery, usePolicies, useStorageAction, useTenant } from "@/components/photos/storage-data";
+import { photosKeys, usePhotosQuery, usePolicies, usePools, useStorageAction, useTenant } from "@/components/photos/storage-data";
 import { useSession } from "@/lib/session";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -50,6 +51,9 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
   const { busy, problem, run } = useStorageAction(orgId);
   const policies = usePolicies(orgId);
   const names = usePolicyNames(orgId);
+  const pools = usePools(orgId);
+  /** The policy that was chosen, while its locks are asked about. */
+  const [locking, setLocking] = React.useState<{ policyId: string | null; locks: ReturnType<typeof hardLocks> } | null>(null);
   const ai = usePhotosQuery(orgId, ["ai", library.id], () => client.photosAi.settings(orgId, library.id));
   const [name, setName] = React.useState(library.name);
   React.useEffect(() => setName(library.name), [library.name]);
@@ -58,6 +62,13 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
   const change = async (patch: { name?: string; policyId?: string | null }, done: string) => {
     const r = await run(() => client.photos.updateLibrary(orgId, library.id, patch), done);
     if (r.ok) await qc.invalidateQueries({ queryKey: photosKeys.tenant(orgId) });
+  };
+  const follow = (policyId: string | null) => change({ policyId }, "Saved. Its photos are looked at again.");
+  const choose = (policyId: string | null) => {
+    const next = policyId ? policies.data?.find((p) => p.id === policyId) : fallback;
+    const locks = next && next.id !== followed?.id ? hardLocks(next.rules) : [];
+    if (locks.length) setLocking({ policyId, locks });
+    else void follow(policyId);
   };
   const uses = ai.data?.optedIn ? Object.values(ai.data.routes).filter((r) => r && r.length > 0).length : 0;
 
@@ -69,6 +80,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
         </Button>
       </PageHeader>
       {problem && <Notice tone="error">{problem.text}</Notice>}
+      <HardLockDialog locks={locking?.locks ?? null} pools={pools.data ?? []} onClose={() => setLocking(null)} onConfirm={() => (locking ? follow(locking.policyId) : undefined)} />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className="space-y-6">
           {mine && (
@@ -106,7 +118,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
                   {mine ? (
                     <Field id="library-policy" label="Policy">
                       {(p) => (
-                        <Select value={library.policyId ?? DEFAULT} disabled={busy} onValueChange={(v) => void change({ policyId: v === DEFAULT ? null : v }, "Saved. Its photos are looked at again.")}>
+                        <Select value={library.policyId ?? DEFAULT} disabled={busy} onValueChange={(v) => choose(v === DEFAULT ? null : v)}>
                           <SelectTrigger {...p}>
                             <SelectValue />
                           </SelectTrigger>

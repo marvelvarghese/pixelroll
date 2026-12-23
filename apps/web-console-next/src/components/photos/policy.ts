@@ -199,14 +199,21 @@ export function ruleText(rule: PolicyRule, names: Names): string {
   return `${what.charAt(0).toUpperCase()}${what.slice(1)}: ${[copies, pieces].filter(Boolean).join("; ")}${lock}.`;
 }
 
+export type HardLock = NonNullable<PolicyRule["lock"]>;
+/** The locks nobody can take off that these rules set. */
+export const hardLocks = (rules: PolicyRule[]): HardLock[] => rules.flatMap((r) => (r.lock?.mode === "compliance" ? [r.lock] : []));
+
 /**
- * Rules with a lock nobody can take off that are new, or changed in any way:
- * other photos would be locked, or for longer. A person says yes to these.
+ * The locks a person says yes to before a policy is saved. The first rule that
+ * fits a photo decides, so any change to any rule, their order, or which
+ * libraries the policy is for can lock other photos: then all of them are asked about.
  */
-export const newHardLocks = (now: PolicyRule[], before: PolicyRule[]): NonNullable<PolicyRule["lock"]>[] => {
-  const had = new Set(before.map((r) => JSON.stringify(r)));
-  return now.flatMap((r) => (r.lock?.mode === "compliance" && !had.has(JSON.stringify(r)) ? [r.lock] : []));
-};
+export const locksToAccept = (now: { rules: PolicyRule[]; isDefault: boolean }, before: { rules: PolicyRule[]; isDefault: boolean } | null): HardLock[] =>
+  before && before.isDefault === now.isDefault && sameRules(now.rules, before.rules) ? [] : hardLocks(now.rules);
+
+/** The locks nobody can take off whose copies a changed pool would put somewhere else. */
+export const locksOfPool = (policies: { rules: PolicyRule[] }[], pool: StoragePool, next: { strategy: string; connectionIds: string[] }): HardLock[] =>
+  next.strategy === pool.strategy && [...next.connectionIds].sort().join() === [...pool.connectionIds].sort().join() ? [] : policies.flatMap((p) => hardLocks(p.rules)).filter((l) => l.pool === pool.id);
 
 export interface Preset {
   id: "one" | "two" | "three";

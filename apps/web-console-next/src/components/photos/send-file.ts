@@ -39,17 +39,28 @@ function checksumBeside(file: File, signal: AbortSignal, onBytes: (n: number) =>
 
 const refusal = (code: string) => Object.assign(new Error(code), { code });
 
-export const sendWith = (client: Pick<PixelRoll, "photos" | "photoUploads">, keyOf: (libraryId: string) => LibraryKey | null = () => null, checksum = checksumBeside, known = knownKey): Send => async (file, target, { signal, onProgress }) => {
+export const sendWith = (client: Pick<PixelRoll, "photos" | "photoLibrary" | "photoUploads">, keyOf: (libraryId: string) => LibraryKey | null = () => null, checksum = checksumBeside, known = knownKey, describe = aboutFile): Send => async (file, target, { signal, onProgress }) => {
   const { orgId, libraryId } = target;
   if (target.keyId) {
     const key = keyOf(libraryId);
     if (key?.keyId !== target.keyId) throw new LockedError("locked");
     if (tooLargeToEncrypt(file.size)) throw refusal("encrypted_too_large");
     onProgress({ phase: "reading", bytes: 0, uploadId: null });
-    const about = await aboutFile(file);
+    const about = await describe(file);
     signal.throwIfAborted();
     onProgress({ phase: "sending", bytes: 0, uploadId: null });
-    return client.photos.uploadEncrypted(orgId, libraryId, key, file, about);
+    const { stills = [], ...rest } = about;
+    const sent = await client.photos.uploadEncrypted(orgId, libraryId, key, file, rest, { signal });
+    // One that was cut off here the last time has none yet, and nobody else can make them.
+    if (sent.duplicate && (sent.asset.trashedAt || sent.asset.thumbnail === "ready")) return sent;
+    try {
+      for (const still of stills) await client.photos.uploadEncryptedStill(orgId, key, sent.asset, still, { signal });
+    } catch (e) {
+      // Given up after it had arrived: it does not stay among the photos.
+      if (signal.aborted && signal.reason === CANCELLED && !sent.duplicate) await client.photoLibrary.trash(orgId, [sent.asset.id]).catch(() => undefined);
+      throw e;
+    }
+    return sent;
   }
   // Whatever the server says: this browser saw the library encrypted, and its owner has not said otherwise.
   if (known(libraryId)) throw refusal("encryption_doubtful");

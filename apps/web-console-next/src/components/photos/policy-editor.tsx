@@ -18,11 +18,10 @@ import { useUnsavedChangesGuard } from "@/lib/use-unsaved-guard";
 import { cn } from "@/lib/cn";
 import { Field, Notice, PageHeader } from "./page-parts";
 import { usePeople, type People } from "./people";
-import { ALL_POOL, FIELDS, KINDS, PRESETS, SPREAD_LABEL, formOf, newHardLocks, newRule, poolOfAll, presetRules, rulesOf, sameRules, serverProblems, usable, warningText, type Condition, type Field as ConditionField, type Preset, type Problems, type RuleForm, type Unit } from "./policy";
+import { ALL_POOL, FIELDS, KINDS, PRESETS, SPREAD_LABEL, formOf, hardLocks, locksToAccept, newRule, poolOfAll, presetRules, rulesOf, sameRules, serverProblems, usable, warningText, type Condition, type Field as ConditionField, type HardLock, type Preset, type Problems, type RuleForm, type Unit } from "./policy";
 import { RuleProtection } from "./policy-protection";
 import { PolicyTrial } from "./policy-trial";
-import { dayHere } from "./describe";
-import { plural } from "./storage";
+import { HardLockDialog } from "./hard-lock-dialog";
 import { usePhotosQuery, useStorageAction } from "./storage-data";
 
 /** A policy as a form over its rules, with what it would do to the newest photos beside it. */
@@ -40,7 +39,7 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
   const [wrong, setWrong] = React.useState<Problems>({});
   const [asking, setAsking] = React.useState(false);
   const [leaving, setLeaving] = React.useState(false);
-  const [locking, setLocking] = React.useState(false);
+  const [locking, setLocking] = React.useState<HardLock[] | null>(null);
   const box = React.useRef<HTMLFormElement>(null);
   const said = React.useId();
   const [moved, setMoved] = React.useState("");
@@ -89,13 +88,20 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
     const problems: Problems = { ...("problems" in made ? made.problems : {}), ...(name.trim() ? {} : { name: "Enter a name." }) };
     setWrong(problems);
     if (!rules || Object.keys(problems).length) return void toFirstProblem();
-    if (newHardLocks(rules, policy?.rules ?? []).length) return setLocking(true);
-    await store(rules);
+    const locks = locksToAccept({ rules, isDefault }, policy);
+    if (locks.length) return setLocking(locks);
+    await store(rules, false);
   };
-  const store = async (rules: PolicyRule[]) => {
-    const input = { name: name.trim(), rules, isDefault, ...(rules.some((x) => x.lock?.mode === "compliance") ? { acceptCompliance: true } : {}) };
-    const r = await run(() => (policy ? client.storagePlacement.updatePolicy(orgId, policy.id, { ...input, version: policy.version }) : client.storagePlacement.createPolicy(orgId, input)), "Saved. PixelRoll now sees to it that every photo has these copies.");
+  /** `accepted` only after a person said yes: it is what the server takes for their word. */
+  const store = async (rules: PolicyRule[], accepted: boolean) => {
+    const input = { name: name.trim(), isDefault, ...(accepted ? { acceptCompliance: true } : {}) };
+    const r = await run(() => (policy ? client.storagePlacement.updatePolicy(orgId, policy.id, { ...input, ...(sameRules(rules, policy.rules) ? {} : { rules }), version: policy.version }) : client.storagePlacement.createPolicy(orgId, { ...input, rules })), "Saved. PixelRoll now sees to it that every photo has these copies.");
     if (!r.ok) {
+      // The dialog that asked closes itself after this: only a save nobody was asked about asks now.
+      if (r.error.code === "confirmation_required" && !accepted) {
+        setProblem(null);
+        return setLocking(hardLocks(rules));
+      }
       const list = r.error.details?.problems;
       if (r.error.code === "policy_invalid" && Array.isArray(list)) {
         setWrong(serverProblems(list as PolicyProblem[], form));
@@ -257,23 +263,7 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
         <PolicyTrial orgId={orgId} slug={slug} rules={form.length ? rules : null} connections={connections} />
       </div>
 
-      <ConfirmDialog
-        open={locking}
-        onOpenChange={setLocking}
-        title="Lock photos so that nobody can delete them?"
-        description={
-          <span className="block space-y-2">
-            {(rules ? newHardLocks(rules, policy?.rules ?? []) : []).map((l, x) => (
-              <span key={x} className="block">
-                The copies in {pools.find((p) => p.id === l.pool)?.name ?? "that pool"} are locked for {plural(l.days, "day")}. One that is locked today cannot be deleted before {dayHere(new Date(Date.now() + l.days * 86_400_000).toISOString())}.
-              </span>
-            ))}
-            <span className="block">Nobody can take this back, you and PixelRoll included, and deleting this policy does not end it. The space has to be paid for until then, for photos you delete too.</span>
-          </span>
-        }
-        confirmLabel="Lock them"
-        onConfirm={() => (rules ? store(rules) : undefined)}
-      />
+      <HardLockDialog locks={locking} pools={pools} onClose={() => setLocking(null)} onConfirm={() => (rules ? store(rules, true) : undefined)} />
       {policy && <ConfirmDialog open={asking} onOpenChange={setAsking} title="Delete this policy?" description="No photo is moved or deleted. A policy that is in use cannot be deleted." resourceName={policy.name} confirmLabel="Delete" onConfirm={remove} />}
     </form>
   );

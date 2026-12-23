@@ -168,6 +168,16 @@ test("a lock nobody can take off asks first, and is then on the photos; pieces s
   await page.getByRole("button", { name: "Save" }).click();
   await page.getByRole("heading", { level: 1, name: "Locked" }).waitFor();
 
+  // The locked rule stays as it is, but without the rule before it more photos come to it.
+  const same = (await api("/storage/policies"))[0];
+  assert.ok(same.rules.length > 1);
+  await page.getByRole("button", { name: "Remove rule 1" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await ask.getByText(/are locked for 2 days/).waitFor();
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  assert.deepEqual((await api("/storage/policies"))[0], same);
+  await page.reload();
+
   let held;
   for (let i = 0; i < 60 && !held; i++) {
     const r = await fetch(`${API}/v1/organizations/${ORG}/photos/search`, { method: "POST", headers: { authorization: "Bearer usr_owner", "content-type": "application/json" }, body: "{}" });
@@ -188,5 +198,46 @@ test("a lock nobody can take off asks first, and is then on the photos; pieces s
   await page.getByRole("list", { name: "Newest photos and where they would go" }).getByText(/3 of 3 pieces/).first().waitFor();
   await settle(page);
   assert.deepEqual(await faults(page), []);
+  assert.deepEqual(page.problems, []);
+});
+
+test("the ways around a policy that bring photos to such a lock ask too", async () => {
+  const locked = (await api("/storage/policies")).find((p) => p.rules.some((r) => r.lock?.mode === "compliance"));
+  const send = async (method, path, body) => assert.ok((await fetch(`${API}/v1/organizations/${ORG}${path}`, { method, headers: { authorization: "Bearer usr_owner", "content-type": "application/json" }, body: JSON.stringify(body) })).ok, path);
+  const { lock, ...open_ } = locked.rules.at(-1);
+  await send("POST", "/storage/policies", { name: "Not locked", rules: [open_] });
+  const free = (await api("/storage/policies")).find((p) => p.name === "Not locked");
+  const mine = async () => (await api("/photos/tenants/current")).libraries.find((l) => l.role === "owner");
+  await send("PATCH", `/photos/libraries/${(await mine()).id}`, { policyId: free.id });
+
+  const page = await open(browser);
+  const ask = page.getByRole("dialog", { name: "Lock photos so that nobody can delete them?" });
+  await page.goto(`${AT}/libraries/${(await mine()).id}`);
+  await choose(page, "Policy", locked.name);
+  await ask.getByText(/are locked for 2 days/).waitFor();
+  await settle(page);
+  assert.deepEqual(await faults(page), []);
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await ask.waitFor({ state: "detached" });
+  assert.equal((await mine()).policyId, free.id);
+  await choose(page, "Policy", locked.name);
+  await ask.getByRole("button", { name: "Lock them" }).click();
+  await page.getByText(/^Saved\./).first().waitFor();
+  assert.equal((await mine()).policyId, locked.id);
+
+  const pool = async () => (await api("/storage/pools")).find((p) => p.id === lock.pool);
+  const was = await pool();
+  await page.goto(`${AT}/storage/pools`);
+  await page.getByRole("button", { name: `Edit ${was.name}` }).click();
+  const edit = page.getByRole("dialog", { name: `Edit ${was.name}` });
+  await edit.getByRole("checkbox", { checked: true }).first().click();
+  await edit.getByRole("button", { name: "Save" }).click();
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await ask.waitFor({ state: "detached" });
+  assert.deepEqual(await pool(), was);
+  await edit.getByRole("button", { name: "Save" }).click();
+  await ask.getByRole("button", { name: "Lock them" }).click();
+  await edit.waitFor({ state: "detached" });
+  assert.equal((await pool()).connectionIds.length, was.connectionIds.length - 1);
   assert.deepEqual(page.problems, []);
 });
