@@ -10,6 +10,8 @@ import { AdapterError, S3Adapter, signV4, sha256Hex, type S3Config } from "@saas
 const name = process.env.CONFORMANCE_LOCK_BUCKET;
 const config = { ...(JSON.parse(process.env.CONFORMANCE_CONFIG ?? "{}") as S3Config), ...(name ? { bucket: name } : {}) };
 const local = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(config.endpoint ?? "");
+// The conformance run on MinIO is where this is for: there it is not skipped without a word.
+if (!name && local) throw new Error("CONFORMANCE_LOCK_BUCKET is not set, so Object Lock would not be tried");
 
 /** A request the adapter would never make, with the connection's own key. */
 async function raw(method: string, path: string, headers: Record<string, string> = {}): Promise<{ status: number; text: string }> {
