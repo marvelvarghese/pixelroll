@@ -8,7 +8,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXC1 — Storage pages (PXC-1 to PXC-3) | ⚠️ Shipped 2026-12-23, on stage and prod; a real connection is the owner's (below) | [#69](https://github.com/marvelvarghese/pixelroll/pull/69) |
 | PXC2 — Library and policy pages (PXC-4 to PXC-6) | ⚠️ Shipped 2026-12-23, on stage and prod; not seen with real storage | [#69](https://github.com/marvelvarghese/pixelroll/pull/69) |
 | PXC-12 — People, invitations, going between workspaces | ⚠️ Shipped 2026-12-23, on stage and prod; removing somebody not seen there (below) | [#69](https://github.com/marvelvarghese/pixelroll/pull/69) |
-| PXC3 — Photos web app (PXC-7 to PXC-9) | ⚠️ Shipped 2026-12-23, on stage and prod; not seen with real photos. PXC-9 (large files in pieces, camera folders) comes with the next pull request | [#69](https://github.com/marvelvarghese/pixelroll/pull/69) |
+| PXC3 — Photos web app (PXC-7 to PXC-9) | ⚠️ Shipped 2026-12-23, on stage and prod; not seen with real photos | [#69](https://github.com/marvelvarghese/pixelroll/pull/69), [#70](https://github.com/marvelvarghese/pixelroll/pull/70) |
 | PXC4 — Accessibility and states (PXC-10, PXC-11) | ⚠️ Shipped 2026-12-23, on stage and prod; no screen reader was used | [#69](https://github.com/marvelvarghese/pixelroll/pull/69) |
 | PXC-13 — Locks, pieces and encrypted libraries (for PXP5) | Built; not yet on stage | |
 
@@ -37,7 +37,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **All 19 pages of a workspace** open on stage, signed in, without an error in the page or a failed request. There is no storage there, so these are mostly the empty states.
 - **The Free plan's six people** are in the test user's workspace on stage, which had the plan before the migration.
 - **On prod**, only what is there without signing in: the sign-in page, an invitation and a shared link that do not work and say so, and the API refusing whoever is not signed in.
-- **The sign-in page was drawn for the wrong environment first:** for a moment prod said "target: stage" and offered a field for a token. That was so before #69 too. It is fixed with PXC-9.
+- **The sign-in page was drawn for the wrong environment first:** for a moment prod said "target: stage" and offered a field for a token. That was so before #69 too, and #70 mended it: prod's page names no other environment now, and neither page has an error.
+- **After #70 (main 6bdb3e4),** the 19 pages, Logout and invitations were gone through again, and `tests/photos-worker/stage/uploads.mjs` passed. A large file sent from a browser, and a camera folder, were not seen: both need a storage connection.
 
 ## Not verified
 - **A real bucket with Object Lock**, and pieces on six real services. Tried on servers in memory, with a lock of two days.
