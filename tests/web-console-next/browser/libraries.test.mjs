@@ -104,6 +104,12 @@ test("a new library is made, and encryption is not offered where the server does
   await page.waitForLoadState("networkidle");
   assert.equal(await page.getByRole("radio").count(), 0);
   assert.equal(await page.getByText(/encrypt/i).count(), 0);
+  // Nor does the server take one from somebody who asks it directly.
+  const encryption = { v: 1, keyId: "0123456789abcdef", wrapped: "AAAA", salt: "AAAA", iterations: 600000, recovery: "AAAA" };
+  const before = (await api("/photos/tenants/current")).libraries.length;
+  const asked = await fetch(`${API}/v1/organizations/${ORG}/photos/libraries`, { method: "POST", headers: { authorization: "Bearer usr_owner", "content-type": "application/json" }, body: JSON.stringify({ name: "Papers", encryption, recoveryKeySaved: true }) });
+  assert.equal(asked.ok, false);
+  assert.equal((await api("/photos/tenants/current")).libraries.length, before);
   await settle(page);
   assert.deepEqual(await faults(page), []);
   await page.getByRole("button", { name: "Make the library" }).click();
@@ -239,5 +245,15 @@ test("the ways around a policy that bring photos to such a lock ask too", async 
   await ask.getByRole("button", { name: "Lock them" }).click();
   await edit.waitFor({ state: "detached" });
   assert.equal((await pool()).connectionIds.length, was.connectionIds.length - 1);
+
+  // Renamed from a page that has not heard of it: what somebody else took out stays out.
+  const [out] = (await pool()).connectionIds;
+  await page.reload();
+  await page.getByRole("button", { name: `Edit ${was.name}` }).click();
+  await send("PATCH", `/storage/pools/${was.id}`, { connectionIds: was.connectionIds.filter((c) => c !== out) });
+  await edit.getByLabel("Name").fill("Renamed");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await edit.waitFor({ state: "detached" });
+  assert.deepEqual([(await pool()).name, (await pool()).connectionIds.includes(out)], ["Renamed", false]);
   assert.deepEqual(page.problems, []);
 });

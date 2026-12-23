@@ -133,6 +133,17 @@ test("another tab sees locks until the passphrase is right; the recovery key ope
   await page.getByRole("dialog", { name: "Choose a new passphrase?" }).waitFor();
   await page.getByLabel("Passphrase", { exact: true }).fill(`${PASSPHRASE} two`);
   await page.getByLabel("The same again").fill(`${PASSPHRASE} two`);
+  // A browser that cannot do it says so, and the dialog can still be used.
+  await page.evaluate(() => {
+    const real = crypto.subtle.deriveKey;
+    crypto.subtle.deriveKey = function (...a) {
+      crypto.subtle.deriveKey = real;
+      return Promise.reject(new DOMException("no", "OperationError"), a);
+    };
+  });
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByText(/could not make the new passphrase\. The old one still works/).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Not now" }).isEnabled(), true);
   await page.getByRole("button", { name: "Save" }).click();
   await page.getByText("The new passphrase is set").first().waitFor();
   await photo.locator("img").waitFor();
@@ -290,6 +301,13 @@ test("an encrypted library that the server shows as another, or fills with photo
   await ask.getByRole("button", { name: "Cancel" }).click();
   await settle(page);
   assert.deepEqual(posts, []);
+
+  // One the person said yes to does not stand for another under its name.
+  await page.evaluate((i) => localStorage.setItem(`pixelroll.plain.${i}`, "Asha’s photos"), id);
+  await page.reload();
+  await page.getByTestId("upload-input").setInputFiles({ name: "Secret.png", mimeType: "image/png", buffer: picture });
+  await ask.waitFor();
+  assert.deepEqual(posts, []);
   assert.deepEqual(page.problems, []);
 });
 
@@ -305,4 +323,61 @@ test("signing out in one tab closes the library in the others", async () => {
   await other.evaluate(() => localStorage.removeItem("pixelroll.next.token"));
   await page.waitForURL(/\/login/);
   assert.equal(await page.getByText("Open in this tab", { exact: true }).count(), 0);
+});
+
+test("a library whose answer was lost is found again, and not made twice", async () => {
+  const page = await open(browser);
+  await page.goto(`${AT}/libraries/new`);
+  await page.getByLabel("Name").fill("Lost");
+  await page.getByRole("radio", { name: /Only you/ }).click();
+  await page.getByLabel("Passphrase", { exact: true }).fill(PASSPHRASE);
+  await page.getByLabel("The same again").fill(PASSPHRASE);
+  await page.getByRole("button", { name: "Go on to the recovery key" }).click();
+  const key = (await page.getByTestId("recovery-key").innerText()).trim();
+  await page.getByRole("button", { name: "I have saved it" }).click();
+  await page.getByLabel("Type it from what you saved").fill(key);
+  await page.getByRole("checkbox").click();
+  // It is made, but neither that nor the list comes back.
+  let made = 0;
+  await page.route(/\/photos\/(libraries|tenants\/current)$/, async (r) => {
+    if (r.request().method() === "POST") {
+      made++;
+      await r.fetch();
+    }
+    await r.abort();
+  });
+  await page.getByRole("button", { name: "Make the library" }).click();
+  await page.getByText(/it is not known whether the library was made/).waitFor();
+  await page.unrouteAll();
+  page.on("request", (r) => r.method() === "POST" && /\/photos\/libraries$/.test(r.url()) && made++);
+  await page.getByRole("button", { name: "Make the library" }).click();
+  await page.getByRole("heading", { level: 1, name: "Lost" }).waitFor();
+  await page.getByText("Open in this tab", { exact: true }).waitFor();
+  assert.equal(made, 1);
+  assert.equal((await call("GET", "/photos/tenants/current")).libraries.filter((l) => l.name === "Lost").length, 1);
+});
+
+test("pictures are gone from the page's memory once its person has left the photos or signed out", async () => {
+  for (const leave of [(page) => page.evaluate(() => window.next.router.push("/join")), (page) => page.evaluate(() => {
+    // As another tab signs out, without the page load that follows: that alone would hide what is asked here.
+    window.next.router.push("/join");
+    localStorage.removeItem("pixelroll.next.token");
+    window.dispatchEvent(new StorageEvent("storage", { key: "pixelroll.next.token" }));
+  })]) {
+    const page = await open(browser);
+    await page.goto(`${AT}/photos`);
+    const picture = page.locator("[data-photo^=ast_] img").first();
+    await picture.waitFor();
+    const url = await picture.getAttribute("src");
+    const readable = () => page.evaluate((u) => fetch(u).then(() => true, () => false), url);
+    assert.match(url, /^blob:/);
+    assert.equal(await readable(), true);
+    await page.evaluate(() => (window.same = true));
+    await leave(page);
+    await page.waitForURL(/\/join/);
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => window.same), true, "the page was not loaded again");
+    assert.equal(await readable(), false);
+    await page.context().close();
+  }
 });

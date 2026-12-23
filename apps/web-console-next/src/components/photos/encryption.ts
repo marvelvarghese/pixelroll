@@ -4,8 +4,8 @@
 // a photo's files with a key that is open. No React.
 //
 // Keys are in the page's memory and nowhere else: closing the tab forgets them.
-// What stays in the browser is each library's `keyId`, which opens nothing. By
-// it a server that says a library is not encrypted any more, or gives out
+// What stays in the browser is each library's `keyId`, which opens nothing, and the
+// names of those the person said are not encrypted. By the first a server that says a library is not encrypted any more, or gives out
 // another key for it, is not believed without its owner.
 
 import { readMetadata, type MediaMetadata } from "@saas/media";
@@ -21,10 +21,13 @@ const page = new Map<string, string>();
 const [ENCRYPTED, PLAIN] = ["pixelroll.encrypted.", "pixelroll.plain."];
 const kept = (name: string): string | null => {
   try {
-    return localStorage.getItem(name) ?? page.get(name) ?? null;
+    const there = localStorage.getItem(name);
+    // Read once, it stays known here even if the browser is made to forget it.
+    if (there) page.set(name, there);
   } catch {
-    return page.get(name) ?? null;
+    /* the page's own is what there is */
   }
+  return page.get(name) ?? null;
 };
 function keep(name: string, value: string | null): void {
   if (value) page.set(name, value);
@@ -42,25 +45,30 @@ export const knownKey = (libraryId: string): string | null => kept(ENCRYPTED + l
 /** With null, its owner said that it is not encrypted any more. */
 export const rememberKey = (libraryId: string, keyId: string | null): void => keep(ENCRYPTED + libraryId, keyId);
 
-function knowsEncrypted(): boolean {
-  if ([...page.keys()].some((k) => k.startsWith(ENCRYPTED))) return true;
+/** Takes every mark into the page. */
+export function readMarks(): void {
   try {
-    return Object.keys(localStorage).some((k) => k.startsWith(ENCRYPTED));
+    for (const k of Object.keys(localStorage)) if (k.startsWith(ENCRYPTED)) kept(k);
   } catch {
-    return false;
+    /* none, then */
   }
 }
+function knowsEncrypted(): boolean {
+  readMarks();
+  return [...page.keys()].some((k) => k.startsWith(ENCRYPTED));
+}
 /**
- * The server chooses libraries' ids, so it could show an encrypted one as another
- * that is not. Whoever has used an encrypted library here is therefore asked once
- * for each library that is not, before anything goes there.
+ * The server chooses libraries' ids and says their names, so it could show an
+ * encrypted one as another that is not. Whoever has used an encrypted library here
+ * is therefore asked once for each library that is not, and again when it goes by
+ * another name, before anything goes there.
  */
-export const plainUnsaid = (libraryId: string): boolean => knowsEncrypted() && !kept(PLAIN + libraryId);
-/** The person knows that this library is not encrypted. */
-export const sayPlain = (libraryId: string): void => keep(PLAIN + libraryId, "yes");
+export const plainUnsaid = (libraryId: string, name: string): boolean => knowsEncrypted() && kept(PLAIN + libraryId) !== name;
+/** The person knows that the library they see by this name is not encrypted. */
+export const sayPlain = (libraryId: string, name: string): void => keep(PLAIN + libraryId, name);
 
-/** In a library this browser knows as encrypted, a photo that is not: the server can see it, and could have put it there. */
-export const isBare = (a: Pick<PhotoAsset, "libraryId" | "encrypted">): boolean => !a.encrypted && knownKey(a.libraryId) !== null;
+/** In a library this browser knows as encrypted, a photo that is not: the server can see it, and could have put it there. `lookingAt`: the library it is shown as part of, whatever it says itself. */
+export const isBare = (a: Pick<PhotoAsset, "libraryId" | "encrypted">, lookingAt: string | null = null): boolean => !a.encrypted && [a.libraryId, lookingAt].some((id) => id !== null && knownKey(id) !== null);
 
 export type Gate =
   | { at: "plain" }
@@ -101,8 +109,8 @@ export async function openFile(sealed: Blob, part: PhotoPart, keyOf: (keyId: str
   return new Blob([await decryptFile(key, sealed, { part, ...(fileId ? { fileId } : {}) })], { type });
 }
 
-/** What a file's name and its own words say it is, for showing it: a picture or a video, or nothing a browser would run. */
-export const safeType = (mime: string | undefined): string => (mime && /^(image\/(?!svg)|video\/)[\w.+-]+$/i.test(mime) ? mime : "application/octet-stream");
+/** What a file's name and its own words say it is, for showing it: a picture or a video, or nothing a browser would run (a type that ends in +xml can carry a script). */
+export const safeType = (mime: string | undefined): string => (mime && /^(image\/(?!svg)|video\/)[\w.-]+$/i.test(mime) ? mime : "application/octet-stream");
 
 /** A picture of a kind that cannot carry a script. Everything shown is made one of these, whatever the server calls it. */
 export const asPicture = (b: Blob): Blob => (/^image\/(jpeg|png|webp|gif|avif|bmp)$/.test(b.type) ? b : new Blob([b], { type: "application/octet-stream" }));

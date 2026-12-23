@@ -7,6 +7,7 @@ import {
   deployEnv,
   isLocked,
   createClient,
+  endSession,
   type ApiTarget,
 } from "./api";
 import { appConfig } from "./app-config";
@@ -80,9 +81,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = React.useCallback(() => {
-    if (token) void client.auth.logout().catch(() => undefined);
+    if (token) void endSession(target, token);
     setToken(null);
-  }, [client, token, setToken]);
+  }, [target, token, setToken]);
 
   // Signed out in another tab, or somebody else signed in there: so it is here.
   React.useEffect(() => {

@@ -6,6 +6,8 @@ import type { PhotoAsset } from "@saas/contracts/photos";
 export interface Target {
   orgId: string;
   libraryId: string;
+  /** What the person saw it called. */
+  libraryName?: string;
   /** An album they go into as well. */
   albumId?: string;
   /** Its library is encrypted with this key: nothing goes there in the clear. */
@@ -128,7 +130,8 @@ export class UploadQueue {
         this.set(i.id, { state: "failed", code: failed });
       }
     } finally {
-      this.stops.delete(i.id);
+      // Tried again before this one had stopped: the other has the handle now.
+      if (this.stops.get(i.id) === stop) this.stops.delete(i.id);
       if (failed && FOR_ALL.has(failed)) {
         this.list = this.list.map((x) => (x.state === "waiting" && x.target.libraryId === i.target.libraryId ? { ...x, state: "failed", code: failed! } : x));
         this.changed();

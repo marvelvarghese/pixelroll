@@ -5,7 +5,7 @@ import type { LibraryKey, SealedMetadata } from "@saas/sdk";
 import { openMetadata } from "@saas/sdk";
 import type { PhotoAsset, PhotosLibrary } from "@saas/contracts/photos";
 import { useSession } from "@/lib/session";
-import { gateOf, knownKey, rememberKey, sayPlain, type Gate } from "./encryption";
+import { gateOf, isBare, knownKey, readMarks, rememberKey, type Gate } from "./encryption";
 import { forgetPictures } from "./picture-memory";
 
 export interface Vault {
@@ -54,11 +54,11 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       acceptPlain: (id) => {
         keys.current.delete(id);
         rememberKey(id, null);
-        sayPlain(id);
         next();
       },
     };
   }, [round]);
+  React.useEffect(readMarks, []);
   // Signed out, or gone from these pages: neither the keys nor what was opened with them stay.
   React.useEffect(
     () => () => {
@@ -91,6 +91,14 @@ export function useGateNow(): (library: PhotosLibrary) => Gate {
     if (library.encryption && !knownKey(library.id)) rememberKey(library.id, library.encryption.keyId);
     return gateOf(library, knownKey(library.id), vault.of(library.id));
   };
+}
+
+/** The one library whose photos are being looked at, if it is one. */
+export const LookingAt = React.createContext<string | null>(null);
+/** Not encrypted, where the library is. */
+export function useBare(asset: PhotoAsset | undefined): boolean {
+  const at = React.useContext(LookingAt);
+  return asset !== undefined && isBare(asset, at);
 }
 
 /** What an encrypted photo's name, type and camera are. Null: it is not encrypted, or not open. */

@@ -35,7 +35,7 @@ export function UnfinishedUploads({ orgId }: { orgId: string }) {
   const [wanted, setWanted] = React.useState<PhotoUpload | null>(null);
   const [asking, setAsking] = React.useState<PhotoUpload | null>(null);
   const libraries = useTenant(orgId).data?.libraries;
-  const [plain, setPlain] = React.useState<{ file: File; libraryId: string } | null>(null);
+  const [plain, setPlain] = React.useState<{ file: File; target: { orgId: string; libraryId: string; libraryName: string } } | null>(null);
   const left = all.data?.filter((u) => !going.has(u.id)) ?? [];
   if (left.length === 0) return null;
 
@@ -43,8 +43,10 @@ export function UnfinishedUploads({ orgId }: { orgId: string }) {
     if (!file || !wanted) return;
     // Another file would start from nothing, and leave this one where it is.
     if (file.size !== wanted.sizeBytes) return toast({ kind: "warning", title: "That is another file", description: `Choose ${wanted.filename ?? "the same file"}, ${formatBytes(wanted.sizeBytes)}.` });
-    if (plainUnsaid(wanted.libraryId)) return setPlain({ file, libraryId: wanted.libraryId });
-    add([file], { orgId, libraryId: wanted.libraryId });
+    const libraryName = libraries?.find((l) => l.id === wanted.libraryId)?.name ?? "A library you cannot see";
+    const target = { orgId, libraryId: wanted.libraryId, libraryName };
+    if (plainUnsaid(wanted.libraryId, libraryName)) return setPlain({ file, target });
+    add([file], target);
   };
   return (
     <section aria-label="Unfinished uploads" className="rounded-lg border px-4 py-3 text-sm">
@@ -91,12 +93,12 @@ export function UnfinishedUploads({ orgId }: { orgId: string }) {
         }}
       />
       <PlainDialog
-        name={plain ? (libraries?.find((l) => l.id === plain.libraryId)?.name ?? "A library you cannot see") : null}
+        name={plain?.target.libraryName ?? null}
         onClose={() => setPlain(null)}
         onYes={() => {
           if (!plain) return;
-          sayPlain(plain.libraryId);
-          add([plain.file], { orgId, libraryId: plain.libraryId });
+          sayPlain(plain.target.libraryId, plain.target.libraryName);
+          add([plain.file], plain.target);
         }}
       />
       <ConfirmDialog

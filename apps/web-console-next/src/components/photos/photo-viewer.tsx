@@ -15,7 +15,7 @@ import { step, type GridPlace } from "./grid-layout";
 import { LoadError } from "./page-parts";
 import { PhotoDetails } from "./photo-details";
 import { useSource } from "./photo-grid";
-import { isBare, safeType } from "./encryption";
+import { safeType } from "./encryption";
 import { PhotoImage, pictureOf } from "./photo-image";
 import { ACT_LABEL, actsFor, type PhotoAct, type PhotoView } from "./photo-rules";
 import type { PhotoSource } from "./photo-source";
@@ -23,7 +23,7 @@ import { formatBytes } from "./photos";
 import { usePhotosQuery } from "./storage-data";
 import { UnlockNotice } from "./unlock";
 import { useReadFile } from "./use-read-file";
-import { useSealed, useVault } from "./vault";
+import { useSealed, useVault, useBare } from "./vault";
 import type { PhotoActions } from "./use-photo-actions";
 
 const INFO = "pixelroll.viewer.info";
@@ -96,6 +96,7 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
   const offered = opened ? actsFor(view, [opened], actions.who, actions.without) : { first: [], rest: [] };
   const swipe = React.useRef<{ x: number; y: number } | null>(null);
   const sealed = useSealed(opened ?? undefined);
+  const bare = useBare(opened ?? undefined);
   const isVideo = opened?.playback != null || (opened?.encrypted !== undefined && opened.kind === "video");
 
   const setShown = (on: boolean) => {
@@ -140,7 +141,7 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
                   "Photo"
                 )}
               </DialogPrimitive.Title>
-              {opened && isBare(opened) && <p className="truncate text-xs text-warning-text">Not encrypted, though its library is</p>}
+              {bare && <p className="truncate text-xs text-warning-text">Not encrypted, though its library is</p>}
               {(sealed?.name || opened?.originalName) && <p className="hidden truncate text-xs text-muted-foreground sm:block">{sealed?.name ?? opened?.originalName}</p>}
             </div>
             {opened && !isVideo && opened.motion && <Bar label={moving ? "Stop" : "Play the live photo"} onClick={() => setMoving(!moving)} icon={moving ? Square : Play} />}

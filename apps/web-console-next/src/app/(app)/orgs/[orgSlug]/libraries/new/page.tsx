@@ -24,6 +24,9 @@ import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useUnsavedChangesGuard } from "@/lib/use-unsaved-guard";
 
+/** With these no library was made; after anything else it may have been. */
+const REFUSED = new Set(["feature_off", "quota_exceeded", "validation_failed", "forbidden", "unauthenticated", "rate_limited", "not_found"]);
+
 export default function NewLibraryPage() {
   const slug = useParams<{ orgSlug: string }>()?.orgSlug ?? "";
   return <OrgScope slug={slug}>{(org) => <NewLibrary orgId={org.id} slug={slug} />}</OrgScope>;
@@ -57,6 +60,7 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
   const [wrong, setWrong] = React.useState<string | null>(null);
   // The key is not on the page while it is typed, or typing it would prove nothing.
   const [checking, setChecking] = React.useState(false);
+  const [pasted, setPasted] = React.useState(false);
   const [understood, setUnderstood] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
@@ -80,7 +84,7 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
       if (unsure.current) return lost();
     }
     const r = await wrap(() => client.photos.createLibrary(orgId, { name: name.trim(), ...(more ?? {}) }));
-    if (!r.ok && more && r.error.code === "network_error") {
+    if (!r.ok && more && !REFUSED.has(r.error.code)) {
       const there = await look();
       if (there) return there;
       if (unsure.current) return lost();
@@ -106,7 +110,7 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
     if (kind === "plain") {
       const library = await create(null);
       if (library) {
-        sayPlain(library.id);
+        sayPlain(library.id, library.name);
         await leave(library);
       }
     } else {
@@ -172,8 +176,8 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
           </CardContent>
         </Card>}
         {checking && <form noValidate className="space-y-5 print:hidden" onSubmit={(e) => void finish(e)}>
-          <Field id="recovery-again" label="Type it from what you saved" error={wrong ?? undefined} hint="This makes sure that your copy is right. Capitals and dashes do not matter.">
-            {(p) => <Textarea {...p} rows={3} autoComplete="off" spellCheck={false} className="font-mono" value={typed} onChange={(e) => setTyped(e.target.value)} />}
+          <Field id="recovery-again" label="Type it from what you saved" error={wrong ?? undefined} hint={pasted ? "You pasted it. Make sure that it is also kept somewhere else: the clipboard forgets it with the next thing you copy." : "This makes sure that your copy is right. Capitals and dashes do not matter."}>
+            {(p) => <Textarea {...p} rows={3} autoComplete="off" spellCheck={false} className="font-mono" value={typed} onPaste={() => setPasted(true)} onChange={(e) => (setTyped(e.target.value), e.target.value || setPasted(false))} />}
           </Field>
           <div className="flex items-start gap-3 text-sm">
             <Checkbox id="understood" className="mt-0.5" checked={understood} onCheckedChange={setUnderstood} aria-labelledby="understood-label" />

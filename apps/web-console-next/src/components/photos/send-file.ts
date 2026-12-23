@@ -79,7 +79,7 @@ export const sendWith = (client: Pick<PixelRoll, "photos" | "photoLibrary" | "ph
   }
   // Whatever the server says: this browser saw the library encrypted, and its owner has not said otherwise.
   if (known(libraryId) || keyOf(libraryId)) throw refusal("encryption_doubtful");
-  if (unsaid(libraryId)) throw refusal("plain_unsaid");
+  if (unsaid(libraryId, target.libraryName ?? "")) throw refusal("plain_unsaid");
   const whole = () => client.photos.upload(orgId, libraryId, file, { filename: file.name, takenAt: new Date(file.lastModified).toISOString() }, { signal });
   if (file.size <= WHOLE) return whole();
 

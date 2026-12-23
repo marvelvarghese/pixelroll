@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { lengthOf, photoName } from "./describe";
 import { HEADING, layoutOf, move, rowAt, rowsBetween, sectionAt, stretch, type GridLayout, type GridMove, type GridPlace } from "./grid-layout";
-import { isBare } from "./encryption";
+import { useBare } from "./vault";
 import { PhotoImage, pictureOf } from "./photo-image";
 import type { PhotoSource } from "./photo-source";
 import { copiesLabel, copiesTone } from "./photos";
@@ -367,7 +367,7 @@ function Heading({ id, top, label, count, columns, broken, onRetry, all, onAll }
 const Tile = React.memo(function Tile({ orgId, asset, section, index, size, active, chosen, choosing, canChoose, broken, press, nameOf }: { nameOf: (asset: PhotoAsset) => string; orgId: string; asset: PhotoAsset | undefined; section: number; index: number; size: number; active: boolean; chosen: boolean; choosing: boolean; canChoose: boolean; broken: boolean; press: (a: PhotoAsset, p: GridPlace, e: { shiftKey: boolean }, tick: boolean) => void }) {
   const place = { section, index };
   const tone = asset ? copiesTone(asset.copies) : "ok";
-  const bare = asset !== undefined && isBare(asset);
+  const bare = useBare(asset);
   return (
     <div role="gridcell" aria-selected={canChoose ? chosen : undefined} className="group relative shrink-0" style={{ width: size, height: size }}>
       <button

@@ -136,3 +136,15 @@ test("those of a library that is locked stop, and can be tried again", async () 
   w.queue.retry();
   expect(w.states()).toEqual(["a sending", "b waiting", "c waiting", "d waiting", "e sending"]);
 });
+
+test("one tried again before it had stopped can still be stopped", async () => {
+  const going: { signal: AbortSignal; fail: () => void }[] = [];
+  const queue = new UploadQueue({ send: (_f, _t, { signal }) => new Promise((_ok, no) => going.push({ signal, fail: () => no(new Error("stopped")) })) });
+  queue.add([file("a")], { ...TO, keyId: "k" });
+  queue.stop(() => true, "library_locked");
+  queue.retry();
+  going[0]!.fail();
+  await tick();
+  queue.stop(() => true, "library_locked");
+  expect(going.map((g) => g.signal.aborted)).toEqual([true, true]);
+});

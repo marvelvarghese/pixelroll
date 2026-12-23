@@ -18,6 +18,8 @@ import { HardLockDialog } from "@/components/photos/hard-lock-dialog";
 import { hardLocks, ruleText } from "@/components/photos/policy";
 import { usePolicyNames } from "@/components/photos/policy-names";
 import { photosKeys, usePhotosQuery, usePolicies, useStorageAction, useTenant } from "@/components/photos/storage-data";
+import { photosErrorMessage } from "@/components/photos/photos";
+import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -48,7 +50,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
   const { client } = useSession();
   const qc = useQueryClient();
   const mine = library.role === "owner";
-  const { busy, problem, run } = useStorageAction(orgId);
+  const { busy, problem, setProblem, run } = useStorageAction(orgId);
   const policies = usePolicies(orgId);
   const names = usePolicyNames(orgId);
   /** The policy that was chosen, while its locks are asked about. */
@@ -58,13 +60,19 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
   React.useEffect(() => setName(library.name), [library.name]);
   const fallback = policies.data?.find((p) => p.isDefault);
   const followed = library.policyId ? policies.data?.find((p) => p.id === library.policyId) : fallback;
+  const [looking, setLooking] = React.useState(false);
   const change = async (patch: { name?: string; policyId?: string | null }, done: string) => {
     const r = await run(() => client.photos.updateLibrary(orgId, library.id, patch), done);
     if (r.ok) await qc.invalidateQueries({ queryKey: photosKeys.tenant(orgId) });
   };
   const follow = (policyId: string | null) => change({ policyId }, "Saved. Its photos are looked at again.");
-  const choose = (policyId: string | null) => {
-    const next = policyId ? policies.data?.find((p) => p.id === policyId) : fallback;
+  const choose = async (policyId: string | null) => {
+    // As they are now: somebody may have added a lock since this page was opened.
+    setLooking(true);
+    const now = await wrap(() => client.storagePlacement.policies(orgId));
+    setLooking(false);
+    if (!now.ok) return setProblem({ code: now.error.code, text: photosErrorMessage(now.error.code, "The policies could not be read. Try again in a moment.") });
+    const next = now.data.find((p) => (policyId ? p.id === policyId : p.isDefault));
     const locks = next && next.id !== followed?.id ? hardLocks(next.rules) : [];
     if (locks.length) setLocking({ policyId, locks });
     else void follow(policyId);
@@ -117,7 +125,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
                   {mine ? (
                     <Field id="library-policy" label="Policy">
                       {(p) => (
-                        <Select value={library.policyId ?? DEFAULT} disabled={busy} onValueChange={(v) => choose(v === DEFAULT ? null : v)}>
+                        <Select value={library.policyId ?? DEFAULT} disabled={busy || looking} onValueChange={(v) => void choose(v === DEFAULT ? null : v)}>
                           <SelectTrigger {...p}>
                             <SelectValue />
                           </SelectTrigger>

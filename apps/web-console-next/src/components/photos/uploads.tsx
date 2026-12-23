@@ -122,7 +122,7 @@ export function PlainDialog({ name, onClose, onYes }: { /** Of the library; null
       open={name !== null}
       onOpenChange={(on) => !on && onClose()}
       title={`${name ?? "This library"} is not encrypted`}
-      description="PixelRoll and the services your photos are stored on can see what you add to it. If you expected this library to be encrypted, stop here: the server may be showing you another one. You are asked once for each library."
+      description="PixelRoll and the services your photos are stored on can see what you add to it. If you expected this library to be encrypted, stop here: the server may be showing you another one. You are asked once for each library, and again if its name changes."
       confirmLabel="Add them without encryption"
       onConfirm={onYes}
     />
@@ -179,11 +179,11 @@ export function useUpload({ orgId, to, albumId, onArrive }: { orgId: string; to:
   const gateNow = useGateNow();
   // Files a person has chosen, while something is asked about them.
   const [asking, setAsking] = React.useState<{ what: "which" } & { files: File[] } | { what: "key" | "plain"; files: File[]; library: PhotosLibrary } | null>(null);
-  const add = (files: File[], library: PhotosLibrary, keyId?: string) => queue.add(files, { orgId, libraryId: library.id, ...(albumId ? { albumId } : {}), ...(slug ? { slug } : {}), ...(keyId ? { keyId } : {}) });
+  const add = (files: File[], library: PhotosLibrary, keyId?: string) => queue.add(files, { orgId, libraryId: library.id, libraryName: library.name, ...(albumId ? { albumId } : {}), ...(slug ? { slug } : {}), ...(keyId ? { keyId } : {}) });
   const send = (files: File[], library: PhotosLibrary) => {
     const gate = gateNow(library);
     setAsking(null);
-    if (gate.at === "plain") return plainUnsaid(library.id) ? setAsking({ what: "plain", files, library }) : add(files, library);
+    if (gate.at === "plain") return plainUnsaid(library.id, library.name) ? setAsking({ what: "plain", files, library }) : add(files, library);
     if (gate.at === "open") return add(files, library, gate.key.keyId);
     if (gate.at === "locked") return setAsking({ what: "key", files, library });
     toast({ kind: "error", title: "Nothing was uploaded", description: uploadErrorMessage("encryption_doubtful") });
@@ -223,7 +223,7 @@ export function useUpload({ orgId, to, albumId, onArrive }: { orgId: string; to:
             onClose={() => setAsking(null)}
             onChoose={(l) => {
               // The choice said that it is not encrypted.
-              if (!l.encryption) sayPlain(l.id);
+              if (!l.encryption) sayPlain(l.id, l.name);
               send(asking.files, l);
             }}
           />
@@ -233,7 +233,7 @@ export function useUpload({ orgId, to, albumId, onArrive }: { orgId: string; to:
           onClose={() => setAsking(null)}
           onYes={() => {
             if (asking?.what !== "plain") return;
-            sayPlain(asking.library.id);
+            sayPlain(asking.library.id, asking.library.name);
             send(asking.files, asking.library);
           }}
         />
@@ -303,6 +303,8 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
   const { toast } = useToast();
   const [open, setOpen] = React.useState(false);
   const [asking, setAsking] = React.useState(false);
+  /** Nobody has said yet that this library is right without encryption. */
+  const [plain, setPlain] = React.useState<Target | null>(null);
   // Files of another workspace are not named here, nor anything done about them.
   const slug = useParams<{ orgSlug?: string }>()?.orgSlug;
   const here = (i: UploadItem) => i.target.slug === slug;
@@ -379,7 +381,11 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
       {t.by.failed > 0 && !busy && (
         <div className="flex items-center gap-3 border-t px-4 py-3 text-sm">
           <p className="flex-1">{uploadErrorMessage(items.find((i) => i.state === "failed")!.code)}</p>
-          <Button variant="outline" size="sm" onClick={() => queue.retry(here)}>
+          <Button variant="outline" size="sm" onClick={() => {
+              const unsaid = items.find((i) => i.state === "failed" && i.code === "plain_unsaid");
+              if (unsaid) setPlain(unsaid.target);
+              else queue.retry(here);
+            }}>
             <RotateCcw aria-hidden /> Try again
           </Button>
         </div>
@@ -406,6 +412,15 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
           {items.length > ROWS && <li className="px-4 py-2 text-xs text-muted-foreground">And {(items.length - ROWS).toLocaleString("en-US")} more.</li>}
         </ul>
       )}
+      <PlainDialog
+        name={plain ? (plain.libraryName ?? "This library") : null}
+        onClose={() => setPlain(null)}
+        onYes={() => {
+          if (!plain) return;
+          sayPlain(plain.libraryId, plain.libraryName ?? "");
+          queue.retry(here);
+        }}
+      />
       <ConfirmDialog open={asking} onOpenChange={setAsking} title="Cancel the uploads?" description={`${plural(t.files - t.over, "file")} would not be uploaded. What is uploaded already stays, and one that is almost there may still arrive.`} cancelLabel="Keep uploading" confirmLabel="Cancel uploads" onConfirm={() => queue.cancel(here)} />
     </section>
   );

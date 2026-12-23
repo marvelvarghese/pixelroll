@@ -1,5 +1,5 @@
 import { encryptFile, newFileId, newLibraryKey, openMetadata, PixelRoll, type LibraryKey } from "@saas/sdk";
-import { aboutFile, asPicture, gateOf, isBare, knownKey, LockedError, offersEncryption, openFile, plainUnsaid, rememberKey, safeType, sayPlain, tooLargeToEncrypt } from "@web-console-next/components/photos/encryption";
+import { aboutFile, asPicture, gateOf, isBare, knownKey, LockedError, offersEncryption, openFile, plainUnsaid, readMarks, rememberKey, safeType, sayPlain, tooLargeToEncrypt } from "@web-console-next/components/photos/encryption";
 import { sendWith } from "@web-console-next/components/photos/send-file";
 import { CANCELLED, type Progress, type Target } from "@web-console-next/components/photos/upload-queue";
 
@@ -42,7 +42,7 @@ describe("a photo's file", () => {
   });
   test("is never something a browser would run", () => {
     expect(["image/jpeg", "video/quicktime"].map(safeType)).toEqual(["image/jpeg", "video/quicktime"]);
-    for (const bad of ["text/html", "image/svg+xml", "image/SVG+xml", "video/mp4;x", undefined]) expect(safeType(bad)).toBe("application/octet-stream");
+    for (const bad of ["text/html", "image/svg+xml", "image/SVG+xml", "image/x+xml", "video/x+xml", "video/mp4;x", undefined]) expect(safeType(bad)).toBe("application/octet-stream");
   });
   test("nor is a picture", () => {
     expect(["image/png", "image/svg+xml", "text/html", ""].map((type) => asPicture(new Blob(["x"], { type })).type)).toEqual(["image/png", "application/octet-stream", "application/octet-stream", "application/octet-stream"]);
@@ -120,18 +120,30 @@ describe("sending to a library", () => {
       expect(w.asked).toEqual([]);
     }
   });
-  test("what is known of a library outlives the browser's storage, and one more is asked about once", () => {
-    expect(plainUnsaid("lib_new")).toBe(false);
-    rememberKey("lib_mine", "0123456789abcdef");
-    globalThis.localStorage?.clear();
-    expect(knownKey("lib_mine")).toBe("0123456789abcdef");
-    expect(gateOf({ encryption: null }, null, key!)).toEqual({ at: "withdrawn" });
-    expect([isBare({ libraryId: "lib_mine" }), isBare({ libraryId: "lib_new" })]).toEqual([true, false]);
-    expect(plainUnsaid("lib_new")).toBe(true);
-    sayPlain("lib_new");
-    expect([plainUnsaid("lib_new"), plainUnsaid("lib_other")]).toEqual([false, true]);
-    rememberKey("lib_mine", null);
-    expect(plainUnsaid("lib_other")).toBe(false);
+  test("what is known of a library outlives the browser's storage, and one that is not encrypted is asked about by its name", () => {
+    const store = new Map<string, string>();
+    const real = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    const fake = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+    // Its keys are its own, as in a browser.
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: new Proxy(fake, { ownKeys: () => [...store.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) }) });
+    try {
+      expect(plainUnsaid("lib_new", "Home")).toBe(false);
+      // From an earlier visit, and only seen here before the browser forgets it.
+      store.set("pixelroll.encrypted.lib_mine", "0123456789abcdef");
+      readMarks();
+      store.clear();
+      expect(knownKey("lib_mine")).toBe("0123456789abcdef");
+      expect(gateOf({ encryption: null }, null, key!)).toEqual({ at: "withdrawn" });
+      expect([isBare({ libraryId: "lib_mine" }), isBare({ libraryId: "lib_new" }), isBare({ libraryId: "lib_new" }, "lib_mine")]).toEqual([true, false, true]);
+      expect(plainUnsaid("lib_new", "Home")).toBe(true);
+      sayPlain("lib_new", "Home");
+      expect([plainUnsaid("lib_new", "Home"), plainUnsaid("lib_new", "Family (encrypted)"), plainUnsaid("lib_other", "Home")]).toEqual([false, true, true]);
+      rememberKey("lib_mine", null);
+      expect(plainUnsaid("lib_other", "Home")).toBe(false);
+    } finally {
+      if (real) Object.defineProperty(globalThis, "localStorage", real);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
   });
 });
 

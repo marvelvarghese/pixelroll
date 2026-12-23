@@ -15,6 +15,7 @@ import { PhotosView } from "@/components/photos/photos-view";
 import { canManage } from "@/components/photos/problems";
 import { useConnections, usePhotosQuery, useTenant } from "@/components/photos/storage-data";
 import { UnfinishedUploads } from "@/components/photos/unfinished-uploads";
+import { LookingAt } from "@/components/photos/vault";
 import { UnlockNotice } from "@/components/photos/unlock";
 import { useUpload } from "@/components/photos/uploads";
 import { useFreshPhotos } from "@/components/photos/use-fresh-photos";
@@ -95,6 +96,7 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
       {!partnerId && <UnfinishedUploads orgId={orgId} />}
       {!partnerId && libraries.filter((l) => !libraryId || l.id === libraryId).map((l) => <UnlockNotice key={l.id} orgId={orgId} libraryId={l.id} />)}
       {everything && memories.data && source.status() === "ready" && source.sections().length > 0 && <MemoriesStrip orgId={orgId} memories={memories.data} onOpen={(m) => router.push(`/orgs/${slug}/photos/memories/${m.day}`)} />}
+      <LookingAt.Provider value={libraryId}>
       <PhotosView
         orgId={orgId}
         slug={slug}
@@ -120,6 +122,7 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
           )
         }
       />
+      </LookingAt.Provider>
       {albums.dialogs}
     </div>
   );
