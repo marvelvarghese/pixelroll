@@ -285,8 +285,34 @@ export interface ImmichServer {
   url: string;
   state: "active" | "paused";
   appVersion: string;
+  /** Who may sign in: everyone in the workspace, or the server's `members`. */
+  access: "everyone" | "members";
   libraryIds: string[];
+  /** The same libraries; a name only for those the asker is in. */
+  libraries: { id: string; name: string | null }[];
+  /** The asker may change this server: an owner or admin of the workspace. */
+  canManage: boolean;
   createdAt: string;
+  /** For those who may change it: the people chosen for it, and whoever else has signed in. */
+  members?: ImmichServerMember[];
+  /** For those who may change it: how many devices are signed in. */
+  devices?: number;
+}
+
+export interface ImmichServerMember {
+  userId: string;
+  /** `admin` is what the Immich app shows as an administrator. */
+  role: "admin" | "user";
+  chosen: boolean;
+  email: string | null;
+}
+
+/** What can be chosen about a server. `libraryIds` and `members` replace what was there. */
+export interface ImmichServerChoices {
+  name?: string;
+  libraryIds?: string[];
+  access?: "everyone" | "members";
+  members?: { userId: string; role?: "admin" | "user" }[];
 }
 
 export interface ImmichAppPassword {
@@ -317,12 +343,21 @@ export class ImmichServersClient {
     return this.transport.request({ method: "GET", path: this.base(orgId) }, opts);
   }
 
-  create(orgId: string, input: { name: string; slug?: string; libraryIds?: string[] }, opts: RequestOptions = {}): Promise<ImmichServer> {
+  create(orgId: string, input: ImmichServerChoices & { name: string; slug?: string }, opts: RequestOptions = {}): Promise<ImmichServer> {
     return this.transport.request({ method: "POST", path: this.base(orgId), body: input }, opts);
   }
 
   rename(orgId: string, id: string, name: string, opts: RequestOptions = {}): Promise<ImmichServer> {
     return this.transport.request({ method: "PATCH", path: `${this.base(orgId)}/${encodeURIComponent(id)}`, body: { name } }, opts);
+  }
+
+  get(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichServer> {
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/${encodeURIComponent(id)}` }, opts);
+  }
+
+  /** Whoever is no longer let in is signed out, and their app passwords there end. */
+  update(orgId: string, id: string, input: ImmichServerChoices, opts: RequestOptions = {}): Promise<ImmichServer> {
+    return this.transport.request({ method: "PATCH", path: `${this.base(orgId)}/${encodeURIComponent(id)}`, body: input }, opts);
   }
 
   pause(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichServer> {

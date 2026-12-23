@@ -1,5 +1,6 @@
 import { controlScope, newId, type ImmichServerRow, type TenantContext } from "@saas/photos-db";
 import type { Env } from "../env.js";
+import { mayUse } from "../server-access.js";
 
 // Immich sign-in for a virtual server (PX-19). App passwords are PBKDF2-SHA256
 // (100,000 iterations, 16-byte salt); session tokens are 32 random bytes, kept
@@ -96,20 +97,26 @@ export async function startSession(
   return token;
 }
 
-/** The signed-in app user for this request on this server, or null. */
-export async function authenticate(env: Env, ctx: TenantContext, server: ImmichServerRow, request: Request, now = Date.now()): Promise<AppUser | null> {
+/**
+ * The signed-in app user for this request on this server, or null. Asked again
+ * each time: someone taken off the server or out of the workspace is refused at
+ * once. `unknown` when that could not be found out: the app must not sign them
+ * out for it, as a 401 would.
+ */
+export async function authenticate(env: Env, ctx: TenantContext, server: ImmichServerRow, request: Request, now = Date.now()): Promise<AppUser | null | "unknown"> {
   const token = tokenOf(request);
   if (!token || token.length > 200) return null;
   const c = controlScope(env, ctx);
   const s = await c.first<{ id: string; user_id: string; last_seen_at: number }>("immich_session", { server_id: server.id, token_hash: await sha256Hex(token) });
   if (!s) return null;
-  const [u, m] = await Promise.all([
+  const [u, may] = await Promise.all([
     c.first<{ email: string; name: string | null }>("immich_user", { server_id: server.id, user_id: s.user_id }),
-    c.first<{ role: string }>("immich_server_member", { server_id: server.id, user_id: s.user_id }),
+    mayUse(env, ctx, server.id, s.user_id, `ims_${s.id.slice(4)}`),
   ]);
+  if (!may.ok) return may.unknown ? "unknown" : null;
   // Last seen, at most once a minute.
   if (now - s.last_seen_at > 60_000) await c.update("immich_session", { id: s.id }, { last_seen_at: now });
-  return { sessionId: s.id, userId: s.user_id, email: u?.email ?? "", name: u?.name ?? null, isAdmin: m?.role === "admin" };
+  return { sessionId: s.id, userId: s.user_id, email: u?.email ?? "", name: u?.name ?? null, isAdmin: may.role === "admin" };
 }
 
 /** `usr_<32 hex>` (identity's public ids) as the UUID the app expects. */

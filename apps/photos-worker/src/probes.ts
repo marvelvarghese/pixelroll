@@ -1,4 +1,4 @@
-import { pingDb, SHARD_COUNT, type ShardEnv } from "@saas/photos-db";
+import { pingDb, SHARD_COUNT, type ShardBinding, type ShardEnv } from "@saas/photos-db";
 import type { ProbeResult } from "@saas/contracts/photos";
 import type { Env } from "./env.js";
 
@@ -23,7 +23,7 @@ export async function probeDb(db: D1Database | undefined): Promise<ProbeResult> 
 }
 
 export function probeIndexShards(env: ShardEnv): Promise<ProbeResult[]> {
-  return Promise.all(Array.from({ length: SHARD_COUNT }, (_, i) => probeDb(env[`DB_IDX_0${i}` as keyof ShardEnv])));
+  return Promise.all(Array.from({ length: SHARD_COUNT }, (_, i) => probeDb(env[`DB_IDX_0${i}` as ShardBinding])));
 }
 
 /** Reads the dimensions of a 1×1 PNG through the Images binding. */

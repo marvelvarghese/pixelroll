@@ -79,6 +79,13 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "70d71582b6e23b469d72f7518875660f08b0445a3922dd8699f21b8dbfef61dd",
       description: "Shared links to an album or photos, by the hash of their key",
     },
+    {
+      id: "photos_control_060_immich_server_access",
+      context: "photos",
+      path: "photos-control/060_immich_server_access/up.sql",
+      checksum: "18ccfddd01fc251659f3e5a531bd1abd64fe45a863cd2d834eb5f2ef7e4105d0",
+      description: "Who may sign in to a virtual Immich server: everyone in the workspace, or chosen people",
+    },
   ],
 };
 

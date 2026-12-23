@@ -41,6 +41,14 @@ spec:
         - mode: advisory
           when:
             triggerRef: github-pull-request
+    # ENFORCED ON MAIN: the code reads and writes tables a migration in the same
+    # merge adds, so the migration goes first.
+    - component: db-migrate
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
     # ENFORCED ON MAIN: policy-worker's pre-deploy places a placeholder for
     # every binding target that does not exist yet
     # (tooling/deploy/fleet-stubs.mjs), so a first deploy carries its full

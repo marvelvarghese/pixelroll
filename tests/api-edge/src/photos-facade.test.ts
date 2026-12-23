@@ -128,6 +128,16 @@ describe("photos facade: forwarding", () => {
     expect(gw.calls[0]!.url).toBe(`https://immich-gateway.internal${path}`);
   });
 
+  it("does not pass on what only the Immich gateway may say", async () => {
+    const photos = createFakeFetcher();
+    const env = createEnv({ PHOTOS_WORKER: photos.fetcher });
+    const path = "/v1/organizations/org_1/photos/albums";
+    const r = req(path);
+    const from = new Request(r.url, { headers: { ...Object.fromEntries(new Headers(r.headers)), "x-photos-libraries": "lib_01JFQ8Y0Z2K5N7R9T1V3X5Z7B9" } });
+    await handlePhotosRoute(from, env as never, "req_1", path);
+    expect(new Headers(photos.calls[0]!.init.headers).has("x-photos-libraries")).toBe(false);
+  });
+
   it("answers 503 when the worker is not bound", async () => {
     const env = createEnv({ PHOTOS_WORKER: undefined });
     const path = "/v1/organizations/org_1/photos/health";

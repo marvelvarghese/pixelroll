@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-1
+  title: "Several virtual servers per workspace, with library and member scoping"
+spec:
+  goal: "A workspace has several virtual Immich servers, each showing only its own libraries to only its own people."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+    - "docs/self-host/**"
+  doneWhen:
+    - "A workspace's owner or admin creates up to twenty servers, and picks each one's libraries and who may sign in to it; nobody else can."
+    - "Every request to a server, and every native call made for it, sees only what is in that server's libraries and is the person's to see."
+    - "A session of one server is refused by every other."
+    - "Someone taken off a server, or out of the workspace, is refused at the next request and has to sign in again if they are let back in."
+    - "When membership does not answer, the app is told to wait, not signed out."
+  gates: []

@@ -3,7 +3,7 @@ import type { AppUser } from "./auth.js";
 import { userUuid } from "./auth.js";
 import { signedIn } from "./groups.js";
 import { immichError, immichJson } from "./http.js";
-import { NativeError, nativeFetch, nativeJson, serverLibraries } from "./native.js";
+import { NativeError, nativeFetch, nativeJson, serverLibraries, uploadLibrary } from "./native.js";
 import { on, onMatch, type ServerRequest } from "./surface.js";
 
 // PX-20: assets: upload, read, thumbnails and originals, bulk-upload-check,
@@ -107,8 +107,8 @@ on(
     const entry = form.get("assetData") as unknown;
     if (!entry || typeof entry === "string" || typeof (entry as Blob).stream !== "function") return immichError(400, "assetData is required");
     const file = entry as File;
-    const [lib] = await serverLibraries(r, u);
-    if (!lib) return immichError(400, "This server exposes no library");
+    const lib = await uploadLibrary(r, u);
+    if (!lib) return immichError(403, "You can look at the photos on this server, but not add to them");
     const headers: Record<string, string> = { "content-type": file.type || "application/octet-stream" };
     const name = (form.get("filename") as string | null) ?? file.name;
     if (name) headers["x-pixelroll-filename"] = encodeURIComponent(name); // a header holds only Latin-1
@@ -131,7 +131,7 @@ on(
   signedIn(async (r, u) => {
     const b = (await r.request.json().catch(() => null)) as { assets?: { id?: unknown; checksum?: unknown }[] } | null;
     const items = (b?.assets ?? []).filter((x) => typeof x.id === "string" && typeof x.checksum === "string").slice(0, 1000) as { id: string; checksum: string }[];
-    const [lib] = await serverLibraries(r, u);
+    const lib = await uploadLibrary(r, u);
     if (!lib) return immichJson({ results: items.map((x) => ({ id: x.id, action: "accept" })) });
     const hexes = items.map((x) => base64ToHex(x.checksum));
     const found = await nativeJson<{ found: Record<string, { assetId: string; trashed: boolean }> }>(r, u, `/photos/libraries/${lib}/assets:check`, {

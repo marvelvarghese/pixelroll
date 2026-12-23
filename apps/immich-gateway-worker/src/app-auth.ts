@@ -1,52 +1,37 @@
-import { controlScope, ensureLibrary, newId, resolveTenant, viewerOf, type ControlScope, type TenantContext } from "@saas/photos-db";
+import { newId } from "@saas/photos-db";
 import { hashPassword, newAppPassword, newToken, sha256Hex } from "./immich/auth.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
+import { giveLibrary, mayUse } from "./server-access.js";
+import { openServer, type Asker } from "./servers.js";
 
 // Platform routes behind the console for signing the Immich app in (PX-19):
 //   GET|POST /v1/organizations/{org}/immich-servers/{ims}/app-passwords
 //   DELETE   /v1/organizations/{org}/immich-servers/{ims}/app-passwords/{iap}
 //   POST     /v1/organizations/{org}/immich-servers/{ims}/oauth-codes
-// Every workspace member may sign in (PX4); creating an app password or
-// approving an OAuth sign-in makes the actor a server member if they are not.
+// Whoever may use the server (server-access.ts) signs in for themselves only.
 
 export const APP_PASSWORDS_RE = /^\/v1\/organizations\/([^/]+)\/immich-servers\/(ims_[0-9A-HJKMNP-TV-Z]{26})\/app-passwords(?:\/(iap_[0-9A-HJKMNP-TV-Z]{26}))?$/;
 export const OAUTH_CODES_RE = /^\/v1\/organizations\/([^/]+)\/immich-servers\/(ims_[0-9A-HJKMNP-TV-Z]{26})\/oauth-codes$/;
 const APP_REDIRECT_RE = /^app\.immich:\/\/\/oauth-callback$/;
 const CODE_TTL_MS = 5 * 60 * 1000;
 
-interface Actor {
-  id: string;
+interface Actor extends Asker {
   email: string;
 }
 
 async function load(env: Env, org: string, serverId: string, actor: Actor, requestId: string) {
-  const ctx = await resolveTenant(env, org, actor.id);
-  if (!ctx) return { error: errorResponse("tenant_not_found", "Set up photos for this workspace first", 404, requestId) };
-  const c = controlScope(env, ctx);
-  const server = await c.first<{ id: string; state: string }>("immich_server", { id: serverId, state: { not: "deleted" } });
-  if (!server) return { error: errorResponse("not_found", "No such Immich server", 404, requestId) };
-  if (!(await c.first("immich_server_member", { server_id: serverId, user_id: actor.id }))) {
-    await c.insert("immich_server_member", { server_id: serverId, user_id: actor.id, role: "user" });
-  }
-  await giveLibrary(env, ctx, c, serverId, actor.id);
-  return { ctx, c, server };
-}
-
-/** Someone new on a server sees their own photos there: a library of theirs, made if they have none. */
-async function giveLibrary(env: Env, ctx: TenantContext, c: ControlScope, serverId: string, userId: string): Promise<void> {
-  const now = Date.now();
-  await ensureLibrary(env, ctx, { id: newId("lib", now), name: "Photos", now, userId });
-  const viewer = await viewerOf(env, ctx, userId);
-  const on = new Set((await c.select<{ library_id: string }>("immich_server_library", { server_id: serverId }, { columns: ["library_id"] })).map((r) => r.library_id));
-  if ([...viewer.libraries.keys()].some((id) => on.has(id))) return;
-  const own = (["owner", "editor"] as const).map((r) => [...viewer.libraries].find(([, role]) => role === r)?.[0]).find(Boolean);
-  if (own) await c.atomically([c.insertManyStatement("immich_server_library", [{ server_id: serverId, library_id: own, as_default: 0 }], { skip: true })]);
+  const o = await openServer(env, org, serverId, actor, requestId);
+  if (o instanceof Response) return { error: o };
+  // A manager sees every server, but signs in only to one they are let on to.
+  const may = await mayUse(env, o.ctx, serverId, actor.id, requestId);
+  if (!may.ok) return { error: may.unknown ? errorResponse("internal_error", "Membership service unavailable", 503, requestId) : errorResponse("forbidden", "You are not one of the people this server is for", 403, requestId) };
+  return { ctx: o.ctx, c: o.c, server: o.row };
 }
 
 export async function handleAppPasswords(request: Request, env: Env, org: string, serverId: string, passwordId: string | undefined, actor: Actor, requestId: string): Promise<Response> {
   const l = await load(env, org, serverId, actor, requestId);
-  if ("error" in l) return l.error!;
+  if (l.error) return l.error;
   const { c } = l;
   if (!passwordId && request.method === "GET") {
     const rows = await c.select<{ id: string; label: string; email: string; created_at: number; last_used_at: number | null }>(
@@ -66,6 +51,7 @@ export async function handleAppPasswords(request: Request, env: Env, org: string
     if ((await c.count("immich_app_password", { server_id: serverId, user_id: actor.id })) >= 10) {
       return errorResponse("conflict", "Up to 10 app passwords per server; delete one first", 409, requestId);
     }
+    await giveLibrary(env, l.ctx, c, serverId, actor.id);
     const password = newAppPassword();
     const now = Date.now();
     const id = newId("iap", now);
@@ -84,12 +70,13 @@ export async function handleAppPasswords(request: Request, env: Env, org: string
 export async function handleOAuthCode(request: Request, env: Env, org: string, serverId: string, actor: Actor, requestId: string): Promise<Response> {
   if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
   const l = await load(env, org, serverId, actor, requestId);
-  if ("error" in l) return l.error!;
+  if (l.error) return l.error;
   if (l.server.state !== "active") return errorResponse("server_paused", "This server is paused", 409, requestId);
   const b = ((await request.json().catch(() => null)) ?? {}) as { redirectUri?: unknown; state?: unknown; codeChallenge?: unknown };
   const redirectUri = typeof b.redirectUri === "string" ? b.redirectUri : "";
   if (!APP_REDIRECT_RE.test(redirectUri)) return errorResponse("validation_failed", "Unsupported redirect URI", 400, requestId);
   if (!actor.email) return errorResponse("validation_failed", "Your account has no email address", 400, requestId);
+  await giveLibrary(env, l.ctx, l.c, serverId, actor.id);
   const code = newToken();
   await l.c.insert("immich_oauth_code", {
     code_hash: await sha256Hex(code),

@@ -15,7 +15,17 @@ export interface ShardEnv {
   DB_IDX_01?: D1Database;
   DB_IDX_02?: D1Database;
   DB_IDX_03?: D1Database;
+  /**
+   * Not a binding: a request may be about these libraries only (a virtual
+   * Immich server shows some of a workspace's). Everything in this package that
+   * names photos then leaves out the rest, even a person's own. It can only
+   * narrow what someone sees. Set for one request by photos-worker's router.
+   */
+  LIBRARY_SCOPE?: readonly string[];
 }
+
+/** The databases among them. */
+export type ShardBinding = Exclude<keyof ShardEnv, "LIBRARY_SCOPE">;
 
 export interface TenantRow {
   id: string;
@@ -33,7 +43,7 @@ export function controlDb(env: ShardEnv): D1Database {
 /** The index shard a tenant lives in. */
 export function indexDb(env: ShardEnv, shardId: number): D1Database {
   if (!Number.isInteger(shardId) || shardId < 0 || shardId >= SHARD_COUNT) throw new TenancyError(`no index shard ${shardId}`);
-  const db = env[`DB_IDX_0${shardId}` as keyof ShardEnv];
+  const db = env[`DB_IDX_0${shardId}` as ShardBinding];
   if (!db) throw new TenancyError(`DB_IDX_0${shardId} is not bound`);
   return db;
 }

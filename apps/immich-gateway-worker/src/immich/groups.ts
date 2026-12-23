@@ -2,6 +2,7 @@ import { controlScope } from "@saas/photos-db";
 import { sourceUrl } from "@saas/contracts/source";
 import { authenticate, sha256Hex, startSession, userUuid, verifyPassword, type AppUser } from "./auth.js";
 import { immichError, immichJson } from "./http.js";
+import { mayUse } from "../server-access.js";
 import { on, type ServerRequest } from "./surface.js";
 
 // PX-19: the groups the pinned app needs to sign in and look around (immich-
@@ -10,10 +11,13 @@ import { on, type ServerRequest } from "./surface.js";
 
 export const PINNED = { major: 4, minor: 0, patch: 1, featureLevel: 5 };
 
+const unavailable = () => immichError(503, "PixelRoll cannot check your account right now. Try again in a moment.", { "retry-after": "30" });
+
 /** Wraps a handler that needs a signed-in app user. */
 export function signedIn(h: (r: ServerRequest, u: AppUser) => Promise<Response> | Response) {
   return async (r: ServerRequest) => {
     const u = await authenticate(r.env, r.ctx, r.server, r.request);
+    if (u === "unknown") return unavailable();
     return u ? h(r, u) : immichError(401, "Authentication required");
   };
 }
@@ -106,12 +110,13 @@ on("POST", "/auth/login", async (r) => {
   const candidates = await c.select<{ id: string; user_id: string; password_hash: string }>("immich_app_password", { server_id: r.server.id, email });
   for (const p of candidates) {
     if (await verifyPassword(password, p.password_hash)) {
+      const may = await mayUse(r.env, r.ctx, r.server.id, p.user_id, `ims_${p.id.slice(4)}`);
+      if (!may.ok) return may.unknown ? unavailable() : immichError(401, "Incorrect email or password");
       const now = Date.now();
       await c.update("immich_app_password", { id: p.id }, { last_used_at: now });
-      const member = await c.first<{ role: string }>("immich_server_member", { server_id: r.server.id, user_id: p.user_id });
       const device = r.request.headers.get("user-agent")?.includes("Dart") ? "mobile" : null;
       const token = await startSession(r.env, r.ctx, r.server, { userId: p.user_id, email }, { type: device }, now);
-      return immichJson(loginResponse(token, { userId: p.user_id, email, name: null, isAdmin: member?.role === "admin" }), 201);
+      return immichJson(loginResponse(token, { userId: p.user_id, email, name: null, isAdmin: may.role === "admin" }), 201);
     }
   }
   return immichError(401, "Incorrect email or password");
@@ -168,9 +173,10 @@ on("POST", "/oauth/callback", async (r) => {
   if (row.code_challenge) {
     if (typeof b?.codeVerifier !== "string" || (await s256(b.codeVerifier)) !== row.code_challenge) return immichError(401, "The sign-in could not be verified");
   }
-  const member = await c.first<{ role: string }>("immich_server_member", { server_id: r.server.id, user_id: row.user_id });
+  const may = await mayUse(r.env, r.ctx, r.server.id, row.user_id, `ims_${hash.slice(0, 24)}`);
+  if (!may.ok) return may.unknown ? unavailable() : immichError(401, "You are not one of the people this server is for");
   const token = await startSession(r.env, r.ctx, r.server, { userId: row.user_id, email: row.email }, { type: "mobile" });
-  return immichJson(loginResponse(token, { userId: row.user_id, email: row.email, name: null, isAdmin: member?.role === "admin" }), 201);
+  return immichJson(loginResponse(token, { userId: row.user_id, email: row.email, name: null, isAdmin: may.role === "admin" }), 201);
 });
 
 // ── users ───────────────────────────────────────────────────────────────────
