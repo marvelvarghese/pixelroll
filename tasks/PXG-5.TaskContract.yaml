@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXG-5
+  title: "Agent adapter on storage-hub"
+spec:
+  goal: "A folder at home is a storage connection like any other: it passes the conformance suite and holds copies, and a machine that sleeps is not taken for a loss."
+  affects:
+    - "apps/agent/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/placement/**"
+    - "packages/storage-adapters/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-home-agent/**"
+    - "tasks/**"
+  doneWhen:
+    - "The conformance suite passes through a real agent on a local folder, Samba and OpenSSH."
+    - "A folder at home holds the copy that a placement policy asks for."
+    - "Copies on a machine that is away count for seven days, and then as at risk, never as lost."
+    - "Files of several gigabytes go both ways in pieces, and their checksum is compared at the end."
+  gates: []
