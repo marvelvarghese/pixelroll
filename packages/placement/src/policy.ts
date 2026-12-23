@@ -28,7 +28,18 @@ export interface PolicyRule {
   match: RuleMatch;
   copies: { pool: string; count: number }[];
   spread?: Spread;
+  /**
+   * Object Lock: the copy in this pool is held by its provider for so many days
+   * from when it was made there. `compliance` cannot be taken back by anybody.
+   */
+  lock?: LockRule;
 }
+export interface LockRule {
+  pool: string;
+  days: number;
+  mode: "governance" | "compliance";
+}
+export const MAX_LOCK_DAYS = 3650;
 
 export interface PolicyRules {
   rules: PolicyRule[];
@@ -119,7 +130,17 @@ export function parsePolicy(input: unknown, pools: ReadonlyMap<string, Pool>): {
       else bad(`${at}.spread`, `one of ${SPREADS.join(", ")}`);
     }
     // Written out in the design's example as "off", so they are read as that.
-    if (r.lock !== undefined && r.lock !== null) bad(`${at}.lock`, "not available yet");
+    if (r.lock !== undefined && r.lock !== null) {
+      const l = isObject(r.lock) ? r.lock : {};
+      const known = ["pool", "days", "mode"];
+      if (!isObject(r.lock)) bad(`${at}.lock`, "{pool, days, mode}");
+      for (const k of Object.keys(l)) if (!known.includes(k)) bad(`${at}.lock.${k}`, "not known");
+      if (!rule.copies.some((c) => c.pool === l.pool)) bad(`${at}.lock.pool`, "a pool this rule puts a copy in");
+      if (!whole(l.days, 1, MAX_LOCK_DAYS)) bad(`${at}.lock.days`, `1 to ${MAX_LOCK_DAYS} days`);
+      if (l.mode !== "governance" && l.mode !== "compliance") bad(`${at}.lock.mode`, '"governance" or "compliance"');
+      if (rule.match.kind === "thumbnail") bad(`${at}.lock`, "does not go with thumbnails");
+      rule.lock = { pool: l.pool as string, days: l.days as number, mode: l.mode as LockRule["mode"] };
+    }
     if (r.erasure !== undefined && r.erasure !== null) bad(`${at}.erasure`, "not available yet");
     if (r.encrypt !== undefined && r.encrypt !== false) bad(`${at}.encrypt`, "not available yet");
     return rule;
@@ -184,7 +205,7 @@ export function roleGroups(conns: PlacementConnection[]): CopyGroup[] {
 }
 
 /** Where a photo's copies belong: by its rule, or by role. */
-export function groupsFor(policy: PolicyRules | null, facts: AssetFacts, pools: ReadonlyMap<string, Pool>, conns: PlacementConnection[], now: number): { groups: CopyGroup[]; spread: Spread; rule: number | null } {
+export function groupsFor(policy: PolicyRules | null, facts: AssetFacts, pools: ReadonlyMap<string, Pool>, conns: PlacementConnection[], now: number): { groups: CopyGroup[]; spread: Spread; rule: number | null; lock?: LockRule } {
   const found = ruleFor(policy, facts, now);
   if (!found) return { groups: roleGroups(conns), spread: "provider", rule: null };
   const { rule, index } = found;
@@ -192,6 +213,7 @@ export function groupsFor(policy: PolicyRules | null, facts: AssetFacts, pools: 
     groups: rule.copies.map((c) => ({ from: pools.get(c.pool)?.members ?? [], count: c.count, pool: c.pool, strategy: pools.get(c.pool)?.strategy ?? "rendezvous" })),
     spread: rule.spread ?? "provider",
     rule: index,
+    ...(rule.lock ? { lock: rule.lock } : {}),
   };
 }
 

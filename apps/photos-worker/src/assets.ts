@@ -63,13 +63,18 @@ export async function detailOf(s: IndexScope, r: AssetRow, media: MediaRow | und
 export async function copiesOf(s: IndexScope, assetIds: string[]): Promise<Map<string, PhotoAsset["copies"]>> {
   if (assetIds.length === 0) return new Map();
   const [reps, short] = await Promise.all([
-    s.select<{ asset_id: string; state: string }>("photos_replica", { asset_id: { in: assetIds }, state: { in: ["ok", "suspect", "missing"] } }, { columns: ["asset_id", "state"] }),
+    s.select<{ asset_id: string; state: string; locked_until: number | null }>("photos_replica", { asset_id: { in: assetIds }, state: { in: ["ok", "suspect", "missing"] } }, { columns: ["asset_id", "state", "locked_until"] }),
     s.select<{ asset_id: string; missing: number; reason: RepairReason }>("photos_repair", { asset_id: { in: assetIds }, missing: { gt: 0 } }, { columns: ["asset_id", "missing", "reason"] }),
   ]);
   const why = new Map(short.map((r) => [r.asset_id, r]));
-  const out = new Map(assetIds.map((id) => [id, { ok: 0, bad: 0 }]));
-  for (const r of reps) out.get(r.asset_id)![r.state === "ok" ? "ok" : "bad"]++;
-  return new Map([...out].map(([id, { ok, bad }]) => [id, why.has(id) ? { verified: ok, wanted: ok + why.get(id)!.missing, reason: why.get(id)!.reason } : { verified: ok, wanted: ok + bad }]));
+  const out = new Map(assetIds.map((id) => [id, { ok: 0, bad: 0, locked: 0 }]));
+  for (const r of reps) {
+    const o = out.get(r.asset_id)!;
+    o[r.state === "ok" ? "ok" : "bad"]++;
+    if (r.state === "ok") o.locked = Math.max(o.locked, r.locked_until ?? 0);
+  }
+  const now = Date.now();
+  return new Map([...out].map(([id, { ok, bad, locked }]) => [id, { ...(why.has(id) ? { verified: ok, wanted: ok + why.get(id)!.missing, reason: why.get(id)!.reason } : { verified: ok, wanted: ok + bad }), ...(locked > now ? { lockedUntil: new Date(locked).toISOString() } : {}) }]));
 }
 
 async function stacksOf(s: IndexScope, assetIds: string[]): Promise<Map<string, NonNullable<PhotoAsset["stack"]>>> {

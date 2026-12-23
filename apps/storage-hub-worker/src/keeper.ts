@@ -7,6 +7,7 @@ import { ASSET_COLUMNS, type AssetRow } from "./facts.js";
 import type { ConnectionUsage } from "./ledger.js";
 import { DEFAULT_POOL, layoutOf, type Layout } from "./placement.js";
 import { ledgerFor } from "./pool-ledger.js";
+import { lockCopy, recoverLocked } from "./lock.js";
 import { dropMoves, movedOne, rebalanceStep } from "./rebalance.js";
 import { removeCopy } from "./removal.js";
 import { healed, scrubPage, type ScrubJob } from "./scrub.js";
@@ -217,7 +218,24 @@ export class PlacementKeeper extends DurableObject<Env> {
         more = true;
         break;
       }
+      // What was deleted or written over at a provider that had it locked is there still.
+      let back = false;
+      for (const c of l.original.copies.filter((x) => (x.state === "missing" || x.state === "suspect") && (x.locked_until ?? 0) > now)) {
+        budget.left -= 12;
+        if (!(await recoverLocked(this.env, ctx, c, `keeper_${id}`, now))) continue;
+        await healed(this.env, ctx, c.id);
+        back = true;
+      }
+      if (back) {
+        more = true;
+        continue;
+      }
       await dropMoves(this.env, ctx, layout, l);
+      let locked: "done" | "unreachable" | null = null;
+      if (l.lock) {
+        budget.left -= 10;
+        locked = await lockCopy(this.env, ctx, layout, l.lock.copy, l.lock.rule, `keeper_${id}`, now);
+      }
       const asked = this.copies(layout, l);
       if (asked.length) {
         wanted.push(...asked);
@@ -227,6 +245,14 @@ export class PlacementKeeper extends DurableObject<Env> {
       }
       if (l.remake && makeable(l.original).length === 0) await this.remake(ctx, l, now);
       const outcome = await this.clear(ctx, layout, l, budget);
+      if (locked === "done") {
+        more = true;
+        continue;
+      }
+      if (locked === "unreachable" && outcome !== "removed") {
+        later(id, WAIT.unreachable);
+        continue;
+      }
       // Something was done for it, so there may be more to do, or it can leave the queue.
       if (outcome === "removed") more = true;
       else later(id, outcome === "stuck" ? (l.original.e.state === "lost" ? WAIT.lost : WAIT.stuck) : WAIT[outcome]);

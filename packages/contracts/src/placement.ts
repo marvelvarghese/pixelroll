@@ -41,6 +41,14 @@ export interface PolicyRule {
   copies: { pool: string; count: number }[];
   /** What no two copies should share, where there is a choice; `provider` when left out. */
   spread?: "account" | "provider" | "location";
+  /**
+   * Object Lock: the provider keeps the copy in this pool, whoever asks it to
+   * delete it, for so many days from when it was locked. Only for buckets made
+   * with Object Lock. `governance` can be taken off by an account with a special
+   * permission; `compliance` by nobody, not even the bucket's owner, so a policy
+   * with it is refused without `acceptCompliance`.
+   */
+  lock?: { pool: string; days: number; mode: "governance" | "compliance" } | null;
 }
 
 export interface PolicyProblem {
@@ -68,6 +76,8 @@ export interface StoragePolicyInput {
   name: string;
   rules: PolicyRule[];
   isDefault?: boolean;
+  /** Needed when a rule locks with `compliance`: it cannot be undone before its days are over. */
+  acceptCompliance?: boolean;
   /** With PATCH: the version that was read. The change is refused if there is a newer one. */
   version?: number;
 }
@@ -112,6 +122,8 @@ export type RepairReason =
   | "copy_wanted"
   /** It has its copies, but one is not where it belongs, or is one too many. */
   | "copy_moving"
+  /** It has its copies; the one that is to be locked at its provider is not yet. */
+  | "lock_wanted"
   /** The photo is safe; a thumbnail of it lacks a copy. */
   | "thumbnails"
   /** No copy is left to copy from. */

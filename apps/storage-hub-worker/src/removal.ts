@@ -1,4 +1,4 @@
-import { indexScope, newId, fileIndex, type TenantContext } from "@saas/photos-db";
+import { indexScope, newId, fileIndex, trashStatements, type TenantContext } from "@saas/photos-db";
 import { AdapterError, verifyCopy } from "@saas/storage-adapters";
 import { CustodyError } from "./custody.js";
 import type { Env } from "./env.js";
@@ -19,6 +19,9 @@ import { COPY_COLUMNS, held, type CopyRow } from "./survey.js";
 //   4. Delete the file, unless it is not the one we wrote.
 //   5. Forget the row.
 //
+// A file its provider holds (Object Lock) is not deleted in step 4 but noted, to
+// be deleted when it may.
+//
 // Stopped anywhere, it begins again at 2. If the others are not all there, the
 // copy is asked about and gets its row back.
 
@@ -32,7 +35,10 @@ const unreachable = (err: unknown) => err instanceof CustodyError || (err instan
 export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, row: CopyRow, size: number, by: { groups: CopyGroup[]; spread: Spread | null }, requestId: string, now = Date.now()): Promise<Removed> {
   const s = indexScope(env, ctx);
   const open = async (id: string) => (await connectionAdapter(env, ctx, id, requestId, { priority: 8 })).adapter;
-  if (row.locked_until !== null && row.locked_until > now) return { done: false, why: "locked" };
+  const at = new Map(layout.conns.map((c) => [c.id, c]));
+  const locked = row.locked_until !== null && row.locked_until > now;
+  // One that is good and merely not needed stays a copy for as long as it is locked.
+  if (locked && row.state === "ok" && at.get(row.connection_id)?.state === "active") return { done: false, why: "locked" };
   if (row.state !== "draining" && (await s.update("photos_replica", { id: row.id, state: row.state, connection_id: row.connection_id, path: row.path }, { state: "draining" })) === 0) return { done: true };
 
   /** Its removal is off: it is what its provider says it is. */
@@ -51,7 +57,6 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
 
   const of = row.asset_id ? { asset_id: row.asset_id } : { derivative_id: row.derivative_id };
   const others = (await s.select<CopyRow>("photos_replica", { ...of, id: { not: row.id } }, { columns: COPY_COLUMNS })).filter((r) => r.state === "ok");
-  const at = new Map(layout.conns.map((c) => [c.id, c]));
   const own = at.get(row.connection_id);
   // Its connection was removed: the files there are the owner's.
   if (!own) return void (await s.delete("photos_replica", { id: row.id, state: "draining" })), { done: true };
@@ -84,6 +89,10 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
     }
   }
   if (good < e.wanted) return keep(changed || !silent ? "copies_missing" : "unreachable");
+
+  // Its provider will not delete it yet. The photo does not need it, so it is
+  // PixelRoll's to delete later, from where it is (trash.ts), and no copy any more.
+  if (locked) return void (await s.atomically([...trashStatements(s, [{ connection_id: row.connection_id, path: row.path, size_bytes: row.size_bytes, provider_checksum: row.provider_checksum, locked_until: row.locked_until }], now), ...forget])), { done: true };
 
   try {
     const { adapter, row: connection } = await connectionAdapter(env, ctx, row.connection_id, requestId, { priority: 8 });

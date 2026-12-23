@@ -37,6 +37,7 @@ export const CONTROL_TABLES = {
   storage_rebalance: ["id", "tenant_id", "pool_id", "connection_id", "reason", "state", "after_id", "planned", "moved", "bytes", "freed", "asked_by", "started_at", "finished_at"],
   storage_drain: ["connection_id", "tenant_id", "copies", "started_at", "finished_at"],
   storage_connection_setting: ["connection_id", "tenant_id", "trash_days", "updated_at"],
+  storage_connection_lock: ["connection_id", "tenant_id", "object_lock", "asked_at"],
   storage_scrub_scope: ["run_id", "tenant_id", "connection_id", "reason", "asked_by"],
   storage_scrub_finding: ["run_id", "replica_id", "tenant_id", "connection_id", "asset_id", "state", "found_at", "repaired_at"],
   storage_transfer_file: [

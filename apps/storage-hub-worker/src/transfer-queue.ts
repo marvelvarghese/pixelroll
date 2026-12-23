@@ -285,7 +285,7 @@ export class TransferQueue extends DurableObject<Env> {
     // The bytes PixelRoll was given, not merely the ones the source has now.
     if (!from) return undo(new TransferError("source_changed", "the photo's copies were changed at the same time"));
     if (from.sha256 && from.sha256 !== copied.sha256) return undo(new TransferError("source_damaged", "this copy is not the photo that was uploaded"));
-    const old = t.replaces ? await s.first<{ path: string; size_bytes: number; state: string }>("photos_replica", { id: t.replaces, state: { in: ["missing", "suspect"] } }) : null;
+    const old = t.replaces ? await s.first<{ path: string; size_bytes: number; state: string; locked_until: number | null }>("photos_replica", { id: t.replaces, state: { in: ["missing", "suspect"] } }) : null;
     const id = newId("rep", now);
     const [written] = await s.atomically([
       s.insertWhenStatement(
@@ -295,7 +295,7 @@ export class TransferQueue extends DurableObject<Env> {
       ),
       ...(old ? [s.deleteStatement("photos_replica", { id: t.replaces, state: { in: ["missing", "suspect"] } })] : []),
       // The damaged file is still there. Little use to anyone, but it is somebody's photo: it goes by way of the trash.
-      ...(old?.state === "suspect" ? [...(t.derivative_id ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, created_at: now })] : trashStatements(s, [{ connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, provider_checksum: null }], now))] : []),
+      ...(old?.state === "suspect" ? [...(t.derivative_id ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, created_at: now })] : trashStatements(s, [{ connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, provider_checksum: null, locked_until: old.locked_until }], now))] : []),
       s.insertStatement("photos_change", { id: newId("chg", now), entity: "replica", entity_id: id, op: "upsert", at: now }),
     ]);
     if (written === 0) return undo(new TransferError("source_changed", "the photo was deleted or changed meanwhile"));

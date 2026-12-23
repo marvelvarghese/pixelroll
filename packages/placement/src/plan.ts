@@ -239,8 +239,9 @@ export function evaluate(assetId: string, sizeBytes: number, copies: HeldCopy[],
   const extra: Extra[] = [];
   if (missing.length === 0 && good.size > 0) {
     const may = (c: HeldCopy) => !c.lockedUntil || c.lockedUntil <= now;
-    for (const c of bad) if (may(c)) extra.push({ copyId: c.id, connectionId: c.connectionId, why: "bad" });
-    for (const c of leaving) if (may(c)) extra.push({ copyId: c.id, connectionId: c.connectionId, why: "draining" });
+    // The provider holds a locked file; PixelRoll still need not count on it, and forgets it (removal.ts).
+    for (const c of bad) extra.push({ copyId: c.id, connectionId: c.connectionId, why: "bad" });
+    for (const c of leaving) extra.push({ copyId: c.id, connectionId: c.connectionId, why: "draining" });
     for (const c of free) if (may(c)) extra.push({ copyId: c.id, connectionId: c.connectionId, why: byId.get(c.connectionId)!.role === "spare" ? "spare" : "outside" });
   }
   // What is on a connection being emptied is still a copy until it is gone.

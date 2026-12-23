@@ -290,7 +290,7 @@ export interface PhotoAsset {
   trashedAt: string | null;
   replicaState: ReplicaState;
   /** "2 of 2"; `reason` (a RepairReason) says why there are fewer than wanted. */
-  copies: { verified: number; wanted: number; reason?: RepairReason };
+  copies: { verified: number; wanted: number; reason?: RepairReason; /** Until when its provider refuses to delete one of them (Object Lock). */ lockedUntil?: string };
   createdAt: string;
   /** pending: being made; ready; icon: there is none to make, so the thumbnail route answers with an icon. */
   thumbnail: "pending" | "ready" | "icon";

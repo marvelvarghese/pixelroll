@@ -12,6 +12,8 @@ export type Bucket = FakeS3 & { down?: boolean };
 export async function placementWorld() {
   const w = await photosWorld();
   const buckets = new Map<string, Bucket>();
+  /** Buckets to be made with Object Lock. */
+  const locks = new Set<string>();
   /** Runs before every request to a bucket; may throw, or answer in its place. */
   const hook: { before?: ((host: string, method: string, key: string) => Response | void | Promise<Response | void>) | undefined; /** Runs once the bucket has done it; may throw, as when its answer is lost. */ after?: (() => void) | undefined } = {};
   globalThis.fetch = (async (u: string, i?: RequestInit) => {
@@ -27,7 +29,7 @@ export async function placementWorld() {
 
   /** Connects a bucket at `<name>.test`; the name is its provider too. */
   const bucket = async (name: string, role: StorageConnection["role"], over: Record<string, unknown> = {}): Promise<StorageConnection> => {
-    if (!buckets.has(`${name}.test`)) buckets.set(`${name}.test`, fakeS3({ bucket: "photos", accessKeyId: "AKIAGOOD" }));
+    if (!buckets.has(`${name}.test`)) buckets.set(`${name}.test`, fakeS3({ bucket: "photos", accessKeyId: "AKIAGOOD", lock: locks.has(name) }));
     return w.connect({ label: name, role, rootPath: "pix", credentials: { endpoint: `https://${name}.test`, bucket: "photos", accessKeyId: "AKIAGOOD", secretAccessKey: "secret-secret" }, ...over });
   };
   const on = (name: string) => [...buckets.get(`${name}.test`)!.objects.keys()].filter((k) => !k.includes(".pixelroll/"));
@@ -74,7 +76,7 @@ export async function placementWorld() {
     }
     return out;
   };
-  return { ...w, buckets, hook, bucket, on, originals, settle, settleFor, rows, copies, state, waiting, patch, photo, vouched };
+  return { ...w, buckets, locks, hook, bucket, on, originals, settle, settleFor, rows, copies, state, waiting, patch, photo, vouched };
 }
 export type PlacementWorld = Awaited<ReturnType<typeof placementWorld>>;
 export type HubWorld = Awaited<ReturnType<typeof hubWorld>>;

@@ -65,6 +65,8 @@ export interface StoreResult {
   failed: { connectionId: string; error: string }[];
   /** Why there are fewer copies than wanted, for each that has nowhere to go. */
   reasons?: string[];
+  /** Its policy wants one of them locked at its provider, which the keeper does. */
+  lock?: true;
 }
 
 /** What a policy's rules ask about a photo, before it has a row. */

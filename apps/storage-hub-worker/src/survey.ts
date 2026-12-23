@@ -2,7 +2,7 @@ import type { RepairReason } from "@saas/contracts/placement";
 import { indexScope, type Condition, type IndexScope, type TenantContext } from "@saas/photos-db";
 import type { Env } from "./env.js";
 import { ASSET_COLUMNS, factsOf, type AssetRow } from "./facts.js";
-import { canTake, evaluate, groupsFor, riskOf, ruleFor, watches, type CopyGroup, type Evaluation, type HeldCopy, type Layout, type Spread } from "./placement.js";
+import { canTake, evaluate, groupsFor, rank, riskOf, ruleFor, watches, type LockRule, type CopyGroup, type Evaluation, type HeldCopy, type Layout, type Spread } from "./placement.js";
 
 // Looking at photos: which copies each has, against those it should have
 // (packages/placement, `evaluate`), and what that means for the repair queue
@@ -40,6 +40,8 @@ export interface Look {
   made: Item[];
   /** Copies a rebalance wants somewhere else, or gone (`photos_copy_move`). */
   moves: { replicaId: string; to: string | null; rebalanceId: string }[];
+  /** The copy that is to be locked at its provider, and how; none when it is, or cannot be. */
+  lock: { copy: CopyRow; rule: LockRule } | null;
   /** A made file no copy is left of: the pipeline makes it again. */
   remake: boolean;
 }
@@ -66,6 +68,7 @@ export function reasonOf(l: Look): RepairReason | null {
     if (e.held >= e.wanted) return "copy_moving";
     return copies.some((c) => c.state === "missing") ? "copy_missing" : copies.some((c) => c.state === "suspect") ? "copy_damaged" : "copy_wanted";
   }
+  if (l.lock) return "lock_wanted";
   if (l.moves.length || removable(l.original).length || l.original.leaving.length) return "copy_moving";
   return l.remake || l.made.some((m) => makeable(m).length || removable(m).length || m.leaving.length) ? "thumbnails" : null;
 }
@@ -88,6 +91,20 @@ function madeGroups(layout: Layout, asset: AssetRow, albums: readonly string[], 
   const going = new Set(original.e.extra.map((x) => x.copyId));
   const beside = layout.conns.filter((c) => c.state !== "draining" && original.copies.some((o) => o.connection_id === c.id && o.state === "ok" && !going.has(o.id)) && (canTake(c, rows[0]!.size_bytes) || rows.some((r) => r.connection_id === c.id && r.state === "ok"))).map((c) => c.id);
   return { groups: beside.length ? [{ from: beside, count: beside.length }] : [], spread: null };
+}
+
+/**
+ * One copy in the rule's pool is locked, once. It counts from when it was locked,
+ * so days that were changed since are for photos locked from then on. A copy that
+ * was made anew is locked anew.
+ */
+function toLock(layout: Layout, assetId: string, copies: CopyRow[], rule: LockRule | undefined): Look["lock"] {
+  const members = rule ? (layout.pools.get(rule.pool)?.members ?? []) : [];
+  const there = copies.filter((c) => members.includes(c.connection_id));
+  if (!rule || there.some((c) => c.locked_until !== null && c.state === "ok")) return null;
+  const may = layout.conns.filter((c) => c.state === "active" && (c.mode === "rw" || c.mode === "append") && layout.lockable.get(c.id) !== false && there.some((r) => r.connection_id === c.id && r.state === "ok"));
+  const first = rank(assetId, may)[0];
+  return first ? { copy: there.find((r) => r.connection_id === first.id)!, rule } : null;
 }
 
 export async function albumsOf(s: IndexScope, layout: Layout, assetIds: string[]): Promise<(assetId: string) => string[]> {
@@ -119,7 +136,7 @@ export async function look(env: Env, ctx: TenantContext, layout: Layout, assets:
       const m = madeGroups(layout, asset, albums(asset.id), original, rows, now);
       return { derivative: { id: d.id, kind: d.kind, mime: d.mime ?? "application/octet-stream" }, copies: rows, groups: m.groups, spread: m.spread, e: evaluate(asset.id, rows[0]!.size_bytes, held(rows), layout.conns, m.groups, m.spread, now), leaving: rows.filter((c) => c.state === "draining") };
     });
-    return { asset, original, moves: mine, made: made.filter((x) => x.e.state !== "lost"), remake: made.some((x) => x.e.state === "lost") && original.e.state !== "lost" };
+    return { asset, original, lock: toLock(layout, asset.id, copies, by.lock), moves: mine, made: made.filter((x) => x.e.state !== "lost"), remake: made.some((x) => x.e.state === "lost") && original.e.state !== "lost" };
   });
 }
 

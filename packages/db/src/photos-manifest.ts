@@ -101,6 +101,13 @@ export const photosControlManifest: MigrationManifest = {
       description: "What the owner of a connection set for it: how long its trash is kept",
     },
     {
+      id: "photos_control_014_object_lock",
+      context: "storage",
+      path: "photos-control/014_object_lock/up.sql",
+      checksum: "06fe60e654c15a73e6d991e617e93b9234fc53f9593196f2cf3efb351085bb98",
+      description: "Whether a connection's bucket has Object Lock",
+    },
+    {
       id: "photos_control_020_shared_links",
       context: "photos",
       path: "photos-control/020_shared_links/up.sql",

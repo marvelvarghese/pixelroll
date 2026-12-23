@@ -110,6 +110,25 @@ export interface AdapterCapabilities {
   rateLimitHint: { requestsPerSecond: number; concurrency: number };
 }
 
+/** governance: an account with a special permission can still take it off. compliance: nobody can, the account's owner included, until it ends. */
+export type LockMode = "governance" | "compliance";
+
+/**
+ * Object Lock: a file its provider will not delete before a date, whoever asks.
+ * A lock is on a version of a file. Deleting or writing over the name still
+ * "works" and hides that version, which `recover` brings back.
+ */
+export interface ObjectLock {
+  /** Is it switched on for this bucket? That is done when a bucket is made. */
+  enabled(): Promise<boolean>;
+  /** Until when the file is held, as the provider says it; null when it is not. */
+  get(path: string): Promise<{ until: number; mode: LockMode } | null>;
+  /** Holds it until then at least, and returns what `get` now says. Cannot be shortened. */
+  set(path: string, until: number, mode: LockMode): Promise<{ until: number; mode: LockMode }>;
+  /** Makes the version with this checksum the file again. False when there is no such version. */
+  recover(path: string, providerChecksum: string): Promise<boolean>;
+}
+
 export interface StorageAdapter {
   /** Manifest id, e.g. "s3-compatible", "google-drive". */
   readonly provider: string;
@@ -147,6 +166,8 @@ export interface StorageAdapter {
    * no longer knows fails with `cursor_expired`: list everything again.
    */
   changes?(cursor: string | null): Promise<ChangePage>;
+  /** With `capabilities.objectLock`. */
+  lock?: ObjectLock;
   /** With `capabilities.presign`: a URL that needs no credential. `path` is as `put` returns it. */
   presign?(path: string, opts: PresignOptions): Promise<string>;
 }

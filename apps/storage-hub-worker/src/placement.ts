@@ -29,6 +29,8 @@ export interface Layout {
   /** By id. */
   policies: ReadonlyMap<string, PolicyRules>;
   defaultPolicyId: string | null;
+  /** Whether each connection's bucket has Object Lock, where that is known. */
+  lockable: Map<string, boolean>;
   /** The policy a library follows; null: by role. */
   policyOf(libraryId: string): PolicyRules | null;
 }
@@ -70,15 +72,16 @@ export async function poolsOf(env: Env, ctx: TenantContext): Promise<Map<string,
 
 export async function layoutOf(env: Env, ctx: TenantContext): Promise<Layout> {
   const scope = controlScope(env, ctx);
-  const [conns, pools, policies, setting, libraries] = await Promise.all([
+  const [conns, pools, policies, setting, libraries, own] = await Promise.all([
     liveConnections(env, ctx),
     poolsOf(env, ctx),
     scope.select<{ id: string; rules: string }>("storage_policy", {}, { columns: ["id", "rules"] }),
     scope.first<{ default_policy_id: string | null }>("storage_setting"),
     scope.select<{ id: string; policy_id: string }>("photos_library", { policy_id: { not: null } }, { columns: ["id", "policy_id"] }),
+    scope.select<{ connection_id: string; object_lock: number }>("storage_connection_lock", {}, { columns: ["connection_id", "object_lock"] }),
   ]);
   const byId = new Map(policies.map((p) => [p.id, JSON.parse(p.rules) as PolicyRules]));
   const named = new Map(libraries.map((l) => [l.id, l.policy_id]));
   const defaultPolicyId = setting?.default_policy_id ?? null;
-  return { conns, pools, policies: byId, defaultPolicyId, policyOf: (libraryId) => byId.get(named.get(libraryId) ?? "") ?? byId.get(defaultPolicyId ?? "") ?? null };
+  return { conns, pools, policies: byId, defaultPolicyId, lockable: new Map(own.map((r) => [r.connection_id, r.object_lock === 1])), policyOf: (libraryId) => byId.get(named.get(libraryId) ?? "") ?? byId.get(defaultPolicyId ?? "") ?? null };
 }

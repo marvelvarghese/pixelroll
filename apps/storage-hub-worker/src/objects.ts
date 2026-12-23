@@ -1,4 +1,4 @@
-import { contextForTenant, controlScope, type TenantContext } from "@saas/photos-db";
+import { contextForTenant, controlScope, indexScope, type TenantContext } from "@saas/photos-db";
 import { AdapterError, readFirst, type StorageAdapter } from "@saas/storage-adapters";
 import { adapterForRow, CustodyError, mintCredential } from "./custody.js";
 import type { Env } from "./env.js";
@@ -119,6 +119,7 @@ export async function handleObject(request: Request, env: Env, tenantId: string,
       const path = url.searchParams.get("path") ?? "";
       if (!path || path.length > 512) return errorResponse("validation_failed", "Invalid path", 400, requestId);
       if (row.mode !== "rw") return errorResponse("connection_read_only", "Connection does not take deletes", 409, requestId);
+      if ((await indexScope(env, ctx).count("photos_replica", { connection_id: connectionId, path, locked_until: { gt: Date.now() } })) > 0) return errorResponse("locked", "This copy is locked against removal", 409, requestId);
       await adapter.delete(path);
       const bytes = Number(url.searchParams.get("size") ?? 0);
       if (Number.isSafeInteger(bytes)) await giveBack(env, ctx, connectionId, bytes);
