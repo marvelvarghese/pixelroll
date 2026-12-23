@@ -81,7 +81,7 @@ describe("asset pipeline", () => {
     const { env, s, assetId, tenantId, puts } = await seed();
     const p = { tenantId, assetId };
     const loaded = (await loadStep(env, p))!;
-    expect(loaded.replicas).toHaveLength(2);
+    expect(loaded.beside).toHaveLength(2);
     const out = await finish(env, p, loaded);
     expect(puts.map((x) => new URL(x.url).searchParams.get("key"))).toEqual([
       `.photos/${assetId}/thumb.webp`, `.photos/${assetId}/thumb.webp`, `.photos/${assetId}/preview.webp`, `.photos/${assetId}/preview.webp`,

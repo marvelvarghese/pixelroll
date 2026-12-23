@@ -39,11 +39,11 @@ export async function putObject(hub: Fetcher, tenantId: string, connectionId: st
   return ((await res.json()) as { data: StoredObject }).data;
 }
 
-export async function readFirst(hub: Fetcher, tenantId: string, replicas: { connectionId: string; path: string }[], requestId: string, priority?: StoragePriority, range?: { offset: number; length: number }): Promise<Response> {
+export async function readFirst(hub: Fetcher, tenantId: string, from: Sources, requestId: string, priority?: StoragePriority, range?: { offset: number; length: number }): Promise<Response> {
   const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/objects:read-first`, {
     method: "POST",
     headers: headers(requestId, { "content-type": "application/json", ...pace(priority) }),
-    body: JSON.stringify({ replicas, ...(range ? { range } : {}) }),
+    body: JSON.stringify({ replicas: from.replicas, ...(from.shards ? { shards: from.shards } : {}), ...(range ? { range } : {}) }),
   });
   if (!res.ok) return fail(res);
   return res;
@@ -67,6 +67,19 @@ export interface StoreResult {
   reasons?: string[];
   /** Its policy wants one of them locked at its provider, which the keeper does. */
   lock?: true;
+  /** Its policy wants it cut into shards, which the keeper does too. */
+  shards?: true;
+}
+/** One of a photo's shards, for `readFirst`. */
+export interface ShardFile {
+  connectionId: string;
+  path: string;
+  index: number;
+}
+/** Where a file can be read: whole copies, or shards of it. */
+export interface Sources {
+  replicas: { connectionId: string; path: string }[];
+  shards?: { k: number; m: number; sizeBytes: number; sha256: string; pieces: ShardFile[] };
 }
 
 /** What a policy's rules ask about a photo, before it has a row. */

@@ -29,8 +29,8 @@ export async function recheckInAlbum(env: Env, ctx: TenantContext, s: IndexScope
 /** A photo that was stored with fewer copies than it should have, and why. */
 export function short(s: IndexScope, asset: { id: string; library_id: string }, stored: StoreResult, now: number): D1PreparedStatement[] {
   const [held, missing] = [stored.copies.length, stored.wanted - stored.copies.length];
-  if (missing <= 0 && !stored.lock) return [];
-  if (missing <= 0) return [s.upsertStatement("photos_repair", ["asset_id"], { asset_id: asset.id, library_id: asset.library_id, risk: 30, held, missing: 0, reason: "lock_wanted", attempts: 0, not_before: 0, updated_at: now })];
+  if (missing <= 0 && !stored.lock && !stored.shards) return [];
+  if (missing <= 0) return [s.upsertStatement("photos_repair", ["asset_id"], { asset_id: asset.id, library_id: asset.library_id, risk: 30, held, missing: stored.shards ? 1 : 0, reason: stored.shards ? "shards_wanted" : "lock_wanted", attempts: 0, not_before: 0, updated_at: now })];
   return [s.upsertStatement("photos_repair", ["asset_id"], { asset_id: asset.id, library_id: asset.library_id, risk: held === 1 ? 5 : 20, held, missing, reason: stored.reasons?.[0] ?? "copy_wanted", attempts: 0, not_before: 0, updated_at: now })];
 }
 

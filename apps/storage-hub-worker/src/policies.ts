@@ -4,10 +4,11 @@ import { audit } from "./alerts.js";
 import { tenant, type Actor } from "./connections.js";
 import type { Env } from "./env.js";
 import { ASSET_COLUMNS, factsOf, type AssetRow } from "./facts.js";
+import { planOf } from "./dry-run.js";
 import { errorResponse, successResponse } from "./http.js";
 import { lockable } from "./lock.js";
 import { wakeKeeper } from "./keeper.js";
-import { groupsFor, layoutOf, parsePolicy, place, warnings, type Layout, type PolicyRules } from "./placement.js";
+import { groupsFor, layoutOf, parsePolicy, warnings, type Layout, type PolicyRules } from "./placement.js";
 
 // Policies (placement design §2, grand design §1.4): where a library's photos
 // go, as ordered rules. Any member may read them, because the owner of a library
@@ -182,9 +183,9 @@ async function dryRun(env: Env, ctx: TenantContext, layout: Layout, policy: Poli
   // As if nothing were stored yet, but as full as things are.
   const assets = rows.map((r): PlannedAsset => {
     const by = groupsFor(policy, factsOf(r, inAlbums.filter((a) => a.asset_id === r.id).map((a) => a.album_id)), layout.pools, layout.conns, now);
-    return { assetId: r.id, rule: by.rule, ...place(r.id, r.size_bytes, layout.conns, by.groups, by.spread) };
+    return { assetId: r.id, rule: by.rule, ...planOf(r.id, r.size_bytes, layout.conns, by, layout.pools) };
   });
   const byConnection: Record<string, number> = {};
-  for (const t of assets.flatMap((a) => a.targets)) byConnection[t] = (byConnection[t] ?? 0) + 1;
+  for (const t of assets.flatMap((a) => [...a.targets, ...(a.shards ?? []).filter((x) => x !== null)])) byConnection[t] = (byConnection[t] ?? 0) + 1;
   return { assets, byConnection, underReplicated: assets.filter((a) => a.underReplicated).length, spilled: assets.reduce((n, a) => n + a.spilled, 0), warnings: warnings(policy, layout.pools, layout.conns) };
 }

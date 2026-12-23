@@ -5,6 +5,7 @@ import { editsOf, overlay, placing, withEdits } from "./edits.js";
 import { makeClip, makeStills, needsClip, type MadeFile, type NoStill } from "./derive.js";
 import type { Env } from "./env.js";
 import { pairLivePhoto } from "./live.js";
+import { sourcesOf } from "./assets.js";
 import { storedOriginal, type Original } from "./original.js";
 import { putObject } from "./storage-client.js";
 import { ensureTags, tagName } from "./tags.js";
@@ -44,7 +45,8 @@ interface AssetRow {
 
 export interface Loaded {
   asset: AssetRow;
-  replicas: { connectionId: string; path: string }[];
+  /** Connections that what is made of it is written to. */
+  beside: string[];
 }
 
 export interface WrittenFile {
@@ -76,22 +78,25 @@ export async function loadStep(env: Env, p: PipelineParams, now = Date.now()): P
   const s = await scopeFor(env, p.tenantId);
   const asset = await s.first<AssetRow>("photos_asset", { id: p.assetId, pipeline_state: { not: "done" } });
   if (!asset) return null;
-  const reps = await s.select<{ connection_id: string; path: string }>("photos_replica", { asset_id: p.assetId, state: "ok" }, { columns: ["connection_id", "path"] });
+  const { replicas, shards } = (await sourcesOf(s, [p.assetId])).get(p.assetId)!;
   const job = await s.first<{ attempts: number }>("photos_job", { asset_id: p.assetId, kind: PIPELINE });
   await s.atomically([
     s.updateStatement("photos_asset", { id: p.assetId }, { pipeline_state: "running" }),
     s.upsertStatement("photos_job", ["asset_id", "kind"], { asset_id: p.assetId, kind: PIPELINE, library_id: asset.library_id, state: "running", attempts: (job?.attempts ?? 0) + 1, reason: null, updated_at: now }),
   ]);
-  return { asset, replicas: reps.map((r) => ({ connectionId: r.connection_id, path: r.path })) };
+  // Where what is made of it goes: beside its copies, or where some of its shards are.
+  return { asset, beside: [...new Set((replicas.length ? replicas : (shards?.pieces.slice(0, 2) ?? [])).map((r) => r.connectionId))] };
 }
 
-function originalOf(env: Env, p: PipelineParams, l: Loaded, requestId: string): Original {
-  if (l.replicas.length === 0) throw new Error("no copy is reachable");
-  return storedOriginal(env, p.tenantId, l.replicas, l.asset.size_bytes, l.asset.mime, requestId);
+/** Looked up at each step: a photo can be cut into shards, or a copy moved, while this runs. */
+async function originalOf(env: Env, p: PipelineParams, l: Loaded, requestId: string): Promise<Original> {
+  const from = (await sourcesOf(await scopeFor(env, p.tenantId), [p.assetId])).get(p.assetId)!;
+  if (from.replicas.length === 0 && !from.shards) throw new Error("no copy is reachable");
+  return storedOriginal(env, p.tenantId, from, l.asset.size_bytes, l.asset.mime, requestId);
 }
 
 export async function metadataStep(env: Env, p: PipelineParams, l: Loaded, requestId: string): Promise<MediaMetadata | null> {
-  return readMetadata(originalOf(env, p, l, requestId).source, l.asset.mime);
+  return readMetadata((await originalOf(env, p, l, requestId)).source, l.asset.mime);
 }
 
 /** Where a file made before is on each connection, by kind: run again, the new one is written over it. */
@@ -110,7 +115,7 @@ async function store(env: Env, p: PipelineParams, l: Loaded, files: MadeFile[], 
     const key = `.photos/${p.assetId}/${f.kind}${f.mime === "video/mp4" ? ".mp4" : ".webp"}`;
     const copies: WrittenFile["copies"] = [];
     let failed: unknown;
-    for (const { connectionId } of l.replicas) {
+    for (const connectionId of l.beside) {
       try {
         const s = await putObject(env.STORAGE_HUB_WORKER!, p.tenantId, connectionId, key, f.bytes, f.mime, requestId, "background", before(f.kind, connectionId));
         copies.push({ connectionId, path: s.path, providerChecksum: s.providerChecksum, checksumKind: s.checksumKind });
@@ -125,13 +130,13 @@ async function store(env: Env, p: PipelineParams, l: Loaded, files: MadeFile[], 
 }
 
 export async function stillsStep(env: Env, p: PipelineParams, l: Loaded, meta: MediaMetadata | null, requestId: string): Promise<StillsResult> {
-  const made = await makeStills(env, originalOf(env, p, l, requestId), meta);
+  const made = await makeStills(env, await originalOf(env, p, l, requestId), meta);
   if (made.still === "icon") return { still: "icon", reason: made.reason, width: null, height: null, files: [] };
   return { still: "ready", reason: null, width: made.width || null, height: made.height || null, files: await store(env, p, l, made.files, requestId) };
 }
 
 export async function clipStep(env: Env, p: PipelineParams, l: Loaded, meta: MediaMetadata, requestId: string): Promise<WrittenFile | null> {
-  const clip = await makeClip(env, originalOf(env, p, l, requestId), meta);
+  const clip = await makeClip(env, await originalOf(env, p, l, requestId), meta);
   return clip ? (await store(env, p, l, [clip], requestId))[0]! : null;
 }
 

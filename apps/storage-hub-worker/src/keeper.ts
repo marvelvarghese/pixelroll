@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { extensionOf } from "@saas/media";
+import { shardBytes } from "@saas/storage-adapters";
 import { bytesByConnection, contextForTenant, controlScope, indexScope, type TenantContext } from "@saas/photos-db";
 import { audit } from "./alerts.js";
 import type { Env } from "./env.js";
@@ -9,7 +10,8 @@ import { DEFAULT_POOL, layoutOf, type Layout } from "./placement.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { lockCopy, recoverLocked } from "./lock.js";
 import { dropMoves, movedOne, rebalanceStep } from "./rebalance.js";
-import { removeCopy } from "./removal.js";
+import { removeCopy, wholeStand } from "./removal.js";
+import { removeShard } from "./shards.js";
 import { healed, scrubPage, type ScrubJob } from "./scrub.js";
 import { assetPage, look, makeable, note, reasonOf, removable, unmade, type CopyRow, type Item, type Look } from "./survey.js";
 import { trashDueAt, trashStep } from "./trash.js";
@@ -289,7 +291,10 @@ export class PlacementKeeper extends DurableObject<Env> {
     };
     const d = new Date(asset.taken_at);
     const name = `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${asset.id}${extensionOf(asset.mime)}`;
-    if (makeable(original).length) {
+    if (makeable(original).length || l.shards?.plan.missing.some((m) => m.target)) {
+      // Without a whole copy left to copy from, it is put together from its shards; and those are made from whatever there is.
+      const pieces = this.pieces(layout, l, name, hurt);
+      if (pieces.length) return pieces;
       return of(original, name, hurt ? (original.e.held <= 1 ? 4 : 5) : 8);
     }
     const moves = unmade(l);
@@ -298,11 +303,37 @@ export class PlacementKeeper extends DurableObject<Env> {
     return l.made.flatMap((m) => of(m, `.photos/${asset.id}/${m.derivative!.kind}${m.derivative!.mime === "video/mp4" ? ".mp4" : ".webp"}`, 9));
   }
 
+  /** What is to be made of a photo's shards, or from them. */
+  private pieces(layout: Layout, l: Look, name: string, hurt: boolean): NewTransfer[] {
+    const { asset, original, shards } = l;
+    if (!shards) return [];
+    const usable = new Map(layout.conns.filter((c) => c.state !== "paused").map((c) => [c.id, c]));
+    const whole = original.copies.find((c) => c.state === "ok" && usable.has(c.connection_id));
+    const readable = shards.rows.filter((r) => r.state === "ok" && usable.has(r.connection_id));
+    const enough = shards.cut !== null && new Set(readable.map((r) => r.shard_index)).size >= shards.k;
+    const from = whole ?? (enough ? readable[0] : undefined);
+    if (!from) return [];
+    const unique = () => crypto.randomUUID().slice(0, 8);
+    const base = { from: from.connection_id, ref: from.path, copy: { assetId: asset.id, derivativeId: null, checksumSha1: asset.checksum_sha1 } };
+    const make = (target: string, index: number | null, targetName: string, sizeBytes: number, replaces: string | null, kind: NewTransfer["kind"], priority: number): NewTransfer => {
+      usable.get(target)!.usedBytes += sizeBytes;
+      return { kind, priority, from: base.from, ref: base.ref, to: target, name: targetName, targetName, sizeBytes, copy: { ...base.copy, replaces }, shard: { index, k: shards.k, m: shards.m } };
+    };
+    // A whole copy from a whole copy is a plain copy, and is made as any other.
+    if (original.e.missing.length) return whole ? [] : makeable(original).map((m) => make(m.target!, null, name.replace(/(\.[a-z0-9]+)?$/, (ext) => `-${unique()}${ext}`), asset.size_bytes, m.replaces, "repair", 4));
+    const bad = hurt || shards.rows.some((r) => r.state === "missing" || r.state === "suspect");
+    const leaving = shards.rows.some((r) => usable.get(r.connection_id)?.state === "draining");
+    const wanted = shards.plan.missing.filter((m) => m.target);
+    // The first one finds out what all of them are to be, so it goes alone.
+    return (shards.cut ? wanted : wanted.slice(0, 1)).map((m) => make(m.target!, m.index, `.photos/shards/${asset.id}/${m.index + 1}of${shards.k + shards.m}-${unique()}`, shardBytes({ k: shards.k, sizeBytes: asset.size_bytes }), m.replaces, leaving && !bad ? "drain" : "repair", bad ? (original.e.state === "last_copy" ? 4 : 5) : 8));
+  }
+
   /** Emptied connections, said once each. */
   private async drained(ctx: TenantContext): Promise<void> {
     const c = controlScope(this.env, ctx);
     for (const d of await c.select<{ connection_id: string }>("storage_drain", { finished_at: null }, { columns: ["connection_id"] })) {
       if ((await indexScope(this.env, ctx).count("photos_replica", { connection_id: d.connection_id, state: { in: ["ok", "suspect", "missing", "pending"] } })) > 0) continue;
+      if ((await indexScope(this.env, ctx).count("photos_shard", { connection_id: d.connection_id, state: { not: "draining" } })) > 0) continue;
       if ((await c.update("storage_drain", { connection_id: d.connection_id, finished_at: null }, { finished_at: Date.now() })) === 0) continue;
       const row = await c.first<{ id: string; label: string; provider: string }>("storage_connection", { id: d.connection_id, state: "draining" });
       if (row) await audit(this.env, ctx, "storage.connection.drained", row, `Storage connection "${row.label}" holds no photos any more and can be removed`);
@@ -313,6 +344,7 @@ export class PlacementKeeper extends DurableObject<Env> {
   private async clear(ctx: TenantContext, layout: Layout, l: Look, budget: { left: number }): Promise<Cleared> {
     const now = Date.now();
     let outcome: Cleared = "stuck";
+    let silent = false;
     // What was made from a photo goes with the copy it is beside, before it.
     for (const i of [...l.made, l.original]) {
       const ids = new Set(removable(i, i.derivative ? [] : l.moves).map((x) => x.copyId));
@@ -320,16 +352,39 @@ export class PlacementKeeper extends DurableObject<Env> {
       for (const row of go) {
         budget.left -= 25;
         // One made file is as good as another, and can be made again: any one left will do.
-        const by = i.derivative ? { groups: [], spread: null } : { groups: i.groups, spread: i.spread };
+        const by = i.derivative ? { groups: [], spread: null } : { groups: i.groups, spread: i.spread, ...(l.shards?.wanted ? { shards: { alone: l.shards.alone } } : {}) };
         const r = await removeCopy(this.env, ctx, layout, row, row.size_bytes, by, `keeper_${l.asset.id}`, now);
-        if (!r.done) return r.why === "copies_missing" ? "again" : r.why === "unreachable" ? "unreachable" : outcome;
+        if (!r.done && r.why === "copies_missing") return "again";
+        if (!r.done) {
+          // Another of its copies may be on a connection that does answer.
+          if (r.why === "unreachable") silent = true;
+          continue;
+        }
         outcome = "removed";
         if (row.state !== "ok") await healed(this.env, ctx, row.id);
         const move = l.moves.find((m) => m.replicaId === row.id);
         if (move) await movedOne(this.env, ctx, move.rebalanceId, row);
       }
     }
-    return outcome;
+    if (l.shards) {
+      const { shards } = l;
+      let gone = 0;
+      const go = [...shards.rows.filter((r) => r.state === "draining"), ...shards.extra];
+      for (const row of go) {
+        budget.left -= 15;
+        const whole = () => wholeStand(this.env, ctx, layout, l.asset.id, l.asset.size_bytes, { groups: l.original.groups, spread: l.original.spread }, `keeper_${l.asset.id}`, now);
+        const r = await removeShard(this.env, ctx, layout, row, { kept: shards.wanted, whole, last: !shards.wanted && gone === shards.rows.length - 1 }, `keeper_${l.asset.id}`, now);
+        if (!r.done && r.why === "copies_missing") return "again";
+        if (!r.done) {
+          silent = true;
+          continue;
+        }
+        gone++;
+        outcome = "removed";
+        if (row.state !== "ok") await healed(this.env, ctx, row.id);
+      }
+    }
+    return silent && outcome !== "removed" ? "unreachable" : outcome;
   }
 
   /** No copy is left of a thumbnail or a clip: the pipeline makes them again, from the photo. photos-worker's daily sweep starts it. */

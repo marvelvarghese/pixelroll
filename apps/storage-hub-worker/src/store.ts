@@ -41,7 +41,10 @@ export async function handleStore(request: Request, env: Env, tenantId: string, 
   const layout = await layoutOf(env, ctx);
   if (layout.conns.length === 0) return errorResponse("no_connections", "Add a storage connection before uploading", 409, requestId);
   const about = readFacts(q.get("facts"), body.byteLength);
-  const by = about ? groupsFor(layout.policyOf(about.libraryId), about.facts, layout.pools, layout.conns, Date.now()) : { groups: roleGroups(layout.conns), spread: "provider" as const, lock: undefined };
+  const by = about ? groupsFor(layout.policyOf(about.libraryId), about.facts, layout.pools, layout.conns, Date.now()) : { groups: roleGroups(layout.conns), spread: "provider" as const, lock: undefined, erasure: undefined };
+  // It is cut into shards afterwards (shards.ts). Until then it is as safe as any
+  // other photo: two whole copies, on connections that will have shards of it.
+  const groups = by.erasure && by.groups.length === 0 ? [{ from: layout.pools.get(by.erasure.pool)?.members ?? [], count: 2, pool: by.erasure.pool }] : by.groups;
 
   // What is known of the connections changes as they answer: one that is full or
   // does not take the file is passed over, and its copy goes to the next, or to
@@ -53,7 +56,7 @@ export async function handleStore(request: Request, env: Env, tenantId: string, 
   let spilled = 0;
   for (let round = 0; round < ROUNDS; round++) {
     const held = copies.map((c) => ({ id: c.connectionId, connectionId: c.connectionId, state: "ok" as const }));
-    plan = evaluate(assetId, body.byteLength, held, conns, by.groups, by.spread).missing;
+    plan = evaluate(assetId, body.byteLength, held, conns, groups, by.spread).missing;
     const targets = plan.flatMap((m) => (m.target ? [{ id: m.target, spilled: m.spilled }] : []));
     if (targets.length === 0) break;
     await Promise.all(
@@ -72,7 +75,7 @@ export async function handleStore(request: Request, env: Env, tenantId: string, 
   if (copies.length === 0 && failed.size === 0) return errorResponse("under_replicated", "No connection can take this file", 409, requestId, { reasons });
   // Full everywhere is not a failure of ours or the provider's: it says what to do.
   if (copies.length === 0 && [...failed.values()].every((e) => e === "quota_exceeded")) return errorResponse("quota_exceeded", "No connection has room for this file", 409, requestId);
-  return successResponse({ wanted: wantedOf(by.groups), copies, ...(by.lock ? { lock: true } : {}), failed: [...failed].map(([connectionId, error]) => ({ connectionId, error })), spilled, ...(reasons.length ? { reasons } : {}) }, requestId, copies.length ? 201 : 502);
+  return successResponse({ wanted: wantedOf(groups), copies, ...(by.lock ? { lock: true } : {}), ...(by.erasure ? { shards: true } : {}), failed: [...failed].map(([connectionId, error]) => ({ connectionId, error })), spilled, ...(reasons.length ? { reasons } : {}) }, requestId, copies.length ? 201 : 502);
 }
 
 /** One copy, with its bytes reserved first and its content checked against what the provider says it got. */

@@ -74,6 +74,15 @@ export async function placementWorld() {
       const good = body !== undefined && Buffer.from(await crypto.subtle.digest("SHA-256", new Uint8Array(body))).toString("hex") === r.sha256;
       out.set(r.asset_id, (out.get(r.asset_id) ?? 0) + (good ? 1 : 0));
     }
+    // Kept as shards: enough of them that are what the photo was cut into are one more.
+    for (const e of await rows<{ asset_id: string; k: number; sums: string }>("SELECT asset_id, k, sums FROM photos_erasure")) {
+      const right = new Set<number>();
+      for (const h of await rows<{ shard_index: number; connection_id: string; path: string }>("SELECT shard_index, connection_id, path FROM photos_shard WHERE asset_id = ?", e.asset_id)) {
+        const body = buckets.get(`${label.get(h.connection_id)}.test`)?.objects.get(h.path)?.body;
+        if (body && Buffer.from(await crypto.subtle.digest("SHA-256", new Uint8Array(body))).toString("hex") === (JSON.parse(e.sums) as string[])[h.shard_index]) right.add(h.shard_index);
+      }
+      if (right.size >= e.k) out.set(e.asset_id, (out.get(e.asset_id) ?? 0) + 1);
+    }
     return out;
   };
   return { ...w, buckets, locks, hook, bucket, on, originals, settle, settleFor, rows, copies, state, waiting, patch, photo, vouched };

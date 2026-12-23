@@ -108,6 +108,13 @@ export const photosControlManifest: MigrationManifest = {
       description: "Whether a connection's bucket has Object Lock",
     },
     {
+      id: "photos_control_015_shard_transfers",
+      context: "storage",
+      path: "photos-control/015_shard_transfers/up.sql",
+      checksum: "a7c638e74a4d6edf5bed62445cac4be06a7c6fd380131dbdee1f4f78170e6b61",
+      description: "Transfers that make a photo's shards, or a copy from them",
+    },
+    {
       id: "photos_control_020_shared_links",
       context: "photos",
       path: "photos-control/020_shared_links/up.sql",
@@ -175,6 +182,13 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/013_trash_files/up.sql",
       checksum: "37f579bcf48604796c67184fa34ae52988f07c3f9c239780977b3de0766c9a42",
       description: "Files of deleted photos, in the trash folder of the connection they are on",
+    },
+    {
+      id: "photos_index_014_shards",
+      context: "storage",
+      path: "photos-index/014_shards/up.sql",
+      checksum: "7dcb245b6023a5e44e8606a3d0dfe829144ee005bfb9f641becd84b989dc02b6",
+      description: "Photos kept as shards: how each was cut, and where its shards are",
     },
     {
       id: "photos_index_020_asset_media",

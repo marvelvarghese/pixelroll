@@ -31,3 +31,11 @@ Such a bucket keeps every version of a file. What PixelRoll deletes there is onl
 ## A lock was set by mistake
 
 `governance`: an account with `s3:BypassGovernanceRetention` can delete the file in the provider's own tools; PixelRoll never does. `compliance`: nobody can, until its date.
+
+## A photo is to be kept as shards and stays whole
+
+`copies.reason` on the photo says why. `no_connection`: its pool has fewer usable connections than k+m. It keeps its whole copies until every shard is in place.
+
+## Joining shards by hand
+
+Download any k shards of one photo (`.photos/shards/<asset id>/` on each connection, or `.photos/trash/` after it was deleted) into one folder, and run `node packages/storage-adapters/join-shards.mjs <folder> <output file>`. It needs nothing from PixelRoll and checks the result.

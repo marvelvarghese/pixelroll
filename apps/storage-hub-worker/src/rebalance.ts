@@ -107,6 +107,8 @@ export async function rebalanceStep(env: Env, ctx: TenantContext, layout: Layout
       last = null;
       break;
     }
+    // A shard has its place, and there is nothing to be gained by changing it.
+    if (l.shards) continue;
     // One that wants something else first is left for another time.
     if (reasonOf(l) !== null && reasonOf(l) !== "thumbnails") continue;
     const m = moveFor(l.asset.id, l.asset.size_bytes, held(l.original.copies), conns, l.original.groups, l.original.spread, job.connection_id ? { relieve: job.connection_id } : { spread: true, pool: job.pool_id }, now);

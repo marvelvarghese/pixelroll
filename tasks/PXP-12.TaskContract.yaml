@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-12
+  title: "Erasure coding (Reed–Solomon) and shard placement"
+spec:
+  goal: "A policy can keep photos as k+m shards on as many connections, any k of which give the photo back."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/placement/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+  doneWhen:
+    - "Any k of the k+m shards give the file back, for every choice of them; so says a script that shares no code with PixelRoll."
+    - "Each shard is on a connection of its own, on different providers where there are enough."
+    - "A 4+2 photo is rebuilt after two of its six connections are taken away, and read while they are down."
+    - "The whole copy goes only after every shard was read back from its provider and is what the photo was cut into."
+    - "A shard that is made again has to come to the SHA-256 it had; a source that rotted unseen is found out."
+    - "A rule that no longer asks for shards makes the photo whole again before they go."
+    - "Cut off at any step, all of this comes to the same end and the photo can always be put together."
+  gates: []
