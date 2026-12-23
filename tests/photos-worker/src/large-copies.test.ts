@@ -9,14 +9,14 @@ import { data, errorCode, hubWorld, pass, restoreGlobals } from "./hub-world";
 // UploadSession and looks in until they are there. A test's "large" is 1 MB.
 
 const MIB = 1024 * 1024;
-const usual = TransferQueue.large;
+const usual = TransferQueue.largeFrom;
 const realWarn = console.warn;
 beforeEach(() => {
-  TransferQueue.large = MIB;
+  TransferQueue.largeFrom = MIB;
   console.warn = () => undefined;
 });
 afterEach(() => {
-  TransferQueue.large = usual;
+  TransferQueue.largeFrom = usual;
   console.warn = realWarn;
   restoreGlobals();
 });
@@ -116,6 +116,91 @@ it.each(Array.from({ length: 30 }, (_, i) => i + 1))("is finished when the queue
   const [t] = await w.list();
   expect([at, t!.state, t!.error, w.at("c2/clips/long.mov"), w.at("c1/clips/long.mov")]).toEqual([at, "done", null, sha(file), null]);
   expect(w.kept()).toBe(0);
+});
+
+/** Until the session has the whole file, and the queue has not looked. */
+const copiedNotTaken = async (w: Awaited<ReturnType<typeof world>>) => {
+  await w.queue.ring();
+  for (let i = 0; i < 6 && (await w.uploads.ring()); i++) pass(1);
+  pass(2 * 60_000 + 1);
+};
+
+it.each([
+  ["the answer to removing the source is lost", "delete"],
+  ["the file index does not answer after it", "index"],
+  ["the session's answer to letting go is lost", "forget"],
+])("keeps the copy of a move when %s, whatever happens to the transfer then", async (_n, what) => {
+  for (const then of ["go on", "cancel", "pause"]) {
+    const w = await world();
+    await w.start("move");
+    await copiedNotTaken(w);
+    let lost = 0;
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string, i?: RequestInit) => {
+      const res = await real(url, i);
+      if (what === "delete" && i?.method === "DELETE" && url.includes("long.mov") && !url.includes("uploadId") && lost++ === 0) throw new TypeError("connection lost");
+      return res;
+    }) as typeof fetch;
+    const index = w.env.DB_IDX_00 as { prepare: (sql: string) => unknown };
+    const prepare = index.prepare;
+    index.prepare = (sql: string) => {
+      if (what === "index" && sql.startsWith("DELETE FROM storage_file") && lost++ === 0) throw new Error("no answer");
+      return prepare.call(index, sql);
+    };
+    const sessions = w.env.UPLOAD_SESSION as { get: (n: string) => { fetch: (u: string, i?: RequestInit) => Promise<Response> } };
+    const get = sessions.get;
+    sessions.get = (n) => {
+      const stub = get(n);
+      return { fetch: async (u, i) => {
+        const res = await stub.fetch(u, i);
+        if (what === "forget" && String(i?.body).includes('"forget"') && lost++ === 0) throw new Error("no answer");
+        return res;
+      } };
+    };
+    await w.queue.ring();
+    expect(lost).toBeGreaterThan(0);
+    const [{ id, state }] = (await w.list()) as [StorageTransfer];
+    if (then === "cancel" && state === "queued") await w.call(`/storage/transfers/${id}:cancel`, "POST");
+    if (then === "pause") await w.control.prepare("UPDATE storage_connection SET state = 'paused' WHERE id = ?").bind(w.a.id).run();
+    await w.finish();
+    // Longer than a finished file waits for somebody to claim it.
+    pass(30 * 86_400_000);
+    for (let i = 0; i < 3; i++) (await w.queue.ring(), await w.uploads.ring(), pass(86_400_000));
+    expect([what, then, w.at("c2/clips/long.mov"), w.kept()]).toEqual([what, then, sha(file), 0]);
+  }
+});
+
+it("does not touch a file that someone else put under the same name meanwhile", async () => {
+  for (const how of ["finish", "cancel", "source changes"]) {
+    const w = await world();
+    await w.start("copy");
+    await w.queue.ring();
+    const theirs = object(new TextEncoder().encode("somebody's own file"));
+    w.s3.objects.set("c2/clips/long.mov", theirs);
+    if (how === "cancel") {
+      const [{ id }] = (await w.list()) as [StorageTransfer];
+      await w.call(`/storage/transfers/${id}:cancel`, "POST");
+    }
+    if (how === "source changes") w.s3.objects.set("c1/clips/long.mov", object(sampleBytes(file.byteLength + 1, 63)));
+    const t = await w.finish();
+    await w.queue.ring();
+    expect([how, t.state, w.at("c2/clips/long.mov"), w.s3.uploads.size, w.reserved(), w.kept()]).toEqual([how, how === "cancel" ? "canceled" : "failed", sha(theirs.body), 0, 0, 0]);
+    if (how === "finish") expect(t.error).toContain("name_taken");
+  }
+});
+
+it("goes on with a copy when looking in on it fails, however often", async () => {
+  const w = await world();
+  await w.start("copy");
+  await w.queue.ring();
+  const sessions = w.env.UPLOAD_SESSION as { get: (n: string) => unknown };
+  const get = sessions.get;
+  sessions.get = () => ({ fetch: async () => Promise.reject(new Error("the object was reset")) });
+  for (let i = 0; i < 12; i++) await w.round();
+  expect(await w.list()).toMatchObject([{ state: "queued" }]);
+  sessions.get = get;
+  expect(await w.finish()).toMatchObject({ state: "done" });
+  expect(w.uploads.all.size).toBe(1);
 });
 
 it("overwrites nothing, and leaves nothing when it is cancelled on the way", async () => {

@@ -431,7 +431,7 @@ export class BoxAdapter implements StorageAdapter {
       const res = await this.call(this.sessionUrl(u), { method: "DELETE" });
       if (!res.ok && res.status !== 404 && res.status !== 410) throw await this.failed("cancel upload", res);
       await res.body?.cancel();
-      const done = await this.find(u.key);
+      const done = u.exclusive ? null : await this.find(u.key);
       if (done) await this.delete(done.path);
     },
   };

@@ -69,7 +69,7 @@ export interface UploadStatus {
 }
 
 export type UploadOp =
-  | { op: "open"; who: { tenantId: string; connectionId: string }; key: string; sizeBytes: number; contentType: string; reservationId: string | null; origin?: string; source?: { connectionId: string; ref: string } }
+  | { op: "open"; who: { tenantId: string; connectionId: string }; key: string; sizeBytes: number; contentType: string; reservationId: string | null; origin?: string; source?: { connectionId: string; ref: string }; exclusive?: boolean }
   /** `quiet`: stops a request that is still writing first, so that the answer stays true. */
   | { op: "status"; quiet?: boolean }
   | { op: "links"; parts: number[] }
@@ -115,11 +115,15 @@ interface Saved {
   direct: boolean;
   reservationId: string | null;
   claimed: string | null;
+  /** Nothing had its name when it was about to be put together, so what is there after that is this. For `exclusive` uploads. */
+  publishing: boolean;
   stored: StoredObject | null;
   /** How far reading back got, for a file that takes several runs. */
   read: { at: number; hashes: Hashes } | null;
   file: ProvenFile | null;
   error: UploadStatus["error"];
+  /** A proven file under a name that is not ours alone, to be taken away if it is still that file. */
+  remove: StoredObject | null;
   /** The provider still has something to take away. */
   untidy: boolean;
   attempts: number;
@@ -279,10 +283,11 @@ export class UploadSession extends DurableObject<Env> {
     if (!ctx) throw new UploadError(404, "tenant_not_found", "No such tenant");
     const { adapter } = await connectionAdapter(this.env, ctx, op.who.connectionId, "upload_open");
     if (!adapter.resumable || op.sizeBytes > adapter.resumable.maxBytes) throw new UploadError(409, "large_upload_unsupported", "This storage does not take a file this large");
-    const upload = await adapter.resumable.open(op.key, { sizeBytes: op.sizeBytes, contentType: op.contentType, ...(op.origin ? { origin: op.origin } : {}) });
+    const only = op.exclusive ? { exclusive: true } : {};
+    const upload = { ...(await adapter.resumable.open(op.key, { sizeBytes: op.sizeBytes, contentType: op.contentType, ...(op.origin ? { origin: op.origin } : {}), ...only })), ...only };
     this.memory = {
       who: op.who, source: op.source ? { connectionId: op.source.connectionId, ref: op.source.ref, seen: null } : null, phase: "open", upload, offset: 0, tail: 0, hashes: Hashing.start(adapter.capabilities.checksumKind).save(), linked: false, direct: Boolean(adapter.resumable.links) && !op.source,
-      reservationId: op.reservationId, claimed: null, stored: null, read: null, file: null, error: null, untidy: true, attempts: 0, expiresAt: Date.now() + UPLOAD_DAYS * DAY,
+      reservationId: op.reservationId, claimed: null, publishing: false, stored: null, remove: null, read: null, file: null, error: null, untidy: true, attempts: 0, expiresAt: Date.now() + UPLOAD_DAYS * DAY,
     };
     await this.save();
     await this.ctx.storage.setAlarm(op.source ? Date.now() : this.memory.expiresAt);
@@ -321,6 +326,11 @@ export class UploadSession extends DurableObject<Env> {
     const whole = held.bytes >= sizeBytes ? sizeBytes : held.bytes - (held.bytes % partBytes);
     // More than this knows of, where nobody else can have sent it: an answer that
     // was lost. That part is asked for again, so that the hashes stay whole.
+    if (whole < s.offset && s.source) {
+      // The hashes of what was read from the source go with the bytes, and without them nothing says that the copy is the source.
+      await this.giveUp(s, "upload_lost", "The storage provider lost a part of this file; start it again");
+      return null;
+    }
     if (whole < s.offset || (whole > s.offset && s.linked)) {
       s.offset = whole;
       s.tail = 0;
@@ -478,6 +488,7 @@ export class UploadSession extends DurableObject<Env> {
     } catch (err) {
       if (s.phase !== "open") return;
       if (err instanceof UploadError) return this.giveUp(s, err.code, err.message);
+      if (s.upload.exclusive && err instanceof AdapterError && err.code === "conflict") return this.giveUp(s, nameTaken().code, nameTaken().message);
       console.warn(JSON.stringify({ level: "warn", msg: "storage.upload_pull_failed", upload: this.ctx.id?.name ?? null, tenantId: s.who.tenantId, connectionId: source.connectionId, attempt: s.attempts, code: err instanceof AdapterError || err instanceof CustodyError ? err.code : err instanceof Error ? err.name : "unknown" }));
       await this.save();
       await this.ctx.storage.setAlarm(Date.now() + Math.min(6 * 60 * MINUTE, MINUTE * 2 ** (s.attempts - 1)));
@@ -580,6 +591,11 @@ export class UploadSession extends DurableObject<Env> {
     const kind = adapter.capabilities.checksumKind;
     const ours = s.hashes && s.offset === sizeBytes ? Hashing.from(kind, s.hashes).digests() : null;
     if (!s.stored) {
+      if (s.upload.exclusive && !s.publishing && !uploads.publishesWhole) {
+        if (await adapter.find(s.upload.key)) throw nameTaken();
+        s.publishing = true;
+        await this.save();
+      }
       // Where the provider wants to be told, and checks it: what was announced will do.
       s.stored = await uploads.finish(s.upload, ours ?? (s.claimed ? { sha1: s.claimed, own: null } : undefined));
       await this.save();
@@ -652,6 +668,7 @@ export class UploadSession extends DurableObject<Env> {
 
   /** Ends the upload and takes away what the provider holds of it. */
   private async giveUp(s: Saved, code: string, message: string): Promise<void> {
+    if (s.phase === "stored" && s.upload.exclusive) s.remove = s.stored;
     s.phase = "failed";
     s.error = { code, message };
     s.hashes = null;
@@ -671,7 +688,13 @@ export class UploadSession extends DurableObject<Env> {
       s.file = null;
     }
     try {
-      await (await this.provider(s)).uploads.cancel(s.upload);
+      const { adapter, uploads } = await this.provider(s);
+      await uploads.cancel(s.upload);
+      if (s.remove) {
+        const now = await adapter.head(s.remove.path);
+        if (now && now.sizeBytes === s.remove.sizeBytes && now.providerChecksum === s.remove.providerChecksum) await adapter.delete(s.remove.path);
+        s.remove = null;
+      }
       s.untidy = false;
     } catch (err) {
       // A connection that was removed keeps its files: they are its owner's.
@@ -723,6 +746,7 @@ export class UploadSession extends DurableObject<Env> {
   }
 }
 
+const nameTaken = (): UploadError => new UploadError(409, "name_taken", "Another file has that name there");
 const fetching = (): UploadError => new UploadError(409, "upload_fetches_itself", "PixelRoll fetches this file by itself");
 const notOpen = (s: Saved): UploadError =>
   s.phase === "failed" ? new UploadError(410, s.error?.code ?? "upload_failed", s.error?.message ?? "This upload has ended") : new UploadError(409, "upload_complete", "This upload has all its bytes");

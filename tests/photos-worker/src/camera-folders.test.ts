@@ -92,6 +92,26 @@ describe("a camera folder", () => {
     expect([...w.s3.objects.keys()].filter((k) => k.startsWith("c1/") && k.includes("ast_"))).toHaveLength(1);
   }, 120_000);
 
+  it("goes on with the other files when one has no place to go, and fetches each once when two rounds run at once", async () => {
+    const w = await world();
+    await w.appears("Pictures/Camera Roll/A_huge.mp4", video, { sizeBytes: 400 * 1024 ** 3 });
+    await w.appears("Pictures/Camera Roll/B.mp4", video);
+    await w.add();
+    pass(11 * 60_000);
+    const both = await Promise.all([sweepCameraFolders(w.env as never), sweepCameraFolders(w.env as never)]);
+    expect(both.sort()).toEqual([0, 1]);
+    expect(await w.rows()).toHaveLength(1);
+    await w.later(1);
+    expect(await w.rows()).toMatchObject([{ state: "done" }]);
+    // Asked again some hours later, and not every ten minutes.
+    const asked = async () => (await (w.env.DB_IDX_00 as D1Database).prepare("SELECT at FROM photos_camera_file WHERE ref LIKE '%huge%'").first<{ at: number }>())!.at;
+    const first = await asked();
+    await w.later(11, 1);
+    expect(await asked()).toBe(first);
+    await w.later(7 * 60, 1);
+    expect(await asked()).toBeGreaterThan(first);
+  }, 120_000);
+
   it("is for owners and admins, and only while whoever set it up still is one", async () => {
     const w = await world();
     await w.share("usr_viewer", "editor");

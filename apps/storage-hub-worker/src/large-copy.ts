@@ -1,7 +1,6 @@
 import { TransferError, type Copied, type StorageAdapter, type StoredObject } from "@saas/storage-adapters";
 import type { TenantContext } from "@saas/photos-db";
 import type { Env } from "./env.js";
-import { LedgerError } from "./ledger.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { DEFAULT_POOL } from "./store.js";
 import { UPLOAD_DAYS, type UploadOp, type UploadStatus } from "./upload-session.js";
@@ -24,6 +23,9 @@ export interface LargeCopy {
   /** The name it takes at the destination, which no other transfer may take meanwhile. */
   name: string;
   source: StoredObject;
+  at: number;
+  /** Set once the session has let go: the copy is the owner's from then on, and nothing here may delete it. */
+  copied?: Copied & { photo: boolean };
 }
 
 export interface LargeCopies {
@@ -60,14 +62,13 @@ export interface LargeJob {
 }
 
 /**
- * The finished copy; throws `Waiting` until there is one, and what went wrong
- * when there will be none. Null when all of this was done in an earlier run,
- * and only its end was not written down.
+ * The finished copy, which is still the session's; throws `Waiting` until there
+ * is one, and what went wrong when there will be none. Null when an earlier run
+ * did all this, and nothing is known any more but that the copy is there.
  */
 export async function largeCopy(env: Env, ctx: TenantContext, copies: LargeCopies, job: LargeJob): Promise<Copied | null> {
   let mine = await copies.get(job.id);
   if (!mine) {
-    // The session is let go of last, after the copy is recorded.
     if (job.targetRef && (await job.to.adapter.head(job.targetRef))) return null;
     const source = await job.from.adapter.head(job.from.ref);
     if (!source) throw new TransferError("source_gone", "the file is no longer there");
@@ -76,12 +77,10 @@ export async function largeCopy(env: Env, ctx: TenantContext, copies: LargeCopie
     // Its own reservation: the queue's would end long before the copy does.
     const ledger = env.POOL_LEDGER ? ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL) : null;
     const reservationId = ledger ? (await ledger.call<{ id: string }>({ op: "reserve", connectionId: job.to.connectionId, bytes: Math.max(1, source.sizeBytes), ttlMs: (UPLOAD_DAYS + 2) * DAY })).id : null;
-    mine = { session: `${ctx.tenantId}:trf:${job.id}:${crypto.randomUUID()}`, name: job.nameKey, source };
+    mine = { session: `${ctx.tenantId}:trf:${job.id}:${crypto.randomUUID()}`, name: job.nameKey, source, at: Date.now() };
     // Written down first: a session nobody knows of would go on by itself.
     await copies.put(job.id, mine);
-    const opened = await ask(env, mine.session, { op: "open", who: { tenantId: ctx.tenantId, connectionId: job.to.connectionId }, key: job.name, sizeBytes: source.sizeBytes, contentType: job.contentType, reservationId, source: { connectionId: job.from.connectionId, ref: job.from.ref } }).catch((err: unknown) => {
-      throw err instanceof LedgerError ? err : new Waiting();
-    });
+    const opened = await ask(env, mine.session, { op: "open", who: { tenantId: ctx.tenantId, connectionId: job.to.connectionId }, key: job.name, sizeBytes: source.sizeBytes, contentType: job.contentType, reservationId, source: { connectionId: job.from.connectionId, ref: job.from.ref }, exclusive: true });
     if (!("data" in opened)) {
       if (ledger && reservationId) await ledger.call({ op: "release", reservationId }).catch(() => undefined);
       await copies.delete(job.id);
@@ -93,30 +92,49 @@ export async function largeCopy(env: Env, ctx: TenantContext, copies: LargeCopie
   }
   const now = await ask(env, mine.session, { op: "status" });
   if (!("data" in now)) {
-    // Never opened, or forgotten after it was given up: from the start.
-    if (now.code === "upload_not_found") await copies.delete(job.id);
+    if (now.code !== "upload_not_found") throw new Waiting();
+    const stored = job.targetRef && (await job.to.adapter.head(job.targetRef));
+    // It let go of a finished copy, and the answer was lost.
+    if (stored) return { source: mine.source, stored, sha256: "", verifiedBy: "reading", already: true };
+    // It was never opened, or was given up and forgotten: from the start.
+    await copies.delete(job.id);
     throw new Waiting();
   }
   const s = now.data!;
   if (s.phase === "failed") {
     await copies.delete(job.id);
     const { code, message } = s.error ?? { code: "upload_failed", message: "the copy failed" };
-    throw code === "source_gone" || code === "source_changed" ? new TransferError(code, message) : job.refuse(code, message);
+    if (code === "source_gone" || code === "source_changed" || code === "name_taken") throw new TransferError(code, message);
+    // The provider lost a part: another try can succeed.
+    throw code === "upload_lost" ? new Error(code) : job.refuse(code, message);
   }
   if (s.phase !== "stored" || !s.file) throw new Waiting();
   const { path, providerChecksum, checksumKind, sizeBytes, sha1, sha256 } = s.file;
-  if (!sameSha1(mine.source, sha1)) {
-    await endLargeCopy(env, copies, job.id, "drop");
-    throw new TransferError("source_damaged", "the file read is not the one its provider describes");
-  }
+  if (!sameSha1(mine.source, sha1)) throw new TransferError("source_damaged", "the file read is not the one its provider describes");
   // Every byte went through the session, which hashed it and proved what is stored against that.
   return { source: mine.source, stored: { path, providerChecksum, checksumKind, sizeBytes }, sha256: sha256!, verifiedBy: checksumKind === "etag" ? "reading" : "provider", already: false };
 }
 
-/** The transfer has ended: its copy stays and is the owner's (`forget`), or is not wanted (`drop`). */
-export async function endLargeCopy(env: Env, copies: LargeCopies, transferId: string, how: "forget" | "drop"): Promise<void> {
+/**
+ * The copy is recorded: the session lets go of it, and only then may a move
+ * remove the source. While the session had it, giving the transfer up would have
+ * deleted it.
+ */
+export async function handOver(env: Env, copies: LargeCopies, transferId: string, copied: LargeCopy["copied"]): Promise<void> {
+  const mine = await copies.get(transferId);
+  if (!mine || !copied) return;
+  const said = await ask(env, mine.session, { op: "forget" });
+  if (!("data" in said)) throw new Waiting();
+  await copies.put(transferId, { ...mine, copied });
+}
+
+/** The transfer has ended. A copy that was not handed over is not wanted. */
+export async function endLargeCopy(env: Env, copies: LargeCopies, transferId: string): Promise<void> {
   const mine = await copies.get(transferId);
   if (!mine) return;
-  await ask(env, mine.session, { op: how });
+  if (!mine.copied) await ask(env, mine.session, { op: "drop" });
   await copies.delete(transferId);
 }
+
+/** Longer than a session lives: something is wrong that waiting will not mend. */
+export const overdue = (c: LargeCopy): boolean => Date.now() - c.at > (UPLOAD_DAYS + 3) * DAY;

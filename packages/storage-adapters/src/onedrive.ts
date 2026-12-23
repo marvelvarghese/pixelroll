@@ -240,11 +240,12 @@ export class OneDriveAdapter implements StorageAdapter {
   readonly resumable: ResumableUploads = {
     // OneDrive's own limit on one file.
     maxBytes: 250_000_000_000,
+    publishesWhole: true,
     open: async (key, opts) => {
       const res = await this.call(`${this.keyUrl(key)}/createUploadSession`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }),
+        body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": opts.exclusive ? "fail" : "replace" } }),
       });
       if (!res.ok) throw await this.failed("start upload", res);
       const { uploadUrl } = (await res.json()) as { uploadUrl?: string };
@@ -281,7 +282,7 @@ export class OneDriveAdapter implements StorageAdapter {
       // While it is there, whoever has its address can still finish the file.
       if (!res.ok && res.status !== 404 && res.status !== 410) throw await this.failed("cancel upload", res);
       await res.body?.cancel();
-      const o = await this.find(u.key);
+      const o = u.exclusive ? null : await this.find(u.key);
       if (o) await this.delete(o.path);
     },
     links: async (u) => ({ kind: "session", url: this.sessionUrl(u), sendBytes: DIRECT_FRAGMENT }),

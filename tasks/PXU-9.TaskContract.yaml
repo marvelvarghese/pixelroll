@@ -16,7 +16,7 @@ spec:
   doneWhen:
     - "Until an agent takes it up, the video has an icon and plays from its original."
     - "A job goes to one agent at a time, on a lease that ends when the agent is gone."
-    - "Only a picture that opens and an H.264 MP4 without a location are taken from an agent."
+    - "Only a picture that opens and an H.264 MP4 are taken from an agent, and what the MP4 says besides picture and sound is blanked."
     - "People see how many videos wait, and can try failed ones again."
     - "A real thumbnail from a connected agent is PXG-7's to show, when there is an agent."
   gates: []

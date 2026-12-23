@@ -334,7 +334,7 @@ export class WebDavAdapter implements StorageAdapter {
       const res = await this.send("DELETE", this.chunkFolder(u));
       if (!res.ok && res.status !== 404) throw await this.failed("abort upload", res);
       await res.body?.cancel();
-      await this.delete(this.pathFor(u.key));
+      if (!u.exclusive) await this.delete(this.pathFor(u.key));
     },
   };
 

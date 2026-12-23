@@ -264,6 +264,7 @@ const CASES = {
     for (let i = 0; i < 240 && !["done", "failed"].includes(row?.state); i++) {
       // The clock of the test: what waits for minutes is due now.
       await control.batch([control.prepare("UPDATE photos_camera_folder SET checked_at = 0"), control.prepare("UPDATE photos_upload SET updated_at = 0 WHERE state = 'checking'")]);
+      await cron({ cron: "2-59/5 * * * *" });
       await cron({ cron: "*/5 * * * *" });
       await new Promise((r) => setTimeout(r, 1000));
       row = await control.prepare("SELECT state, error, result_id FROM photos_upload WHERE library_id = ? ORDER BY created_at DESC LIMIT 1").bind(libraryId).first();

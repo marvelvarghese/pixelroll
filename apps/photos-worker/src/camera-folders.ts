@@ -30,7 +30,12 @@ const LIBRARY_RE = /^lib_[0-9A-HJKMNP-TV-Z]{26}$/;
 const OURS_RE = /(^|\/)(ast_[0-9A-HJKMNP-TV-Z]{26}|\.photos\/|\.pixelroll)/;
 
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+/** What `startUpload` answers for a file that is someone else's locked photo. */
+const HIDDEN_CODE = "conflict";
+/** Its own, so that it and the uploads' have a Worker's 1,000 requests each. */
+export const CRON_CAMERA = "2-59/5 * * * *";
 const MOST = 20;
 /** The file index itself is some minutes behind. */
 const EVERY_MS = 10 * MINUTE;
@@ -111,7 +116,7 @@ export async function handleCameraFolder(env: Env, org: string, id: string, acto
 export async function sweepCameraFolders(env: Env, now = Date.now()): Promise<number> {
   if (!env.DB_CONTROL || !env.STORAGE_HUB_WORKER) return 0;
   let started = 0;
-  for (const { id, tenantId } of await dueCameraFolders(env, now - EVERY_MS, 50)) {
+  for (const { id, tenantId } of await dueCameraFolders(env, now - EVERY_MS, 10)) {
     try {
       started += await lookThrough(env, tenantId, id, now);
     } catch (err) {
@@ -129,7 +134,8 @@ async function lookThrough(env: Env, tenantId: string, id: string, now: number):
   const c = controlScope(env, ctx);
   const requestId = `camera_${id}`;
   // To the back of the line first, so one that fails does not hold up the rest.
-  await c.update("photos_camera_folder", { id }, { checked_at: now });
+  // Two rounds at once would fetch a file twice: the row goes to the one that finds it as it was.
+  if ((await c.update("photos_camera_folder", { id, state: "on", checked_at: row.checked_at }, { checked_at: now })) === 0) return 0;
 
   // As if they asked now: what they may no longer do is not done for them.
   const role = await orgRole(env.MEMBERSHIP_WORKER, { id: row.user_id, type: row.user_id.startsWith("usr_") ? "user" : "service_principal" }, ctx.orgId, requestId);
@@ -144,7 +150,7 @@ async function lookThrough(env: Env, tenantId: string, id: string, now: number):
 
   let room = UNDER_WAY - (await c.count("photos_upload", { user_id: row.user_id, state: "checking" }));
   let started = 0;
-  const files = await fileIndex(env, ctx, row.connection_id).fresh(row.folder, id, { over: MAX_UPLOAD, before: now - SETTLED_MS, now, limit: 100 });
+  const files = await fileIndex(env, ctx, row.connection_id).fresh(row.folder, id, { over: MAX_UPLOAD, before: now - SETTLED_MS, now, limit: 40 });
   for (const f of files) {
     const note = (upload_id: string | null, attempts: number, retry_at: number | null) =>
       o.s.atomically([o.s.upsertStatement("photos_camera_file", ["tenant_id", "folder_id", "ref"], { folder_id: id, ref: f.ref, version: f.version, upload_id, attempts, retry_at, at: now })]);
@@ -155,13 +161,13 @@ async function lookThrough(env: Env, tenantId: string, id: string, now: number):
       continue;
     }
     if (f.uploadId) {
-      const before = await c.first<{ state: string }>("photos_upload", { id: f.uploadId }, { columns: ["state"] });
+      const before = await c.first<{ state: string; error: string | null }>("photos_upload", { id: f.uploadId }, { columns: ["state", "error"] });
       if (before?.state === "open" || before?.state === "checking") {
         await note(f.uploadId, f.attempts, now + DAY);
         continue;
       }
       // Done, given up by a person, or tried often enough.
-      if (before?.state !== "failed" || f.attempts >= ATTEMPTS) {
+      if (before?.state !== "failed" || f.attempts >= ATTEMPTS || before.error?.includes(`"${HIDDEN_CODE}"`)) {
         await note(f.uploadId, f.attempts, null);
         continue;
       }
@@ -171,8 +177,15 @@ async function lookThrough(env: Env, tenantId: string, id: string, now: number):
     // Some storage tells the SHA-1; elsewhere it is known once the file is read.
     const checksum = f.checksumKind === "sha1" && f.checksum && /^[0-9a-f]{40}$/i.test(f.checksum) ? f.checksum.toLowerCase() : null;
     const got = await startUpload(env, o, row.library_id, { about, sizeBytes: f.sizeBytes, checksum }, null, { connectionId: row.connection_id, ref: f.ref });
-    // No room anywhere, or no storage that takes it: the next round asks again.
-    if (got instanceof Response) break;
+    if (got instanceof Response) {
+      const code = ((await got.json().catch(() => null)) as { error?: { code?: string } } | null)?.error?.code;
+      // The storage does not answer, or there is none: true of every file here.
+      if (got.status >= 500 || code === "no_connections") break;
+      // Too large for what there is, or no room for it: true of this one, and it may change.
+      // Somebody's locked photo is this same file: that is for good, and said to nobody.
+      await note(null, f.attempts, code === HIDDEN_CODE ? null : now + 6 * HOUR);
+      continue;
+    }
     if (got.answer.duplicate) {
       await note(null, f.attempts + 1, null);
       continue;

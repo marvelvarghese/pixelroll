@@ -76,7 +76,7 @@ export function inPieces(a: StorageAdapter, dropFolder: (dir: string) => Promise
     },
     cancel: async (u) => {
       await dropFolder(dir(u));
-      const o = await a.find(u.key);
+      const o = u.exclusive ? null : await a.find(u.key);
       if (o) await a.delete(o.path);
     },
   };

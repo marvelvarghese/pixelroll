@@ -247,7 +247,8 @@ export class AzureBlobAdapter implements StorageAdapter {
       return { ...o, ...(md5 !== null && o.providerChecksum === md5 ? { verified: true } : {}) };
     },
     // Blocks that no file took are dropped by Azure after a week; there is no call for it.
-    cancel: async (u) => this.delete(this.keyFor(u.key)),
+    // Blocks that were never put together go by themselves after a week.
+    cancel: async (u) => (u.exclusive ? undefined : this.delete(this.keyFor(u.key))),
   };
 
   async get(path: string, opts: GetOptions = {}): Promise<Response | null> {

@@ -262,7 +262,7 @@ export class DropboxAdapter implements StorageAdapter {
       return (await this.find(u.key))?.sizeBytes === u.sizeBytes ? { bytes: u.sizeBytes, parts: null } : null;
     },
     finish: async (u) => {
-      const res = await this.content("files/upload_session/finish", { cursor: { session_id: u.ref.session, offset: u.sizeBytes }, commit: this.commit(this.pathFor(u.key)) }, new Uint8Array());
+      const res = await this.content("files/upload_session/finish", { cursor: { session_id: u.ref.session, offset: u.sizeBytes }, commit: { ...this.commit(this.pathFor(u.key)), ...(u.exclusive ? { mode: "add" } : {}) } }, new Uint8Array());
       if (res.ok) return this.stored((await res.json()) as Meta);
       const err = await this.failed("finish upload", res);
       // Finished before, and the answer was lost.
@@ -272,7 +272,7 @@ export class DropboxAdapter implements StorageAdapter {
     },
     // Dropbox has no call for dropping a session: it shows nowhere, and ends after a week.
     cancel: async (u) => {
-      const done = await this.find(u.key);
+      const done = u.exclusive ? null : await this.find(u.key);
       if (done) await this.delete(done.path);
     },
   };

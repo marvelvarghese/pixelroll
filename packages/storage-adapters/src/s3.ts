@@ -307,7 +307,7 @@ export class S3Adapter implements StorageAdapter {
       const res = await this.send("DELETE", this.partUrl(path, { uploadId: u.ref.uploadId! }));
       if (!res.ok && res.status !== 404) throw await this.failed("abort upload", res);
       await res.body?.cancel();
-      await this.delete(path);
+      if (!u.exclusive) await this.delete(path);
     },
     links: async (u, parts) => {
       const now = this.now();

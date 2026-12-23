@@ -310,6 +310,7 @@ export class DriveAdapter implements StorageAdapter {
   readonly resumable: ResumableUploads = {
     // Drive's own limit on one file is 5 TB.
     maxBytes: 5_000_000_000_000,
+    publishesWhole: true,
     open: async (key, opts) => {
       checkKey(this.provider, key);
       const started = await this.call(`${UPLOAD}/files?uploadType=resumable&fields=${FIELDS}`, {
@@ -373,7 +374,7 @@ export class DriveAdapter implements StorageAdapter {
       for (let tries = 0; tries < 3; tries++) {
         const s = await this.sessionState(u);
         if (s === null) return;
-        if (typeof s !== "number") return this.delete(s.path);
+        if (typeof s !== "number") return u.exclusive ? undefined : this.delete(s.path);
         const res = await this.fetchFn(this.sessionUrl(u), { method: "DELETE" });
         // Drive answers a cancelled session with 499.
         if (!res.ok && ![404, 410, 499].includes(res.status)) throw await failure(this.provider, "cancel upload", res, classify);

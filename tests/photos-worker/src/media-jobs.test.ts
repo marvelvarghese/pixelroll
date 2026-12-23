@@ -114,15 +114,66 @@ describe("a video too large for PixelRoll itself", () => {
     for (const [what, body] of [["still", movie()], ["still", new TextEncoder().encode("<svg onload=alert(1)>padding")], ["playback", frame], ["playback", hevc()], ["playback", bytes(box("ftyp", "isom", [0, 0, 0, 0]), box("moov"))]] as const) {
       expect(await errorCode(await w.hand(job, what, body))).toEqual([415, "unsupported_media_type"]);
     }
-    // Where it was taken is not for everyone who may see the video.
-    const located = movie({ extra: [box("udta", box("\u00a9xyz", [0, 18, 0x15, 0xc7], "+48.8577+002.295/"))] });
-    const refused = await w.hand(job, "playback", located);
-    expect([refused.status, await refused.text()]).toEqual([415, expect.stringContaining("no location")]);
+    // A track of GPS readings, as action cameras write them.
+    const telemetry = movie();
+    telemetry.set(new TextEncoder().encode("meta"), Buffer.from(telemetry).indexOf("vide"));
+    expect(await errorCode(await w.hand(job, "playback", telemetry))).toEqual([415, "unsupported_media_type"]);
     w.trouble.images = new MediaRefusal(9412);
     expect(await errorCode(await w.hand(job, "still", frame))).toEqual([415, "unsupported_media_type"]);
     w.trouble.images = undefined;
     expect(await errorCode(await w.ask(`/${id}/still?lease=${job.lease}`, { method: "PUT", headers: { "content-length": String(21 * 1024 * 1024) }, body: "x" }))).toEqual([413, "payload_too_large"]);
     expect(await w.json<PhotoAssetDetail>(`/assets/${id}`)).toMatchObject({ thumbnail: "icon", playback: "original" });
+  });
+
+  it("shows nobody where a video was taken, wherever in the file an agent left it", async () => {
+    const w = await world();
+    const { id } = await w.large();
+    const [job] = (await w.claim()) as [MediaJob];
+    const place = "+48.8577+002.295/";
+    const located = bytes(
+      movie({ extra: [box("udta", box("\u00a9xyz", [0, 17, 0x15, 0xc7], place)), box("meta", box("keys", `location${place}`)), box("uuid", new Uint8Array(16), `<x:xmpmeta exif:GPSLatitude="${place}"/>`)] }),
+      box("uuid", new Uint8Array(16), place),
+      box("meta", place),
+      box("abcd", place),
+    );
+    expect(Buffer.from(located).includes(place)).toBe(true);
+    expect((await w.hand(job, "playback", located)).status).toBe(200);
+    const shown = Buffer.from(await (await w.photos(`/assets/${id}/playback`)).arrayBuffer());
+    expect([shown.byteLength, shown.includes("48.8577"), shown.includes("GPS"), shown.includes("location")]).toEqual([located.byteLength, false, false, false]);
+  });
+
+  it("does not wait behind videos in the trash", async () => {
+    const w = await world();
+    const ids: string[] = [];
+    for (let i = 1; i <= 13; i++) ids.push((await w.large(i)).id);
+    for (const id of ids.slice(0, 12)) await w.db.prepare("UPDATE photos_asset SET trashed_at = 1 WHERE id = ?").bind(id).run();
+    expect((await w.claim()).map((j) => j.assetId)).toEqual([ids[12]]);
+    expect(await w.claim()).toEqual([]);
+    await w.db.prepare("UPDATE photos_asset SET trashed_at = NULL WHERE id = ?").bind(ids[3]!).run();
+    expect((await w.claim()).map((j) => j.assetId)).toEqual([ids[3]]);
+  });
+
+  it("leaves no files of a video that was deleted while they were being stored", async () => {
+    const w = await world();
+    const { id } = await w.large();
+    const [job] = (await w.claim()) as [MediaJob];
+    const hub = w.env.STORAGE_HUB_WORKER as { fetch: (u: string, i?: RequestInit) => Promise<Response> };
+    const real = hub.fetch;
+    let erased = false;
+    hub.fetch = async (u, i) => {
+      const res = await real(u, i);
+      if (i?.method === "PUT" && !erased) {
+        erased = true;
+        await w.photos("/assets", { method: "DELETE", body: JSON.stringify({ ids: [id], force: true }) });
+        for (const t of ["photos_media_job", "photos_asset_media", "photos_asset_folder", "photos_job", "photos_replica"]) await w.db.prepare(`DELETE FROM ${t} WHERE asset_id = ?`).bind(id).run();
+        await w.db.prepare("DELETE FROM photos_asset WHERE id = ?").bind(id).run();
+      }
+      return res;
+    };
+    expect(await errorCode(await w.hand(job, "still", frame))).toEqual([409, "lease_lost"]);
+    const queued = (await w.db.prepare("SELECT path FROM photos_file_delete").all<{ path: string }>()).results.map((r) => r.path);
+    for (const k of [...w.s3.objects.keys()].filter((k) => k.includes(`.photos/${id}/`))) expect(queued).toContain(k);
+    expect(queued.length).toBeGreaterThan(0);
   });
 
   it("is nobody's job once the video is in the trash or replaced", async () => {

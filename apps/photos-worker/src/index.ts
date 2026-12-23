@@ -1,6 +1,6 @@
 import type { Env } from "./env.js";
 import { route } from "./router.js";
-import { sweepCameraFolders } from "./camera-folders.js";
+import { CRON_CAMERA, sweepCameraFolders } from "./camera-folders.js";
 import { sweepJobs } from "./jobs.js";
 import { sweepTrash } from "./trash.js";
 import { CRON_SAMPLE, scheduledScrub } from "./scrub-workflow.js";
@@ -14,11 +14,8 @@ export default {
     return route(request, env, ctx);
   },
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    if (event.cron === CRON_UPLOADS) {
-      ctx.waitUntil(sweepUploads(env));
-      ctx.waitUntil(sweepCameraFolders(env));
-      return;
-    }
+    if (event.cron === CRON_UPLOADS) return void ctx.waitUntil(sweepUploads(env));
+    if (event.cron === CRON_CAMERA) return void ctx.waitUntil(sweepCameraFolders(env));
     ctx.waitUntil(scheduledScrub(env, event.cron));
     if (event.cron === CRON_SAMPLE) {
       ctx.waitUntil(sweepJobs(env));

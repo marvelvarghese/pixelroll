@@ -267,6 +267,29 @@ describe("WebDAV", () => {
   });
 });
 
+it("leaves a file alone that got an exclusive upload's name meanwhile, when that is cancelled", async () => {
+  const s3 = fakeS3({ bucket: "photos", accessKeyId: "AKIAGOOD" });
+  const next = fakeWebDav({ user: "me", pass: "p", chunks: "take", base: "/remote.php/dav/files/me" });
+  const plain = fakeWebDav({ user: "me", pass: "p" });
+  const box = fakeBox({ token: "t" });
+  const adapters = [
+    new S3Adapter({ endpoint: "https://s3.test", bucket: "photos", region: "auto", accessKeyId: "AKIAGOOD", secretAccessKey: "secret" }, s3.fetchFn),
+    new WebDavAdapter({ url: "https://dav.test/remote.php/dav/files/me", username: "me", password: "p", rootPath: "PixelRoll" }, next.fetchFn),
+    new WebDavAdapter({ url: "https://dav.test/dav", username: "me", password: "p", rootPath: "PixelRoll" }, plain.fetchFn),
+    new DropboxAdapter({ accessToken: "t" }, fakeDropbox({ token: "t" }).fetchFn),
+    new DriveAdapter({ accessToken: "t", folderId: "ourfolder0001" }, fakeDrive({ token: "t" }).fetchFn),
+    new OneDriveAdapter({ accessToken: "t" }, fakeOneDrive({ token: "t" }).fetchFn),
+    new BoxAdapter({ accessToken: "t", folderId: box.add("PixelRoll", "0") }, box.fetchFn),
+  ];
+  const theirs = new TextEncoder().encode("somebody's own file");
+  for (const [i, a] of adapters.entries()) {
+    const u = { ...(await a.resumable.open("clips/a.mov", { sizeBytes: 21_000_000, contentType: type, exclusive: true })), exclusive: true };
+    const { path } = await a.put("clips/a.mov", theirs, type);
+    await a.resumable.cancel(u);
+    expect([i, a.provider, (await a.head(path))?.sizeBytes]).toEqual([i, a.provider, theirs.byteLength]);
+  }
+});
+
 it("never asks a Worker to hold more than 32 MiB at once, even for the largest file a storage takes", async () => {
   const s3 = fakeS3({ bucket: "photos", accessKeyId: "AKIAGOOD" });
   const dav = fakeWebDav({ user: "me", pass: "p", chunks: "take", base: "/remote.php/dav/files/me" });

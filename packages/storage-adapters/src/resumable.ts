@@ -18,6 +18,8 @@ export interface OpenUpload {
   partBytes: number;
   /** The provider's own handle on it. */
   ref: Record<string, string>;
+  /** As it was opened with. */
+  exclusive?: boolean;
 }
 
 export interface OpenOptions {
@@ -25,6 +27,12 @@ export interface OpenOptions {
   contentType: string;
   /** The web page whose browser will send the bytes; some providers open a session for one origin only. */
   origin?: string;
+  /**
+   * The name is a person's choice and not ours alone, so someone else may put a
+   * file there meanwhile. Nothing is written over where the provider can be told
+   * so, and `cancel` leaves a finished file alone: it may be theirs.
+   */
+  exclusive?: boolean;
 }
 
 export interface Sums {
@@ -50,6 +58,8 @@ export type DirectLinks =
 export interface ResumableUploads {
   /** The largest file this can write. */
   readonly maxBytes: number;
+  /** The file is there with its last part, before `finish`. */
+  readonly publishesWhole?: boolean;
   open(key: string, opts: OpenOptions): Promise<OpenUpload>;
   /**
    * Writes the part at `offset`, a multiple of `partBytes`. Sending the same
@@ -61,7 +71,7 @@ export interface ResumableUploads {
   held(u: OpenUpload): Promise<Held | null>;
   /** Publishes the file. Safe to ask twice. `sums`: of the whole file, where the caller has worked them out from every byte. */
   finish(u: OpenUpload, sums?: Sums): Promise<StoredObject>;
-  /** Drops what was sent, the finished file included. Safe to ask twice. */
+  /** Drops what was sent, the finished file included unless it is `exclusive`. Safe to ask twice. */
   cancel(u: OpenUpload): Promise<void>;
   /** For a provider that lets a client send bytes without our credential. `parts` are numbers from 1. */
   links?(u: OpenUpload, parts: number[]): Promise<DirectLinks>;
