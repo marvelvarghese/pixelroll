@@ -77,6 +77,33 @@ function migratedDatabase(): DatabaseSync {
   return db;
 }
 
+describe("300_identity_devices, over rows from before it", () => {
+  it("leaves a browser's session as it was: no device, good until its own end", async () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON");
+    const run = (dirs: string[]) => dirs.forEach((dir) => splitStatements(readFileSync(join(MIGRATIONS_ROOT, dir, "up.sql"), "utf8")).forEach((s) => db.exec(s)));
+    const before = migrationDirs().filter((d) => d < "300_");
+    expect(before.length).toBeGreaterThan(20);
+    run(before);
+
+    const repo = createIdentityRepository(createSqlExecutor(d1Over(db)));
+    const [user, session] = [asUuid("11111111-1111-4111-8111-111111111111"), asUuid("22222222-2222-4222-8222-222222222222")];
+    db.prepare("INSERT INTO identity_users (id, email, email_lower) VALUES (?, 'a@example.com', 'a@example.com')").run(user);
+    const [now, end] = [new Date(), new Date(Date.now() + 20 * 86_400_000)];
+    expect((await repo.createSession({ id: session, userId: user, tokenHash: "old", expiresAt: end, createdAt: now })).ok).toBe(true);
+    const was = await repo.getSessionWithUserByTokenHash("old");
+    expect(was.ok).toBe(true);
+    const row = db.prepare("SELECT * FROM identity_sessions").get();
+
+    run(migrationDirs().filter((d) => d >= "300_"));
+    expect(await repo.getSessionWithUserByTokenHash("old")).toEqual(was);
+    expect(db.prepare("SELECT * FROM identity_sessions").get()).toEqual({ ...row, device_id: null });
+    expect((await repo.createSession({ id: asUuid("33333333-3333-4333-8333-333333333333"), userId: user, tokenHash: "new", expiresAt: end, createdAt: now })).ok).toBe(true);
+    expect((await repo.getSessionWithUserByTokenHash("new")).ok).toBe(true);
+    expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+});
+
 describe("migrations against a real SQLite engine", () => {
   it("apply cleanly in manifest order", () => {
     expect(() => migratedDatabase()).not.toThrow();
