@@ -26,7 +26,7 @@ import type {
   TimelineBucket,
 } from "@saas/contracts/photos";
 
-import { decryptFile, encryptFile, newFileId, sealMetadata, type LibraryKey } from "./photo-encryption.js";
+import { decryptFile, encryptFile, newFileId, PhotoEncryptionError, sealMetadata, type LibraryKey } from "./photo-encryption.js";
 import type { Transport, RequestOptions } from "./transport.js";
 
 export type { StorageManifestField, StorageProviderManifest, StorageProviderPreset, UpdateConnectionInput } from "@saas/contracts/photos";
@@ -166,8 +166,9 @@ export class PhotosClient {
    * type and `details` go along encrypted; when it was taken, its kind and its
    * size in pixels do not, for the timeline.
    */
-  async uploadEncrypted(orgId: string, libraryId: string, key: LibraryKey, file: Blob, meta: EncryptedUploadMeta = {}): Promise<UploadResult> {
+  async uploadEncrypted(orgId: string, libraryId: string, key: LibraryKey, file: Blob, meta: EncryptedUploadMeta = {}, opts: Pick<RequestOptions, "signal"> = {}): Promise<UploadResult> {
     const fileId = newFileId();
+    opts.signal?.throwIfAborted();
     const sealed = await encryptFile(key, fileId, "original", file);
     const kind = meta.kind ?? (file.type.startsWith("video/") ? "video" : "image");
     const details = { ...meta.details, ...(meta.filename ? { name: meta.filename } : {}), ...(file.type ? { mime: file.type } : {}) };
@@ -177,18 +178,23 @@ export class PhotosClient {
     };
     const headers: Record<string, string> = { "content-type": "application/octet-stream", "x-pixelroll-encryption": btoa(JSON.stringify(about)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") };
     if (meta.takenAt) headers["x-pixelroll-taken-at"] = meta.takenAt;
-    const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/assets`, { body: new Blob([sealed]), headers });
+    opts.signal?.throwIfAborted();
+    const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/assets`, { body: new Blob([sealed]), headers, ...(opts.signal ? { signal: opts.signal } : {}) });
     const out = ((await res.json()) as { data: UploadResult }).data;
+    // What the server answers names the photo that the thumbnail is encrypted for: only the one that was just sent.
+    if (!out.duplicate && (out.asset.encrypted?.fileId !== fileId || out.asset.encrypted.keyId !== key.keyId)) throw new PhotoEncryptionError("damaged", "The server answered with another photo");
     // A photo that was there before has its own, made with its own file id.
-    if (!out.duplicate) for (const still of meta.stills ?? []) await this.uploadEncryptedStill(orgId, key, out.asset, still);
+    if (!out.duplicate) for (const still of meta.stills ?? []) await this.uploadEncryptedStill(orgId, key, out.asset, still, opts);
     return out;
   }
 
   /** PUT …/photos/assets/:ast/encrypted/thumbnail | preview, encrypted here. Also to make one again that was lost. */
-  async uploadEncryptedStill(orgId: string, key: LibraryKey, asset: Pick<PhotoAsset, "id" | "encrypted">, still: PhotoStill): Promise<void> {
+  async uploadEncryptedStill(orgId: string, key: LibraryKey, asset: Pick<PhotoAsset, "id" | "encrypted">, still: PhotoStill, opts: Pick<RequestOptions, "signal"> = {}): Promise<void> {
     if (!asset.encrypted) throw new TypeError("this photo is not encrypted");
+    opts.signal?.throwIfAborted();
     const sealed = await encryptFile(key, asset.encrypted.fileId, still.part, still.image);
-    await this.transport.raw("PUT", `${this.org(orgId)}/photos/assets/${encodeURIComponent(asset.id)}/encrypted/${still.part}?width=${still.width}&height=${still.height}`, { body: new Blob([sealed]), headers: { "content-type": "application/octet-stream" } });
+    opts.signal?.throwIfAborted();
+    await this.transport.raw("PUT", `${this.org(orgId)}/photos/assets/${encodeURIComponent(asset.id)}/encrypted/${still.part}?width=${still.width}&height=${still.height}`, { body: new Blob([sealed]), headers: { "content-type": "application/octet-stream" }, ...(opts.signal ? { signal: opts.signal } : {}) });
   }
 
   /** One of an encrypted photo's files, decrypted here. */
@@ -198,14 +204,14 @@ export class PhotosClient {
   }
 
   /** POST …/photos/libraries/:lib/assets, the file as the body. */
-  async upload(orgId: string, libraryId: string, file: Blob, meta: UploadMeta = {}): Promise<UploadResult> {
+  async upload(orgId: string, libraryId: string, file: Blob, meta: UploadMeta = {}, opts: Pick<RequestOptions, "signal"> = {}): Promise<UploadResult> {
     const headers: Record<string, string> = { "content-type": file.type || "application/octet-stream" };
     // A header holds only Latin-1; the server decodes this.
     if (meta.filename) headers["x-pixelroll-filename"] = encodeURIComponent(meta.filename);
     if (meta.takenAt) headers["x-pixelroll-taken-at"] = meta.takenAt;
     if (meta.folder) headers["x-pixelroll-folder"] = encodeURIComponent(meta.folder);
     if (meta.liveVideoId) headers["x-pixelroll-live-video"] = meta.liveVideoId;
-    const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/assets`, { body: file, headers });
+    const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/assets`, { body: file, headers, ...(opts.signal ? { signal: opts.signal } : {}) });
     return ((await res.json()) as { data: UploadResult }).data;
   }
 
@@ -270,8 +276,8 @@ export class PhotosClient {
   }
 
   /** An asset's thumbnail, preview or original; a video to play; or a live photo's video. */
-  async file(orgId: string, assetId: string, part: "thumbnail" | "preview" | "original" | "playback" | "motion"): Promise<Blob> {
-    const res = await this.transport.raw("GET", `${this.org(orgId)}/photos/assets/${encodeURIComponent(assetId)}/${part}`);
+  async file(orgId: string, assetId: string, part: "thumbnail" | "preview" | "original" | "playback" | "motion", { version, ...opts }: { signal?: AbortSignal; /** Anything that differs once the photo has another file: browsers keep a picture for a day under one address. */ version?: string } = {}): Promise<Blob> {
+    const res = await this.transport.raw("GET", `${this.org(orgId)}/photos/assets/${encodeURIComponent(assetId)}/${part}${version ? `?v=${encodeURIComponent(version)}` : ""}`, opts);
     return res.blob();
   }
 

@@ -12,6 +12,8 @@ import { useRequireAuth } from "@/lib/use-async";
 import { useSession } from "@/lib/session";
 import { useApiQuery, qk } from "@/lib/query";
 import { wrap } from "@/lib/api";
+import { UploadsProvider } from "@/components/photos/uploads";
+import { VaultProvider } from "@/components/photos/vault";
 
 /**
  * App shell. The frame (sidebar + topbar rails) paints immediately so there's
@@ -46,7 +48,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           />
         )}
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-6 pt-6 md:px-8">
-          {ready ? children : <ShellSkeleton />}
+          {ready ? <VaultProvider><UploadsProvider>{children}</UploadsProvider></VaultProvider> : <ShellSkeleton />}
         </main>
         {/* Reserves the bottom tab bar's space on mobile, as <main> did. */}
         <SourceFooter className="mx-auto w-full max-w-7xl px-4 pb-[calc(env(safe-area-inset-bottom)+4.5rem)] md:px-8 md:pb-4" />

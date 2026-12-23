@@ -166,6 +166,19 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
       }
     },
 
+    async listDisplayNames(ids: string[]): Promise<IdentityResult<Map<string, string>>> {
+      if (ids.length === 0) return { ok: true, value: new Map() };
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT id, display_name FROM identity_users WHERE id IN (${ids.map((_, i) => `$${i + 1}`).join(", ")}) AND display_name IS NOT NULL`,
+          ids,
+        );
+        return { ok: true, value: new Map(result.rows.map((r) => [r.id as string, r.display_name as string])) };
+      } catch {
+        return safeError("Failed to list display names");
+      }
+    },
+
     async getUserByEmail(emailLower: string): Promise<IdentityResult<User>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(

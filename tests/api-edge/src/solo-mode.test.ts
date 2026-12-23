@@ -80,11 +80,6 @@ describe("isSoloMode", () => {
 
 describe("isSoloSuppressed — suppressed surfaces", () => {
   const suppressed: Array<[string, string]> = [
-    ["/v1/organizations/org_x/members", "GET"],
-    ["/v1/organizations/org_x/members/mbr_y", "DELETE"],
-    ["/v1/organizations/org_x/invitations", "POST"],
-    ["/v1/organizations/org_x/invitations/inv_y", "DELETE"],
-    ["/v1/organizations/org_x/invitations/accept", "POST"],
     ["/v1/organizations/org_x/api-keys", "POST"],
     ["/v1/organizations/org_x/api-keys/key_y", "DELETE"],
     ["/v1/organizations/org_x/projects", "GET"],
@@ -112,6 +107,13 @@ describe("isSoloSuppressed — kept (single-user) surfaces", () => {
     // verb here also blocked the FIRST org, stranding any account whose
     // login-time auto-provisioning didn't land.
     ["/v1/organizations", "POST"],
+    // Families and groups: people can be invited into one's workspace (PXC-12).
+    ["/v1/organizations/org_x/members", "GET"],
+    ["/v1/organizations/org_x/members/mbr_y", "DELETE"],
+    ["/v1/organizations/org_x/invitations", "POST"],
+    ["/v1/organizations/org_x/invitations/inv_y", "DELETE"],
+    ["/v1/organizations/org_x/invitations/accept", "POST"],
+    ["/v1/organizations/org_x/invitations/preview", "POST"],
     ["/v1/auth/session", "GET"],
     ["/v1/auth/login/start", "POST"],
     ["/v1/auth/profile", "PATCH"],
@@ -135,7 +137,7 @@ describe("worker.fetch with SOLO_MODE on", () => {
   const env = makeEnv(true);
 
   it.each([
-    "/v1/organizations/org_x/members",
+    "/v1/organizations/org_x/api-keys",
     "/v1/organizations/org_x/projects",
     "/v1/organizations/org_x/usage",
     "/v1/organizations/org_x/integrations",
@@ -160,6 +162,8 @@ describe("worker.fetch with SOLO_MODE on", () => {
 
   it.each([
     "/health",
+    "/v1/organizations/org_x/members",
+    "/v1/organizations/org_x/invitations",
     "/v1/organizations/org_x/billing/summary",
     "/v1/organizations/org_x/config/feature-flags",
   ])("keeps single-user surface %s reachable", async (path) => {

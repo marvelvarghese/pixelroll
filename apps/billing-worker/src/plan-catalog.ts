@@ -80,7 +80,7 @@ export const PLAN_CATALOG: PlanDefinition[] = [
     entitlements: [
       { entitlementKey: "limit.projects", valueType: "quantity", enabled: true, limitValue: 3 },
       { entitlementKey: "limit.environments", valueType: "quantity", enabled: true, limitValue: 3 },
-      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 5 },
+      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 6 },
       { entitlementKey: "feature.custom_domains", valueType: "boolean", enabled: false, limitValue: null },
       { entitlementKey: "feature.multi_org", valueType: "boolean", enabled: false, limitValue: null },
       { entitlementKey: "limit.organizations", valueType: "quantity", enabled: true, limitValue: 1 },

@@ -14,16 +14,13 @@ import {
   copiesTone,
   defaultRole,
   emptyKeys,
-  fillPreset,
+  askedFields,
   keysCredentials,
   formatBytes,
   photosErrorMessage,
-  presetProblems,
   probeSummary,
   readConnectReturn,
-  s3Problems,
   totalPhotos,
-  EMPTY_S3,
 } from "@web-console-next/components/photos/photos";
 import { buildNavSections } from "@web-console-next/components/shell/nav-items";
 import type { ConnectionProbe, ConnectionProbeReport, StorageConnection, StorageProviderManifest, StorageTransfer } from "@saas/contracts/photos";
@@ -63,12 +60,6 @@ describe("photos page helpers", () => {
     expect(readConnectReturn("")).toBeNull();
   });
 
-  it("checks the S3 form before sending it", () => {
-    expect(s3Problems(EMPTY_S3).length).toBeGreaterThan(0);
-    expect(s3Problems({ ...EMPTY_S3, endpoint: "https://a.r2.cloudflarestorage.com", bucket: "photos", accessKeyId: "AKIA", secretAccessKey: "secret-key" })).toEqual([]);
-    expect(s3Problems({ ...EMPTY_S3, endpoint: "http://x", bucket: "photos", accessKeyId: "A", secretAccessKey: "secret-key" })).toContain("The endpoint must be an https URL.");
-  });
-
   it("turns API codes into plain messages", () => {
     expect(photosErrorMessage("no_connections", "x")).toMatch(/storage connection/);
     expect(photosErrorMessage("something_else", "fallback")).toBe("fallback");
@@ -76,10 +67,11 @@ describe("photos page helpers", () => {
 });
 
 describe("Photos in the sidebar", () => {
-  it.each([true, false])("leads with Photos and Storage (solo: %s)", (solo: boolean) => {
+  it.each([true, false])("leads with Photos, then what keeps them (solo: %s)", (solo: boolean) => {
     const s = buildNavSections({ orgSlug: "acme" }, solo);
     expect(s[0]!.id).toBe("photos");
-    expect(s[0]!.links.map((l) => l.href)).toEqual(["/orgs/acme/photos", "/orgs/acme/storage", "/orgs/acme/ai", "/orgs/acme/immich"]);
+    expect(s[0]!.links[0]!.href).toBe("/orgs/acme/photos");
+    expect(s[1]!.links.map((l) => l.href)).toEqual(["/orgs/acme/people", "/orgs/acme/libraries", "/orgs/acme/storage", "/orgs/acme/ai", "/orgs/acme/apps"]);
   });
 });
 
@@ -158,20 +150,39 @@ describe("Immich OAuth confirmation", () => {
 });
 
 describe("S3 presets in the connection form", () => {
-  const aws = { id: "aws", label: "Amazon S3", endpoint: "https://s3.{region}.amazonaws.com", region: "{region}", variables: [{ key: "region", label: "Region", placeholder: "" }], notes: "" };
-  const minio = { id: "minio", label: "MinIO", endpoint: null, region: "us-east-1", variables: [], notes: "" };
-  const other = { ...minio, id: "other", region: "auto" };
+  const field = (key: string, required = true) => ({ key, label: key === "accessKeyId" ? "Access key ID" : key === "secretAccessKey" ? "Secret access key" : key[0]!.toUpperCase() + key.slice(1), secret: /key/i.test(key), required });
+  const s3 = {
+    id: "s3-compatible",
+    fields: [field("endpoint"), field("bucket"), field("region", false), field("accessKeyId"), field("secretAccessKey")],
+    presets: [
+      { id: "aws", label: "Amazon S3", endpoint: "https://s3.{region}.amazonaws.com", region: "{region}", variables: [{ key: "region", label: "Region", placeholder: "" }], notes: "" },
+      { id: "minio", label: "MinIO", endpoint: null, region: "us-east-1", variables: [], notes: "" },
+      { id: "other", label: "Other", endpoint: null, region: "auto", variables: [], notes: "" },
+    ],
+  } as unknown as StorageProviderManifest;
+  const keys = { bucket: "photos", accessKeyId: "AKIA", secretAccessKey: "secret-key" };
+  const form = (preset: string, values: Record<string, string> = {}, variables: Record<string, string> = {}) => ({ ...emptyKeys(s3, "backup"), preset, variables, values: { ...keys, ...values } });
 
   it("fill in the endpoint and region", () => {
-    expect(fillPreset({ ...EMPTY_S3, variables: { region: " EU-West-1 " } }, aws)).toEqual({ endpoint: "https://s3.eu-west-1.amazonaws.com", region: "eu-west-1" });
-    expect(fillPreset({ ...EMPTY_S3, endpoint: "https://m.example" }, minio)).toEqual({ endpoint: "https://m.example", region: "us-east-1" });
-    expect(fillPreset({ ...EMPTY_S3, endpoint: "https://m.example", region: "home" }, other)).toEqual({ endpoint: "https://m.example", region: "home" });
+    expect(keysCredentials(s3, form("aws", {}, { region: " EU-West-1 " }))).toEqual({ credentials: { ...keys, endpoint: "https://s3.eu-west-1.amazonaws.com", region: "eu-west-1" } });
+    expect(keysCredentials(s3, form("minio", { endpoint: "https://m.example" }))).toEqual({ credentials: { ...keys, endpoint: "https://m.example", region: "us-east-1" } });
+    expect(keysCredentials(s3, form("other", { endpoint: "https://m.example", region: "home" }))).toEqual({ credentials: { ...keys, endpoint: "https://m.example", region: "home" } });
   });
 
-  it("say what is missing", () => {
-    expect(presetProblems(EMPTY_S3, aws)).toEqual(["Enter the region."]);
-    expect(presetProblems({ ...EMPTY_S3, variables: { region: "a/b" } }, aws)).toEqual(["Enter the region."]);
-    expect(presetProblems(EMPTY_S3, minio)).toEqual([]);
+  it("ask only for what they do not know", () => {
+    expect(["aws", "minio", "other"].map((p) => askedFields(s3, p).map((f) => f.key))).toEqual([
+      ["bucket", "accessKeyId", "secretAccessKey"],
+      ["endpoint", "bucket", "accessKeyId", "secretAccessKey"],
+      ["endpoint", "bucket", "region", "accessKeyId", "secretAccessKey"],
+    ]);
+  });
+
+  it("say what is missing or wrong, at the field it is about", () => {
+    expect(keysCredentials(s3, form("aws"))).toEqual({ problems: { "var:region": "Enter the region." } });
+    expect(keysCredentials(s3, form("aws", {}, { region: "a/b" }))).toEqual({ problems: { "var:region": "The region has only letters, digits and dashes." } });
+    expect(keysCredentials(s3, form("minio", { endpoint: "http://x" }))).toEqual({ problems: { endpoint: "The address must start with https." } });
+    expect(keysCredentials(s3, form("minio", { endpoint: "https://x", bucket: "My Photos" }))).toEqual({ problems: { bucket: expect.stringContaining("lowercase") } });
+    expect(keysCredentials(s3, emptyKeys(s3, "backup"))).toEqual({ problems: { "var:region": "Enter the region.", bucket: "Enter the bucket.", accessKeyId: "Enter the access key ID.", secretAccessKey: "Enter the secret access key." } });
   });
 });
 
@@ -200,13 +211,13 @@ describe("a form built from a provider's manifest", () => {
     expect(keysCredentials(dav, form)).toEqual({ credentials: { url: "https://cloud.example.com:8443/remote.php/dav/files/ana%20maria", username: "ana maria", password: " pw " } });
   });
   it("asks for what is missing", () => {
-    expect(keysCredentials(dav, emptyKeys(dav, "backup"))).toEqual({ problems: ["Enter the server.", "Enter the user name.", "Enter the app password."] });
-    expect(keysCredentials(dav, { ...form, preset: "other" })).toEqual({ problems: ["Enter the address."] });
+    expect(keysCredentials(dav, emptyKeys(dav, "backup"))).toEqual({ problems: { "var:host": "Enter the server.", username: "Enter the user name.", password: "Enter the app password." } });
+    expect(keysCredentials(dav, { ...form, preset: "other" })).toEqual({ problems: { url: "Enter the address." } });
   });
   it("wants an https address", () => {
     const other = (url: string) => keysCredentials(dav, { ...form, preset: "other", values: { ...form.values, url } });
-    expect(other("http://nas.local/")).toEqual({ problems: ["The address must start with https."] });
-    expect(other("nas")).toEqual({ problems: ["That address is not valid."] });
+    expect(other("http://nas.local/")).toEqual({ problems: { url: "The address must start with https." } });
+    expect(other("nas")).toEqual({ problems: { url: "That address is not valid." } });
   });
 });
 
@@ -231,7 +242,10 @@ describe("one connection's page", () => {
     expect(spaceOf({ ...con, quotaTotal: 6 * GB }).text).toBe("5.0 GB of 6.0 GB");
     expect(spaceOf({ ...con, quotaUsed: 20 * GB }).share).toBe(1);
     expect(spaceOf({ ...con, capBytes: null })).toEqual({ text: "5.0 GB used", share: null });
-    expect(spaceOf({ ...con, capBytes: null, quotaUsed: null }).text).toBe("Not known");
+    // A service that does not say how full it is: what PixelRoll wrote there counts.
+    expect(spaceOf({ ...con, quotaUsed: null, usedBytes: GB })).toEqual({ text: "1.0 GB of 10 GB", share: 0.1 });
+    expect(spaceOf({ ...con, quotaUsed: null, usedBytes: null }).text).toBe("Limit 10 GB");
+    expect(spaceOf({ ...con, capBytes: null, quotaUsed: null, usedBytes: null }).text).toBe("Not known");
   });
 
   it("sends only what was changed", () => {
@@ -296,5 +310,5 @@ it("builds an Azure account's address from its name", () => {
   } as StorageProviderManifest;
   const f = { label: "", preset: "global", variables: {}, role: "backup" as const };
   expect(keysCredentials(m, { ...f, values: { account: " acc ", container: "photos", accountKey: "k" } })).toEqual({ credentials: { url: "https://acc.blob.core.windows.net", account: "acc", container: "photos", accountKey: "k" } });
-  expect(keysCredentials(m, { ...f, values: {} })).toEqual({ problems: ["Enter the storage account.", "Enter the container.", "Enter the SAS token or account key."] });
+  expect(keysCredentials(m, { ...f, values: {} })).toEqual({ problems: { account: "Enter the storage account.", container: "Enter the container.", accountKey: "Enter the SAS token or account key." } });
 });

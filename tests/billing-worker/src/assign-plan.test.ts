@@ -40,7 +40,7 @@ describe("plan catalog", () => {
     const byKey = Object.fromEntries(free.entitlements.map((e) => [e.entitlementKey, e.limitValue]));
     expect(byKey["limit.projects"]).toBeGreaterThanOrEqual(3);
     expect(byKey["limit.environments"]).toBeGreaterThanOrEqual(3);
-    expect(byKey["limit.members"]).toBeGreaterThanOrEqual(5);
+    expect(byKey["limit.members"]).toBe(6);
   });
 
   it("DEFAULT_PLAN_CODE is a known plan", () => {

@@ -10,18 +10,21 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Notice } from "@/components/photos/page-parts";
+import { canManage } from "@/components/photos/problems";
 import { TransferBar } from "@/components/photos/transfer-bar";
 import { fileName, formatBytes, indexSummary, pathSteps, photosErrorMessage } from "@/components/photos/photos";
+import { plural } from "@/components/photos/storage";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
 export default function FilesPage() {
   const params = useParams<{ orgSlug: string; connectionId: string }>();
   const slug = params?.orgSlug ?? "";
-  return <OrgScope slug={slug}>{(org) => <Inner orgId={org.id} slug={slug} id={params?.connectionId ?? ""} />}</OrgScope>;
+  return <OrgScope slug={slug}>{(org) => <Inner orgId={org.id} slug={slug} id={params?.connectionId ?? ""} manage={canManage(org.role)} />}</OrgScope>;
 }
 
-function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string }) {
+function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: string; manage: boolean }) {
   const { client } = useSession();
   const router = useRouter();
   const [prefix, setPrefix] = React.useState("");
@@ -52,9 +55,10 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
   );
 
   React.useEffect(() => {
+    if (!manage) return;
     void open("");
     void wrap(() => client.photos.connections(orgId)).then((r) => r.ok && setConnections(r.data));
-  }, [client, id, open, orgId]);
+  }, [client, id, manage, open, orgId]);
 
   const paged = page !== null && page.entries.length > 100;
   const listing = page !== null && page.index.state !== "ready";
@@ -84,7 +88,7 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
         setBusy(false);
         // What was taken before this stays taken; what is left stays ticked.
         setChosen(new Set(refs.slice(i)));
-        return setError(photosErrorMessage(r.error.code, r.error.message));
+        return setError(`${i ? `${plural(i, "file")} of ${refs.length} ${i === 1 ? "is" : "are"} on the way, then it stopped. ` : ""}${photosErrorMessage(r.error.code, r.error.message)}`);
       }
     }
     router.push(`/orgs/${slug}/storage/transfers`);
@@ -104,18 +108,26 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
         <div className="min-w-0">
           <h1 className="break-words text-2xl font-semibold tracking-tight">{source?.label ?? "Files"}</h1>
           <p className="text-sm text-muted-foreground" aria-live="polite">
-            {page ? indexSummary(page.index) : "Reading…"}
+            {page ? indexSummary(page.index) : manage && !error ? "Reading the list" : ""}
           </p>
         </div>
-        <Button variant="outline" disabled={busy || listing} onClick={() => void refresh()}>
+        <Button variant="outline" disabled={busy || listing || !manage} onClick={() => void refresh()}>
           Look for changes
         </Button>
       </div>
 
+      {!manage && <Notice tone="warning">Browsing shows the name of every file there, so only owners and admins of this workspace can do it.</Notice>}
       {error && (
-        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
+        <Notice
+          tone="error"
+          action={
+            <Button variant="outline" size="sm" onClick={() => void open(wanted.current)}>
+              Try again
+            </Button>
+          }
+        >
           {error}
-        </div>
+        </Notice>
       )}
 
       <nav aria-label="Folder" className="flex flex-wrap items-center gap-1 text-sm">
@@ -140,7 +152,7 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
       <Card>
         <CardContent className="p-0">
           {page === null || page.prefix !== prefix ? (
-            !error && <Skeleton className="m-4 h-40" />
+            <div className="p-4">{!error && manage ? <Skeleton className="h-40" /> : <p className="text-sm text-muted-foreground">Nothing to show.</p>}</div>
           ) : page.entries.length === 0 ? (
             <EmptyState icon={FolderOpen} title={listing ? "Still looking" : "Nothing here"} description={listing ? "Files show up here as PixelRoll finds them." : "This folder has no files PixelRoll can see."} />
           ) : (

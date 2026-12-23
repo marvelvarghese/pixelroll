@@ -99,7 +99,7 @@ export function CommandPaletteProvider({ children }: { children: React.ReactNode
   const [extra, setExtra] = React.useState<CommandDescriptor[]>([]);
   const router = useRouter();
   const params = useParams<{ orgSlug?: string; projectSlug?: string }>();
-  const { setToken, target, availableTargets, setTarget, isLocked } = useSession();
+  const { signOut, target, availableTargets, setTarget, isLocked } = useSession();
   const { toast } = useToast();
 
   React.useEffect(() => {
@@ -143,7 +143,7 @@ export function CommandPaletteProvider({ children }: { children: React.ReactNode
         break;
       case "action":
         if (cmd.actionId === "logout") {
-          setToken(null);
+          signOut();
           router.push("/login");
           toast({ kind: "success", title: "Logged out" });
         }

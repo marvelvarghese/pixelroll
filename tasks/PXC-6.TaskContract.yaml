@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXC-6
+  title: "Apps page and add-on navigation"
+spec:
+  goal: "The add-ons are found in one place."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-console/**"
+    - "tasks/**"
+  doneWhen:
+    - "Apps lists the add-ons and leads to the Immich servers' own pages, with how many are active."
+    - "The sidebar tells looking at photos from managing what keeps them."
+  gates: []

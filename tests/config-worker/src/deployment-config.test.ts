@@ -215,7 +215,7 @@ const HAS_API_EDGE = fs.existsSync(path.join(ROOT, "apps", "api-edge", "componen
 // A wrangler service binding is a deploy-time prerequisite (Cloudflare
 // rejects a deploy whose bound service does not exist), so the component
 // DAG must declare it — otherwise fresh-account convergence and
-// per-component forks deploy in the wrong order. Two binding edges form
+// per-component forks deploy in the wrong order. Some binding edges form
 // cycles and cannot be declared in an acyclic DAG; they are acknowledged
 // here. On a fresh account policy-worker's pre-deploy places every binding
 // target before any binding holder deploys (tooling/deploy/fleet-stubs.mjs),
@@ -224,6 +224,8 @@ const HAS_API_EDGE = fs.existsSync(path.join(ROOT, "apps", "api-edge", "componen
 const ACKNOWLEDGED_BINDING_CYCLES = new Set([
   "billing-worker -> membership-worker", // mutual pair: billing <-> membership
   "membership-worker -> notifications-worker", // cycle: membership -> notifications -> events -> membership
+  "membership-worker -> photos-worker", // mutual pair: photos asks who is a member; membership tells it who left
+  "membership-worker -> immich-gateway-worker", // mutual pair, for the same two questions
 ]);
 
 describe("every wrangler service binding is a declared dependsOn edge", () => {

@@ -1,7 +1,7 @@
 // Pure helpers for the Photos and Storage pages (PX-16). No React, so they
 // are unit-tested in tests/web-console-next.
 
-import type { ConnectionProbe, ConnectionProbeReport, FileIndexStatus, PhotoAsset, StorageConnection, StorageProviderManifest, StorageProviderPreset, StorageTransfer, TimelineBucket, UpdateConnectionInput } from "@saas/contracts/photos";
+import type { ConnectionProbe, ConnectionProbeReport, FileIndexStatus, PhotoAsset, StorageConnection, StorageProviderManifest, StorageTransfer, TimelineBucket, UpdateConnectionInput } from "@saas/contracts/photos";
 
 export const ROLE_LABEL: Record<StorageConnection["role"], string> = {
   primary: "Primary",
@@ -10,9 +10,9 @@ export const ROLE_LABEL: Record<StorageConnection["role"], string> = {
 };
 
 export const ROLE_HELP: Record<StorageConnection["role"], string> = {
-  primary: "Holds the library's main copy.",
-  backup: "Keeps a guaranteed copy of every photo.",
-  spare: "Holds no guaranteed copy; takes overflow when others are full.",
+  primary: "Holds the main copy of your photos. With several, each photo goes to one of them.",
+  backup: "Keeps a copy of every photo, also those you have already.",
+  spare: "Takes photos only when the others are full.",
 };
 
 /** "2 of 2 copies", or "1 of 2 copies" when one is missing. */
@@ -77,40 +77,6 @@ export function readConnectReturn(search: string): { ref: string; provider: stri
   }
 }
 
-export interface S3Form {
-  label: string;
-  /** A preset id from the provider's manifest. */
-  preset: string;
-  /** What the preset asks for: a region, an account ID. */
-  variables: Record<string, string>;
-  endpoint: string;
-  bucket: string;
-  region: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-  role: StorageConnection["role"];
-}
-
-export const EMPTY_S3: S3Form = { label: "", preset: "r2", variables: {}, endpoint: "", bucket: "", region: "auto", accessKeyId: "", secretAccessKey: "", role: "primary" };
-
-/**
- * The endpoint and region a preset gives with what was typed into it. A
- * preset without an endpoint of its own keeps the typed one.
- */
-export function fillPreset(f: S3Form, preset: StorageProviderPreset | undefined): { endpoint: string; region: string } {
-  const typed = { endpoint: f.endpoint.trim(), region: f.region.trim() || "auto" };
-  if (!preset) return typed;
-  const fill = (t: string) => t.replace(/\{(\w+)\}/g, (_all, key: string) => (f.variables[key] ?? "").trim().toLowerCase());
-  const endpoint = preset.endpoint === null ? typed.endpoint : fill(preset.endpoint);
-  // "Other" has no region to suggest, so the typed one counts.
-  return { endpoint, region: preset.id === "other" ? typed.region : fill(preset.region) || "auto" };
-}
-
-/** What a preset still needs before it can be used. */
-export function presetProblems(f: S3Form, preset: StorageProviderPreset | undefined): string[] {
-  return (preset?.variables ?? []).filter((v) => !/^[A-Za-z0-9-]+$/.test((f.variables[v.key] ?? "").trim())).map((v) => `Enter the ${v.label.charAt(0).toLowerCase()}${v.label.slice(1)}.`.replace("cloudflare", "Cloudflare"));
-}
-
 /** A form for any provider whose credential is typed in, built from its manifest. */
 export interface KeysForm {
   label: string;
@@ -123,30 +89,44 @@ export interface KeysForm {
 
 export const emptyKeys = (m: StorageProviderManifest | undefined, role: StorageConnection["role"]): KeysForm => ({ label: "", preset: m?.presets[0]?.id ?? "", variables: {}, values: {}, role });
 
-/** The credentials to send, with a preset's address filled in; or what is still missing. */
-export function keysCredentials(m: StorageProviderManifest, f: KeysForm): { credentials: Record<string, string> } | { problems: string[] } {
+/** A preset's own text with what was typed put in. */
+const typedInto = (text: string, f: KeysForm, wash: (key: string, typed: string) => string): string => text.replace(/\{(\w+)\}/g, (_all, key: string) => wash(key, (f.variables[key] ?? f.values[key] ?? "").trim()));
+
+/** The fields to ask for: not the address, or the region, a preset knows by itself. */
+export function askedFields(m: StorageProviderManifest, presetId: string) {
+  const preset = m.presets.find((p) => p.id === presetId);
+  return m.fields.filter((f, i) => (i > 0 || !preset?.endpoint) && (f.key !== "region" || !preset || preset.id === "other"));
+}
+
+/** The credentials to send, with a preset's address filled in; or what is wrong, by field (`var:…` for what only the preset asks). */
+export function keysCredentials(m: StorageProviderManifest, f: KeysForm): { credentials: Record<string, string> } | { problems: Record<string, string> } {
   const preset = m.presets.find((p) => p.id === f.preset);
   const address = m.fields[0]!.key;
   const values = Object.fromEntries(m.fields.map((x) => [x.key, x.secret ? (f.values[x.key] ?? "") : (f.values[x.key] ?? "").trim()]));
-  const lower = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
-  const problems: string[] = [];
+  const lower = (s: string) => (/^([A-Z]{2}|Cloudflare)/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
+  const problems: Record<string, string> = {};
+  for (const v of preset?.variables ?? []) if (!(f.variables[v.key] ?? "").trim()) problems[`var:${v.key}`] = `Enter the ${lower(v.label)}.`;
   if (preset?.endpoint) {
-    for (const v of preset.variables) if (!(f.variables[v.key] ?? "").trim()) problems.push(`Enter the ${lower(v.label)}.`);
-    values[address] = preset.endpoint.replace(/\{(\w+)\}/g, (_all, key: string) => {
-      const typed = (f.variables[key] ?? values[key] ?? "").trim();
+    // A bucket service's variables are part of a host name; a server's can be a path or a person's name.
+    const s3 = m.id === "s3-compatible";
+    for (const v of s3 ? preset.variables : []) if ((f.variables[v.key] ?? "").trim() && !/^[A-Za-z0-9-]+$/.test(f.variables[v.key]!.trim())) problems[`var:${v.key}`] = `The ${lower(v.label)} has only letters, digits and dashes.`;
+    values[address] = typedInto(preset.endpoint, f, (key, typed) =>
       // A pasted https:// in front of a server name is meant well; a port stays as it is.
-      return key === "host" ? typed.replace(/^https?:\/\//, "").replace(/\/+$/, "") : typed.replace(/^\/+|\/+$/g, "").split("/").map(encodeURIComponent).join("/");
-    });
+      s3 ? typed.toLowerCase() : key === "host" ? typed.replace(/^https?:\/\//, "").replace(/\/+$/, "") : typed.replace(/^\/+|\/+$/g, "").split("/").map(encodeURIComponent).join("/"),
+    );
   }
-  for (const x of m.fields) if (x.required && !values[x.key] && !(x.key === address && preset?.endpoint)) problems.push(`Enter the ${lower(x.label)}.`);
-  if (problems.length === 0) {
+  if (preset?.region && preset.id !== "other" && "region" in values) values.region = typedInto(preset.region, f, (_key, typed) => typed.toLowerCase());
+  for (const x of m.fields) if (x.required && !values[x.key] && !(x.key === address && preset?.endpoint)) problems[x.key] = `Enter the ${lower(x.label)}.`;
+  if (Object.keys(problems).length === 0) {
+    const at = preset?.endpoint ? (preset.variables[0] ? `var:${preset.variables[0].key}` : (m.fields[1]?.key ?? address)) : address;
     try {
-      if (new URL(values[address]!).protocol !== "https:") problems.push("The address must start with https.");
+      if (new URL(values[address]!).protocol !== "https:") problems[at] = "The address must start with https.";
     } catch {
-      problems.push("That address is not valid.");
+      problems[at] = "That address is not valid.";
     }
   }
-  return problems.length ? { problems } : { credentials: Object.fromEntries(Object.entries(values).filter(([, v]) => v !== "")) };
+  if (values.bucket && !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(values.bucket)) problems.bucket = "A bucket's name has 3 to 63 lowercase letters, digits, dots and dashes.";
+  return Object.keys(problems).length ? { problems } : { credentials: Object.fromEntries(Object.entries(values).filter(([, v]) => v !== "")) };
 }
 
 /** How a connection is doing, in a word or two. */
@@ -162,8 +142,10 @@ export function connectionStatus(c: StorageConnection): { label: string; tone: "
 export function spaceOf(c: StorageConnection): { text: string; share: number | null } {
   const limits = [c.capBytes, c.quotaTotal].filter((n): n is number => n !== null && n > 0);
   const limit = limits.length ? Math.min(...limits) : null;
-  if (limit === null) return { text: c.quotaUsed === null ? "Not known" : `${formatBytes(c.quotaUsed)} used`, share: null };
-  return { text: `${formatBytes(c.quotaUsed)} of ${formatBytes(limit)}`, share: c.quotaUsed === null ? null : Math.min(1, c.quotaUsed / limit) };
+  // Some services do not say how full they are; what PixelRoll wrote there is known all the same.
+  const used = c.quotaUsed ?? c.usedBytes;
+  if (used === null) return { text: limit === null ? "Not known" : `Limit ${formatBytes(limit)}`, share: null };
+  return limit === null ? { text: `${formatBytes(used)} used`, share: null } : { text: `${formatBytes(used)} of ${formatBytes(limit)}`, share: Math.min(1, used / limit) };
 }
 
 const PROBE_WORDS: Record<ConnectionProbe["kind"], string> = { auth: "its credentials", quota: "its free space", latency: "its speed", write: "a test file" };
@@ -325,26 +307,13 @@ export function probeSummary(r: ConnectionProbeReport): string {
   return `${r.connection.label} works${ms === undefined ? "" : ` and answered in ${ms} ms`}.`;
 }
 
-export function s3Problems(f: S3Form): string[] {
-  const out: string[] = [];
-  try {
-    if (new URL(f.endpoint).protocol !== "https:") out.push("The endpoint must be an https URL.");
-  } catch {
-    out.push("The endpoint must be an https URL.");
-  }
-  if (!/^[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]$/.test(f.bucket)) out.push("Enter the bucket name.");
-  if (!f.accessKeyId.trim()) out.push("Enter the access key ID.");
-  if (f.secretAccessKey.length < 8) out.push("Enter the secret access key.");
-  return out;
-}
-
 /** A friendly line for an API error code from these pages. */
 export function photosErrorMessage(code: string | undefined, fallback: string): string {
   switch (code) {
     case "no_connections":
       return "Add a storage connection before uploading.";
     case "provider_not_configured":
-      return "This provider isn't set up on this server yet. Ask its owner to register an OAuth client for it.";
+      return "This service isn't set up on this PixelRoll yet.";
     case "connection_check_failed":
       return "That storage didn't accept a test file. Check the address and the keys or password.";
     case "credential_in_use":
@@ -366,13 +335,58 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
     case "not_drained":
       return "This connection still holds copies. Move them off it before removing it.";
     case "policy_invalid":
-      return "A library keeps at least one primary connection.";
+      return "There has to be one primary connection. Make another one primary first.";
+    case "same_place":
+      return "Another connection already uses that very folder, so a copy there would not be a second one. Choose another folder or service.";
+    case "place_unknown":
+      return "Another connection does not answer, so PixelRoll cannot tell whether this is the same storage.";
+    case "pool_in_use":
+      return "A policy uses this pool. Change the policy first.";
+    case "not_in_album":
+      return "Uploaded to your library, but not added to the album. Try again to add it.";
+    case "library_locked":
+      return "This library is encrypted and locked. Enter its passphrase first.";
+    case "encrypted":
+      return "This does not work with encrypted photos.";
+    case "network_error":
+      return "PixelRoll could not be reached. Check your connection and try again.";
+    case "internal_error":
+      return "Something went wrong on our side. Try again in a moment.";
+    case "rate_limited":
+      return "That was a lot of requests at once. Wait a moment and try again.";
     case "unsupported_media_type":
       return "That file type isn't supported yet.";
     case "payload_too_large":
-      return "Files over 95 MB aren't supported yet.";
+      return "This file is too large to upload in one go.";
     default:
       return fallback;
+  }
+}
+
+/** Why a file did not get into a library. */
+export function uploadErrorMessage(code: string | undefined): string {
+  switch (code) {
+    case "forbidden":
+    case "library_forbidden":
+      return "You may not add photos to this library.";
+    case "large_upload_unsupported":
+      return "Your storage takes no file this large from PixelRoll. Add other storage, or let that service's own app upload it.";
+    case "too_many_uploads":
+      return "You have 50 uploads that are not finished. Finish or drop some first.";
+    case "quota_exceeded":
+      return "Your storage has no room for this file.";
+    case "checksum_mismatch":
+      return "The file changed while it was uploaded, or did not arrive whole. Try again.";
+    case "encryption_required":
+      return "This library is encrypted. Load the page again, open it with its passphrase, and try again.";
+    case "encryption_doubtful":
+      return "This library was encrypted, and PixelRoll’s server says it is not. Nothing was sent. See the notice on the library.";
+    case "plain_unsaid":
+      return "This library is not encrypted, and nobody said yet that this is right. Try again to be asked.";
+    case "encrypted_too_large":
+      return "An encrypted library takes files of up to 95 MB.";
+    default:
+      return photosErrorMessage(code, "It could not be uploaded.");
   }
 }
 

@@ -383,4 +383,10 @@ export const decryptFile = (key: LibraryKey, sealed: Blob | Uint8Array, want: { 
 /** What people may know of a photo and the server may not: its name, its type, its camera, its place. */
 export type SealedMetadata = Record<string, unknown> & { name?: string; mime?: string };
 export const sealMetadata = async (key: LibraryKey, fileId: string, data: SealedMetadata): Promise<string> => base64(await encryptFile(key, fileId, "metadata", utf8(JSON.stringify(data))));
-export const openMetadata = async (key: LibraryKey, fileId: string, sealed: string): Promise<SealedMetadata> => JSON.parse(new TextDecoder().decode(await decryptFile(key, unbase64(sealed), { fileId, part: "metadata" }))) as SealedMetadata;
+export const openMetadata = async (key: LibraryKey, fileId: string, sealed: string): Promise<SealedMetadata> => readMetadataJson(new TextDecoder().decode(await decryptFile(key, unbase64(sealed), { fileId, part: "metadata" })));
+/** Whoever has the key can write anything in it: a name or a type that is no text is left out. */
+function readMetadataJson(text: string): SealedMetadata {
+  const v: unknown = JSON.parse(text);
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  return Object.fromEntries(Object.entries(v).filter(([k, x]) => (k !== "name" && k !== "mime") || typeof x === "string"));
+}

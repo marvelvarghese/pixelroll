@@ -8,6 +8,7 @@ import { createEventsRepository } from "@saas/db/events";
 import { ORGANIZATION_ROLES } from "@saas/contracts/membership";
 import { authorizeViaPolicy } from "../policy-client.js";
 import { successResponse, errorResponse, validationError } from "../http.js";
+import { CHANGED_MEANWHILE, mayChange, mayGive } from "../roles.js";
 import { parseOrgPublicId, parseMemberPublicId, memberPublicId } from "../ids.js";
 
 export interface UpdateMemberRoleDeps {
@@ -93,6 +94,17 @@ export async function handleUpdateMemberRole(
       return errorResponse("not_found", "Organization not found", 404, requestId);
     }
 
+    const found = await repo.getMemberById(orgUuid, memberUuid);
+    if (found.ok) {
+      const theirs = await repo.listRoleAssignments(orgUuid, found.value.subjectId);
+      if (!theirs.ok) {
+        return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
+      }
+      if (!mayGive(rolesResult.value, role) || !mayChange(rolesResult.value, theirs.value)) {
+        return errorResponse("forbidden", "You cannot give a role above your own, nor change somebody above you", 403, requestId);
+      }
+    }
+
     const now = deps?.now ? deps.now() : new Date();
     const genId = deps?.generateId ?? (() => randomHex(16));
 
@@ -129,25 +141,11 @@ export async function handleUpdateMemberRole(
           }
         }
 
-        for (const orgRole of orgRoles) {
-          const revokeResult = await txRepo.revokeRoleAssignment(orgUuid, orgRole.id, now);
-          if (!revokeResult.ok) {
-            throw new Error("role_revocation_failed");
-          }
-        }
-
-        const newAssignment = await txRepo.createRoleAssignment({
-          id: crypto.randomUUID(),
-          orgId: orgUuid,
-          subjectId: member.subjectId,
-          subjectType: member.subjectType,
-          role,
-          scopeKind: "organization",
-          createdAt: now,
-        });
-
+        // Asked again where it is written: they may have been removed, or either
+        // of the two given another role, since it was asked above.
+        const newAssignment = await txRepo.changeMemberRole({ id: crypto.randomUUID(), orgId: orgUuid, memberId: memberUuid, role, by: actor.subjectId, at: now });
         if (!newAssignment.ok) {
-          throw new Error("role_assignment_failed");
+          return { error: newAssignment.error.kind === "conflict" ? "changed" as const : "internal" as const };
         }
 
         const previousRoles = orgRoles.map((r) => r.role);
@@ -187,6 +185,9 @@ export async function handleUpdateMemberRole(
         }
         if (result.error === "last_owner") {
           return errorResponse("precondition_failed", "Cannot change role of the last active owner", 422, requestId);
+        }
+        if (result.error === "changed") {
+          return errorResponse("conflict", CHANGED_MEANWHILE, 409, requestId);
         }
         return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
       }

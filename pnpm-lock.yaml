@@ -479,9 +479,15 @@ importers:
       '@saas/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@saas/media':
+        specifier: workspace:*
+        version: link:../../packages/media
       '@saas/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
+      '@saas/upload-client':
+        specifier: workspace:*
+        version: link:../../packages/upload-client
       '@tanstack/react-query':
         specifier: ^5.62.7
         version: 5.104.2(react@19.0.0-rc-66855b96-20241106)
@@ -1572,6 +1578,9 @@ importers:
       '@types/react-dom':
         specifier: npm:types-react-dom@19.0.0-rc.1
         version: types-react-dom@19.0.0-rc.1
+      axe-core:
+        specifier: ^4.14.0
+        version: 4.14.0
       jest:
         specifier: ^29.7.0
         version: 29.7.0

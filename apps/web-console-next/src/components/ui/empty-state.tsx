@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import Link from "next/link";
 import { Button } from "./button";
 import type { LucideIcon } from "lucide-react";
 
@@ -27,14 +28,14 @@ export function EmptyState({ icon: Icon, title, description, primaryAction, seco
           <Icon className="h-6 w-6" />
         </div>
       )}
-      <h3 className="text-base font-semibold tracking-tight">{title}</h3>
+      <h2 className="text-base font-semibold tracking-tight">{title}</h2>
       {description && <p className="mt-1 max-w-md text-sm text-muted-foreground">{description}</p>}
       {(primaryAction || secondaryAction) && (
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
           {primaryAction &&
             (primaryAction.href ? (
               <Button asChild>
-                <a href={primaryAction.href}>{primaryAction.label}</a>
+                <Link href={primaryAction.href}>{primaryAction.label}</Link>
               </Button>
             ) : (
               <Button onClick={primaryAction.onClick}>{primaryAction.label}</Button>
@@ -42,7 +43,7 @@ export function EmptyState({ icon: Icon, title, description, primaryAction, seco
           {secondaryAction &&
             (secondaryAction.href ? (
               <Button asChild variant="outline">
-                <a href={secondaryAction.href}>{secondaryAction.label}</a>
+                <Link href={secondaryAction.href}>{secondaryAction.label}</Link>
               </Button>
             ) : (
               <Button variant="outline" onClick={secondaryAction.onClick}>
