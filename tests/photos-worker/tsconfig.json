@@ -48,6 +48,18 @@
       ],
       "@saas/notifications-client": [
         "../../packages/notifications-client/src/index.ts"
+      ],
+      "@saas/sdk": [
+        "../../packages/sdk/src/index.ts"
+      ],
+      "@saas/webhook-verifier": [
+        "../../packages/webhook-verifier/src/index.ts"
+      ],
+      "@cli/*": [
+        "../../packages/cli/src/*.ts"
+      ],
+      "@api-edge/*": [
+        "../../apps/api-edge/src/*.ts"
       ]
     },
     "resolveJsonModule": true

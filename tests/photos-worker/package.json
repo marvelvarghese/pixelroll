@@ -41,7 +41,11 @@
       "^@saas/db/(.*)$": "<rootDir>/../../packages/db/src/$1",
       "^@saas/notifications-client$": "<rootDir>/../../packages/notifications-client/src/index.ts",
       "^@saas/media$": "<rootDir>/../../packages/media/src/index.ts",
-      "^@saas/places$": "<rootDir>/../../packages/places/src/index.ts"
+      "^@saas/places$": "<rootDir>/../../packages/places/src/index.ts",
+      "^@saas/sdk$": "<rootDir>/../../packages/sdk/src/index.ts",
+      "^@saas/webhook-verifier$": "<rootDir>/../../packages/webhook-verifier/src/index.ts",
+      "^@cli/(.*)$": "<rootDir>/../../packages/cli/src/$1.ts",
+      "^@api-edge/(.*)$": "<rootDir>/../../apps/api-edge/src/$1.ts"
     },
     "transform": {
       "^.+\\.ts$": [
