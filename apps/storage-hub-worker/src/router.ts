@@ -40,11 +40,11 @@ const PLACEMENT: [RegExp, Record<string, "read" | "manage">, Handler][] = [
 ];
 const CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/([a-z0-9-]{1,40}):connect$/;
 
-/** Per-tenant counts for storage health: connections, copies at risk, the last scrub. */
-async function tenantCounts(env: Env, org: string, actorId: string) {
-  if (!env.DB_CONTROL) return null;
+/** Per-tenant counts for storage health: connections, copies at risk, the last scrub. Throws when they cannot be had: that is not none. */
+async function tenantCounts(env: Env, org: string, actorId: string): Promise<Pick<StorageHealth, "connections" | "replicas" | "repairs" | "lastScrub">> {
   const ctx = await resolveTenant(env, org, actorId);
-  if (!ctx) return null;
+  // Photos were never set up here, so there is nothing to count.
+  if (!ctx) return { connections: { total: 0, tripped: 0 }, replicas: { underReplicated: 0, lastCopy: 0, lost: 0 }, repairs: { waiting: 0, byReason: {} }, lastScrub: null };
   const c = controlScope(env, ctx);
   const i = indexScope(env, ctx);
   const [total, tripped, under, lastCopy, lost, byReason, last] = await Promise.all([
@@ -129,17 +129,17 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (denied) return denied;
     }
     const [controlShard, poolLedger] = await Promise.all([controlProbe(env), ledgerProbe(env)]);
-    const counts = await tenantCounts(env, health[1]!, actorId ?? "internal").catch(() => null);
+    const counts = await tenantCounts(env, health[1]!, actorId ?? "internal").catch((err: unknown) => {
+      console.warn(JSON.stringify({ level: "warn", msg: "storage.health_not_counted", requestId, error: err instanceof Error ? err.name : "unknown" }));
+      return null;
+    });
     const data: StorageHealth = {
       service: "storage-hub-worker",
       environment: env.ENVIRONMENT,
-      status: controlShard.ok && poolLedger.ok ? "ok" : "degraded",
+      status: controlShard.ok && poolLedger.ok && counts ? "ok" : "degraded",
       controlShard,
       poolLedger,
-      connections: counts?.connections ?? { total: 0, tripped: 0 },
-      replicas: counts?.replicas ?? { underReplicated: 0, lastCopy: 0, lost: 0 },
-      repairs: counts?.repairs ?? { waiting: 0, byReason: {} },
-      lastScrub: counts?.lastScrub ?? null,
+      ...(counts ?? { connections: null, replicas: null, repairs: null, lastScrub: null }),
     };
     return successResponse(data, requestId);
   }
