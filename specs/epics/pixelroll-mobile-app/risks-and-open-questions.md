@@ -10,8 +10,8 @@ Nothing here was done or started.
 
 | What | When |
 |---|---|
-| An opinion on the name "PixelRoll" (PXN-F) | before anything else costs money |
-| The application id. Proposed: `app.pixelroll.android`. It can never change once the app is on Play | after the name |
+| **Name and permanent id: decide**, with a trademark opinion (PXN-F). "PixelRoll" stays for now (2026-12-23); `app.pixelroll.android` is for debug builds only | before anything goes to the store |
+| The three questions in `sign-in-and-accounts.md` §5 | before PXN-2 is built |
 | A Google Play account, 25 US dollars once. Personal: shows the legal name to everyone, and needs twelve people for 14 days. Organisation: a D-U-N-S number, no such test; Google points businesses there | before PXN-17 |
 | An Android phone | now would help: nothing was tried on a real one |
 | The signing key | PXN-17; never in the repository |
@@ -42,3 +42,6 @@ Someone may run Immich's app and ours. The same file is one photo, by its checks
 
 ## PXN-J: Everything Google Photos does (RISK)
 It is the work of many people over many years. **Mitigation:** `features.md` says for each what comes when. The first release is small, and what it has works.
+
+## PXN-L: Stage protects nobody's photos (RISK)
+Stage gives the login code in its answer, so whoever knows an address can sign in with it. Prod cannot be signed in to yet: its emails come from a domain that is not registered, and neither Google nor GitHub is on. **Mitigation:** a debug build says "Test version: use test photos only" on its first page and in Settings. Real photos wait for a way to sign in on prod.

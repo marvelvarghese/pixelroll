@@ -9,6 +9,10 @@ What people know stays where they know it: a wall by day, two fingers to change 
 
 The look is The wall (`../pixelroll-redesign/design.md` §2): white or black, one petrol, 4 px between photos, Mona Sans, headings a little wide. It is written down in one file, `ui/Look.kt`, so that an iPhone app could take it over. The drawings are a private page of the owner's, and they are drawings.
 
+**Settings** uses the web's names and order: Storage, People, Import; then Libraries, AI, Apps, General, Notifications, Billing & plan (no price, no link to one), Config; then Account with Profile, Security activity, dark mode, Sign out. Backup and Free up space, which only a phone has, stand above them.
+
+**First start:** sign in, connect storage, choose folders. Who skips the storage is asked again on the empty wall and on Backup, and nothing is called safe.
+
 **Words** follow the owner's rule: a title and no introduction, one line and one button on an empty page.
 
 ## 2. No other project's code

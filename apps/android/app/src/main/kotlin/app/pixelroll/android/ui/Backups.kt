@@ -183,6 +183,7 @@ fun SettingsPage(app: App, back: () -> Unit, open: (String) -> Unit) {
                 withContext(Dispatchers.IO) { app.db.clear() }
             }
         })
-        Line("PixelRoll ${BuildConfig.VERSION_NAME}", faint = true)
+        if (BuildConfig.TEST_VERSION) Line(stringResource(R.string.test_version), null, Icons.Alert, tint = tones.waiting)
+        Line(stringResource(R.string.app_name) + " " + BuildConfig.VERSION_NAME, faint = true)
     }
 }

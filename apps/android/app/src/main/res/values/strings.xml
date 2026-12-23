@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- The only place with the name people see. -->
     <string name="app_name">PixelRoll</string>
 
     <string name="welcome">All your photos, on storage that is yours</string>
+    <string name="test_version">Test version: use test photos only</string>
+    <string name="first_storage">Where should your photos go?</string>
+    <string name="first_storage_more">Connect storage of your own. It takes a few minutes.</string>
     <string name="continue_email">Continue with email</string>
     <string name="email">Email</string>
     <string name="send_code">Send code</string>
@@ -19,7 +23,7 @@
     <string name="bad_server">An address that starts with https://</string>
 
     <string name="back_up_phone">Back up this phone</string>
-    <string name="needs_photos">PixelRoll copies the photos and videos of the folders you choose, with the place saved in them, to the storage you connect. It does so by itself, also when the app is closed.</string>
+    <string name="needs_photos">The photos and videos of the folders you choose, with the place saved in them, are copied to the storage you connect. This happens by itself, also when the app is closed.</string>
     <string name="allow">Allow</string>
     <string name="agree">Agree</string>
     <string name="start">Start</string>
@@ -47,7 +51,7 @@
     <string name="favourited">In favourites</string>
     <string name="delete">Delete</string>
     <string name="cancel">Cancel</string>
-    <string name="to_trash">Move to PixelRoll\'s trash?</string>
+    <string name="to_trash">Move to the trash?</string>
     <string name="to_trash_phone">It stays on this phone.</string>
     <string name="play">Play</string>
     <plurals name="safe_copies">
@@ -79,9 +83,9 @@
     <string name="backup_off">Backup is off</string>
     <string name="turn_on">Turn on</string>
     <string name="last_run">Last run %1$s</string>
-    <string name="not_run">It has not run for a while. Open the battery settings and allow PixelRoll to work in the background.</string>
+    <string name="not_run">It has not run for a while. Open the battery settings and allow this app to work in the background.</string>
     <string name="battery_settings">Battery settings</string>
-    <string name="trouble_access">PixelRoll may not see your photos.</string>
+    <string name="trouble_access">The app may not see your photos.</string>
     <string name="trouble_signin">Sign in again to go on.</string>
     <string name="trouble_full">Your storage is full.</string>
     <string name="trouble_other">Some did not go. They are tried again.</string>
@@ -99,7 +103,7 @@
     <string name="open_cloudflare">Open Cloudflare</string>
     <string name="done">Done</string>
     <string name="make_key">Make a key</string>
-    <string name="make_key_more">It lets PixelRoll use this bucket and nothing else.</string>
+    <string name="make_key_more">It opens this bucket and nothing else.</string>
     <string name="key_step_1">Press \"Manage\" at API Tokens, then \"Create API token\"</string>
     <string name="key_step_2">Choose \"Object Read &amp; Write\"</string>
     <string name="key_step_3">Choose only the bucket %1$s</string>
@@ -129,7 +133,7 @@
 
     <string name="settings">Settings</string>
     <string name="sign_out">Sign out</string>
-    <string name="sign_out_more">Photos on this phone and in PixelRoll stay.</string>
+    <string name="sign_out_more">Your photos stay, here and in your library.</string>
     <string name="licence">Free software, GNU AGPL v3</string>
     <string name="source">Source code</string>
 </resources>

@@ -8,7 +8,7 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
-        // Proposed, and for the owner to confirm: it can never change once the app is on Play.
+        // For debug builds only so far. The permanent one is the owner's to decide: it can never change once the app is on Play.
         applicationId = "app.pixelroll.android"
         minSdk = 29
         targetSdk = 36
@@ -19,9 +19,14 @@ android {
     }
 
     buildTypes {
-        debug { applicationIdSuffix = ".debug" }
+        debug {
+            applicationIdSuffix = ".debug"
+            // It talks to stage, where anybody who knows an address can sign in with it.
+            buildConfigField("boolean", "TEST_VERSION", "true")
+        }
         // Not signed here: the key is the owner's (docs/runbook.md).
         release {
+            buildConfigField("boolean", "TEST_VERSION", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

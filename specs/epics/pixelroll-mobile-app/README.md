@@ -25,7 +25,8 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 4. `implementation-plan.md`: the milestones and tasks
 5. `risks-and-open-questions.md`: what could go wrong, and what needs the owner
 6. `research.md`: what people complain about in other apps, and what phones do to work in the background
-7. `IMPLEMENTATION-STATUS.md`: what is built and what was measured
+7. `sign-in-and-accounts.md`: sessions for phones and deleting an account, for review
+8. `IMPLEMENTATION-STATUS.md`: what is built and what was measured
 
 ## Milestones at a glance
 | Milestone | What it lands | Done when |

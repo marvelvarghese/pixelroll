@@ -138,7 +138,10 @@ fun SignIn(app: App) {
         }
         val field = Modifier.fillMaxWidth().padding(horizontal = EDGE).imePadding()
         when (step) {
-            "welcome" -> Title(stringResource(R.string.welcome))
+            "welcome" -> {
+                Title(stringResource(R.string.welcome))
+                if (BuildConfig.TEST_VERSION) Line(stringResource(R.string.test_version), null, Icons.Alert, tint = tones.waiting)
+            }
             "server" -> OutlinedTextField(server, { server = it }, field, label = { Text(stringResource(R.string.server)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
             "email" -> OutlinedTextField(
                 email, { email = it }, field.semantics { contentType = ContentType.EmailAddress }, label = { Text(stringResource(R.string.email)) }, singleLine = true,
@@ -154,6 +157,16 @@ fun SignIn(app: App) {
         }
     }
 }
+
+/** Before folders: without a storage nothing can go anywhere. Who skips it is asked again on the wall and on Backup. */
+@Composable
+fun FirstStorage(add: () -> Unit, skip: () -> Unit) = Page(
+    "", null,
+    bottom = {
+        Main(stringResource(R.string.add_storage), onClick = add)
+        Quiet(stringResource(R.string.not_now), skip)
+    },
+) { Title(stringResource(R.string.first_storage), stringResource(R.string.first_storage_more)) }
 
 /** What to ask for: the photos, their place, and that a backup may show itself. */
 val PHOTO_PERMISSIONS: Array<String> = when {

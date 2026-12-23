@@ -15,9 +15,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -27,6 +29,7 @@ import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Sync
 import app.pixelroll.android.ui.BackupPage
 import app.pixelroll.android.ui.FirstBackup
+import app.pixelroll.android.ui.FirstStorage
 import app.pixelroll.android.ui.PixelRollTheme
 import app.pixelroll.android.ui.R2Page
 import app.pixelroll.android.ui.SettingsPage
@@ -85,7 +88,14 @@ private fun MainActivity.Pages(app: App) {
     }
     LaunchedEffect(signedIn) { if (!signedIn) open.clear() }
     if (!signedIn) return SignIn(app)
-    if (!app.prefs.started) return FirstBackup(app) { app.prefs.started = true; if (!app.prefs.hasStorage) open += "r2" }
+    if (!app.prefs.started) {
+        var first by rememberSaveable { mutableStateOf(if (app.prefs.hasStorage) "folders" else "storage") }
+        return when (first) {
+            "storage" -> FirstStorage({ first = "r2" }) { first = "folders" }
+            "r2" -> R2Page(app, { first = "storage" }) { first = "folders" }
+            else -> FirstBackup(app) { app.prefs.started = true }
+        }
+    }
 
     fun back() { open.removeLastOrNull() }
     BackHandler(open.isNotEmpty()) { back() }
