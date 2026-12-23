@@ -221,14 +221,26 @@ export function aiWorld() {
     return { tenantId: t.tenant.id, libraryId: t.libraries[0]!.id };
   };
 
+  const platform = (path: string, init: RequestInit = {}) =>
+    gateway(new Request(`https://immich-gateway.internal/v1/organizations/${ORG}${path}`, { ...init, headers: { "x-actor-subject-id": OWNER, "x-actor-email": "me@example.com", "content-type": "application/json" } }), gwEnv as never);
+  const app = (path: string, init: RequestInit = {}) => gateway(new Request(`https://gw.test/s/home/api${path}`, init), gwEnv as never);
+  /** Signs the Immich app in on a new virtual server; gives its way of calling. */
+  const phone = async () => {
+    const server = ((await (await platform("/immich-servers", { method: "POST", body: JSON.stringify({ name: "Home", slug: "home" }) })).json()) as { data: { id: string } }).data;
+    const pw = ((await (await platform(`/immich-servers/${server.id}/app-passwords`, { method: "POST", body: "{}" })).json()) as { data: { password: string } }).data.password;
+    const login = (await (await app("/auth/login", { method: "POST", body: JSON.stringify({ email: "me@example.com", password: pw }) })).json()) as { accessToken: string };
+    return async <T = Record<string, unknown>>(method: string, path: string, body?: unknown) => {
+      const res = await app(path, { method, headers: { authorization: `Bearer ${login.accessToken}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      const text = await res.text();
+      return { status: res.status, text, type: res.headers.get("content-type"), json: (/^[[{"]/.test(text) && !text.includes("\n{") ? JSON.parse(text) : null) as T };
+    };
+  };
+
   return {
-    env, api, photo, setup, reads, runner, platformDb,
+    env, api, photo, setup, platform, app, phone, reads, runner, platformDb,
     enqueue: (tenantId: string, assetId: string) => enqueueAi(env as never, tenantId, assetId),
     control: async (tenantId: string) => controlScope(env as never, (await contextForTenant(env as never, tenantId, "test"))!),
     index: async (tenantId: string) => indexScope(env as never, (await contextForTenant(env as never, tenantId, "test"))!),
-    platform: (path: string, init: RequestInit = {}) =>
-      gateway(new Request(`https://immich-gateway.internal/v1/organizations/${ORG}${path}`, { ...init, headers: { "x-actor-subject-id": OWNER, "x-actor-email": "me@example.com", "content-type": "application/json" } }), gwEnv as never),
-    app: (path: string, init: RequestInit = {}) => gateway(new Request(`https://gw.test/s/home/api${path}`, init), gwEnv as never),
   };
 }
 

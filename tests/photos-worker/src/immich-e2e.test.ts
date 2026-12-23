@@ -5,6 +5,7 @@ import { route as hub } from "@storage-hub-worker/router";
 import { Ledger, type LedgerStorage } from "@storage-hub-worker/ledger";
 import { d1 } from "./d1-sqlite";
 import { jpegWithExif } from "./exif.test";
+import { expectImmich } from "./immich-schema";
 import required from "../../../packages/contracts/immich/required-fields.json";
 
 const ORG = "org_588df0a755204f96a6bf0da326e9daa0";
@@ -191,6 +192,7 @@ describe("the Immich app, end to end through the gateway", () => {
 
     const asset = await json(await app(`/assets/${created.id}`, { headers: auth }));
     expectShape("AssetResponseDto", asset);
+    expectImmich("AssetResponseDto", asset);
     expect(asset).toMatchObject({ id: created.id, type: "IMAGE", originalFileName: "IMG_0001.jpg", isFavorite: false });
     // No pipeline has run in this test, so the thumbnail falls back to the original's bytes.
     const thumb = await app(`/assets/${created.id}/thumbnail?size=thumbnail`, { headers: auth });

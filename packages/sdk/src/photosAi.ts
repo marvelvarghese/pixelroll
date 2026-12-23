@@ -1,8 +1,11 @@
 import type {
   AiConnection,
   AiLibrarySettings,
+  AiModelResults,
   AiProviderManifest,
   AiReindexRequest,
+  AiResult,
+  AiSearchHit,
   AiTask,
   CreateAiConnectionRequest,
   UpdateAiConnectionRequest,
@@ -72,5 +75,25 @@ export class PhotosAiClient {
   /** POST …/photos/libraries/:lib/ai:reindex: runs tasks over photos already there. */
   reindex(orgId: string, libraryId: string, input: AiReindexRequest = {}, opts: RequestOptions = {}): Promise<{ queued: Partial<Record<AiTask, number>> }> {
     return this.transport.request({ method: "POST", path: `${this.library(orgId, libraryId)}:reindex`, body: input }, opts);
+  }
+
+  /** GET …/photos/libraries/:lib/ai/results: what each model has in the library. */
+  results(orgId: string, libraryId: string, opts: RequestOptions = {}): Promise<AiModelResults[]> {
+    return this.transport.request({ method: "GET", path: `${this.library(orgId, libraryId)}/results` }, opts);
+  }
+
+  /** DELETE …/photos/libraries/:lib/ai/results?model=&task=: one model's results, and nothing else. */
+  deleteResults(orgId: string, libraryId: string, input: { modelId: string; task?: AiTask }, opts: RequestOptions = {}): Promise<{ deleted: number }> {
+    return this.transport.request({ method: "DELETE", path: `${this.library(orgId, libraryId)}/results`, query: { model: input.modelId, task: input.task } }, opts);
+  }
+
+  /** GET …/photos/libraries/:lib/ai/search: photos whose text or caption has every word, newest first. */
+  searchText(orgId: string, libraryId: string, input: { q: string; in?: "ocr" | "caption"; cursor?: string; limit?: number }, opts: RequestOptions = {}) {
+    return this.transport.requestWithEnvelope<AiSearchHit[]>({ method: "GET", path: `${this.library(orgId, libraryId)}/search`, query: { q: input.q, in: input.in, cursor: input.cursor, limit: input.limit === undefined ? undefined : String(input.limit) } }, opts);
+  }
+
+  /** GET …/photos/assets/:ast/ai: what models said about one photo. */
+  ofAsset(orgId: string, assetId: string, opts: RequestOptions = {}): Promise<AiResult[]> {
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/assets/${encodeURIComponent(assetId)}/ai` }, opts);
   }
 }

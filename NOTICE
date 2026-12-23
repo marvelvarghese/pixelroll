@@ -53,6 +53,9 @@ other: a ported file without its header, or a header not listed here, fails.
   tests/immich-conformance/schemas/immich-px4.json
     <= immich-app/immich open-api/immich-openapi-specs.json
        @ 276e3c4d6ad2090ae82fbd530a3cef6912ecae1a (AGPL-3.0)
+  tests/immich-conformance/schemas/immich-pxi.json
+    <= immich-app/immich open-api/immich-openapi-specs.json
+       @ 276e3c4d6ad2090ae82fbd530a3cef6912ecae1a (AGPL-3.0)
 
 
 Built on

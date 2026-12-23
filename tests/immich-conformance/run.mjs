@@ -21,7 +21,9 @@ import { fileURLToPath } from "node:url";
 import { validate } from "./validate.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const { schemas, version } = JSON.parse(fs.readFileSync(path.join(HERE, "schemas", "immich-px4.json"), "utf8"));
+const read = (file) => JSON.parse(fs.readFileSync(path.join(HERE, "schemas", file), "utf8"));
+const { schemas: base, version } = read("immich-px4.json");
+const schemas = { ...base, ...read("immich-pxi.json").schemas };
 const API = (process.env.API_URL ?? "").replace(/\/+$/, "");
 const EMAIL = process.env.TEST_EMAIL ?? "ci-immich-conformance@pixelroll.test";
 const REPORT = process.env.REPORT_PATH ?? "immich-conformance.json";
@@ -112,6 +114,8 @@ async function main() {
       check(`GET ${p} answers 200`, r.status === 200, String(r.status));
       if (r.json) conforms(`GET ${p}`, schema, r.json);
     }
+    const features = (await app("GET", "/server/features")).json;
+    check("smart search is off (PXI)", features?.smartSearch === false, JSON.stringify(features));
     const about = (await app("GET", "/server/about")).json;
     check("server/about names the source (AGPL-3.0, PXO-1)", typeof about?.sourceUrl === "string" && about.sourceUrl.startsWith("https://"), JSON.stringify(about));
     const v = (await app("GET", "/server/version")).json;
@@ -138,6 +142,13 @@ async function main() {
     }
     const oauth = await app("POST", "/oauth/authorize", { body: { redirectUri: "app.immich:///oauth-callback", state: "x" } });
     conforms("POST /oauth/authorize", "OAuthAuthorizeResponseDto", oauth.json);
+
+    // The app's searches: smart search is not built; text in photos answers with a list.
+    const smart = await app("POST", "/search/smart", { token: t, body: { query: "beach" } });
+    check("POST /search/smart says it is off", smart.status === 400, String(smart.status));
+    const text = await app("POST", "/search/metadata", { token: t, body: { ocr: "total", personIds: [], visibility: "timeline", page: 1, size: 1000 } });
+    check("POST /search/metadata answers 200 for text in photos", text.status === 200, String(text.status));
+    conforms("POST /search/metadata", "SearchResponseDto", text.json);
 
     // 5. Timeline, bulk-upload-check and the sync stream.
     const buckets = await app("GET", "/timeline/buckets", { token: t });
