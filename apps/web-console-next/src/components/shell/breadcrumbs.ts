@@ -37,9 +37,16 @@ const SEGMENT_LABELS: Record<string, string> = {
   files: "Files",
   transfers: "Transfers",
   new: "Add storage",
+  policies: "Policies",
+  libraries: "Libraries",
+  apps: "Apps",
+  immich: "Immich app",
   health: "Health",
   pools: "Pools",
 };
+
+/** What a page about one thing is called, where its id says nothing to a person; the page has its name. */
+const ID_LABELS: Record<string, string> = { storage: "Connection", policies: "Policy", libraries: "Library", immich: "Server", albums: "Album" };
 
 /**
  * Segments that carry a dynamic child (a slug/id) we should render as its own
@@ -83,13 +90,13 @@ export function buildBreadcrumbs(args: {
     href += `/${segment}`;
     const isLast = i === rest.length - 1;
 
-    let label = SEGMENT_LABELS[segment];
+    let label = segment === "new" && prev !== "storage" ? "New" : SEGMENT_LABELS[segment];
     let crumbHref: string | undefined = href;
     if (label === undefined) {
       // Dynamic segment (slug/id): label is the raw value; link it onward to
       // its canonical child page when we know one (project → environments).
       // A storage connection's id says nothing to a person; its page has its name.
-      label = prev === "storage" ? "Connection" : segment;
+      label = ID_LABELS[prev ?? ""] ?? segment;
       const childSuffix = prev ? DYNAMIC_CHILD_HREF[prev] : undefined;
       crumbHref = childSuffix !== undefined ? `${href}${childSuffix}` : undefined;
     }
