@@ -10,6 +10,10 @@ export const CONTROL_TABLES = {
     "show_metadata", "uploads", "misses", "refuse_until", "expires_at", "created_at", "updated_at",
   ],
   photos_shared_link_asset: ["link_id", "tenant_id", "asset_id"],
+  photos_upload: [
+    "id", "tenant_id", "user_id", "library_id", "asset_id", "connection_id", "size_bytes", "checksum_sha1", "about", "wanted", "state", "error",
+    "result_id", "expires_at", "created_at", "updated_at",
+  ],
   storage_connection: [
     "id", "tenant_id", "provider", "integration_ref", "label", "root_path", "mode", "role", "cap_bytes", "priority",
     "failure_domain", "tier", "health_score", "breaker", "quota_used", "quota_total", "quota_read_at", "state",

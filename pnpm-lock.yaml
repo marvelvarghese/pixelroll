@@ -580,6 +580,9 @@ importers:
       '@saas/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@saas/upload-client':
+        specifier: workspace:*
+        version: link:../upload-client
       '@saas/webhook-verifier':
         specifier: workspace:*
         version: link:../webhook-verifier
@@ -777,6 +780,28 @@ importers:
       '@saas/db':
         specifier: workspace:*
         version: link:../db
+    devDependencies:
+      '@saas/eslint-config':
+        specifier: workspace:*
+        version: link:../../tooling/eslint
+      '@saas/tsconfig':
+        specifier: workspace:*
+        version: link:../../tooling/tsconfig
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
+  packages/upload-client:
+    dependencies:
+      '@saas/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@saas/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      '@saas/storage-adapters':
+        specifier: workspace:*
+        version: link:../storage-adapters
     devDependencies:
       '@saas/eslint-config':
         specifier: workspace:*

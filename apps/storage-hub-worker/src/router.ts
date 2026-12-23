@@ -13,6 +13,7 @@ import { overLimit } from "./limits.js";
 import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, REAUTH_RE } from "./manage.js";
 import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
 import { handleTransferAction, handleTransfers, TRANSFER_ACTION_RE, TRANSFERS_RE } from "./transfers.js";
+import { handleUploadSession, UPLOAD_SESSION_RE } from "./uploads.js";
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 
@@ -85,6 +86,8 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (obj) return handleObject(request, env, obj[1]!, obj[2]!, requestId);
     const st = STORE_RE.exec(url.pathname);
     if (st) return handleStore(request, env, st[1]!, st[2]!, requestId);
+    const up = UPLOAD_SESSION_RE.exec(url.pathname);
+    if (up) return handleUploadSession(request, env, up[1]!, up[2]!, up[3], requestId);
     const rf = READ_FIRST_RE.exec(url.pathname);
     if (rf) {
       if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);

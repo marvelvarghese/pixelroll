@@ -1,0 +1,558 @@
+import { DurableObject } from "cloudflare:workers";
+import { contextForTenant, indexScope, type TenantContext } from "@saas/photos-db";
+import {
+  AdapterError, hasherFor, partCount, provesContent, restoreHasher, savableHasher,
+  type ChecksumKind, type DirectLinks, type OpenUpload, type ResumableUploads, type SavableHasher, type SavableKind, type StorageAdapter, type StoredObject,
+} from "@saas/storage-adapters";
+import { CustodyError } from "./custody.js";
+import type { Env } from "./env.js";
+import { connectionAdapter } from "./objects.js";
+import { ledgerFor } from "./pool-ledger.js";
+import { DEFAULT_POOL } from "./store.js";
+
+// The UploadSession Durable Object (large-uploads design §1): one per large
+// upload, addressed `<tenant_id>:<upload_id>`. It holds the provider's handle on
+// the upload, which is a secret, and is the only thing that writes to it.
+//
+// Bytes come one of two ways: straight from the person's client to the provider,
+// at addresses this hands out, or through here, a part at a time. Either way
+// the file counts only once this has proven what the provider holds: its size,
+// and its checksum, worked out from the bytes or by the provider itself. What
+// the client says is compared with that, and never taken for it.
+//
+// Everything is stored after each part, so the object may stop anywhere.
+
+export type UploadPhase =
+  /** Taking bytes. */
+  | "open"
+  /** All bytes are there; the file is being put together and checked. */
+  | "checking"
+  /** Proven. It waits for the photo that names it to be recorded. */
+  | "stored"
+  /** Given up, with nothing left behind. */
+  | "failed";
+
+export interface ProvenFile {
+  path: string;
+  providerChecksum: string | null;
+  checksumKind: ChecksumKind;
+  sizeBytes: number;
+  sha1: string;
+  sha256: string | null;
+}
+
+export interface UploadStatus {
+  phase: UploadPhase;
+  sizeBytes: number;
+  partBytes: number;
+  /** Bytes held from the start, without a gap. */
+  receivedBytes: number;
+  /** Where parts may come in any order, the ones that are there. */
+  parts: number[] | null;
+  /** The client may send the bytes to the provider itself. */
+  direct: boolean;
+  /** What to send through here at a time: whole parts, and no more than one request may hold. */
+  sendBytes: number;
+  expiresAt: number;
+  error: { code: string; message: string } | null;
+  file: ProvenFile | null;
+}
+
+export type UploadOp =
+  | { op: "open"; who: { tenantId: string; connectionId: string }; key: string; sizeBytes: number; contentType: string; reservationId: string | null; origin?: string }
+  | { op: "status" }
+  | { op: "links"; parts: number[] }
+  | { op: "complete"; sha1: string | null }
+  | { op: "drop" }
+  | { op: "forget" };
+
+interface Hashes {
+  sha1: string;
+  sha256: string;
+  /** In the provider's own kind, where it has one. */
+  own: string | null;
+}
+
+interface Saved {
+  who: { tenantId: string; connectionId: string };
+  phase: UploadPhase;
+  upload: OpenUpload;
+  /** Bytes from the start that the provider holds, as far as this knows. */
+  offset: number;
+  /** Hash states over those bytes; null once some went past us. */
+  hashes: Hashes | null;
+  /** Addresses were given out, so the provider may hold more than this knows. */
+  linked: boolean;
+  direct: boolean;
+  reservationId: string | null;
+  claimed: string | null;
+  stored: StoredObject | null;
+  /** How far reading back got, for a file that takes several runs. */
+  read: { at: number; hashes: Hashes } | null;
+  file: ProvenFile | null;
+  error: UploadStatus["error"];
+  /** The provider still has something to take away. */
+  untidy: boolean;
+  attempts: number;
+  expiresAt: number;
+}
+
+/** Large-uploads README, decision 2; Cloudflare takes 100 MB in one request. */
+const SEND_BYTES = 50 * 1024 ** 2;
+const KEY = "upload";
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+/** A day less than the week after which R2, Drive and Dropbox forget an upload. */
+export const UPLOAD_DAYS = 6;
+/** A proven file that no photo came to name is taken away after this. */
+const UNCLAIMED_MS = 7 * DAY;
+const ATTEMPTS = 12;
+/** One answer waits this long for the check; after that the client asks again. */
+const PATIENCE_MS = 20_000;
+/** Reading back: a file up to this is hashed in one run, natively. */
+const ONE_RUN = 4 * 1024 ** 3;
+/** A larger one goes this far in each run, with hashes that can be saved. */
+const A_RUN = 512 * 1024 ** 2;
+const READ_AT_ONCE = 64 * 1024 ** 2;
+/** Longer than a run, so no credential ends in the middle of one. */
+const LIFE_SECONDS = 20 * 60;
+
+/** Said to the client, in our words. */
+export class UploadError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}
+
+const savable = (k: ChecksumKind): SavableKind | null => (k === "etag" ? null : k);
+
+class Hashing {
+  private constructor(
+    private readonly sha1: SavableHasher,
+    private readonly sha256: SavableHasher,
+    private readonly own: SavableHasher | null,
+  ) {}
+  static start(kind: ChecksumKind): Hashing {
+    const own = savable(kind);
+    return new Hashing(savableHasher("sha1"), savableHasher("sha256"), own && savableHasher(own));
+  }
+  static from(kind: ChecksumKind, h: Hashes): Hashing {
+    const own = savable(kind);
+    return new Hashing(restoreHasher("sha1", h.sha1), restoreHasher("sha256", h.sha256), own && h.own !== null ? restoreHasher(own, h.own) : null);
+  }
+  update(b: Uint8Array): void {
+    this.sha1.update(b);
+    this.sha256.update(b);
+    this.own?.update(b);
+  }
+  save(): Hashes {
+    return { sha1: this.sha1.save(), sha256: this.sha256.save(), own: this.own?.save() ?? null };
+  }
+  digests(): Hashes {
+    return { sha1: this.sha1.digest(), sha256: this.sha256.digest(), own: this.own?.digest() ?? null };
+  }
+}
+
+export class UploadSession extends DurableObject<Env> {
+  private memory: Saved | null = null;
+  private running: Promise<void> | null = null;
+  /** The request whose bytes are being written, and how to stop it. */
+  private writing: { done: Promise<unknown>; stop: () => void } | null = null;
+  private turn = 0;
+
+  private async load(): Promise<Saved | null> {
+    const saved = this.memory ?? (await this.ctx.storage.get<Saved>(KEY)) ?? null;
+    return (this.memory ??= saved);
+  }
+
+  private save(): Promise<void> {
+    return this.ctx.storage.put(KEY, this.memory);
+  }
+
+  private async need(): Promise<Saved> {
+    const s = await this.load();
+    if (!s) throw new UploadError(404, "upload_not_found", "No such upload");
+    return s;
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    try {
+      if (request.method === "PUT") {
+        const q = new URL(request.url).searchParams;
+        return Response.json({ data: await this.append(await this.need(), Number(q.get("offset")), q.get("exact") === "1", request.body) });
+      }
+      const data = await this.answer((await request.json()) as UploadOp);
+      return Response.json({ data });
+    } catch (err) {
+      return Response.json({ error: said(err) }, { status: err instanceof UploadError ? err.status : err instanceof CustodyError ? err.status : 502 });
+    }
+  }
+
+  private async answer(op: UploadOp): Promise<UploadStatus | DirectLinks | null> {
+    switch (op.op) {
+      case "open":
+        return this.open(op);
+      case "status":
+        return this.status(await this.need());
+      case "links":
+        return this.links(await this.need(), op.parts);
+      case "complete":
+        return this.complete(await this.need(), op.sha1);
+      case "drop": {
+        const s = await this.load();
+        if (s) await this.drop(s);
+        return null;
+      }
+      case "forget":
+        // The photo is recorded: the file is its own now.
+        this.memory = null;
+        await this.ctx.storage.deleteAll();
+        return null;
+    }
+  }
+
+  private async context(s: Saved): Promise<TenantContext> {
+    const ctx = await contextForTenant(this.env, s.who.tenantId, "internal:upload-session");
+    if (!ctx) throw new UploadError(404, "tenant_not_found", "No such tenant");
+    return ctx;
+  }
+
+  private async provider(s: Saved): Promise<{ adapter: StorageAdapter; uploads: ResumableUploads }> {
+    const { adapter } = await connectionAdapter(this.env, await this.context(s), s.who.connectionId, `upload_${s.upload.key.split("/").pop()}`, { minSeconds: LIFE_SECONDS });
+    if (!adapter.resumable) throw new UploadError(409, "large_upload_unsupported", "This storage takes no large uploads");
+    return { adapter, uploads: adapter.resumable };
+  }
+
+  private async open(op: Extract<UploadOp, { op: "open" }>): Promise<UploadStatus> {
+    if (await this.load()) throw new UploadError(409, "conflict", "This upload is open already");
+    const ctx = await contextForTenant(this.env, op.who.tenantId, "internal:upload-session");
+    if (!ctx) throw new UploadError(404, "tenant_not_found", "No such tenant");
+    const { adapter } = await connectionAdapter(this.env, ctx, op.who.connectionId, "upload_open");
+    if (!adapter.resumable || op.sizeBytes > adapter.resumable.maxBytes) throw new UploadError(409, "large_upload_unsupported", "This storage does not take a file this large");
+    const upload = await adapter.resumable.open(op.key, { sizeBytes: op.sizeBytes, contentType: op.contentType, ...(op.origin ? { origin: op.origin } : {}) });
+    this.memory = {
+      who: op.who, phase: "open", upload, offset: 0, hashes: Hashing.start(adapter.capabilities.checksumKind).save(), linked: false, direct: Boolean(adapter.resumable.links),
+      reservationId: op.reservationId, claimed: null, stored: null, read: null, file: null, error: null, untidy: true, attempts: 0, expiresAt: Date.now() + UPLOAD_DAYS * DAY,
+    };
+    await this.save();
+    await this.ctx.storage.setAlarm(this.memory.expiresAt);
+    return this.view(this.memory, null);
+  }
+
+  private view(s: Saved, parts: number[] | null): UploadStatus {
+    return {
+      phase: s.phase, sizeBytes: s.upload.sizeBytes, partBytes: s.upload.partBytes, receivedBytes: s.phase === "open" ? s.offset : s.phase === "failed" ? 0 : s.upload.sizeBytes,
+      parts, direct: s.direct, sendBytes: Math.max(1, Math.floor(SEND_BYTES / s.upload.partBytes)) * s.upload.partBytes, expiresAt: s.expiresAt, error: s.error, file: s.file,
+    };
+  }
+
+  private async status(s: Saved): Promise<UploadStatus> {
+    if (s.phase !== "open" || !s.linked) return this.view(s, null);
+    return this.view(s, await this.look(s));
+  }
+
+  /** Asks the provider how much it holds. What went past us can only be known this way. */
+  private async look(s: Saved, uploads?: ResumableUploads): Promise<number[] | null> {
+    const held = await (uploads ?? (await this.provider(s)).uploads).held(s.upload);
+    if (s.phase !== "open") return null;
+    if (held === null) {
+      await this.giveUp(s, "upload_lost", "The storage provider no longer has this upload; start it again");
+      return null;
+    }
+    // Whole parts: the rest of one is sent again.
+    const { sizeBytes, partBytes } = s.upload;
+    const whole = held.bytes >= sizeBytes ? sizeBytes : held.bytes - (held.bytes % partBytes);
+    if (whole !== s.offset) {
+      s.offset = whole;
+      s.hashes = null;
+      await this.save();
+    }
+    return held.parts;
+  }
+
+  private async links(s: Saved, parts: number[]): Promise<DirectLinks> {
+    if (s.phase !== "open") throw notOpen(s);
+    const { uploads } = await this.provider(s);
+    if (!s.direct || !uploads.links) throw new UploadError(409, "direct_unsupported", "Send the bytes to PixelRoll: this storage takes none from elsewhere");
+    if (parts.some((n) => n > partCount(s.upload))) throw new UploadError(400, "validation_failed", `This upload has ${partCount(s.upload)} parts`);
+    if (!s.linked) {
+      s.linked = true;
+      await this.save();
+    }
+    return uploads.links(s.upload, parts);
+  }
+
+  /** Stops the request that is writing, and waits until its last part is through or dropped. */
+  private async quiet(): Promise<void> {
+    while (this.writing) {
+      this.writing.stop();
+      await this.writing.done.catch(() => undefined);
+    }
+  }
+
+  /**
+   * Bytes through here, from `offset` on. The newest request wins: a client
+   * that lost its connection comes back while the old request still waits for
+   * bytes that will never come. Bytes that are held already are skipped, unless
+   * the caller wants `exact`ly the next ones.
+   */
+  private async append(s: Saved, offset: number, exact: boolean, body: ReadableStream<Uint8Array> | null): Promise<UploadStatus> {
+    const mine = ++this.turn;
+    await this.quiet();
+    if (mine !== this.turn) {
+      await body?.cancel().catch(() => undefined);
+      throw new UploadError(409, "upload_superseded", "A later request took this upload over");
+    }
+    const reader = (body ?? new Blob([]).stream()).getReader() as ReadableStreamDefaultReader<Uint8Array>;
+    let stopped = false;
+    const stop = () => {
+      stopped = true;
+      reader.cancel().catch(() => undefined);
+    };
+    const done = this.receive(s, offset, exact, reader, () => stopped).finally(() => {
+      this.writing = null;
+      // What was not read is not wanted; the client hears the answer either way.
+      reader.cancel().catch(() => undefined);
+    });
+    this.writing = { done, stop };
+    await done;
+    return this.view(s, null);
+  }
+
+  private async receive(s: Saved, offset: number, exact: boolean, reader: ReadableStreamDefaultReader<Uint8Array>, stopped: () => boolean): Promise<void> {
+    if (s.phase !== "open") throw notOpen(s);
+    const { adapter, uploads } = await this.provider(s);
+    // Parts a browser sent by itself count too.
+    if (s.linked) await this.look(s, uploads);
+    if ((s.phase as UploadPhase) !== "open") throw notOpen(s);
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > s.offset || (exact && offset !== s.offset)) {
+      throw new UploadError(409, "upload_offset_mismatch", `The next byte is ${s.offset}`, { receivedBytes: s.offset });
+    }
+    const { sizeBytes, partBytes } = s.upload;
+    const hashing = s.hashes ? Hashing.from(adapter.capabilities.checksumKind, s.hashes) : null;
+    let skip = s.offset - offset;
+    // One part at a time is held in memory, and is sent on before more is read.
+    let part = new Uint8Array(Math.min(partBytes, sizeBytes - s.offset));
+    let filled = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (stopped()) throw new UploadError(409, "upload_superseded", "A later request took this upload over");
+      // The rest of a part that did not come whole is dropped, and asked for again.
+      if (done) return;
+      let at = Math.min(skip, value.byteLength);
+      skip -= at;
+      while (at < value.byteLength) {
+        if (s.offset === sizeBytes) throw new UploadError(400, "upload_too_long", `This file was said to have ${sizeBytes} bytes, and more came`);
+        const n = Math.min(part.byteLength - filled, value.byteLength - at);
+        part.set(value.subarray(at, at + n), filled);
+        filled += n;
+        at += n;
+        if (filled < part.byteLength) continue;
+        s.upload = await uploads.append(s.upload, s.offset, part);
+        hashing?.update(part);
+        s.offset += filled;
+        s.hashes = hashing?.save() ?? null;
+        await this.save();
+        part = new Uint8Array(Math.min(partBytes, sizeBytes - s.offset));
+        filled = 0;
+        if (stopped()) throw new UploadError(409, "upload_superseded", "A later request took this upload over");
+      }
+    }
+  }
+
+  /** Everything has been sent. Says how it stands when it is proven, or after a while. */
+  private async complete(s: Saved, sha1: string | null): Promise<UploadStatus> {
+    if (s.phase === "open") {
+      await this.quiet();
+      const parts = await this.look(s);
+      // Another call may have got further while this one asked.
+      if (s.phase === "open") {
+        if (s.offset < s.upload.sizeBytes) {
+          throw new UploadError(409, "upload_incomplete", `The storage holds ${s.offset} of ${s.upload.sizeBytes} bytes`, { receivedBytes: s.offset, parts });
+        }
+        s.claimed = sha1;
+        s.phase = "checking";
+        await this.save();
+      }
+    }
+    if (s.phase === "checking") {
+      // Should this call end before the check does, the alarm goes on with it.
+      await this.ctx.storage.setAlarm(Date.now() + MINUTE);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([this.check(s), new Promise((r) => (timer = setTimeout(r, PATIENCE_MS)))]);
+      clearTimeout(timer);
+    }
+    return this.view(s, null);
+  }
+
+  /** One check at a time; whoever asks meanwhile waits for the same one. */
+  private check(s: Saved): Promise<void> {
+    return (this.running ??= this.prove(s).finally(() => (this.running = null)));
+  }
+
+  private async prove(s: Saved): Promise<void> {
+    try {
+      if (!(await this.proven(s))) {
+        await this.ctx.storage.setAlarm(Date.now());
+        return;
+      }
+    } catch (err) {
+      if (err instanceof UploadError) return this.giveUp(s, err.code, err.message);
+      const lasting = err instanceof AdapterError && (err.code === "invalid" || err.code === "not_found");
+      s.attempts++;
+      if (lasting && s.attempts >= 3) return this.giveUp(s, "upload_lost", "The storage provider could not put the file together; start it again");
+      if (s.attempts >= ATTEMPTS) return this.giveUp(s, "storage_unavailable", "The storage did not answer for too long");
+      await this.save();
+      await this.ctx.storage.setAlarm(Date.now() + Math.min(60 * MINUTE, 10_000 * 2 ** (s.attempts - 1)));
+    }
+  }
+
+  /** Puts the file together and proves it. False when there is more to read in another run. */
+  private async proven(s: Saved): Promise<boolean> {
+    const { adapter, uploads } = await this.provider(s);
+    const { sizeBytes } = s.upload;
+    const kind = adapter.capabilities.checksumKind;
+    const ours = s.hashes && s.offset === sizeBytes ? Hashing.from(kind, s.hashes).digests() : null;
+    if (!s.stored) {
+      s.stored = await uploads.finish(s.upload, ours?.sha1);
+      await this.save();
+    }
+    const o = s.stored;
+    if (o.sizeBytes !== sizeBytes) throw new UploadError(422, "upload_damaged", `The storage kept ${o.sizeBytes} of ${sizeBytes} bytes`);
+
+    let truth: { sha1: string; sha256: string | null };
+    const says = ours && (o.verified || o.sha1 === ours.sha1 ? true : ours.own !== null ? provesContent(o, { providerHash: ours.own }) : null);
+    if (says === false) throw new UploadError(422, "upload_damaged", "The storage holds other bytes than were sent");
+    if (ours && says) truth = ours;
+    else if (!ours && o.sha1) truth = { sha1: o.sha1.toLowerCase(), sha256: null };
+    else {
+      const read = await this.readBack(s, adapter);
+      if (!read) return false;
+      if (ours && read.sha256 !== ours.sha256) throw new UploadError(422, "upload_damaged", "The storage holds other bytes than were sent");
+      truth = read;
+    }
+    if (s.claimed !== null && s.claimed !== truth.sha1) throw new UploadError(422, "checksum_mismatch", "The file that arrived is not the one that was announced");
+
+    if (this.env.POOL_LEDGER && s.reservationId) {
+      await ledgerFor(this.env.POOL_LEDGER, s.who.tenantId, DEFAULT_POOL).call({ op: "commit", reservationId: s.reservationId, actualBytes: sizeBytes }).catch(() => undefined);
+      s.reservationId = null;
+    }
+    s.file = { path: o.path, providerChecksum: o.providerChecksum, checksumKind: o.checksumKind, sizeBytes, sha1: truth.sha1, sha256: truth.sha256 };
+    s.phase = "stored";
+    s.read = null;
+    s.attempts = 0;
+    s.expiresAt = Date.now() + UNCLAIMED_MS;
+    await this.save();
+    await this.ctx.storage.setAlarm(s.expiresAt);
+    return true;
+  }
+
+  /** Reads the file from the provider, to its end or as far as one run goes. */
+  private async readBack(s: Saved, adapter: StorageAdapter): Promise<{ sha1: string; sha256: string } | null> {
+    const { sizeBytes } = s.upload;
+    const whole = sizeBytes <= ONE_RUN;
+    const long = whole ? null : s.read ? Hashing.from("etag", s.read.hashes) : Hashing.start("etag");
+    const [sha1, sha256] = [hasherFor("sha1"), hasherFor("sha256")];
+    let at = whole ? 0 : (s.read?.at ?? 0);
+    const until = whole ? sizeBytes : Math.min(sizeBytes, at + A_RUN);
+    while (at < until) {
+      const length = Math.min(READ_AT_ONCE, until - at);
+      const res = await adapter.get(s.stored!.path, { range: { offset: at, length } });
+      if (!res?.body) throw new UploadError(422, "upload_damaged", "The file is not there after the upload");
+      let got = 0;
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        got += chunk.byteLength;
+        if (long) long.update(chunk);
+        else {
+          sha1.update(chunk);
+          sha256.update(chunk);
+        }
+      }
+      if (got !== length) throw new AdapterError(adapter.provider, 502, `read ${got} of ${length} bytes`, { code: "unavailable" });
+      at += got;
+    }
+    if (long && at < sizeBytes) {
+      s.read = { at, hashes: long.save() };
+      s.attempts = 0;
+      await this.save();
+      return null;
+    }
+    return long ? long.digests() : { sha1: sha1.digest(), sha256: sha256.digest() };
+  }
+
+  /** Ends the upload and takes away what the provider holds of it. */
+  private async giveUp(s: Saved, code: string, message: string): Promise<void> {
+    s.phase = "failed";
+    s.error = { code, message };
+    s.hashes = null;
+    s.attempts = 0;
+    await this.save();
+    await this.tidy(s);
+  }
+
+  /** The space is given back at once; the provider is asked until it has cleaned up. */
+  private async tidy(s: Saved): Promise<void> {
+    if (this.env.POOL_LEDGER) {
+      const ledger = ledgerFor(this.env.POOL_LEDGER, s.who.tenantId, DEFAULT_POOL);
+      if (s.reservationId) await ledger.call({ op: "release", reservationId: s.reservationId }).catch(() => undefined);
+      else if (s.file) await ledger.call({ op: "free", connectionId: s.who.connectionId, bytes: s.file.sizeBytes }).catch(() => undefined);
+      s.reservationId = null;
+      s.file = null;
+    }
+    try {
+      await (await this.provider(s)).uploads.cancel(s.upload);
+      s.untidy = false;
+    } catch (err) {
+      // A connection that was removed keeps its files: they are its owner's.
+      if (err instanceof CustodyError && err.code === "not_found") s.untidy = false;
+      else s.attempts++;
+    }
+    await this.save();
+    await this.ctx.storage.setAlarm(Date.now() + (s.untidy && s.attempts < ATTEMPTS ? Math.min(DAY, MINUTE * 4 ** s.attempts) : DAY));
+  }
+
+  /** Not wanted, whatever has become of it. A file that a photo names is left alone. */
+  private async drop(s: Saved): Promise<void> {
+    if (s.phase === "failed") return;
+    await this.quiet();
+    // A check that is running would go on with a file that is being taken away.
+    await this.running?.catch(() => undefined);
+    if ((s.phase as UploadPhase) === "failed") return;
+    if (s.stored && (await indexScope(this.env, await this.context(s)).count("photos_replica", { connection_id: s.who.connectionId, path: s.stored.path })) > 0) {
+      this.memory = null;
+      return this.ctx.storage.deleteAll();
+    }
+    await this.giveUp(s, "upload_cancelled", "This upload was cancelled");
+  }
+
+  async alarm(): Promise<void> {
+    const s = await this.load();
+    if (!s) return;
+    if (s.phase === "checking") return this.check(s);
+    if (s.phase === "failed") {
+      if (s.untidy && s.attempts < ATTEMPTS) return this.tidy(s);
+      this.memory = null;
+      return this.ctx.storage.deleteAll();
+    }
+    if (Date.now() < s.expiresAt) return this.ctx.storage.setAlarm(s.expiresAt);
+    await this.quiet();
+    if (s.phase === "stored") return this.drop(s);
+    await this.giveUp(s, "upload_expired", `An upload has ${UPLOAD_DAYS} days to finish`);
+  }
+}
+
+const notOpen = (s: Saved): UploadError =>
+  s.phase === "failed" ? new UploadError(410, s.error?.code ?? "upload_failed", s.error?.message ?? "This upload has ended") : new UploadError(409, "upload_complete", "This upload has all its bytes");
+
+/** An error as the API says it: ours in full, a provider's by its kind only, since its own words can hold an address. */
+function said(err: unknown): { code: string; message: string; details?: Record<string, unknown> } {
+  if (err instanceof UploadError) return { code: err.code, message: err.message, details: err.details };
+  if (err instanceof CustodyError) return { code: err.code, message: err.message };
+  if (err instanceof AdapterError) return { code: ({ auth: "connection_tripped", scope: "scope_insufficient", throttled: "provider_rate_limited", quota: "quota_exceeded" } as Partial<Record<AdapterError["code"], string>>)[err.code] ?? "upstream_error", message: "The storage provider did not take it" };
+  return { code: "upstream_error", message: "The storage did not answer" };
+}

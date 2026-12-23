@@ -1,0 +1,441 @@
+import { createHash } from "node:crypto";
+import type { PhotoUpload, StartedUpload, UploadLinks } from "@saas/contracts/photos";
+import { sampleBytes } from "@saas/storage-adapters/conformance";
+import { sweepUploads } from "@photos-worker/uploads";
+import { data, errorCode, OTHER_ORG, pass, restoreGlobals } from "./hub-world";
+import { photosWorld } from "./photos-world";
+
+// Large uploads as deployed (PXU-1, PXU-2): the real routers and Durable Objects
+// over a bucket that behaves like S3. The "browser" below has the addresses it
+// was given and nothing else.
+
+const MIB = 1024 * 1024;
+const PART = 16 * MIB;
+const sha1 = (b: Uint8Array) => createHash("sha1").update(b).digest("hex");
+const body = sampleBytes(2 * PART + 1234, 7);
+const file = (over: Record<string, unknown> = {}) => ({ filename: "Été.mov", type: "video/quicktime", sizeBytes: body.byteLength, checksum: sha1(body), takenAt: "2026-07-01T10:00:00Z", ...over });
+type World = Awaited<ReturnType<typeof photosWorld>>;
+
+afterEach(restoreGlobals);
+
+async function world() {
+  const w = await photosWorld();
+  await w.connect();
+  const start = async (over: Record<string, unknown> = {}, actor?: string) => {
+    const s = await w.post<StartedUpload>(`/libraries/${w.libraryId}/uploads`, file(over), actor);
+    if (s.duplicate) throw new Error("a duplicate");
+    return s.upload;
+  };
+  const links = async (u: PhotoUpload, parts: number[]) => (await w.post<UploadLinks>(`/uploads/${u.id}/links`, { parts })) as Extract<UploadLinks, { kind: "parts" }>;
+  /** What the person's browser does: no actor, no session, only the address. */
+  const send = async (u: PhotoUpload, ns: number[], from: Uint8Array = body) => {
+    for (const { n, url } of (await links(u, ns)).parts) {
+      const res = await w.s3.fetchFn(url, { method: "PUT", body: new Uint8Array(from.subarray((n - 1) * PART, n * PART)) });
+      if (!res.ok) throw new Error(`part ${n}: ${res.status}`);
+    }
+  };
+  const complete = (u: PhotoUpload, checksum: string | undefined = sha1(body), actor?: string) => w.photos(`/uploads/${u.id}:complete`, { method: "POST", body: JSON.stringify({ checksum }), headers: { "content-type": "application/json" }, ...(actor ? { actor } : {}) });
+  const reserved = async () => {
+    const [ledger] = [...w.ledgers.all.values()];
+    return [...ledger!.storage.data].filter(([k]) => k.startsWith("rsv:")).length;
+  };
+  const used = async () => ([...[...w.ledgers.all.values()][0]!.storage.data].find(([k]) => k.startsWith("con:"))?.[1] as { usedBytes: number } | undefined)?.usedBytes ?? 0;
+  const files = () => [...w.s3.objects.keys()].filter((k) => !k.includes(".pixelroll/"));
+  const get = (u: PhotoUpload) => w.json<PhotoUpload>(`/uploads/${u.id}`);
+  return { ...w, start, links, send, complete, reserved, used, files, get };
+}
+
+describe("a large upload, straight to the storage", () => {
+  it("becomes a photo with one proven copy, and its bytes never pass through a Worker", async () => {
+    const w = await world();
+    const seen: number[] = [];
+    const hub = w.env.STORAGE_HUB_WORKER as { fetch: (u: string, i?: RequestInit) => Promise<Response> };
+    const real = hub.fetch;
+    hub.fetch = (u, i) => (seen.push((i?.body as Uint8Array | undefined)?.byteLength ?? 0), real(u, i));
+    const u = await w.start();
+    expect(u).toMatchObject({ state: "open", filename: "Été.mov", partBytes: PART, receivedBytes: 0, direct: true, asset: null });
+    expect(await w.reserved()).toBe(1);
+    await w.send(u, [3, 1]);
+    expect(await w.get(u)).toMatchObject({ receivedBytes: PART, parts: [1, 3] });
+    await w.send(u, [2]);
+    const res = await w.complete(u);
+    expect(res.status).toBe(200);
+    const done = await data<PhotoUpload>(res);
+    expect(done).toMatchObject({ state: "done", duplicate: false, asset: { originalName: "Été.mov", kind: "video", takenAt: "2026-07-01T10:00:00.000Z", copies: { verified: 1, wanted: 1 } } });
+    expect(Math.max(...seen)).toBe(0);
+    expect([await w.reserved(), await w.used(), w.s3.uploads.size]).toEqual([0, body.byteLength, 0]);
+    const got = await w.photos(`/assets/${done.asset!.id}/original`);
+    expect(sha1(new Uint8Array(await got.arrayBuffer()))).toBe(sha1(body));
+    // Asked again, it is the same photo.
+    expect(await data<PhotoUpload>(await w.complete(u))).toMatchObject({ state: "done", asset: { id: done.asset!.id } });
+    expect(await w.run()).toEqual([]);
+    expect(await w.json(`/assets/${done.asset!.id}`)).toMatchObject({ thumbnail: "ready", details: { folder: "2026/07" } });
+    // The session forgets it, and with it the handle on the storage.
+    expect([...w.uploads.all.values()].every((o) => o.storage.data.size === 0)).toBe(true);
+  });
+
+  it("goes on where it was cut off, as often as it is, from another tab too", async () => {
+    const w = await world();
+    const u = await w.start();
+    await w.send(u, [1]);
+    const again = await w.start();
+    expect(again).toMatchObject({ id: u.id, receivedBytes: PART, parts: [1] });
+    await w.send(again, [2]);
+    expect(await errorCode(await w.complete(again))).toEqual([409, "upload_incomplete"]);
+    const third = await w.start();
+    expect(third).toMatchObject({ id: u.id, parts: [1, 2] });
+    await w.send(third, [2, 3]);
+    expect((await w.complete(third)).status).toBe(200);
+    expect(await w.post<StartedUpload>(`/libraries/${w.libraryId}/uploads`, file())).toMatchObject({ duplicate: true, asset: { originalName: "Été.mov" } });
+  });
+
+  it("does not believe a client about what it sent", async () => {
+    const w = await world();
+    const other = sampleBytes(body.byteLength, 8);
+    const u = await w.start();
+    await w.send(u, [1, 2, 3], other);
+    expect(await errorCode(await w.complete(u))).toEqual([422, "checksum_mismatch"]);
+    expect(await w.get(u)).toMatchObject({ state: "failed", error: { code: "checksum_mismatch" }, asset: null });
+    expect([w.files(), await w.reserved(), await w.used()]).toEqual([[], 0, 0]);
+    // The honest upload of the real file is not in its way.
+    const v = await w.start();
+    expect(v.id).not.toBe(u.id);
+    await w.send(v, [1, 2, 3]);
+    expect((await w.complete(v)).status).toBe(200);
+  });
+
+  it("does not believe the storage about what it holds", async () => {
+    const w = await world();
+    const u = await w.start();
+    await w.send(u, [1, 2, 3]);
+    const [up] = [...w.s3.uploads.values()];
+    // Damaged on the way in, with a checksum that fits the damage.
+    up!.parts.get(2)![5]! ^= 1;
+    expect(await errorCode(await w.complete(u))).toEqual([422, "checksum_mismatch"]);
+    expect(w.files()).toEqual([]);
+  });
+
+  it("checks again when the storage breaks off in the middle of being read, and is not fooled by a short read", async () => {
+    const w = await world();
+    const u = await w.start();
+    await w.send(u, [1, 2, 3]);
+    let cut = 2;
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string, i?: RequestInit) => {
+      const res = await real(url, i);
+      return new Headers(i?.headers).has("range") && cut-- > 0 ? new Response((await res.arrayBuffer()).slice(0, 100), { status: 206 }) : res;
+    }) as typeof fetch;
+    expect((await w.complete(u)).status).toBe(202);
+    expect(await w.get(u)).toMatchObject({ state: "checking", receivedBytes: body.byteLength, asset: null });
+    for (let i = 0; i < 3; i++) {
+      pass(60_000);
+      await w.uploads.ring();
+    }
+    expect(await w.get(u)).toMatchObject({ state: "done", asset: { copies: { verified: 1 } } });
+  });
+
+  it("is finished without its client, once every byte is there", async () => {
+    const w = await world();
+    const u = await w.start();
+    await w.send(u, [1, 2, 3]);
+    expect(await sweepUploads(w.env as never)).toBe(0);
+    pass(61 * 60_000);
+    expect(await sweepUploads(w.env as never)).toBe(1);
+    expect(await w.get(u)).toMatchObject({ state: "done" });
+  });
+
+  it("leaves nothing when it is cancelled, and nothing can be sent to it any more", async () => {
+    const w = await world();
+    const u = await w.start();
+    await w.send(u, [1]);
+    const { parts } = await w.links(u, [2]);
+    expect((await w.photos(`/uploads/${u.id}`, { method: "DELETE" })).status).toBe(200);
+    expect((await w.photos(`/uploads/${u.id}`, { method: "DELETE" })).status).toBe(200);
+    expect((await w.s3.fetchFn(parts[0]!.url, { method: "PUT", body: new Uint8Array(PART) })).status).toBe(404);
+    expect([w.s3.uploads.size, w.files(), await w.reserved()]).toEqual([0, [], 0]);
+    expect(await errorCode(await w.photos(`/uploads/${u.id}/links`, { method: "POST", body: '{"parts":[1]}' }))).toEqual([410, "upload_cancelled"]);
+    expect(await w.json<PhotoUpload[]>("/uploads")).toEqual([]);
+  });
+
+  it("is given up after six days, with its parts and its space, even if the storage is down that day", async () => {
+    const w = await world();
+    const u = await w.start();
+    await w.send(u, [1]);
+    pass(5 * 86_400_000);
+    await w.uploads.ring();
+    expect(await w.reserved()).toBe(1);
+    pass(86_400_001);
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(null, { status: 500 })) as typeof fetch;
+    await w.uploads.ring();
+    expect([await w.reserved(), w.s3.uploads.size]).toEqual([0, 1]);
+    globalThis.fetch = real;
+    pass(86_400_000);
+    await w.uploads.ring();
+    expect(w.s3.uploads.size).toBe(0);
+    expect(await w.get(u)).toMatchObject({ state: "failed", error: { code: "upload_expired" } });
+  });
+
+  it("says so when the storage dropped the parts", async () => {
+    const w = await world();
+    const u = await w.start();
+    await w.send(u, [1]);
+    w.s3.uploads.clear();
+    expect(await w.get(u)).toMatchObject({ state: "failed", error: { code: "upload_lost" } });
+    expect((await w.start()).id).not.toBe(u.id);
+  });
+});
+
+describe("a large upload, through PixelRoll", () => {
+  const put = (w: World, u: PhotoUpload, offset: number, bytes: Uint8Array | ReadableStream) =>
+    w.photos(`/uploads/${u.id}/content?offset=${offset}`, { method: "PUT", body: bytes as never, ...(bytes instanceof ReadableStream ? { duplex: "half" } : {}) } as never);
+  const reads = (w: World) => w.s3.requests.filter((r) => r.method === "GET" && !r.url.searchParams.has("uploadId")).length;
+
+  it("is hashed on the way, so it is proven without being read back", async () => {
+    const w = await world();
+    const u = await w.start();
+    expect(u.sendBytes).toBe(3 * PART);
+    expect(await data<PhotoUpload>(await put(w, u, 0, body.subarray(0, PART)))).toMatchObject({ receivedBytes: PART });
+    // The object is dropped from memory between two requests, as it may be.
+    for (const o of w.uploads.all.values()) (o.object as unknown as { memory: null }).memory = null;
+    expect(await data<PhotoUpload>(await put(w, u, PART, body.subarray(PART)))).toMatchObject({ receivedBytes: body.byteLength });
+    const before = reads(w);
+    expect(await data<PhotoUpload>(await w.complete(u))).toMatchObject({ state: "done", asset: { copies: { verified: 1 } } });
+    expect(reads(w)).toBe(before);
+    const row = await (w.env.DB_IDX_00 as D1Database).prepare("SELECT sha256 FROM photos_replica WHERE asset_id IS NOT NULL").first<{ sha256: string }>();
+    expect(row!.sha256).toBe(createHash("sha256").update(body).digest("hex"));
+  });
+
+  it("keeps whole parts of a request that breaks off, and goes on from there", async () => {
+    const w = await world();
+    const u = await w.start();
+    const cut = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(body.slice(0, PART + 5000));
+        c.error(new Error("connection lost"));
+      },
+    });
+    // The error can overtake bytes that were sent before it: at most a part is lost.
+    await put(w, u, 0, cut).catch(() => undefined);
+    const ended = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(body.slice(0, PART + 5000));
+        c.close();
+      },
+    });
+    expect(await data<PhotoUpload>(await put(w, u, 0, ended))).toMatchObject({ receivedBytes: PART, state: "open" });
+    await put(w, u, PART, body.subarray(PART));
+    expect((await w.complete(u)).status).toBe(200);
+  });
+
+  it("skips bytes it has, and refuses to leave a gap", async () => {
+    const w = await world();
+    const u = await w.start();
+    await put(w, u, 0, body.subarray(0, PART));
+    const gap = await put(w, u, 2 * PART, body.subarray(2 * PART));
+    expect(gap.status).toBe(409);
+    expect(await gap.json()).toMatchObject({ error: { code: "upload_offset_mismatch", details: { receivedBytes: PART } } });
+    expect(await data<PhotoUpload>(await put(w, u, 1000, body.subarray(1000)))).toMatchObject({ receivedBytes: body.byteLength });
+    expect(await data<PhotoUpload>(await put(w, u, 0, body.subarray(0, 100)))).toMatchObject({ receivedBytes: body.byteLength });
+    expect((await w.complete(u)).status).toBe(200);
+  });
+
+  it("notices other bytes sent over an overlap only by the whole file's checksum, and then keeps nothing", async () => {
+    const w = await world();
+    const u = await w.start();
+    await put(w, u, 0, sampleBytes(PART, 99));
+    await put(w, u, 0, body);
+    expect(await errorCode(await w.complete(u))).toEqual([422, "checksum_mismatch"]);
+    expect(w.files()).toEqual([]);
+  });
+
+  it("refuses more bytes than were announced", async () => {
+    const w = await world();
+    const u = await w.start();
+    const more = new Uint8Array(body.byteLength + 1);
+    more.set(body);
+    expect(await errorCode(await put(w, u, 0, more))).toEqual([400, "upload_too_long"]);
+  });
+
+  it("lets a client that comes back take over from its own request that is stuck", async () => {
+    const w = await world();
+    const u = await w.start();
+    let dropped = false;
+    const stuck = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(body.slice(0, PART + 10)), cancel: () => void (dropped = true) });
+    const first = put(w, u, 0, stuck);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(await data<PhotoUpload>(await put(w, u, PART, body.subarray(PART)))).toMatchObject({ receivedBytes: body.byteLength });
+    expect(await errorCode(await first)).toEqual([409, "upload_superseded"]);
+    expect(dropped).toBe(true);
+    expect((await w.complete(u)).status).toBe(200);
+  });
+
+  it("stays whole with two clients sending at once", async () => {
+    const w = await world();
+    const u = await w.start();
+    const client = async () => {
+      for (let i = 0; i < 20; i++) {
+        const { receivedBytes } = await w.get(u);
+        if (receivedBytes === body.byteLength) return;
+        await put(w, u, receivedBytes, body.subarray(receivedBytes, receivedBytes + PART));
+      }
+    };
+    await Promise.all([client(), client(), client()]);
+    expect(await data<PhotoUpload>(await w.complete(u))).toMatchObject({ state: "done" });
+  });
+
+  it("takes over from the browser half way, and then reads the file back to prove it", async () => {
+    const w = await world();
+    const u = await w.start();
+    await w.send(u, [1, 3]);
+    expect(await data<PhotoUpload>(await put(w, u, PART, body.subarray(PART)))).toMatchObject({ receivedBytes: body.byteLength });
+    const before = reads(w);
+    expect(await data<PhotoUpload>(await w.complete(u))).toMatchObject({ state: "done" });
+    expect(reads(w)).toBeGreaterThan(before);
+  });
+
+  it("goes on after the storage failed, or took a part and lost its answer", async () => {
+    const w = await world();
+    const u = await w.start();
+    const real = globalThis.fetch;
+    let n = 0;
+    globalThis.fetch = (async (url: string, i?: RequestInit) => {
+      const isPart = i?.method === "PUT" && url.includes("partNumber");
+      if (isPart && ++n === 1) return new Response(null, { status: 500 });
+      const res = await real(url, i);
+      if (isPart && n === 3) throw new TypeError("connection lost");
+      return res;
+    }) as typeof fetch;
+    expect((await put(w, u, 0, body)).status).toBe(502);
+    expect(await w.get(u)).toMatchObject({ receivedBytes: 0 });
+    expect((await put(w, u, 0, body)).status).toBe(502);
+    expect(await w.get(u)).toMatchObject({ receivedBytes: PART });
+    await put(w, u, PART, body.subarray(PART));
+    expect((await w.complete(u)).status).toBe(200);
+  });
+});
+
+describe("whose upload it is", () => {
+  it("is there for the person who started it and nobody else", async () => {
+    const w = await world();
+    await w.share("usr_admin");
+    const u = await w.start();
+    for (const actor of ["usr_admin", "usr_viewer"]) {
+      expect(await errorCode(await w.photos(`/uploads/${u.id}`, { actor }))).toEqual([404, "upload_not_found"]);
+      expect(await errorCode(await w.photos(`/uploads/${u.id}`, { actor, method: "DELETE" }))).toEqual([404, "upload_not_found"]);
+      expect(await errorCode(await w.photos(`/uploads/${u.id}/links`, { actor, method: "POST", body: '{"parts":[1]}' }))).toEqual([404, "upload_not_found"]);
+      expect(await errorCode(await w.complete(u, sha1(body), actor))).toEqual([404, "upload_not_found"]);
+      expect(await w.json<PhotoUpload[]>("/uploads", { actor })).toEqual([]);
+    }
+    expect((await w.photos(`/uploads/${u.id}`, { actor: "usr_stranger" })).status).toBe(404);
+    // The same person, in another workspace of theirs.
+    await w.photos("/tenants", { method: "POST", org: OTHER_ORG });
+    expect(await errorCode(await w.photos(`/uploads/${u.id}`, { org: OTHER_ORG }))).toEqual([404, "upload_not_found"]);
+  });
+
+  it("is refused to someone who may only look, and to someone put out of the library since", async () => {
+    const w = await world();
+    await w.share("usr_viewer", "viewer");
+    expect(await errorCode(await w.photos(`/libraries/${w.libraryId}/uploads`, { actor: "usr_viewer", method: "POST", body: JSON.stringify(file()) }))).toEqual([403, "library_forbidden"]);
+    await w.share("usr_admin");
+    const u = await w.start({}, "usr_admin");
+    const { parts } = await w.post<{ parts: { n: number; url: string }[] }>(`/uploads/${u.id}/links`, { parts: [1, 2, 3] }, "usr_admin");
+    for (const { n, url } of parts) await w.s3.fetchFn(url, { method: "PUT", body: body.slice((n - 1) * PART, n * PART) });
+    await w.json(`/libraries/${w.libraryId}/members/usr_admin`, { method: "DELETE" });
+    expect(await errorCode(await w.complete(u, sha1(body), "usr_admin"))).toEqual([403, "library_forbidden"]);
+    pass(61 * 60_000);
+    await sweepUploads(w.env as never);
+    expect([w.files(), await w.used()]).toEqual([[], 0]);
+  });
+
+  it("keeps one of two people's uploads of the same file", async () => {
+    const w = await world();
+    await w.share("usr_admin");
+    const [a, b] = [await w.start(), await w.start({}, "usr_admin")];
+    expect(a.id).not.toBe(b.id);
+    await w.send(a, [1, 2, 3]);
+    const { parts } = await w.post<{ parts: { n: number; url: string }[] }>(`/uploads/${b.id}/links`, { parts: [1, 2, 3] }, "usr_admin");
+    for (const { n, url } of parts) await w.s3.fetchFn(url, { method: "PUT", body: body.slice((n - 1) * PART, n * PART) });
+    const [x, y] = await Promise.all([w.complete(a), w.complete(b, sha1(body), "usr_admin")]);
+    const [p, q] = [await data<PhotoUpload>(x), await data<PhotoUpload>(y)];
+    expect(p.asset!.id).toBe(q.asset!.id);
+    expect([p.duplicate, q.duplicate].sort()).toEqual([false, true]);
+    expect([w.files().length, await w.used()]).toEqual([1, body.byteLength]);
+  });
+
+  it("completes once when asked twice at the same moment, and is cancelled or recorded, never both", async () => {
+    const w = await world();
+    const u = await w.start();
+    await w.send(u, [1, 2, 3]);
+    const all = await Promise.all([w.complete(u), w.complete(u)]);
+    expect(new Set(await Promise.all(all.map(async (r) => (await data<PhotoUpload>(r)).asset?.id))).size).toBe(1);
+    for (let i = 0; i < 5; i++) {
+      const next = sampleBytes(PART + 10 + i, 100 + i);
+      const v = await w.start({ sizeBytes: next.byteLength, checksum: sha1(next) });
+      await w.send(v, [1, 2], next);
+      const [, gone] = await Promise.all([w.complete(v, sha1(next)), new Promise((r) => setTimeout(r, i * 4)).then(() => w.photos(`/uploads/${v.id}`, { method: "DELETE" }))]);
+      const now = await w.get(v);
+      const named = await (w.env[`DB_IDX_00`] as D1Database).prepare("SELECT path FROM photos_replica WHERE asset_id IS NOT NULL").all<{ path: string }>();
+      for (const { path } of named.results) expect(w.files()).toContain(path);
+      expect([200, 409]).toContain(gone.status);
+      expect(now.state === "done" ? 409 : 200).toBe(gone.status);
+      expect(w.files().length).toBe(named.results.length);
+    }
+  });
+});
+
+describe("what is refused", () => {
+  it.each([
+    [{ sizeBytes: 0 }, 400, "validation_failed"],
+    [{ sizeBytes: 1.5 }, 400, "validation_failed"],
+    [{ checksum: "abc" }, 400, "validation_failed"],
+    [{ filename: "" }, 400, "validation_failed"],
+    [{ filename: "notes.txt", type: "text/plain" }, 415, "unsupported_media_type"],
+    [{ sizeBytes: 700 * 1024 ** 3 }, 409, "large_upload_unsupported"],
+    [{ liveVideoId: "ast_00000000000000000000000000" }, 400, "validation_failed"],
+  ])("%j", async (over, status, code) => {
+    const w = await world();
+    expect(await errorCode(await w.photos(`/libraries/${w.libraryId}/uploads`, { method: "POST", body: JSON.stringify(file(over)) }))).toEqual([status, code]);
+    expect(await w.reserved()).toBe(0);
+  });
+
+  it("goes to a connection that has the room, and to none when none has", async () => {
+    const w = await photosWorld();
+    await w.connect({ capBytes: 1000 });
+    const post = () => w.photos(`/libraries/${w.libraryId}/uploads`, { method: "POST", body: JSON.stringify(file()) });
+    expect(await errorCode(await post())).toEqual([409, "quota_exceeded"]);
+    const big = await w.connect({ capBytes: 2 * body.byteLength - 1 });
+    const started = await data<StartedUpload>(await post());
+    expect(started.duplicate).toBe(false);
+    const row = await w.control.prepare("SELECT connection_id FROM photos_upload").first<{ connection_id: string }>();
+    expect(row!.connection_id).toBe(big.id);
+    // The space of an open upload is taken: a second file finds none.
+    expect(await errorCode(await w.photos(`/libraries/${w.libraryId}/uploads`, { method: "POST", body: JSON.stringify(file({ checksum: "0".repeat(40) })) }))).toEqual([409, "quota_exceeded"]);
+  });
+
+  it("no more than 50 at a time", async () => {
+    const w = await world();
+    for (let i = 0; i < 50; i++) await w.start({ checksum: i.toString(16).padStart(40, "0") });
+    expect(await errorCode(await w.photos(`/libraries/${w.libraryId}/uploads`, { method: "POST", body: JSON.stringify(file()) }))).toEqual([409, "too_many_uploads"]);
+  });
+
+  it("links for parts it does not have, and never writes one down", async () => {
+    const w = await world();
+    const u = await w.start();
+    const logged: string[] = [];
+    const [warn, log, error] = [console.warn, console.log, console.error];
+    console.warn = console.log = console.error = (...a: unknown[]) => void logged.push(a.map(String).join(" "));
+    try {
+      expect(await errorCode(await w.photos(`/uploads/${u.id}/links`, { method: "POST", body: '{"parts":[4]}' }))).toEqual([400, "validation_failed"]);
+      const res = await w.photos(`/uploads/${u.id}/links`, { method: "POST", body: '{"parts":[1]}' });
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      await w.get(u);
+    } finally {
+      [console.warn, console.log, console.error] = [warn, log, error];
+    }
+    expect(logged.join()).not.toContain("X-Amz-Signature");
+    const rows = JSON.stringify((await w.control.prepare("SELECT * FROM photos_upload").all()).results);
+    expect(rows).not.toMatch(/uploadId|X-Amz|https?:/);
+    expect(JSON.stringify(await w.get(u))).not.toMatch(/upload-1|https?:/);
+  });
+});

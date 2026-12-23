@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@saas/sdk": "workspace:*",
+    "@saas/upload-client": "workspace:*",
     "@saas/webhook-verifier": "workspace:*"
   },
   "optionalDependencies": {

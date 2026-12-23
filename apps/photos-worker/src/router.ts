@@ -48,6 +48,7 @@ import { handleTag, handleTags, handleTagsAssign, TAG_RE, TAGS_ASSIGN_RE, TAGS_R
 import { handleTrash, handleTrashAct, handleTrashAll, TRASH_ACT_RE, TRASH_ALL_RE, TRASH_RE, type Wait } from "./trash.js";
 import { FEED_ACK_RE, FEED_RE, handleFeed, handleFeedAck } from "./device-feed.js";
 import { handleTimeline, handleTimelineBucket, TIMELINE_BUCKET_RE, TIMELINE_RE } from "./timeline.js";
+import { handleStart, handleUploadComplete, handleUploadContent, handleUploadLinks, handleUploads, handleUpload as handleLargeUpload, UPLOAD_COMPLETE_RE, UPLOAD_CONTENT_RE, UPLOAD_LINKS_RE, UPLOAD_RE, UPLOADS_RE, UPLOADS_START_RE } from "./uploads.js";
 import { handleInspect, INSPECT_RE } from "./inspect.js";
 import { handleJobs, handleRetry, JOBS_RE, JOBS_RETRY_RE } from "./jobs.js";
 import { CHANGES_RE, CHECK_RE, CURSORS_RE, VIEW_RE, handleChanges, handleCheck, handleCursors, handleView } from "./feed.js";
@@ -109,6 +110,12 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
     [TENANTS_RE, ["POST"], (m) => handleEnsureTenant(env, m[1]!, actor.id, requestId)],
     [TENANT_CURRENT_RE, ["GET"], (m) => handleCurrentTenant(env, m[1]!, actor.id, requestId)],
     [ASSETS_RE, ["POST"], (m) => handleUpload(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [UPLOADS_START_RE, ["POST"], (m) => handleStart(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [UPLOADS_RE, ["GET"], (m) => handleUploads(env, m[1]!, actor.id, requestId)],
+    [UPLOAD_RE, ["GET", "DELETE"], (m) => handleLargeUpload(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [UPLOAD_LINKS_RE, ["POST"], (m) => handleUploadLinks(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [UPLOAD_CONTENT_RE, ["PUT"], (m) => handleUploadContent(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [UPLOAD_COMPLETE_RE, ["POST"], (m) => handleUploadComplete(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [BUCKETS_RE, ["GET"], (m) => handleBuckets(env, m[1]!, m[2]!, actor.id, requestId)],
     [BUCKET_RE, ["GET"], (m) => handleBucket(request, env, m[1]!, m[2]!, m[3]!, actor.id, requestId)],
     // Before the asset itself, whose files are only read there.

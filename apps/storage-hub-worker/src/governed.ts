@@ -1,4 +1,4 @@
-import { AdapterError, type StorageAdapter, type UploadSession } from "@saas/storage-adapters";
+import { AdapterError, type ResumableUploads, type StorageAdapter, type UploadSession } from "@saas/storage-adapters";
 import type { GovernorOp } from "./connection-governor.js";
 import { CustodyError } from "./custody.js";
 import { PRIORITY, type Acquired, type GovernorState, type Hint, type Outcome, type Reported } from "./governor.js";
@@ -106,6 +106,15 @@ export function governed(a: StorageAdapter, run: <T>(work: () => Promise<T>) => 
     // Tidying up is not worth waiting for, and must run even when the breaker is open.
     abort: () => s.abort(),
   });
+  const resumable = (r: ResumableUploads): ResumableUploads => ({
+    maxBytes: r.maxBytes,
+    open: (key, opts) => run(() => r.open(key, opts)),
+    append: (u, offset, part) => run(() => r.append(u, offset, part)),
+    held: (u) => run(() => r.held(u)),
+    finish: (u, sha1) => run(() => r.finish(u, sha1)),
+    cancel: (u) => r.cancel(u),
+    ...(r.links ? { links: (u, parts) => r.links!(u, parts) } : {}),
+  });
   return {
     provider: a.provider,
     label: a.label,
@@ -120,6 +129,7 @@ export function governed(a: StorageAdapter, run: <T>(work: () => Promise<T>) => 
     quota: () => run(() => a.quota()),
     ...(a.startUpload ? { startUpload: async (key, opts) => session(await run(() => a.startUpload!(key, opts))) } : {}),
     ...(a.changes ? { changes: (cursor) => run(() => a.changes!(cursor)) } : {}),
+    ...(a.resumable ? { resumable: resumable(a.resumable) } : {}),
     // Signing happens here; the provider is not called.
     ...(a.presign ? { presign: (path, opts) => a.presign!(path, opts) } : {}),
   };

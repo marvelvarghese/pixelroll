@@ -82,3 +82,42 @@ export async function deleteObject(hub: Fetcher, tenantId: string, connectionId:
   const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/objects?path=${encodeURIComponent(path)}&size=${size}`, { method: "DELETE", headers: headers(requestId, pace("background")) });
   if (!res.ok) await fail(res);
 }
+
+/** A large upload, as storage-hub's session has it (upload-session.ts there). */
+export interface SessionStatus {
+  phase: "open" | "checking" | "stored" | "failed";
+  sizeBytes: number;
+  partBytes: number;
+  receivedBytes: number;
+  parts: number[] | null;
+  direct: boolean;
+  sendBytes: number;
+  expiresAt: number;
+  error: { code: string; message: string } | null;
+  file: { path: string; providerChecksum: string | null; checksumKind: string; sizeBytes: number; sha1: string; sha256: string | null } | null;
+}
+
+export type SessionAnswer<T> = { ok: true; data: T } | { ok: false; status: number; code: string; message: string; details: Record<string, unknown> };
+
+/** Asks about, or acts on, one large upload. A refusal is an answer, not an exception: it is mostly for the person. */
+export async function uploadSession<T = SessionStatus>(hub: Fetcher, tenantId: string, uploadId: string, what: "GET" | "DELETE" | "open" | "links" | "complete" | "forget", requestId: string, body?: unknown): Promise<SessionAnswer<T>> {
+  const reads = what === "GET" || what === "DELETE";
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/uploads/${uploadId}${reads || what === "open" ? "" : `/${what}`}`, {
+    method: reads ? what : "POST",
+    headers: headers(requestId, { "content-type": "application/json" }),
+    ...(reads ? {} : { body: JSON.stringify(body ?? {}) }),
+  });
+  return sessionAnswer<T>(res);
+}
+
+/** Passes bytes on to an upload as they come. `exact`: refuse bytes that are held already instead of skipping them. */
+export async function uploadContent(hub: Fetcher, tenantId: string, uploadId: string, offset: number, exact: boolean, body: ReadableStream | null, requestId: string): Promise<SessionAnswer<SessionStatus>> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/uploads/${uploadId}/content?offset=${offset}${exact ? "&exact=1" : ""}`, { method: "PUT", headers: headers(requestId), body, ...(body ? { duplex: "half" } : {}) } as RequestInit);
+  return sessionAnswer(res);
+}
+
+async function sessionAnswer<T>(res: Response): Promise<SessionAnswer<T>> {
+  const b = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null;
+  if (res.ok && b && !b.error) return { ok: true, data: b.data as T };
+  return { ok: false, status: res.ok ? 502 : res.status, code: b?.error?.code ?? "upstream_error", message: b?.error?.message ?? "The storage did not answer", details: b?.error?.details ?? {} };
+}

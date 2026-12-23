@@ -292,6 +292,62 @@ export interface UploadedAsset {
   failed?: { connectionId: string; error: string }[];
 }
 
+/** POST …/photos/libraries/{lib}/uploads: a file too large for one request. */
+export interface NewUpload {
+  filename: string;
+  /** Its media type; the name decides when it is empty. */
+  type?: string;
+  sizeBytes: number;
+  /** SHA-1 in hex. With it, a file that is there already is not sent, and an upload that was cut off goes on. */
+  checksum?: string;
+  takenAt?: string;
+  folder?: string;
+  favourite?: boolean;
+  deviceId?: string;
+  deviceAssetId?: string;
+  /** For a live photo's still: the asset id of its video. */
+  liveVideoId?: string;
+}
+
+export type UploadState = "open" | "checking" | "done" | "failed" | "cancelled";
+
+/** GET …/photos/uploads/{ups} */
+export interface PhotoUpload {
+  id: string;
+  libraryId: string;
+  filename: string | null;
+  /** `checking`: every byte is there, and the file is being proven. Ask again. */
+  state: UploadState;
+  sizeBytes: number;
+  checksum: string | null;
+  /** Every part holds this many bytes, but the last. */
+  partBytes: number;
+  /** Bytes on the person's storage from the start, without a gap. */
+  receivedBytes: number;
+  /** The numbers (from 1) of the parts that are there, where they may come in any order. */
+  parts: number[] | null;
+  /** The bytes can go straight to the storage; ask for `links`. */
+  direct: boolean;
+  /** Through PixelRoll, how much to send in one request, from `receivedBytes` on. */
+  sendBytes: number;
+  createdAt: string;
+  expiresAt: string;
+  error: { code: string; message: string } | null;
+  /** Once it is done: the photo it became, or the one that was there. */
+  asset: PhotoAsset | null;
+  duplicate: boolean;
+}
+
+/** An upload to go on with, or the photo that is that same file already. */
+export type StartedUpload = { duplicate: false; upload: PhotoUpload } | { duplicate: true; asset: PhotoAsset };
+
+/** POST …/photos/uploads/{ups}/links. Each address is a secret: it writes this file, and needs no sign-in. */
+export type UploadLinks =
+  /** PUT each part to its own address, in any order. */
+  | { kind: "parts"; parts: { n: number; url: string }[]; expiresAt: number }
+  /** PUT the file to one address in order, `sendBytes` at a time, each with `Content-Range: bytes from-to/size`. */
+  | { kind: "session"; url: string; sendBytes: number };
+
 /** GET …/photos/assets/{ast} */
 export interface PhotoAssetDetail extends PhotoAsset {
   details: {

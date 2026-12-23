@@ -7,6 +7,7 @@ import { FileIndexer } from "@storage-hub-worker/file-indexer";
 import { scheduledCheck } from "@storage-hub-worker/probe";
 import { PoolLedger } from "@storage-hub-worker/pool-ledger";
 import { TransferQueue } from "@storage-hub-worker/transfer-queue";
+import { UploadSession } from "@storage-hub-worker/upload-session";
 import { route as hub } from "@storage-hub-worker/router";
 import { fakeS3 } from "../../storage-adapters/src/fakes/s3";
 import { d1 } from "./d1-sqlite";
@@ -97,7 +98,7 @@ export interface Sent {
 }
 
 export async function hubWorld() {
-  const s3 = fakeS3({ bucket: "photos", accessKeyId: "AKIAGOOD" });
+  const s3 = fakeS3({ bucket: "photos", accessKeyId: "AKIAGOOD", secretAccessKey: "secret-secret" });
   globalThis.fetch = s3.fetchFn as typeof fetch;
   const credentials = new Map<string, Record<string, unknown>>();
   const revoked: string[] = [];
@@ -143,7 +144,10 @@ export async function hubWorld() {
   env.FILE_INDEXER = indexers.ns;
   const queue = objects((storage) => new TransferQueue({ storage } as never, env as never) as unknown as AnyObject);
   env.TRANSFER_QUEUE = queue.ns;
-  env.POOL_LEDGER = objects((storage) => new PoolLedger({ storage } as never, env as never) as unknown as AnyObject).ns;
+  const uploads = objects((storage) => new UploadSession({ storage } as never, env as never) as unknown as AnyObject);
+  env.UPLOAD_SESSION = uploads.ns;
+  const ledgers = objects((storage) => new PoolLedger({ storage } as never, env as never) as unknown as AnyObject);
+  env.POOL_LEDGER = ledgers.ns;
 
   const call = (path: string, method = "GET", body?: unknown, actor = "usr_owner", org = ORG): Promise<Response> => {
     const req = new Request(`https://x/v1/organizations/${org}${path}`, {
@@ -168,7 +172,7 @@ export async function hubWorld() {
   const events = async (): Promise<{ type: string; actor_id: string; payload: string; org_id: string }[]> =>
     (await (env.PLATFORM_DB as D1Database).prepare("SELECT type, actor_id, payload, org_id FROM events_event_log ORDER BY rowid").all<{ type: string; actor_id: string; payload: string; org_id: string }>()).results;
   const connection = async (id: string): Promise<StorageConnection> => data(await call(`/storage/connections/${id}`));
-  return { env, s3, credentials, call, internal, connect, connection, control, tenantId, mail, events, revoked, refuse, governors, indexers, queue };
+  return { env, s3, credentials, call, internal, connect, connection, control, tenantId, mail, events, revoked, refuse, governors, indexers, queue, uploads, ledgers };
 }
 
 export async function data<T>(r: Response): Promise<T> {

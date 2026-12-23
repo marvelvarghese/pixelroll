@@ -79,6 +79,13 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "70d71582b6e23b469d72f7518875660f08b0445a3922dd8699f21b8dbfef61dd",
       description: "Shared links to an album or photos, by the hash of their key",
     },
+    {
+      id: "photos_control_040_uploads",
+      context: "photos",
+      path: "photos-control/040_uploads/up.sql",
+      checksum: "e43d50cb3d01fe9b6d574720a98d06769ddcbb5047c0ff8a4eee7b780d84ca2e",
+      description: "Large uploads in progress: whose they are, for which library, and what they became",
+    },
   ],
 };
 
