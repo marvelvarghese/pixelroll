@@ -97,7 +97,7 @@ function AddToAlbumDialog({ orgId, slug, ids, onClose, onDone }: { orgId: string
         </form>
         {problem && <Notice tone="error">{problem}</Notice>}
         {albums.error && !albums.data && <LoadError what="your albums" error={albums.error} onRetry={albums.reload} />}
-        {albums.loading && <Skeleton className="h-32 w-full" />}
+        {albums.loading && <Skeleton role="status" aria-label="Loading" className="h-32 w-full" />}
         {into.length > 0 && (
           <ul aria-label="Your albums" className="max-h-72 space-y-1 overflow-y-auto p-0.5">
             {into.map((a) => (

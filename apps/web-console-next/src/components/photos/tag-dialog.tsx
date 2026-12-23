@@ -57,7 +57,7 @@ export function TagDialog({ orgId, photos, onClose, onDone }: { orgId: string; p
           <DialogDescription>To {plural(photos.length, "photo")}. Only you see your tags.</DialogDescription>
         </DialogHeader>
         <form onSubmit={(e) => void save(e)} className="space-y-4">
-          {tags.loading && <Skeleton className="h-9 w-full" />}
+          {tags.loading && <Skeleton role="status" aria-label="Loading" className="h-9 w-full" />}
           {tags.error && !tags.data && <LoadError what="your tags" error={tags.error} onRetry={tags.reload} />}
           {tags.data && tags.data.length > 0 && (
             <fieldset>

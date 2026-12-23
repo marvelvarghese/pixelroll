@@ -188,13 +188,15 @@ function HealthCard({ c, probes }: { c: StorageConnectionDetail; probes: { data:
       </CardHeader>
       <CardContent className="space-y-5">
         <dl className="space-y-4 text-sm">
-          <div className="space-y-1.5">
-            <div className="flex justify-between gap-4">
-              <dt>Space</dt>
-              <dd className="font-medium">{space.text}</dd>
-            </div>
-            {space.share !== null && <Meter share={space.share} label="Space used" />}
-            {c.nearlyFull && <p className="text-warning-text">Nearly full. New photos go to your other storage while it has room.</p>}
+          <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5">
+            <dt>Space</dt>
+            <dd className="font-medium">{space.text}</dd>
+            {(space.share !== null || c.nearlyFull) && (
+              <dd className="col-span-2 space-y-1.5">
+                {space.share !== null && <Meter share={space.share} label="Space used" />}
+                {c.nearlyFull && <p className="text-warning-text">Nearly full. New photos go to your other storage while it has room.</p>}
+              </dd>
+            )}
           </div>
           <div className="flex justify-between gap-4">
             <dt>Files of your photos on it, with thumbnails</dt>

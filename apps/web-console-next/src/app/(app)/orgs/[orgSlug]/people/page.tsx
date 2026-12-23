@@ -83,7 +83,7 @@ function Members({ org, mine }: { org: PublicOrganization; mine: PersonRole }) {
     <Card>
       <CardContent className="pt-2">
         {members.error && <LoadError what="the people here" error={members.error} onRetry={members.reload} stale={members.data !== null} />}
-        {!everyone && members.loading && <Skeleton className="my-4 h-12" />}
+        {!everyone && members.loading && <Skeleton role="status" aria-label="Loading" className="my-4 h-12" />}
         {everyone && (
           <ul aria-label="People in this workspace" className="divide-y">
             {everyone.map((m) => {
@@ -204,7 +204,7 @@ function Invitations({ orgId }: { orgId: string }) {
       </CardHeader>
       <CardContent className="text-sm">
         {all.error && <LoadError what="invitations" error={all.error} onRetry={all.reload} stale={all.data !== null} />}
-        {all.loading && <Skeleton className="h-12" />}
+        {all.loading && <Skeleton role="status" aria-label="Loading" className="h-12" />}
         {open?.length === 0 && <p className="text-muted-foreground">None.</p>}
         {open && open.length > 0 && (
           <ul className="divide-y">

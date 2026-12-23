@@ -66,7 +66,7 @@ export function AlbumTalk({ orgId, album, assetId, people, className }: { orgId:
       </div>
       {likes.length > 0 && <p className="text-xs text-muted-foreground">Liked by {likes.map((l) => people.name(l.userId).replace(/^You$/, "you")).join(", ")}</p>}
       {all.error && !all.data && <LoadError what="the comments" error={all.error} onRetry={all.reload} />}
-      {all.loading && <Skeleton className="h-10" />}
+      {all.loading && <Skeleton role="status" aria-label="Loading" className="h-10" />}
       {comments.length > 0 && (
         <ul className="space-y-3">
           {comments.map((c) => (

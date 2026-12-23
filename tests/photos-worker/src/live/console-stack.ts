@@ -243,7 +243,9 @@ interface Row { id: string; email: string; display_name: string | null; last_org
 const HEX_RE = /^usr_(.{8})(.{4})(.{4})(.{4})(.{12})$/;
 /** As it is kept: the made-up people by their token, new ones by their UUID. */
 const kept = (token: string) => (token.length === 36 ? token.replace(HEX_RE, "$1-$2-$3-$4-$5") : token);
-const personOf = async (token: string) => {
+const personOf = async (session: string) => {
+  // Each window has a session of its own, as devices do: the limits count by it.
+  const token = session.split(".")[0]!;
   const row = await platform.prepare("SELECT * FROM identity_users WHERE id = ?").bind(kept(token)).first<Row>();
   return row && { ...row, stored: row.id, id: token };
 };

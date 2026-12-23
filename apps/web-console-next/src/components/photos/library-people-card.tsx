@@ -73,7 +73,7 @@ export function LibraryPeopleCard({ orgId, library }: { orgId: string; library: 
             ))}
           </ul>
         ) : (
-          members.loading && <Skeleton className="h-12" />
+          members.loading && <Skeleton role="status" aria-label="Loading" className="h-12" />
         )}
         {mine && members.data && <PersonPicker people={people} choices={outside} busy={busy} label="Let somebody in" action="Let in" roles={(["viewer", "editor"] as const).map((r) => ({ value: r, label: LIBRARY_ROLE[r].label, help: LIBRARY_ROLE[r].help }))} onPick={(id, role) => set(id, role, `${people.name(id)} can see this library now.`).then((r) => r.ok)} />}
       </CardContent>

@@ -32,7 +32,7 @@ export function SkeletonRow() {
 
 export function SkeletonTable({ rows = 5 }: { rows?: number }) {
   return (
-    <div className="divide-y divide-border rounded-lg border bg-card">
+    <div role="status" aria-label="Loading" className="divide-y divide-border rounded-lg border bg-card">
       {Array.from({ length: rows }).map((_, i) => (
         <div key={i} className="px-4">
           <SkeletonRow />

@@ -43,7 +43,7 @@ function Links({ orgId, slug }: { orgId: string; slug: string }) {
     <section className="space-y-3">
       <h2 className="text-base font-semibold">Links</h2>
       {links.error && <LoadError what="your links" error={links.error} onRetry={links.reload} stale={links.data !== null} />}
-      {links.loading && <Skeleton className="h-28 w-full" />}
+      {links.loading && <Skeleton role="status" aria-label="Loading" className="h-28 w-full" />}
       {links.data?.length === 0 && <EmptyState icon={Link2} title="No links" description="A link shows an album or some photos to anybody who has it, without an account. Make one from an album or from photos you choose." primaryAction={{ label: "Go to albums", href: `/orgs/${slug}/albums` }} className="py-10" />}
       {links.data && links.data.length > 0 && <LinksList orgId={orgId} slug={slug} links={links.data} albumNames={new Map(albums.data?.map((a) => [a.id, a.name]))} onChange={links.reload} />}
     </section>
@@ -74,7 +74,7 @@ function Partners({ orgId, slug }: { orgId: string; slug: string }) {
       </CardHeader>
       <CardContent className="space-y-6 text-sm">
         {partners.error && <LoadError what="your partners" error={partners.error} onRetry={partners.reload} stale={p !== null} />}
-        {partners.loading && <Skeleton className="h-16" />}
+        {partners.loading && <Skeleton role="status" aria-label="Loading" className="h-16" />}
         {p && (
           <section className="space-y-3">
             <h3 className="font-medium">Who sees your photos</h3>

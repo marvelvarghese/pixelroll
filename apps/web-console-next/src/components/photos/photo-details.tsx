@@ -118,11 +118,11 @@ export function PhotoDetails({ orgId, slug, asset, detail, who, onEdit, onTag }:
 function Fact({ icon: Icon, name, children }: { icon: typeof Camera; name: string; children: React.ReactNode }) {
   return (
     <div className="flex gap-3">
-      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-      <div className="min-w-0">
-        <dt className="sr-only">{name}</dt>
-        <dd>{children}</dd>
-      </div>
+      <dt className="shrink-0">
+        <Icon className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
+        <span className="sr-only">{name}</span>
+      </dt>
+      <dd className="min-w-0">{children}</dd>
     </div>
   );
 }

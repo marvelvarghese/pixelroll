@@ -67,7 +67,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
 
       {pools.data === null ? (
         pools.loading && (
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div role="status" aria-label="Loading" className="grid gap-4 lg:grid-cols-2">
             <Skeleton className="h-44 rounded-xl" />
             <Skeleton className="h-44 rounded-xl" />
           </div>
