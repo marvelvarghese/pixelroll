@@ -171,14 +171,14 @@ describe("albums", () => {
 
   it("takes 500 photos at once in a few statements, and goes without taking its photos", async () => {
     const w = await world();
-    const ids: string[] = [];
-    for (let i = 0; i < 260; i++) ids.push(await w.add(photo(), "image/jpeg"));
+    const ids = await w.copies(await w.add(photo(), "image/jpeg"), 500);
     const album = await w.album(ids);
-    expect(album.assetCount).toBe(260);
+    expect(album.assetCount).toBe(500);
     const page = (await (await w.photos(`/albums/${album.id}/assets`)).json()) as { data: PhotoAsset[]; meta: { cursor: string } };
-    const rest = (await (await w.photos(`/albums/${album.id}/assets?cursor=${page.meta.cursor}`)).json()) as { data: PhotoAsset[]; meta: { cursor: null } };
-    expect([page.data.length, rest.data.length, rest.meta.cursor]).toEqual([200, 60, null]);
-    expect(new Set([...page.data, ...rest.data].map((a) => a.id)).size).toBe(260);
+    const next = (await (await w.photos(`/albums/${album.id}/assets?cursor=${page.meta.cursor}`)).json()) as typeof page;
+    const rest = (await (await w.photos(`/albums/${album.id}/assets?cursor=${next.meta.cursor}`)).json()) as { data: PhotoAsset[]; meta: { cursor: null } };
+    expect([page.data.length, next.data.length, rest.data.length, rest.meta.cursor]).toEqual([200, 200, 100, null]);
+    expect(new Set([...page.data, ...next.data, ...rest.data].map((a) => a.id)).size).toBe(500);
     await w.ok(`/albums/${album.id}`, "DELETE");
     expect(await w.code(`/albums/${album.id}`)).toEqual([404, "not_found"]);
     expect((await w.photos(`/assets/${ids[0]}`)).status).toBe(200);
