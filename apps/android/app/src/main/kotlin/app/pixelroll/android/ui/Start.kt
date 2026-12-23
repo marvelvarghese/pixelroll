@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -219,16 +220,17 @@ fun FirstBackup(app: App, done: () -> Unit) {
 @Composable
 fun FolderChoices(app: App, access: Access) {
     val folders by produceState<List<Folder>?>(null, access) {
-        value = withContext(Dispatchers.IO) { Phone(app).folders() }.also { all ->
-            // The camera's is on to begin with.
-            if (app.prefs.folders.isEmpty()) all.firstOrNull { it.name.equals("camera", true) }?.let { app.prefs.folders = setOf(it.id) }
-        }
+        val there = withContext(Dispatchers.IO) { Phone(app).folders() }
+        // The camera's is on to begin with, and on a new phone before there is a photo in it.
+        val camera = there.firstOrNull { it.name.equals("camera", true) } ?: Folder(Phone.CAMERA, "Camera", 0, 0, false)
+        if (app.prefs.folders.isEmpty()) app.prefs.folders = setOf(camera.id)
+        value = if (camera in there) there else listOf(camera) + there
     }
     LaunchedEffect(access) { withContext(Dispatchers.IO) { Backup.look(app) } }
     folders?.forEach { f ->
         Choice(
             f.name.ifEmpty { "/" }, f.id in app.prefs.folders, pluralStringResource(R.plurals.items, f.count, number(f.count)),
-            lead = { AsyncImage(LocalThumb(f.cover, f.coverVideo), null, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) },
+            lead = { if (f.count == 0) Box(Modifier.size(52.dp), Alignment.Center) { Sign(Icons.Picture, null) } else AsyncImage(LocalThumb(f.cover, f.coverVideo), null, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) },
         ) { on -> app.prefs.folders = if (on) app.prefs.folders + f.id else app.prefs.folders - f.id }
     }
 }

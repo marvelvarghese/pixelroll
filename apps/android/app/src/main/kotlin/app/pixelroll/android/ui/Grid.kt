@@ -216,7 +216,8 @@ private fun One(app: App, t: Tile, modifier: Modifier, words: Boolean, picked: B
         },
     ) {
         AsyncImage(remember(t) { small(app, t) }, null, Modifier.fillMaxSize().padding(if (picked == true) 12.dp else 0.dp), contentScale = ContentScale.Crop)
-        if (words && t.video) Text(length(t.durationMs), Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(CircleShape).background(PLATE).padding(horizontal = 7.dp), Color.White, style = MaterialTheme.typography.labelSmall)
+        if (words && t.video && t.durationMs <= 0) Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).size(20.dp).clip(CircleShape).background(PLATE), Alignment.Center) { Sign(Icons.Play, null, 13.dp, Color.White) }
+        else if (words && t.video) Text(length(t.durationMs), Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(CircleShape).background(PLATE).padding(horizontal = 7.dp), Color.White, style = MaterialTheme.typography.labelSmall)
         if (words && t.assetId == null) Box(Modifier.align(Alignment.BottomStart).padding(5.dp).size(20.dp).clip(CircleShape).background(PLATE), Alignment.Center) { Sign(Icons.Up, null, 13.dp, Color.White) }
         if (picked != null) Box(Modifier.padding(5.dp)) { Tick(picked, Color.White) }
     }

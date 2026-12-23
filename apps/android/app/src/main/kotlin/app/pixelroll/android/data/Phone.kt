@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import android.util.Size
 import app.pixelroll.engine.FileChanged
@@ -18,10 +19,12 @@ import coil3.fetch.Fetcher
 import coil3.fetch.ImageFetchResult
 import coil3.key.Keyer
 import coil3.request.Options
+import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.InputStream
 import java.time.Instant
+import java.util.Locale
 
 data class Folder(val id: String, val name: String, val count: Int, val cover: Long, val coverVideo: Boolean)
 enum class Access { ALL, SOME, NONE }
@@ -79,6 +82,8 @@ class Phone(private val c: Context) {
     companion object {
         val VOLUME: String = MediaStore.VOLUME_EXTERNAL
         val FILES: Uri = MediaStore.Files.getContentUri(VOLUME)
+        /** The number MediaStore gives the camera's folder, also before there is one: it is made from its path. */
+        val CAMERA: String get() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Camera").path.lowercase(Locale.ROOT).hashCode().toString()
         fun uri(id: Long, video: Boolean): Uri =
             ContentUris.withAppendedId(if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
     }
