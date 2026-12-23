@@ -2,7 +2,7 @@
 // Logout and invitations on stage (PXC-12), against the real identity, membership,
 // policy, photos and Immich gateway Workers.
 //
-//   API_URL=https://… node tests/web-console-next/stage/people.mjs [logout|links|people]
+//   API_URL=https://… node tests/web-console-next/stage/people.mjs [logout|encryption|links|people]
 //
 // Signs in the stage test user the other stage checks use (stage gives login codes
 // inline), and for `people` a second one, GUEST_EMAIL. Prints no token and no
@@ -55,6 +55,22 @@ const groups = {
     await wants(401, "and for workspaces", "GET", "/v1/organizations", one);
     await wants(200, "another session of the same person goes on", "GET", "/v1/auth/profile", other);
     await call("POST", "/v1/auth/logout", other);
+  },
+  /** Making encrypted libraries is off until people from outside have reviewed the encryption. */
+  async encryption() {
+    const owner = await signIn(EMAIL);
+    const org = (await call("GET", "/v1/organizations", owner)).json?.data?.organizations?.[0];
+    const P = `/v1/organizations/${org.id}/photos`;
+    const before = await wants(200, "the switch is off", "GET", `${P}/tenants/current`, owner, undefined, (d) => d.encryptedLibraries === false);
+    // Switched on, what follows would make one.
+    if (before.encryptedLibraries !== false) return;
+    const mine = before.libraries.find((l) => l.role === "owner");
+    const encryption = { keyId: "0".repeat(16), keyCheck: "0".repeat(32), kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 600_000, salt: Buffer.alloc(16).toString("base64") }, wrappedKey: Buffer.alloc(60).toString("base64") };
+    const off = (_d, e) => e?.code === "feature_off";
+    await wants(409, "no encrypted library is made", "POST", `${P}/libraries`, owner, { name: "stage check", encryption, recoveryKeySaved: true }, off);
+    if (!mine.encryption) await wants(409, "nor one that is there encrypted", "PUT", `${P}/libraries/${mine.id}/encryption`, owner, { ...encryption, recoveryKeySaved: true }, off);
+    await wants(200, "and there are as many as before", "GET", `${P}/tenants/current`, owner, undefined, (d) => JSON.stringify(d.libraries) === JSON.stringify(before.libraries));
+    await call("POST", "/v1/auth/logout", owner);
   },
   async links() {
     const owner = await signIn(EMAIL);
