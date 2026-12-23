@@ -28,9 +28,12 @@ import app.pixelroll.engine.sha1
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What is being sent just now. */
 data class Sending(val localId: Long, val video: Boolean, val name: String, val sent: Long, val size: Long)
@@ -61,46 +64,63 @@ object Backup {
             if (phone.access() == Access.NONE) { p.trouble = "access"; return End.DONE }
             if (asked) app.db.tryAgain()
             val uploader = Uploader(app.api, p.org!!, p.library!!, p.device)
+            look(app, phone)
             var wrong: String? = null
-            while (true) {
-                look(app, phone)
-                val upTo = if (asked || !p.largeCharging || charging(app)) Long.MAX_VALUE else LARGE
-                val i = app.db.due(p.folders, 0, upTo, System.currentTimeMillis()) ?: break
-                if (!asked && p.wifiOnly && metered(app)) return End.WAIT
-                try {
-                    val file = phone.source(i)
-                    val sum = i.sha1 ?: sha1(file).also { app.db.hashed(i, it) }
-                    now.value = Sending(i.id, i.video, i.name, 0, file.size)
-                    val done = uploader.send(file, sum) { now.value = Sending(i.id, i.video, i.name, it, file.size) }
-                    app.db.sent(i, done.asset)
-                    wrong = null
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: FileChanged) {
-                    // Deleted, or still being written: the next look says which.
-                    if (phone.list().none { it.id == i.id }) app.db.gone(i.id) else app.db.failed(i, "changed", later(i.tries))
-                } catch (e: ApiError) {
-                    if (e.signedOut) { p.trouble = "signin"; return End.SIGNED_OUT }
-                    wrong = e.code
-                    app.db.failed(i, e.code, later(i.tries))
-                    // Nothing else would go either.
-                    if (e.code in STORAGE) { p.trouble = e.code; return End.WAIT }
-                } catch (e: UploadEnded) {
-                    wrong = e.code
-                    app.db.failed(i, e.code, later(i.tries))
-                } catch (_: IOException) {
-                    // No network, most likely: Android calls again when there is one.
-                    return End.WAIT
-                } finally {
-                    now.value = null
+            var end = End.DONE
+            coroutineScope {
+                // A long video has a lane of its own: what is photographed meanwhile does not wait behind it.
+                val large = launch { lane(app, phone, uploader, asked, large = true).let { (e, w) -> if (e != End.DONE) end = e; w?.let { wrong = it } } }
+                while (true) {
+                    val (e, w) = lane(app, phone, uploader, asked, large = false)
+                    if (e != End.DONE) { end = e; large.cancel() }
+                    w?.let { wrong = it }
+                    if (withTimeoutOrNull(10_000) { large.join() } != null) break
+                    look(app, phone)
                 }
             }
+            if (end != End.DONE) return end
             p.trouble = wrong
             p.lastRun = System.currentTimeMillis()
             runCatching { Sync.run(app.api, p.org!!, app.db) }.onFailure { if (it is CancellationException) throw it }
             return End.DONE
         } finally {
             one.unlock()
+        }
+    }
+
+    /** Sends what is due, one after another. The word is why something did not go. */
+    private suspend fun lane(app: App, phone: Phone, uploader: Uploader, asked: Boolean, large: Boolean): Pair<End, String?> {
+        val p = app.prefs
+        var wrong: String? = null
+        while (true) {
+            if (large && !asked && p.largeCharging && !charging(app)) return End.DONE to wrong
+            val i = app.db.due(p.folders, if (large) LARGE else 0, if (large) Long.MAX_VALUE else LARGE, System.currentTimeMillis()) ?: return End.DONE to wrong
+            if (!asked && p.wifiOnly && metered(app)) return End.WAIT to wrong
+            try {
+                val file = phone.source(i)
+                val sum = i.sha1 ?: sha1(file).also { app.db.hashed(i, it) }
+                val done = uploader.send(file, sum) { now.value = Sending(i.id, i.video, i.name, it, file.size) }
+                app.db.sent(i, done.asset)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: FileChanged) {
+                // Deleted, or still being written: the next look says which.
+                if (phone.list().none { it.id == i.id }) app.db.gone(i.id) else app.db.failed(i, "changed", later(i.tries))
+            } catch (e: ApiError) {
+                if (e.signedOut) { p.trouble = "signin"; return End.SIGNED_OUT to null }
+                wrong = e.code
+                app.db.failed(i, e.code, later(i.tries))
+                // Nothing else would go either.
+                if (e.code in STORAGE) { p.trouble = e.code; return End.WAIT to wrong }
+            } catch (e: UploadEnded) {
+                wrong = e.code
+                app.db.failed(i, e.code, later(i.tries))
+            } catch (_: IOException) {
+                // No network, most likely: Android calls again when there is one.
+                return End.WAIT to wrong
+            } finally {
+                now.value = null
+            }
         }
     }
 

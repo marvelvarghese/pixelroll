@@ -166,7 +166,7 @@ fun FirstBackup(app: App, done: () -> Unit) {
     Page(
         "", null,
         bottom = {
-            if (access == Access.NONE) Main(stringResource(R.string.allow)) { ask.launch(PHOTO_PERMISSIONS) }
+            if (access == Access.NONE) Main(stringResource(R.string.agree)) { ask.launch(PHOTO_PERMISSIONS) }
             else Main(stringResource(R.string.start), app.prefs.folders.isNotEmpty()) {
                 app.prefs.backup = true
                 Backup.plan(app)

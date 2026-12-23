@@ -18,8 +18,9 @@
     <string name="bad_server">An address that starts with https://</string>
 
     <string name="back_up_phone">Back up this phone</string>
-    <string name="needs_photos">PixelRoll copies the photos and videos you choose to your storage, also while the app is closed. For that it needs to see them.</string>
+    <string name="needs_photos">PixelRoll copies the photos and videos of the folders you choose, with the place saved in them, to the storage you connect. It does so by itself, also when the app is closed.</string>
     <string name="allow">Allow</string>
+    <string name="agree">Agree</string>
     <string name="start">Start</string>
     <string name="not_now">Not now</string>
     <string name="only_wifi">Only on Wi-Fi</string>

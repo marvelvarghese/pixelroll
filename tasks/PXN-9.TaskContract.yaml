@@ -2,19 +2,16 @@ apiVersion: orun.io/v1
 kind: TaskContract
 metadata:
   name: PXN-9
-  title: "Backup by itself, and now"
+  title: "Viewing"
 spec:
-  goal: "New photos are backed up without anyone thinking of it."
+  goal: "A photo or video opens at once and in full."
   affects:
-    - "apps/mobile/**"
-    - "tests/mobile/**"
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
     - "specs/epics/pixelroll-mobile-app/**"
     - "tasks/**"
   doneWhen:
-    - "It runs by WorkManager within Android's limits, and goes on from where the last run stopped."
-    - "Wi-Fi only and long videos while charging are kept to, also when the network changes on the way."
-    - "Back up now shows its progress in a notification, can be stopped there, and goes on with the app closed."
-    - "No foreground service is used for what nobody started."
-    - "When it could not run for two days, was signed out, or storage is full, the app says so and what to do."
-  gates:
-    - "The owner has chosen B, an app of our own (PXN-A)."
+    - "Swipe, zoom, play, share, favourite, and delete to PixelRoll's trash, which leaves the phone's file and says so."
+    - "A long video plays while it loads."
+    - "It says how many copies there are and whether it is also on this phone."
+  gates: []

@@ -2,25 +2,21 @@ apiVersion: orun.io/v1
 kind: TaskContract
 metadata:
   name: PXN-5
-  title: "The app, its look and its checks"
+  title: "The backup, and the proof of it"
 spec:
-  goal: "There is an app that builds, looks like PixelRoll and is tested on every change."
+  goal: "New photos and long videos are backed up without anyone thinking of it."
   affects:
-    - "apps/mobile/**"
-    - "tests/mobile/**"
-    - ".github/workflows/**"
-    - "packages/contracts/**"
-    - "package.json"
-    - "pnpm-lock.yaml"
-    - "pnpm-workspace.yaml"
-    - "NOTICE"
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "tests/photos-worker/src/live/**"
     - "specs/epics/pixelroll-mobile-app/**"
     - "tasks/**"
   doneWhen:
-    - "An empty app with the three tabs, light and dark, in the look of The wall, its colours made from the console's."
-    - "It targets API 36, and CI builds it and runs it in an emulator on every pull request that touches it."
-    - "A merge to main publishes nothing and changes nothing on stage or prod."
-    - "A test refuses imports of files that come from Immich."
-    - "A wall of 50,000 made-up photos scrolls at the screen's rate on a phone of the middle range, or the choice of Expo is looked at again."
-  gates:
-    - "The owner has chosen B, an app of our own (PXN-A)."
+    - "With the app closed, a new photo is in the library by itself; how long it takes is measured and written down."
+    - "A 1 GB video arrives identical although the storage goes away, the network goes away and the phone is restarted while it is sent, with the app closed throughout."
+    - "It goes on from what the server says is there; no address of a part is stored or logged."
+    - "A long video does not hold up photos."
+    - "Wi-Fi only and the charger are kept to."
+    - "What the server refuses is tried again later and later, and the app says what is in the way."
+    - "The automatic backup uses no foreground service."
+  gates: []

@@ -2,25 +2,19 @@ apiVersion: orun.io/v1
 kind: TaskContract
 metadata:
   name: PXN-4
-  title: "The listing and the closed test"
+  title: "Google Play's rules"
 spec:
-  goal: "Anyone can install PixelRoll from the Play Store."
+  goal: "Every rule of Google Play that applies is met, with proof."
   affects:
-    - "apps/mobile/**"
-    - "tests/mobile/**"
-    - "apps/web-console-next/**"
-    - ".github/workflows/**"
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
     - "docs/**"
-    - "NOTICE"
     - "specs/epics/pixelroll-mobile-app/**"
     - "tasks/**"
   doneWhen:
-    - "The forms for data safety, photos and services match what the app does, each answer with the code it rests on."
-    - "The privacy policy is public, and the owner has read it."
-    - "Reviewers can sign in without a code by email, to an account with sample photos only."
-    - "A release is built from a tag, and the app and the store page link to that source."
-    - "Nothing in the app, its package or its listing uses Immich's name or logo, or suggests Google; with A, the notices the licence asks for are the exception."
-    - "The closed test has run as Play asks and production access is granted."
+    - "Each line of play-compliance.md has a state and a proof, and its page was read again within a month of the listing."
+    - "The declarations, the data safety form, the privacy policy and the listing are drafted from what the app does, and approved by the owner."
+    - "Reviewers sign in without a code by email and see everything."
+    - "No page the app opens leads to a price."
   gates:
-    - "The owner has a Play developer account and has agreed to each step that makes something public."
-    - "PXN-1 is on prod."
+    - "Whatever makes something public is the owner's."

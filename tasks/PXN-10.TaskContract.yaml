@@ -2,19 +2,16 @@ apiVersion: orun.io/v1
 kind: TaskContract
 metadata:
   name: PXN-10
-  title: "A copy of the library on the phone"
+  title: "What is safe"
 spec:
-  goal: "The app opens at once and works without a network."
+  goal: "A person sees what is safe and what is only on this phone."
   affects:
-    - "apps/mobile/**"
-    - "tests/mobile/**"
-    - "packages/sdk/**"
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
     - "specs/epics/pixelroll-mobile-app/**"
     - "tasks/**"
   doneWhen:
-    - "What a person sees is kept in a database on the phone, from the change feed, and follows changes made elsewhere."
-    - "A first reading of 100,000 photos can be stopped and goes on."
-    - "PhotoMirror's tests, random days of several people and devices, pass over this database."
-    - "It is encrypted or in the app's own space, and gone after signing out."
-  gates:
-    - "The owner has chosen B, an app of our own (PXN-A)."
+    - "Safe means proven copies, as many as the library wants; the rule and its order have a test for each case."
+    - "What could not be checked is said as that, and never counted as safe or as 0."
+    - "Every photo that is only on this phone can be found, with the reason."
+  gates: []

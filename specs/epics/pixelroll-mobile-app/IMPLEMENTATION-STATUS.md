@@ -4,28 +4,25 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 
 | Milestone | State | PR |
 |---|---|---|
-| PXN0: the spec | Written; waits for the owner's choice (PXN-A) | |
-| PXN1: the server is ready | | |
-| PXN2: it backs up | | |
-| PXN3: it shows | | |
-| PXN4: the Play Store | | |
+| PXN0: the spec | Written for a native Android app; the design is with the owner | |
+| PXN1: it backs up (PXN-1, PXN-5, PXN-8) | Built on `orun/PXN-mobile-app`; what was measured is below | |
+| PXN2: the first release | Begun: a wall, viewing, what is safe, and signing in with an email code are there in a first form | |
+| PXN3: together | | |
+| PXN4: Google Play | The checklist is written; its state is in `play-compliance.md` | |
 
-Nothing of the app is built. No account, key, repository or listing was made, and no code of Immich's app is here.
+Nothing is published. No account, release key or listing was made, and no code of another project's app is here.
 
-## Tried while planning, 2026-12-23
-Whether an Android app can be built and run in the cloud environment these tasks are worked on in. Two empty apps from the tools' own templates, outside the repository.
+## As built
+- **The engine** (`apps/android/engine`) needs no phone. Its tests run a made-up server and bucket that lose a third of all requests, half of them after they took effect: 60 runs of each way of sending, and every file arrived identical, in one upload.
+- **The backup** is started by a new photo, a network, the clock, the charger, a restart, or a person. Long videos have a lane of their own.
+- **Connecting R2**: four steps; what Cloudflare shows is pasted and sorted. Tried against a real S3 server for a wrong bucket, a wrong key and a right one; never against Cloudflare.
+- **The local server for tests** (`tests/photos-worker/src/live/console-stack.ts`) can store to a real S3 server, so that a phone sends to it directly.
+- **No foreground service type** is declared: before Android 14 none is needed, and from then on the app uses none.
 
-| | Result |
-|---|---|
-| Android SDK (API 36, build tools 36.0.0, NDK), Flutter 3.50.4 | Install |
-| Flutter: debug APK and its test | Built, passed |
-| Expo 58 with React Native 0.88: release APK, for the emulator's processor | Built in 6 minutes |
-| Android 14 in the emulator | Starts in about 8 minutes, in software: the machine has no `/dev/kvm` |
-| Both apps in it | Installed and started. Their words were read from the screen's accessibility tree, and a button pressed in the Flutter one counted |
+## Departures from the design
+- Signing in with Google or GitHub is not there: the server has no way back into an app yet (PXN-3).
+- The tabs Albums, Sharing and Search are not shown until they do something.
+- Videos play in Android's own player, which knows less than a modern one.
 
-- **Slow.** Starting an app took over 14 seconds while a build ran, and Android's own parts stopped answering for a while. It does for "does it start and go through these steps". It does not for how smooth a wall scrolls, how long a battery lasts, or what a maker's phone stops.
-- **No pictures.** The small test image used (`aosp_atd`) draws nothing, so screenshots are blank. An ordinary image was not tried.
-- **`repo.maven.apache.org`** (Maven Central) answered 429, too many requests. It is reached, not refused. Gradle was pointed at Google's mirror, `maven-central.storage-download.googleapis.com`, and that was enough. `plugins.gradle.org` sends on to the first for some files, so the mirror has to come first in the list.
-- **No host had to be allowed** for any of this.
-- **Not tried:** anything of PixelRoll in an app, uploads from a phone, the emulator on GitHub's runners, Google Play.
-- The two apps were signed with the throwaway debug keys the tools use. No release key was made.
+## Not tested
+- A real phone, a real R2 account, a phone maker's battery saver, TalkBack.

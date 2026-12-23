@@ -1,49 +1,44 @@
 # pixelroll-mobile-app: risks and open questions
 
-Each entry is a letter, a title, and a state: **OPEN** (the owner's to decide), **RISK** (open, with a mitigation), **ACCEPTED** (a cost we carry knowingly), **SETTLED** (decided for now).
+Each entry is a letter, a title, and a state: **OPEN** (the owner's to decide), **RISK** (open, with a mitigation), **RESOLVED** (decided; say what and why), **ACCEPTED** (a cost we carry knowingly).
 
-## PXN-A: From Immich's app, or our own (OPEN, the owner's)
-`design.md` §1. B is recommended. Nothing rules out either on the Play Store. The iPhone is what speaks most against A.
+## PXN-A: From Immich's app, or our own (RESOLVED)
+Our own, native, Android first. The owner decided on 2026-12-23.
 
 ## PXN-B: What the owner has to do (OPEN, the owner's)
 Nothing here was done or started.
 
-| What | When | Note |
-|---|---|---|
-| Choose A or B | now | |
-| A Google Play developer account, 25 US dollars once | before PXN-4 | Personal: quick, shows your legal name, needs the closed test. Organisation: needs a registered organisation and a D-U-N-S number, and the closed test is not asked |
-| Twelve people with Android phones who stay in the test for 14 days | before PXN-4 | Personal account only |
-| An Android phone | from PXN-9 | A personal account needs one to be verified, too |
-| A name and an address for support, and a privacy policy to stand behind | before PXN-4 | We draft it |
-| The signing keys | before PXN-4 | Made with you, never in the repository |
-| A domain | before PXN-4, better before PXN-6 | Links that open the app are tied to it, and changing it later signs people out of that way back |
-| A permission for app stores in the licence | before others contribute to the app | Only for B and the iPhone |
-| Storage connected on stage | before PXN-8 is done | No large file has been sent to a real account yet (PXU) |
-| An Apple developer account and a Mac | with the iPhone | Not now |
+| What | When |
+|---|---|
+| An opinion on the name "PixelRoll" (PXN-F) | before anything else costs money |
+| The application id. Proposed: `app.pixelroll.android`. It can never change once the app is on Play | after the name |
+| A Google Play account, 25 US dollars once. Personal: shows the legal name to everyone, and needs twelve people for 14 days. Organisation: a D-U-N-S number, no such test; Google points businesses there | before PXN-17 |
+| An Android phone | now would help: nothing was tried on a real one |
+| The signing key | PXN-17; never in the repository |
+| A domain: links that open the app are tied to it | before PXN-3 |
+| Privacy policy, terms, and who acts on reports | drafts come with PXN-4 and PXN-12 |
+| Storage connected on stage | before the first release |
 
-## PXN-C: The upload API was never used with a real storage account (RISK)
-`pixelroll-large-uploads` is live, and its checks on real accounts are open. The app would be the first to rely on it daily. **Mitigation:** those checks for R2 and Google Drive come before PXN-8 is done.
+## PXN-C: The licence of the app's code (OPEN, the owner's)
+The repository is AGPL-3.0, and so is this code today. On Google Play that is fine. For Apple's App Store the owner, as its only author, can add a permission. That is simple until somebody else contributes to `apps/android`, and hard after. **Proposed:** AGPL-3.0 with an added permission for app stores (section 7), decided before outside contributions are taken.
 
 ## PXN-D: Phones that stop background work (RISK)
-Samsung, Xiaomi and others stop apps harder than Android asks. Nobody can promise a time. **Mitigation:** short runs that lose nothing, the charger, "Back up now", and saying when it last ran.
+Samsung, Xiaomi, Oppo, OnePlus, Huawei and Honor stop apps harder than Android asks (`research.md` C). **Mitigation:** short runs that lose nothing, the charger, "Back up now", the time of the last run, and what to change after two days without one.
 
-## PXN-E: Play refuses the photo permission or the service (RISK)
-Backup is not named in Play's text about photos as gallery apps are, although it fits "managing all of users' photos". **Mitigation:** the declaration is written and an internal build is submitted early in PXN-4. Without the permission there would be no automatic backup, and so no app.
+## PXN-E: The upload API was never used with a real storage account (RISK)
+Its checks on real accounts are open (`pixelroll-large-uploads`). The app would be the first to use it daily. **Mitigation:** R2 is tried with the owner's bucket before the first release.
 
 ## PXN-F: The word "Pixel" (RISK, the owner's to weigh)
-Google sells phones named Pixel and runs the store. No app named PixelRoll was found on Play, and many others have "Pixel" in their names. No trademark register was searched. **Mitigation:** the listing never suggests Google; a search of the registers before money is spent on the name.
+It is on Google's list of trademarks, for phones among others, and Google's brand rules say not to use its marks in a product's name. Google also runs the store. "Pixel" is an ordinary word for pictures too, and many apps on Play have it. We found no app named PixelRoll there, and searched no register. **Mitigation:** a trademark opinion before money is spent; the name comes from one place in the app, so changing it is cheap until the first release.
 
 ## PXN-G: Deleting an account that others share (RISK)
-An owner's workspace may hold libraries of a family. **Mitigation:** PXN-1 asks for a new owner first, or says that the workspace ends with the account and for whom. Files on people's own storage are never deleted by it.
+**Mitigation:** a workspace with others in it is handed over first, or ends after a warning that names it. Files in people's own storage are never deleted without a choice of their own.
 
 ## PXN-H: An app that says "safe" too early (RISK, mitigated)
-People delete originals on the strength of it. **Mitigation:** `design.md` §2.2, and freeing up space is not in the first version.
+People delete originals on the strength of it. `design.md` §3.3 has the rule and a test holds it; PXN-13 asks the server again right before anything goes.
 
 ## PXN-I: Two apps on one phone (ACCEPTED)
-Someone may run Immich's app and ours. The same file is one photo, by its checksum, so it costs time and data but makes no doubles.
+Someone may run Immich's app and ours. The same file is one photo, by its checksum.
 
-## PXN-J: Expo or Flutter (SETTLED)
-Expo with a Kotlin module, `design.md` §5.1. Looked at again at the end of PXN-5, with the wall of 50,000 photos as the measure.
-
-## PXN-K: Phones that signed in before (RISK)
-Longer sessions make a lost phone worse. **Mitigation:** a phone is listed by name and can be ended at once, a session that is not used for 60 days ends, and only phones get one.
+## PXN-J: Everything Google Photos does (RISK)
+It is the work of many people over many years. **Mitigation:** `features.md` says for each what comes when. The first release is small, and what it has works.

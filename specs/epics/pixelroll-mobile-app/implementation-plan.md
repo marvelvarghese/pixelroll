@@ -1,66 +1,44 @@
 # pixelroll-mobile-app: implementation plan
 
-Tasks PXN-1 to PXN-4 are the same whichever way is chosen. PXN-5 to PXN-13 are **B**, and their contracts say so in `gates`. If the owner chooses **A**, they are replaced by the five tasks at the end. Contracts are in `tasks/`.
+Seventeen tasks. They are larger than they look: PXN-12 and PXN-15 will be several pull requests each. The first plan said thirteen for an app of our own; that was for a thin first version, before everything Google Photos and Immich do was asked for.
+
+Contracts are in `tasks/`, for the tasks up to the first release and the ones the server needs. The others get theirs when they start.
 
 ## PXN0: the spec
-This doc set, thirteen contracts and a sketch of three screens.
+**Done when** the owner has seen the design.
 
-**Done when**
-- the owner has chosen A or B, and PXN-A says which
+## PXN1: it backs up
+- PXN-1: The project, its checks and a first APK
+- PXN-5: The backup, and the proof of it
+- PXN-8: Connecting storage
 
-## PXN1: the server is ready
-**Tasks**
-- PXN-1: Deleting an account
-- PXN-2: Sessions for phones
+**Done when** a 1 GB video arrives whole from a phone with the app closed, through cuts and a restart, and a new photo arrives by itself.
 
-**Done when**
-- on stage, a person deletes their account in the console, and signing in again finds nothing of it
-- a phone's session is still good after 60 days of use (tested with a moved clock), and ends at once when it is ended in the console
+## PXN2: the first release
+- PXN-2: Deleting an account (server and web; first in line for its own pull request)
+- PXN-3: Sessions for phones, and the way back from Google and GitHub (server)
+- PXN-6: The wall
+- PXN-7: Signing in
+- PXN-9: Viewing
+- PXN-10: What is safe
 
-## PXN2: it backs up (B)
-**Tasks**
-- PXN-5: The app, its look and its checks
-- PXN-6: Signing in on the phone
-- PXN-7: Folders and what is new in them
-- PXN-8: Sending in pieces
-- PXN-9: Backup by itself, and now
+**Done when** everything marked First in `features.md` works on real phones.
 
-**Done when**
-- a 4 GB video goes from a phone to a real bucket, with the network cut, the app stopped and the phone restarted on the way, and is identical byte for byte
-- new photos arrive overnight without anyone opening the app
+## PXN3: together
+- PXN-11: Albums, selecting many, archive, trash
+- PXN-12: Sharing, people and links, with terms, reporting and blocking (server, web and app)
+- PXN-13: Free up space
+- PXN-14: Search, map, places, memories
+- PXN-15: The rest of Settings
+- PXN-16: Changing photos
 
-## PXN3: it shows (B)
-**Tasks**
-- PXN-10: A copy of the library on the phone
-- PXN-11: The timeline
-- PXN-12: Viewing
-- PXN-13: What is safe
+**Done when** everything marked Next is there.
 
-**Done when**
-- 50,000 photos scroll without a stutter on a phone of the middle range
-- without a network, everything seen before is still there
-- each case of `design.md` §2.2 has a test, "could not be checked" included
+## PXN4: Google Play
+- PXN-4: The rules (runs from the start; `play-compliance.md`)
+- PXN-17: Real phones and the closed test
 
-## PXN4: the Play Store
-**Tasks**
-- PXN-3: On real phones
-- PXN-4: The listing and the closed test
+**Done when** the checklist has no "to do", and anyone can install it.
 
-**Done when**
-- the closed test has run as Play asks, and the app can be installed by anyone
-
-## If the owner chooses A
-Contracts are written then, as PXN-5 to PXN-9. They would be:
-
-| | Task | Instead of |
-|---|---|---|
-| 1 | A repository from Immich's app: no name, logo or address of Immich's in it, notices kept, permissions cut, its checks running | PXN-5 |
-| 2 | The look | PXN-5 |
-| 3 | PixelRoll's sign-in, giving a session for the gateway and one for our API | PXN-6 |
-| 4 | Sending in pieces, in the foreground and in the background | PXN-8, PXN-9 |
-| 5 | What is safe, and out with what PixelRoll does not serve | PXN-13 |
-
-PXN-7, PXN-10, PXN-11 and PXN-12 fall away. A standing task comes instead: for each Immich release, merge or leave out.
-
-## Sequencing note
-PXN-1 and PXN-2 can start without the choice. In B, PXN-8 comes as early as it can, because it is what the app is for, and does not wait for the pages. PXN-3 runs along from PXN-9 on. The closed test takes 14 days that no work shortens, so the owner's account and the twelve people are worth arranging early.
+## Order
+PXN-1, then PXN-5 and PXN-6 with their numbers, then the rest of the first release. PXN-2 and PXN-3 touch no app code and can go at any time. The closed test takes 14 days that no work shortens, so the account and the twelve people are worth arranging early.

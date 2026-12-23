@@ -2,20 +2,18 @@ apiVersion: orun.io/v1
 kind: TaskContract
 metadata:
   name: PXN-6
-  title: "Signing in on the phone"
+  title: "The wall"
 spec:
-  goal: "A person signs in once and stays signed in."
+  goal: "50,000 photos are one wall that moves with the finger."
   affects:
-    - "apps/mobile/**"
-    - "tests/mobile/**"
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
     - "specs/epics/pixelroll-mobile-app/**"
     - "tasks/**"
   doneWhen:
-    - "An email code, and Google and GitHub where the server offers them."
-    - "The session is in Android's Keystore, and not in the phone's own backup or any log."
-    - "Without storage or a library the app says so in one line and opens the console there."
-    - "Another server's address can be set, for people who run their own."
-    - "Signing out ends the session on the server and removes what the app kept, never a photo on the phone."
+    - "Photos on the phone and in the library are one wall by day; one that is in both is there once."
+    - "50,000 photos: how long it takes to open and how many frames are late are measured, on an emulator in CI and on a real phone."
+    - "Two fingers change the size, and a handle goes to any month at once."
+    - "It is there without a network."
   gates:
-    - "The owner has chosen B, an app of our own (PXN-A)."
-    - "PXN-2 is on stage."
+    - "For the last measure: a real phone."
