@@ -313,12 +313,18 @@ importers:
       '@saas/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@saas/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@saas/media':
         specifier: workspace:*
         version: link:../../packages/media
       '@saas/photos-db':
         specifier: workspace:*
         version: link:../../packages/photos-db
+      '@saas/places':
+        specifier: workspace:*
+        version: link:../../packages/places
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^4.20250508.0
@@ -680,6 +686,24 @@ importers:
       '@saas/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/tsconfig
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
+  packages/places:
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: ^4.20250508.0
+        version: 4.20260702.1
+      '@saas/eslint-config':
+        specifier: workspace:*
+        version: link:../../tooling/eslint
+      '@saas/tsconfig':
+        specifier: workspace:*
+        version: link:../../tooling/tsconfig
+      '@types/node':
+        specifier: ^20.17.0
+        version: 20.19.43
       typescript:
         specifier: ^5.8.3
         version: 5.9.3

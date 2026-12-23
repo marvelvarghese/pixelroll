@@ -79,6 +79,8 @@ describe("whose photos are whose", () => {
     expect(await w.libraryOf(BEN)).not.toBe(w.libraryId);
     expect(await w.code(`/assets/${anas}`, "GET", undefined, BEN)).toEqual([404, "asset_not_found"]);
     expect((await w.photos(`/assets/${bens}/original`, { actor: BEN })).status).toBe(200);
+    expect((await w.post<PhotoAsset[]>("/search", { leftBehind: true }, BEN)).map((a) => a.id)).toEqual([bens]);
+    expect(await w.post<PhotoAsset[]>("/search", { leftBehind: true })).toEqual([]);
   });
 });
 

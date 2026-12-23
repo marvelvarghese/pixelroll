@@ -10,7 +10,7 @@ import { newId, type IndexScope } from "@saas/photos-db";
 // outside this file knows.
 
 /** What a change can be about. */
-export type ChangeKind = "asset" | "album" | "album_asset" | "library" | "activity" | "partner" | "shared_link" | "tag" | "stack" | "memory";
+export type ChangeKind = "asset" | "album" | "album_asset" | "library" | "activity" | "partner" | "shared_link" | "tag" | "stack" | "memory" | "access";
 const OWN_WORD = new Set<string>(["asset", "album", "album_asset", "library", "replica", "derivative"]);
 
 const row = (kind: ChangeKind, id: string, op: "upsert" | "delete", now: number, libraryId: string | null) => {
@@ -31,6 +31,12 @@ export function readChange(entity: string, entityId: string): { kind: string; id
   const cut = entity === "user" ? entityId.indexOf("/") : -1;
   return cut > 0 ? { kind: entityId.slice(0, cut), id: entityId.slice(cut + 1) } : { kind: entity, id: entityId };
 }
+
+/**
+ * A person has been let into an album or a library, or put out of it. Written
+ * for them, because the thing itself is no longer theirs to hear about.
+ */
+export const access = (s: IndexScope, userId: string, what: "album" | "library", id: string, op: "upsert" | "delete", now: number): D1PreparedStatement => change(s, "access", `${userId}/${what}/${id}`, op, now);
 
 /** A photo in an album, as one id. */
 export const albumAssetId = (albumId: string, assetId: string): string => `${albumId}/${assetId}`;

@@ -220,7 +220,7 @@ function applyAuth(headers: Headers, auth: AuthOption): void {
  * that expose `crypto` but not `randomUUID`.
  */
 export function generateRequestId(): string {
-  const cryptoRef = globalThis.crypto;
+  const cryptoRef = (globalThis as { crypto?: Crypto }).crypto;
   if (cryptoRef && typeof cryptoRef.randomUUID === "function") {
     return `req_${cryptoRef.randomUUID().replace(/-/g, "")}`;
   }

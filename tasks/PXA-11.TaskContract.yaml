@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-11
+  title: "Map, places and metadata search"
+spec:
+  goal: "A person finds photos by where they were taken and by what is known about them."
+  affects:
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "apps/photos-worker/**"
+    - "packages/places/**"
+    - "NOTICE"
+    - "tests/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "Every photo with coordinates has a town, a state and a country, worked out here and sent to nobody."
+    - "The map answers markers and clusters for a box, across the date line too."
+    - "Search takes words and any of the filters in PhotoSearch, pages without losing a photo, and answers only from the asker's own libraries."
+    - "Smart search, people and faces answer feature_off."
+  gates: []

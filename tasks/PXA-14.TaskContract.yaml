@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-14
+  title: "Multi-device e2e on the native API"
+spec:
+  goal: "Several devices of several people stay consistent."
+  affects:
+    - "packages/sdk/**"
+    - "packages/cli/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "Two browser sessions and the CLI hold the same photos and albums after edits, deletes and album changes."
+    - "What is shared and taken back, by album, partner or library, reaches the other person's devices."
+    - "After long random days of three people with two devices each, every device holds what a new one would read."
+  gates: []

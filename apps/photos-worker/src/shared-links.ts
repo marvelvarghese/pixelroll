@@ -3,6 +3,7 @@ import { Albums, controlScope, editableAssets, newId, type SharedLinkRow } from 
 import type { AssetRow } from "./assets.js";
 import { change } from "./changes.js";
 import type { Env } from "./env.js";
+import { emit } from "./events.js";
 import { errorResponse, successResponse } from "./http.js";
 import { assetIdsOf, bodyOf, iso, open } from "./open.js";
 import { hashPassword, newKey, sha256Hex } from "./passwords.js";
@@ -24,7 +25,7 @@ export const LINK_RENEW_RE = /^\/v1\/organizations\/([^/]+)\/photos\/shared-link
 const ALBUM_ID_RE = /^alb_[0-9A-HJKMNP-TV-Z]{26}$/;
 const MAX_LINKS = 500;
 
-function wire(r: SharedLinkRow, assetCount: number | null, now: number, key?: string): SharedLink {
+export function linkWire(r: SharedLinkRow, assetCount: number | null, now: number, key?: string): SharedLink {
   return {
     id: r.id, kind: r.kind, albumId: r.album_id, assetCount, description: r.description, hasPassword: r.password_hash !== null,
     allowUpload: r.allow_upload === 1, allowDownload: r.allow_download === 1, showMetadata: r.show_metadata === 1, uploads: r.uploads,
@@ -80,7 +81,7 @@ export async function handleLinks(request: Request, env: Env, org: string, actor
     const album = new URL(request.url).searchParams.get("album");
     if (album !== null && !ALBUM_ID_RE.test(album)) return errorResponse("validation_failed", "album: an album id", 400, requestId);
     const rows = await c.select<SharedLinkRow>("photos_shared_link", { owner_id: actorId, ...(album ? { album_id: album } : {}) }, { orderBy: [["id", "desc"]], limit: MAX_LINKS });
-    return successResponse(rows.map((r) => wire(r, null, now)), requestId);
+    return successResponse(rows.map((r) => linkWire(r, null, now)), requestId);
   }
   const b = await bodyOf(request);
   const chosen = await choices(b, now);
@@ -108,8 +109,9 @@ export async function handleLinks(request: Request, env: Env, org: string, actor
     c.insertStatement("photos_shared_link", { ...chosen, id, owner_id: actorId, kind: albumId ? "album" : "individual", album_id: albumId, key_hash: await sha256Hex(key), created_at: now, updated_at: now }),
     ...(assetIds.length ? [c.insertManyStatement("photos_shared_link_asset", assetIds.map((a) => ({ link_id: id, asset_id: a })))] : []),
   ]);
-  await o.s.atomically([change(o.s, "shared_link", id, "upsert", now)]);
-  return successResponse(wire((await c.first<SharedLinkRow>("photos_shared_link", { id }))!, albumId ? null : assetIds.length, now, key), requestId, 201);
+  await o.s.atomically([change(o.s, "shared_link", `${actorId}/${id}`, "upsert", now)]);
+  await emit(env, o.ctx, "photos.link.created", { kind: "photos_shared_link", id }, { linkId: id, albumId }, requestId);
+  return successResponse(linkWire((await c.first<SharedLinkRow>("photos_shared_link", { id }))!, albumId ? null : assetIds.length, now, key), requestId, 201);
 }
 
 export async function handleLink(request: Request, env: Env, org: string, linkId: string, renew: boolean, actorId: string, requestId: string): Promise<Response> {
@@ -122,7 +124,7 @@ export async function handleLink(request: Request, env: Env, org: string, linkId
   let key: string | undefined;
   if (request.method === "DELETE") {
     await c.atomically([c.deleteStatement("photos_shared_link_asset", { link_id: linkId }), c.deleteStatement("photos_shared_link", mine)]);
-    await o.s.atomically([change(o.s, "shared_link", linkId, "delete", now)]);
+    await o.s.atomically([change(o.s, "shared_link", `${actorId}/${linkId}`, "delete", now)]);
     return successResponse({ id: linkId, deleted: true }, requestId);
   }
   if (renew) {
@@ -137,7 +139,7 @@ export async function handleLink(request: Request, env: Env, org: string, linkId
     if (chosen.allow_upload && link.kind !== "album") return errorResponse("validation_failed", "Only a link to an album takes uploads", 400, requestId);
     await c.update("photos_shared_link", mine, { ...chosen, updated_at: now });
   }
-  if (request.method !== "GET") await o.s.atomically([change(o.s, "shared_link", linkId, "upsert", now)]);
+  if (request.method !== "GET") await o.s.atomically([change(o.s, "shared_link", `${actorId}/${linkId}`, "upsert", now)]);
   const row = (await c.first<SharedLinkRow>("photos_shared_link", mine))!;
-  return successResponse(wire(row, row.kind === "album" ? null : await c.count("photos_shared_link_asset", { link_id: linkId }), now, key), requestId);
+  return successResponse(linkWire(row, row.kind === "album" ? null : await c.count("photos_shared_link_asset", { link_id: linkId }), now, key), requestId);
 }

@@ -2,8 +2,9 @@ import type { AlbumMember, PhotoAlbum } from "@saas/contracts/photos";
 import { Albums, controlScope, editableAssets, newId, type AlbumRow } from "@saas/photos-db";
 import { isMember } from "./access.js";
 import { assetViews, type AssetRow } from "./assets.js";
-import { albumAssetId, change, changes } from "./changes.js";
+import { access, albumAssetId, change, changes } from "./changes.js";
 import type { Env } from "./env.js";
+import { emit } from "./events.js";
 import { errorResponse, successResponse } from "./http.js";
 import { ASSET_ID_RE, assetIdsOf, badCursor, bodyOf, cursorAfter, iso, open, pageResponse, readCursor, USER_ID_RE, type Opened } from "./open.js";
 
@@ -100,12 +101,14 @@ export async function handleAlbum(request: Request, env: Env, org: string, album
     // Its links first: they are in another database, and must not outlive it.
     const c = controlScope(env, o.ctx);
     const links = await c.select<{ id: string }>("photos_shared_link", { album_id: albumId }, { columns: ["id"] });
+    const members = await o.s.select<{ user_id: string }>("photos_album_member", { album_id: albumId }, { columns: ["user_id"] });
     await c.delete("photos_shared_link", { album_id: albumId });
     await o.s.atomically([
       ...(["photos_activity", "photos_album_member", "photos_album_setting", "photos_album_asset"] as const).map((t) => o.s.deleteStatement(t, { album_id: albumId })),
       o.s.deleteStatement("photos_album", { id: albumId }),
       change(o.s, "album", albumId, "delete", now),
-      ...links.map((l) => change(o.s, "shared_link", l.id, "delete", now)),
+      ...links.map((l) => change(o.s, "shared_link", `${o.album.owner_id}/${l.id}`, "delete", now)),
+      ...[actorId, ...members.map((m) => m.user_id)].map((u) => access(o.s, u, "album", albumId, "delete", now)),
     ]);
     return successResponse({ id: albumId, deleted: true }, requestId);
   }
@@ -174,7 +177,7 @@ export async function handleAlbumMember(request: Request, env: Env, org: string,
   if (userId === o.album.owner_id) return errorResponse("validation_failed", "An album keeps its owner", 400, requestId);
   const now = Date.now();
   if (request.method === "DELETE") {
-    await o.s.atomically([o.s.deleteStatement("photos_album_member", { album_id: albumId, user_id: userId }), change(o.s, "album", albumId, "upsert", now)]);
+    await o.s.atomically([o.s.deleteStatement("photos_album_member", { album_id: albumId, user_id: userId }), change(o.s, "album", albumId, "upsert", now), access(o.s, userId, "album", albumId, "delete", now)]);
     return successResponse({ userId, removed: true }, requestId);
   }
   const { role } = await bodyOf(request);
@@ -186,5 +189,6 @@ export async function handleAlbumMember(request: Request, env: Env, org: string,
     o.s.upsertStatement("photos_album_member", ["album_id", "user_id"], { album_id: albumId, user_id: userId, role, added_by: actorId, added_at: was?.added_at ?? now }),
     change(o.s, "album", albumId, "upsert", now),
   ]);
+  if (!was) await emit(env, o.ctx, "photos.album.shared", { kind: "photos_album", id: albumId }, { albumId, userId, role }, requestId);
   return successResponse({ userId, role, since: iso(was?.added_at ?? now) } satisfies AlbumMember, requestId);
 }

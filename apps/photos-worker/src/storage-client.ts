@@ -76,3 +76,9 @@ export async function storeOriginal(hub: Fetcher, tenantId: string, assetId: str
   if (!res.ok) return fail(res);
   return ((await res.json()) as { data: StoreResult }).data;
 }
+
+/** Deletes a file; one that is already gone is no error. `size` gives its bytes back to the connection's limit. */
+export async function deleteObject(hub: Fetcher, tenantId: string, connectionId: string, path: string, size: number, requestId: string): Promise<void> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/objects?path=${encodeURIComponent(path)}&size=${size}`, { method: "DELETE", headers: headers(requestId, pace("background")) });
+  if (!res.ok) await fail(res);
+}

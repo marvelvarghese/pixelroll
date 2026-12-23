@@ -4,11 +4,13 @@ import { bucketOf, newId, replicaChecksumKind, type IndexScope, type TenantConte
 import { assetViews, type AssetRow } from "./assets.js";
 import { change } from "./changes.js";
 import type { Env } from "./env.js";
+import { emit } from "./events.js";
 import { errorResponse } from "./http.js";
 import { startPipeline } from "./jobs.js";
 import { joinLivePhoto } from "./live.js";
 import { ASSET_ID_RE } from "./open.js";
-import { originalKey } from "./original-key.js";
+import { folderPath } from "./folders.js";
+import { monthFolder, originalKey } from "./original-key.js";
 import { PIPELINE } from "./pipeline.js";
 import { StorageCallError, storeOriginal } from "./storage-client.js";
 import { filenameOf, readUpload } from "./upload.js";
@@ -16,7 +18,7 @@ import { filenameOf, readUpload } from "./upload.js";
 // Taking a file in: its copies on the user's storage, its rows, its job. Used
 // by a person's upload and by a visitor's through a shared link.
 
-async function sha(algo: "SHA-1" | "SHA-256", b: Uint8Array): Promise<string> {
+export async function sha(algo: "SHA-1" | "SHA-256", b: Uint8Array): Promise<string> {
   const d = await crypto.subtle.digest(algo, new Uint8Array(b));
   return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
@@ -25,7 +27,8 @@ async function sha(algo: "SHA-1" | "SHA-256", b: Uint8Array): Promise<string> {
 async function liveVideo(s: IndexScope, id: string, libraryId: string, ownerId: string) {
   if (!ASSET_ID_RE.test(id)) return null;
   const v = await s.first<AssetRow>("photos_asset", { id, library_id: libraryId, owner_id: ownerId, trashed_at: null });
-  return v && isVideoType(v.mime) ? v : null;
+  // One that is another photo's already stays that photo's.
+  return v && isVideoType(v.mime) && !(await s.first("photos_asset_media", { motion_asset_id: id }, { columns: ["asset_id"] })) ? v : null;
 }
 
 /** Stores the request's body as an asset of `ownerId` in a library the caller has checked. */
@@ -39,13 +42,16 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   const takenHeader = Date.parse(request.headers.get("x-pixelroll-taken-at") ?? "");
   const deviceId = (request.headers.get("x-pixelroll-device-id") ?? "").slice(0, 128) || null;
   const deviceAssetId = (request.headers.get("x-pixelroll-device-asset-id") ?? "").slice(0, 256) || null;
+  const folder = folderPath(request.headers.get("x-pixelroll-folder"));
   const favourite = request.headers.get("x-pixelroll-favourite") === "true" ? 1 : 0;
   const now = Date.now();
   const takenAt = Number.isFinite(takenHeader) ? takenHeader : now;
   const [sha1, sha256] = await Promise.all([sha("SHA-1", bytes), sha("SHA-256", bytes)]);
 
-  const duplicate = async (): Promise<UploadedAsset | null> => {
+  const duplicate = async (): Promise<UploadedAsset | Response | null> => {
     const dup = await s.first<AssetRow>("photos_asset", { library_id: libraryId, checksum_sha1: sha1 });
+    // Someone else's locked photo: that this file is here, and all else about it, is for them alone.
+    if (dup?.visibility === "locked" && dup.owner_id !== ownerId) return errorResponse("conflict", "This file could not be added to the library", 409, requestId);
     return dup && { asset: (await assetViews(s, [dup]))[0]!, duplicate: true };
   };
   const known = await duplicate();
@@ -80,6 +86,7 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
           checksum_kind: replicaChecksumKind(c.checksumKind), sha256, size_bytes: c.sizeBytes, state: "ok", verified_at: now, created_at: now,
         }),
       ),
+      s.insertStatement("photos_asset_folder", { asset_id: assetId, library_id: libraryId, folder: folder ?? monthFolder(takenAt) }),
       s.bucketDelta(libraryId, bucketOf(takenAt), 1),
       change(s, "asset", assetId, "upsert", now, libraryId),
     ]);
@@ -91,6 +98,7 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   }
   if (clip) await joinLivePhoto(s, { id: assetId, library_id: libraryId, owner_id: ownerId, kind, mime, taken_at: takenAt }, clip, now);
   await startPipeline(env, ctx.tenantId, assetId);
+  await emit(env, ctx, "photos.asset.created", { kind: "photos_asset", id: assetId }, { assetId, libraryId, kind }, requestId);
   const [asset] = await assetViews(s, [(await s.first<AssetRow>("photos_asset", { id: assetId }))!]);
   return { asset: { ...asset!, copies: { verified, wanted: stored.wanted } }, duplicate: false, failed: stored.failed };
 }

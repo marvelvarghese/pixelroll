@@ -74,8 +74,12 @@ export async function photosWorld() {
     return errors;
   };
   w.env.STORAGE_HUB_WORKER = { fetch: (u: string, init?: RequestInit) => w.internal(new URL(u).pathname + new URL(u).search, init) };
+  // What goes on after an answer; `settled` waits for it.
+  const after: Promise<unknown>[] = [];
+  const ctx = { waitUntil: (p: Promise<unknown>) => void after.push(p) } as unknown as ExecutionContext;
+  const settled = () => Promise.all(after.splice(0));
   const photos = (path: string, init: RequestInit & { actor?: string; org?: string } = {}): Promise<Response> =>
-    route(new Request(`https://p/v1/organizations/${init.org ?? ORG}/photos${path}`, { ...init, headers: { "x-actor-subject-id": init.actor ?? "usr_owner", "x-actor-subject-type": "user", ...(init.headers as Record<string, string>) } }), w.env as never);
+    route(new Request(`https://p/v1/organizations/${init.org ?? ORG}/photos${path}`, { ...init, headers: { "x-actor-subject-id": init.actor ?? "usr_owner", "x-actor-subject-type": "user", ...(init.headers as Record<string, string>) } }), w.env as never, ctx);
   const json = async <T>(path: string, init: Parameters<typeof photos>[1] = {}): Promise<T> => {
     const res = await photos(path, init);
     const body = (await res.json()) as { data: T; error?: unknown };
@@ -103,5 +107,5 @@ export async function photosWorld() {
       .run();
     return [id, ...Array.from({ length: count - 1 }, (_, i) => `ast_${String(i + 1).padStart(26, "0")}`)];
   };
-  return { ...w, copies, share, seen, trouble, queue, run, photos, json, post, libraryId, upload, add };
+  return { ...w, copies, settled, share, seen, trouble, queue, run, photos, json, post, libraryId, upload, add };
 }

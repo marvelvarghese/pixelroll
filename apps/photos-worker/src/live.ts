@@ -36,10 +36,12 @@ export async function pairLivePhoto(s: IndexScope, assetId: string, now = Date.n
 
 /** Makes `clip` the moving half of `still`. Safe to run twice. */
 export async function joinLivePhoto(s: IndexScope, still: Half, clip: Half, now = Date.now()): Promise<void> {
+  const locked = (await s.first<{ visibility: string }>("photos_asset", { id: still.id }, { columns: ["visibility"] }))?.visibility === "locked";
   const changed = (id: string) => s.insertStatement("photos_change", { id: newId("chg", now), library_id: still.library_id, entity: "asset", entity_id: id, op: "upsert", at: now });
   await s.atomically([
     s.updateStatement("photos_asset", { id: still.id }, { ...(still.kind === "raw" ? {} : { kind: "live" }), updated_at: now }),
-    s.updateStatement("photos_asset", { id: clip.id }, { visibility: "hidden", updated_at: now }),
+    // Hidden from every list; locked away with its still, if that is.
+    s.updateStatement("photos_asset", { id: clip.id }, { visibility: locked ? "locked" : "hidden", updated_at: now }),
     s.upsertStatement("photos_asset_media", ["asset_id"], { asset_id: still.id, library_id: still.library_id, motion_asset_id: clip.id }),
     s.bucketRecount(clip.library_id, bucketOf(clip.taken_at)),
     changed(still.id),

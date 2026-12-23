@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-12
+  title: "Trash, archive, download and folder view"
+spec:
+  goal: "A person archives, locks, edits, replaces, downloads and deletes photos, and nothing is lost or left behind."
+  affects:
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/api-edge/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "A trashed photo is out of every list, album and link, comes back as it was, and is deleted after 30 days or when a person says so."
+    - "A deleted photo leaves no row and no file; a provider that was down is asked again."
+    - "A locked photo, and a live photo's video with it, is its owner's alone."
+    - "What a person corrects by hand survives the file being read again."
+    - "Photos, albums and shared links download as ZIP files that open, and a file that could not be read is named in the archive."
+    - "A library can be looked through by folder."
+  gates: []

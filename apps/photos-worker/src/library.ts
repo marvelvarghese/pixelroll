@@ -2,7 +2,8 @@ import type { LibraryMember, PhotoAssetDetail, PhotosLibrary, PhotosTenant, Time
 import { isVideoType } from "@saas/media";
 import { AssetQuery, controlScope, createTenant, ensureLibrary, leaveLibrary, newId, readableAssets, resolveTenant, viewerOf, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { isMember } from "./access.js";
-import { assetViews, detailWire, partOf, type AssetPart, type AssetRow } from "./assets.js";
+import { assetViews, detailOf, partOf, type AssetPart, type AssetRow } from "./assets.js";
+import { access } from "./changes.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { iconResponse } from "./icons.js";
@@ -85,13 +86,17 @@ export async function handleLibraryMember(request: Request, env: Env, org: strin
   if (now?.role === "owner") return errorResponse("validation_failed", "A library keeps its owner", 400, requestId);
   if (request.method === "DELETE") {
     const at = Date.now();
-    await leaveLibrary(env, o.ctx, { libraryId: lib, userId, id: newId("lib", at), name: "Photos", now: at });
+    const own = newId("lib", at);
+    await leaveLibrary(env, o.ctx, { libraryId: lib, userId, id: own, name: "Photos", now: at });
+    const given = await c.first("photos_library_member", { library_id: own, user_id: userId });
+    await o.s.atomically([access(o.s, userId, "library", lib, "delete", at), ...(given ? [access(o.s, userId, "library", own, "upsert", at)] : [])]);
     return successResponse({ userId, removed: true }, requestId);
   }
   const { role } = await bodyOf(request);
   if (role !== "editor" && role !== "viewer") return errorResponse("validation_failed", "role: editor or viewer", 400, requestId);
   if (!(await isMember(env.MEMBERSHIP_WORKER, userId, org, requestId))) return errorResponse("not_found", "No such person in this workspace", 404, requestId);
   await c.atomically([c.upsertStatement("photos_library_member", ["library_id", "user_id"], { library_id: lib, user_id: userId, role })]);
+  await o.s.atomically([access(o.s, userId, "library", lib, "upsert", Date.now())]);
   return successResponse({ userId, role } satisfies LibraryMember, requestId);
 }
 
@@ -135,7 +140,7 @@ export async function handleAsset(request: Request, env: Env, org: string, asset
   if (!row) return errorResponse("asset_not_found", "No such asset", 404, requestId);
   if (part) return assetFile(request, env, o.ctx, o.s, row, part as AssetPart, requestId);
   const media = (await mediaOf(o.s, [assetId])).get(assetId);
-  const data: PhotoAssetDetail = { ...(await assetViews(o.s, [row], o.viewer))[0]!, details: detailWire(row, media) };
+  const data: PhotoAssetDetail = { ...(await assetViews(o.s, [row], o.viewer))[0]!, details: await detailOf(o.s, row, media, o.viewer) };
   return successResponse(data, requestId);
 }
 

@@ -6,7 +6,9 @@ import { governed, governorFor, runner, type GovernorClient } from "./governed.j
 import { PRIORITY, type Reported } from "./governor.js";
 import { breakerChanged } from "./health.js";
 import { errorResponse, successResponse } from "./http.js";
+import { ledgerFor } from "./pool-ledger.js";
 import { manifest } from "./manifests.js";
+import { DEFAULT_POOL } from "./store.js";
 
 // Internal object routes (service binding only; api-edge never forwards
 // /v1/internal/…): photos-worker reads and writes a tenant's files on a
@@ -15,6 +17,7 @@ import { manifest } from "./manifests.js";
 //   PUT  /v1/internal/tenants/{ten}/connections/{con}/objects?key=…   body: bytes
 //        with &path=…, the file at that path is replaced; `key` is used if it is gone
 //   GET  /v1/internal/tenants/{ten}/connections/{con}/objects?path=…
+//   DELETE /v1/internal/tenants/{ten}/connections/{con}/objects?path=…&size=…   what is not there is not an error
 //   POST /v1/internal/tenants/{ten}/objects:read-first  {replicas: [{connectionId, path}], range?: {offset, length}}
 
 export const OBJECT_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/connections\/(con_[0-9A-HJKMNP-TV-Z]{26})\/objects$/;
@@ -109,6 +112,15 @@ export async function handleObject(request: Request, env: Env, tenantId: string,
       const replaced = path && (await adapter.head(path)) ? await adapter.overwrite(path, body, type) : null;
       const stored = replaced ?? (await adapter.put(key, body, type));
       return successResponse(stored, requestId, 201);
+    }
+    if (request.method === "DELETE") {
+      const path = url.searchParams.get("path") ?? "";
+      if (!path || path.length > 512) return errorResponse("validation_failed", "Invalid path", 400, requestId);
+      if (row.mode !== "rw") return errorResponse("connection_read_only", "Connection does not take deletes", 409, requestId);
+      await adapter.delete(path);
+      const bytes = Number(url.searchParams.get("size") ?? 0);
+      if (env.POOL_LEDGER && Number.isSafeInteger(bytes) && bytes > 0) await ledgerFor(env.POOL_LEDGER, tenantId, DEFAULT_POOL).call({ op: "free", connectionId, bytes }).catch(() => undefined);
+      return successResponse({ deleted: true }, requestId);
     }
     if (request.method === "GET") {
       const path = url.searchParams.get("path") ?? "";

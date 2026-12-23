@@ -6,9 +6,9 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 |---|---|---|
 | PXA0: the spec | ✅ Shipped 2026-12-21, with the grand epic's PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXA1: pipeline at full breadth | ✅ Shipped 2026-12-23; the corpus ran on stage (below) | [#56](https://github.com/marvelvarghese/pixelroll/pull/56) |
-| PXA2: albums, sharing and partners | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
-| PXA3: library features | | |
-| PXA4: change feed and multi-device | | |
+| PXA2: albums, sharing and partners | ✅ The API shipped 2026-12-23 and was checked on stage (below); its pages in the web app are PXC's | [#59](https://github.com/marvelvarghese/pixelroll/pull/59) |
+| PXA3: library features | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
+| PXA4: change feed and multi-device | ⏳ Built; the web app that uses it is PXC's | this PR |
 
 ## PXA1 as built
 - **`packages/media`** reads what a file says about itself, from one to three ranged reads: EXIF, XMP, size and rotation, video tracks, Apple's and Android's metadata, and where a preview or a motion photo's video is. No dependencies. JPEG, PNG, WebP, GIF, TIFF, HEIC, HEIF, AVIF, DNG, CR2, CR3, NEF, NRW, ARW, RAF, ORF, RW2, PEF, SRW, MP4, MOV and 3GP.
@@ -42,8 +42,39 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **Timeline** across a person's libraries: `…/photos/timeline/buckets`.
 - **The Immich gateway** shows each person the libraries they are in; someone new on a server gets their own.
 - **Schema:** `photos_index_021` and `photos_control_020`.
+- **On stage (2026-12-23):** both migrations are on stage and prod; the routes for libraries, timeline, albums, links and partners passed, and so did the Immich conformance run. Of the 204 sample files, 201 got a thumbnail, 2 the icon they should, and the fragmented MP4 is still refused. All 402 pictures and 5 videos made of them, from 71 files with a place among others, say nothing of place, time or camera. No photo was stored there: no storage is connected.
+
+## PXA3 as built
+- **Tags** are one person's, named by their whole path ("Places/Nepal"). A file's own keywords become its owner's tags the first time it is read.
+- **Stacks:** a photo is in one at most. `?stacks=collapse` on a timeline, and `collapseStacks` in a search, show one photo for each.
+- **Memories** are worked out when asked for, by the day on the camera's own clock. Only what a person says about one (saved, hidden, seen) is stored.
+- **Places:** `packages/places` has every town of 5,000 people or more from GeoNames (CC BY 4.0, credited in `NOTICE`), so a photo's coordinates are sent to nobody. A photo inside a far larger city is named after the city.
+- **Search, map and statistics** look only at a person's own libraries. Words are looked for in the name, title, description, camera, place and tags.
+- **Changes by hand** (`…/photos/assets:update`): favourite, archive, lock, and when, where, title, description and stars. They are kept apart from what the file says, so reading it again does not undo them. The file itself is not changed.
+- **Trash:** 30 days, then the 04:00 UTC cron deletes for good. A photo's rows go in one batch; its files are noted in that batch and deleted right after, and again later if the provider was down (30 tries, at most a day apart). An editor of a library can trash and restore any photo in it; only whoever added a photo, or the library's owner, can delete it for good or replace its file. A photo is claimed before it is deleted, so one restored at the same moment is kept, and a file that any photo names is never deleted. Someone who only looks at a library sees none of its trash, in a list, a search, a count or by id, except photos they added themselves.
+- **Replace** (`PUT …/assets/{id}/original`): the new file is on storage before the old one goes. What was known only from the old file goes at that moment: what models read in it, its place and camera, and its pictures, which nobody is shown again even if none can be made of the new one. What a person said about the photo stays, and so do its tags, and a live photo's video. Of two replacements at once, one is refused (409) and its file removed.
+- **Copies:** `GET …/assets/{id}` lists the original's copies as `details.replicas` (connection, state, last check, size), for the people of its library only.
+- **Downloads:** `downloads:plan` splits photos into archives of up to 500 files and 2 GB; `downloads:archive` streams one as a ZIP. A shared link that allows downloads has `/archives`.
+- **Someone else's locked photo** is not named to an editor who has the same file: `assets:check` leaves it out, and uploading it answers 409 without saying why.
+- **Folders:** the folder an upload names (`x-pixelroll-folder`), or else the month its original is filed under.
+- **Events:** `photos.asset.created`, `.trashed`, `.restored`, `.deleted`, `photos.album.shared` and `photos.link.created`, with ids and no names. A webhook can subscribe to them.
+- **Schema:** `photos_index_022`.
+
+## PXA4 as built
+- **The feed:** `GET …/photos/changes?since=` (a cursor, or `now`) or `?device=`, and `POST …/photos/changes:ack`. A page is a piece of the workspace's one ordered log, holding each thing as this person sees it now, so reading one twice does no harm. What they may no longer see is a `delete`; what was never theirs is left out.
+- **Being let into or put out of** an album or a library is a change of its own to that person. What a library, album or partner new to a device holds is read from its own route, once.
+- **An album's photos** come as `album_asset` whenever the album starts or stops showing one, for whatever reason: added, removed, trashed, locked or brought back.
+- **`PhotoMirror` in the SDK** keeps a copy of all a person sees, from the feed. It is meant for the web app (PXC), the mobile apps and the sync client (PXM).
+- **The CLI** has `photos upload | search | set | trash | restore | changes` and `albums list | create | add | remove`.
+- **Proven by** `tests/photos-worker/src/photos-devices.test.ts`: two mirrors and the real CLI through api-edge's photos facade, and random days of three people with two devices each, where every device must end with what a new one would read. CI runs three of them; 99 were run while building.
+- **No migration.** The Immich gateway keeps its own feed (`…/libraries/{lib}/changes`) and cursors.
 
 ## Departures from the design
+- **A photo stays in the library it was added to.** Someone put out of a library no longer sees their own photos there in their timeline; they can still open them, and `leftBehind` in a search lists them.
+- **The log is never pruned.** `reset` in the feed is ready for when it is.
+- **Memories have no nightly job and no table of their own days.** Computed on request they are right at once after an import, and the query seeks to each day in the timeline's index instead of reading the library.
+- **Photos from before PXA3** get their town, folder and tags from the same daily run that puts older photos right (`renewOutdated`), a hundred a day for each tenant.
+- **An archived photo, and a stack, are the library's**, not each person's: everyone in a shared library sees the same.
 - **Shared links are in the control shard**, not the index shard (design §1): a visitor has only the key, and it has to find the tenant.
 - **A link's key is shown once.** Only its hash is kept (design §1), so a list of links cannot show them again; `:renew` gives a new key.
 - **A visitor's upload** goes to the album owner's own library, up to 1,000 for a link.
@@ -55,12 +86,17 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 
 ## Known limits
 - **A shared link does not fully hide when a photo was taken.** A photo's id is a ULID, which holds the time of its upload to the millisecond, and a phone that backs up by itself uploads soon after the photo is taken. Hiding details hides the stated date, the place and the camera, so the app and the docs must not promise that it hides "when". Ids without a time would be a change to every table, and are not planned.
-- **Video previews made before PXA2** were not checked for a place or a date of their own. `assets:inspect` on stage tells whether Media Transformations leaves any in; if so, they have to be made again.
+- **Video previews made before PXA2** were not checked for a place or a date of their own. On stage Media Transformations left none in, so they are not made again.
+- **A fragmented MP4 gets a failed job in place of an icon.** Media Transformations refuses it with 9412 in the text of its error and not as a code, so it is taken for a service that is down. It plays from the original.
 
 ## Open and unverified
 - **For the console (PXC):** the pages for albums, partners and links, and the public share page. PXA2's "in PixelRoll's web app" is proven through the API and the SDK until then. The page's address should carry the key after a `#`, so that it reaches no server log but ours.
+- **Also for the console (PXC):** the pages for tags, stacks, memories, search, the map, the trash, folders and downloads.
+- **Uploading a file that is in the trash** answers `duplicate` with the trashed photo (`trashedAt` is set) and does not restore it, so that a phone's backup does not undo a delete. An app where a person picks the file should offer to restore it (PXC, PXM).
+- **A replaced photo's thumbnail (PXC, PXM):** thumbnails are kept by a browser for a day, so an app that hears of a change to a photo should ask for its pictures under a new address (`?v=` and anything that changed).
 - **For the Immich server (PXK):** `SharedLinkResponseDto.key` can be answered only when a link is made or renewed.
 - **The owner's:** the same corpus uploaded to a real connection, on stage and prod.
 - **Real iPhone files.** We may publish none, so HEIC, MOV and Live Photos are made with the same structures by `tests/media/corpus/generate.py`. A photo from a real iPhone, live and not, should be tried.
+- **Found by Immich's own tests (PXK):** a Sony that keeps its time zone only in its maker note is still read as UTC (Nikon's is read), and JPEG XL is not taken.
 - **RAW files with no preview** (some Android camera apps, some cinema cameras, Canon's HDR mode) get an icon: nothing here decodes sensor data (risk PXA-B).
 - **Photos over 20 MB** use a smaller copy the camera put in the file, if there is one; the Images binding takes no more.

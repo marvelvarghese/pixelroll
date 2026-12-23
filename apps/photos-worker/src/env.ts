@@ -16,6 +16,8 @@ export interface Env extends ShardEnv {
   STORAGE_HUB_WORKER?: Fetcher;
   /** membership-worker: is the actor a member of the org. */
   MEMBERSHIP_WORKER?: Fetcher;
+  /** The platform database: this Worker only adds events to it. */
+  PLATFORM_DB?: D1Database;
   /** integrations-worker: custody of connected models' keys (PXI-1). */
   INTEGRATIONS_WORKER?: Fetcher;
   /** AiRunner Durable Objects: AI jobs and call caps, one per tenant (PXI-3). */

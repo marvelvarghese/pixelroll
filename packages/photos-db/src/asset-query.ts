@@ -14,17 +14,66 @@ export interface AssetFilter {
   partnerIds?: string[];
   /** Who is asking: another person's locked photos are never in it. */
   userId: string;
+  /** Their own photos in libraries they are not in (any more), and nothing else. */
+  elsewhere?: boolean;
   visibility?: "timeline" | "archive" | "hidden" | "locked";
-  /** In the trash, or not (the default). */
-  trashed?: boolean;
+  /** Not the moving half of a live photo; always so for `locked`, where it is locked with its still. */
+  shown?: boolean;
+  /**
+   * In the trash, and not elsewhere: of these libraries, which are those the
+   * person may change, and their own photos in any. Left out: not in the trash.
+   */
+  trashed?: string[];
   favourite?: boolean;
   kinds?: string[];
   takenFrom?: number;
   takenBefore?: number;
+  /** Added to PixelRoll in this time. */
+  addedFrom?: number;
+  addedBefore?: number;
+  /** A tag's name, and every tag under it; the asker's own. */
+  tag?: string;
+  /** Words that must each be in its name, title, description, camera, place or tags. */
+  words?: string[];
+  filename?: string;
+  make?: string;
+  model?: string;
+  lensModel?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  /** At least this many stars. */
+  rating?: number;
+  hasPlace?: boolean;
+  /** West, south, east, north. West is greater than east across the date line. */
+  box?: [number, number, number, number];
+  folder?: string;
+  /** In no album at all. */
+  loose?: boolean;
+  /** One photo for each stack: the one that stands for it. */
+  collapse?: boolean;
 }
+
+/** Columns a person can ask the values of. */
+export const SUGGEST = { make: "a.exif ->> '$.make'", model: "a.exif ->> '$.model'", lensModel: "a.exif ->> '$.lensModel'", city: "l.city", state: "l.state", country: "l.country" } as const;
+export type SuggestField = keyof typeof SUGGEST;
+
+export interface PlaceCount {
+  country: string;
+  state: string | null;
+  city: string | null;
+  n: number;
+  /** The newest photo there. */
+  cover: string;
+}
+
+/** Sorts after every character a name can have. */
+const TOP = "\u{10FFFF}";
 
 export interface AssetPage {
   order: "asc" | "desc";
+  /** By when it was taken, or when it was added. */
+  by?: "taken_at" | "created_at";
   limit: number;
   /** The last photo of the page before. */
   after?: { takenAt: number; id: string } | null;
@@ -47,14 +96,51 @@ export class AssetQuery {
     const p = (v: Param) => (params.push(v), "?");
     const list = (v: string[]) => `(SELECT value FROM json_each(${p(JSON.stringify(v))}))`;
     const parts = [`a.tenant_id = ${p(this.ctx.tenantId)}`];
-    const own = `a.library_id IN ${list(f.libraryIds)} AND (a.visibility <> 'locked' OR a.owner_id = ${p(f.userId)})`;
+    const own = f.elsewhere
+      ? `a.owner_id = ${p(f.userId)} AND a.library_id NOT IN ${list(f.libraryIds)}`
+      : `a.library_id IN ${list(f.libraryIds)} AND (a.visibility <> 'locked' OR a.owner_id = ${p(f.userId)})`;
     parts.push(f.partnerIds?.length ? `((${own}) OR (a.owner_id IN ${list(f.partnerIds)} AND a.visibility = 'timeline' AND a.trashed_at IS NULL))` : own);
     if (f.visibility) parts.push(`a.visibility = ${p(f.visibility)}`);
-    parts.push(f.trashed ? "a.trashed_at IS NOT NULL" : "a.trashed_at IS NULL");
+    if (f.shown) parts.push("a.visibility <> 'hidden'");
+    if (f.shown || f.visibility === "locked") parts.push(`(a.visibility <> 'locked' OR NOT EXISTS (SELECT 1 FROM photos_asset_media m WHERE m.tenant_id = ${p(this.ctx.tenantId)} AND m.motion_asset_id = a.id))`);
+    parts.push(f.trashed ? `a.trashed_at IS NOT NULL AND (a.owner_id = ${p(f.userId)} OR a.library_id IN ${list(f.trashed)})` : "a.trashed_at IS NULL");
     if (f.favourite !== undefined) parts.push(`a.favourite = ${p(f.favourite ? 1 : 0)}`);
     if (f.kinds?.length) parts.push(`a.kind IN ${list(f.kinds)}`);
     if (f.takenFrom !== undefined) parts.push(`a.taken_at >= ${p(f.takenFrom)}`);
     if (f.takenBefore !== undefined) parts.push(`a.taken_at < ${p(f.takenBefore)}`);
+    if (f.addedFrom !== undefined) parts.push(`a.created_at >= ${p(f.addedFrom)}`);
+    if (f.addedBefore !== undefined) parts.push(`a.created_at < ${p(f.addedBefore)}`);
+    const t = () => p(this.ctx.tenantId);
+    if (f.tag !== undefined) {
+      parts.push(
+        `EXISTS (SELECT 1 FROM photos_asset_tag x JOIN photos_tag g ON g.id = x.tag_id WHERE x.asset_id = a.id AND x.tenant_id = ${t()} AND g.owner_id = ${p(f.userId)} AND (g.name = ${p(f.tag)} COLLATE NOCASE OR substr(g.name, 1, ${p([...f.tag].length + 1)}) = ${p(`${f.tag}/`)} COLLATE NOCASE))`,
+      );
+    }
+    // Not LIKE: D1 takes patterns of 50 bytes at most.
+    const holds = (column: string, text: string) => `instr(lower(${column}), ${p(text.toLowerCase())}) > 0`;
+    for (const w of f.words ?? []) {
+      const has = (column: string) => holds(column, w);
+      parts.push(
+        `(${has("a.original_name")} OR ${["title", "description", "make", "model"].map((k) => has(`(a.exif ->> '$.${k}')`)).join(" OR ")}
+          OR EXISTS (SELECT 1 FROM photos_asset_place l WHERE l.asset_id = a.id AND l.tenant_id = ${t()} AND (${has("l.city")} OR ${has("l.state")}))
+          OR EXISTS (SELECT 1 FROM photos_asset_tag x JOIN photos_tag g ON g.id = x.tag_id WHERE x.asset_id = a.id AND x.tenant_id = ${t()} AND g.owner_id = ${p(f.userId)} AND ${has("g.name")}))`,
+      );
+    }
+    if (f.filename) parts.push(holds("a.original_name", f.filename));
+    for (const k of ["make", "model", "lensModel"] as const) if (f[k]) parts.push(`a.exif ->> '$.${k}' = ${p(f[k])} COLLATE NOCASE`);
+    if (f.city ?? f.state ?? f.country) {
+      const same = (["city", "state", "country"] as const).filter((k) => f[k]).map((k) => `l.${k} = ${p(f[k]!)} COLLATE NOCASE`);
+      parts.push(`EXISTS (SELECT 1 FROM photos_asset_place l WHERE ${same.join(" AND ")} AND l.asset_id = a.id AND l.tenant_id = ${t()})`);
+    }
+    if (f.rating !== undefined) parts.push(`(a.exif ->> '$.rating') >= ${p(f.rating)}`);
+    if (f.hasPlace !== undefined) parts.push(`a.geo_lat IS ${f.hasPlace ? "NOT " : ""}NULL`);
+    if (f.box) {
+      const [w, s, e, n] = f.box;
+      parts.push(`a.geo_lat BETWEEN ${p(s)} AND ${p(n)}`, w <= e ? `a.geo_lon BETWEEN ${p(w)} AND ${p(e)}` : `(a.geo_lon >= ${p(w)} OR a.geo_lon <= ${p(e)})`);
+    }
+    if (f.folder !== undefined) parts.push(`EXISTS (SELECT 1 FROM photos_asset_folder d WHERE d.asset_id = a.id AND d.tenant_id = ${t()} AND d.folder = ${p(f.folder)})`);
+    if (f.loose) parts.push(`NOT EXISTS (SELECT 1 FROM photos_album_asset x WHERE x.asset_id = a.id AND x.tenant_id = ${t()})`);
+    if (f.collapse) parts.push(`NOT EXISTS (SELECT 1 FROM photos_stack_asset x JOIN photos_stack k ON k.id = x.stack_id WHERE x.asset_id = a.id AND x.tenant_id = ${t()} AND k.primary_asset_id <> a.id)`);
     return { sql: parts.join(" AND "), params };
   }
 
@@ -71,12 +157,111 @@ export class AssetQuery {
   async page<R extends { id: string; taken_at: number }>(f: AssetFilter, o: AssetPage): Promise<R[]> {
     if (!Number.isInteger(o.limit) || o.limit < 1 || o.limit > 1000) throw new TenancyError("limit must be 1..1000");
     const w = this.where(f);
+    const by = o.by === "created_at" ? "a.created_at" : "a.taken_at";
     const [op, dir] = o.order === "asc" ? [">", "ASC"] : ["<", "DESC"];
     if (o.after) {
-      w.sql += ` AND (a.taken_at, a.id) ${op} (?, ?)`;
+      w.sql += ` AND (${by}, a.id) ${op} (?, ?)`;
       w.params.push(o.after.takenAt, o.after.id);
     }
-    const res = await this.db.prepare(`SELECT a.* FROM photos_asset a WHERE ${w.sql} ORDER BY a.taken_at ${dir}, a.id ${dir} LIMIT ?`).bind(...w.params, o.limit).all<R>();
+    const res = await this.db.prepare(`SELECT a.* FROM photos_asset a WHERE ${w.sql} ORDER BY ${by} ${dir}, a.id ${dir} LIMIT ?`).bind(...w.params, o.limit).all<R>();
+    return res.results;
+  }
+
+  async stats(f: AssetFilter): Promise<{ total: number; images: number; videos: number; bytes: number }> {
+    const w = this.where(f);
+    const row = await this.db
+      .prepare(`SELECT count(*) AS total, sum(a.kind = 'video') AS videos, sum(a.size_bytes) AS bytes FROM photos_asset a WHERE ${w.sql}`)
+      .bind(...w.params)
+      .first<{ total: number; videos: number | null; bytes: number | null }>();
+    const [total, videos] = [row?.total ?? 0, row?.videos ?? 0];
+    return { total, videos, images: total - videos, bytes: row?.bytes ?? 0 };
+  }
+
+  /**
+   * The first photos of each of these days, as the camera's own calendar had
+   * them. `from` and `before` hold the day wherever on Earth it was: they make
+   * each day one seek in the timeline's index. CROSS JOIN keeps SQLite to that
+   * order: the other way round it reads every photo for every day.
+   */
+  async days<R>(f: AssetFilter, days: { day: string; from: number; before: number }[], perDay: number): Promise<(R & { day: string })[]> {
+    const w = this.where(f);
+    const zone = "CASE WHEN a.tz IS NULL THEN 0 ELSE (CASE substr(a.tz, 1, 1) WHEN '-' THEN -60 ELSE 60 END) * (substr(a.tz, 2, 2) * 60 + substr(a.tz, 5, 2)) END";
+    const res = await this.db
+      .prepare(
+        `SELECT * FROM (SELECT a.*, s.value ->> 2 AS day, row_number() OVER (PARTITION BY s.key ORDER BY a.taken_at, a.id) AS place
+         FROM json_each(?) s CROSS JOIN photos_asset a ON a.taken_at >= (s.value ->> 0) AND a.taken_at < (s.value ->> 1) AND date(a.taken_at / 1000 + ${zone}, 'unixepoch') = (s.value ->> 2)
+         WHERE ${w.sql}) WHERE place <= ? ORDER BY day DESC, place`,
+      )
+      .bind(JSON.stringify(days.map((d) => [d.from, d.before, d.day])), ...w.params, perDay)
+      .all<R & { day: string }>();
+    return res.results;
+  }
+
+  /** Every photo with a place, for a map; `limit` and a few fields each, because there can be many. */
+  async markers(f: AssetFilter, limit: number): Promise<{ id: string; lat: number; lon: number; city: string | null; state: string | null; country: string | null }[]> {
+    const w = this.where({ ...f, hasPlace: true });
+    const res = await this.db
+      .prepare(`SELECT a.id, a.geo_lat AS lat, a.geo_lon AS lon, l.city, l.state, l.country FROM photos_asset a LEFT JOIN photos_asset_place l ON l.asset_id = a.id WHERE ${w.sql} ORDER BY a.taken_at DESC, a.id DESC LIMIT ?`)
+      .bind(...w.params, limit)
+      .all<{ id: string; lat: number; lon: number; city: string | null; state: string | null; country: string | null }>();
+    return res.results;
+  }
+
+  /** The same photos gathered into cells of `cell` degrees: how many, where their middle is, and the newest. */
+  async clusters(f: AssetFilter, cell: number, limit: number): Promise<{ n: number; lat: number; lon: number; cover: string }[]> {
+    const w = this.where({ ...f, hasPlace: true });
+    // SQLite gives a bare column the value of the row that has the max().
+    const res = await this.db
+      .prepare(
+        `SELECT count(*) AS n, avg(a.geo_lat) AS lat, avg(a.geo_lon) AS lon, a.id AS cover, max(a.taken_at) AS at FROM photos_asset a WHERE ${w.sql}
+         GROUP BY cast((a.geo_lat + 90) / ? AS INTEGER), cast((a.geo_lon + 180) / ? AS INTEGER) ORDER BY n DESC LIMIT ?`,
+      )
+      .bind(...w.params, cell, cell, limit)
+      .all<{ n: number; lat: number; lon: number; cover: string }>();
+    return res.results;
+  }
+
+  /** Where photos were taken: countries, or the towns of one. */
+  async places(f: AssetFilter, country?: string): Promise<PlaceCount[]> {
+    const w = this.where(f);
+    const res = await this.db
+      .prepare(
+        `SELECT l.country, ${country ? "l.state, l.city" : "NULL AS state, NULL AS city"}, count(*) AS n, a.id AS cover, max(a.taken_at) AS at
+         FROM photos_asset_place l JOIN photos_asset a ON a.id = l.asset_id WHERE ${w.sql}${country ? " AND l.country = ?" : ""}
+         GROUP BY l.country${country ? ", l.state, l.city" : ""} ORDER BY n DESC, l.country${country ? ", l.city" : ""} LIMIT 1000`,
+      )
+      .bind(...w.params, ...(country ? [country] : []))
+      .all<PlaceCount>();
+    return res.results;
+  }
+
+  /** The values a field has, the most common first, for a search box. */
+  async suggest(f: AssetFilter, field: SuggestField, prefix: string, limit: number): Promise<{ value: string; n: number }[]> {
+    const w = this.where(f);
+    const column = SUGGEST[field];
+    const place = column.startsWith("l.");
+    const res = await this.db
+      .prepare(
+        `SELECT ${column} AS value, count(*) AS n FROM photos_asset a${place ? " JOIN photos_asset_place l ON l.asset_id = a.id" : ""}
+         WHERE ${w.sql} AND ${column} IS NOT NULL AND substr(lower(${column}), 1, ?) = ? GROUP BY 1 ORDER BY n DESC, 1 LIMIT ?`,
+      )
+      .bind(...w.params, [...prefix].length, prefix.toLowerCase(), limit)
+      .all<{ value: string; n: number }>();
+    return res.results;
+  }
+
+  /** The folders right under a path, and how many photos are in or below each. */
+  async folders(f: AssetFilter, under: string): Promise<{ name: string; n: number }[]> {
+    const w = this.where(f);
+    const start = under ? `${under}/` : "";
+    const at = [...start].length + 1; // SQLite counts characters
+    const res = await this.db
+      .prepare(
+        `SELECT CASE WHEN instr(substr(d.folder, ?), '/') > 0 THEN substr(substr(d.folder, ?), 1, instr(substr(d.folder, ?), '/') - 1) ELSE substr(d.folder, ?) END AS name, count(*) AS n
+         FROM photos_asset_folder d JOIN photos_asset a ON a.id = d.asset_id WHERE d.folder >= ? AND d.folder < ? AND ${w.sql} GROUP BY 1 HAVING name <> '' ORDER BY 1 LIMIT 1000`,
+      )
+      .bind(at, at, at, at, start, start + TOP, ...w.params)
+      .all<{ name: string; n: number }>();
     return res.results;
   }
 }

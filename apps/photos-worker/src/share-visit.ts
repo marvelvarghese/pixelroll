@@ -3,6 +3,7 @@ import { Albums, contextForTenant, controlScope, editableAssets, indexScope, sha
 import { isMember } from "./access.js";
 import { assetViews, type AssetPart, type AssetRow } from "./assets.js";
 import { albumAssetId, change } from "./changes.js";
+import { albumPhotos, archive, bundles, planOf, split } from "./downloads.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { assetFile } from "./library.js";
@@ -19,6 +20,8 @@ import { storeAsset } from "./store-asset.js";
 //   GET   /v1/public/photos/shares/{key}/assets       ?cursor=
 //   GET   /v1/public/photos/shares/{key}/assets/{ast}/{part}
 //   POST  /v1/public/photos/shares/{key}/assets       the body is the file
+//   GET   /v1/public/photos/shares/{key}/archives     what its photos fill as ZIP files
+//   GET   /v1/public/photos/shares/{key}/archives/{n} one of them, from 1
 //
 // Every request starts again from the key: the link must exist, not have
 // expired, its maker must still belong to the workspace and still own the
@@ -31,6 +34,7 @@ import { storeAsset } from "./store-asset.js";
 const KEY = "\\/v1\\/public\\/photos\\/shares\\/([^/:]{1,64})";
 export const VISIT_RE = new RegExp(`^${KEY}$`);
 export const VISIT_UNLOCK_RE = new RegExp(`^${KEY}:unlock$`);
+export const VISIT_ARCHIVES_RE = new RegExp(`^${KEY}\\/archives(?:\\/([1-9]\\d{0,3}))?$`);
 export const VISIT_ASSETS_RE = new RegExp(`^${KEY}\\/assets$`);
 export const VISIT_ASSET_RE = new RegExp(`^${KEY}\\/assets\\/(ast_[0-9A-HJKMNP-TV-Z]{26})\\/(thumbnail|preview|original|playback|motion)$`);
 
@@ -146,6 +150,17 @@ async function unlock(request: Request, env: Env, key: string, requestId: string
   return successResponse({ pass: await newPass(link.id, link.password_hash, until), expiresAt: iso(until) }, requestId);
 }
 
+/** Everything the link shares, as ZIP files: which there are, or one of them. */
+async function archives(v: Visit, n: number | null): Promise<Response> {
+  if (!downloads(v)) return errorResponse("share_forbidden", "This link does not allow downloads", 403, v.requestId);
+  const parts = split(await bundles(v.s, v.album ? await albumPhotos(v.env, v.ctx, v.album) : await shared(v)));
+  if (n === null) return successResponse(planOf(parts), v.requestId);
+  const part = parts[n - 1];
+  if (!part) return errorResponse("not_found", "There is no such archive", 404, v.requestId);
+  const title = (v.album?.name ?? "Photos").replace(/[\u0000-\u001f\u007f/\\:*?"<>|]/g, " ").trim().slice(0, 100) || "Photos";
+  return archive(v.env, v.ctx, v.s, part, parts.length > 1 ? `${title} ${n}` : title, v.requestId);
+}
+
 /** A visitor's photo goes to the album owner's own library, and into the album. */
 async function upload(request: Request, v: Visit): Promise<Response> {
   const { env, ctx, s, link, album, requestId } = v;
@@ -185,7 +200,7 @@ export async function visit(request: Request, env: Env, pathname: string, reques
   headers.set("x-robots-tag", "noindex, nofollow");
   headers.delete("x-pixelroll-replica");
   // Kept a short while only: a link that is taken back should stop showing.
-  headers.set("cache-control", res.ok && headers.get("content-type") !== "application/json" ? "private, max-age=600" : "no-store");
+  headers.set("cache-control", res.ok && !/^application\/(json|zip)$/.test(headers.get("content-type") ?? "") ? "private, max-age=600" : "no-store");
   return new Response(res.body, { status: res.status, headers });
 }
 
@@ -213,6 +228,12 @@ async function answer(request: Request, env: Env, pathname: string, requestId: s
     const after = last && { takenAt: last.taken_at, id: last.id };
     const rows = await new Albums(env, v.ctx).assets<AssetRow>(v.album.id, { limit: PAGE, order: v.album.sort, after });
     return pageResponse(await wire(v, rows), rows.length === PAGE ? rows.at(-1)!.id : null, requestId);
+  }
+  const zip = VISIT_ARCHIVES_RE.exec(pathname);
+  if (zip) {
+    if (request.method !== "GET") return no();
+    const v = await enter(request, env, zip[1]!, requestId);
+    return v instanceof Response ? v : archives(v, zip[2] ? Number(zip[2]) : null);
   }
   const file = VISIT_ASSET_RE.exec(pathname);
   if (!file) return null;
