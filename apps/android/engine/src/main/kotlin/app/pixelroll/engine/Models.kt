@@ -8,7 +8,11 @@ import kotlinx.serialization.json.JsonElement
 // app reads. Only what it uses; a field it does not know is passed over.
 
 @Serializable data class User(val id: String, val email: String, val displayName: String? = null, val lastOrgSlug: String? = null)
-@Serializable data class LoginStarted(val challengeId: String, val expiresAt: String? = null)
+@Serializable
+data class LoginStarted(val challengeId: String, val delivery: Delivery? = null) {
+    /** Stage sends no email and gives the code here. Prod never does. */
+    @Serializable data class Delivery(val code: String? = null)
+}
 @Serializable data class SignedIn(val token: String, val expiresAt: String, val user: User)
 @Serializable data class Provider(val id: String, val displayName: String)
 @Serializable data class Providers(val providers: List<Provider>)

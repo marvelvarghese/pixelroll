@@ -7,6 +7,7 @@
     <string name="email">Email</string>
     <string name="send_code">Send code</string>
     <string name="code_sent">We sent a code to %1$s</string>
+    <string name="code_testing">Code for testing: %1$s</string>
     <string name="code">Code</string>
     <string name="sign_in">Sign in</string>
     <string name="other_email">Use another address</string>

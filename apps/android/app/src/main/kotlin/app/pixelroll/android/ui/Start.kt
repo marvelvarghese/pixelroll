@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.pixelroll.android.App
+import app.pixelroll.android.BuildConfig
 import app.pixelroll.android.R
 import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Access
@@ -69,6 +70,7 @@ fun SignIn(app: App) {
     var email by rememberSaveable { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var challenge by rememberSaveable { mutableStateOf("") }
+    var testing by remember { mutableStateOf<String?>(null) }
     var server by rememberSaveable { mutableStateOf(app.prefs.server) }
     var wrong by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -83,7 +85,9 @@ fun SignIn(app: App) {
         }
     }
     fun start() = go {
-        challenge = app.api.loginStart(email.trim()).challengeId
+        val started = app.api.loginStart(email.trim())
+        challenge = started.challengeId
+        testing = started.delivery?.code.takeIf { BuildConfig.DEBUG }
         code = ""
         step = "code"
     }
@@ -141,7 +145,7 @@ fun SignIn(app: App) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { start() }),
             )
             else -> {
-                Text(stringResource(R.string.code_sent, email.trim()), Modifier.padding(horizontal = EDGE, vertical = 8.dp))
+                Text(testing?.let { stringResource(R.string.code_testing, it) } ?: stringResource(R.string.code_sent, email.trim()), Modifier.padding(horizontal = EDGE, vertical = 8.dp))
                 OutlinedTextField(
                     code, { code = it }, field.semantics { contentType = ContentType.SmsOtpCode }, label = { Text(stringResource(R.string.code)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { finish() }),
