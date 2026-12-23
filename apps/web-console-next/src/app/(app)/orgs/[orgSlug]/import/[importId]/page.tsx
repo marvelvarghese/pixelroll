@@ -13,6 +13,7 @@ import { SkeletonTable } from "@/components/ui/skeleton";
 import { IMPORT_PROBLEM, ITEM_STATE, importActs, importCounts, importName, importShare, importStatus, isGoing, itemFilters, itemReason, undoText } from "@/components/photos/imports";
 import { Field, LoadError, Meter, Notice, PageHeader } from "@/components/photos/page-parts";
 import { formatBytes, photosErrorMessage } from "@/components/photos/photos";
+import { plural } from "@/components/photos/storage";
 import { useConnections, usePhotosQuery, useStorageAction, useTenant } from "@/components/photos/storage-data";
 import { wrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -75,7 +76,7 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
           <Badge variant={status.tone}>{status.label}</Badge>
         </div>
         {share !== null && <Meter share={share} tone="primary" label="Photos dealt with" />}
-        {i.counts.otherFiles > 0 && <p className="text-xs text-muted-foreground">{i.counts.otherFiles.toLocaleString("en-US")} other files are no photos or videos and are not listed.</p>}
+        {i.counts.otherFiles > 0 && <p className="text-xs text-muted-foreground">{plural(i.counts.otherFiles, "other file is no photo or video and is not listed", "other files are no photos or videos and are not listed")}.</p>}
       </section>
 
       {i.source.pickerUrl && (
