@@ -15,7 +15,7 @@ import { goingShard, removeShard } from "./shards.js";
 import { healed, scrubPage, type ScrubJob } from "./scrub.js";
 import { assetPage, look, makeable, note, reasonOf, removable, unmade, type CopyRow, type Item, type Look } from "./survey.js";
 import { trashDueAt, trashStep } from "./trash.js";
-import { wakeTransfers } from "./transfer-queue.js";
+import { TransferQueue, wakeTransfers } from "./transfer-queue.js";
 import { enqueue, type NewTransfer } from "./transfers.js";
 
 // The keeper (placement design §1, §2a; PXP-7, PXP-8, PXP-15): one Durable
@@ -50,6 +50,8 @@ const WAITED = { in: ["connections_unavailable", "copy_wanted", "copy_missing", 
 const URGENT = { risk: 20, extra: 20 };
 /** Copies on their way at one time. Few enough that a photo down to its last copy is not behind a backlog. */
 const UNDER_WAY = 60;
+/** Of files too large for one alarm, which take hours: apart, so that they do not hold up all others. */
+const LARGE = { underWay: 6, extra: 2 };
 const PAGE = 100;
 /** A Worker may make 1,000 requests per invocation. */
 const REQUESTS = 700;
@@ -58,7 +60,7 @@ const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 /** Everything is gone over this often without being asked: rules about age, and whatever was missed. */
 const SURVEY_EVERY = { byAge: DAY, else: 7 * DAY };
-const WAIT = { again: 5 * 60_000, underWay: HOUR, stuck: 6 * HOUR, lost: 7 * DAY, unreachable: 6 * HOUR };
+const WAIT = { again: 5 * 60_000, underWay: HOUR, stuck: 6 * HOUR, lost: 7 * DAY, unreachable: 6 * HOUR, large: 10 * 60_000 };
 
 /** again: a copy that was relied on turned out not to be there; the photo is looked at anew. */
 type Cleared = "removed" | "again" | "stuck" | "unreachable";
@@ -222,12 +224,19 @@ export class PlacementKeeper extends DurableObject<Env> {
   private async mend(ctx: TenantContext, layout: Layout, budget: { left: number }): Promise<"more" | "done"> {
     const [s, c] = [indexScope(this.env, ctx), controlScope(this.env, ctx)];
     const now = Date.now();
-    const underWay = new Set((await c.select<{ asset_id: string }>("storage_transfer", { asset_id: { not: null }, state: { in: ["queued", "running"] } }, { columns: ["asset_id"], limit: 1000 })).map((t) => t.asset_id));
+    const [going, big] = await Promise.all([
+      c.select<{ id: string; asset_id: string }>("storage_transfer", { asset_id: { not: null }, state: { in: ["queued", "running"] } }, { columns: ["id", "asset_id"], limit: 1000 }),
+      c.select<{ transfer_id: string }>("storage_transfer_file", { size_bytes: { gt: TransferQueue.largeFrom }, finished_at: null }, { columns: ["transfer_id"], limit: 1000 }),
+    ]);
+    const underWay = new Set(going.map((t) => t.asset_id));
+    const slow = new Set(big.map((t) => t.transfer_id));
+    let large = going.filter((t) => slow.has(t.id)).length;
+    const others = new Set(going.filter((t) => !slow.has(t.id)).map((t) => t.asset_id)).size;
     // Asked for before we were cut off, perhaps, and the queue never told.
     if (underWay.size && !this.nudged) await wakeTransfers(this.env, ctx.tenantId);
     this.nudged = true;
-    const urgent = underWay.size >= UNDER_WAY;
-    const room = UNDER_WAY + (urgent ? URGENT.extra : 0) - underWay.size;
+    const urgent = others >= UNDER_WAY;
+    const room = UNDER_WAY + (urgent ? URGENT.extra : 0) - others;
     if (room <= 0) return "done";
     const queued = await s.select<{ asset_id: string }>("photos_repair", { not_before: { lte: now }, ...(urgent ? { risk: { lt: URGENT.risk } } : {}) }, { columns: ["asset_id"], orderBy: [["risk", "asc"], ["asset_id", "asc"]], limit: room + underWay.size });
     budget.left -= 4;
@@ -269,6 +278,14 @@ export class PlacementKeeper extends DurableObject<Env> {
       }
       const asked = this.copies(layout, l);
       if (asked.length) {
+        const slowOnes = asked.filter((a) => a.sizeBytes > TransferQueue.largeFrom).length;
+        if (slowOnes && large >= LARGE.underWay + (l.original.e.held <= 1 ? LARGE.extra : 0)) {
+          // Not asked for after all: the room that copies() took for them is there still.
+          for (const x of asked) layout.conns.find((k) => k.id === x.to)!.usedBytes -= x.sizeBytes;
+          later(id, WAIT.large);
+          continue;
+        }
+        large += slowOnes;
         wanted.push(...asked);
         // They are looked at again when the copies are made; this is for when nobody says so.
         later(id, WAIT.underWay);

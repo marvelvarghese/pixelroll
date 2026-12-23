@@ -136,6 +136,20 @@ export const photosControlManifest: MigrationManifest = {
       description: "AI connections: a connected model, what its probe found it can do, and its monthly call cap",
     },
     {
+      id: "photos_control_040_uploads",
+      context: "photos",
+      path: "photos-control/040_uploads/up.sql",
+      checksum: "e43d50cb3d01fe9b6d574720a98d06769ddcbb5047c0ff8a4eee7b780d84ca2e",
+      description: "Large uploads in progress: whose they are, for which library, and what they became",
+    },
+    {
+      id: "photos_control_041_camera_folders",
+      context: "photos",
+      path: "photos-control/041_camera_folders/up.sql",
+      checksum: "94a6f6056a8994f3c51c69c4eb24bc1048e369e370e5148d747ab35d186cacbf",
+      description: "Folders that a phone's camera upload fills, whose large files become photos",
+    },
+    {
       id: "photos_control_060_immich_server_access",
       context: "photos",
       path: "photos-control/060_immich_server_access/up.sql",
@@ -280,6 +294,20 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/032_faces/up.sql",
       checksum: "4e11f68b189dda9c33c9e5c213f64d58c3fad96ee65a17d63b6246aecb84f606",
       description: "Faces with their embeddings, people, and what changed about them for syncing devices",
+    },
+    {
+      id: "photos_index_040_camera_files",
+      context: "photos",
+      path: "photos-index/040_camera_files/up.sql",
+      checksum: "507328dcacf3e2d7e724d01c9eb16aaff4dc8830fb0bfe9463993718cd48f443",
+      description: "What was done with each file of a camera folder",
+    },
+    {
+      id: "photos_index_041_media_jobs",
+      context: "photos",
+      path: "photos-index/041_media_jobs/up.sql",
+      checksum: "cbd94d3f9cf8946d9434ca6383de4c7e8e82677cfc3be3a06927ab1d1f8878f4",
+      description: "Videos too large to process here, waiting for a home agent",
     },
   ],
 };

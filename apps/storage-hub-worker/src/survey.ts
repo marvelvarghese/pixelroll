@@ -3,7 +3,7 @@ import { indexScope, type Condition, type IndexScope, type TenantContext } from 
 import { shardBytes } from "@saas/storage-adapters";
 import type { Env } from "./env.js";
 import { ASSET_COLUMNS, factsOf, type AssetRow } from "./facts.js";
-import { canTake, evaluate, groupsFor, rank, planShards, riskOf, ruleFor, watches, withShards, type ErasureRule, type LockRule, type ShardPlan, type CopyGroup, type Evaluation, type HeldCopy, type Layout, type Spread } from "./placement.js";
+import { canTake, evaluate, groupsFor, rank, planShards, riskOf, ruleFor, watches, withShards, type ErasureRule, type LockRule, type ShardPlan, type CopyGroup, type Evaluation, type HeldCopy, type Layout, type Spread, WHOLE_COPIES } from "./placement.js";
 
 import { goingShard, heldShards, SHARD_COLUMNS, type ErasureRow, type ShardRow } from "./shards.js";
 
@@ -50,9 +50,6 @@ export interface Look {
   /** A made file no copy is left of: the pipeline makes it again. */
   remake: boolean;
 }
-
-/** Of a photo that is to be kept as shards alone, until it is. */
-export const WHOLE_COPIES = 2;
 
 export interface Shards {
   rows: ShardRow[];

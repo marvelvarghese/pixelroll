@@ -62,7 +62,9 @@ export async function shardsStand(env: Env, ctx: TenantContext, layout: Layout, 
   const s = indexScope(env, ctx);
   const e = await s.first<ErasureRow>("photos_erasure", { asset_id: assetId });
   // Cut from another file than the copy in question: then they are no reason for it to go.
-  if (!e || sha256 === null || e.sha256 !== sha256) return { complete: false, silent: false };
+  // A copy without a SHA-256 is of the photo's file, and so are shards that were cut from a file with the photo's SHA-1.
+  const same = e && (sha256 === null ? (await s.count("photos_asset", { id: assetId, checksum_sha1: e.checksum_sha1 })) > 0 : e.sha256 === sha256);
+  if (!same) return { complete: false, silent: false };
   const sums = sumsOf(e);
   const at = new Map(layout.conns.map((c) => [c.id, c]));
   const places = new Set<string>();

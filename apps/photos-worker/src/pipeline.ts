@@ -220,7 +220,12 @@ export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: M
   // A changed capture time can move the asset to another month.
   for (const bucket of new Set([bucketOf(asset.taken_at), bucketOf(takenAt)])) stmts.push(s.bucketRecount(asset.library_id, bucket));
 
+  // Run again, the new files take the old ones' place.
   stmts.push(...(await derivativeRows(s, p.assetId, ["thumb", "preview", "video_preview"], files, now)));
+  // Too much for the services here, not for an agent's ffmpeg (media-jobs.ts). A lease from before is of another file.
+  if (video && stills.still === "icon" && (stills.reason === "too_large" || stills.reason === "too_long")) {
+    stmts.push(s.upsertStatement("photos_media_job", ["asset_id"], { asset_id: p.assetId, library_id: asset.library_id, state: "pending", attempts: 0, reason: null, lease: null, lease_until: null, updated_at: now }));
+  } else stmts.push(s.deleteStatement("photos_media_job", { asset_id: p.assetId }));
   stmts.push(s.insertStatement("photos_change", { id: newId("chg", now), library_id: asset.library_id, entity: "asset", entity_id: p.assetId, op: "upsert", at: now }));
   await s.atomically(stmts);
   return { takenAt, derivatives: files.length };

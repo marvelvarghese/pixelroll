@@ -1,6 +1,6 @@
 import { hasherFor, provesContent } from "./hash.js";
 import { writeStream } from "./stream.js";
-import type { StorageAdapter, StoredObject } from "./types.js";
+import { AdapterError, type StorageAdapter, type StoredObject } from "./types.js";
 
 // Copying a file between any two providers so that the copy is known to be good
 // (storage-hub design §2: verify before delete; PXH-12). Nothing is overwritten,
@@ -48,7 +48,33 @@ export interface CopyOptions {
   same: "keep" | "refuse";
   /** Called once the name is known to be free, before anything is written. */
   begin?: () => Promise<void>;
+  /** The SHA-1 the file is known to have had. A source that no longer has it is damaged, whatever its provider says. */
+  sha1?: string;
 }
+
+/**
+ * Deletes a file we wrote, if what is there is still that file. The name is a
+ * person's choice, so by now it can be another's. False when it was left alone,
+ * because it is another file or nothing says which it is.
+ */
+export async function removeOurs(a: StorageAdapter, ours: StoredObject): Promise<boolean> {
+  try {
+    const now = await a.head(ours.path);
+    if (!now) return true;
+    if (!isOurs(now, ours)) return false;
+    await a.delete(ours.path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Is what is there now certainly the file we wrote? Without a checksum nothing says so: another file can have the same size. */
+export const isOurs = (now: StoredObject, ours: StoredObject): boolean => now.providerChecksum !== null && now.providerChecksum === ours.providerChecksum && now.sizeBytes === ours.sizeBytes;
+
+/** Said when a copy that came to nothing could not be taken away again. */
+export const LEFT_THERE = "the file at the destination was left there, because it may not be ours";
+export const left = (err: TransferError): TransferError => new TransferError(err.code, `${err.message}; ${LEFT_THERE}`);
 
 const empty = () => new ReadableStream<Uint8Array>({ start: (c) => c.close() });
 
@@ -58,7 +84,7 @@ async function open(a: StorageAdapter, path: string): Promise<{ body: ReadableSt
 }
 
 /** Reads a file to its end; its size and the hashes asked for. */
-async function hashes(a: StorageAdapter, path: string, kinds: StoredObject["checksumKind"][]): Promise<{ size: number; of: string[] } | null> {
+export async function readHashes(a: StorageAdapter, path: string, kinds: StoredObject["checksumKind"][]): Promise<{ size: number; of: string[] } | null> {
   const file = await open(a, path);
   if (!file) return null;
   const hashers = kinds.map((k) => hasherFor(k));
@@ -85,12 +111,12 @@ export async function copyFile(from: StorageAdapter, path: string, to: StorageAd
   if (there) {
     const taken = new TransferError("name_taken", "another file has that name there");
     if (opts.same === "refuse" || there.sizeBytes !== source.sizeBytes) throw taken;
-    const read = await hashes(from, path, [source.checksumKind, there.checksumKind, "sha256"]);
+    const read = await readHashes(from, path, [source.checksumKind, there.checksumKind, "sha256", "sha1"]);
     if (!read) throw gone();
-    if (provesContent(source, { providerHash: read.of[0]! }) === false) throw damaged();
+    if (provesContent(source, { providerHash: read.of[0]! }) === false || (opts.sha1 && opts.sha1 !== read.of[3])) throw damaged();
     const proven = provesContent(there, { providerHash: read.of[1]! });
     if (proven === false) throw taken;
-    if (proven === null && (await hashes(to, there.path, ["sha256"]))?.of[0] !== read.of[2]) throw taken;
+    if (proven === null && (await readHashes(to, there.path, ["sha256"]))?.of[0] !== read.of[2]) throw taken;
     return { source, stored: there, sha256: read.of[2]!, verifiedBy: proven ? "provider" : "reading", already: true };
   }
 
@@ -98,22 +124,25 @@ export async function copyFile(from: StorageAdapter, path: string, to: StorageAd
   const file = await open(from, path);
   if (!file) throw gone();
   const own = hasherFor(source.checksumKind);
+  const sha1 = opts.sha1 ? hasherFor("sha1") : null;
   const watched = file.body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, out) {
         own.update(chunk);
+        sha1?.update(chunk);
         out.enqueue(chunk);
       },
     }),
   );
-  const { stored, sha256, proven } = await writeStream(to, key, watched, { sizeBytes: source.sizeBytes, contentType: file.type });
-  // A copy that is not good is taken away again. It is ours: the name was free.
+  const { stored, sha256, proven } = await writeStream(to, key, watched, { sizeBytes: source.sizeBytes, contentType: file.type, exclusive: true }).catch((err: unknown) => {
+    throw err instanceof AdapterError && err.code === "conflict" ? new TransferError("name_taken", "another file has that name there") : err;
+  });
+  // A copy that is not good is taken away again.
   const undo = async (err: TransferError): Promise<never> => {
-    await to.delete(stored.path).catch(() => undefined);
-    throw err;
+    throw (await removeOurs(to, stored)) ? err : left(err);
   };
-  if (provesContent(source, { providerHash: own.digest() }) === false) return undo(damaged());
-  if (proven === false || (proven === null && (await hashes(to, stored.path, ["sha256"]))?.of[0] !== sha256)) return undo(new TransferError("copy_damaged", "the copy does not hold the bytes that were sent"));
+  if (provesContent(source, { providerHash: own.digest() }) === false || (sha1 && sha1.digest() !== opts.sha1)) return undo(damaged());
+  if (proven === false || (proven === null && (await readHashes(to, stored.path, ["sha256"]))?.of[0] !== sha256)) return undo(new TransferError("copy_damaged", "the copy does not hold the bytes that were sent"));
   return { source, stored, sha256, verifiedBy: proven ? "provider" : "reading", already: false };
 }
 

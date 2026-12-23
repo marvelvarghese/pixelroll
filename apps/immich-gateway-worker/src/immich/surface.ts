@@ -63,6 +63,8 @@ function find(method: string, path: string): { route: Route; params: Record<stri
     });
     if (same) return { route: r.route, params };
   }
+  // The pinned API does not list a HEAD, which is a GET without its body.
+  if (method === "HEAD") return find("GET", path);
   // Clients of the major before send PUT where this one has PATCH; Immich takes both.
   return method === "PUT" ? find("PATCH", path) : null;
 }

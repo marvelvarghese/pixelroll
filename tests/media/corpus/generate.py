@@ -190,6 +190,7 @@ def movies():
     add("mp4-moov-last.mp4", at, tags=created, args=("-movflags", "0"), seed=3)
     add("mp4-faststart.mp4", at, tags=created, args=("-movflags", "+faststart"), seed=4)
     add("mp4-fragmented.mp4", {**at, "fps": None}, tags=created, args=("-movflags", "frag_keyframe+empty_moov+global_sidx"), seed=5)
+    made[-1]["thumbnail"] = "icon"  # Media Transformations does not take one
     add("mp4-android.mp4", {**at, "gps": {"lat": 27.5916, "lon": 86.564}}, tags={**created, "location": "+27.5916+086.5640/"}, seed=6)
     add("mp4-60fps.mp4", at, tags=created, fps=60, seed=7)
     add("mp4-silent.mp4", at, tags=created, audio=False, seed=8)

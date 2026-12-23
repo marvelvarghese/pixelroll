@@ -15,6 +15,11 @@ export const CONTROL_TABLES = {
     "id", "tenant_id", "provider", "integration_ref", "label", "endpoint", "models", "tasks", "call_cap", "state", "created_by",
     "created_at", "updated_at",
   ],
+  photos_upload: [
+    "id", "tenant_id", "user_id", "library_id", "asset_id", "connection_id", "size_bytes", "checksum_sha1", "about", "wanted", "state", "error",
+    "result_id", "expires_at", "created_at", "updated_at",
+  ],
+  photos_camera_folder: ["id", "tenant_id", "user_id", "library_id", "connection_id", "folder", "state", "reason", "checked_at", "created_at"],
   storage_connection: [
     "id", "tenant_id", "provider", "integration_ref", "label", "root_path", "mode", "role", "cap_bytes", "priority",
     "failure_domain", "tier", "health_score", "breaker", "quota_used", "quota_total", "quota_read_at", "state",
@@ -72,6 +77,7 @@ export const INDEX_TABLES = {
     "motion_length", "reason", "processed_at",
   ],
   photos_job: ["tenant_id", "asset_id", "kind", "library_id", "state", "attempts", "reason", "updated_at"],
+  photos_media_job: ["asset_id", "tenant_id", "library_id", "state", "attempts", "reason", "lease", "lease_until", "updated_at"],
   photos_bucket_count: ["tenant_id", "library_id", "bucket", "n"],
   photos_derivative: ["id", "tenant_id", "asset_id", "kind", "model_id", "mime", "width", "height", "size_bytes", "created_at"],
   photos_replica: [
@@ -113,6 +119,7 @@ export const INDEX_TABLES = {
   photos_change: ["seq", "id", "tenant_id", "library_id", "entity", "entity_id", "op", "at"],
   photos_device_cursor: ["tenant_id", "user_id", "device_id", "stream_type", "cursor", "acked_at"],
   storage_file: ["tenant_id", "connection_id", "ref", "name", "size_bytes", "checksum", "checksum_kind", "modified_at", "scan"],
+  photos_camera_file: ["tenant_id", "folder_id", "ref", "version", "upload_id", "attempts", "retry_at", "at"],
   storage_file_entry: ["id", "tenant_id", "connection_id", "path", "size", "provider_checksum", "mtime", "seen_at"],
 } as const;
 

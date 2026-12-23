@@ -83,6 +83,31 @@ export class FileIndex {
   }
 
   /**
+   * Files over a size under a folder (its name with the last slash) that a camera
+   * folder has nothing written down for, or whose time to be looked at again has
+   * come. Not those changed after `before`: they may still be on their way.
+   */
+  async fresh(folder: string, cameraFolderId: string, opts: { over: number; before: number; now: number; limit: number }): Promise<(IndexedFile & { version: string; uploadId: string | null; attempts: number })[]> {
+    const version = "f.size_bytes || ':' || coalesce(f.checksum, f.modified_at, '')";
+    const res = await this.bind(
+      `SELECT f.ref, f.name, f.size_bytes, f.checksum, f.checksum_kind, f.modified_at, ${version} AS version,
+         CASE WHEN c.version = ${version} THEN c.upload_id END AS upload_id, CASE WHEN c.version = ${version} THEN c.attempts ELSE 0 END AS attempts
+       FROM storage_file f LEFT JOIN photos_camera_file c ON c.tenant_id = f.tenant_id AND c.folder_id = ?5 AND c.ref = f.ref
+       WHERE f.tenant_id = ?1 AND f.connection_id = ?2 AND f.name >= ?3 AND f.name < ?4 AND f.size_bytes > ?6 AND coalesce(f.modified_at, 0) < ?7
+         AND (c.ref IS NULL OR c.version <> ${version} OR c.retry_at <= ?8)
+       ORDER BY f.name LIMIT ?9`,
+      folder,
+      folder + TOP,
+      cameraFolderId,
+      opts.over,
+      opts.before,
+      opts.now,
+      opts.limit,
+    ).all<{ ref: string; name: string; size_bytes: number; checksum: string | null; checksum_kind: string; modified_at: number | null; version: string; upload_id: string | null; attempts: number | null }>();
+    return res.results.map((r) => ({ ref: r.ref, name: r.name, sizeBytes: r.size_bytes, checksum: r.checksum, checksumKind: r.checksum_kind, modifiedAt: r.modified_at, version: r.version, uploadId: r.upload_id, attempts: r.attempts ?? 0 }));
+  }
+
+  /**
    * What is directly in a folder, by name: `prefix` is the folder with its last
    * slash, "" for the root, and can go on with the start of a name. A folder
    * with a million files in it costs one step, not a million rows: each step

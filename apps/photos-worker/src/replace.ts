@@ -1,6 +1,6 @@
 import type { UploadedAsset } from "@saas/contracts/photos";
 import { isRawType, isVideoType, typeOf } from "@saas/media";
-import { aiResults, editableAssets, heldBack, newId, replicaChecksumKind, aiPeople } from "@saas/photos-db";
+import { aiPeople, aiResults, editableAssets, heldBack, newId, replicaChecksumKind } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { change } from "./changes.js";
 import { editsOf, placing, withEdits } from "./edits.js";
@@ -39,10 +39,10 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   const [row] = await editableAssets<AssetRow>(env, ctx, o.viewer, [assetId]);
   if (!row || row.trashed_at !== null) return errorResponse("asset_not_found", "No such asset", 404, requestId);
   if (!mayErase(o, row)) return errorResponse("library_forbidden", "Only whoever added a photo, or its library's owner, can replace its file", 403, requestId);
-  // Its thumbnails and its sealed metadata would be of the old file: add the new one as a photo of its own.
-  if (await s.first("photos_asset_encryption", { asset_id: assetId }, { columns: ["asset_id"] })) return errorResponse("encrypted", "An encrypted photo's file cannot be replaced; add the new one and delete this", 409, requestId);
   // What is being made of the old file would be written over the new one's.
   if (row.pipeline_state === "running") return errorResponse("conflict", "This photo is still being processed; try again in a minute", 409, requestId);
+  // Its thumbnails and its sealed metadata would be of the old file: add the new one as a photo of its own.
+  if (await s.first("photos_asset_encryption", { asset_id: assetId }, { columns: ["asset_id"] })) return errorResponse("encrypted", "An encrypted photo's file cannot be replaced; add the new one and delete this", 409, requestId);
   // The old file waits some days in the trash of its storage, unless it was to be got rid of.
   const asked = new URL(request.url).searchParams.get("deleteFilesNow");
   const due = filesNow(asked === null ? undefined : asked === "true" ? true : asked === "false" ? false : asked);

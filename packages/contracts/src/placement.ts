@@ -187,7 +187,7 @@ export interface RepairQueue {
 /** One pass over the copies (`scr_…`). GET …/storage/scrubs: the last 50, newest first. */
 export interface ScrubRun {
   id: string;
-  /** full: what each provider says of each copy; sample: 0.5% of them, with every byte read. */
+  /** full: what each provider says of each copy; sample: 0.5% of them, with every byte read. No file over 4 GB is read, in either. */
   kind: "full" | "sample";
   /** scheduled: weekly and daily; asked: by a person; reconnected: a connection got its access back. */
   reason: "scheduled" | "asked" | "reconnected";
@@ -209,7 +209,7 @@ export interface ScrubRun {
 /** POST …/storage/scrubs */
 export interface ScrubInput {
   connectionId?: string;
-  /** Read every byte, not only what the provider says of it. */
+  /** Read every byte, not only what the provider says of it. Not of files over 4 GB. */
   read?: boolean;
 }
 

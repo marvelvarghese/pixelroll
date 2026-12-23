@@ -37,6 +37,9 @@ export async function inRequest(o: Opened, assetIds: string[]): Promise<Set<stri
   return here;
 }
 
+/** Whether the request is about this library: it is about all of them, unless it says which. */
+export const inScope = (o: Opened, libraryId: string): boolean => o.viewer.scope?.includes(libraryId) ?? true;
+
 export async function bodyOf(request: Request): Promise<Record<string, unknown>> {
   const b: unknown = await request.json().catch(() => null);
   return b && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {};

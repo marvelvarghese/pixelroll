@@ -21,7 +21,7 @@ export class NativeError extends Error {
 export function nativeFailure(err: NativeError): Response {
   if (err.code === "no_connections") return immichError(400, "This server has no storage yet. Ask its owner to add storage in PixelRoll.");
   if (err.code === "feature_off") return immichError(400, "This is not turned on for this server");
-  if (err.status === 413) return immichError(413, err.said || "File too large", { "x-pixelroll-upload-hint": "/v1/storage/uploads" });
+  if (err.status === 413) return immichError(413, err.said || "File too large", { "x-pixelroll-upload-hint": "camera-folders" });
   if (err.status === 415) return immichError(400, "Unsupported file type");
   if (err.status === 503) return immichError(503, "PixelRoll cannot answer right now. Try again in a moment.", { "retry-after": "30" });
   if (err.status >= 500) return immichError(500, "Something went wrong. Try again.");

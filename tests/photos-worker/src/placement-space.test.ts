@@ -82,7 +82,13 @@ describe("the ledger", () => {
     const r = await l.reserve("c", 1);
     expect(await l.recount("c", 40, again)).toBe(false);
     await l.release(r.id);
+    // A large upload can have its place for days, and is not waited for all that time.
+    const long = await l.reserve("c", 1, 100 * HOUR);
+    expect(await l.recount("c", 40, again)).toBe(false);
+    now += HOUR;
     expect(await l.recount("c", 40, again)).toBe(true);
+    expect(await l.usage("c")).toMatchObject({ usedBytes: 40, reservedBytes: 1 });
+    await l.release(long.id);
     expect((await l.usage("c")).usedBytes).toBe(40);
     // Files a person copied here are in no photo's rows, and stay counted.
     await l.commit((await l.reserve("c", 7)).id, 7, "c", true);

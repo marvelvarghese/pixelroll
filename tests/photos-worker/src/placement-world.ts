@@ -29,7 +29,7 @@ export async function placementWorld() {
 
   /** Connects a bucket at `<name>.test`; the name is its provider too. */
   const bucket = async (name: string, role: StorageConnection["role"], over: Record<string, unknown> = {}): Promise<StorageConnection> => {
-    if (!buckets.has(`${name}.test`)) buckets.set(`${name}.test`, fakeS3({ bucket: "photos", accessKeyId: "AKIAGOOD", lock: locks.has(name) }));
+    if (!buckets.has(`${name}.test`)) buckets.set(`${name}.test`, fakeS3({ bucket: "photos", accessKeyId: "AKIAGOOD", secretAccessKey: "secret-secret", lock: locks.has(name) }));
     return w.connect({ label: name, role, rootPath: "pix", credentials: { endpoint: `https://${name}.test`, bucket: "photos", accessKeyId: "AKIAGOOD", secretAccessKey: "secret-secret" }, ...over });
   };
   const on = (name: string) => [...buckets.get(`${name}.test`)!.objects.keys()].filter((k) => !k.includes(".pixelroll/"));
@@ -41,6 +41,8 @@ export async function placementWorld() {
     for (let i = 0; i < rounds; i++) {
       let rang = await w.keepers.ring();
       rang += await w.transfers.ring();
+      // Large copies are made by objects of their own (large-copy.ts).
+      rang += await w.uploads.ring();
       if (rang === 0) return;
     }
     throw new Error("the keeper never comes to rest");

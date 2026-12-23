@@ -7,6 +7,7 @@ import { CUSTOM_HOSTNAME_RE, handleCustomHostname } from "./hostnames.js";
 import { handleHost, handleSurface, SURFACE_RE } from "./immich/surface.js";
 import "./immich/groups.js";
 import "./immich/assets.js";
+import "./immich/resumable.js";
 import "./immich/sync.js";
 import "./immich/keys.js";
 import "./immich/people.js";

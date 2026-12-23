@@ -523,9 +523,10 @@ describe("the trash", () => {
     expect(await w.post("/assets:delete", { assetIds: [a] })).toEqual({ changed: [], refused: [a] });
     await db.prepare("UPDATE photos_asset SET updated_at = 0 WHERE id = ?").bind(a).run();
     expect((await sweepTrash(w.env as never)).photos).toBe(1);
-    // The photo's own file is for its storage's trash to delete, later; nothing else is left.
-    const kept = (await db.prepare("SELECT path FROM photos_trash_file").all<{ path: string }>()).results.map((r) => r.path);
-    expect([...w.s3.objects.keys()].sort()).toEqual(kept.sort());
+    // What was made from them is gone; the photos' own files wait in the storage's trash, once each.
+    const noted = (await db.prepare("SELECT path FROM photos_trash_file ORDER BY path").all<{ path: string }>()).results.map((r) => r.path);
+    expect(noted).toHaveLength(2);
+    expect([...w.s3.objects.keys()].sort()).toEqual(noted);
   });
 
   it("never deletes a file that a photo names, and deletes each file once", async () => {
@@ -543,8 +544,8 @@ describe("the trash", () => {
     await erase(w.env as never, ctx, s, [b], "r");
     w.s3.requests.length = 0;
     await Promise.all([1, 2, 3].map(() => deleteFiles(w.env as never, ctx, s, 100, "r")));
-    // Its thumbnail and preview; its own file goes by way of the trash.
-    expect(w.s3.requests.filter((r) => r.method === "DELETE")).toHaveLength(2);
+    // The thumbnail and the preview; the photo's own file is for the storage's trash.
+    expect(w.s3.requests.filter((r) => r.method === "DELETE").map((r) => String(r.url).split("/").pop()).sort()).toEqual(["preview.webp", "thumb.webp"]);
     expect(await w.rows("photos_trash_file")).toBe(1);
   });
 

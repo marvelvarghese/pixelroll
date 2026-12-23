@@ -11,8 +11,8 @@ const world = (scope: "app" | "full") => {
 const names = (es: { name: string }[]) => es.map((e) => e.name).sort();
 
 describe("Google Drive with full access (fake)", () => {
-  const { a } = world("full");
-  it.each(conformanceChecks(a).map((c) => [c.name, c] as const))("%s", (_n, c) => c.run());
+  const { a, d } = world("full");
+  it.each(conformanceChecks(a, { fetchFn: d.fetchFn }).map((c) => [c.name, c] as const))("%s", (_n, c) => c.run());
 });
 
 function household() {

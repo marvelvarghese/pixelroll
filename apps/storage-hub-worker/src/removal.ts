@@ -1,6 +1,7 @@
 import { indexScope, newId, fileIndex, trashStatements, type TenantContext } from "@saas/photos-db";
-import { verifyCopy, type StorageAdapter } from "@saas/storage-adapters";
+import type { StorageAdapter } from "@saas/storage-adapters";
 import { CHECK_KEY } from "./connections.js";
+import { checkCopy } from "./check.js";
 import type { Env } from "./env.js";
 import { connectionAdapter } from "./objects.js";
 import { evaluate, placeKey, type CopyGroup, type Layout, type Spread } from "./placement.js";
@@ -79,7 +80,7 @@ async function standing(env: Env, ctx: TenantContext, layout: Layout, id: string
   let changed = false;
   const check = async (r: CopyRow, read: boolean): Promise<void> => {
     try {
-      const v = await verifyCopy(await open(r.connection_id), { path: r.path, providerChecksum: r.provider_checksum, sizeBytes: r.size_bytes, sha256: r.sha256 }, { read });
+      const v = await checkCopy(env, ctx, await open(r.connection_id), r, { read });
       if (v.state === "ok") good.push({ r, read: read || v.read });
       else {
         changed = true;
@@ -95,6 +96,15 @@ async function standing(env: Env, ctx: TenantContext, layout: Layout, id: string
   if (alone) await check(alone.r, true);
   if (good.length >= e.wanted) return "ok";
   return changed || !silent ? "copies_missing" : "unreachable";
+}
+
+/** Whether the provider of any of these copies says it is there as it was. */
+async function anyGood(env: Env, ctx: TenantContext, copies: CopyRow[], open: (connectionId: string) => Promise<StorageAdapter>): Promise<boolean> {
+  for (const r of copies) {
+    const v = await open(r.connection_id).then((a) => checkCopy(env, ctx, a, r, { read: false })).catch(() => null);
+    if (v?.state === "ok") return true;
+  }
+  return false;
 }
 
 /** Whether a photo is whole wherever its rule wants it, so that its shards can go (shards.ts). */
@@ -118,7 +128,7 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
     // One found half way may have been deleted already: only its provider can say.
     let state: CopyRow["state"] = row.state;
     try {
-      const v = await verifyCopy(await open(row.connection_id), { path: row.path, providerChecksum: row.provider_checksum, sizeBytes: row.size_bytes, sha256: row.sha256 }, { read: false });
+      const v = await checkCopy(env, ctx, await open(row.connection_id), row, { read: false });
       state = v.state === "ok" ? "ok" : v.state === "missing" ? "missing" : "suspect";
     } catch {
       // Not known: it stays as it was.
@@ -142,8 +152,10 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
     return c && c.state !== "draining" && placeKey(c) !== placeKey(own);
   });
   if (by.shards && row.asset_id) {
-    // Without another whole copy the photo will rest on them, so every byte is read.
-    const st = await shardsStand(env, ctx, layout, row.asset_id, row.sha256, { read: elsewhere.length === 0 }, open);
+    // Without another whole copy the photo will rest on them, so every byte is read. One whose
+    // provider does not say it is there is none; where whole copies are wanted too, `standing` asks.
+    const other = by.shards.alone ? await anyGood(env, ctx, elsewhere, open) : elsewhere.length > 0;
+    const st = await shardsStand(env, ctx, layout, row.asset_id, row.sha256, { read: !other }, open);
     if (!st.complete) return keep(st.silent ? "unreachable" : "copies_missing");
   }
   if (!by.shards?.alone) {

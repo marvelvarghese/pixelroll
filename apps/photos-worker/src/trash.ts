@@ -1,5 +1,5 @@
 import type { LockedFiles } from "@saas/contracts/photos";
-import { aiResults, AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, editingOf, indexScope, listTenantIds, newId, noteMadeStatement, aiPeople, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { aiPeople, aiResults, AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, editingOf, indexScope, listTenantIds, newId, noteMadeStatement, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
 import { albumAssetId, changes } from "./changes.js";
@@ -102,7 +102,7 @@ export function fileDeletes(s: IndexScope, files: File[], now: number): D1Prepar
  * Only photos in the trash since before `before` are taken, whatever the
  * caller read earlier. Answers the ids of the photos deleted.
  */
-export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetIds: string[], requestId: string, before = Number.MAX_SAFE_INTEGER, now = Date.now(), opts: { /** Not after some days in the trash of the storage they are on. */ filesNow?: boolean; /** Not from the trash, and into none: a file that should not have been taken. */ unwanted?: boolean } = {}): Promise<string[]> {
+export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetIds: string[], requestId: string, before = Number.MAX_SAFE_INTEGER, now = Date.now(), opts: { /** Not after some days in the trash of the storage they are on. */ filesNow?: boolean; /** Not from the trash, and into none: a file that should not have been taken. */ unwanted?: boolean; /** Its own files are the caller's to take away. */ files?: "caller" } = {}): Promise<string[]> {
   if (assetIds.length === 0) return [];
   const claim = 1 + (crypto.getRandomValues(new Uint32Array(1))[0]! % CLAIMS);
   const mine = { trashed_at: claim, updated_at: now };
@@ -123,7 +123,7 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
   await s.atomically([
     // The photo's own files go to the trash of the storage they are on; what was made from them goes at once.
     ...(opts.unwanted ? [] : [s.trashOriginals(ids.in, now, { due: opts.filesNow === true })]),
-    noteMadeStatement(env, ctx, ids.in, now, { originals: opts.unwanted === true }),
+    noteMadeStatement(env, ctx, ids.in, now, { originals: opts.unwanted === true && opts.files !== "caller" }),
     s.deleteStatement("photos_replica", { derivative_id: made }),
     s.deleteStatement("photos_derivative", { id: made }),
     s.deleteStatement("photos_replica", { asset_id: ids }),
@@ -132,7 +132,7 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
     s.deleteStatement("photos_asset_lock", { asset_id: ids }),
     ...(await leaving(s, ids.in, now)),
     s.updateStatement("photos_asset_media", { motion_asset_id: ids }, { motion_asset_id: null }),
-    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_encryption", "photos_asset_media", "photos_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
+    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_encryption", "photos_asset_media", "photos_job", "photos_media_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
     ...aiResults(env, ctx).forgetStatements(ids.in),
     ...aiPeople(env, ctx).forgetStatements(all, now),
     s.deleteStatement("photos_asset", { id: ids }),

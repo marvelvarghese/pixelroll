@@ -1,8 +1,9 @@
 import type { ScrubRun } from "@saas/contracts/placement";
 import { contextForTenant, controlScope, indexScope, newId, readableAssets, viewerOf, type IndexScope, type TenantContext } from "@saas/photos-db";
-import { verifyCopy, type StorageAdapter } from "@saas/storage-adapters";
+import type { StorageAdapter } from "@saas/storage-adapters";
 import { audit, sayDamaged } from "./alerts.js";
 import { tenant, type Actor, type ConnectionRow } from "./connections.js";
+import { checkCopy, READ_MOST } from "./check.js";
 import type { Env } from "./env.js";
 import { ASSET_COLUMNS, type AssetRow } from "./facts.js";
 import { errorResponse, successResponse } from "./http.js";
@@ -79,8 +80,15 @@ export async function scrubPage(env: Env, ctx: TenantContext, job: ScrubJob, opt
   const rows = await s.select<CopyRow>("photos_replica", { id: { gt: job.after }, state: { in: ["ok", "suspect", "missing"] }, ...(job.connectionId ? { connection_id: job.connectionId } : {}) }, { columns: COPY_COLUMNS, orderBy: [["id", "asc"]], limit: size });
   // Then the shards: their ids come after every copy's.
   if (rows.length < size) rows.push(...(await shardRows(s, job, size - rows.length)));
+  const full = rows.length === size;
+  const reads = job.kind === "sample" || job.read === true;
+  // Large videos fill a page's time sooner than its rows do. The rest is the next page's.
+  let bytes = 0;
+  const most = job.read ? rows.findIndex((r) => r.size_bytes <= READ_MOST && (bytes += r.size_bytes) > READ_MOST) : -1;
+  if (most > 0) rows.length = most;
   // Made files have no checksum of ours to read them against.
-  const todo = job.kind === "sample" ? rows.filter((r) => r.asset_id && random() < SAMPLE_RATE) : rows;
+  let drawn = 0;
+  const todo = job.kind === "sample" ? rows.filter((r) => r.asset_id && random() < SAMPLE_RATE && (drawn += r.size_bytes) <= READ_MOST) : rows;
 
   const counts = { ...job.counts };
   const fine: string[] = [];
@@ -95,7 +103,7 @@ export async function scrubPage(env: Env, ctx: TenantContext, job: ScrubJob, opt
     for (let r = queue.shift(); r; r = queue.shift()) {
       counts.checked++;
       try {
-        const v = await verifyCopy(await adapterOf(r.connection_id), { path: r.path, providerChecksum: r.provider_checksum, sizeBytes: r.size_bytes, sha256: r.sha256 }, { read: job.kind === "sample" || job.read === true });
+        const v = await checkCopy(env, ctx, await adapterOf(r.connection_id), r, { read: reads });
         if (v.state === "ok") {
           counts.ok++;
           const moved = v.now.providerChecksum !== null && v.now.providerChecksum !== r.provider_checksum;
@@ -118,7 +126,7 @@ export async function scrubPage(env: Env, ctx: TenantContext, job: ScrubJob, opt
     if (ids.length) await s.update(table, { id: { in: ids }, state: "ok" }, { verified_at: now });
   }
   if (changed.length) await settle(env, ctx, job, changed, now);
-  const last = rows.length === size ? rows.at(-1)!.id : null;
+  const last = full || most > 0 ? rows.at(-1)!.id : null;
   await c.update("storage_scrub_run", { id: job.runId }, { ...counts, ...(last === null ? { finished_at: now } : {}) });
   if (last === null) await close(env, ctx, job.runId, counts, now);
   return { after: last, counts };

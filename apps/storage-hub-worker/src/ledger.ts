@@ -27,6 +27,8 @@ export interface Reservation {
   connectionId: string;
   bytes: number;
   expiresAt: number;
+  /** When it was made. */
+  at?: number;
 }
 
 interface Entry {
@@ -183,7 +185,7 @@ export class Ledger {
     if (u.quotaTotal !== null && u.quotaUsed! + u.reservedBytes + bytes > u.quotaTotal) {
       throw new LedgerError("quota_exceeded", `connection ${connectionId} has ${Math.max(0, u.quotaTotal - u.quotaUsed! - u.reservedBytes)} bytes left at its provider`);
     }
-    const r: Reservation = { id: `rsv_${crypto.randomUUID().replace(/-/g, "")}`, connectionId, bytes, expiresAt: this.now() + ttlMs };
+    const r: Reservation = { id: `rsv_${crypto.randomUUID().replace(/-/g, "")}`, connectionId, bytes, expiresAt: this.now() + ttlMs, at: this.now() };
     await this.storage.put(`rsv:${r.id}`, r);
     return r;
   }
@@ -218,11 +220,14 @@ export class Ledger {
   /**
    * What the photos' rows say is used, to put right what lost calls left behind. Only
    * when nothing changed since `changes` was read and nothing is on its way:
-   * otherwise the count is older than the ledger. Returns whether it was taken.
+   * otherwise the count is older than the ledger. A large upload can be on its way
+   * for days, and is waited for only at first: at worst its photo's row is seen
+   * before its bytes are counted here, and they count twice until the next recount.
+   * Returns whether it was taken.
    */
   async recount(connectionId: string, usedBytes: number, changes: number): Promise<boolean> {
     const e = await this.entry(connectionId);
-    const busy = (e.changes ?? 0) !== changes || (e.changedAt ?? 0) > this.now() - QUIET_MS || (await this.reservations()).some((r) => r.connectionId === connectionId);
+    const busy = (e.changes ?? 0) !== changes || (e.changedAt ?? 0) > this.now() - QUIET_MS || (await this.reservations()).some((r) => r.connectionId === connectionId && (r.at ?? 0) > this.now() - HOUR);
     if (busy || !Number.isFinite(usedBytes) || usedBytes < 0) return false;
     const all = usedBytes + (e.otherBytes ?? 0);
     if (all !== e.usedBytes) await this.save(connectionId, { ...e, usedBytes: all });

@@ -1,5 +1,5 @@
 import { controlScope, type TenantContext } from "@saas/photos-db";
-import type { PlacementConnection, PolicyRules, Pool, Strategy } from "@saas/placement";
+import { groupsFor, WHOLE_COPIES, type CopyGroup, type PlacementConnection, type PolicyRules, type Pool, type Strategy } from "@saas/placement";
 import type { Env } from "./env.js";
 import { usageOf } from "./connections.js";
 
@@ -69,6 +69,14 @@ export async function poolsOf(env: Env, ctx: TenantContext): Promise<Map<string,
   ]);
   return new Map(pools.map((p) => [p.id, { id: p.id, strategy: p.strategy, members: members.filter((m) => m.pool_id === p.id).map((m) => m.connection_id) }]));
 }
+
+/**
+ * Where whole copies of a new photo go. One that is kept as shards alone is cut
+ * afterwards (shards.ts). Until then it is as safe as any other: two whole
+ * copies, on connections that will have shards of it.
+ */
+export const wholeGroups = (by: ReturnType<typeof groupsFor>, pools: ReadonlyMap<string, Pool>): CopyGroup[] =>
+  by.erasure && by.groups.length === 0 ? [{ from: pools.get(by.erasure.pool)?.members ?? [], count: WHOLE_COPIES, pool: by.erasure.pool }] : by.groups;
 
 export async function layoutOf(env: Env, ctx: TenantContext): Promise<Layout> {
   const scope = controlScope(env, ctx);
