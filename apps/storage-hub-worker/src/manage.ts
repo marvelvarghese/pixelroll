@@ -5,6 +5,7 @@ import { CHECK_KEY, domainOf, domainOfRow, fail, healthOf, ROLES, tenant, toWire
 import { adapterForRow, CustodyError, mintCredential, revokeCredential, storeCredential } from "./custody.js";
 import type { Env } from "./env.js";
 import { breakerChanged, saveHealth } from "./health.js";
+import { indexer } from "./file-indexer.js";
 import { errorResponse, successResponse } from "./http.js";
 import { manifest, type StorageManifest } from "./manifests.js";
 import { governorOf } from "./objects.js";
@@ -129,6 +130,7 @@ async function change(request: Request, env: Env, ctx: TenantContext, row: Conne
   // it is resumed either way.
   if (row.state === "paused" && patch.state === "active") {
     await probeConnection(env, ctx, { ...row, ...(patch as Partial<ConnectionRow>) }, requestId).catch(() => undefined);
+    await indexer(env, ctx, row.id, { op: "scan", full: false });
   }
   return successResponse(await wire(env, ctx, row.id), requestId);
 }
@@ -142,6 +144,7 @@ async function remove(env: Env, ctx: TenantContext, org: string, row: Connection
   }
   await scope.update("storage_connection", { id: row.id }, { state: "removed", updated_at: Date.now() });
   await revokeCredential(env.INTEGRATIONS_WORKER, org, row.integration_ref, requestId).catch(() => undefined);
+  await indexer(env, ctx, row.id, { op: "stop" });
   // Nobody is to be written to about a connection that is gone.
   await saveHealth(env, ctx, row.id, { alert_email: null });
   await audit(env, ctx, "storage.connection.removed", row, `Storage connection "${row.label}" removed`, { actor, requestId });
@@ -235,6 +238,7 @@ export async function handleReauth(request: Request, env: Env, org: string, conn
   await governorOf(env, ctx, row)?.reset().catch(() => undefined);
   await breakerChanged(env, ctx, connectionId, "closed", null);
   await probeConnection(env, ctx, (await scope.first<ConnectionRow>("storage_connection", { id: connectionId }))!, requestId).catch(() => undefined);
+  await indexer(env, ctx, connectionId, { op: "scan", full: false });
   return successResponse(await wire(env, ctx, connectionId), requestId);
 }
 

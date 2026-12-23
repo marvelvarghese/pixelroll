@@ -41,12 +41,11 @@ export function fakeDrive(opts: { token: string; limit?: number; scope?: "app" |
   const targets = new Map<string, { file: FakeDriveFile; create: boolean; size: number; fields: string | null }>();
   const own = new Set<string>();
   // The change list keeps one entry per file: its latest.
-  const log: { seq: number; fileId: string }[] = [];
+  const log = new Map<string, number>();
   let seq = 1;
   const touch = (id: string) => {
-    const at = log.findIndex((c) => c.fileId === id);
-    if (at >= 0) log.splice(at, 1);
-    log.push({ seq: seq++, fileId: id });
+    log.delete(id);
+    log.set(id, seq++);
   };
   /** drive.file hides what the app did not create. */
   const visible = (f: FakeDriveFile | undefined): f is FakeDriveFile => Boolean(f && (opts.scope === "full" || own.has(f.id)));
@@ -115,7 +114,7 @@ export function fakeDrive(opts: { token: string; limit?: number; scope?: "app" |
       const from = Number(u.searchParams.get("pageToken"));
       const size = Number(u.searchParams.get("pageSize") ?? 100);
       const inner = /file\((.*?)\)\)/.exec(fields ?? "")?.[1] ?? null;
-      const all = log.filter((c) => c.seq >= from && (!files.has(c.fileId) ? own.has(c.fileId) || opts.scope === "full" : visible(files.get(c.fileId))));
+      const all = [...log].map(([fileId, at]) => ({ fileId, seq: at })).filter((c) => c.seq >= from && (!files.has(c.fileId) ? own.has(c.fileId) || opts.scope === "full" : visible(files.get(c.fileId))));
       const page = all.slice(0, size);
       return Response.json({
         changes: page.map((c) => ({ changeType: "file", fileId: c.fileId, removed: !files.has(c.fileId), ...(files.has(c.fileId) ? { file: pick(files.get(c.fileId)!, inner) } : {}) })),
@@ -149,6 +148,14 @@ export function fakeDrive(opts: { token: string; limit?: number; scope?: "app" |
     }
     if (u.pathname === "/drive/v3/about") {
       return Response.json({ storageQuota: { ...(opts.limit === undefined ? {} : { limit: String(opts.limit) }), usage: String(usage()) } });
+    }
+    // Metadata only: a folder, or an empty file.
+    if (u.pathname === "/drive/v3/files" && method === "POST") {
+      const f = blank(JSON.parse(String(init!.body)) as { name: string });
+      files.set(f.id, f);
+      own.add(f.id);
+      touch(f.id);
+      return Response.json(pick(f, fields));
     }
     if (u.pathname === "/drive/v3/files" && method === "GET") {
       const q = u.searchParams.get("q") ?? "";

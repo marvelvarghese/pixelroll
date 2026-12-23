@@ -6,3 +6,5 @@ export { SHARD_COUNT, controlDb, indexDb, resolveTenant, pickShard, createTenant
 export type { ShardEnv, TenantRow, ImmichServerRow } from "./resolve.js";
 export { ulid, newId, bucketOf } from "./ids.js";
 export type { IdPrefix } from "./ids.js";
+export { FileIndex, fileIndex } from "./file-index.js";
+export type { FolderLine, IndexedFile } from "./file-index.js";

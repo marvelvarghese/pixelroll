@@ -5,6 +5,7 @@ import { adapterFrom, CustodyError, mintCredential, revokeCredential, storeCrede
 import { audit } from "./alerts.js";
 import type { Env } from "./env.js";
 import { saveHealth } from "./health.js";
+import { indexer } from "./file-indexer.js";
 import { errorResponse, successResponse } from "./http.js";
 import { overLimit } from "./limits.js";
 import { manifest, MANIFESTS } from "./manifests.js";
@@ -209,6 +210,7 @@ export async function handleConnections(request: Request, env: Env, org: string,
   });
   if (env.POOL_LEDGER) await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call({ op: "set", connectionId: id, capBytes, usedBytes: 0 });
   await saveHealth(env, ctx, id, { created_by: actorId, alert_email: actor.email, checked_at: now });
+  await indexer(env, ctx, id, { op: "ensure" });
   const row = (await scope.first<ConnectionRow>("storage_connection", { id }))!;
   await audit(env, ctx, "storage.connection.created", row, `Storage connection "${row.label}" added`, { actor, requestId, payload: { role: row.role } });
   return successResponse(toWire(row, await healthOf(env, ctx, id)), requestId, 201);
