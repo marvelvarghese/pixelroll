@@ -1,0 +1,12 @@
+{
+  "name": "@saas/agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/go.mjs build",
+    "typecheck": "node scripts/go.mjs typecheck",
+    "lint": "node scripts/go.mjs lint",
+    "test": "node scripts/go.mjs test"
+  }
+}
