@@ -27,6 +27,10 @@ export const CONTROL_TABLES = {
   immich_user: ["tenant_id", "server_id", "user_id", "email", "name", "created_at"],
   immich_api_key: ["id", "tenant_id", "server_id", "user_id", "key_hash", "name", "permissions", "created_at"],
   storage_scrub_run: ["id", "tenant_id", "kind", "started_at", "finished_at", "checked", "ok", "missing", "mismatch", "errors", "repaired"],
+  storage_transfer_file: [
+    "transfer_id", "tenant_id", "source_ref", "source_name", "target_name", "size_bytes", "began", "target_ref", "checksum",
+    "checksum_kind", "sha256", "verified_by", "not_before", "finished_at", "created_by",
+  ],
   storage_transfer: [
     "id", "tenant_id", "kind", "priority", "asset_id", "from_connection_id", "to_connection_id", "state", "attempts",
     "error", "created_at", "updated_at",

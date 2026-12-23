@@ -12,6 +12,7 @@ import { FILES_RE, handleFiles, handleRefresh, REFRESH_RE } from "./files.js";
 import { overLimit } from "./limits.js";
 import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, REAUTH_RE } from "./manage.js";
 import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
+import { handleTransferAction, handleTransfers, TRANSFER_ACTION_RE, TRANSFERS_RE } from "./transfers.js";
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 
@@ -157,6 +158,18 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (denied) return denied;
     const person = { ...actor, email: request.headers.get("x-actor-email") || null };
     return reauth ? handleReauth(request, env, act[1]!, act[2]!, person, requestId) : handleDrain(env, act[1]!, act[2]!, person, requestId);
+  }
+
+  const action = TRANSFER_ACTION_RE.exec(url.pathname);
+  const transfers = action ?? TRANSFERS_RE.exec(url.pathname);
+  if (transfers && actorId) {
+    if (action && request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    const actor = { id: actorId, type: request.headers.get("x-actor-subject-type") ?? "user" };
+    // Reading the list too: it names files, as browsing does.
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, transfers[1]!, requestId, "manage");
+    if (denied) return denied;
+    const person = { ...actor, email: request.headers.get("x-actor-email") || null };
+    return action ? handleTransferAction(env, action[1]!, action[2]!, action[3] as "cancel" | "retry", person, requestId) : handleTransfers(request, env, transfers[1]!, person, requestId);
   }
 
   const refresh = REFRESH_RE.exec(url.pathname);

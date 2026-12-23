@@ -13,6 +13,7 @@ import { manifest } from "./manifests.js";
 // connection by id. Credentials are minted from custody per call.
 //
 //   PUT  /v1/internal/tenants/{ten}/connections/{con}/objects?key=…   body: bytes
+//        with &path=…, the file at that path is replaced; `key` is used if it is gone
 //   GET  /v1/internal/tenants/{ten}/connections/{con}/objects?path=…
 //   POST /v1/internal/tenants/{ten}/objects:read-first  {replicas: [{connectionId, path}]}
 
@@ -42,14 +43,14 @@ export function governorOf(env: Env, ctx: TenantContext, row: { id: string; prov
  * call and every request paced by the connection's governor. A check a person
  * asked for is `ungoverned`: it must reach a connection whose breaker is open.
  */
-export async function connectionAdapter(env: Env, ctx: TenantContext, connectionId: string, requestId: string, opts: { priority?: number; ungoverned?: boolean } = {}): Promise<{ adapter: StorageAdapter; row: ConnectionRow }> {
+export async function connectionAdapter(env: Env, ctx: TenantContext, connectionId: string, requestId: string, opts: { priority?: number; ungoverned?: boolean; minSeconds?: number } = {}): Promise<{ adapter: StorageAdapter; row: ConnectionRow }> {
   const row = await controlScope(env, ctx).first<ConnectionRow>("storage_connection", { id: connectionId });
   if (!row || row.state === "removed") throw new CustodyError(404, "not_found", "No such connection");
   const governor = governorOf(env, ctx, row);
   const onTransition = (t: NonNullable<Reported["transition"]>) => breakerChanged(env, ctx, row.id, t.to, t.reason);
   let adapter: StorageAdapter;
   try {
-    adapter = adapterForRow(await mintCredential(env.INTEGRATIONS_WORKER, ctx.orgId, row.integration_ref, requestId), row);
+    adapter = adapterForRow(await mintCredential(env.INTEGRATIONS_WORKER, ctx.orgId, row.integration_ref, requestId, opts.minSeconds), row);
   } catch (err) {
     // The provider took the grant back: no request was made, but the breaker must know.
     if (governor && err instanceof CustodyError && err.code === "connection_tripped") {
@@ -102,7 +103,11 @@ export async function handleObject(request: Request, env: Env, tenantId: string,
       if (!KEY_RE.test(key) || key.includes("..")) return errorResponse("validation_failed", "Invalid key", 400, requestId);
       const body = new Uint8Array(await request.arrayBuffer());
       if (body.byteLength > MAX_INTERNAL_BYTES) return errorResponse("payload_too_large", "Too large for one request", 413, requestId);
-      const stored = await adapter.put(key, body, request.headers.get("content-type") ?? "application/octet-stream");
+      const type = request.headers.get("content-type") ?? "application/octet-stream";
+      const path = url.searchParams.get("path");
+      // Where a file is known by an id, one that was deleted cannot be written to again.
+      const replaced = path && (await adapter.head(path)) ? await adapter.overwrite(path, body, type) : null;
+      const stored = replaced ?? (await adapter.put(key, body, type));
       return successResponse(stored, requestId, 201);
     }
     if (request.method === "GET") {

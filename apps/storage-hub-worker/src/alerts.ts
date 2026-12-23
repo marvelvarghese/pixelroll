@@ -16,7 +16,8 @@ export type StorageEvent =
   | "storage.connection.restored"
   | "storage.connection.reconnected"
   | "storage.connection.drained"
-  | "storage.connection.removed";
+  | "storage.connection.removed"
+  | "storage.transfer.requested";
 
 const id = (): string => crypto.randomUUID().replace(/-/g, "");
 
