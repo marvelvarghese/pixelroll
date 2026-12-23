@@ -6,7 +6,7 @@ import { assetViews, type AssetRow } from "./assets.js";
 import { readChange } from "./changes.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
-import { bodyOf, iso, open, type Opened } from "./open.js";
+import { inRequest, bodyOf, iso, open, type Opened } from "./open.js";
 import { linkWire } from "./shared-links.js";
 import { tagWire, type TagRow } from "./tags.js";
 
@@ -106,7 +106,7 @@ async function seen(o: Opened, all: Entry[], detail: { since: number } | null): 
 
   const none = Promise.resolve([] as never[]);
   const links = controlScope(o.env, o.ctx);
-  const [albums, partners, owners, placed, activities, tags, stacks, stacked, memories, shared] = await Promise.all([
+  const [albums, partners, owners, placed, remarks, tags, stacks, members, memories, shared] = await Promise.all([
     has("asset", "album", "album_asset", "activity", "access") ? new Albums(o.env, o.ctx).list(me) : (none as Promise<AlbumRow[]>),
     some || has("partner") ? Promise.all([s.select<Partner>("photos_partner", { shared_with_id: me }), s.select<Partner>("photos_partner", { sharer_id: me })]).then((p) => p.flat()) : (none as Promise<Partner[]>),
     some ? s.select<{ id: string; owner_id: string }>("photos_asset", { id: unseen }, { columns: ["id", "owner_id"] }) : none,
@@ -118,6 +118,10 @@ async function seen(o: Opened, all: Entry[], detail: { since: number } | null): 
     has("memory") ? s.select<{ day: string; saved: number; hidden: number; seen_at: number | null }>("photos_memory", { owner_id: me, day: under("memory", me) }) : none,
     has("shared_link") ? links.select<SharedLinkRow>("photos_shared_link", { owner_id: me, id: under("shared_link", me) }) : none,
   ]);
+  // A stack may reach over libraries, and an album's remarks may be about any photo in it.
+  const about = await inRequest(o, [...members.map((m) => m.asset_id), ...remarks.flatMap((r) => r.asset_id ?? [])]);
+  const stacked = members.filter((m) => about.has(m.asset_id));
+  const activities = remarks.filter((r) => r.asset_id === null || about.has(r.asset_id));
   const albumOf = new Map(albums.map((a) => [a.id, a]));
   // What an album shows of its photos: none in the trash, none locked, not even to their owner.
   const shows = new Set(rows.filter((r) => r.trashed_at === null && r.visibility !== "locked").map((r) => r.id));
@@ -187,7 +191,10 @@ async function seen(o: Opened, all: Entry[], detail: { since: number } | null): 
           out.push({ kind: "tag", id: second, ...either(tag && { tag: tagWire(tag) }) });
         } else if (e.kind === "stack") {
           const k = stacks.find((x) => x.id === second);
-          out.push({ kind: "stack", id: second, ...either(k && { primaryAssetId: k.primary_asset_id, assetIds: stacked.filter((m) => m.stack_id === k.id).map((m) => m.asset_id) }) });
+          const assetIds = k ? stacked.filter((m) => m.stack_id === k.id).map((m) => m.asset_id) : [];
+          // As in `stacks.ts`: one photo of it, in a request about some libraries, is no stack.
+          const whole = k && (!viewer.scope || assetIds.length > 1);
+          out.push({ kind: "stack", id: second, ...either(whole ? { primaryAssetId: assetIds.includes(k.primary_asset_id) || !viewer.scope ? k.primary_asset_id : assetIds[0]!, assetIds } : undefined) });
         } else if (e.kind === "memory") {
           const m = memories.find((x) => x.day === second);
           if (m) out.push({ kind: "memory", day: second, op: "upsert", at, saved: m.saved === 1, hidden: m.hidden === 1, seen: m.seen_at !== null });

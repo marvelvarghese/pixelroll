@@ -1,3 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { aiPeople, aiResults, contextForTenant, indexScope } from "@saas/photos-db";
+import { exifSegment, jpeg, sof } from "../../media/src/build";
 import { ADMIN, ANN, BEN, emailOf, immichWorld, OWNER, STRANGER, uuidOf } from "./immich-world";
 import { OTHER_ORG, restoreGlobals } from "./hub-world";
 
@@ -230,5 +235,121 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     const before = await w.native<{ libraries: unknown[] }>(OWNER, "/tenants/current");
     await w.photos("/tenants/current", { actor: OWNER, headers: { "x-photos-libraries": "" } });
     expect((await w.native<{ libraries: unknown[] }>(OWNER, "/tenants/current")).libraries).toEqual(before.libraries);
+  });
+
+  it("leaves another library's photo out of every route there is", async () => {
+    const w = await immichWorld();
+    await w.connect();
+    await w.letIn(ANN, OWNER, "editor");
+    const [own, anns] = [await w.libraryOf(OWNER), await w.libraryOf(ANN)];
+    const send = (body: unknown, method = "POST"): RequestInit => ({ method, body: JSON.stringify(body) });
+    const make = <T extends { id: string }>(path: string, body: unknown) => w.native<T>(OWNER, path, send(body)).then((x) => x.id);
+    // Two photos of the owner's with everything a photo can have; only the second is in the other library.
+    const day = new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10);
+    let n = 0;
+    const put = async (lib: string, name: string, place: { lat: number; lon: number }) => {
+      const file = jpeg(exifSegment({ 0x010f: { ascii: `${name}Cam ${++n}` }, 0x0110: { ascii: `${name}Model` } }), sof(4000, 3000));
+      const { asset } = await w.native<{ asset: { id: string } }>(OWNER, `/libraries/${lib}/assets`, { method: "POST", body: file as never, headers: { "content-type": "image/jpeg", "x-pixelroll-filename": `${name}.jpg`, "x-pixelroll-taken-at": `${day}T10:00:00Z` } });
+      await w.native(OWNER, "/assets:update", send({ assetIds: [asset.id], place, description: `${name} words`, rating: 4 }));
+      return asset.id;
+    };
+    const [a, b, c, d] = [await put(own, "Hither", { lat: 41.15, lon: -8.61 }), await put(anns, "Yonder", { lat: 27.7, lon: 85.32 }), await put(anns, "Yonder", { lat: 27.7, lon: 85.32 }), await put(own, "Hither", { lat: 41.15, lon: -8.61 })];
+    const gone = await put(anns, "Yonder", { lat: 27.7, lon: 85.32 });
+    await w.native(OWNER, "/assets:trash", send({ assetIds: [gone] }));
+    await w.run();
+    const ctx = (await contextForTenant(w.env as never, w.tenantId, OWNER))!;
+    const s = indexScope(w.env as never, ctx);
+    const [people, results] = [aiPeople(w.env as never, ctx), aiResults(w.env as never, ctx)];
+    const known: Record<string, { person: string; face: string }> = {};
+    for (const [lib, id, name] of [[own, a, "Hither"], [anns, b, "Yonder"]] as const) {
+      await results.run(await people.saveFacesStatements({ libraryId: lib, assetId: id, modelId: "m", imageWidth: 100, imageHeight: 100, faces: [{ x1: 1, y1: 1, x2: 40, y2: 40, score: 0.9, embedding: "" }] }, 1));
+      const person = await people.create(lib, { name: `${name} person`, birthDate: null, hidden: false, favourite: false, color: null }, 1);
+      const face = (await people.facesOf(id))[0]!.id;
+      await people.assign(lib, [face], person, 1);
+      known[id] = { person, face };
+      await results.run(results.saveStatements({ libraryId: lib, assetId: id, task: "ocr", modelId: "m", connectionId: "aic_1", body: `sign ${name}`, tags: [] }, 1));
+    }
+    for (const [lib, id] of [[own, a], [anns, b]] as const) {
+      await s.atomically([s.upsertStatement("photos_asset_folder", ["asset_id"], { asset_id: id, library_id: lib, folder: id === a ? "Hither/x" : "Yonder/x" })]);
+      await s.atomically([s.upsertStatement("photos_job", ["asset_id", "kind"], { asset_id: id, kind: "pipeline", library_id: lib, state: "failed", attempts: 1, reason: "x", updated_at: 1 })]);
+    }
+    const tag = await make("/tags", { name: "Trip" });
+    await w.native(OWNER, "/tags:assign", send({ tagIds: [tag], assetIds: [a, b] }));
+    const [mixed, far] = [await make("/albums", { name: "Mixed", assetIds: [a, b] }), await make("/albums", { name: "Far", assetIds: [b] })];
+    const [half, farStack] = [await make("/stacks", { assetIds: [d, c], primaryAssetId: c }), await make("/stacks", { assetIds: [b, await put(anns, "Yonder", { lat: 27.7, lon: 85.32 })] })];
+    const link = await make("/shared-links", { assetIds: [a, b] });
+    await make("/shared-links", { assetIds: [b] });
+    const remark = await make(`/albums/${mixed}/activities`, { kind: "comment", assetId: b, text: "Yonder remark" });
+    await w.native(OWNER, `/memories/${day}`, send({ saved: true }, "PATCH"));
+    const month = day.slice(0, 7);
+    const P = known[b]!;
+
+    /** By the router's own names: what to ask of each route. A string says why there is nothing to ask. */
+    const asks: Record<string, [string, RequestInit?][] | string> = {
+      TENANTS_RE: [["/tenants", send({})]], TENANT_CURRENT_RE: [["/tenants/current"]],
+      ASSETS_RE: "adds a file; refused below", BUCKETS_RE: [[`/libraries/${anns}/buckets`]], BUCKET_RE: [[`/libraries/${anns}/buckets/${month}`]],
+      REPLACE_RE: "changes a file; refused below", ASSET_RE: ["", "/thumbnail", "/preview", "/original"].map((x) => [`/assets/${b}${x}`]),
+      LIBRARY_MEMBERS_RE: [[`/libraries/${anns}/members`]], LIBRARY_MEMBER_RE: "changes people; refused below",
+      TIMELINE_RE: [["/timeline/buckets"]], TIMELINE_BUCKET_RE: [[`/timeline/buckets/${month}`]],
+      ALBUMS_RE: [["/albums"]], ALBUM_RE: [[`/albums/${mixed}`], [`/albums/${far}`]], ALBUM_ASSETS_RE: [[`/albums/${mixed}/assets`], [`/albums/${far}/assets`]], ALBUM_REMOVE_RE: "changes an album; refused below", ALBUM_MEMBER_RE: "people of an album, no photos",
+      ACTIVITIES_RE: [[`/albums/${mixed}/activities`]], ACTIVITY_COUNT_RE: [[`/albums/${mixed}/activities:count?asset=${b}`]], ACTIVITY_RE: "changes; refused below",
+      PARTNERS_RE: "people, no photos", PARTNER_RE: "people, no photos",
+      LINKS_RE: [["/shared-links?assets=true"]], LINK_RE: [[`/shared-links/${link}`]], LINK_ASSETS_RE: "changes a link; refused below", LINK_RENEW_RE: "a new key, no photos",
+      SEARCH_RE: [{}, { query: "Yonder" }, { query: "Trip" }, { make: "YonderCam 2" }, { tagIds: [tag] }, { personIds: [P.person] }, { textInPhoto: "sign" }, { albumIds: [mixed] }, { country: "NP" }, { assetIds: [b] }, { full: true }, { trashed: true }, { leftBehind: false, visibility: "unlocked" }, { whose: "mine", by: "size" }, { rating: 4 }, { description: "Yonder" }, { filename: "Yonder" }, { box: "85,27,86,28" }].map((x) => ["/search", send(x)]),
+      SEARCH_AS_RE: [["/search:count", send({})], ["/search:count", send({ personIds: [P.person] })], ["/search:months", send({ trashed: "any" })], ["/search:markers", send({})], ...["make", "model", "city", "country"].map((field): [string, RequestInit] => ["/search:values", send({ field })])],
+      REVERSE_RE: "a town by its place, no photos", FOLDER_PATHS_RE: [["/folders:paths"]], USAGE_RE: "is for the scope itself; checked below",
+      UPDATE_RE: "changes photos; refused below", TAGS_RE: "a person's own words, no photos", TAG_RE: "a person's own words, no photos", TAGS_ASSIGN_RE: "changes photos; refused below",
+      STACKS_RE: [["/stacks"]], STACK_RE: [[`/stacks/${half}`], [`/stacks/${farStack}`]], STACKS_REMOVE_RE: "changes photos; refused below",
+      MEMORIES_RE: [[`/memories?date=${new Date().toISOString().slice(0, 10)}`]], MEMORIES_SAVED_RE: [["/memories:saved"]], MEMORY_RE: "a day's own marks, no photos",
+      SUGGEST_RE: ["make", "model", "city", "country"].map((f) => [`/search/suggestions?field=${f}`]), MARKERS_RE: [["/map/markers"]], CLUSTERS_RE: [["/map/clusters?zoom=3"]], PLACES_RE: [["/places"], ["/places?country=NP"]], STATS_RE: [["/statistics"]],
+      FOLDERS_RE: [[`/libraries/${anns}/folders`]], TRASH_ACT_RE: "changes photos; refused below", TRASH_RE: [["/trash"]], TRASH_ALL_RE: "changes photos; checked below",
+      PLAN_RE: [["/downloads:plan", send({ assetIds: [b] })], ["/downloads:plan", send({ albumId: mixed })]], ARCHIVE_RE: [["/downloads:archive", send({ assetIds: [b] })]], INSPECT_RE: "reads the file it is given",
+      JOBS_RE: [["/jobs"]], JOBS_RETRY_RE: "changes; checked below",
+      FEED_RE: [["/changes?since=0&limit=500"], ["/changes?since=0&limit=500&detail=true"]], FEED_ACK_RE: "a number", CHANGES_RE: [[`/libraries/${anns}/changes`]], VIEW_RE: [[`/libraries/${anns}/assets:view?ids=${b}`]], VIEW_ANY_RE: [["/assets:view", send({ assetIds: [a, b] })]],
+      CHECK_RE: "answers for one library; refused below", CURSORS_RE: "a number", FEATURE_OFF_RE: "nothing",
+      "/ai/providers": "no photos", "/ai/connections": "no photos", "/ai/connections/(aic)": "no photos", "/ai/connections/(aic):(probe)": "no photos",
+      "/libraries/${LIB}/ai": [[`/libraries/${anns}/ai`]], "/libraries/${LIB}/ai:reindex": "starts work; refused below", "/libraries/${LIB}/ai/results": [[`/libraries/${anns}/ai/results`]], "/libraries/${LIB}/ai/search": [[`/libraries/${anns}/ai/search?q=sign`]],
+      "/assets/(ast)/ai": [[`/assets/${b}/ai`]], "/libraries/${LIB}/people": [[`/libraries/${anns}/people`]], "/libraries/${LIB}/people:changes": [[`/libraries/${anns}/people:changes?entity=person`], [`/libraries/${anns}/people:changes?entity=face`]],
+      "/people/${PER}": [[`/people/${P.person}`]], "/people/${PER}:merge": "changes; refused below", "/people/${PER}/assets": [[`/people/${P.person}/assets`]], "/people/${PER}/thumbnail": [[`/people/${P.person}/thumbnail`]], "/assets/(ast)/faces": [[`/assets/${b}/faces`]], "/faces/(fac)": "changes; refused below",
+    };
+    // Every route is in the list above: one that is new has to be thought about here.
+    const src = (f: string) => fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../apps/photos-worker/src", f), "utf8");
+    const routes = [...src("router.ts").matchAll(/\[(\w+_RE), \["/g)].map((m) => m[1]!);
+    const ai = [...src("ai/routes.ts").matchAll(/^ {2}\[at\([`"](.+?)[`"]\), \{/gm)].map((m) => m[1]!.replace(/\((aic|ast|fac)_[^)]*\)/, "($1)"));
+    expect([routes.length > 50, ai.length > 15]).toEqual([true, true]);
+    expect(new Set([...routes, ...ai])).toEqual(new Set(Object.keys(asks)));
+
+    /** What an answer says of the other library's photos: their ids and words, or counts that only they explain. */
+    const secret = new RegExp(`Yonder|Kathmandu|"NP"|${[b, c, gone, P.person, P.face].join("|")}`);
+    const ask = async (path: string, init: RequestInit = {}, scope?: string) => {
+      const res = await w.photos(path, { ...init, actor: OWNER, ...(scope === undefined ? {} : { headers: { "x-photos-libraries": scope } }) });
+      return { status: res.status, text: Buffer.from(await res.arrayBuffer()).toString("latin1") };
+    };
+    const told: string[] = [];
+    const blind: string[] = [];
+    for (const [route, list] of Object.entries(asks)) {
+      if (typeof list === "string") continue;
+      for (const [p, init] of list) {
+        const name = `${route} ${p.replace(/[a-z]{3}_[0-9A-Z]{26}/g, (x) => x.slice(0, 3))} ${typeof init?.body === "string" ? init.body.slice(0, 60) : ""}`;
+        const [open, shut] = [await ask(p, init), await ask(p, init, own)];
+        if (secret.test(shut.text)) told.push(name);
+        // Asked without the scope it does tell, or has another answer: or this test would show nothing.
+        if (!secret.test(open.text) && open.text.replace(/req_\w+|"requestId":"[^"]*"/g, "") === shut.text.replace(/req_\w+|"requestId":"[^"]*"/g, "")) blind.push(name);
+      }
+    }
+    expect({ told, blind }).toEqual({ told: [], blind: [] });
+
+    // What changes something is refused, and changes nothing.
+    const before = await s.select("photos_asset", { library_id: anns });
+        for (const [p, init] of [
+      [`/libraries/${anns}/assets`, { method: "POST", body: w.photo() as never }], [`/assets/${b}/original`, { method: "PUT", body: w.photo() as never }], [`/libraries/${anns}/members/${ADMIN}`, send({ role: "viewer" }, "PUT")],
+      ["/stacks", send({ assetIds: [a, b] })], [`/stacks/${farStack}`, { method: "DELETE" }], [`/stacks/${half}`, send({ primaryAssetId: c }, "PATCH")], ["/shared-links", send({ assetIds: [b] })],
+      [`/albums/${mixed}/activities/${remark}`, { method: "DELETE" }], [`/libraries/${anns}/assets:check`, send({ checksums: ["a".repeat(40)] })], [`/libraries/${anns}/ai:reindex`, send({})], [`/people/${P.person}:merge`, send({ ids: [known[a]!.person] })], [`/faces/${P.face}`, send({ personId: null }, "PUT")], [`/people/${P.person}`, { method: "DELETE" }],
+    ] as [string, RequestInit][]) expect([p, init.method, (await ask(p, init, own)).status >= 400]).toEqual([p, init.method, true]);
+    for (const [p, body] of [["/tags:assign", { tagIds: [tag], assetIds: [c] }], ["/tags:unassign", { tagIds: [tag], assetIds: [b] }], ["/assets:update", { assetIds: [b], favourite: true }], ["/assets:trash", { assetIds: [b] }], ["/assets:restore", { assetIds: [gone] }], ["/assets:delete", { assetIds: [gone] }], ["/stacks:remove", { assetIds: [b] }], [`/albums/${mixed}/assets:remove`, { assetIds: [b] }], [`/shared-links/${link}/assets:remove`, { assetIds: [b] }], ["/trash:empty", {}], ["/trash:restore", {}], ["/jobs:retry", {}]] as const) await ask(p, send(body), own);
+    expect(await s.select("photos_asset", { library_id: anns })).toEqual(before);
+    expect([await s.count("photos_asset_tag", { asset_id: c }), await s.count("photos_asset_tag", { asset_id: b }), await s.count("photos_stack_asset", { asset_id: b }), await s.count("photos_album_asset", { asset_id: b }), await s.count("photos_job", { asset_id: b, state: "failed" })]).toEqual([0, 1, 1, 2, 1]);
+    expect((await w.native<{ assetIds?: string[] }[]>(OWNER, "/shared-links?assets=true")).map((l) => l.assetIds?.includes(b))).toEqual([true, true]);
+    expect((await ask("/server-usage", {}, own)).text).toContain(`"photos":2`);
   });
 });

@@ -5,7 +5,7 @@ import { change } from "./changes.js";
 import type { Env } from "./env.js";
 import { emit } from "./events.js";
 import { errorResponse, successResponse } from "./http.js";
-import { assetIdsOf, bodyOf, iso, open } from "./open.js";
+import { inRequest, assetIdsOf, bodyOf, iso, open } from "./open.js";
 import { hashPassword, newKey, sha256Hex } from "./passwords.js";
 
 // Shared links, for the person who makes them (photos-api design §2; PXA-7).
@@ -99,7 +99,8 @@ export async function handleLinks(request: Request, env: Env, org: string, actor
     if (album !== null && !ALBUM_ID_RE.test(album)) return errorResponse("validation_failed", "album: an album id", 400, requestId);
     const rows = await c.select<SharedLinkRow>("photos_shared_link", { owner_id: actorId, ...(album ? { album_id: album } : {}) }, { orderBy: [["id", "desc"]], limit: MAX_LINKS });
     const photos = q.get("assets") === "true" ? await photosOf(c, rows) : null;
-    return successResponse(rows.map((r) => ({ ...linkWire(r, null, now), ...(photos?.has(r.id) ? { assetIds: photos.get(r.id)! } : {}) })), requestId);
+    const about = await inRequest(o, photos ? [...photos.values()].flat() : []);
+    return successResponse(rows.map((r) => ({ ...linkWire(r, null, now), ...(photos?.has(r.id) ? { assetIds: photos.get(r.id)!.filter((a) => about.has(a)) } : {}) })), requestId);
   }
   const b = await bodyOf(request);
   const chosen = await choices(b, now);
@@ -159,7 +160,7 @@ export async function handleLink(request: Request, env: Env, org: string, linkId
   }
   if (request.method !== "GET") await o.s.atomically([change(o.s, "shared_link", `${actorId}/${linkId}`, "upsert", now)]);
   const row = (await c.first<SharedLinkRow>("photos_shared_link", mine))!;
-  return successResponse(linkWire(row, row.kind === "album" ? null : await c.count("photos_shared_link_asset", { link_id: linkId }), now, key), requestId);
+  return successResponse(linkWire(row, row.kind === "album" ? null : (await inRequest(o, (await photosOf(c, [row])).get(linkId)!)).size, now, key), requestId);
 }
 
 /** Puts photos in a link to single photos, or takes them out. What visitors see changes at once. */
@@ -179,7 +180,8 @@ export async function handleLinkAssets(request: Request, env: Env, org: string, 
     await o.s.atomically([change(o.s, "shared_link", `${actorId}/${linkId}`, "upsert", now)]);
   };
   if (remove) {
-    const removed = ids.filter((id) => has.has(id));
+    const about = await inRequest(o, ids);
+    const removed = ids.filter((id) => has.has(id) && about.has(id));
     for (let i = 0; i < removed.length; i += 90) await c.delete("photos_shared_link_asset", { link_id: linkId, asset_id: { in: removed.slice(i, i + 90) } });
     if (removed.length) await touched();
     return successResponse({ removed }, requestId);
