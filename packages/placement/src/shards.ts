@@ -38,8 +38,8 @@ export function planShards(assetId: string, bytes: number, total: number, held: 
       continue;
     }
     readable.add(h.index);
-    // A computer that has been off for days: the shard is not lost, and not relied on. When it is back there are two, and one goes.
-    if (c.away) continue;
+    // A computer that has been off for days: the shard is not lost, and not relied on. When it is back there are two, and one goes; at once if it is being emptied.
+    if (c.away && c.state !== "draining") continue;
     // Two in one place would be lost together: the second is to go somewhere else.
     if (c.state === "draining" || good.has(h.index) || places.has(placeKey(c))) extra.push(h);
     else {
@@ -78,7 +78,7 @@ export function withShards(e: Evaluation, copies: HeldCopy[], conns: PlacementCo
   const complete = s.wanted ? s.plan.missing.length === 0 : true;
   const alone = s.wanted && !s.wholeToo;
   const missing = alone ? [] : e.missing;
-  const extra = alone ? (complete ? copies.filter((c) => !byId.get(c.connectionId)?.away).filter((c) => c.state === "bad" || !c.lockedUntil || c.lockedUntil <= now || byId.get(c.connectionId)?.state === "draining").map((c) => ({ copyId: c.id, connectionId: c.connectionId, why: "sharded" as const })) : []) : complete ? e.extra : s.unfit ? e.extra.filter((x) => x.why === "draining" || x.why === "bad") : [];
+  const extra = alone ? (complete ? copies.filter((c) => !byId.get(c.connectionId)?.away || byId.get(c.connectionId)?.state === "draining").filter((c) => c.state === "bad" || !c.lockedUntil || c.lockedUntil <= now || byId.get(c.connectionId)?.state === "draining").map((c) => ({ copyId: c.id, connectionId: c.connectionId, why: "sharded" as const })) : []) : complete ? e.extra : s.unfit ? e.extra.filter((x) => x.why === "draining" || x.why === "bad") : [];
   const left = lossesLeft(whole, s.plan.readable, s.k);
   const done = complete && missing.length === 0;
   return {

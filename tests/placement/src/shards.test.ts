@@ -39,6 +39,10 @@ describe("where shards go", () => {
     const all = six.map((c, i) => shard(i, c.id));
     const cs = (away: boolean) => [...six.map((c) => (c.id === "b" && away ? { ...c, breaker: "open" as const, away } : c)), conn("g")];
     expect(plan(all, cs(true))).toMatchObject({ good: 5, readable: 6, missing: [{ index: 1, target: "g", replaces: null }], extra: [] });
+    // It will never be back: once it is emptied, its shard is given up.
+    const gone = cs(true).map((c) => (c.id === "b" ? { ...c, state: "draining" as const } : c));
+    expect(plan(all, gone)).toMatchObject({ readable: 6, missing: [{ index: 1, target: "g" }], extra: [] });
+    expect(plan([...all, shard(1, "g")], gone).extra).toEqual(["shd_1_b"]);
     // Nothing is asked of it meanwhile.
     expect(plan([...all, shard(1, "g")], cs(true))).toMatchObject({ good: 6, missing: [], extra: [] });
     expect(plan([...all, shard(1, "g")], cs(false)).extra).toHaveLength(1);
