@@ -431,6 +431,71 @@ describe("people in a library", () => {
     expect((await w.api<PeopleChanges>("GET", `/libraries/${libraryId}/people:changes?entity=face&after=${d.cursor}`)).data.changes).toEqual([]);
   });
 
+  it("someone who is only in a locked photo is not there for anyone but its owner", async () => {
+    const { w, tenantId, libraryId, list, photos, faces } = await family(two);
+    await (await w.control(tenantId)).insert("photos_library_member", { library_id: libraryId, user_id: VIEWER, role: "editor" });
+    const as = { actor: VIEWER };
+    const theirs = async (q = "") => (await w.api<PeopleList>("GET", `/libraries/${libraryId}/people${q}`, undefined, as)).data;
+    const [ana] = (await list()).people;
+    const by = async (name: string) => (await w.api<Person>("POST", `/libraries/${libraryId}/people`, { name })).data;
+    const [secret, handmade] = [await by("Secret"), await by("No photo yet")];
+    const stranger = (await faces(photos[5]!))[0]!;
+    await w.api("PUT", `/faces/${stranger.id}`, { personId: secret.id });
+    expect(await theirs()).toMatchObject({ total: 4 });
+    let after = 0;
+    const news = async () => {
+      const d = (await w.api<PeopleChanges>("GET", `/libraries/${libraryId}/people:changes?entity=person&after=${after}`, undefined, as)).data;
+      after = d.cursor;
+      return Object.fromEntries(d.changes.map((c) => [c.id, c.op]));
+    };
+    expect((await news())[secret.id]).toBe("upsert");
+
+    const lock = (visibility: string) => w.api("POST", "/assets:update", { assetIds: [photos[5]], visibility });
+    await lock("locked");
+    expect(await theirs()).toMatchObject({ total: 3 });
+    expect((await theirs()).people.map((p) => p.name)).toEqual(["No photo yet", "", ""]);
+    expect((await theirs("?name=secret")).people).toEqual([]);
+    expect(await news()).toEqual({ [secret.id]: "delete" });
+    after = 0;
+    expect(await news()).toMatchObject({ [secret.id]: "delete", [ana!.id]: "upsert", [handmade.id]: "upsert" });
+    const tries: [string, string, unknown?][] = [
+      ["GET", `/people/${secret.id}`], ["GET", `/people/${secret.id}/assets`], ["GET", `/people/${secret.id}/thumbnail`], ["PATCH", `/people/${secret.id}`, { name: "x" }], ["DELETE", `/people/${secret.id}`],
+      ["POST", `/people/${secret.id}:merge`, { ids: [ana!.id] }], ["POST", `/people/${ana!.id}:merge`, { ids: [secret.id] }], ["PUT", `/faces/${(await faces(photos[0]!))[0]!.id}`, { personId: secret.id }],
+    ];
+    for (const [m, p, body] of tries) expect([m, p, (await w.api(m, p, body, as)).status]).toEqual([m, p, 404]);
+    // The owner still has them.
+    expect((await w.api<Person>("GET", `/people/${secret.id}`)).data.name).toBe("Secret");
+    expect(await list()).toMatchObject({ total: 4 });
+
+    // Seen in a photo everyone can see, or brought back, they are there again.
+    const shared = (await faces(photos[0]!))[0]!;
+    await w.api("PUT", `/faces/${shared.id}`, { personId: secret.id });
+    expect((await news())[secret.id]).toBe("upsert");
+    await w.api("PUT", `/faces/${shared.id}`, { personId: ana!.id });
+    expect((await news())[secret.id]).toBe("delete");
+    await lock("timeline");
+    expect(await news()).toEqual({ [secret.id]: "upsert" });
+  });
+
+  it("deleting a photo for good takes its faces with it, and whoever was only there", async () => {
+    const { w, tenantId, libraryId, list, photos, faces } = await family(two);
+    const only = (await w.api<Person>("POST", `/libraries/${libraryId}/people`, { name: "Only here" })).data;
+    const face = (await faces(photos[5]!))[0]!;
+    await w.api("PUT", `/faces/${face.id}`, { personId: only.id });
+    expect((await list()).total).toBe(3);
+    const at = async (entity: string, after = 0) => (await w.api<PeopleChanges>("GET", `/libraries/${libraryId}/people:changes?entity=${entity}&after=${after}`)).data;
+    const [f, p] = [(await at("face")).cursor, (await at("person")).cursor];
+    for (const act of ["trash", "delete"]) expect((await w.api("POST", `/assets:${act}`, { assetIds: [photos[5]] })).data).toMatchObject({ changed: [photos[5]] });
+    const s = await w.index(tenantId);
+    // No cron has run.
+    expect(await s.select("photos_face", { asset_id: photos[5]! })).toEqual([]);
+    expect(await s.select("photos_face")).toHaveLength(8 - 1);
+    expect((await at("face", f)).changes).toMatchObject([{ id: face.id, op: "delete" }]);
+    expect((await at("person", p)).changes).toMatchObject([{ id: only.id, op: "delete" }]);
+    expect((await w.api("GET", `/people/${only.id}`)).status).toBe(404);
+    expect((await list()).people).toHaveLength(2);
+  });
+
   it("no faces are looked for in a library that did not ask", async () => {
     models.set("llm.test", chat());
     const w = aiWorld();
