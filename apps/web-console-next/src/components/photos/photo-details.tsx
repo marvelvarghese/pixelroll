@@ -12,7 +12,7 @@ import { wrap } from "@/lib/api";
 import type { AsyncState } from "@/lib/query";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
-import { cameraText, dayOf, exposureText, fileText, placeText, takenText } from "./describe";
+import { cameraText, dayHere, dayOf, exposureText, fileText, placeText, takenText } from "./describe";
 import { LoadError } from "./page-parts";
 import { isTheirs, mayEdit, type Who } from "./photo-rules";
 import { copiesLabel, copiesTone, photosErrorMessage } from "./photos";
@@ -146,7 +146,13 @@ function Copies({ orgId, slug, asset, replicas }: { orgId: string; slug: string;
         {copiesLabel(asset.copies)}
       </h3>
       {asset.copies.reason && tone !== "ok" && <p className="text-xs text-muted-foreground">{REPAIR_REASONS[asset.copies.reason].help}</p>}
-      {replicas && (
+      {asset.copies.lockedUntil && <p className="text-xs text-muted-foreground">One copy is locked. Its storage lets nobody delete it before {dayHere(asset.copies.lockedUntil)}.</p>}
+      {asset.copies.shards && (
+        <p className="text-xs text-muted-foreground">
+          Kept in pieces: {asset.copies.shards.held} of {asset.copies.shards.wanted} are there, and any {asset.copies.shards.needed} give the photo back.
+        </p>
+      )}
+      {replicas && replicas.length > 0 && (
         <ul className="divide-y rounded-md border">
           {replicas.map((r, i) => (
             <li key={`${r.connectionId}-${i}`} className="px-3 py-2">

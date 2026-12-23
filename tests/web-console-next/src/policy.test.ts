@@ -1,5 +1,5 @@
 import type { PolicyRule } from "@saas/contracts/placement";
-import { FIELDS, formOf, newRule, PRESETS, presetRules, ruleText, rulesOf, serverProblems, warningText, type Field } from "@web-console-next/components/photos/policy";
+import { FIELDS, formOf, newHardLocks, newRule, PRESETS, presetRules, ruleText, rulesOf, serverProblems, warningText, type Field } from "@web-console-next/components/photos/policy";
 import { parsePolicy } from "../../../packages/placement/src/policy";
 
 const ulid = (n: number) => String(n).padStart(26, "0");
@@ -44,7 +44,7 @@ it("writes a size the way it was meant", () => {
 });
 
 it("carries along what it has no field for", () => {
-  const rules = [{ match: { favourite: true, rating_gt: 3 }, copies: [{ pool: POOLS[0], count: 1 }], lock: { pool: POOLS[1], days: 365 } }] as unknown as PolicyRule[];
+  const rules = [{ match: { favourite: true, rating_gt: 3 }, copies: [{ pool: POOLS[0], count: 1 }], encrypt: true, lock: null }] as unknown as PolicyRule[];
   expect(rulesOf(formOf(rules))).toEqual({ rules });
 });
 
@@ -71,7 +71,7 @@ it("asks for nothing the API would refuse: what the form passes, the API takes",
 it("puts the API's own complaints where they belong", () => {
   const form = formOf([{ match: { any: true }, copies: [{ pool: POOLS[0]!, count: 1 }] }, { match: { favourite: true, kind: "raw" }, copies: [{ pool: "pol_x", count: 1 }] }]);
   expect(serverProblems([{ at: "rules[1].copies[0].pool", problem: "a pool of this workspace" }, { at: "rules[1].match.kind", problem: "no" }, { at: "rules[1].copies", problem: "x" }, { at: "rules[0].lock", problem: "not available yet" }, { at: "name", problem: "?" }], form)).toEqual({
-    "1.copies.0.pool": "A pool of this workspace.", "1.conditions.1": "No.", "1.copies": "X.", "0": "Not available yet.", "": "name: ?",
+    "1.copies.0.pool": "A pool of this workspace.", "1.conditions.1": "No.", "1.copies": "X.", "0.lock": "Not available yet.", "": "name: ?",
   });
   expect(warningText({ at: "rules[1].copies[0]", problem: "the pool has 1 usable connection for 2 copies" })).toBe("Rule 2: The pool has 1 usable connection for 2 copies.");
 });
@@ -80,4 +80,39 @@ it("says a rule in a sentence", () => {
   const names = { pool: (id: string) => (id === POOLS[0] ? "Ours" : "Off site"), album: () => "Nepal", person: () => "Lin" };
   expect(ruleText({ match: { any: true }, copies: [{ pool: POOLS[0]!, count: 1 }, { pool: POOLS[1]!, count: 2 }] }, names)).toBe("Every photo: 1 copy in Ours, 2 in Off site.");
   expect(ruleText({ match: { kind: "video", size_gt: 1024 ** 3, album: "alb" }, copies: [{ pool: POOLS[0]!, count: 2 }] }, names)).toBe("Videos, larger than 1 GB, in Nepal: 2 copies in Ours.");
+});
+
+describe("locks and pieces", () => {
+  const whole = { match: { any: true as const }, copies: [{ pool: POOLS[0]!, count: 1 }] };
+  const locked = (days: number, mode: "governance" | "compliance" = "compliance") => ({ ...whole, lock: { pool: POOLS[0]!, days, mode } });
+  const sharded = { match: { kind: "video" as const }, copies: [], erasure: { pool: POOLS[1]!, k: 4, m: 2 } };
+
+  it("come out of the form as they went in, and the API takes them", () => {
+    for (const rules of [[locked(30)], [sharded], [{ ...locked(1, "governance"), erasure: sharded.erasure }]]) {
+      expect(rulesOf(formOf(rules))).toEqual({ rules });
+      expect(parsePolicy({ rules }, pools)).toHaveProperty("policy");
+    }
+  });
+
+  it("say what is wrong with them", () => {
+    const [f] = formOf([{ ...locked(30), erasure: { pool: POOLS[1]!, k: 4, m: 2 } }]);
+    expect(rulesOf([{ ...f!, lock: { pool: "pol_else", days: "0", mode: "governance" }, pieces: { pool: "", k: "1", m: "" } }])).toEqual({
+      problems: { "0.lock.days": "1 to 3,650 days.", "0.lock.pool": expect.stringContaining("keeps a copy in"), "0.erasure.pool": "Choose a pool.", "0.erasure.k": "2 or more.", "0.erasure.m": "1 or more." },
+    });
+    expect(rulesOf([{ ...f!, copies: [], lock: null, pieces: null }])).toEqual({ problems: { "0.copies": "A rule asks for at least one copy." } });
+  });
+
+  it("a lock nobody can take off is asked about when it is new, or its rule is another", () => {
+    expect(newHardLocks([locked(30)], [])).toEqual([locked(30).lock]);
+    expect(newHardLocks([locked(30)], [locked(30)])).toEqual([]);
+    expect(newHardLocks([locked(31)], [locked(30)])).toHaveLength(1);
+    expect(newHardLocks([{ ...locked(30), match: { any: true } }], [{ ...locked(30), match: { favourite: true } }])).toHaveLength(1);
+    expect(newHardLocks([locked(30, "governance")], [])).toEqual([]);
+  });
+
+  it("are said in the sentence", () => {
+    const names = { pool: (id: string) => (id === POOLS[0] ? "Ours" : "Off site"), album: () => "", person: () => "" };
+    expect(ruleText(locked(30), names)).toBe("Every photo: 1 copy in Ours. The copy in Ours is locked for 30 days.");
+    expect(ruleText(sharded, names)).toBe("Videos: pieces in Off site, any 4 of 6 enough.");
+  });
 });

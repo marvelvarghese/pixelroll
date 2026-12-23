@@ -15,6 +15,7 @@ export interface Condition {
   /** With a size. */
   unit?: Unit;
 }
+export type LockMode = NonNullable<PolicyRule["lock"]>["mode"];
 export interface RuleForm {
   /** For React, and for telling two rules apart that say the same. */
   key: string;
@@ -22,6 +23,10 @@ export interface RuleForm {
   conditions: Condition[];
   copies: { pool: string; count: string }[];
   spread: PolicyRule["spread"] | undefined;
+  /** The copy in one of its pools cannot be deleted for so long. */
+  lock: { pool: string; days: string; mode: LockMode } | null;
+  /** Kept in pieces, any `k` of which give the photo back. */
+  pieces: { pool: string; k: string; m: string } | null;
   /** What this page has no field for, such as a rule written through the API. */
   more: Record<string, unknown>;
   /** The same, among what the rule matches. */
@@ -44,6 +49,8 @@ export const SPREAD_LABEL: Record<NonNullable<PolicyRule["spread"]>, { label: st
   account: { label: "Different accounts", help: "Two copies may be with one company, in different accounts." },
   location: { label: "Different places", help: "By “Where it is” in each connection’s settings." },
 };
+const MAX_LOCK_DAYS = 3650;
+const MAX_PIECES = 30;
 /** What a rule for thumbnails cannot ask: these are the photo's own. */
 const NOT_FOR_THUMBNAILS: Field[] = ["mime", "size_gt", "size_lt"];
 
@@ -55,7 +62,8 @@ const largestUnit = (n: number): Unit => (["GB", "MB", "KB"] as const).find((u) 
 
 export function formOf(rules: PolicyRule[]): RuleForm[] {
   return rules.map((r) => {
-    const { match, copies, spread, ...more } = r as PolicyRule & Record<string, unknown>;
+    const { match, copies, spread, lock, erasure, ...rest } = r as PolicyRule & Record<string, unknown>;
+    const more: Record<string, unknown> = { ...rest, ...(lock === null ? { lock } : {}), ...(erasure === null ? { erasure } : {}) };
     const conditions: Condition[] = [];
     const moreMatch: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(match)) {
@@ -64,11 +72,11 @@ export function formOf(rules: PolicyRule[]): RuleForm[] {
       else if (k === "size_gt" || k === "size_lt") conditions.push({ field: k, value: String((v as number) / UNITS[largestUnit(v as number)]), unit: largestUnit(v as number) });
       else conditions.push({ field: k as Field, value: String(v) });
     }
-    return { key: newKey(), conditions, copies: copies.map((c) => ({ pool: c.pool, count: String(c.count) })), spread, more, moreMatch };
+    return { key: newKey(), conditions, copies: copies.map((c) => ({ pool: c.pool, count: String(c.count) })), spread, more, moreMatch, lock: lock ? { ...lock, days: String(lock.days) } : null, pieces: erasure ? { pool: erasure.pool, k: String(erasure.k), m: String(erasure.m) } : null };
   });
 }
 
-export const newRule = (pool: string): RuleForm => ({ key: newKey(), conditions: [], copies: [{ pool, count: "1" }], spread: undefined, more: {}, moreMatch: {} });
+export const newRule = (pool: string): RuleForm => ({ key: newKey(), conditions: [], copies: [{ pool, count: "1" }], spread: undefined, lock: null, pieces: null, more: {}, moreMatch: {} });
 
 const whole = (s: string): number | null => (/^\d{1,15}$/.test(s.trim()) ? Number(s.trim()) : null);
 
@@ -104,7 +112,7 @@ export function rulesOf(form: RuleForm[]): { rules: PolicyRule[] } | { problems:
     });
     Object.assign(match, f.moreMatch);
     if (Object.keys(match).length === 0) match.any = true;
-    if (f.copies.length === 0) problems[`${i}.copies`] = "A rule asks for at least one copy.";
+    if (f.copies.length === 0 && !f.pieces) problems[`${i}.copies`] = "A rule asks for at least one copy.";
     const copies = f.copies.map((c, j) => {
       const n = whole(c.count);
       if (n === null || n < 1 || n > 10) problems[`${i}.copies.${j}.count`] = "1 to 10.";
@@ -112,7 +120,21 @@ export function rulesOf(form: RuleForm[]): { rules: PolicyRule[] } | { problems:
       return { pool: c.pool, count: n ?? 0 };
     });
     if (copies.reduce((n, c) => n + c.count, 0) > 10) problems[`${i}.copies`] = "At most 10 copies in all.";
-    return { match: match as PolicyMatch, copies, ...(f.spread ? { spread: f.spread } : {}), ...f.more };
+    const lock = f.lock && { pool: f.lock.pool, days: whole(f.lock.days) ?? 0, mode: f.lock.mode };
+    if (lock) {
+      if (lock.days < 1 || lock.days > MAX_LOCK_DAYS) problems[`${i}.lock.days`] = "1 to 3,650 days.";
+      if (!copies.some((c) => c.pool === lock.pool)) problems[`${i}.lock.pool`] = "Choose a pool that this rule keeps a copy in.";
+      if (thumbnails) problems[`${i}.lock`] = "This does not go with thumbnails.";
+    }
+    const erasure = f.pieces && { pool: f.pieces.pool, k: whole(f.pieces.k) ?? 0, m: whole(f.pieces.m) ?? 0 };
+    if (erasure) {
+      if (!erasure.pool) problems[`${i}.erasure.pool`] = "Choose a pool.";
+      if (erasure.k < 2) problems[`${i}.erasure.k`] = "2 or more.";
+      if (erasure.m < 1) problems[`${i}.erasure.m`] = "1 or more.";
+      if (erasure.k + erasure.m > MAX_PIECES) problems[`${i}.erasure`] = `At most ${MAX_PIECES} pieces in all.`;
+      if (thumbnails) problems[`${i}.erasure`] = "This does not go with thumbnails.";
+    }
+    return { match: match as PolicyMatch, copies, ...(f.spread ? { spread: f.spread } : {}), ...(lock ? { lock } : {}), ...(erasure ? { erasure } : {}), ...f.more };
   });
   return Object.keys(problems).length ? { problems } : { rules };
 }
@@ -121,14 +143,14 @@ export function rulesOf(form: RuleForm[]): { rules: PolicyRule[] } | { problems:
 export function serverProblems(list: PolicyProblem[], form: RuleForm[]): Problems {
   const out: Problems = {};
   for (const p of list) {
-    const m = /^rules\[(\d+)\](?:\.(copies)(?:\[(\d+)\](?:\.(pool|count))?)?|\.match\.(\w+)|.*)?$/.exec(p.at);
+    const m = /^rules\[(\d+)\](?:\.(copies)(?:\[(\d+)\](?:\.(pool|count))?)?|\.(lock|erasure)(?:\.(\w+))?|\.match\.(\w+)|.*)?$/.exec(p.at);
     if (!m) {
       out[""] = `${p.at}: ${p.problem}`;
       continue;
     }
-    const [, i, copies, j, part, field] = m;
+    const [, i, copies, j, part, extra, of, field] = m;
     const at = field ? form[Number(i)]?.conditions.findIndex((c) => c.field === field) : -1;
-    const key = copies ? [i, "copies", j, part].filter((x) => x !== undefined).join(".") : at !== undefined && at >= 0 ? `${i}.conditions.${at}` : i!;
+    const key = extra ? [i, extra, of].filter((x) => x !== undefined).join(".") : copies ? [i, "copies", j, part].filter((x) => x !== undefined).join(".") : at !== undefined && at >= 0 ? `${i}.conditions.${at}` : i!;
     out[key] = sentence(p.problem);
   }
   return out;
@@ -172,8 +194,19 @@ export function ruleText(rule: PolicyRule, names: Names): string {
   });
   const what = said.length ? said.join(", ") : "every photo";
   const copies = rule.copies.map((c, i) => `${c.count}${i === 0 ? ` ${c.count === 1 ? "copy" : "copies"}` : ""} in ${names.pool(c.pool)}`).join(", ");
-  return `${what.charAt(0).toUpperCase()}${what.slice(1)}: ${copies}.`;
+  const pieces = rule.erasure ? `pieces in ${names.pool(rule.erasure.pool)}, any ${rule.erasure.k} of ${rule.erasure.k + rule.erasure.m} enough` : "";
+  const lock = rule.lock ? `. The copy in ${names.pool(rule.lock.pool)} is locked for ${rule.lock.days === 1 ? "1 day" : `${rule.lock.days.toLocaleString("en-US")} days`}` : "";
+  return `${what.charAt(0).toUpperCase()}${what.slice(1)}: ${[copies, pieces].filter(Boolean).join("; ")}${lock}.`;
 }
+
+/**
+ * Rules with a lock nobody can take off that are new, or changed in any way:
+ * other photos would be locked, or for longer. A person says yes to these.
+ */
+export const newHardLocks = (now: PolicyRule[], before: PolicyRule[]): NonNullable<PolicyRule["lock"]>[] => {
+  const had = new Set(before.map((r) => JSON.stringify(r)));
+  return now.flatMap((r) => (r.lock?.mode === "compliance" && !had.has(JSON.stringify(r)) ? [r.lock] : []));
+};
 
 export interface Preset {
   id: "one" | "two" | "three";

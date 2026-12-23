@@ -1,7 +1,7 @@
 // Libraries, policies and apps, end to end in a browser (PXC2).
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { API, AT, act, chromium, open } from "./lib.mjs";
+import { API, AT, act, chromium, faults, open, settle } from "./lib.mjs";
 
 const ORG = "org_588df0a755204f96a6bf0da326e9daa0";
 const api = async (path) => (await (await fetch(`${API}/v1/organizations/${ORG}${path}`, { headers: { authorization: "Bearer usr_owner" } })).json()).data;
@@ -122,5 +122,56 @@ test("a library's owner downloads everything in it", async () => {
   const [zip] = await Promise.all([page.waitForEvent("download"), files.getByRole("button", { name: "Download file 1", exact: true }).click()]);
   assert.match(zip.suggestedFilename(), /\.zip$/);
   await files.getByText("Downloaded").waitFor();
+  assert.deepEqual(page.problems, []);
+});
+
+test("a lock nobody can take off asks first, and is then on the photos; pieces say what they mean", async () => {
+  const [policy] = await api("/storage/policies");
+  const page = await open(browser);
+  await page.goto(`${AT}/storage/policies/${policy.id}`);
+  const last = page.getByRole("group", { name: /^Rule/ }).last();
+  await last.getByRole("switch", { name: "Lock a copy against deletion" }).click();
+  await last.getByLabel("For how many days").fill("0");
+  await page.getByRole("button", { name: "Save" }).click();
+  await last.getByText("1 to 3,650 days.").waitFor();
+  await last.getByLabel("For how many days").fill("2");
+  await last.getByRole("radio", { name: /Nobody can take it off/ }).click();
+  await settle(page);
+  assert.deepEqual(await faults(page), []);
+  await page.getByRole("button", { name: "Save" }).click();
+  const ask = page.getByRole("dialog", { name: "Lock photos so that nobody can delete them?" });
+  await ask.getByText(/are locked for 2 days/).waitFor();
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  assert.equal((await api("/storage/policies"))[0].version, policy.version, "nothing is locked without a yes");
+  await page.getByRole("button", { name: "Save" }).click();
+  await ask.getByRole("button", { name: "Lock them" }).click();
+  await page.getByText(/^Saved\./).first().waitFor();
+  assert.deepEqual((await api("/storage/policies"))[0].rules.at(-1).lock?.mode, "compliance");
+
+  // The same policy again, with another name only: already said yes to.
+  await page.getByLabel("Name", { exact: true }).fill("Locked");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("heading", { level: 1, name: "Locked" }).waitFor();
+
+  let held;
+  for (let i = 0; i < 60 && !held; i++) {
+    const r = await fetch(`${API}/v1/organizations/${ORG}/photos/search`, { method: "POST", headers: { authorization: "Bearer usr_owner", "content-type": "application/json" }, body: "{}" });
+    held = (await r.json()).data.find((a) => a.copies.lockedUntil);
+    if (!held) await page.waitForTimeout(500);
+  }
+  assert.ok(held, "a copy is locked");
+  await page.goto(`${AT}/photos?photo=${held.id}`);
+  await page.getByRole("button", { name: "Show details" }).click();
+  await page.getByText(/One copy is locked\./).waitFor();
+
+  // Pieces, tried and not saved.
+  await page.goto(`${AT}/storage/policies/${policy.id}`);
+  await last.getByRole("switch", { name: "Keep photos in pieces" }).click();
+  await last.getByLabel("Pieces that give a photo back").fill("2");
+  await last.getByLabel("Pieces that may be lost").fill("1");
+  await last.getByText(/That is 3 pieces, each on a connection of its own, and 1.5 times/).waitFor();
+  await page.getByRole("list", { name: "Newest photos and where they would go" }).getByText(/3 of 3 pieces/).first().waitFor();
+  await settle(page);
+  assert.deepEqual(await faults(page), []);
   assert.deepEqual(page.problems, []);
 });

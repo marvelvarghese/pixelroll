@@ -146,6 +146,7 @@ export function usePhotoActions({ orgId, source, who, onDone }: { orgId: string;
         onOpenChange={(open) => !open && setAsking(null)}
         title={erase?.length === 1 ? "Delete this photo for good?" : `Delete ${plural(erase?.length ?? 0, "photo")} for good?`}
         what={`PixelRoll forgets ${erase?.length === 1 ? "it" : "them"} at once.`}
+        locked={lockedIn((erase ?? []).map((a) => (a.copies.lockedUntil ? { files: 1, until: a.copies.lockedUntil } : undefined)))}
         confirmLabel="Delete for good"
         onErase={(deleteFilesNow) =>
           attempt("Deleting", async () => {

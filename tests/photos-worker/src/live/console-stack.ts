@@ -168,6 +168,8 @@ env.MEDIA = { input: () => ({ transform: () => ({ output: () => ({ response: asy
 // ── scenes ─────────────────────────────────────────────────────────────────
 
 const connections: Record<string, StorageConnection> = {};
+// Buckets made with Object Lock, by name.
+for (const name of (process.env.LOCKS ?? "").split(",").filter(Boolean)) w.locks.add(name);
 const ids: string[] = [];
 
 async function demo(photos: number): Promise<void> {
