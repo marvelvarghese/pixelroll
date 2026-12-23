@@ -62,6 +62,8 @@ Use an empty folder: PixelRoll may change and delete files in it. To let it read
 
 Then add the folder in PixelRoll, under **Storage → Add storage → Folder at home**. Leave the hidden file `.pixelroll-folder` where it is: it is how the agent knows that the right disk is connected.
 
+Two copies on one disk or one NAS are lost together. PixelRoll refuses to add a folder twice, also when another computer offers it or when it lies in one you added before. It cannot tell that two separate folders are on the same NAS when two computers offer them: do not use those as each other's backup.
+
 ### Faces and text
 
 If you run [Immich's machine-learning container](https://docs.immich.app/guides/remote-machine-learning/), tell the agent where it is:
