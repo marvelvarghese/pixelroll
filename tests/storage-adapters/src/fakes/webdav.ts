@@ -20,6 +20,8 @@ export interface DavOptions {
   chunks?: "take" | "refuse";
   /** Refuse a streamed upload with this status before reading it. */
   refuseStream?: number;
+  /** Takes no notice of If-None-Match and Overwrite. */
+  deaf?: boolean;
 }
 
 export function fakeWebDav(o: DavOptions) {
@@ -57,6 +59,7 @@ export function fakeWebDav(o: DavOptions) {
     if (Number(h.get("oc-total-length")) !== body.byteLength) return new Response(null, { status: 400 });
     const target = decodeURIComponent(new URL(to).pathname.slice(base.length + 1));
     if (!folders.has(parent(target))) return new Response(null, { status: 409 });
+    if (files.has(target) && !o.deaf && h.get("overwrite") === "F") return new Response(null, { status: 412 });
     files.set(target, { body, rev: ++rev });
     uploads.delete(id);
     return new Response(null, { status: 201 });
@@ -94,6 +97,7 @@ export function fakeWebDav(o: DavOptions) {
         if (init!.body instanceof ReadableStream && o.refuseStream) return new Response(null, { status: o.refuseStream });
         const body = new Uint8Array(await new Response(init!.body as BodyInit).arrayBuffer());
         if (!folders.has(parent(path))) return new Response(null, { status: 409 });
+        if (f && !o.deaf && h.get("if-none-match") === "*") return new Response(null, { status: 412 });
         files.set(path, { body, rev: ++rev });
         const headers: Record<string, string> = o.noPutEtag ? {} : { etag: etag(path) };
         if (o.hashes && h.get("x-hash") === "sha256") headers["x-hash-sha256"] = createHash("sha256").update(body).digest("hex");
@@ -102,6 +106,7 @@ export function fakeWebDav(o: DavOptions) {
       case "MOVE": {
         const to = decodeURIComponent(new URL(h.get("destination")!).pathname.slice(base.length + 1));
         if (!f) return new Response(null, { status: 404 });
+        if (files.has(to) && !o.deaf && h.get("overwrite") === "F") return new Response(null, { status: 412 });
         files.set(to, f);
         files.delete(path);
         return new Response(null, { status: 201 });

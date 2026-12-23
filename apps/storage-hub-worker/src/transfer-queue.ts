@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { contextForTenant, controlScope, fileIndex, indexScope, newId, nextTransfer, replicaChecksumKind, type QueuedTransfer, type TenantContext } from "@saas/photos-db";
-import { AdapterError, copyFile, removeSource, TransferError, type Copied, type StorageAdapter } from "@saas/storage-adapters";
+import { AdapterError, copyFile, left, removeOurs, removeSource, TransferError, type Copied, type StorageAdapter } from "@saas/storage-adapters";
 import { CustodyError } from "./custody.js";
 import type { Env } from "./env.js";
 import { indexer } from "./file-indexer.js";
@@ -211,9 +211,9 @@ export class TransferQueue extends DurableObject<Env> {
 
   /** The photo's record now names the new copy. Only then may the old file go. */
   private async repoint(ctx: TenantContext, t: QueuedTransfer, held: ReplicaRow[], copied: Copied, to: StorageAdapter): Promise<void> {
-    const undo = async (err: Error): Promise<never> => {
-      await to.delete(copied.stored.path).catch(() => undefined);
-      throw err;
+    // The same bytes that were there before are not ours to delete.
+    const undo = async (err: TransferError): Promise<never> => {
+      throw copied.already || (await removeOurs(to, copied.stored)) ? err : left(err);
     };
     // The bytes PixelRoll was given, not merely the ones the source has now.
     if (held.some((r) => r.sha256 !== null && r.sha256 !== copied.sha256)) return undo(new TransferError("source_damaged", "this copy is not the photo that was uploaded"));

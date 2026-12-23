@@ -15,6 +15,8 @@ import {
   type StoredObject,
   type UploadOptions,
   type UploadSession,
+  nameTaken,
+  type PutOptions,
 } from "./types.js";
 import { heldFrom, partCount, partSize, type OpenUpload, type ResumableUploads } from "./resumable.js";
 import { decodeEntities, elements, text } from "./xml.js";
@@ -132,17 +134,25 @@ export class AzureBlobAdapter implements StorageAdapter {
     return failure(this.provider, what, res, (status) => classify(status, code), () => code);
   }
 
-  private async write(path: string, body: Uint8Array, contentType: string, what: string): Promise<StoredObject> {
+  /** Azure answers 409 BlobAlreadyExists to a blob and 412 to a block list. */
+  private async onlyNew(exclusive: boolean | undefined, send: (headers: Record<string, string>) => Promise<Response>): Promise<Response> {
+    const res = await send(exclusive ? { "if-none-match": "*" } : {});
+    if (!exclusive || (res.status !== 412 && !(res.status === 409 && res.headers.get("x-ms-error-code") === "BlobAlreadyExists"))) return res;
+    await res.body?.cancel();
+    throw nameTaken(this.provider);
+  }
+
+  private async write(path: string, body: Uint8Array, contentType: string, what: string, exclusive = false): Promise<StoredObject> {
     const md5 = hashOf("md5", body);
-    const res = await this.send("PUT", this.blobUrl(path), { "x-ms-blob-type": "BlockBlob", "content-type": contentType, "content-md5": hexToBase64(md5) }, body);
+    const res = await this.onlyNew(exclusive, (only) => this.send("PUT", this.blobUrl(path), { "x-ms-blob-type": "BlockBlob", "content-type": contentType, "content-md5": hexToBase64(md5), ...only }, body));
     if (!res.ok) throw await this.failed(what, res);
     await res.body?.cancel();
     // Azure computes this one itself.
     return { path, providerChecksum: md5Of(res.headers.get("content-md5")), checksumKind: "md5", sizeBytes: body.byteLength };
   }
 
-  async put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
-    return this.write(this.keyFor(key), body, contentType, "put");
+  async put(key: string, body: Uint8Array, contentType: string, opts: PutOptions = {}): Promise<StoredObject> {
+    return this.write(this.keyFor(key), body, contentType, "put", opts.exclusive);
   }
 
   async overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
@@ -173,7 +183,7 @@ export class AzureBlobAdapter implements StorageAdapter {
       complete: async () => {
         const md5 = whole.digest();
         const xml = `<?xml version="1.0" encoding="utf-8"?><BlockList>${ids.map((i) => `<Latest>${i}</Latest>`).join("")}</BlockList>`;
-        const res = await this.send("PUT", this.blobUrl(path, { comp: "blocklist" }), { "x-ms-blob-content-type": opts.contentType, "x-ms-blob-content-md5": hexToBase64(md5) }, new TextEncoder().encode(xml));
+        const res = await this.onlyNew(opts.exclusive, (only) => this.send("PUT", this.blobUrl(path, { comp: "blocklist" }), { "x-ms-blob-content-type": opts.contentType, "x-ms-blob-content-md5": hexToBase64(md5), ...only }, new TextEncoder().encode(xml)));
         if (!res.ok) throw await this.failed("complete upload", res);
         await res.body?.cancel();
         done = true;
@@ -237,7 +247,7 @@ export class AzureBlobAdapter implements StorageAdapter {
       const md5 = sums?.own ?? null;
       if (parts.length === partCount(u)) {
         const xml = `<?xml version="1.0" encoding="utf-8"?><BlockList>${parts.map((n) => `<Latest>${this.blockId(u, n)}</Latest>`).join("")}</BlockList>`;
-        const res = await this.send("PUT", this.blobUrl(path, { comp: "blocklist" }), { "x-ms-blob-content-type": u.contentType, ...(md5 ? { "x-ms-blob-content-md5": hexToBase64(md5) } : {}) }, new TextEncoder().encode(xml));
+        const res = await this.onlyNew(u.exclusive, (only) => this.send("PUT", this.blobUrl(path, { comp: "blocklist" }), { "x-ms-blob-content-type": u.contentType, ...(md5 ? { "x-ms-blob-content-md5": hexToBase64(md5) } : {}), ...only }, new TextEncoder().encode(xml)));
         if (!res.ok) throw await this.failed("complete upload", res);
         await res.body?.cancel();
       } else if (parts.length) throw new AdapterError(this.provider, 400, `the container holds ${parts.length} of ${partCount(u)} blocks`, { code: "invalid" });
@@ -247,7 +257,8 @@ export class AzureBlobAdapter implements StorageAdapter {
       return { ...o, ...(md5 !== null && o.providerChecksum === md5 ? { verified: true } : {}) };
     },
     // Blocks that no file took are dropped by Azure after a week; there is no call for it.
-    cancel: async (u) => this.delete(this.keyFor(u.key)),
+    // Blocks that were never put together go by themselves after a week.
+    cancel: async (u) => (u.exclusive ? undefined : this.delete(this.keyFor(u.key))),
   };
 
   async get(path: string, opts: GetOptions = {}): Promise<Response | null> {

@@ -17,6 +17,7 @@ import {
   type StoredObject,
   type UploadOptions,
   type UploadSession,
+  type PutOptions,
 } from "./types.js";
 import type { OpenUpload, ResumableUploads } from "./resumable.js";
 
@@ -146,9 +147,10 @@ export class OneDriveAdapter implements StorageAdapter {
     };
   }
 
-  private async write(base: string, body: Uint8Array, contentType: string, what: string, isNew: boolean): Promise<StoredObject> {
-    if (body.byteLength > PART) {
-      const s = await this.session(base, body.byteLength, isNew);
+  private async write(base: string, body: Uint8Array, contentType: string, what: string, isNew: boolean, exclusive = false): Promise<StoredObject> {
+    // Graph documents no way to say it for a file sent in one request, and a session takes one of any size but none.
+    if (body.byteLength > PART || (exclusive && body.byteLength > 0)) {
+      const s = await this.session(base, body.byteLength, isNew, exclusive);
       try {
         for (let at = 0; at < body.byteLength; at += PART) await s.write(body.subarray(at, at + PART));
         return await s.complete();
@@ -162,8 +164,8 @@ export class OneDriveAdapter implements StorageAdapter {
     return this.stored((await res.json()) as Item);
   }
 
-  async put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
-    return this.write(this.keyUrl(key), body, contentType, "upload", true);
+  async put(key: string, body: Uint8Array, contentType: string, opts: PutOptions = {}): Promise<StoredObject> {
+    return this.write(this.keyUrl(key), body, contentType, "upload", true, opts.exclusive);
   }
 
   async overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
@@ -171,7 +173,7 @@ export class OneDriveAdapter implements StorageAdapter {
   }
 
   async startUpload(key: string, opts: UploadOptions): Promise<UploadSession> {
-    return this.session(this.keyUrl(key), opts.sizeBytes, true);
+    return this.session(this.keyUrl(key), opts.sizeBytes, true, opts.exclusive);
   }
 
   /**
@@ -179,11 +181,11 @@ export class OneDriveAdapter implements StorageAdapter {
    * may refuse a request to it that carries the token, so none is sent. The
    * file appears with the last fragment.
    */
-  private async session(base: string, sizeBytes: number, isNew: boolean): Promise<UploadSession> {
+  private async session(base: string, sizeBytes: number, isNew: boolean, exclusive = false): Promise<UploadSession> {
     const res = await this.call(`${base}/createUploadSession`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }),
+      body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": exclusive ? "fail" : "replace" } }),
     });
     if (!res.ok) throw await this.failed("start upload", res);
     const { uploadUrl } = (await res.json()) as { uploadUrl?: string };
@@ -240,11 +242,12 @@ export class OneDriveAdapter implements StorageAdapter {
   readonly resumable: ResumableUploads = {
     // OneDrive's own limit on one file.
     maxBytes: 250_000_000_000,
+    publishesWhole: true,
     open: async (key, opts) => {
       const res = await this.call(`${this.keyUrl(key)}/createUploadSession`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }),
+        body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": opts.exclusive ? "fail" : "replace" } }),
       });
       if (!res.ok) throw await this.failed("start upload", res);
       const { uploadUrl } = (await res.json()) as { uploadUrl?: string };
@@ -281,7 +284,7 @@ export class OneDriveAdapter implements StorageAdapter {
       // While it is there, whoever has its address can still finish the file.
       if (!res.ok && res.status !== 404 && res.status !== 410) throw await this.failed("cancel upload", res);
       await res.body?.cancel();
-      const o = await this.find(u.key);
+      const o = u.exclusive ? null : await this.find(u.key);
       if (o) await this.delete(o.path);
     },
     links: async (u) => ({ kind: "session", url: this.sessionUrl(u), sendBytes: DIRECT_FRAGMENT }),

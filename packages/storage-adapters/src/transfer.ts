@@ -1,6 +1,6 @@
 import { hasherFor, provesContent } from "./hash.js";
 import { writeStream } from "./stream.js";
-import type { StorageAdapter, StoredObject } from "./types.js";
+import { AdapterError, type StorageAdapter, type StoredObject } from "./types.js";
 
 // Copying a file between any two providers so that the copy is known to be good
 // (storage-hub design §2: verify before delete; PXH-12). Nothing is overwritten,
@@ -49,6 +49,26 @@ export interface CopyOptions {
   /** Called once the name is known to be free, before anything is written. */
   begin?: () => Promise<void>;
 }
+
+/**
+ * Deletes a file we wrote, if what is there is still that file. The name is a
+ * person's choice, so by now it can be another's. False when it was left alone,
+ * because it is another file or nothing says which it is.
+ */
+export async function removeOurs(a: StorageAdapter, ours: StoredObject): Promise<boolean> {
+  try {
+    const now = await a.head(ours.path);
+    if (!now) return true;
+    if (now.providerChecksum === null || now.providerChecksum !== ours.providerChecksum || now.sizeBytes !== ours.sizeBytes) return false;
+    await a.delete(ours.path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Said when a copy that came to nothing could not be taken away again. */
+export const left = (err: TransferError): TransferError => new TransferError(err.code, `${err.message}; the file at the destination was left there, because it may not be ours`);
 
 const empty = () => new ReadableStream<Uint8Array>({ start: (c) => c.close() });
 
@@ -106,11 +126,12 @@ export async function copyFile(from: StorageAdapter, path: string, to: StorageAd
       },
     }),
   );
-  const { stored, sha256, proven } = await writeStream(to, key, watched, { sizeBytes: source.sizeBytes, contentType: file.type });
-  // A copy that is not good is taken away again. It is ours: the name was free.
+  const { stored, sha256, proven } = await writeStream(to, key, watched, { sizeBytes: source.sizeBytes, contentType: file.type, exclusive: true }).catch((err: unknown) => {
+    throw err instanceof AdapterError && err.code === "conflict" ? new TransferError("name_taken", "another file has that name there") : err;
+  });
+  // A copy that is not good is taken away again.
   const undo = async (err: TransferError): Promise<never> => {
-    await to.delete(stored.path).catch(() => undefined);
-    throw err;
+    throw (await removeOurs(to, stored)) ? err : left(err);
   };
   if (provesContent(source, { providerHash: own.digest() }) === false) return undo(damaged());
   if (proven === false || (proven === null && (await hashes(to, stored.path, ["sha256"]))?.of[0] !== sha256)) return undo(new TransferError("copy_damaged", "the copy does not hold the bytes that were sent"));

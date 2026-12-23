@@ -16,6 +16,8 @@ import {
   type StoredObject,
   type UploadOptions,
   type UploadSession,
+  nameTaken,
+  type PutOptions,
 } from "./types.js";
 import { heldFrom, LINK_SECONDS, partCount, partSize, type OpenUpload, type ResumableUploads } from "./resumable.js";
 import { elements, text } from "./xml.js";
@@ -122,15 +124,25 @@ export class S3Adapter implements StorageAdapter {
     return failure(this.provider, what, res, classify, (body) => text(body, "Code"));
   }
 
-  private async write(path: string, body: Uint8Array, contentType: string, what: string): Promise<StoredObject> {
+  /** S3 and R2 answer 412 when the name is taken. A service without the header may say 501; one that does not know it takes no notice. */
+  private async onlyNew(exclusive: boolean, send: (headers: Record<string, string>) => Promise<Response>): Promise<Response> {
+    if (!exclusive) return send({});
+    const res = await send({ "if-none-match": "*" });
+    if (res.status !== 412 && res.status !== 501) return res;
+    await res.body?.cancel();
+    if (res.status === 412) throw nameTaken(this.provider);
+    return send({});
+  }
+
+  private async write(path: string, body: Uint8Array, contentType: string, what: string, exclusive = false): Promise<StoredObject> {
     const sha256 = await sha256Hex(body);
-    const res = await this.send("PUT", this.objectUrl(path), body, { "content-type": contentType, "x-amz-meta-sha256": sha256 });
+    const res = await this.onlyNew(exclusive, (only) => this.send("PUT", this.objectUrl(path), body, { "content-type": contentType, "x-amz-meta-sha256": sha256, ...only }));
     if (!res.ok) throw await this.failed(what, res);
     return { path, providerChecksum: unquote(res.headers.get("etag")), checksumKind: "etag", sizeBytes: body.byteLength, sha256 };
   }
 
-  async put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
-    return this.write(this.keyFor(key), body, contentType, "put");
+  async put(key: string, body: Uint8Array, contentType: string, opts: PutOptions = {}): Promise<StoredObject> {
+    return this.write(this.keyFor(key), body, contentType, "put", opts.exclusive);
   }
 
   async overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
@@ -215,9 +227,9 @@ export class S3Adapter implements StorageAdapter {
   }
 
   /** Publishes a multipart upload; S3 can answer 200 and then report an error in the body. */
-  private async completeParts(path: string, uploadId: string, etags: string[]): Promise<string> {
+  private async completeParts(path: string, uploadId: string, etags: string[], exclusive = false): Promise<string> {
     const xml = `<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${etags.map((e, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>&quot;${e}&quot;</ETag></Part>`).join("")}</CompleteMultipartUpload>`;
-    const res = await this.send("POST", this.partUrl(path, { uploadId }), new TextEncoder().encode(xml), { "content-type": "application/xml" });
+    const res = await this.onlyNew(exclusive, (only) => this.send("POST", this.partUrl(path, { uploadId }), new TextEncoder().encode(xml), { "content-type": "application/xml", ...only }));
     if (!res.ok) throw await this.failed("complete upload", res);
     const body = await res.text();
     const error = text(body, "Code");
@@ -292,7 +304,7 @@ export class S3Adapter implements StorageAdapter {
       if (parts) {
         const etags = Array.from({ length: partCount(u) }, (_, i) => parts.get(i + 1));
         if (etags.some((e) => e === undefined)) throw new AdapterError(this.provider, 400, `the bucket holds ${parts.size} of ${etags.length} parts`, { code: "invalid" });
-        etag = await this.completeParts(path, u.ref.uploadId!, etags as string[]);
+        etag = await this.completeParts(path, u.ref.uploadId!, etags as string[], u.exclusive);
       }
       // Asked for, not assumed: the size is what the bucket says it is.
       const o = await this.head(path);
@@ -307,7 +319,7 @@ export class S3Adapter implements StorageAdapter {
       const res = await this.send("DELETE", this.partUrl(path, { uploadId: u.ref.uploadId! }));
       if (!res.ok && res.status !== 404) throw await this.failed("abort upload", res);
       await res.body?.cancel();
-      await this.delete(path);
+      if (!u.exclusive) await this.delete(path);
     },
     links: async (u, parts) => {
       const now = this.now();
@@ -361,7 +373,7 @@ export class S3Adapter implements StorageAdapter {
         sent += part.byteLength;
       },
       complete: async () => {
-        const etag = await this.completeParts(path, uploadId, parts.map((p) => unquote(p.etag)!));
+        const etag = await this.completeParts(path, uploadId, parts.map((p) => unquote(p.etag)!), opts.exclusive);
         const md5s = new Uint8Array(parts.flatMap((p) => p.md5.match(/../g)!.map((h) => parseInt(h, 16))));
         const verified = etag === `${hashOf("md5", md5s)}-${parts.length}`;
         return { path, providerChecksum: etag, checksumKind: "etag", sizeBytes: sent, sha256: opts.sha256 ?? null, ...(verified ? { verified } : {}) };

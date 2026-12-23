@@ -242,6 +242,42 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
     }),
   );
 
+  // Drive's names are not unique: two files can have one, so none is ever written over.
+  if (a.provider !== "google-drive") {
+    checks.push(
+      check("an exclusive file never takes the place of another, in one request or in parts", async (dir) => {
+        const theirs = sampleBytes(100, 21);
+        const there = await a.put(`${dir}/taken.bin`, theirs, "text/plain");
+        const refused = async (what: string, write: () => Promise<unknown>) => {
+          const err = await write().then(() => null, (e: unknown) => e);
+          assert(err instanceof AdapterError && err.code === "conflict", `${what}: ${err === null ? "written over" : String(err)}`);
+          const now = await a.find(`${dir}/taken.bin`);
+          assert(now && same(await bytesOf(await a.get(now.path), "get"), theirs), `${what}: the other file is not what it was`);
+        };
+        try {
+          await refused("put", () => a.put(`${dir}/taken.bin`, sampleBytes(200, 22), "text/plain", { exclusive: true }));
+          if (a.startUpload) {
+            const body = sampleBytes(21_000_000, 23);
+            await refused("parts", async () => {
+              const u = await a.startUpload!(`${dir}/taken.bin`, { sizeBytes: body.byteLength, contentType: "text/plain", exclusive: true });
+              try {
+                for (let at = 0; at < body.byteLength; at += u.partBytes) await u.write(body.subarray(at, at + u.partBytes));
+                await u.complete();
+              } catch (err) {
+                await u.abort().catch(() => undefined);
+                throw err;
+              }
+            });
+          }
+          const free = await a.put(`${dir}/free.bin`, theirs, "text/plain", { exclusive: true });
+          await a.delete(free.path);
+        } finally {
+          await a.delete(there.path);
+        }
+      }),
+    );
+  }
+
   assert(a.capabilities.uploadSession === Boolean(a.startUpload), "capabilities.uploadSession does not match startUpload");
   assert(a.capabilities.presign === Boolean(a.presign), "capabilities.presign does not match presign");
 

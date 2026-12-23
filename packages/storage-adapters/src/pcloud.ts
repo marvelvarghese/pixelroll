@@ -14,6 +14,8 @@ import {
   type StoredObject,
   type UploadOptions,
   type UploadSession,
+  nameTaken,
+  type PutOptions,
 } from "./types.js";
 import { inPieces } from "./pieces.js";
 import type { ResumableUploads } from "./resumable.js";
@@ -190,10 +192,10 @@ export class PCloudAdapter implements StorageAdapter {
   }
 
   /** The upload form around a file: its parameters have to come before it. */
-  private form(folder: string, name: string, contentType: string): { type: string; head: Uint8Array; tail: Uint8Array } {
+  private form(folder: string, name: string, contentType: string, exclusive = false): { type: string; head: Uint8Array; tail: Uint8Array } {
     const boundary = `pixelroll${crypto.randomUUID().replace(/-/g, "")}`;
     // A connection that breaks leaves no half a photo.
-    const fields = Object.entries(signedIn(this.cfg.accessToken, { folderid: folder, nopartial: "1" })).map(([k, v]) => `--${boundary}\r\ncontent-disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`);
+    const fields = Object.entries(signedIn(this.cfg.accessToken, { folderid: folder, nopartial: "1", ...(exclusive ? { renameifexists: "1" } : {}) })).map(([k, v]) => `--${boundary}\r\ncontent-disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`);
     const enc = new TextEncoder();
     return {
       type: `multipart/form-data; boundary=${boundary}`,
@@ -202,11 +204,13 @@ export class PCloudAdapter implements StorageAdapter {
     };
   }
 
-  private async uploaded(res: Response, name: string): Promise<StoredObject> {
+  private async uploaded(res: Response, name: string, exclusive = false): Promise<StoredObject> {
     const m = ((await answerOf("upload", res)).metadata as Meta[] | undefined)?.[0];
     if (!m?.fileid) throw new AdapterError(this.provider, 502, "upload returned no file");
     if (m.name !== undefined && m.name.normalize("NFC") !== name.normalize("NFC")) {
       await this.delete(String(m.fileid)).catch(() => undefined);
+      // pCloud cannot refuse a name that is taken, but it can give ours another.
+      if (exclusive) throw nameTaken(this.provider);
       throw new AdapterError(this.provider, 502, "pCloud kept the file under another name", { code: "invalid" });
     }
     const done = await this.head(String(m.fileid));
@@ -214,19 +218,19 @@ export class PCloudAdapter implements StorageAdapter {
     return done;
   }
 
-  private async send(folder: string, name: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
-    const f = this.form(folder, name, contentType);
+  private async send(folder: string, name: string, body: Uint8Array, contentType: string, exclusive = false): Promise<StoredObject> {
+    const f = this.form(folder, name, contentType, exclusive);
     const all = new Uint8Array(f.head.byteLength + body.byteLength + f.tail.byteLength);
     all.set(f.head);
     all.set(body, f.head.byteLength);
     all.set(f.tail, f.head.byteLength + body.byteLength);
-    return this.uploaded(await this.fetchFn(`https://${this.cfg.host}/uploadfile`, { method: "POST", headers: { "content-type": f.type }, body: all }), name);
+    return this.uploaded(await this.fetchFn(`https://${this.cfg.host}/uploadfile`, { method: "POST", headers: { "content-type": f.type }, body: all }), name, exclusive);
   }
 
   /** A file of the same name is replaced and keeps its id. */
-  async put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
+  async put(key: string, body: Uint8Array, contentType: string, opts: PutOptions = {}): Promise<StoredObject> {
     const { dir, name } = this.split(key);
-    return this.send(await this.folder(dir), name, body, contentType);
+    return this.send(await this.folder(dir), name, body, contentType, opts.exclusive);
   }
 
   async overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
@@ -239,7 +243,7 @@ export class PCloudAdapter implements StorageAdapter {
   /** One streamed request with the whole file. pCloud keeps nothing of one that breaks off. */
   async startUpload(key: string, opts: UploadOptions): Promise<UploadSession> {
     const { dir, name } = this.split(key);
-    const f = this.form(await this.folder(dir), name, opts.contentType);
+    const f = this.form(await this.folder(dir), name, opts.contentType, opts.exclusive);
     const upload = streamedRequest(
       f.head.byteLength + opts.sizeBytes + f.tail.byteLength,
       (body) => this.fetchFn(`https://${this.cfg.host}/uploadfile`, { method: "POST", headers: { "content-type": f.type }, body, duplex: "half" } as RequestInit),
@@ -257,7 +261,7 @@ export class PCloudAdapter implements StorageAdapter {
       complete: async () => {
         if (sent !== opts.sizeBytes) throw new AdapterError(this.provider, 400, "fewer bytes than were announced", { code: "invalid" });
         await upload.write(f.tail);
-        return (done = await this.uploaded(await upload.finish(), name));
+        return (done = await this.uploaded(await upload.finish(), name, opts.exclusive));
       },
       abort: async () => {
         if (done) return this.delete(done.path);

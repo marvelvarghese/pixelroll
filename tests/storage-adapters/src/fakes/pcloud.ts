@@ -113,6 +113,7 @@ export function fakePCloud(opts: { tokens: string[]; host?: string; quota?: numb
         if (!folder?.folder) return no(2005);
         if (!file) return no(1001);
         if (opts.quota !== undefined && used() + file.body.byteLength > opts.quota) return no(2008);
+        if (p.get("renameifexists") === "1" && [...all.values()].some((i) => i.parent === folder.id && i.name === file!.name)) file.name = file.name.replace(/(\.[^.]*)?$/, " (1)$1");
         return Response.json({ result: 0, metadata: [wire(all.get(add(all, file.name, folder.id, file.body))!)] });
       case "stat":
         return isFile ? Response.json({ result: 0, metadata: wire(target) }) : no(2009);
