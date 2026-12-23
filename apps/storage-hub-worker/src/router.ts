@@ -1,6 +1,7 @@
 import type { StorageHealth } from "@saas/contracts/photos";
 import { controlScope, indexScope, pingDb, repairCounts, resolveTenant } from "@saas/photos-db";
 import { requireMember } from "./access.js";
+import { AGENT_ML_RE, handleAgentMl } from "./agent-ml.js";
 import { AGENT_SIDE_RE, AGENTS_RE, handleAgents, handleAgentSide } from "./agents.js";
 import { CustodyError, startOAuth } from "./custody.js";
 import { manifest, MANIFESTS } from "./manifests.js";
@@ -119,6 +120,8 @@ export async function route(request: Request, env: Env): Promise<Response> {
   if (internal === "photos-worker") {
     const obj = OBJECT_RE.exec(url.pathname);
     if (obj) return handleObject(request, env, obj[1]!, obj[2]!, requestId);
+    const ml = AGENT_ML_RE.exec(url.pathname);
+    if (ml) return handleAgentMl(request, env, ml, requestId);
     const st = STORE_RE.exec(url.pathname);
     if (st) return handleStore(request, env, st[1]!, st[2]!, requestId);
     const up = UPLOAD_SESSION_RE.exec(url.pathname);

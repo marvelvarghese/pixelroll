@@ -25,6 +25,8 @@ export default { async fetch(req) {
     const mine = orgId.startsWith("688df0a7") ? subject.id === "usr_other" : subject.id !== "usr_other";
     return Response.json({ data: { memberships: mine ? [{ kind: "role_assignment", role: subject.id === "usr_viewer" ? "viewer" : "owner", scope: { kind: "organization", orgId } }] : [] } });
   }
+  // Nothing in these tests has a key, so there is none to keep.
+  if (u.pathname.startsWith("/v1/internal/ai-credentials")) return Response.json({ data: { ref: "iag_1", provider: "immich-ml-home", secrets: {} } });
   return Response.json({ error: { code: "not_found", message: u.pathname } }, { status: 404 });
 } };`;
 
@@ -61,7 +63,7 @@ export async function world({ photosVars = {} } = {}) {
     workers: [
       { ...as("edge", edge), bindings: { ENVIRONMENT: "stage" }, durableObjects: objects([["RATE_LIMITER_DO", "RateLimiterDO"]]), serviceBindings: { IDENTITY_WORKER: "stub", MEMBERSHIP_WORKER: "stub", STORAGE_HUB_WORKER: "hub", PHOTOS_WORKER: "photos" } },
       { ...as("hub", hub), bindings: { ENVIRONMENT: "stage" }, d1Databases: databases, durableObjects: objects(HUB_OBJECTS), serviceBindings: { MEMBERSHIP_WORKER: "stub", INTEGRATIONS_WORKER: "stub" } },
-      { ...as("photos", photos), bindings: { ENVIRONMENT: "stage", ...photosVars }, d1Databases: databases, durableObjects: objects([["AI_RUNNER", "AiRunner"], ["PEOPLE_INDEX", "PeopleIndex"]]), serviceBindings: { STORAGE_HUB_WORKER: "hub", MEMBERSHIP_WORKER: "stub", INTEGRATIONS_WORKER: "stub" } },
+      { ...as("photos", photos), bindings: { ENVIRONMENT: "stage", ...photosVars }, d1Databases: databases, durableObjects: objects([["AI_RUNNER", "AiRunner"], ["PEOPLE_INDEX", "PeopleIndex"]]), images: { binding: "IMAGES" }, workflows: { ASSET_PIPELINE: { name: "asset-pipeline", className: "AssetPipeline" } }, serviceBindings: { STORAGE_HUB_WORKER: "hub", MEMBERSHIP_WORKER: "stub", INTEGRATIONS_WORKER: "stub" } },
       { name: "stub", modules: true, script: stub, compatibilityDate: "2025-05-01" },
     ],
   };

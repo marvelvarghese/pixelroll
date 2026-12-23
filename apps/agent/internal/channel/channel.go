@@ -341,8 +341,14 @@ func (c *Client) sendBytes(ctx context.Context, id string, b *Bytes) error {
 	return nil
 }
 
+// Body is the bytes that go with a piece of work.
+type Body struct {
+	io.ReadCloser
+	ContentType string
+}
+
 // Fetch opens the bytes that go with the work, and says how many there are.
-func (w *Work) Fetch(ctx context.Context) (io.ReadCloser, int64, error) {
+func (w *Work) Fetch(ctx context.Context) (*Body, int64, error) {
 	req, err := w.c.Request(ctx, http.MethodGet, "/v1/agents/streams/"+url.PathEscape(w.ID), nil)
 	if err != nil {
 		return nil, 0, err
@@ -360,7 +366,7 @@ func (w *Work) Fetch(ctx context.Context) (io.ReadCloser, int64, error) {
 		res.Body.Close()
 		return nil, 0, errors.New("PixelRoll did not say how many bytes there are")
 	}
-	return res.Body, n, nil
+	return &Body{res.Body, res.Header.Get("Content-Type")}, n, nil
 }
 
 func drain(b io.ReadCloser) {
