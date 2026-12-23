@@ -2,6 +2,9 @@
 //   SCENE=demo PHOTOS=6, freshly started
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { after, before, test } from "node:test";
 import { API, AT, chromium, faults, open, settle } from "./lib.mjs";
@@ -85,4 +88,52 @@ test("what fails says why and is tried again; cancelling asks first", async () =
   await page.getByText("3 files would not be uploaded.").waitFor();
   await page.getByRole("dialog").getByRole("button", { name: "Cancel uploads" }).click();
   await panel.getByText("Upload cancelled").waitFor();
+});
+
+test("a large file goes in pieces; cut off by a closed tab, it goes on when it is chosen again", async () => {
+  // Too large for one request. A picture with more after its end is still that picture.
+  const film = join(mkdtempSync(join(tmpdir(), "pixelroll-large-")), "Long film.png");
+  writeFileSync(film, Buffer.concat([png(), randomBytes(100 * 1024 * 1024)]));
+  const size = statSync(film).size;
+  const page = await open(browser);
+  const sent = [];
+  page.on("request", (r) => /\/content\?offset=/.test(r.url()) && sent.push(Number(new URL(r.url()).searchParams.get("offset"))));
+  // The first piece arrives, and the next never does.
+  await page.route(/\/content\?offset=[1-9]/, () => undefined);
+  await page.goto(`${AT}/photos`);
+  await page.locator("[data-photo^=ast_]").first().waitFor();
+  await page.getByTestId("upload-input").setInputFiles(film);
+  const panel = page.getByRole("region", { name: "Uploads" });
+  await panel.getByRole("button", { name: "Show the files" }).click();
+  await page.waitForRequest(/\/content\?offset=[1-9]/, { timeout: 60_000 });
+  await panel.getByText(/^\d.* MB of 100 MB$/).first().waitFor();
+  const [half] = await call("GET", "/photos/uploads");
+  assert.ok(half.receivedBytes > 0 && half.receivedBytes < size);
+  await page.close({ runBeforeUnload: false });
+
+  const again = await open(browser);
+  again.on("request", (r) => /\/content\?offset=/.test(r.url()) && sent.push(Number(new URL(r.url()).searchParams.get("offset"))));
+  let lists = 0;
+  again.on("request", (r) => r.method() === "GET" && /\/photos\/uploads$/.test(r.url()) && lists++);
+  await again.goto(`${AT}/photos`);
+  const left = again.getByRole("region", { name: "Unfinished uploads" });
+  await left.getByRole("paragraph").filter({ hasText: "Long film.png" }).waitFor();
+  await settle(again);
+  assert.ok(lists <= 2, `asked ${lists} times`);
+  assert.deepEqual(await faults(again), []);
+  await Promise.all([again.waitForEvent("filechooser").then((c) => c.setFiles({ name: "Other.png", mimeType: "image/png", buffer: png() })), left.getByRole("button", { name: "Choose the file" }).click()]);
+  await again.getByText("That is another file").first().waitFor();
+  sent.length = 0;
+  await Promise.all([again.waitForEvent("filechooser").then((c) => c.setFiles(film)), left.getByRole("button", { name: "Choose the file" }).click()]);
+  const now = again.getByRole("region", { name: "Uploads" });
+  await now.getByText("1 photo uploaded").waitFor({ timeout: 90_000 });
+  assert.ok(sent.length > 0 && Math.min(...sent) >= half.receivedBytes, `goes on from ${half.receivedBytes}, not ${sent}`);
+  assert.deepEqual(await call("GET", "/photos/uploads"), []);
+  await left.waitFor({ state: "detached" });
+  assert.deepEqual(again.problems, []);
+
+  // Chosen once more, it is there already.
+  await again.getByTestId("upload-input").setInputFiles(film);
+  await now.getByText("Already in your library").waitFor({ timeout: 60_000 });
+  rmSync(film);
 });

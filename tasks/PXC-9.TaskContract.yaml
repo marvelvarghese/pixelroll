@@ -14,5 +14,6 @@ spec:
     - "Files are chosen or dropped, on the timeline or an album, and go on uploading while one looks at other pages."
     - "Large files go through packages/upload-client, straight to the storage where it allows that, and an upload that was cut off goes on where it stopped."
     - "What failed says why and can be tried again; what is in the trash can be restored there and then."
+    - "An owner or admin names a folder their phone fills, and large videos in it come into the library."
   gates:
     - "packages/upload-client is on the branch (PXU)."

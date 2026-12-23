@@ -4,7 +4,6 @@ import * as React from "react";
 import { useParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChevronDown, ChevronUp, Clock, Loader2, RotateCcw, Trash2, Upload, X, XCircle } from "lucide-react";
-import type { PixelRoll } from "@saas/sdk";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
@@ -12,14 +11,12 @@ import { wrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
 import { Meter } from "./page-parts";
-import { UPLOAD_TYPES, formatBytes, photosErrorMessage } from "./photos";
+import { UPLOAD_TYPES, formatBytes, photosErrorMessage, uploadErrorMessage } from "./photos";
 import { allPieces } from "./photo-rules";
+import { sendWith } from "./send-file";
 import { plural } from "./storage";
 import { photosKeys } from "./storage-data";
-import { isOver, UploadQueue, type Send, type Target, type UploadItem } from "./upload-queue";
-
-/** Sends a file through the API, whole. */
-const sendWith = (client: PixelRoll): Send => async (file, target, { signal }) => client.photos.upload(target.orgId, target.libraryId, file, { filename: file.name, takenAt: new Date(file.lastModified).toISOString() }, { signal });
+import { isOver, UploadQueue, type Target, type UploadItem } from "./upload-queue";
 
 interface Uploads {
   queue: UploadQueue;
@@ -78,7 +75,7 @@ export function UploadsProvider({ children }: { children: React.ReactNode }) {
     };
   }, [client, qc]);
   // Somebody else signs in, or this one out: nothing more goes in their name.
-  React.useEffect(() => () => value.queue.cancel(), [value]);
+  React.useEffect(() => () => value.queue.leave(), [value]);
   return (
     <Ctx.Provider value={value}>
       {children}
@@ -93,6 +90,20 @@ function useUploads(): Uploads {
   return c;
 }
 const useQueue = (q: UploadQueue) => React.useSyncExternalStore(q.subscribe, q.version, () => 0);
+
+/** What this workspace uploads in this tab, by the ids the API gave. */
+export function useUploadsHere() {
+  const { queue } = useUploads();
+  useQueue(queue);
+  const slug = useParams<{ orgSlug?: string }>()?.orgSlug;
+  const now = queue.items().filter((i) => !isOver(i));
+  return {
+    // One that failed is tried again from the panel.
+    going: new Set(queue.items().filter((i) => i.target.slug === slug && (!isOver(i) || i.state === "failed")).map((i) => i.uploadId).filter((id) => id !== undefined)),
+    busy: now.length > 0,
+    add: (files: File[], target: Target) => queue.add(files, slug ? { ...target, slug } : target),
+  };
+}
 
 /** A button that takes files, and `open` for another way to it. Files dropped on the page are taken too. */
 export function useUpload({ target, onArrive }: { target: Target | null; onArrive: () => void }) {
@@ -174,6 +185,7 @@ function DropZone({ onFiles }: { onFiles: (files: File[]) => void }) {
 
 const MARK: Record<UploadItem["state"], { icon: typeof Clock; tone: string; text: string }> = {
   waiting: { icon: Clock, tone: "text-muted-foreground", text: "Waiting" },
+  reading: { icon: Loader2, tone: "text-primary motion-safe:animate-spin", text: "Getting it ready" },
   sending: { icon: Loader2, tone: "text-primary motion-safe:animate-spin", text: "Uploading" },
   checking: { icon: Loader2, tone: "text-primary motion-safe:animate-spin", text: "Checking the copy" },
   added: { icon: CheckCircle2, tone: "text-success-text", text: "Uploaded" },
@@ -184,7 +196,7 @@ const MARK: Record<UploadItem["state"], { icon: typeof Clock; tone: string; text
 };
 /** A thousand rows help nobody: first what needs a person, then what is going on. */
 const ROWS = 60;
-const FIRST: UploadItem["state"][] = ["failed", "trashed", "sending", "checking", "waiting", "added", "already", "cancelled"];
+const FIRST: UploadItem["state"][] = ["failed", "trashed", "sending", "reading", "checking", "waiting", "added", "already", "cancelled"];
 
 function UploadPanel({ queue }: { queue: UploadQueue }) {
   useQueue(queue);
@@ -267,7 +279,7 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
       )}
       {t.by.failed > 0 && !busy && (
         <div className="flex items-center gap-3 border-t px-4 py-3 text-sm">
-          <p className="flex-1">{photosErrorMessage(items.find((i) => i.state === "failed")!.code, "It could not be uploaded.")}</p>
+          <p className="flex-1">{uploadErrorMessage(items.find((i) => i.state === "failed")!.code)}</p>
           <Button variant="outline" size="sm" onClick={() => queue.retry(here)}>
             <RotateCcw aria-hidden /> Try again
           </Button>
@@ -282,7 +294,7 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
                 <Icon className={cn("h-4 w-4 shrink-0", tone)} aria-hidden />
                 <div className="min-w-0 flex-1">
                   <p className="truncate">{i.file.name}</p>
-                  <p className="text-xs text-muted-foreground">{i.state === "failed" ? photosErrorMessage(i.code, "It could not be uploaded.") : i.state === "sending" && i.bytes > 0 ? `${formatBytes(i.bytes)} of ${formatBytes(i.file.size)}` : text}</p>
+                  <p className="text-xs text-muted-foreground">{i.state === "failed" ? uploadErrorMessage(i.code) : i.state === "sending" && i.bytes > 0 ? `${formatBytes(i.bytes)} of ${formatBytes(i.file.size)}` : i.state === "reading" && i.bytes > 0 ? `${text}, ${Math.floor((100 * i.bytes) / i.file.size)}%` : text}</p>
                 </div>
                 {!isOver(i) && (
                   <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`Cancel ${i.file.name}`} onClick={() => queue.cancel((x) => x.id === i.id)}>
