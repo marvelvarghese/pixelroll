@@ -10,6 +10,7 @@ import { handleCreateInvitation } from "./handlers/create-invitation.js";
 import { handleListInvitations } from "./handlers/list-invitations.js";
 import { handleRevokeInvitation } from "./handlers/revoke-invitation.js";
 import { handleAcceptInvitation } from "./handlers/accept-invitation.js";
+import { handleMemberSharing } from "./handlers/member-sharing.js";
 import { handlePreviewInvitation } from "./handlers/preview-invitation.js";
 import { handleAuthorizationContext } from "./handlers/authorization-context.js";
 import { handleSyncAccountChildren } from "./handlers/sync-account-children.js";
@@ -41,6 +42,7 @@ function resolveActor(request: Request): ActorContext | null {
 const ORG_ID_RE = /^\/v1\/organizations\/([^/]+)$/;
 const ORG_MEMBERS_RE = /^\/v1\/organizations\/([^/]+)\/members$/;
 const ORG_MEMBER_ID_RE = /^\/v1\/organizations\/([^/]+)\/members\/([^/]+)$/;
+const ORG_MEMBER_SHARING_RE = /^\/v1\/organizations\/([^/]+)\/members\/([^/]+)\/sharing$/;
 const ORG_INVITATIONS_ACCEPT_RE = /^\/v1\/organizations\/([^/]+)\/invitations\/accept$/;
 const ORG_INVITATIONS_PREVIEW_RE = /^\/v1\/organizations\/([^/]+)\/invitations\/preview$/;
 const ORG_INVITATIONS_RE = /^\/v1\/organizations\/([^/]+)\/invitations$/;
@@ -193,6 +195,16 @@ export async function route(request: Request, env: Env): Promise<Response> {
         return handleListMembers(env, requestId, actor, orgMembersMatch[1]!, url);
       }
       return methodNotAllowed(requestId);
+    }
+
+    const sharingMatch = url.pathname.match(ORG_MEMBER_SHARING_RE);
+    if (sharingMatch) {
+      if (request.method !== "GET") return methodNotAllowed(requestId);
+      const actor = resolveActor(request);
+      if (!actor) {
+        return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      }
+      return handleMemberSharing(env, requestId, actor, sharingMatch[1]!, sharingMatch[2]!);
     }
 
     const memberIdMatch = url.pathname.match(ORG_MEMBER_ID_RE);

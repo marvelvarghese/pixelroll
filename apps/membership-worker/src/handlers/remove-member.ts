@@ -1,14 +1,16 @@
 import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
-import type { MembershipRepository } from "@saas/db/membership";
+import type { MembershipRepository, RoleAssignment } from "@saas/db/membership";
+import type { Uuid } from "@saas/db/ids";
 import type { EventsRepository } from "@saas/db/events";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createMembershipRepository } from "@saas/db/membership";
 import { createEventsRepository } from "@saas/db/events";
 import { authorizeViaPolicy } from "../policy-client.js";
 import { successResponse, errorResponse } from "../http.js";
+import { endSharing } from "../photos-client.js";
 import { mayChange } from "../roles.js";
-import { parseOrgPublicId, parseMemberPublicId, memberPublicId } from "../ids.js";
+import { parseOrgPublicId, parseMemberPublicId, memberPublicId, orgPublicId } from "../ids.js";
 
 export interface RemoveMemberDeps {
   repo: Pick<MembershipRepository, "listRoleAssignments" | "getMemberById" | "removeMember" | "countActiveOwners" | "revokeAllRoleAssignments">;
@@ -25,6 +27,34 @@ function randomHex(bytes: number): string {
     hex += buf[i]!.toString(16).padStart(2, "0");
   }
   return hex;
+}
+
+/** Null when this person may end that membership: their own, or that of somebody not above them. */
+export async function mayEnd(
+  repo: Pick<MembershipRepository, "getMemberById" | "listRoleAssignments">,
+  policyWorker: Fetcher,
+  q: { actor: ActorContext; orgId: Uuid; memberId: string; mine: RoleAssignment[]; requestId: string },
+): Promise<Response | null> {
+  const found = await repo.getMemberById(q.orgId, q.memberId);
+  // Anybody may leave; removing somebody else takes a role for it.
+  if (found.ok && found.value.subjectType === q.actor.subjectType && found.value.subjectId === q.actor.subjectId) return null;
+  const authResult = await authorizeViaPolicy(policyWorker, {
+    actor: q.actor,
+    action: "organization.member.remove",
+    resource: { kind: "member", id: q.memberId, orgId: q.orgId },
+    orgId: q.orgId,
+    roleAssignments: q.mine,
+    requestId: q.requestId,
+  });
+  if (!authResult.allow) {
+    return errorResponse("not_found", "Organization not found", 404, q.requestId);
+  }
+  if (!found.ok) return null;
+  const theirs = await repo.listRoleAssignments(q.orgId, found.value.subjectId);
+  if (!theirs.ok) {
+    return errorResponse("internal_error", "An unexpected error occurred", 500, q.requestId);
+  }
+  return mayChange(q.mine, theirs.value) ? null : errorResponse("forbidden", "Only an owner can remove an owner", 403, q.requestId);
 }
 
 export async function handleRemoveMember(
@@ -63,32 +93,8 @@ export async function handleRemoveMember(
       return errorResponse("not_found", "Organization not found", 404, requestId);
     }
 
-    const found = await repo.getMemberById(orgUuid, memberUuid);
-    // Anybody may leave; removing somebody else takes a role for it.
-    const leaving = found.ok && found.value.subjectType === actor.subjectType && found.value.subjectId === actor.subjectId;
-    if (!leaving) {
-      const authResult = await authorizeViaPolicy(policyWorker, {
-        actor,
-        action: "organization.member.remove",
-        resource: { kind: "member", id: memberUuid, orgId: orgUuid },
-        orgId: orgUuid,
-        roleAssignments: rolesResult.value,
-        requestId,
-      });
-
-      if (!authResult.allow) {
-        return errorResponse("not_found", "Organization not found", 404, requestId);
-      }
-      if (found.ok) {
-        const theirs = await repo.listRoleAssignments(orgUuid, found.value.subjectId);
-        if (!theirs.ok) {
-          return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
-        }
-        if (!mayChange(rolesResult.value, theirs.value)) {
-          return errorResponse("forbidden", "Only an owner can remove an owner", 403, requestId);
-        }
-      }
-    }
+    const refused = await mayEnd(repo, policyWorker, { actor, orgId: orgUuid, memberId: memberUuid, mine: rolesResult.value, requestId });
+    if (refused) return refused;
 
     const now = deps?.now ? deps.now() : new Date();
     const genId = deps?.generateId ?? (() => randomHex(16));
@@ -171,6 +177,9 @@ export async function handleRemoveMember(
         }
         return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
       }
+
+      // They are out whether or not this works.
+      await endSharing(env, orgPublicId(orgUuid), result.member.subjectId, requestId);
 
       const publicMember = {
         id: memberPublicId(result.member.id),

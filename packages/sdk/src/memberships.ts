@@ -5,6 +5,7 @@ import type {
   CreateInvitationResponse,
   ListInvitationsResponse,
   ListMembersResponse,
+  MemberSharing,
   PreviewInvitationResponse,
   RemoveMemberResponse,
   RevokeInvitationResponse,
@@ -159,5 +160,10 @@ export class MembershipsClient {
       },
       opts,
     );
+  }
+
+  /** GET …/members/:memberId/sharing: what ends when they leave or are removed. */
+  memberSharing(orgId: string, memberId: string, opts: RequestOptions = {}): Promise<MemberSharing> {
+    return this.transport.request<MemberSharing>({ method: "GET", path: `/v1/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}/sharing` }, opts);
   }
 }

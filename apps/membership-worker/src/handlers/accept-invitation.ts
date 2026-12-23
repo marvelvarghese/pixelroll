@@ -6,6 +6,7 @@ import { createMembershipRepository } from "@saas/db/membership";
 import { createEventsRepository } from "@saas/db/events";
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { parseOrgPublicId, orgPublicId, invitationPublicId, memberPublicId, hashToken } from "../ids.js";
+import { endSharing } from "../photos-client.js";
 import { isSoloMode } from "../solo-mode.js";
 import {
   enqueueNotification,
@@ -107,6 +108,14 @@ export async function handleAcceptInvitation(
   const executor = deps ? null : createSqlExecutor(env.PLATFORM_DB!);
   try {
     if (executor && "transaction" in executor) {
+      // Somebody who was here before starts with what is shared with them now,
+      // not with what was. Asked only for an invitation that will let them in,
+      // so that nobody can end anybody's sharing with a made-up one.
+      const good = await createMembershipRepository(executor).previewInvitation({ tokenHash, orgId: orgUuid, emailLower: actor.email.toLowerCase(), subjectId: actor.subjectId, now });
+      if (good.ok && !good.value.member && !(await endSharing(env, orgPublicId(orgUuid), actor.subjectId, requestId))) {
+        return errorResponse("internal_error", "Could not let you in just now. Try again in a moment.", 503, requestId);
+      }
+
       const txResult = await executor.transaction(async (txExec) => {
         const txRepo = createMembershipRepository(txExec);
         const txEventsRepo = createEventsRepository(txExec);

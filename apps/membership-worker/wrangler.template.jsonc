@@ -50,6 +50,12 @@
         {
           "binding": "NOTIFICATIONS_WORKER",
           "service": "pixelroll-notifications-worker-stage"
+        },
+        {
+          // Told when somebody leaves, so that what they shared ends too. It
+          // binds to this Worker as well: a circle, which is no deploy order.
+          "binding": "PHOTOS_WORKER",
+          "service": "pixelroll-photos-worker-stage"
         }
       ]
     },
@@ -79,6 +85,12 @@
         {
           "binding": "NOTIFICATIONS_WORKER",
           "service": "pixelroll-notifications-worker-prod"
+        },
+        {
+          // Told when somebody leaves, so that what they shared ends too. It
+          // binds to this Worker as well: a circle, which is no deploy order.
+          "binding": "PHOTOS_WORKER",
+          "service": "pixelroll-photos-worker-prod"
         }
       ]
     }

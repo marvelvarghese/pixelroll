@@ -54,6 +54,16 @@ export interface PublicMember {
   roles: PublicMemberRoleAssignment[];
 }
 
+/** GET …/members/{mem}/sharing: what ends when this person leaves or is removed. For them, and for whoever may remove them. */
+export interface MemberSharing {
+  links: number;
+  partners: number;
+  /** Albums of theirs that others see; they are no longer shared then. */
+  ownAlbums: number;
+  /** Libraries of theirs that stay shared, and with whom. */
+  libraries: { id: string; name: string; people: string[] }[];
+}
+
 export interface ListMembersResponse {
   members: PublicMember[];
 }

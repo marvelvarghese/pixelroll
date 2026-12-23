@@ -1210,6 +1210,11 @@ describe("wrangler config", () => {
     expect(prodService).not.toContain("stage");
   });
 
+  it("stage and prod can tell the photos Worker that somebody left (PXC-12)", () => {
+    const template = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../apps/membership-worker/wrangler.template.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
+    for (const e of ["stage", "prod"]) expect(template.env[e].services).toContainEqual({ binding: "PHOTOS_WORKER", service: `pixelroll-photos-worker-${e}` });
+  });
+
   it("local/dev/stage set DEBUG_DELIVERY to true", () => {
     expect(config.vars.DEBUG_DELIVERY).toBe("true");
     expect(config.env.dev.vars.DEBUG_DELIVERY).toBe("true");

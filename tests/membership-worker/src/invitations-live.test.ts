@@ -16,10 +16,18 @@ type Who = ReturnType<typeof user>;
 async function world(limit: number | null = 5) {
   const db = d1(manifest as never);
   const mails: unknown[] = [];
+  const photos = { asked: [] as string[], down: false };
   const env = {
     ENVIRONMENT: "test", SOLO_MODE: "true", PLATFORM_DB: db,
     POLICY_WORKER: { fetch: (u: string, i?: RequestInit) => policy(new Request(u, i), { ENVIRONMENT: "test" } as never) },
     BILLING_WORKER: { fetch: async () => Response.json({ data: { orgId: "org_any", allowed: true, reason: "enabled", entitlementKey: "limit.members", limitValue: limit, valueType: "quantity", enabled: true }, meta: { requestId: "r", cursor: null } }) },
+    PHOTOS_WORKER: {
+      fetch: async (u: string, i?: RequestInit) => {
+        const internal = new Headers(i?.headers).get("x-internal-actor");
+        photos.asked.push(`${i?.method ?? "GET"} ${new URL(u).pathname} ${internal}`);
+        return photos.down ? new Response("no", { status: 503 }) : Response.json({ data: { links: 1, partners: 0, ownAlbums: 2, libraries: [] } });
+      },
+    },
     NOTIFICATIONS_WORKER: { fetch: async (...a: unknown[]) => (mails.push(a), Response.json({ data: {} })) },
   } as unknown as Env;
   for (const [i, u] of [ANNA, BEN, CHLOE, DEV, EVE].entries()) {
@@ -39,7 +47,7 @@ async function world(limit: number | null = 5) {
   const memberOf = async (org: string, who: Who, as: Who = ANNA) => (await members(as, org)).find((m) => m.subjectId === who.id)!;
   const letIn = async (who: Who, role = "builder", org = home, by: Who = ANNA) => join(who, org, (await invite(by, org, { role })).data.token);
   const orgs = async (who: Who) => ((await call(who, "GET", "")).data.organizations as { id: string }[]).map((o) => o.id);
-  return { db, env, mails, call, home, bens, invite, join, members, memberOf, letIn, orgs };
+  return { db, env, mails, photos, call, home, bens, invite, join, members, memberOf, letIn, orgs };
 }
 
 describe("an invitation", () => {
@@ -196,5 +204,42 @@ describe("going", () => {
     await w.letIn(BEN);
     expect((await w.orgs(BEN)).sort()).toEqual([w.home, w.bens].sort());
     expect((await w.call(BEN, "POST", "", { name: "Another" })).status).toBe(403);
+  });
+
+  const ended = (w: { home: string }, who: Who) => `POST /v1/internal/organizations/${w.home}/members/${who.id}:ended membership-worker`;
+
+  test("what they shared ends with it; if that fails they are out all the same, and not in again before it is done", async () => {
+    const w = await world();
+    await w.letIn(CHLOE);
+    w.photos.asked = [];
+    w.photos.down = true;
+    expect((await w.call(ANNA, "DELETE", `/${w.home}/members/${(await w.memberOf(w.home, CHLOE)).id}`)).status).toBe(200);
+    expect(w.photos.asked).toEqual([ended(w, CHLOE), ended(w, CHLOE), ended(w, CHLOE)]);
+    expect(await w.orgs(CHLOE)).toEqual([]);
+    const { token } = (await w.invite(ANNA, w.home)).data;
+    expect((await w.join(CHLOE, w.home, token)).status).toBe(503);
+    expect(await w.orgs(CHLOE)).toEqual([]);
+    w.photos.down = false;
+    w.photos.asked = [];
+    expect((await w.join(CHLOE, w.home, token)).status).toBe(200);
+    expect(w.photos.asked).toEqual([ended(w, CHLOE)]);
+  });
+
+  test("nobody ends a member's sharing with a link that does not let them in", async () => {
+    const w = await world();
+    await w.letIn(CHLOE);
+    w.photos.asked = [];
+    await w.join(CHLOE, w.home, "0".repeat(64));
+    await w.join(CHLOE, w.home, (await w.invite(ANNA, w.home)).data.token);
+    expect(w.photos.asked).toEqual([]);
+  });
+
+  test("what would end is said to the person and to whoever may remove them", async () => {
+    const w = await world();
+    await w.letIn(CHLOE);
+    await w.letIn(DEV);
+    const { id } = await w.memberOf(w.home, CHLOE);
+    for (const who of [ANNA, CHLOE]) expect((await w.call(who, "GET", `/${w.home}/members/${id}/sharing`)).data).toMatchObject({ links: 1, ownAlbums: 2 });
+    for (const who of [DEV, BEN]) expect((await w.call(who, "GET", `/${w.home}/members/${id}/sharing`)).status).toBe(404);
   });
 });
