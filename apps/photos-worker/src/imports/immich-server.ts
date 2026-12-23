@@ -15,7 +15,7 @@ export const IMMICH: ImportSourceManifest = {
   ],
   options: [{ key: "sharedAlbums", label: "Albums others share with me", notes: "Also copies those albums, with other people's photos in them, as photos of yours." }],
   permissions: { required: REQUIRED, optional: OPTIONAL },
-  notes: "Make a key in Immich under Account settings, API keys. PixelRoll only reads: nothing on the server is changed. Photos in its locked folder and its trash stay behind, because Immich shows locked photos to no key. The server must be reachable from the internet over https.",
+  notes: "Make a key in Immich under Account settings, API keys. PixelRoll only reads: nothing on the server is changed. Photos in its locked folder and its trash stay behind, because Immich shows locked photos to no key. The server must be reachable from the internet over https. PixelRoll erases the key when the import ends; delete it in Immich then too.",
 };
 
 export type Checked = { ok: true; user: string; check: ImmichCheck } | { ok: false; code: "source_unavailable" | "source_refused" | "source_unsupported" | "source_permissions"; missing?: string[]; version?: string };

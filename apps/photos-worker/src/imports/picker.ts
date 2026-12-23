@@ -16,7 +16,7 @@ export const PICKER: ImportSourceManifest = {
   fields: [],
   options: [],
   permissions: { required: [], optional: [] },
-  notes: "Sign in to Google and choose up to 2,000 photos and videos at a time. PixelRoll sees only what you choose. Google leaves out where a photo was taken and converts videos, and albums do not come along: for everything as it was, import a Google Takeout.",
+  notes: "Sign in to Google and choose up to 2,000 photos and videos at a time. PixelRoll sees only what you choose. Google leaves out where a photo was taken and converts videos, and albums do not come along: for everything as it was, import a Google Takeout. PixelRoll forgets the sign-in when the import ends; Google goes on listing PixelRoll among your connected apps until you remove it there.",
 };
 
 export interface PickerSource {
