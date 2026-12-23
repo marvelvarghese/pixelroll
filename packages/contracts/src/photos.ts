@@ -170,6 +170,19 @@ export interface StorageConnectionDetail extends StorageConnection {
   trash: { days: number; files: number; bytes: number };
 }
 
+/** DELETE …/storage/connections/{con} */
+export interface RemovedConnection {
+  id: string;
+  state: "removed";
+  /**
+   * Files of photos that were deleted for good and had not yet been deleted from
+   * this storage. PixelRoll cannot delete them any more: they stay in its owner's
+   * account, most of them in `.photos/trash`. Empty the trash before removing the
+   * connection (`…/trash:empty`, and wait for `trash.files` to be 0) to leave none.
+   */
+  filesLeft: { files: number; bytes: number };
+}
+
 export interface FileIndexStatus {
   /** `waiting` before the first look; `listing` during a full listing, when the index may be incomplete. */
   state: "waiting" | "listing" | "ready";

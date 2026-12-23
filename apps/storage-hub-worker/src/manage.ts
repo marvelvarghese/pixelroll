@@ -1,4 +1,4 @@
-import type { StorageConnection, StorageConnectionDetail } from "@saas/contracts/photos";
+import type { RemovedConnection, StorageConnection, StorageConnectionDetail } from "@saas/contracts/photos";
 import type { DrainProgress } from "@saas/contracts/placement";
 import { controlScope, indexScope, repairCountsOn, type TenantContext } from "@saas/photos-db";
 import { audit } from "./alerts.js";
@@ -187,15 +187,16 @@ async function remove(env: Env, ctx: TenantContext, org: string, row: Connection
   // What is left are copies known to be gone, and those that could not be deleted because it did not answer.
   await indexScope(env, ctx).delete("photos_replica", { connection_id: row.id });
   await indexScope(env, ctx).delete("photos_shard", { connection_id: row.id });
-  // And what is in its trash folder, which is its owner's now.
+  // And what is in its trash folder, which is its owner's now: said, because the photos were deleted and their files were not.
+  const { files, bytes } = await trashOn(env, ctx, row.id);
   await indexScope(env, ctx).delete("photos_trash_file", { connection_id: row.id });
   await scope.delete("storage_pool_member", { connection_id: row.id });
   await revokeCredential(env.INTEGRATIONS_WORKER, org, row.integration_ref, requestId).catch(() => undefined);
   await indexer(env, ctx, row.id, { op: "stop" });
   // Nobody is to be written to about a connection that is gone.
   await saveHealth(env, ctx, row.id, { alert_email: null });
-  await audit(env, ctx, "storage.connection.removed", row, `Storage connection "${row.label}" removed`, { actor, requestId });
-  return successResponse({ id: row.id, state: "removed" }, requestId);
+  await audit(env, ctx, "storage.connection.removed", row, `Storage connection "${row.label}" removed${files ? `; ${files} ${files === 1 ? "file" : "files"} of deleted photos ${files === 1 ? "is" : "are"} still in that storage` : ""}`, { actor, requestId, payload: { filesLeft: files } });
+  return successResponse({ id: row.id, state: "removed", filesLeft: { files, bytes } } satisfies RemovedConnection, requestId);
 }
 
 /**

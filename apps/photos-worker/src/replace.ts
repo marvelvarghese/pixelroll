@@ -11,7 +11,7 @@ import { mediaOf } from "./media.js";
 import { open } from "./open.js";
 import { originalKey } from "./original-key.js";
 import { PIPELINE } from "./pipeline.js";
-import { askKeeper, short } from "./placement.js";
+import { albumsThatCount, askKeeper, short } from "./placement.js";
 import { sha } from "./store-asset.js";
 import { StorageCallError, storeOriginal, type StoreResult } from "./storage-client.js";
 import { deleteFiles, fileDeletes, mayErase, type Wait } from "./trash.js";
@@ -59,10 +59,10 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   const key = originalKey(assetId, row.taken_at, mime).replace(assetId, `${assetId}-${now.toString(36)}${crypto.randomUUID().slice(0, 8)}`);
   // For the rules that say where it goes; whether it is still a live photo is looked at again below.
   const rough = isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : row.kind === "live" ? "live" : "image";
-  const albums = await s.select<{ album_id: string }>("photos_album_asset", { asset_id: assetId }, { columns: ["album_id"] });
+  const albumIds = await albumsThatCount(env, ctx, s, assetId);
   let stored: StoreResult;
   try {
-    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, { libraryId: row.library_id, kind: rough, mime, ownerId: row.owner_id, takenAt: row.taken_at, favourite: row.favourite === 1, albumIds: albums.map((a) => a.album_id) }, requestId);
+    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, { libraryId: row.library_id, kind: rough, mime, ownerId: row.owner_id, takenAt: row.taken_at, favourite: row.favourite === 1, albumIds }, requestId);
   } catch (err) {
     if (err instanceof StorageCallError) return errorResponse(err.code, "Storage did not take the file", err.status, requestId);
     throw err;
