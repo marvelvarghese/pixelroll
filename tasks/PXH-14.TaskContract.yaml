@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-14
+  title: "pCloud adapter"
+spec:
+  goal: "A pCloud account can be connected as photo storage, with the same guarantees as the other providers."
+  affects:
+    - "apps/api-edge/**"
+    - "apps/integrations-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/storage-adapters/**"
+    - "tests/**"
+    - "docs/self-host/**"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "The pCloud adapter passes the conformance suite, with PixelRoll's folder only and with the whole pCloud."
+    - "A request never acts on the account that used its connection before."
+    - "Accounts in the United States and in Europe are reached on their own API server, and the app's secret and the tokens go to those two only."
+    - "The access token is kept encrypted and handed out without asking pCloud."
+    - "The conformance suite passes on stage with a test account (open for the owner)."
+  gates: []

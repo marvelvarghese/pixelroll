@@ -120,6 +120,7 @@ deploy; the Worker that needs it says so when it is missing.
 | `DROPBOX_FULL_CLIENT_ID`, `DROPBOX_FULL_CLIENT_SECRET` | integrations | Optional: a second Dropbox app with Full Dropbox access, for reading photos already there. |
 | `ONEDRIVE_CLIENT_ID`, `ONEDRIVE_CLIENT_SECRET` | integrations | Connecting OneDrive (personal, work or school) as photo storage. |
 | `BOX_CLIENT_ID`, `BOX_CLIENT_SECRET` | integrations | Connecting Box as photo storage. |
+| `PCLOUD_CLIENT_ID`, `PCLOUD_CLIENT_SECRET` | integrations | Connecting pCloud as photo storage. |
 | `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` | billing | Paid plans through Polar; leave unset for a free instance. |
 | `GITHUB_APP_*` | integrations | The GitHub App integration; not used by the photos product. |
 
@@ -163,10 +164,10 @@ the OAuth consent screen, and create a "Web application" client.
 **GitHub (sign-in).** Create an OAuth app; its callback URL is
 `https://pixelroll-api-edge-<env>.<subdomain>.workers.dev/v1/auth/oauth/github/callback`.
 
-**Dropbox, OneDrive and Box.** Each needs an app of your own in the
+**Dropbox, OneDrive, Box and pCloud.** Each needs an app of your own in the
 provider's console, with the redirect URI
 `https://pixelroll-api-edge-<env>.<subdomain>.workers.dev/ingress/<provider>/callback`
-(`dropbox`, `onedrive` or `box`) and its id and secret as workspace secrets
+(`dropbox`, `onedrive`, `box` or `pcloud`) and its id and secret as workspace secrets
 (the table above). What to choose in each console is in the storage hub's
 `specs/epics/pixelroll-storage-hub/IMPLEMENTATION-STATUS.md`, under "Open for
 the owner". Each provider's developer terms apply to your instance.

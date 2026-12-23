@@ -1,4 +1,4 @@
-import { BoxAdapter, type BoxConfig, DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, WebDavAdapter, type DriveConfig, type DropboxConfig, type OneDriveConfig, type S3Config, type StorageAdapter, type WebDavConfig } from "@saas/storage-adapters";
+import { BoxAdapter, type BoxConfig, DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, WebDavAdapter, type DriveConfig, type DropboxConfig, type OneDriveConfig, PCloudAdapter, type PCloudConfig, type S3Config, type StorageAdapter, type WebDavConfig } from "@saas/storage-adapters";
 import { conformanceChecks } from "@saas/storage-adapters/conformance";
 
 // The conformance suite against a real server or account. The storage
@@ -27,6 +27,8 @@ function build(provider: string, config: unknown): StorageAdapter {
       return new DropboxAdapter(config as DropboxConfig);
     case "box":
       return new BoxAdapter(config as BoxConfig);
+    case "pcloud":
+      return new PCloudAdapter(config as PCloudConfig);
     case "onedrive":
       return new OneDriveAdapter(config as OneDriveConfig);
     case "webdav":

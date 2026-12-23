@@ -1,4 +1,4 @@
-import { checkKey, failure, rangedResponse, rangeHeader, trimSlashes } from "./http.js";
+import { checkKey, failure, rangedResponse, rangeHeader, trimSlashes, streamedRequest } from "./http.js";
 import { sha256Hex, uriEncode } from "./sigv4.js";
 import {
   AdapterError,
@@ -219,35 +219,21 @@ export class WebDavAdapter implements StorageAdapter {
     await this.ensureFolders(path);
     const slash = path.lastIndexOf("/") + 1;
     const temp = `${path.slice(0, slash)}.pixelroll-upload-${crypto.randomUUID().slice(0, 13)}`;
-    // Workers send a Content-Length only for a stream of known length.
-    const Fixed = (globalThis as { FixedLengthStream?: new (n: number) => TransformStream<Uint8Array, Uint8Array> }).FixedLengthStream;
-    const pipe = Fixed ? new Fixed(opts.sizeBytes) : new TransformStream<Uint8Array, Uint8Array>();
-    const writer = pipe.writable.getWriter();
-    const init = { method: "PUT", redirect: "manual", headers: { authorization: this.auth, "content-type": opts.contentType }, body: pipe.readable, duplex: "half" };
-    const answer: Promise<Response> = this.fetchFn(this.urlOf(temp), init as RequestInit);
-    // An early refusal must stop the writes, which would otherwise wait for a reader that left.
-    const refused = answer.then(async (res) => {
-      if (!res.ok) throw await this.failed("upload", res);
-      return res;
-    });
-    refused.catch(() => undefined);
-    writer.closed.catch(() => undefined);
+    const upload = streamedRequest(
+      opts.sizeBytes,
+      (body) => this.fetchFn(this.urlOf(temp), { method: "PUT", redirect: "manual", headers: { authorization: this.auth, "content-type": opts.contentType }, body, duplex: "half" } as RequestInit),
+      async (res) => (res.ok ? null : this.failed("upload", res)),
+    );
     let sent = 0;
 
     return {
       partBytes: PART,
       write: async (part) => {
-        const wrote = writer.write(new Uint8Array(part));
-        wrote.catch(() => undefined);
-        // `refused` only settles before the end when the server gave up on the upload.
-        await Promise.race([wrote, refused.then(() => wrote)]);
+        await upload.write(part);
         sent += part.byteLength;
       },
       complete: async () => {
-        const closed = writer.close();
-        closed.catch(() => undefined);
-        await (await refused).body?.cancel();
-        await closed;
+        await (await upload.finish()).body?.cancel();
         const there = await this.head(temp);
         if (there?.sizeBytes !== sent) throw new AdapterError(this.provider, 502, `the server kept ${there?.sizeBytes ?? 0} of ${sent} bytes`, { code: "unavailable" });
         const res = await this.send("MOVE", this.urlOf(temp), { destination: this.urlOf(path), overwrite: "T" });
@@ -258,9 +244,7 @@ export class WebDavAdapter implements StorageAdapter {
         return done;
       },
       abort: async () => {
-        // Not awaited: it waits for a write that nobody may be reading any more.
-        writer.abort(new Error("aborted")).catch(() => undefined);
-        await answer.then((r) => r.body?.cancel()).catch(() => undefined);
+        await upload.abort();
         await this.delete(temp);
       },
     };
