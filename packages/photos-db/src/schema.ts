@@ -41,6 +41,8 @@ export const CONTROL_TABLES = {
   storage_rebalance: ["id", "tenant_id", "pool_id", "connection_id", "reason", "state", "after_id", "planned", "moved", "bytes", "freed", "asked_by", "started_at", "finished_at"],
   storage_drain: ["connection_id", "tenant_id", "copies", "started_at", "finished_at"],
   storage_connection_setting: ["connection_id", "tenant_id", "trash_days", "updated_at"],
+  storage_connection_lock: ["connection_id", "tenant_id", "object_lock", "asked_at"],
+  storage_transfer_shard: ["transfer_id", "tenant_id", "shard_index", "k", "m"],
   storage_scrub_scope: ["run_id", "tenant_id", "connection_id", "reason", "asked_by"],
   storage_scrub_finding: ["run_id", "replica_id", "tenant_id", "connection_id", "asset_id", "state", "found_at", "repaired_at"],
   storage_transfer_file: [
@@ -71,6 +73,8 @@ export const INDEX_TABLES = {
     "id", "tenant_id", "asset_id", "derivative_id", "connection_id", "path", "provider_checksum", "checksum_kind",
     "sha256", "size_bytes", "state", "locked_until", "shard_index", "encrypted", "verified_at", "created_at",
   ],
+  photos_erasure: ["asset_id", "tenant_id", "k", "m", "size_bytes", "sha256", "checksum_sha1", "sums", "created_at"],
+  photos_shard: ["id", "tenant_id", "asset_id", "shard_index", "connection_id", "path", "provider_checksum", "checksum_kind", "sha256", "size_bytes", "state", "verified_at", "created_at"],
   photos_copy_move: ["replica_id", "tenant_id", "asset_id", "connection_id", "to_connection_id", "rebalance_id", "size_bytes", "created_at"],
   photos_trash_file: ["id", "tenant_id", "connection_id", "path", "name", "size_bytes", "provider_checksum", "state", "deleted_at", "locked_until", "attempts", "error", "not_before"],
   photos_repair: ["asset_id", "tenant_id", "library_id", "risk", "held", "missing", "reason", "attempts", "not_before", "updated_at"],

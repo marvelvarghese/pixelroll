@@ -1,7 +1,7 @@
 import type { DownloadPlan } from "@saas/contracts/photos";
 import { extensionOf, offsetMinutes } from "@saas/media";
 import { Albums, readableAssets, type IndexScope, type TenantContext } from "@saas/photos-db";
-import type { AssetRow } from "./assets.js";
+import { sourcesOf, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { mediaOf } from "./media.js";
@@ -68,14 +68,14 @@ export async function archive(env: Env, ctx: TenantContext, s: IndexScope, items
   });
   if (files.reduce((n, f) => n + f.row.size_bytes, 0) > 4_000_000_000) return errorResponse("payload_too_large", "That file is too large for an archive; download it alone", 413, requestId);
   const names = eachOnce(files.map((f) => f.name));
-  const copies = await s.select<{ asset_id: string; connection_id: string; path: string }>("photos_replica", { asset_id: { in: files.map((f) => f.row.id) }, state: "ok" }, { columns: ["asset_id", "connection_id", "path"] });
+  const sources = await sourcesOf(s, files.map((f) => f.row.id));
   const body = zipStream(
     files.map(({ row }, i) => ({
       name: names[i]!,
       at: row.taken_at + (row.tz ? (offsetMinutes(row.tz) ?? 0) * 60_000 : 0),
       open: async () => {
-        const replicas = copies.filter((c) => c.asset_id === row.id).map((c) => ({ connectionId: c.connection_id, path: c.path }));
-        return replicas.length ? ((await readFirst(env.STORAGE_HUB_WORKER!, ctx.tenantId, replicas, requestId)).body as ReadableStream<Uint8Array> | null) : null;
+        const from = sources.get(row.id)!;
+        return from.replicas.length || from.shards ? ((await readFirst(env.STORAGE_HUB_WORKER!, ctx.tenantId, from, requestId)).body as ReadableStream<Uint8Array> | null) : null;
       },
     })),
   );

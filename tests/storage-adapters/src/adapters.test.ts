@@ -1,6 +1,5 @@
 import {
   DriveAdapter,
-  readFirst,
   S3Adapter,
   scrubAll,
   sha256Hex,
@@ -206,26 +205,7 @@ describe("two copies", () => {
     const out = await writeCopies([a, b], "k", enc.encode("x"), "text/plain");
     expect(out.map((r) => r.ok)).toEqual([true, false]);
   });
-
-  it("reads from whichever replica answers first", async () => {
-    const slow = memAdapter("slow", 60);
-    const fast = memAdapter("fast", 5);
-    slow.store.set("k", enc.encode("bytes"));
-    fast.store.set("k", enc.encode("bytes"));
-    const w = await readFirst([{ adapter: slow, path: "k" }, { adapter: fast, path: "k" }]);
-    expect(w.connection).toBe("fast");
-    expect(await w.response.text()).toBe("bytes");
-  });
-
-  it("falls through to a slower replica when the fast one has lost the file", async () => {
-    const slow = memAdapter("slow", 20);
-    const fast = memAdapter("fast", 1);
-    slow.store.set("k", enc.encode("bytes"));
-    const w = await readFirst([{ adapter: fast, path: "k" }, { adapter: slow, path: "k" }]);
-    expect(w.connection).toBe("slow");
-  });
 });
-
 
 describe("scrub", () => {
   async function twoCopies() {

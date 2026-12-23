@@ -126,6 +126,8 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
     s.deleteStatement("photos_replica", { derivative_id: made }),
     s.deleteStatement("photos_derivative", { id: made }),
     s.deleteStatement("photos_replica", { asset_id: ids }),
+    s.deleteStatement("photos_shard", { asset_id: ids }),
+    s.deleteStatement("photos_erasure", { asset_id: ids }),
     ...(await leaving(s, ids.in, now)),
     s.updateStatement("photos_asset_media", { motion_asset_id: ids }, { motion_asset_id: null }),
     ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_media", "photos_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),

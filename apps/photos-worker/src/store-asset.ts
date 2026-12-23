@@ -100,7 +100,7 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   }
   if (clip) await joinLivePhoto(s, { id: assetId, library_id: libraryId, owner_id: ownerId, kind, mime, taken_at: takenAt }, clip, now);
   await startPipeline(env, ctx.tenantId, assetId);
-  if (verified < stored.wanted) await askKeeper(env, ctx, requestId);
+  if (verified < stored.wanted || stored.lock || stored.shards) await askKeeper(env, ctx, requestId);
   await emit(env, ctx, "photos.asset.created", { kind: "photos_asset", id: assetId }, { assetId, libraryId, kind }, requestId);
   const [asset] = await assetViews(s, [(await s.first<AssetRow>("photos_asset", { id: assetId }))!]);
   return { asset: asset!, duplicate: false, failed: stored.failed };

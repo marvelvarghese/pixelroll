@@ -156,7 +156,7 @@ describe("a connection that loses its access", () => {
     globalThis.fetch = (async (u: string, i?: RequestInit) => (bucketHosts.push(new URL(u).host), new URL(u).host.includes("backblaze") ? xmlError(403, "InvalidAccessKeyId") : s3.fetchFn(u, i))) as typeof fetch;
     const hubBinding = { fetch: (u: string, i?: RequestInit) => hub(new Request(u, i), env as never) } as unknown as Fetcher;
     const read = async () => {
-      const res = await readFirst(hubBinding, tenant, [con, second].map((c) => ({ connectionId: c.id, path: "pixelroll/a.jpg" })), "r");
+      const res = await readFirst(hubBinding, tenant, { replicas: [con, second].map((c) => ({ connectionId: c.id, path: "pixelroll/a.jpg" })) }, "r");
       return [new Uint8Array(await res.arrayBuffer())[0], res.headers.get("x-pixelroll-replica")];
     };
     expect(await read()).toEqual([7, second.id]);

@@ -4,9 +4,11 @@ import { audit } from "./alerts.js";
 import { tenant, type Actor } from "./connections.js";
 import type { Env } from "./env.js";
 import { ASSET_COLUMNS, factsOf, type AssetRow } from "./facts.js";
+import { planOf } from "./dry-run.js";
 import { errorResponse, successResponse } from "./http.js";
+import { lockable } from "./lock.js";
 import { wakeKeeper } from "./keeper.js";
-import { groupsFor, layoutOf, parsePolicy, place, warnings, type Layout, type PolicyRules } from "./placement.js";
+import { groupsFor, layoutOf, parsePolicy, warnings, type Layout, type PolicyRules } from "./placement.js";
 
 // Policies (placement design §2, grand design §1.4): where a library's photos
 // go, as ordered rules. Any member may read them, because the owner of a library
@@ -47,6 +49,31 @@ const nameOf = (v: unknown): string | null => (typeof v === "string" && v.trim()
 const invalidRules = (problems: { at: string; problem: string }[], requestId: string) =>
   errorResponse("policy_invalid", problems.length === 1 ? `${problems[0]!.at}: ${problems[0]!.problem}` : `${problems.length} things in the rules need fixing`, 400, requestId, { problems });
 
+/**
+ * What stands against locking as these rules say, or null. Object Lock is set
+ * when a bucket is made, so each bucket is asked; and a lock that nobody can take
+ * off again is only accepted from somebody who said they know that.
+ */
+async function lockRefused(env: Env, ctx: TenantContext, policy: PolicyRules, layout: Layout, accepted: unknown, requestId: string): Promise<Response | null> {
+  const locks = policy.rules.flatMap((r, i) => (r.lock ? [{ at: `rules[${i}].lock`, ...r.lock }] : []));
+  const problems: { at: string; problem: string }[] = [];
+  for (const l of locks) {
+    let [able, asked] = [false, true];
+    for (const id of layout.pools.get(l.pool)?.members ?? []) {
+      if (layout.conns.find((c) => c.id === id)?.state !== "active") continue;
+      const on = await lockable(env, ctx, id, requestId).catch(() => null);
+      if (on === null) asked = false;
+      else if (on) able = true;
+    }
+    if (!able) problems.push({ at: `${l.at}.pool`, problem: asked ? "none of its connections is a bucket with Object Lock switched on" : "whether its connections have Object Lock could not be asked; try again when they answer" });
+  }
+  if (problems.length) return invalidRules(problems, requestId);
+  if (locks.some((l) => l.mode === "compliance") && accepted !== true) {
+    return errorResponse("confirmation_required", "A compliance lock cannot be taken off by anybody before its days are over, and the storage has to be paid for until then. Send acceptCompliance: true if that is what you want", 409, requestId);
+  }
+  return null;
+}
+
 export async function handlePolicies(request: Request, env: Env, org: string, actor: Actor, requestId: string): Promise<Response> {
   const ctx = await tenant(env, org, actor.id, requestId);
   if (ctx instanceof Response) return ctx;
@@ -62,6 +89,8 @@ export async function handlePolicies(request: Request, env: Env, org: string, ac
   if (b.isDefault !== undefined && typeof b.isDefault !== "boolean") return errorResponse("validation_failed", "isDefault: true or false", 400, requestId);
   const read = parsePolicy({ rules: b.rules }, layout.pools);
   if ("problems" in read) return invalidRules(read.problems, requestId);
+  const refused = await lockRefused(env, ctx, read.policy, layout, b.acceptCompliance, requestId);
+  if (refused) return refused;
   if (layout.policies.size >= MAX_POLICIES) return errorResponse("quota_exceeded", `A workspace has up to ${MAX_POLICIES} policies`, 409, requestId);
   const now = Date.now();
   const id = newId("plc", now);
@@ -102,6 +131,8 @@ export async function handlePolicy(request: Request, env: Env, org: string, id: 
   if (b.rules !== undefined) {
     const read = parsePolicy({ rules: b.rules }, layout.pools);
     if ("problems" in read) return invalidRules(read.problems, requestId);
+    const refused = await lockRefused(env, ctx, read.policy, layout, b.acceptCompliance, requestId);
+    if (refused) return refused;
     patch.rules = JSON.stringify(read.policy);
   }
   const stale = () => errorResponse("conflict", "This policy was changed meanwhile; look at it again", 409, requestId, { version: row.version });
@@ -152,9 +183,9 @@ async function dryRun(env: Env, ctx: TenantContext, layout: Layout, policy: Poli
   // As if nothing were stored yet, but as full as things are.
   const assets = rows.map((r): PlannedAsset => {
     const by = groupsFor(policy, factsOf(r, inAlbums.filter((a) => a.asset_id === r.id).map((a) => a.album_id)), layout.pools, layout.conns, now);
-    return { assetId: r.id, rule: by.rule, ...place(r.id, r.size_bytes, layout.conns, by.groups, by.spread) };
+    return { assetId: r.id, rule: by.rule, ...planOf(r.id, r.size_bytes, layout.conns, by, layout.pools) };
   });
   const byConnection: Record<string, number> = {};
-  for (const t of assets.flatMap((a) => a.targets)) byConnection[t] = (byConnection[t] ?? 0) + 1;
+  for (const t of assets.flatMap((a) => [...a.targets, ...(a.shards ?? []).filter((x) => x !== null)])) byConnection[t] = (byConnection[t] ?? 0) + 1;
   return { assets, byConnection, underReplicated: assets.filter((a) => a.underReplicated).length, spilled: assets.reduce((n, a) => n + a.spilled, 0), warnings: warnings(policy, layout.pools, layout.conns) };
 }

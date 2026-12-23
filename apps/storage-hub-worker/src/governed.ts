@@ -121,6 +121,16 @@ export function governed(a: StorageAdapter, run: <T>(work: () => Promise<T>) => 
     quota: () => run(() => a.quota()),
     ...(a.startUpload ? { startUpload: async (key, opts) => session(await run(() => a.startUpload!(key, opts))) } : {}),
     ...(a.changes ? { changes: (cursor) => run(() => a.changes!(cursor)) } : {}),
+    ...(a.lock
+      ? {
+          lock: {
+            enabled: () => run(() => a.lock!.enabled()),
+            get: (path) => run(() => a.lock!.get(path)),
+            set: (path, until, mode) => run(() => a.lock!.set(path, until, mode)),
+            recover: (path, checksum) => run(() => a.lock!.recover(path, checksum)),
+          },
+        }
+      : {}),
     // Signing happens here; the provider is not called.
     ...(a.presign ? { presign: (path, opts) => a.presign!(path, opts) } : {}),
   };

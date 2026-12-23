@@ -11,6 +11,7 @@ import {
   type GetOptions,
   type ListOptions,
   type ListPage,
+  type ObjectLock,
   type PresignOptions,
   type StorageAdapter,
   type StoredObject,
@@ -47,7 +48,8 @@ export function s3PartBytes(sizeBytes: number): number {
 export const S3_CAPABILITIES: AdapterCapabilities = {
   checksumKind: "etag",
   quotaApi: false,
-  objectLock: false,
+  // Where the bucket has it: `lock.enabled()` says.
+  objectLock: true,
   presign: true,
   uploadSession: true,
   delta: false,
@@ -296,6 +298,71 @@ export class S3Adapter implements StorageAdapter {
       region: this.cfg.region,
       amzDate: amzDateOf(this.now()),
     });
+  }
+
+  private withQuery(url: URL, params: Record<string, string>): URL {
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    url.search = url.search.replace(/\+/g, "%20");
+    return url;
+  }
+
+  readonly lock: ObjectLock = {
+    enabled: async () => {
+      const res = await this.send("GET", this.withQuery(new URL(this.bucketUrl()), { "object-lock": "" }));
+      if (res.ok) return text(await res.text(), "ObjectLockEnabled") === "Enabled";
+      // No such setting, or a server that has never heard of it.
+      if ([400, 404, 405, 501].includes(res.status)) return void (await res.body?.cancel()), false;
+      throw await this.failed("read the bucket's Object Lock", res);
+    },
+    get: async (path) => {
+      const res = await this.send("GET", this.withQuery(this.objectUrl(path), { retention: "" }));
+      if ([400, 404, 501].includes(res.status)) return void (await res.body?.cancel()), null;
+      if (!res.ok) throw await this.failed("read a lock", res);
+      const xml = await res.text();
+      const [mode, until] = [text(xml, "Mode")?.toLowerCase(), Date.parse(text(xml, "RetainUntilDate") ?? "")];
+      return Number.isFinite(until) && (mode === "governance" || mode === "compliance") ? { until, mode } : null;
+    },
+    set: async (path, until, mode) => {
+      const body = new TextEncoder().encode(`<Retention xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Mode>${mode.toUpperCase()}</Mode><RetainUntilDate>${new Date(until).toISOString()}</RetainUntilDate></Retention>`);
+      const md5 = btoa(String.fromCharCode(...(hashOf("md5", body).match(/../g) ?? []).map((h) => parseInt(h, 16))));
+      const res = await this.send("PUT", this.withQuery(this.objectUrl(path), { retention: "" }), body, { "content-md5": md5, "content-type": "application/xml" });
+      if (!res.ok) throw await this.failed("lock", res);
+      await res.body?.cancel();
+      const now = await this.lock.get(path);
+      if (!now || now.until < until - 1000) throw new AdapterError(this.provider, 502, "the lock is not on after it was set", { code: "unavailable" });
+      return now;
+    },
+    recover: async (path, providerChecksum) => {
+      const all = await this.versions(path);
+      const at = all.findIndex((v) => !v.marker && v.etag === providerChecksum);
+      if (at < 0) return false;
+      if (all.slice(0, at).every((v) => v.marker)) {
+        // Only deleted: with the marks taken away it is there again, and still locked.
+        for (const v of all.slice(0, at)) {
+          const res = await this.send("DELETE", this.withQuery(this.objectUrl(path), { versionId: v.id }));
+          if (!res.ok && res.status !== 404) throw await this.failed("take away a delete marker", res);
+          await res.body?.cancel();
+        }
+        return true;
+      }
+      // Written over: a copy of the old version goes on top. The new one is not locked yet.
+      const res = await this.send("PUT", this.objectUrl(path), undefined, { "x-amz-copy-source": `/${uriEncode(this.cfg.bucket, false)}/${uriEncode(path, true)}?versionId=${uriEncode(all[at]!.id, false)}` });
+      if (!res.ok) throw await this.failed("bring back a version", res);
+      const error = text(await res.text(), "Code");
+      if (error) throw new AdapterError(this.provider, 502, `bringing back a version failed (${error})`, { code: classify(200, `<Code>${error}</Code>`) ?? "unavailable" });
+      return true;
+    },
+  };
+
+  /** Every version of one file, newest first, and the marks that say it was deleted. */
+  private async versions(path: string): Promise<{ id: string; etag: string | null; marker: boolean }[]> {
+    const res = await this.send("GET", this.withQuery(new URL(this.bucketUrl()), { versions: "", prefix: path, "max-keys": "1000" }));
+    if (!res.ok) throw await this.failed("list versions", res);
+    // Versions and markers stand in one order, newest first within a key.
+    return [...(await res.text()).matchAll(/<(Version|DeleteMarker)>([\s\S]*?)<\/\1>/g)]
+      .filter((m) => text(m[2]!, "Key") === path)
+      .map((m) => ({ id: text(m[2]!, "VersionId") ?? "null", etag: unquote(text(m[2]!, "ETag")), marker: m[1] === "DeleteMarker", latest: text(m[2]!, "IsLatest") === "true", at: Date.parse(text(m[2]!, "LastModified") ?? "") || 0 }))
+      .sort((a, b) => Number(b.latest) - Number(a.latest) || b.at - a.at);
   }
 
   /** S3 has no quota call: usage comes from the ledger, the limit from the cap. */

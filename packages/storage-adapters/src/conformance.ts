@@ -262,6 +262,7 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
   );
 
   assert(a.capabilities.uploadSession === Boolean(a.startUpload), "capabilities.uploadSession does not match startUpload");
+  assert(a.capabilities.objectLock === Boolean(a.lock), "capabilities.objectLock does not match lock");
   assert(a.capabilities.presign === Boolean(a.presign), "capabilities.presign does not match presign");
 
   assert(a.capabilities.delta === Boolean(a.changes), "capabilities.delta does not match changes");
