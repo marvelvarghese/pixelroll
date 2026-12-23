@@ -53,7 +53,7 @@ function Trash({ orgId, slug }: { orgId: string; slug: string }) {
 
   return (
     <div className="space-y-4">
-      <PhotosHead slug={slug} title="Trash" description="Deleted for good after 30 days.">
+      <PhotosHead slug={slug} title="Trash" description="Restore within 30 days. Then they are deleted for good.">
         {count > 0 && (
           <>
             <Button variant="outline" disabled={busy} onClick={() => void all("restoreTrash")}>

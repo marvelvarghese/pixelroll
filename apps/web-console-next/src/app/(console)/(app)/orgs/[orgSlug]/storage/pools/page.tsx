@@ -326,7 +326,7 @@ function Rebalances({ all, names, manage, busy, canStart, onStart, onCancel }: {
           </ul>
         )}
       </CardContent>
-      <ConfirmDialog open={asking} onOpenChange={setAsking} title="Rebalance everything?" description="Copies move to where new photos would go. Each is checked before the old one is deleted. You can stop it." confirmLabel="Rebalance" destructive={false} onConfirm={async () => void (await onStart())} />
+      <ConfirmDialog open={asking} onOpenChange={setAsking} title="Rebalance everything?" description="Copies move to where new photos would go. Each is checked before the old one is deleted. It uses traffic. You can stop it." confirmLabel="Rebalance" destructive={false} onConfirm={async () => void (await onStart())} />
     </Card>
   );
 }

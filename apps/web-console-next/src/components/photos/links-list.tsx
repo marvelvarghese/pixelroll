@@ -33,7 +33,7 @@ export function NewLinkDialog({ orgId, to, what, onClose }: { orgId: string; to:
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{key ? "Your link is ready" : `Share ${what} with a link`}</DialogTitle>
-          <DialogDescription>{key ? "Anyone who has it can open it." : "Anyone who has it can open it."}</DialogDescription>
+          <DialogDescription>Anyone who has it can open it, without an account.</DialogDescription>
         </DialogHeader>
         {key ? (
           <MadeLink linkKey={key} onClose={onClose} />

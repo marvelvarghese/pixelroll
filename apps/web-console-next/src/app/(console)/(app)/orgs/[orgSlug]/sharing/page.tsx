@@ -70,7 +70,7 @@ function Partners({ orgId, slug }: { orgId: string; slug: string }) {
     <Card>
       <CardHeader>
         <CardTitle>Partners</CardTitle>
-        <CardDescription>They see your whole timeline, also new photos.</CardDescription>
+        <CardDescription>They see all your photos, also new ones. Not archived, locked or deleted ones.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6 text-sm">
         {partners.error && <LoadError what="your partners" error={partners.error} onRetry={partners.reload} stale={p !== null} />}
