@@ -39,6 +39,8 @@ export type ImportItemReason =
   /** The library has this very file. */
   | "in_library"
   | "in_trash"
+  /** Deleted where it comes from. */
+  | "trashed_there"
   /** The file is a photo in a library that is not this one. */
   | "in_use"
   /** The library would not take it; nothing more can be said. */
@@ -46,6 +48,10 @@ export type ImportItemReason =
   /** Another person's, and the import was not asked for those. */
   | "not_yours"
   | "unsupported_type"
+  /** The archive, or the file in it, is not what it says it is. */
+  | "damaged"
+  /** An archive with nothing of Google Photos in it. */
+  | "not_takeout"
   | "empty"
   | "source_gone"
   | "source_changed"
@@ -76,7 +82,17 @@ export interface NewImmichImport {
   /** Also albums other people share with the key's owner, with their photos in them. */
   sharedAlbums?: boolean;
 }
-export type NewPhotoImport = NewFolderImport | NewImmichImport;
+/**
+ * A Google Takeout whose ZIPs are in a folder on a connection: its photos are
+ * copied into this library with their dates, places, words and albums. The ZIPs
+ * stay as they are.
+ */
+export interface NewTakeoutImport {
+  kind: "takeout";
+  connectionId: string;
+  folder: string;
+}
+export type NewPhotoImport = NewFolderImport | NewImmichImport | NewTakeoutImport;
 
 /** GET …/photos/imports/sources: what can be imported from, and what each asks for. */
 export interface ImportSourceManifest {

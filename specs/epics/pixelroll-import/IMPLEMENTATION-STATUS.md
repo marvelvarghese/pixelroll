@@ -7,7 +7,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXM0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXM1 — Adopt existing folders | Built; not yet on stage; 10,000 photos on a real Drive are the owner's to try (below) | |
 | PXM2 — Immich server import | Built, and tried against a real Immich 4.0.1; not yet on stage | |
-| PXM3 — Google Takeout and Picker | | |
+| PXM3 — Google Takeout and Picker | Takeout built; not yet on stage | |
 
 ## As built
 - **PXM-1, adopting a folder.** `POST …/photos/libraries/{lib}/imports` with a connection and a folder. The file index says what is there; each photo and video is read once, to its end, for its hashes, and becomes a photo whose first copy is that file. Placement then makes the other copies its policy wants. Nothing on the connection is moved, renamed or changed; thumbnails go under `.photos/`, or on other storage where the connection only reads.
@@ -16,6 +16,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXM-2, the server and its key.** `GET …/photos/imports/sources` describes what can be imported from; `…/imports:check` asks a server its version, whose key it is, what the key lacks and how much is there. The address must be https to a public host name, is checked before every call, and a redirect is not followed. The key is with integrations-worker, encrypted, in a table of its own; it is erased when the import is done or undone, or a month after it stopped.
 - **PXM-3, an Immich server.** The key owner's timeline and archive, albums, tags, named people, favourites, live photos, and the dates, places, descriptions and stars that differ from what the file says; those are kept as a person's own changes, so processing a photo again does not undo them. A file here already is known by its SHA-1 and not fetched. Files over 24 MB go through a large upload and are taken up where they were cut off. Run again, an import fills the album it made before.
 - **PXM-3, other people's photos.** Those in the key owner's albums are listed as `not_yours`, unless the person asks for shared albums. Locked photos are not seen by any key, and the server's trash is left alone.
+- **PXM-4, a Google Takeout.** The ZIPs of an export in a folder on a connection, read by range where they are and left as they are. Lists of files are read from all of them first, so a photo, its sidecar and its album may each be in another ZIP. Dates, places, descriptions, favourites, archive, people (as tags) and albums come from the sidecars, under every name Google is known to give them. Locked photos stay locked; those in Google's trash stay behind. A photo that is in a year's folder and in albums comes once.
+- **PXM-4, archives nobody should trust.** A name in a ZIP is never a place to write to; every offset and size is checked against the archive; a file is unpacked no further than its stated size, and one up to 24 MB must match its checksum. A bad file or ZIP is listed as `damaged` and the rest goes on.
 - **PXM-1, not in the way.** Reads go at background pace, and an import waits while 200 photos of the library are still to be processed.
 
 ## How it was tested
@@ -23,12 +25,18 @@ On SQLite with both real Workers, their Durable Objects and the Workflow's steps
 
 The Immich import was also run against a real Immich 4.0.1 with 49 generated photos and videos (albums, a shared album, a live photo, archive, a favourite, tags, a named person, edited dates and places, a 59 MB video, a locked and a trashed photo): every one that should come came, each with two copies, and a second run added nothing. The suite uses a stand-in that answers as that server did.
 
+The Takeout import was run on archives made for the tests (split, ZIP64, hostile, cut short) and on one of 1,500 photos written by another ZIP library. No export of a real Google account was at hand: the sidecar names are from public descriptions of them.
+
 ## Open for the owner
 - **PXM1: a real Drive.** Needs the OAuth app of PXH-4 with `full` access. Adopt a folder of 10,000 photos, see them in the timeline, and see in Drive that the originals are where they were.
 
 - **PXM2: a server of your own on stage.** Needs a storage connection there, and an Immich server that the internet can reach.
 
+- **PXM3: a real Takeout.** Export a test account's Google Photos as ZIP files into a folder on a connection, import it, and compare dates and albums.
+
 ## Departures from the design
+- **A large file in a Takeout is not checked against its ZIP's checksum**, only its size: it goes straight through, and a cut-off one goes on in the middle.
+- **`.tgz` exports are not read**, because a compressed tar cannot be read by range.
 - **People come as tags** (`People/Ann`). A person here is made of faces a model in this workspace found; faces found by another server cannot be compared with them.
 - **Undoing leaves the albums an import made**, empty until their photos are taken back from the trash.
 - **Photos in Immich's locked folder stay behind.** Its API shows them to no key.

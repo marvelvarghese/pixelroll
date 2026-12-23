@@ -1,4 +1,5 @@
 import { safeEndpoint } from "../ai/safe-endpoint.js";
+import { SourceError } from "./job.js";
 
 // An Immich server as an import sees it (PXM-2): read-only calls, with a key a
 // person made there. The address was typed in, so it is checked before every
@@ -7,24 +8,6 @@ import { safeEndpoint } from "../ai/safe-endpoint.js";
 //
 // Written against Immich 4.0.1's own API description, and tried against a real
 // server. Versions 2 and later have every call used here.
-
-export type SourceCode =
-  /** It does not answer, or says it cannot now. */
-  | "unavailable"
-  /** The key is not taken, or may not do this. */
-  | "refused"
-  | "not_found"
-  /** Whatever answers there is not Immich, or not one this can read. */
-  | "unsupported";
-
-export class SourceError extends Error {
-  constructor(
-    readonly code: SourceCode,
-    readonly status: number | null = null,
-  ) {
-    super(`source: ${code}${status ? ` (${status})` : ""}`);
-  }
-}
 
 export interface ImmichAsset {
   id: string;

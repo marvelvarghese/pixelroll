@@ -1,5 +1,6 @@
 import type { ImmichCheck, ImportSourceManifest } from "@saas/contracts/photos-imports";
-import { ImmichClient, OLDEST_MAJOR, OPTIONAL, REQUIRED, SourceError } from "./immich-client.js";
+import { ImmichClient, OLDEST_MAJOR, OPTIONAL, REQUIRED } from "./immich-client.js";
+import { SourceError } from "./job.js";
 
 // What an Immich server is as a source: what the console asks for, and how a
 // server and a key are tried before anything is imported (import design §4;
