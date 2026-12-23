@@ -424,3 +424,24 @@ describe("pCloud OAuth", () => {
     expect((await finish(platformDb().d1, "", { result: 2012, error: "Invalid code" })).back.get("connectError")).toBe("exchange_failed");
   });
 });
+
+describe("Azure Blob custody", () => {
+  const key = Buffer.alloc(64, 7).toString("base64");
+  const sas = "?sv=2021-12-02&sr=c&sp=racwdl&se=2099-01-01T00%3A00%3A00Z&sig=a%2Bb%3D";
+  const good = { url: "https://acc.blob.core.windows.net/", account: "acc", container: "my-photos", accountKey: key };
+
+  it.each([["an account key", key], ["a SAS token", sas]])("keeps %s, and shows only where it is for", async (_n, accountKey) => {
+    const { raw, d1 } = platformDb();
+    const out = await data(await handleStoreCredential(post({ orgId: ORG, actorId: "u", provider: "azure-blob", credentials: { ...good, accountKey } }), env(d1), "r"));
+    expect(out.facts).toEqual({ url: "https://acc.blob.core.windows.net", account: "acc", container: "my-photos" });
+    expect(JSON.stringify(raw.prepare("SELECT * FROM integrations_storage_grants").all())).not.toContain(accountKey.slice(-12));
+    expect(await data(await handleMintCredential(String(out.ref), post({ orgId: ORG }), env(d1), "r"))).toMatchObject({ kind: "account_key", provider: "azure-blob", container: "my-photos", accountKey });
+  });
+
+  it("says which field is wrong", async () => {
+    const bad = { url: "https://acc.blob.core.windows.net/?sig=x", account: "Acc!", container: "-photos", accountKey: "short" };
+    const res = await handleStoreCredential(post({ orgId: ORG, actorId: "u", provider: "azure-blob", credentials: bad }), env(platformDb().d1), "r");
+    const { error } = (await res.json()) as { error: { details: { fields: Record<string, unknown> } } };
+    expect([res.status, Object.keys(error.details.fields).sort()]).toEqual([400, ["account", "accountKey", "container", "url"]]);
+  });
+});

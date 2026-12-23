@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-15
+  title: "Azure Blob adapter"
+spec:
+  goal: "An Azure Blob container can be connected as photo storage, with a credential limited to that container, and with the same guarantees as the other providers."
+  affects:
+    - ".github/workflows/storage-conformance.yml"
+    - "apps/integrations-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/storage-adapters/**"
+    - "tests/**"
+    - "docs/self-host/**"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "The Azure Blob adapter passes the conformance suite on Azurite in CI, with an account key and with a SAS token for one container."
+    - "Every block of a large file is checked by its MD5 as it arrives."
+    - "A SAS token that has ended trips the connection, and it is reconnected by typing only a new token."
+    - "The credential is kept encrypted, and only the address, account and container are shown."
+    - "The conformance suite passes on stage with a real account (open for the owner)."
+  gates: []
