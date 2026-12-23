@@ -46,9 +46,35 @@ describe("Immich surface", () => {
     expect(await body(r)).toEqual({ message: "This server is paused. Ask its owner to resume it." });
   });
 
-  it("has no /.well-known/immich (the app then uses <address>/api) and nothing outside /api", async () => {
+  // What the app does with a typed address (mobile/lib/services/api.service.dart,
+  // the same in v4.0.0 and v4.0.1): it asks for .well-known/immich, and without
+  // an answer keeps the address as typed. Only its ping adds `/api` by itself.
+  it.each(["https://gw.test/s/home", "https://gw.test/s/home/", "https://gw.test/s/home/api"])("the app finds the API from %s", async (typed) => {
     const call = await world();
-    expect((await call("/s/home/.well-known/immich")).status).toBe(404);
+    const get = (url: string) => call(new URL(url).pathname);
+    let endpoint = typed.replace(/\/+$/, "");
+    const found = await get(`${endpoint}/.well-known/immich`);
+    if (found.status === 200) {
+      const said = String(((await found.json()) as { api: { endpoint: string } }).api.endpoint);
+      endpoint = (said.startsWith("/") ? endpoint + said : said).replace(/\/+$/, "");
+    }
+    expect(await body(await get(`${endpoint.endsWith("/api") ? endpoint : `${endpoint}/api`}/server/ping`))).toEqual({ res: "pong" });
+    expect(await body(await get(`${endpoint}/server/version`))).toMatchObject({ major: 4 });
+    expect((await call(`${new URL(endpoint).pathname}/auth/login`, { method: "POST", body: "{}" })).status).toBe(400);
+  });
+
+  // Immich's CLI (packages/cli/src/utils.ts) resolves both against the address
+  // it is given, so a bare `/api` would send it to the host's root.
+  it.each(["https://gw.test/s/home/", "https://gw.test/s/home/api"])("Immich's CLI finds the API from %s", async (typed) => {
+    const call = await world();
+    const said = (await body(await call(new URL(".well-known/immich", typed).pathname))) as { api: { endpoint: string } };
+    expect(new URL(said.api.endpoint, typed).href).toBe("https://gw.test/s/home/api");
+  });
+
+  it("has no /.well-known/immich for a server that is not there, and nothing else outside /api", async () => {
+    const call = await world();
+    expect((await call("/s/nobody/.well-known/immich")).status).toBe(404);
+    expect((await call("/s/home/.well-known/immich", { method: "POST" })).status).toBe(404);
     expect((await call("/s/home/other")).status).toBe(404);
   });
 
