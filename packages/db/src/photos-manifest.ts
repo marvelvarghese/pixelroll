@@ -327,8 +327,15 @@ export const photosIndexManifest: MigrationManifest = {
       id: "photos_index_070_imports",
       context: "photos",
       path: "photos-index/070_imports/up.sql",
-      checksum: "5ef6eb5d36b732ccdd11d331b9afe6ac80c1cacab4eedcfa3b45fe082a4b9c5d",
+      checksum: "366f1f30f7a28bbc8e5e20cbb89be221a4308f25145bc93b1e6397fb99fe6d36",
       description: "Imports, what each found and what became of it, and files that belong to the person",
+    },
+    {
+      id: "photos_index_071_import_sets",
+      context: "photos",
+      path: "photos-index/071_import_sets/up.sql",
+      checksum: "531d805477829dde9f4fecfae01d07221e998482de716387c4b6927d9d56ce8b",
+      description: "Albums and tags an import found, who is in them, and the albums here they became",
     },
   ],
 };

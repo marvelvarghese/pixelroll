@@ -72,7 +72,7 @@ export interface UploadStatus {
 }
 
 export type UploadOp =
-  | { op: "open"; who: { tenantId: string; connectionId: string }; key: string; sizeBytes: number; contentType: string; reservationId: string | null; origin?: string; source?: { connectionId: string; ref: string }; exclusive?: boolean; other?: boolean }
+  | { op: "open"; who: { tenantId: string; connectionId: string }; key: string; sizeBytes: number; contentType: string; reservationId: string | null; origin?: string; source?: { connectionId: string; ref: string }; exclusive?: boolean; other?: boolean; background?: boolean }
   /** `quiet`: stops a request that is still writing first, so that the answer stays true. */
   | { op: "status"; quiet?: boolean }
   | { op: "links"; parts: number[] }
@@ -116,6 +116,8 @@ interface Saved {
   /** Addresses were given out, so the provider may hold more than this knows. */
   linked: boolean;
   direct: boolean;
+  /** Nobody waits for it: a person's own uploads go first (PXM-3). */
+  background?: boolean;
   /**
    * The space, from the start until the upload has ended: only a file that is
    * somebody's (a photo's, or a copy a person asked for) counts as used, and
@@ -306,7 +308,7 @@ export class UploadSession extends DurableObject<Env> {
   }
 
   private async provider(s: Saved): Promise<{ adapter: StorageAdapter; uploads: ResumableUploads }> {
-    const { adapter } = await connectionAdapter(this.env, await this.context(s), s.who.connectionId, `upload_${s.upload.key.split("/").pop()}`, { minSeconds: LIFE_SECONDS });
+    const { adapter } = await connectionAdapter(this.env, await this.context(s), s.who.connectionId, `upload_${s.upload.key.split("/").pop()}`, { minSeconds: LIFE_SECONDS, ...(s.background ? { priority: PRIORITY.background } : {}) });
     if (!adapter.resumable) throw new UploadError(409, "large_upload_unsupported", "This storage takes no large uploads");
     return { adapter, uploads: adapter.resumable };
   }
@@ -315,13 +317,13 @@ export class UploadSession extends DurableObject<Env> {
     if (await this.load()) throw new UploadError(409, "conflict", "This upload is open already");
     const ctx = await contextForTenant(this.env, op.who.tenantId, "internal:upload-session");
     if (!ctx) throw new UploadError(404, "tenant_not_found", "No such tenant");
-    const { adapter } = await connectionAdapter(this.env, ctx, op.who.connectionId, "upload_open");
+    const { adapter } = await connectionAdapter(this.env, ctx, op.who.connectionId, "upload_open", op.background ? { priority: PRIORITY.background } : {});
     if (!adapter.resumable || op.sizeBytes > adapter.resumable.maxBytes) throw new UploadError(409, "large_upload_unsupported", "This storage does not take a file this large");
     const only = op.exclusive ? { exclusive: true } : {};
     const upload = { ...(await adapter.resumable.open(op.key, { sizeBytes: op.sizeBytes, contentType: op.contentType, ...(op.origin ? { origin: op.origin } : {}), ...only })), ...only };
     this.memory = {
       who: op.who, source: op.source ? { connectionId: op.source.connectionId, ref: op.source.ref, seen: null } : null, phase: "open", upload, offset: 0, tail: 0, hashes: Hashing.start(adapter.capabilities.checksumKind).save(), linked: false, direct: Boolean(adapter.resumable.links) && !op.source,
-      reservationId: op.reservationId, reservedUntil: Date.now() + RESERVED_MS, other: op.other === true, claimed: null, publishing: false, stored: null, remove: null, read: null, file: null, error: null, untidy: true, attempts: 0, expiresAt: Date.now() + UPLOAD_DAYS * DAY,
+      ...(op.background ? { background: true } : {}), reservationId: op.reservationId, reservedUntil: Date.now() + RESERVED_MS, other: op.other === true, claimed: null, publishing: false, stored: null, remove: null, read: null, file: null, error: null, untidy: true, attempts: 0, expiresAt: Date.now() + UPLOAD_DAYS * DAY,
     };
     await this.save();
     await this.ctx.storage.setAlarm(op.source ? Date.now() : this.memory.expiresAt);

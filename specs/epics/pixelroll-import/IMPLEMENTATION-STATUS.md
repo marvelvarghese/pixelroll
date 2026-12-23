@@ -6,22 +6,32 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 |---|---|---|
 | PXM0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXM1 — Adopt existing folders | Built; not yet on stage; 10,000 photos on a real Drive are the owner's to try (below) | |
-| PXM2 — Immich server import | | |
+| PXM2 — Immich server import | Built, and tried against a real Immich 4.0.1; not yet on stage | |
 | PXM3 — Google Takeout and Picker | | |
 
 ## As built
 - **PXM-1, adopting a folder.** `POST …/photos/libraries/{lib}/imports` with a connection and a folder. The file index says what is there; each photo and video is read once, to its end, for its hashes, and becomes a photo whose first copy is that file. Placement then makes the other copies its policy wants. Nothing on the connection is moved, renamed or changed; thumbnails go under `.photos/`, or on other storage where the connection only reads.
-- **PXM-1, whose file it is.** `photos_adopted_file` names every file taken in this way. Deleting the photo for good, emptying the trash, replacing its file, draining, rebalancing, repairing, changed roles and undoing all leave it where it is; `assets:delete`, `trash:empty` and a replace say how many (`filesLeft`). It moves only when a person moves that file themselves, and it is theirs in the new place too.
+- **PXM-1, whose file it is.** `photos_adopted_file` names every file taken in this way. Deleting the photo for good, emptying the trash, replacing its file, draining, rebalancing, repairing, changed roles and undoing all leave it where it is; `assets:delete`, `trash:empty` and a replace say how many, if any (`filesLeft`). It moves only when a person moves that file themselves, and it is theirs in the new place too.
 - **PXM-1, stopping and going on.** `:cancel`, `:resume`, `:undo` (what was added goes to the trash). Tested by killing the import before and after each of its database calls and requests: it always ended with each file one photo and every file as it was.
+- **PXM-2, the server and its key.** `GET …/photos/imports/sources` describes what can be imported from; `…/imports:check` asks a server its version, whose key it is, what the key lacks and how much is there. The address must be https to a public host name, is checked before every call, and a redirect is not followed. The key is with integrations-worker, encrypted, in a table of its own; it is erased when the import is done or undone, or a month after it stopped.
+- **PXM-3, an Immich server.** The key owner's timeline and archive, albums, tags, named people, favourites, live photos, and the dates, places, descriptions and stars that differ from what the file says; those are kept as a person's own changes, so processing a photo again does not undo them. A file here already is known by its SHA-1 and not fetched. Files over 24 MB go through a large upload and are taken up where they were cut off. Run again, an import fills the album it made before.
+- **PXM-3, other people's photos.** Those in the key owner's albums are listed as `not_yours`, unless the person asks for shared albums. Locked photos are not seen by any key, and the server's trash is left alone.
 - **PXM-1, not in the way.** Reads go at background pace, and an import waits while 200 photos of the library are still to be processed.
 
 ## How it was tested
 On SQLite with both real Workers, their Durable Objects and the Workflow's steps, against S3 servers in memory. Each protection of the person's file was switched off in turn to see a test fail.
 
+The Immich import was also run against a real Immich 4.0.1 with 49 generated photos and videos (albums, a shared album, a live photo, archive, a favourite, tags, a named person, edited dates and places, a 59 MB video, a locked and a trashed photo): every one that should come came, each with two copies, and a second run added nothing. The suite uses a stand-in that answers as that server did.
+
 ## Open for the owner
 - **PXM1: a real Drive.** Needs the OAuth app of PXH-4 with `full` access. Adopt a folder of 10,000 photos, see them in the timeline, and see in Drive that the originals are where they were.
 
+- **PXM2: a server of your own on stage.** Needs a storage connection there, and an Immich server that the internet can reach.
+
 ## Departures from the design
+- **People come as tags** (`People/Ann`). A person here is made of faces a model in this workspace found; faces found by another server cannot be compared with them.
+- **Undoing leaves the albums an import made**, empty until their photos are taken back from the trash.
+- **Photos in Immich's locked folder stay behind.** Its API shows them to no key.
 - **A Workflow instance does twelve steps and hands over to a new one.** One instance may make 10,000 requests.
 - **An import is its starter's alone.** The design does not say who sees one. It shows the names of files in someone's storage.
 - **An adopted file is never locked** (Object Lock), because its owner could not delete it any more. A photo whose only copy in the rule's pool is the adopted file has no lock.

@@ -9,7 +9,11 @@ import { PIPELINE } from "../pipeline.js";
 import { askKeeper } from "../placement.js";
 import { mayErase, move } from "../trash.js";
 import { folder } from "./folder.js";
+import { immich } from "./immich.js";
+import { SourceError } from "./immich-client.js";
 import { Halt, type Cursor, type ImportRow, type Job, type Outcome, type Source } from "./job.js";
+import { forgetKey } from "./keys.js";
+import { fillSets } from "./sets.js";
 
 // The import Workflow (import design §1; PXM-1). Everything about an import is
 // in its rows, so a Workflow instance only says "go on": it does a bounded piece
@@ -19,6 +23,7 @@ import { Halt, type Cursor, type ImportRow, type Job, type Outcome, type Source 
 //
 //   find   what there is, a page at a time, as items
 //   take   the items, some at a time
+//   sets   the albums and tags they were in
 //   undo   what was added goes into the trash
 
 export interface ImportParams {
@@ -28,7 +33,7 @@ export interface ImportParams {
   leg: number;
 }
 
-const SOURCES: Partial<Record<ImportKind, Source>> = { folder };
+const SOURCES: Partial<Record<ImportKind, Source>> = { folder, immich };
 
 /** Steps of work in one instance: at some 700 requests each, well under the 10,000 it may make. */
 const STEPS = 12;
@@ -41,6 +46,8 @@ const WAITS = 50;
 const UNDO = 200;
 /** One that said nothing for this long has lost its Workflow. */
 const LOST_MS = 3 * HOUR;
+
+const AFTER: Record<string, string> = { find: "take", take: "sets" };
 
 const waitFor = (waits: number): number => Math.min(HOUR, 30_000 * 2 ** Math.min(waits, 7));
 
@@ -66,19 +73,22 @@ export async function advance(env: Env, p: Pick<ImportParams, "tenantId" | "impo
   if (!["owner", "editor"].includes(o.viewer.libraries.get(row.library_id) ?? "")) return stop("library_forbidden");
   // What comes to an encrypted library is encrypted in its owner's app, and an import cannot do that. Asked each time: it may have become one.
   if ((await encryptedOf(env, ctx, [row.library_id])).size) return stop("encryption_required");
-  const no = await source.allowed(j);
   let out: Outcome;
-  if (no === "unknown" || no === "connection_paused") out = { next: "wait", ms: 0, ...(no === "unknown" ? {} : { problem: no }) };
-  else if (no) return stop(no);
-  else if (row.phase === "find") out = await source.find(j);
-  else if (await busy(s, row.library_id, now)) out = { next: "wait", ms: BACKLOG_WAIT_MS, progress: true };
+  if (row.phase === "sets") out = await fillSets(j);
   else {
-    out = await source.take(j).catch((err: unknown) => {
-      if (err instanceof Halt) return err.outcome;
-      throw err;
-    });
-    // Their copies are looked after once for all of them.
-    await askKeeper(env, ctx, o.requestId);
+    const work = await source(j);
+    if (work === "unknown" || work === "connection_paused") out = { next: "wait", ms: 0, ...(work === "unknown" ? {} : { problem: work }) };
+    else if (typeof work === "string") return stop(work);
+    else if (row.phase === "find") out = await work.find().catch(silent);
+    else if (await busy(s, row.library_id, now)) out = { next: "wait", ms: BACKLOG_WAIT_MS, progress: true };
+    else {
+      out = await work.take().catch((err: unknown) => {
+        if (err instanceof Halt) return err.outcome;
+        throw err;
+      });
+      // Their copies are looked after once for all of them.
+      await askKeeper(env, ctx, o.requestId);
+    }
   }
 
   if (out.next === "stop") return stop(out.problem);
@@ -88,15 +98,24 @@ export async function advance(env: Env, p: Pick<ImportParams, "tenantId" | "impo
     await save({ waits, problem: out.problem ?? null });
     return { end: false, waitMs: out.ms || waitFor(waits) };
   }
-  if (out.next === "more" || row.phase === "find") {
-    await save({ waits: 0, problem: null, ...(out.next === "done" ? { phase: "take", cursor: JSON.stringify({ other: j.cursor.other ?? 0 }) } : {}) });
+  const after = AFTER[row.phase];
+  if (out.next === "more" || after) {
+    await save({ waits: 0, problem: null, ...(out.next === "done" ? { phase: after!, cursor: JSON.stringify({ other: j.cursor.other ?? 0 }) } : {}) });
     return { end: false, waitMs: 0 };
   }
   if ((await save({ state: "done", waits: 0, problem: null, finished_at: Date.now() })) > 0) {
     const n = await importCounts(env, ctx, row.id);
     await emit(env, ctx, "photos.import.completed", { kind: "photos_import", id: row.id }, { importId: row.id, libraryId: row.library_id, kind: row.kind, added: n.added ?? 0, duplicate: n.duplicate ?? 0, skipped: n.skipped ?? 0, failed: n.failed ?? 0 }, o.requestId);
+    await forgetKey(env, ctx, row, o.requestId);
   }
   return END;
+}
+
+/** A source that failed while it was looked through. */
+function silent(err: unknown): Outcome {
+  if (!(err instanceof SourceError)) throw err;
+  if (err.code === "unavailable") return { next: "wait", ms: 0, problem: "source_unavailable" };
+  return { next: "stop", problem: err.code === "refused" ? "source_refused" : "source_unavailable" };
 }
 
 async function busy(s: IndexScope, libraryId: string, now: number): Promise<boolean> {
@@ -108,7 +127,11 @@ async function undo(j: Job, save: (patch: Record<string, string | number | null>
   const { o, row } = j;
   const { s } = o;
   const items = await s.select<{ ref: string; asset_id: string }>("photos_import_item", { import_id: row.id, state: "added" }, { columns: ["ref", "asset_id"], orderBy: [["ref", "asc"]], limit: UNDO });
-  if (items.length === 0) return (await save({ state: "undone", waits: 0, problem: null, finished_at: Date.now() })), END;
+  if (items.length === 0) {
+    await save({ state: "undone", waits: 0, problem: null, finished_at: Date.now() });
+    await forgetKey(o.env, o.ctx, row, o.requestId);
+    return END;
+  }
   const rows = await s.select<AssetRow>("photos_asset", { id: { in: items.map((i) => i.asset_id) }, trashed_at: null });
   await move(o, rows.filter((r) => mayErase(o, r)), true);
   await s.update("photos_import_item", { import_id: row.id, state: "added", ref: { in: items.map((i) => i.ref) } }, { state: "undone", updated_at: Date.now() });
@@ -155,7 +178,10 @@ export class ImportWorkflow extends WorkflowEntrypoint<Env, ImportParams> {
   }
 }
 
-/** Once a day: imports whose Workflow was lost are taken up again. */
+/** A key is kept this long for an import that stopped and may be resumed. */
+const KEY_MS = 30 * 24 * HOUR;
+
+/** Once a day: imports whose Workflow was lost are taken up again, and keys nobody needs are erased. */
 export async function sweepImports(env: Env, now = Date.now()): Promise<number> {
   if (!env.IMPORTS) return 0;
   let started = 0;
@@ -167,6 +193,9 @@ export async function sweepImports(env: Env, now = Date.now()): Promise<number> 
       if ((await s.update("photos_import", { id: r.id, run: r.run, state: r.state }, { run: r.run + 1, updated_at: now })) === 0) continue;
       await startImport(env, { tenantId, importId: r.id, run: r.run + 1, leg: 1 });
       started++;
+    }
+    for (const r of await s.select<ImportRow>("photos_import", { credential_ref: { not: null }, state: { in: ["done", "undone", "failed", "cancelled"] } }, { limit: 50, orderBy: [["updated_at", "asc"]] })) {
+      if (r.state === "done" || r.state === "undone" || r.updated_at < now - KEY_MS) await forgetKey(env, ctx, r, `sweep_${r.id}`);
     }
   }
   return started;
