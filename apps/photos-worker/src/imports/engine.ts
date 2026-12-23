@@ -10,10 +10,10 @@ import { askKeeper } from "../placement.js";
 import { mayErase, move } from "../trash.js";
 import { folder } from "./folder.js";
 import { immich } from "./immich.js";
-import { SourceError } from "./immich-client.js";
-import type { Cursor, ImportRow, Job, Outcome, Source } from "./job.js";
+import { SourceError, type Cursor, type ImportRow, type Job, type Outcome, type Source } from "./job.js";
 import { forgetKey } from "./keys.js";
 import { fillSets } from "./sets.js";
+import { takeout } from "./takeout.js";
 
 // The import Workflow (import design §1; PXM-1). Everything about an import is
 // in its rows, so a Workflow instance only says "go on": it does a bounded piece
@@ -33,7 +33,7 @@ export interface ImportParams {
   leg: number;
 }
 
-const SOURCES: Partial<Record<ImportKind, Source>> = { folder, immich };
+const SOURCES: Partial<Record<ImportKind, Source>> = { folder, immich, takeout };
 
 /** Steps of work in one instance: at some 700 requests each, well under the 10,000 it may make. */
 const STEPS = 12;

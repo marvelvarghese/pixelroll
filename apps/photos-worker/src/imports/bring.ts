@@ -9,9 +9,8 @@ import { StorageCallError, storeOriginal, uploadContent } from "../storage-clien
 import { fileDeletes } from "../trash.js";
 import { filenameOf } from "../upload.js";
 import { bring as inStep, complete, startUpload, type Now, type UploadRow } from "../uploads.js";
-import { SourceError } from "./immich-client.js";
 import { known, notNow, settle } from "./items.js";
-import type { ItemRow, Job, Outcome } from "./job.js";
+import { SourceError, type ItemRow, type Job, type Outcome } from "./job.js";
 import { differing, possible, type Said } from "./words.js";
 
 // Copying a file from where it is into a library (PXM-3), for every source that
@@ -27,6 +26,11 @@ export interface Detail extends Said {
   mime?: string;
   favourite?: boolean;
   archived?: boolean;
+  locked?: boolean;
+  /** Its name, where the item's is not the whole of it. */
+  filename?: string;
+  /** When it was taken as far as anyone can tell, for a file that does not say. */
+  guess?: number;
   folder?: string;
   /** What the source calls its moving half, for a live photo. */
   clip?: string;
@@ -38,6 +42,8 @@ export interface Detail extends Said {
 export interface Remote {
   /** Its bytes from `offset`; all of the rest without a length. */
   open(offset: number, length?: number): Promise<Response>;
+  /** Each opening reads it from its start, so all that is missing is asked for at once. */
+  whole?: boolean;
 }
 
 export type Did =
@@ -94,11 +100,11 @@ const update = (j: Job, item: ItemRow, patch: Record<string, string | number | n
 function aboutOf(j: Job, item: ItemRow, d: Detail, mime: string, meta: MediaMetadata | null): About {
   return {
     mime,
-    name: filenameOf(new Headers({ "x-pixelroll-filename": encodeURIComponent(item.name) })),
-    takenAt: d.takenAt !== undefined && possible(d.takenAt) ? d.takenAt : (meta?.takenAt ?? j.row.created_at),
+    name: filenameOf(new Headers({ "x-pixelroll-filename": encodeURIComponent(d.filename ?? item.name) })),
+    takenAt: d.takenAt !== undefined && possible(d.takenAt) ? d.takenAt : (meta?.takenAt ?? d.guess ?? j.row.created_at),
     folder: folderPath(d.folder ? encodeURIComponent(d.folder) : null),
     favourite: d.favourite === true, deviceId: null, deviceAssetId: null,
-    ...(d.archived ? { visibility: "archive" as const } : {}),
+    ...(d.locked ? { visibility: "locked" as const } : d.archived ? { visibility: "archive" as const } : {}),
     edits: differing(d, meta),
   };
 }
@@ -193,7 +199,14 @@ async function large(j: Job, item: ItemRow, d: Detail, mime: string, remote: Rem
   }
   const half = isVideoType(mime) || meta?.motion ? null : await clip();
   if (typeof half === "string" || (half && "later" in half)) return half;
-  const started = await startUpload(o.env, o, r.library_id, { about: { ...aboutOf(j, item, d, mime, meta), liveVideoId: half?.id ?? null }, sizeBytes: size, checksum: d.sha1 ?? null }, null, undefined, true);
+  const about = { ...aboutOf(j, item, d, mime, meta), liveVideoId: half?.id ?? null };
+  if (!d.sha1) {
+    // Started before, and cut off before that was written down. One with a hash is found by that.
+    const open = await controlScope(o.env, o.ctx).select<UploadRow>("photos_upload", { user_id: r.user_id, library_id: r.library_id, size_bytes: size, checksum_sha1: null, state: "open", created_at: { gt: r.created_at } }, { limit: 50 });
+    const mine = open.find((u) => u.about === JSON.stringify(about));
+    if (mine) return under(j, item, mine.id, remote);
+  }
+  const started = await startUpload(o.env, o, r.library_id, { about, sizeBytes: size, checksum: d.sha1 ?? null }, null, undefined, true);
   if (started instanceof Response) {
     const { error } = (await started.json()) as { error: { code: string } };
     if (error.code === "too_many_uploads") return "wait";
@@ -201,8 +214,11 @@ async function large(j: Job, item: ItemRow, d: Detail, mime: string, remote: Rem
     return refused(j, error.code);
   }
   if (started.answer.duplicate) return (await known(j, item, d.sha1!, d.favourite)) ? "done" : "more";
-  // Written down before a byte is sent, so that whoever goes on knows where.
-  const { id } = started.answer.upload;
+  return under(j, item, started.answer.upload.id, remote);
+}
+
+/** Goes on with this upload. Written down before a byte is sent, so that whoever takes over knows where. */
+async function under(j: Job, item: ItemRow, id: string, remote: Remote): Promise<Did> {
   if ((await update(j, item, { upload_id: id })) === 0) return "done";
   return goOn(j, { ...item, upload_id: id }, remote);
 }
@@ -221,7 +237,7 @@ async function goOn(j: Job, item: ItemRow, remote: Remote): Promise<Did> {
     let at = now.at.receivedBytes;
     const until = at + STREAM;
     while (at < row.size_bytes && at < until) {
-      const res = await remote.open(at, Math.min(now.at.sendBytes, row.size_bytes - at));
+      const res = await remote.open(at, remote.whole ? row.size_bytes - at : Math.min(now.at.sendBytes, row.size_bytes - at));
       const got = await uploadContent(env.STORAGE_HUB_WORKER!, ctx.tenantId, row.id, at, "skip", res.body, requestId);
       if (!got.ok) return refused(j, got.code);
       if (got.data.receivedBytes <= at) return { later: "source_unavailable" };
