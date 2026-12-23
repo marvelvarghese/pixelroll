@@ -27,6 +27,10 @@ A 404 on the route for a signed-in user means they are not a member of that org.
 
 An icon is not a failure: `details.iconReason` on the asset says why there is no picture (`no_preview`: a RAW without one; `too_large`, `too_long`: over what the services take; `refused_<code>`).
 
+## AI jobs do not run
+
+`GET /v1/organizations/{org}/photos/libraries/{lib}/ai` shows what waits and what failed; `GET …/photos/ai/connections` shows each model's last check, its calls this month and whether it is resting (`tripped`). A model at its monthly cap waits for the next month or a higher cap. Photos of a paused model, or one that failed its last check, wait for it; nothing of theirs is read meanwhile. `POST …/photos/ai/connections/{aic}:probe` checks a model and wakes the jobs. The daily cron wakes them too.
+
 ## Redeploy
 
 Merge a change under `apps/photos-worker/`; or the CI workflow's manual run with `component=photos-worker`.

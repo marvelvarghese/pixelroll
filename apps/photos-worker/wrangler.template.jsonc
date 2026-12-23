@@ -60,6 +60,22 @@
       "media": {
         "binding": "MEDIA"
       },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "AI_RUNNER",
+            "class_name": "AiRunner"
+          }
+        ]
+      },
+      "migrations": [
+        {
+          "tag": "v1",
+          "new_sqlite_classes": [
+            "AiRunner"
+          ]
+        }
+      ],
       "workflows": [
         {
           "name": "pixelroll-asset-pipeline-stage",
@@ -80,6 +96,10 @@
         {
           "binding": "MEMBERSHIP_WORKER",
           "service": "pixelroll-membership-worker-stage"
+        },
+        {
+          "binding": "INTEGRATIONS_WORKER",
+          "service": "pixelroll-integrations-worker-stage"
         }
       ],
       "triggers": {
@@ -127,6 +147,22 @@
       "media": {
         "binding": "MEDIA"
       },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "AI_RUNNER",
+            "class_name": "AiRunner"
+          }
+        ]
+      },
+      "migrations": [
+        {
+          "tag": "v1",
+          "new_sqlite_classes": [
+            "AiRunner"
+          ]
+        }
+      ],
       "workflows": [
         {
           "name": "pixelroll-asset-pipeline-prod",
@@ -147,6 +183,10 @@
         {
           "binding": "MEMBERSHIP_WORKER",
           "service": "pixelroll-membership-worker-prod"
+        },
+        {
+          "binding": "INTEGRATIONS_WORKER",
+          "service": "pixelroll-integrations-worker-prod"
         }
       ],
       "triggers": {

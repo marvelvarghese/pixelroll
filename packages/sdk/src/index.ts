@@ -23,6 +23,7 @@ import { NotificationsClient } from "./notifications.js";
 import { OrganizationsClient } from "./organizations.js";
 import { ImmichServersClient, PhotosClient } from "./photos.js";
 import { AlbumsClient, PartnersClient, SharedLinksClient } from "./photo-sharing.js";
+import { PhotosAiClient } from "./photosAi.js";
 import { ProjectsClient } from "./projects.js";
 import { SecurityEventsClient } from "./securityEvents.js";
 import { WebhooksClient } from "./webhooks.js";
@@ -47,6 +48,7 @@ export class PixelRoll {
   readonly albums: AlbumsClient;
   readonly partners: PartnersClient;
   readonly sharedLinks: SharedLinksClient;
+  readonly photosAi: PhotosAiClient;
   readonly immichServers: ImmichServersClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
@@ -71,6 +73,7 @@ export class PixelRoll {
     this.albums = new AlbumsClient(this.transport);
     this.partners = new PartnersClient(this.transport);
     this.sharedLinks = new SharedLinksClient(this.transport);
+    this.photosAi = new PhotosAiClient(this.transport);
     this.immichServers = new ImmichServersClient(this.transport);
   }
 }
@@ -81,6 +84,7 @@ export { ProjectsClient } from "./projects.js";
 export { ImmichServersClient, PhotosClient } from "./photos.js";
 export { AlbumsClient, PartnersClient, SharedLinksClient } from "./photo-sharing.js";
 export type { AlbumInput, SharedLinkInput } from "./photo-sharing.js";
+export { PhotosAiClient } from "./photosAi.js";
 export type { ImmichAppPassword, ImmichServer, ImmichSession, StorageProviderManifest, CreateConnectionInput, UpdateConnectionInput, UploadResult } from "./photos.js";
 export { EnvironmentsClient } from "./environments.js";
 export { MembershipsClient } from "./memberships.js";
