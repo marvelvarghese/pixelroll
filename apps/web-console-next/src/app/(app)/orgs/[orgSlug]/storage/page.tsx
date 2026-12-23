@@ -179,7 +179,12 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
       {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">{error}</div>}
       {notice && <div role="status" className="rounded-md border border-success/40 bg-success/10 px-4 py-3 text-sm">{notice}</div>}
 
-      {health && (health.replicas.underReplicated > 0 || health.replicas.lastCopy > 0 || health.replicas.lost > 0) && (
+      {health && !health.replicas && (
+        <div role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          We could not check whether every photo has all its copies. Try again in a few minutes.
+        </div>
+      )}
+      {health?.replicas && (health.replicas.underReplicated > 0 || health.replicas.lastCopy > 0 || health.replicas.lost > 0) && (
         <div role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
           {health.replicas.lastCopy} photos are down to their last copy, {health.replicas.underReplicated} are missing a copy, and {health.replicas.lost} have no reachable copy.
         </div>

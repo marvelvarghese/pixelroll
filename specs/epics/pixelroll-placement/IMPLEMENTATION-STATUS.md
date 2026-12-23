@@ -49,6 +49,11 @@ Moving a file inside a service ran against MinIO, WsgiDAV and Azurite (with the 
 - **PXP-13 on stage.** Make an encrypted library, add a photo, and try to open its files in the service's own app. Then restore one with the recovery key and `decrypt-photos.mjs`.
 - **A review of the encryption by someone from outside** before it is offered to people. It uses only published constructions, but nobody but us has looked at how they are put together.
 
+- **What each service keeps after a delete.** On a real account of each: delete a photo with `deleteFilesNow`, and look in the service's own bin, and in a bucket at its old versions. What PixelRoll says about each service is from their documentation as we know it, not from a try.
+
+## Later work
+- Removing a file's old versions from a bucket that keeps them, and emptying what a delete left in a service's own bin (Box first), for people who asked for the files to go at once. Neither has been looked into.
+
 ## Open for the console (PXC)
 - Pools, the policy editor with its warnings and dry run, choosing a library's policy, the repair queue and the scrub history have no pages yet, nor have draining's progress, rebalancing, Object Lock and shards in the policy editor (with what they mean in plain words: a compliance lock cannot be undone, shards cannot be opened in the service's own app), and a connection's trash (its days, its size, emptying it). Before a connection with files in its trash is removed, people should be told that those stay in their account. The API and SDK are complete.
 - "Pool above high-water mark" is an event (and so a webhook), and `nearlyFull` on the connection. There is no email for it.
