@@ -9,18 +9,22 @@ import { pictureStore } from "./picture-store";
 const pictures = pictureStore();
 let whose: string | null = null;
 
+/** Where pictures come from, when not from the signed-in person's own API: a shared link. */
+export const PicturesFrom = React.createContext<{ /** Tells its pictures from others'. */ scope: string; load: (assetId: string, part: "thumbnail" | "preview", signal: AbortSignal) => Promise<Blob> } | null>(null);
+
 /** For `version`: another file in a photo's place has another size. */
 export const pictureOf = (a: { sizeBytes: number }): string => String(a.sizeBytes);
 
 /** A photo's thumbnail or preview, from memory when it was seen before. */
 export function PhotoImage({ orgId, assetId, part = "thumbnail", alt, className, version = "", fit = "cover", onMissing }: { orgId: string; assetId: string; part?: "thumbnail" | "preview"; alt: string; className?: string; /** Changes when there is another picture, as once it has been made. */ version?: string; fit?: "cover" | "contain"; onMissing?: () => void }) {
   const { client, token } = useSession();
+  const from = React.useContext(PicturesFrom);
   // One person's pictures are never another's, not even from memory.
   if (whose !== token) {
     if (whose !== null) pictures.clear();
     whose = token;
   }
-  const key = `${orgId}/${assetId}/${part}/${version}`;
+  const key = `${from?.scope ?? orgId}/${assetId}/${part}/${version}`;
   const [shown, setShown] = React.useState<{ key: string; url: string | null } | null>(() => {
     const url = pictures.peek(key);
     return url ? { key, url } : null;
@@ -31,13 +35,13 @@ export function PhotoImage({ orgId, assetId, part = "thumbnail", alt, className,
     () =>
       pictures.want(
         key,
-        (signal) => client.photos.file(orgId, assetId, part, { signal, version }),
+        (signal) => (from ? from.load(assetId, part, signal) : client.photos.file(orgId, assetId, part, { signal, version })),
         (url) => {
           setShown({ key, url });
           if (url === null) missing.current?.();
         },
       ),
-    [key, client, orgId, assetId, part, version],
+    [key, client, from, orgId, assetId, part, version],
   );
   const now = shown?.key === key ? shown : null;
   if (now?.url) return <img src={now.url} alt={alt} draggable={false} decoding="async" className={cn(fit === "cover" ? "object-cover" : "object-contain", "bg-muted", className)} />;

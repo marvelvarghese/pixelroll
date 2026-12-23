@@ -15,7 +15,7 @@ import type { PhotoActions } from "./use-photo-actions";
 export function SelectionBar({ selection, view, actions }: { selection: Selection; view: PhotoView; actions: PhotoActions }) {
   if (!selection.on) return null;
   const chosen = [...selection.chosen.values()];
-  const { first, rest } = actsFor(view, chosen, actions.who);
+  const { first, rest } = actsFor(view, chosen, actions.who, actions.without);
   return (
     <div role="region" aria-label="Chosen photos" className="fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+4rem)] z-30 flex justify-center md:bottom-6 md:left-60">
       <div className="flex max-w-full items-center gap-0.5 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl">

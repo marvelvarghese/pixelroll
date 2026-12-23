@@ -56,7 +56,9 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
   selection?: Selection;
   /** The month at the top of the screen, as it changes. */
   onSection?: (section: number) => void;
-}>(function PhotoGrid({ orgId, source, label, onOpen, selection, onSection }, handle) {
+  /** What a screen reader says for a photo. */
+  nameOf?: (asset: PhotoAsset) => string;
+}>(function PhotoGrid({ orgId, source, label, onOpen, selection, onSection, nameOf = photoName }, handle) {
   useSource(source);
   const sections = source.sections();
   const box = React.useRef<HTMLDivElement>(null);
@@ -264,7 +266,7 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
             {Array.from({ length: r.to - r.from }, (_, i) => {
               const place = { section: r.section, index: r.from + i };
               const a = source.at(place);
-              return <Tile key={place.index} orgId={orgId} asset={a} section={place.section} index={place.index} size={layout.tile} active={here?.section === place.section && here.index === place.index} chosen={a ? selection?.chosen.has(a.id) ?? false : false} choosing={selection?.on ?? false} canChoose={Boolean(selection)} broken={source.broken(r.section)} press={press} />;
+              return <Tile key={place.index} orgId={orgId} asset={a} section={place.section} index={place.index} size={layout.tile} active={here?.section === place.section && here.index === place.index} chosen={a ? selection?.chosen.has(a.id) ?? false : false} choosing={selection?.on ?? false} canChoose={Boolean(selection)} broken={source.broken(r.section)} press={press} nameOf={nameOf} />;
             })}
           </div>
         ),
@@ -319,7 +321,7 @@ function Heading({ id, top, label, count, columns, broken, onRetry, all, onAll }
   );
 }
 
-const Tile = React.memo(function Tile({ orgId, asset, section, index, size, active, chosen, choosing, canChoose, broken, press }: { orgId: string; asset: PhotoAsset | undefined; section: number; index: number; size: number; active: boolean; chosen: boolean; choosing: boolean; canChoose: boolean; broken: boolean; press: (a: PhotoAsset, p: GridPlace, e: { shiftKey: boolean }, tick: boolean) => void }) {
+const Tile = React.memo(function Tile({ orgId, asset, section, index, size, active, chosen, choosing, canChoose, broken, press, nameOf }: { nameOf: (asset: PhotoAsset) => string; orgId: string; asset: PhotoAsset | undefined; section: number; index: number; size: number; active: boolean; chosen: boolean; choosing: boolean; canChoose: boolean; broken: boolean; press: (a: PhotoAsset, p: GridPlace, e: { shiftKey: boolean }, tick: boolean) => void }) {
   const place = { section, index };
   const tone = asset ? copiesTone(asset.copies) : "ok";
   return (
@@ -329,7 +331,7 @@ const Tile = React.memo(function Tile({ orgId, asset, section, index, size, acti
         data-photo={asset?.id ?? ""}
         data-active={active}
         tabIndex={active ? 0 : -1}
-        aria-label={asset ? photoName(asset) : broken ? "Could not load this photo" : "Loading"}
+        aria-label={asset ? nameOf(asset) : broken ? "Could not load this photo" : "Loading"}
         aria-disabled={asset ? undefined : true}
         onClick={(e) => asset && press(asset, place, e, false)}
         className="absolute inset-0 overflow-hidden rounded-sm bg-muted outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
@@ -384,7 +386,7 @@ const Tile = React.memo(function Tile({ orgId, asset, section, index, size, acti
         <button
           type="button"
           tabIndex={-1}
-          aria-label={`${chosen ? "Do not choose" : "Choose"} ${photoName(asset)}`}
+          aria-label={`${chosen ? "Do not choose" : "Choose"} ${nameOf(asset)}`}
           aria-pressed={chosen}
           onClick={(e) => press(asset, place, e, true)}
           className={cn("absolute left-0 top-0 z-10 flex h-9 w-9 items-start justify-start p-1.5", choosing || chosen ? "opacity-100" : "opacity-0 group-hover:opacity-100 [@media(hover:none)]:hidden")}

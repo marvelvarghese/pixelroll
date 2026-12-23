@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXC-8
+  title: "Albums and sharing"
+spec:
+  goal: "People gather photos in albums, and show them to others in the workspace or to anybody with a link."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/sdk/**"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-console/**"
+    - "tasks/**"
+  doneWhen:
+    - "Albums can be made, filled, shared with people of the workspace, commented on, left and deleted; deleting one leaves its photos."
+    - "A link shows only what its maker chose, needs no account, and its key is in no server's log, no referrer and nowhere on the page after it was made."
+    - "Whoever looks through an album, a partner or a link is not told where the owner's copies are."
+    - "Sharing lists every link and partner, and ending one says what will happen first."
+  gates: []

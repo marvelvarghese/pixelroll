@@ -23,6 +23,8 @@ export interface PhotoActions {
   act: (act: PhotoAct, photos: PhotoAsset[]) => void;
   busy: string | null;
   who: Who;
+  /** Acts this page does not offer. */
+  without?: PhotoAct[];
   /** Dialogs that ask; put it on the page once. */
   dialogs: React.ReactNode;
 }

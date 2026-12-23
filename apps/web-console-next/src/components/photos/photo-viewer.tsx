@@ -82,7 +82,7 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
   );
 
   const act = (what: PhotoAct) => opened && actions.act(what, [opened]);
-  const offered = opened ? actsFor(view, [opened], actions.who) : { first: [], rest: [] };
+  const offered = opened ? actsFor(view, [opened], actions.who, actions.without) : { first: [], rest: [] };
   const swipe = React.useRef<{ x: number; y: number } | null>(null);
   const isVideo = opened?.playback != null;
 

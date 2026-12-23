@@ -61,7 +61,9 @@ export function buildNavSections(scope: NavScope, soloMode: boolean = SOLO_MODE)
       label: "Photos",
       links: [
         { href: `${orgBase}/photos`, label: "Photos", icon: "Images" },
+        { href: `${orgBase}/albums`, label: "Albums", icon: "FolderHeart" },
         { href: `${orgBase}/search`, label: "Search", icon: "Search" },
+        { href: `${orgBase}/sharing`, label: "Sharing", icon: "Share2" },
       ],
     });
     // What keeps them, and what works with them.

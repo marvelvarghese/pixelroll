@@ -56,7 +56,7 @@ export function useOpenPhoto() {
  * A list of photos with everything around it: choosing, what can be done with
  * those chosen, and one photo large. The page says what the list is of.
  */
-export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, onSection, gridRef, act, ready = true, side }: {
+export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, onSection, gridRef, act, ready = true, side, mayTakeOut = false, mayCover = false }: {
   orgId: string;
   slug: string;
   source: PhotoSource;
@@ -72,6 +72,9 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
   /** False: something above the list is still to come. */
   ready?: boolean;
   side?: (asset: PhotoAsset) => React.ReactNode;
+  /** In an album: this person may take photos out, or choose its cover. */
+  mayTakeOut?: boolean;
+  mayCover?: boolean;
 }) {
   useSource(source);
   const who = useWho(orgId);
@@ -98,6 +101,7 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
   });
   const actions: PhotoActions = {
     ...base,
+    without: [...(mayTakeOut ? [] : (["leaveAlbum"] as const)), ...(mayCover ? [] : (["cover"] as const))],
     act: (what, photos) => {
       const at = photo.id ? source.find(photo.id) : null;
       const beside = at && (source.at({ ...at, index: at.index + 1 }) ?? source.at({ ...at, index: at.index - 1 }) ?? source.at({ section: at.section + 1, index: 0 }));

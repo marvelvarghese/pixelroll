@@ -57,8 +57,8 @@ export function fits(act: PhotoAct, a: PhotoAsset, who: Who): boolean {
 }
 
 /** What to offer for chosen photos: `first` as buttons, the rest in a menu. */
-export function actsFor(view: PhotoView, chosen: PhotoAsset[], who: Who): { first: PhotoAct[]; rest: PhotoAct[] } {
-  const any = (act: PhotoAct) => chosen.some((a) => fits(act, a, who));
+export function actsFor(view: PhotoView, chosen: PhotoAsset[], who: Who, without: PhotoAct[] = []): { first: PhotoAct[]; rest: PhotoAct[] } {
+  const any = (act: PhotoAct) => !without.includes(act) && chosen.some((a) => fits(act, a, who));
   const only = (acts: PhotoAct[]) => acts.filter((a) => any(a) && (a !== "stack" || (chosen.length > 1 && chosen.length <= 100)) && ((a !== "edit" && a !== "cover") || chosen.length === 1));
   if (view === "trash") return { first: only(["restore", "erase"]), rest: [] };
   const like: PhotoAct = any("favourite") ? "favourite" : "unfavourite";

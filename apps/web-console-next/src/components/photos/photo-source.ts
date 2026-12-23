@@ -237,7 +237,7 @@ export class ListSource extends Base implements PhotoSource {
   more = () => this.cursor !== null;
   sections = () => this.shown.sections;
   at = (p: GridPlace) => this.assets[(this.shown.starts[p.section] ?? 0) + p.index];
-  broken = () => this.failed;
+  broken = (_section: number) => this.failed;
 
   protected override changed(): void {
     const sections: GridSection[] = [];
