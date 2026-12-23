@@ -34,6 +34,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   ai: "AI",
   photos: "Photos",
   storage: "Storage",
+  files: "Files",
 };
 
 /**
@@ -43,6 +44,7 @@ const SEGMENT_LABELS: Record<string, string> = {
  */
 const DYNAMIC_CHILD_HREF: Record<string, string> = {
   projects: "/environments",
+  storage: "",
 };
 
 /**
@@ -85,7 +87,7 @@ export function buildBreadcrumbs(args: {
       // A storage connection's id says nothing to a person; its page has its name.
       label = prev === "storage" ? "Connection" : segment;
       const childSuffix = prev ? DYNAMIC_CHILD_HREF[prev] : undefined;
-      crumbHref = childSuffix ? `${href}${childSuffix}` : undefined;
+      crumbHref = childSuffix !== undefined ? `${href}${childSuffix}` : undefined;
     }
 
     if (isLast || crumbHref === undefined) crumbs.push({ label });

@@ -149,6 +149,7 @@ describe("photos index shard schema (SQLite)", () => {
         "photos_change",
         "photos_device_cursor",
         "storage_file_entry",
+        "storage_file",
       ]),
     );
     expect(tables).not.toContain("spike_asset");

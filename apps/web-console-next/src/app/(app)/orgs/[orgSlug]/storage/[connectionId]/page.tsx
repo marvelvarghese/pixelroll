@@ -123,6 +123,9 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
           <p className="break-words text-sm text-muted-foreground">{[PROVIDER_NAMES[con.provider] ?? con.provider, con.account].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link href={`${list}/${id}/files`}>Browse files</Link>
+          </Button>
           <Button
             variant="outline"
             disabled={busy}

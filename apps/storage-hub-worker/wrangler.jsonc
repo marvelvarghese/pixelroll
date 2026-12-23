@@ -27,6 +27,10 @@
           {
             "name": "CONNECTION_GOVERNOR",
             "class_name": "ConnectionGovernor"
+          },
+          {
+            "name": "FILE_INDEXER",
+            "class_name": "FileIndexer"
           }
         ]
       },
@@ -41,6 +45,12 @@
           "tag": "v2",
           "new_sqlite_classes": [
             "ConnectionGovernor"
+          ]
+        },
+        {
+          "tag": "v3",
+          "new_sqlite_classes": [
+            "FileIndexer"
           ]
         }
       ]
@@ -107,6 +117,10 @@
           {
             "name": "CONNECTION_GOVERNOR",
             "class_name": "ConnectionGovernor"
+          },
+          {
+            "name": "FILE_INDEXER",
+            "class_name": "FileIndexer"
           }
         ]
       },
@@ -121,6 +135,12 @@
           "tag": "v2",
           "new_sqlite_classes": [
             "ConnectionGovernor"
+          ]
+        },
+        {
+          "tag": "v3",
+          "new_sqlite_classes": [
+            "FileIndexer"
           ]
         }
       ]
@@ -187,6 +207,10 @@
           {
             "name": "CONNECTION_GOVERNOR",
             "class_name": "ConnectionGovernor"
+          },
+          {
+            "name": "FILE_INDEXER",
+            "class_name": "FileIndexer"
           }
         ]
       },
@@ -201,6 +225,12 @@
           "tag": "v2",
           "new_sqlite_classes": [
             "ConnectionGovernor"
+          ]
+        },
+        {
+          "tag": "v3",
+          "new_sqlite_classes": [
+            "FileIndexer"
           ]
         }
       ]

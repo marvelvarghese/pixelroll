@@ -8,6 +8,8 @@ export interface Env extends ShardEnv {
   POOL_LEDGER?: DurableObjectNamespace;
   /** ConnectionGovernor Durable Objects: pacing and the breaker, one per connection. */
   CONNECTION_GOVERNOR?: DurableObjectNamespace;
+  /** FileIndexer Durable Objects: what is on a connection, one per connection. */
+  FILE_INDEXER?: DurableObjectNamespace;
   /** membership-worker: is the actor a member of the org. */
   MEMBERSHIP_WORKER?: Fetcher;
   /** The platform database, for the audit trail only. */
