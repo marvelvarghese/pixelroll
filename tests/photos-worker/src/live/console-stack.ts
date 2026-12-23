@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { StorageConnection } from "@saas/contracts/photos";
 import edge from "../../../../apps/api-edge/src/index";
+import { route as immich } from "@immich-gateway-worker/router";
 import { route as custody } from "@integrations-worker/router";
 import { route as membership } from "../../../../apps/membership-worker/src/router";
 import { route as policy } from "../../../../apps/policy-worker/src/router";
@@ -14,8 +15,8 @@ import { placementWorld, type Bucket } from "../placement-world";
 import { fakeS3 } from "../../../storage-adapters/src/fakes/s3";
 
 // The whole API for the console, on one port of this machine: the real edge,
-// photos, storage, membership, policy and credential Workers on SQLite, with
-// storage providers in memory. What is made up: who a token belongs to, the
+// photos, Immich, storage, membership, policy and credential Workers on SQLite,
+// with storage providers in memory. What is made up: who a token belongs to, the
 // providers, and Google's consent page. `tests/web-console-next/browser` runs
 // it; the pictures are drawn here, so there are no real people's photos in it.
 //
@@ -290,9 +291,14 @@ const identity = {
     return answer(path.endsWith("/profile") ? { user } : { actor: { actorType: "user", actorId: p.id, email: p.email }, user });
   },
 } as unknown as Fetcher;
+/** Immich servers are at `/s/<slug>` of this port: the app's side, and the pages of its links. */
+const immichEnv = {
+  ...env, ENVIRONMENT: "local", PUBLIC_GATEWAY_URL: `http://localhost:${PORT}`, CONSOLE_URL: CONSOLE, IMMICH_LINKS_KEY: "b".repeat(64),
+  PHOTOS_WORKER: worker((r, e) => photosRoute(r, e, waiting), env),
+};
 const edgeEnv = {
   ENVIRONMENT: "local", SOLO_MODE, IDENTITY_WORKER: identity, MEMBERSHIP_WORKER: env.MEMBERSHIP_WORKER, INTEGRATIONS_WORKER: env.INTEGRATIONS_WORKER,
-  PHOTOS_WORKER: worker((r, e) => photosRoute(r, e, waiting), env), STORAGE_HUB_WORKER: worker(hubRoute, env),
+  PHOTOS_WORKER: worker((r, e) => photosRoute(r, e, waiting), env), STORAGE_HUB_WORKER: worker(hubRoute, env), IMMICH_GATEWAY_WORKER: worker(immich, immichEnv),
 };
 const THUMB = /\/photos\/assets\/ast_(\d{26})\/(?:thumbnail|preview)$/;
 
@@ -316,7 +322,8 @@ createServer((req, res) => {
     } else {
       const init: RequestInit & { duplex?: string } = { method: req.method!, headers: Object.entries(req.headers).flatMap(([k, v]) => (typeof v === "string" ? [[k, v] as [string, string]] : [])) };
       if (chunks.length && req.method !== "GET") init.body = Buffer.concat(chunks) as never;
-      out = await edge.fetch(new Request(url, init) as never, edgeEnv as never);
+      const request = new Request(url, init);
+      out = /^\/(?:s|share)\//.test(path) ? await immich(request, immichEnv as never) : await edge.fetch(request as never, edgeEnv as never);
     }
     res.writeHead(out.status, Object.fromEntries(out.headers));
     if (out.body) for await (const c of out.body as unknown as AsyncIterable<Uint8Array>) if (!res.write(c)) await new Promise((r) => res.once("drain", r));

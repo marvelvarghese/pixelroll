@@ -22,6 +22,7 @@ const SUITES = {
   people: { PHOTOS: "6" },
   uploads: { PHOTOS: "6" },
   encryption: { ENCRYPTED_LIBRARIES: "true", PHOTOS: "6" },
+  immich: { ENCRYPTED_LIBRARIES: "true", PHOTOS: "6" },
   states: { PHOTOS: "12" },
   a11y: { PHOTOS: "12" },
 };

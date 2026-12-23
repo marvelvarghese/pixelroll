@@ -19,7 +19,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **Pause, resume, delete, sign out** take effect at the next request, and are in the audit log (`immich.server.*`, `immich.session.*`, `immich.api_key.*`).
 - **API keys** for each server, with Immich's permissions, through Immich's own `/api-keys` and the platform API. What each operation needs comes from the pinned spec (`packages/contracts/src/immich-operations.ts`) and is asked in one place.
 - **Custom domains** through Cloudflare for SaaS, and `<slug>.<domain>` once servers have a domain. Both are off until configured.
-- **The console:** Immich servers, a list and a page for each.
+- **The console:** Immich servers, a list and a page for each. People are shown by the name they gave. A library that is encrypted (PXP-13) is listed but cannot be chosen, because an Immich app could not show it. `tests/web-console-next/browser/immich.test.mjs` makes a server in the console and uses it as the app does.
 - **Schema:** `photos_control_060` to `062`.
 
 ## PXK2 as built
@@ -103,5 +103,4 @@ Each group is translated onto the native API; nothing keeps a second copy of any
 - **The playbook with a real release candidate** of the next major: when there is one.
 - **The version message** has been checked against the app's code, not on a phone with a newer app: there is none yet.
 - **The owner's:** the app on a phone against two servers; Cloudflare for SaaS (a zone with nothing else on it, a token, the CNAME target; see `docs/self-host/`) and a first real domain. The code was tested against a fake made from Cloudflare's documentation.
-- **For the console (PXC):** people who have not signed in to a server are listed by their id. The workspace's member list has no names or addresses to show.
 - On stage the check has one person and no photos, so "over different libraries" is proven by the tests, with the real workers on SQLite.
