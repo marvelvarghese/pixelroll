@@ -134,7 +134,7 @@ export function importActs(i: Pick<PhotoImport, "state" | "kind" | "counts" | "p
 
 /** What undoing does, before it is done. */
 export const undoText = (i: Pick<PhotoImport, "kind" | "counts">): string =>
-  `${plural(i.counts.added, "photo goes", "photos go")} to the trash, where you can take them back for 30 days. ${i.kind === "folder" ? "The files stay in their folder, unchanged." : "Nothing changes where they came from."} Albums it made stay, empty.`;
+  `${plural(i.counts.added, "photo goes", "photos go")} to the trash, where you can take them back for 30 days. ${i.kind === "folder" ? "The files stay in their folder, unchanged." : "Nothing changes where they came from."} Albums and tags it made stay, without these photos.`;
 
 /** What Google sent the browser back with, for the import page. */
 export function readGoogleReturn(search: string): { credential: string; library: string | null } | { error: string } | null {
