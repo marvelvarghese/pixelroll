@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./health": "./src/health.ts",
+    "./resumable": "./src/resumable.ts",
     "./timing": "./src/timing.ts",
     "./errors": "./src/errors.ts",
     "./tenancy": "./src/tenancy.ts",

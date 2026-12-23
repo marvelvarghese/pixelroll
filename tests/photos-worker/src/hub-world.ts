@@ -40,8 +40,13 @@ class DurableStorage {
   readonly data = new Map<string, unknown>();
   alarmAt: number | null = null;
   get = async (k: string) => structuredClone(this.data.get(k));
-  put = async (k: string, v: unknown) => void this.data.set(k, structuredClone(v));
-  delete = async (k: string) => this.data.delete(k);
+  put = async (k: string | Record<string, unknown>, v?: unknown) => {
+    for (const [key, value] of typeof k === "string" ? [[k, v] as const] : Object.entries(k)) {
+      if (value instanceof Uint8Array && value.byteLength > 2 * 1024 * 1024) throw new Error("the value is too large");
+      this.data.set(key, structuredClone(value));
+    }
+  };
+  delete = async (k: string | string[]) => (Array.isArray(k) ? k.filter((x) => this.data.delete(x)).length : this.data.delete(k));
   list = async ({ prefix }: { prefix: string }) => new Map([...this.data].filter(([k]) => k.startsWith(prefix)));
   getAlarm = async () => this.alarmAt;
   setAlarm = async (at: number) => void (this.alarmAt = at);

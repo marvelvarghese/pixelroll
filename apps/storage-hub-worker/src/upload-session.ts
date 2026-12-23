@@ -21,6 +21,11 @@ import { DEFAULT_POOL } from "./store.js";
 // the client says is compared with that, and never taken for it.
 //
 // Everything is stored after each part, so the object may stop anywhere.
+//
+// Providers take whole parts. A client of the resumable-upload draft may stop at
+// any byte, and is promised that what was taken stays taken; what is left over,
+// less than one part, is then kept here until the rest of its part comes or the
+// upload ends. It is the only piece of anyone's file PixelRoll ever keeps.
 
 export type UploadPhase =
   /** Taking bytes. */
@@ -60,11 +65,19 @@ export interface UploadStatus {
 
 export type UploadOp =
   | { op: "open"; who: { tenantId: string; connectionId: string }; key: string; sizeBytes: number; contentType: string; reservationId: string | null; origin?: string }
-  | { op: "status" }
+  /** `quiet`: stops a request that is still writing first, so that the answer stays true. */
+  | { op: "status"; quiet?: boolean }
   | { op: "links"; parts: number[] }
   | { op: "complete"; sha1: string | null }
   | { op: "drop" }
   | { op: "forget" };
+
+/**
+ * What to do with bytes that are held already, and with a part that does not
+ * come whole. `skip`: skip them, and drop it. `keep`: skip them, and keep it.
+ * `exact`: the very next byte or a refusal, and keep it.
+ */
+export type AppendMode = "skip" | "keep" | "exact";
 
 interface Hashes {
   sha1: string;
@@ -79,6 +92,8 @@ interface Saved {
   upload: OpenUpload;
   /** Bytes from the start that the provider holds, as far as this knows. */
   offset: number;
+  /** Bytes after them that are kept here (`tail:…`), less than a part. */
+  tail: number;
   /** Hash states over those bytes; null once some went past us. */
   hashes: Hashes | null;
   /** Addresses were given out, so the provider may hold more than this knows. */
@@ -99,6 +114,8 @@ interface Saved {
 
 /** Large-uploads README, decision 2; Cloudflare takes 100 MB in one request. */
 const SEND_BYTES = 50 * 1024 ** 2;
+/** The left-over of a part is stored in pieces of this size: a value may hold 2 MB. */
+const TAIL_PIECE = 1024 ** 2;
 const KEY = "upload";
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -188,7 +205,7 @@ export class UploadSession extends DurableObject<Env> {
     try {
       if (request.method === "PUT") {
         const q = new URL(request.url).searchParams;
-        return Response.json({ data: await this.append(await this.need(), Number(q.get("offset")), q.get("exact") === "1", request.body) });
+        return Response.json({ data: await this.append(await this.need(), Number(q.get("offset")), (q.get("mode") ?? "skip") as AppendMode, request.body) });
       }
       const data = await this.answer((await request.json()) as UploadOp);
       return Response.json({ data });
@@ -201,8 +218,14 @@ export class UploadSession extends DurableObject<Env> {
     switch (op.op) {
       case "open":
         return this.open(op);
-      case "status":
-        return this.status(await this.need());
+      case "status": {
+        const s = await this.need();
+        if (op.quiet) {
+          this.turn++;
+          await this.quiet();
+        }
+        return this.status(s);
+      }
       case "links":
         return this.links(await this.need(), op.parts);
       case "complete":
@@ -240,7 +263,7 @@ export class UploadSession extends DurableObject<Env> {
     if (!adapter.resumable || op.sizeBytes > adapter.resumable.maxBytes) throw new UploadError(409, "large_upload_unsupported", "This storage does not take a file this large");
     const upload = await adapter.resumable.open(op.key, { sizeBytes: op.sizeBytes, contentType: op.contentType, ...(op.origin ? { origin: op.origin } : {}) });
     this.memory = {
-      who: op.who, phase: "open", upload, offset: 0, hashes: Hashing.start(adapter.capabilities.checksumKind).save(), linked: false, direct: Boolean(adapter.resumable.links),
+      who: op.who, phase: "open", upload, offset: 0, tail: 0, hashes: Hashing.start(adapter.capabilities.checksumKind).save(), linked: false, direct: Boolean(adapter.resumable.links),
       reservationId: op.reservationId, claimed: null, stored: null, read: null, file: null, error: null, untidy: true, attempts: 0, expiresAt: Date.now() + UPLOAD_DAYS * DAY,
     };
     await this.save();
@@ -250,7 +273,7 @@ export class UploadSession extends DurableObject<Env> {
 
   private view(s: Saved, parts: number[] | null): UploadStatus {
     return {
-      phase: s.phase, sizeBytes: s.upload.sizeBytes, partBytes: s.upload.partBytes, receivedBytes: s.phase === "open" ? s.offset : s.phase === "failed" ? 0 : s.upload.sizeBytes,
+      phase: s.phase, sizeBytes: s.upload.sizeBytes, partBytes: s.upload.partBytes, receivedBytes: s.phase === "open" ? s.offset + s.tail : s.phase === "failed" ? 0 : s.upload.sizeBytes,
       parts, direct: s.direct, sendBytes: Math.max(1, Math.floor(SEND_BYTES / s.upload.partBytes)) * s.upload.partBytes, expiresAt: s.expiresAt, error: s.error, file: s.file,
     };
   }
@@ -282,6 +305,7 @@ export class UploadSession extends DurableObject<Env> {
     // was lost. That part is asked for again, so that the hashes stay whole.
     if (whole < s.offset || (whole > s.offset && s.linked)) {
       s.offset = whole;
+      s.tail = 0;
       s.hashes = null;
       await this.save();
     }
@@ -311,10 +335,9 @@ export class UploadSession extends DurableObject<Env> {
   /**
    * Bytes through here, from `offset` on. The newest request wins: a client
    * that lost its connection comes back while the old request still waits for
-   * bytes that will never come. Bytes that are held already are skipped, unless
-   * the caller wants `exact`ly the next ones.
+   * bytes that will never come.
    */
-  private async append(s: Saved, offset: number, exact: boolean, body: ReadableStream<Uint8Array> | null): Promise<UploadStatus> {
+  private async append(s: Saved, offset: number, mode: AppendMode, body: ReadableStream<Uint8Array> | null): Promise<UploadStatus> {
     const mine = ++this.turn;
     await this.quiet();
     if (mine !== this.turn) {
@@ -327,7 +350,7 @@ export class UploadSession extends DurableObject<Env> {
       stopped = true;
       reader.cancel().catch(() => undefined);
     };
-    const done = this.receive(s, offset, exact, reader, () => stopped).finally(() => {
+    const done = this.receive(s, offset, mode, reader, () => stopped).finally(() => {
       this.writing = null;
       // What was not read is not wanted; the client hears the answer either way.
       reader.cancel().catch(() => undefined);
@@ -337,26 +360,37 @@ export class UploadSession extends DurableObject<Env> {
     return this.view(s, null);
   }
 
-  private async receive(s: Saved, offset: number, exact: boolean, reader: ReadableStreamDefaultReader<Uint8Array>, stopped: () => boolean): Promise<void> {
+  private async receive(s: Saved, offset: number, mode: AppendMode, reader: ReadableStreamDefaultReader<Uint8Array>, stopped: () => boolean): Promise<void> {
     if (s.phase !== "open") throw notOpen(s);
     const { adapter, uploads } = await this.provider(s);
     // Parts a browser sent by itself count too.
     if (s.linked) await this.look(s, uploads);
     if ((s.phase as UploadPhase) !== "open") throw notOpen(s);
-    if (!Number.isSafeInteger(offset) || offset < 0 || offset > s.offset || (exact && offset !== s.offset)) {
-      throw new UploadError(409, "upload_offset_mismatch", `The next byte is ${s.offset}`, { receivedBytes: s.offset });
+    const next = s.offset + s.tail;
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > next || (mode === "exact" && offset !== next)) {
+      throw new UploadError(409, "upload_offset_mismatch", `The next byte is ${next}`, { receivedBytes: next });
     }
     const { sizeBytes, partBytes } = s.upload;
     const hashing = s.hashes ? Hashing.from(adapter.capabilities.checksumKind, s.hashes) : null;
-    let skip = s.offset - offset;
+    let skip = next - offset;
     // One part at a time is held in memory, and is sent on before more is read.
     let part = new Uint8Array(Math.min(partBytes, sizeBytes - s.offset));
-    let filled = 0;
+    let filled = await this.loadTail(s, part);
     for (;;) {
-      const { done, value } = await reader.read();
-      if (stopped()) throw new UploadError(409, "upload_superseded", "A later request took this upload over");
-      // The rest of a part that did not come whole is dropped, and asked for again.
-      if (done) return;
+      let got: ReadableStreamReadResult<Uint8Array>;
+      try {
+        got = await reader.read();
+      } catch (err) {
+        if (mode !== "skip") await this.keepTail(s, part, filled);
+        throw err;
+      }
+      const { done, value } = got;
+      if (done || stopped()) {
+        // The rest of a part that did not come whole is kept, or asked for again.
+        if (mode !== "skip") await this.keepTail(s, part, filled);
+        if (stopped()) throw new UploadError(409, "upload_superseded", "A later request took this upload over");
+        return;
+      }
       let at = Math.min(skip, value.byteLength);
       skip -= at;
       while (at < value.byteLength) {
@@ -370,12 +404,39 @@ export class UploadSession extends DurableObject<Env> {
         hashing?.update(part);
         s.offset += filled;
         s.hashes = hashing?.save() ?? null;
-        await this.save();
+        await this.dropTail(s);
         part = new Uint8Array(Math.min(partBytes, sizeBytes - s.offset));
         filled = 0;
         if (stopped()) throw new UploadError(409, "upload_superseded", "A later request took this upload over");
       }
     }
+  }
+
+  private async loadTail(s: Saved, part: Uint8Array): Promise<number> {
+    for (let at = 0; at < s.tail; at += TAIL_PIECE) {
+      const piece = await this.ctx.storage.get<Uint8Array>(`tail:${at / TAIL_PIECE}`);
+      if (!piece) throw new UploadError(500, "internal_error", "A part of this upload was lost here");
+      part.set(piece, at);
+    }
+    return s.tail;
+  }
+
+  private async keepTail(s: Saved, part: Uint8Array, filled: number): Promise<void> {
+    if (filled === s.tail) return;
+    const pieces: Record<string, Uint8Array | Saved> = {};
+    // Only what is new: earlier pieces that are full stay as they are.
+    for (let at = s.tail - (s.tail % TAIL_PIECE); at < filled; at += TAIL_PIECE) pieces[`tail:${at / TAIL_PIECE}`] = part.slice(at, Math.min(filled, at + TAIL_PIECE));
+    s.tail = filled;
+    // Together with the state that counts them.
+    await this.ctx.storage.put({ ...pieces, [KEY]: s });
+  }
+
+  /** Its part is with the provider now. Written down before the pieces go: the other way round, a break in between would leave a count of pieces that are not there. */
+  private async dropTail(s: Saved): Promise<void> {
+    const keys = Array.from({ length: Math.ceil(s.tail / TAIL_PIECE) }, (_, i) => `tail:${i}`);
+    s.tail = 0;
+    await this.save();
+    if (keys.length) await this.ctx.storage.delete(keys);
   }
 
   /** A part was not taken. The provider may have forgotten the upload, or some of it: then that is known from here on. */
@@ -395,7 +456,7 @@ export class UploadSession extends DurableObject<Env> {
       // Another call may have got further while this one asked.
       if (s.phase === "open") {
         if (s.offset < s.upload.sizeBytes) {
-          throw new UploadError(409, "upload_incomplete", `The storage holds ${s.offset} of ${s.upload.sizeBytes} bytes`, { receivedBytes: s.offset, parts });
+          throw new UploadError(409, "upload_incomplete", `The storage holds ${s.offset} of ${s.upload.sizeBytes} bytes`, { receivedBytes: s.offset + s.tail, parts });
         }
         s.claimed = sha1;
         s.phase = "checking";
@@ -521,6 +582,7 @@ export class UploadSession extends DurableObject<Env> {
     s.phase = "failed";
     s.error = { code, message };
     s.hashes = null;
+    await this.dropTail(s);
     s.attempts = 0;
     await this.save();
     await this.tidy(s);

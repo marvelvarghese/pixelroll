@@ -1,3 +1,4 @@
+import { uploadLimit } from "@saas/contracts/resumable";
 import type { Env } from "./env.js";
 import { errorResponse } from "./http.js";
 import { replayOrExecute } from "./idempotency.js";
@@ -21,9 +22,11 @@ const FORWARDED_HEADERS = [
   "content-type", "traceparent", "idempotency-key", "range",
   // Which page a large upload comes from: some storage lets in only the page named.
   "origin",
-  "x-pixelroll-filename", "x-pixelroll-taken-at", "x-pixelroll-device-id", "x-pixelroll-device-asset-id", "x-pixelroll-favourite", "x-pixelroll-live-video", "x-pixelroll-folder",
+  "x-pixelroll-filename", "x-pixelroll-taken-at", "x-pixelroll-device-id", "x-pixelroll-device-asset-id", "x-pixelroll-favourite", "x-pixelroll-live-video", "x-pixelroll-folder", "x-pixelroll-visibility",
+  // The resumable-upload draft (large-uploads design §2).
+  "upload-complete", "upload-offset", "upload-length", "upload-draft-interop-version", "repr-digest", "content-encoding",
 ];
-const ALLOWED_METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"];
+const ALLOWED_METHODS = ["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"];
 
 export function isPhotosRoute(pathname: string): boolean {
   return PHOTOS_RE.test(pathname) || STORAGE_RE.test(pathname) || IMMICH_RE.test(pathname);
@@ -64,7 +67,7 @@ export async function handlePhotosRoute(
     const url = new URL(request.url);
     const target = new URL(pathname + url.search, toImmich ? "https://immich-gateway.internal" : toStorage ? "https://storage-hub.internal" : "https://photos.internal");
     const init: RequestInit = { method: request.method, headers };
-    if (request.method !== "GET" && request.method !== "DELETE") init.body = request.body;
+    if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "DELETE") init.body = request.body;
 
     try {
       const downstream = await service.fetch(target.toString(), init);
@@ -73,6 +76,18 @@ export async function handlePhotosRoute(
       return errorResponse("internal_error", `${label} service unavailable`, 503, requestId);
     }
   });
+}
+
+const UPLOAD_TARGET_RE = /^\/v1\/organizations\/[^/]+\/photos\/(?:libraries\/[^/]+\/assets|uploads\/[^/]+)$/;
+
+/**
+ * How a client finds out that it may send a file in pieces, and how large they
+ * may be: `OPTIONS` on where files go. A browser's preflight is something else,
+ * and is answered before this.
+ */
+export function uploadOptions(request: Request, pathname: string): Response | null {
+  if (request.method !== "OPTIONS" || request.headers.has("access-control-request-method") || !UPLOAD_TARGET_RE.test(pathname)) return null;
+  return new Response(null, { status: 204, headers: { "upload-limit": uploadLimit(), "accept-patch": "application/partial-upload" } });
 }
 
 export function isShareRoute(pathname: string): boolean {

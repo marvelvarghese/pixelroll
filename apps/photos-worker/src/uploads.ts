@@ -63,7 +63,7 @@ export interface UploadRow {
   updated_at: number;
 }
 
-type KeptAbout = About & { liveVideoId: string | null };
+export type KeptAbout = About & { liveVideoId: string | null };
 const aboutIn = (row: UploadRow): KeptAbout => JSON.parse(row.about) as KeptAbout;
 
 async function view(o: Pick<Opened, "s" | "viewer">, row: UploadRow, at: SessionStatus | null): Promise<PhotoUpload> {
@@ -77,7 +77,7 @@ async function view(o: Pick<Opened, "s" | "viewer">, row: UploadRow, at: Session
 }
 
 /** The upload, for the person whose it is, while they may still add to its library; `anyway` to give it up. */
-async function openUpload(env: Env, org: string, id: string, actorId: string, requestId: string, anyway = false): Promise<{ o: Opened; row: UploadRow } | Response> {
+export async function openUpload(env: Env, org: string, id: string, actorId: string, requestId: string, anyway = false): Promise<{ o: Opened; row: UploadRow } | Response> {
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
   const row = await controlScope(env, o.ctx).first<UploadRow>("photos_upload", { id, user_id: actorId });
@@ -177,6 +177,7 @@ export async function handleUploads(env: Env, org: string, actorId: string, requ
   const rows = await controlScope(env, o.ctx).select<UploadRow>("photos_upload", { user_id: actorId, state: { in: ["open", "checking"] } }, { orderBy: [["created_at", "desc"]], limit: OPEN_PER_PERSON });
   const out: PhotoUpload[] = [];
   for (const row of rows) {
+    if (env.LIBRARY_SCOPE && !mayAdd(o, row)) continue;
     const now = await bring(env, o, row);
     if (now.row.state === "open" || now.row.state === "checking") out.push(await view(o, now.row, now.at));
   }
@@ -227,7 +228,7 @@ export async function handleUploadContent(request: Request, env: Env, org: strin
   const offset = new URL(request.url).searchParams.get("offset") ?? "";
   if (!/^\d{1,15}$/.test(offset)) return errorResponse("validation_failed", "offset: how many bytes of the file come before these", 400, requestId);
   if (Number(request.headers.get("content-length") ?? 0) > MAX_UPLOAD) return errorResponse("payload_too_large", "Send `sendBytes` at a time", 413, requestId);
-  const got = await uploadContent(env.STORAGE_HUB_WORKER!, u.o.ctx.tenantId, id, Number(offset), false, request.body, requestId);
+  const got = await uploadContent(env.STORAGE_HUB_WORKER!, u.o.ctx.tenantId, id, Number(offset), "skip", request.body, requestId);
   if (!got.ok) return refusal(got, requestId);
   await controlScope(env, u.o.ctx).update("photos_upload", { id, state: "open" }, { updated_at: Date.now() });
   return successResponse(await view(u.o, u.row, got.data), requestId);
@@ -250,7 +251,7 @@ export async function handleUploadComplete(request: Request, env: Env, org: stri
   return successResponse(await view(u.o, now.row, now.at), requestId, now.row.state === "checking" ? 202 : 200);
 }
 
-interface Now {
+export interface Now {
   row: UploadRow;
   at: SessionStatus | null;
 }
@@ -271,7 +272,7 @@ export async function complete(env: Env, o: Opened, row: UploadRow): Promise<Now
  * Brings an upload's row in step with its session, and makes the photo of one
  * that is proven. May run twice, or at the same time in two places.
  */
-export async function bring(env: Env, o: Opened, row: UploadRow, known?: SessionStatus): Promise<Now> {
+export async function bring(env: Env, o: Opened, row: UploadRow, known?: SessionStatus, quiet = false): Promise<Now> {
   if (row.state !== "open" && row.state !== "checking") return { row, at: null };
   const { ctx, s, requestId } = o;
   const c = controlScope(env, ctx);
@@ -283,6 +284,8 @@ export async function bring(env: Env, o: Opened, row: UploadRow, known?: Session
   };
   const drop = () => uploadSession(hub, ctx.tenantId, row.id, "DELETE", requestId);
   if (!mayAdd(o, row)) {
+    // Asked through an Immich server that does not have this library: that says nothing of what the person may do.
+    if (env.LIBRARY_SCOPE) return { row, at: null };
     // Put out of the library since: what is not theirs to add is not added. The
     // row decides, as for `cancelUpload`: one that is being recorded at this
     // moment is left alone, unless whoever was recording it is long gone.
@@ -293,7 +296,7 @@ export async function bring(env: Env, o: Opened, row: UploadRow, known?: Session
     if (ended) await drop();
     return { row: (await c.first<UploadRow>("photos_upload", { id: row.id })) ?? row, at: null };
   }
-  const got: SessionAnswer<SessionStatus> = known ? { ok: true, data: known } : await uploadSession(hub, ctx.tenantId, row.id, "GET", requestId);
+  const got: SessionAnswer<SessionStatus> = known ? { ok: true, data: known } : await uploadSession(hub, ctx.tenantId, row.id, quiet ? "quiet" : "GET", requestId);
   if (!got.ok) {
     // The storage is not answering now; that says nothing about the upload.
     if (got.code !== "upload_not_found") return { row, at: null };

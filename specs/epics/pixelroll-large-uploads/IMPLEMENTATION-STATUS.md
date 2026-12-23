@@ -5,9 +5,9 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXU0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXU1 — Direct uploads | ⚠️ Built; the checks on real accounts are the owner's (below) | PXU1's PR |
-| PXU2 — Chunked through the Worker | ⚠️ Built; the check on a real Dropbox is the owner's (below) | this PR |
-| PXU3 — RUFH and upstream | | |
+| PXU1 — Direct uploads | ⚠️ Built; the checks on real accounts are the owner's (below) | PXU1 and PXU2 share one PR |
+| PXU2 — Chunked through the Worker | ⚠️ Built; the check on a real Dropbox is the owner's (below) | the same PR |
+| PXU3 — RUFH and upstream | ⚠️ Built; the run against stage and the message to Immich are the owner's (below) | this PR |
 | PXU4 — Side door and large video processing | | |
 
 ## As built
@@ -20,12 +20,16 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXU-3, Drive and OneDrive.** One session address, sent to in order. Tested on fakes made from the providers' documentation.
 - **PXU-4, going on.** A browser killed in the middle of an upload, and opened again, sent the rest from its last part: checked with a real Chromium, directly to a bucket and through PixelRoll. One part is in memory at a time. When a part is refused, the storage is asked what it still has, so an upload it has forgotten ends at once and is started again by the client.
 - **PXU-5, every provider.** Dropbox, Box (from 20 MB), Azure and Nextcloud through their own upload sessions. Plain WebDAV, pCloud and small files on Box in parts under `.pixelroll/uploads/`, put together at the end, up to 2 GB. The suite runs on real MinIO, WsgiDAV and Azurite servers, and on fakes of the others.
+- **PXU-6, the resumable-upload draft** (draft-ietf-httpbis-resumable-upload-16, interop version 11): on the native API, `POST …/libraries/{lib}/assets` with `Upload-Complete`, then `HEAD`, `PATCH` and `DELETE` on the upload; on a virtual Immich server, `/api/uploads` as v4.0.1 defines it. What Immich asks of its own server is checked here in tests of our own.
+- **PXU-7, other people's clients.** A client written from the draft alone cuts its connection in the middle of a request, goes on from what `HEAD` says, and is refused when it leaves a gap or sends another file than it announced. It ran in Cloudflare's runtime against a bucket and a WebDAV server, and through the Immich surface. tus-js-client 4.3.1, which speaks an earlier version of the draft, stopped and went on too.
 - **Measured** on one machine, in Cloudflare's runtime (workerd) with Chromium in front and MinIO behind: a 2 GB file from a web page straight to the bucket in 46 seconds, reading back included, and identical byte for byte. 1 GB through PixelRoll to the bucket took 50 seconds, and 1 GB to a WebDAV server 62 seconds, both identical too.
 
 ## Open for the owner
 - **PXU-2: a real R2 bucket.** Add one on stage, give it a CORS rule (`packages/upload-client/docs/runbook.md`), and send a 2 GB video from a browser. Cloudflare's documentation does not say that presigned addresses work for a part of a multipart upload; S3's does.
 - **PXU-3: 1 GB to a real OneDrive and a real Drive.** Needs the OAuth apps of PXH-4 and PXH-6. Look at `via` in the client's progress: `direct` means that the address takes a web page's bytes, `pixelroll` that it does not and the upload went the other way.
 - **PXU-5: 1 GB to a real Dropbox.** Needs the app of PXH-5. The same for Box, Nextcloud, Azure and pCloud, whose large uploads were tested on fakes or emulators only.
+- **PXU-7: the draft against stage.** Connect a storage there, then run `tests/photos-worker/interop/resumable.mjs` against the API and against a virtual Immich server.
+- **PXU-7: tell Immich and tus-js-client.** `upstream.md` has the text for each. Nothing was sent.
 
 ## Departures from the design
 - The routes are under `/photos/uploads`, not `/storage/uploads`: an upload is somebody's photo before it is a file, and photos-worker is what knows who may add to a library.
@@ -38,3 +42,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - Azure takes no bytes straight from a browser: an address that may write a block may also replace the whole file.
 - Plain WebDAV and pCloud have no way to go on with a half-sent file, so every byte travels three times there, and a file may have at most 2 GB: putting it together is one request that has to fit in one alarm.
 - Nextcloud forgets an upload that is idle for a day; the upload then starts again.
+- There is no interim 104 answer: a Worker cannot send one. A client that wants to be able to go on starts with an empty request.
+- With the draft, up to one part of a file (8 to 32 MiB) can wait in the UploadSession object, because a client may stop at any byte and is promised that what was acknowledged is kept. It is gone when the part is whole or the upload ends. Nothing else of anyone's file is kept by PixelRoll.
+- `max-append-size` is 95 MiB, because Cloudflare refuses a request over 100 MB. Immich's own server has no such limit, so a client that ignores it fails here with 413.
+- Immich's `PUT /uploads/{id}/sidecar` is not built: PixelRoll keeps no sidecar files yet.
+- There was no client from Immich to test with: its pull request changes the server only.

@@ -12,9 +12,9 @@ import { UPLOAD_DAYS, type UploadOp, type UploadStatus } from "./upload-session.
 // edge never forwards these.
 //
 //   POST   /v1/internal/tenants/{ten}/uploads/{ups}            {assetId, key, sizeBytes, contentType, origin?}: chooses a connection, reserves the space
-//   GET    …/uploads/{ups}                                     how it stands
+//   GET    …/uploads/{ups}?quiet=1                             how it stands; `quiet` first stops a request that is still sending
 //   POST   …/uploads/{ups}/links                               {parts}: where the client sends bytes by itself
-//   PUT    …/uploads/{ups}/content?offset=…&exact=1            bytes, passed on as they come
+//   PUT    …/uploads/{ups}/content?offset=…&mode=skip|keep|exact  bytes, passed on as they come
 //   POST   …/uploads/{ups}/complete                            {sha1}
 //   POST   …/uploads/{ups}/forget                              its photo is recorded
 //   DELETE …/uploads/{ups}                                     not wanted; nothing is left of it
@@ -91,14 +91,14 @@ export async function handleUploadSession(request: Request, env: Env, tenantId: 
     const q = new URL(request.url).searchParams;
     const offset = q.get("offset") ?? "";
     if (!/^\d{1,15}$/.test(offset)) return errorResponse("validation_failed", "offset: where the bytes go", 400, requestId);
-    const out = await ask(env, tenantId, uploadId, { op: "append", query: `?offset=${offset}${q.get("exact") === "1" ? "&exact=1" : ""}`, body: request.body }, requestId);
+    const out = await ask(env, tenantId, uploadId, { op: "append", query: `?offset=${offset}&mode=${q.get("mode") === "exact" ? "exact" : q.get("mode") === "keep" ? "keep" : "skip"}`, body: request.body }, requestId);
     return out instanceof Response ? out : successResponse(out.data, requestId);
   }
   let op: UploadOp;
   if (action === undefined) {
     if (request.method === "POST") return open(request, env, tenantId, uploadId, requestId);
     if (request.method !== "GET" && request.method !== "DELETE") return errorResponse("unsupported", "Method not allowed", 405, requestId);
-    op = { op: request.method === "GET" ? "status" : "drop" };
+    op = request.method === "GET" ? { op: "status", quiet: new URL(request.url).searchParams.get("quiet") === "1" } : { op: "drop" };
   } else {
     if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
     const b = ((await request.json().catch(() => null)) ?? {}) as { parts?: unknown; sha1?: unknown };

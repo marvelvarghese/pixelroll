@@ -100,19 +100,26 @@ export interface SessionStatus {
 export type SessionAnswer<T> = { ok: true; data: T } | { ok: false; status: number; code: string; message: string; details: Record<string, unknown> };
 
 /** Asks about, or acts on, one large upload. A refusal is an answer, not an exception: it is mostly for the person. */
-export async function uploadSession<T = SessionStatus>(hub: Fetcher, tenantId: string, uploadId: string, what: "GET" | "DELETE" | "open" | "links" | "complete" | "forget", requestId: string, body?: unknown): Promise<SessionAnswer<T>> {
-  const reads = what === "GET" || what === "DELETE";
-  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/uploads/${uploadId}${reads || what === "open" ? "" : `/${what}`}`, {
-    method: reads ? what : "POST",
+export async function uploadSession<T = SessionStatus>(hub: Fetcher, tenantId: string, uploadId: string, what: "GET" | "quiet" | "DELETE" | "open" | "links" | "complete" | "forget", requestId: string, body?: unknown): Promise<SessionAnswer<T>> {
+  const reads = what === "GET" || what === "quiet" || what === "DELETE";
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/uploads/${uploadId}${what === "quiet" ? "?quiet=1" : reads || what === "open" ? "" : `/${what}`}`, {
+    method: what === "DELETE" ? "DELETE" : reads ? "GET" : "POST",
     headers: headers(requestId, { "content-type": "application/json" }),
     ...(reads ? {} : { body: JSON.stringify(body ?? {}) }),
   });
   return sessionAnswer<T>(res);
 }
 
-/** Passes bytes on to an upload as they come. `exact`: refuse bytes that are held already instead of skipping them. */
-export async function uploadContent(hub: Fetcher, tenantId: string, uploadId: string, offset: number, exact: boolean, body: ReadableStream | null, requestId: string): Promise<SessionAnswer<SessionStatus>> {
-  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/uploads/${uploadId}/content?offset=${offset}${exact ? "&exact=1" : ""}`, { method: "PUT", headers: headers(requestId), body, ...(body ? { duplex: "half" } : {}) } as RequestInit);
+/**
+ * What to do with bytes that are held already, and with a part that does not
+ * come whole. `skip` them and drop it; `keep` skips them and keeps it; `exact`
+ * refuses them and keeps it.
+ */
+export type AppendMode = "skip" | "keep" | "exact";
+
+/** Passes bytes on to an upload as they come. */
+export async function uploadContent(hub: Fetcher, tenantId: string, uploadId: string, offset: number, mode: AppendMode, body: ReadableStream | null, requestId: string): Promise<SessionAnswer<SessionStatus>> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/uploads/${uploadId}/content?offset=${offset}&mode=${mode}`, { method: "PUT", headers: headers(requestId), body, ...(body ? { duplex: "half" } : {}) } as RequestInit);
   return sessionAnswer(res);
 }
 

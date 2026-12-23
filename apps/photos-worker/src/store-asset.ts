@@ -41,6 +41,8 @@ export interface About {
   favourite: boolean;
   deviceId: string | null;
   deviceAssetId: string | null;
+  /** Where it goes from the start; the timeline when nothing is said. */
+  visibility?: "archive" | "locked";
 }
 
 /** What the request says about its file, or why it cannot be taken. */
@@ -50,6 +52,7 @@ export function aboutOf(headers: Headers, requestId: string, now = Date.now()): 
   const mime = typeOf(declared, name);
   if (!mime) return errorResponse("unsupported_media_type", `Unsupported type ${declared.split(";")[0]!.slice(0, 100) || "(none)"}`, 415, requestId);
   const taken = Date.parse(headers.get("x-pixelroll-taken-at") ?? "");
+  const visibility = headers.get("x-pixelroll-visibility");
   return {
     mime,
     name,
@@ -58,6 +61,7 @@ export function aboutOf(headers: Headers, requestId: string, now = Date.now()): 
     favourite: headers.get("x-pixelroll-favourite") === "true",
     deviceId: (headers.get("x-pixelroll-device-id") ?? "").slice(0, 128) || null,
     deviceAssetId: (headers.get("x-pixelroll-device-asset-id") ?? "").slice(0, 256) || null,
+    ...(visibility === "archive" || visibility === "locked" ? { visibility } : {}),
   };
 }
 
@@ -107,6 +111,7 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
         id: a.id, library_id: libraryId, owner_id: ownerId, checksum_sha1: a.sha1, kind, mime: about.mime, size_bytes: a.sizeBytes, original_name: about.name,
         taken_at: about.takenAt, replica_state: state, pipeline_state: "pending", created_at: now, updated_at: now,
         device_id: about.deviceId, device_asset_id: about.deviceAssetId, favourite: about.favourite ? 1 : 0,
+        ...(about.visibility ? { visibility: about.visibility, archived: about.visibility === "archive" ? 1 : 0 } : {}),
       }),
       s.insertStatement("photos_job", { asset_id: a.id, kind: PIPELINE, library_id: libraryId, state: "pending", updated_at: now }),
       ...a.copies.map((c) =>
@@ -116,7 +121,8 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
         }),
       ),
       s.insertStatement("photos_asset_folder", { asset_id: a.id, library_id: libraryId, folder: about.folder ?? monthFolder(about.takenAt) }),
-      s.bucketDelta(libraryId, bucketOf(about.takenAt), 1),
+      // A month counts what its timeline shows.
+      s.bucketDelta(libraryId, bucketOf(about.takenAt), about.visibility ? 0 : 1),
       change(s, "asset", a.id, "upsert", now, libraryId),
     ]);
   } catch (err) {

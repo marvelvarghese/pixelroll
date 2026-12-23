@@ -5,6 +5,7 @@
 - `src/immich/native.ts`: calls to the native API, as the signed-in person, with `x-photos-libraries` naming the server's libraries. photos-worker leaves everything else out of the answer (`LIBRARY_SCOPE` in `packages/photos-db`), so no handler here has to filter.
 - `src/immich/surface.ts`: finds the server, then the operation in the pinned API. `packages/contracts/src/immich-operations.ts` (written by `tooling/immich/operations.mjs`) says what each needs, and `signedIn` in `groups.ts` asks it for all of them: a session, an admin, or an API key with the permission.
 - `src/immich/auth.ts`, `sessions.ts`, `keys.ts`: devices and API keys. Tokens and keys are kept as hashes, belong to one server, and are looked up again on every request.
+- `src/immich/resumable.ts`: Immich's resumable uploads (`/api/uploads`), which are the IETF draft with Immich's description of the file. It translates; photos-worker does the work.
 - `src/events.ts`: the audit trail (`immich.server.*`, `immich.session.*`, `immich.api_key.*`).
 - A server is reached at `PUBLIC_GATEWAY_URL/s/<slug>` until the product has a domain (`SERVERS_DOMAIN`, then `<slug>.<domain>`), or at a hostname of its owner's.
 - `src/hostnames.ts`: those hostnames, through Cloudflare for SaaS. Off until `IMMICH_HOSTNAMES_ZONE_ID`, `_TOKEN` and `_TARGET` are all set; the self-host guide says how.

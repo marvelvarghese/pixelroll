@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXU-6
+  title: "RUFH server endpoints"
+spec:
+  goal: "A client of the IETF resumable-upload draft can send a file of any size to the native API and to a virtual Immich server."
+  affects:
+    - "apps/api-edge/**"
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "packages/contracts/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-large-uploads/**"
+    - "tasks/**"
+  doneWhen:
+    - "The draft (version 16, interop version 11) works on the native API's asset route and at a virtual Immich server's /api/uploads, as Immich v4.0.1 defines it."
+    - "A client may stop at any byte, and every byte that was acknowledged is kept."
+    - "A gap, an overlap and contradicting lengths are answered with the draft's own problem types."
+    - "What one request may hold is said in max-append-size, and is less than what Cloudflare refuses."
+    - "An Immich server's scope and permissions hold for uploads as for everything else."
+  gates: []

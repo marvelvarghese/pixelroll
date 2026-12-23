@@ -22,7 +22,8 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 1. `design.md` — the resource, the routes, the surfaces, what is out of scope
 2. `implementation-plan.md` — the milestones and what "done" means for each
 3. `risks-and-open-questions.md` — what could go wrong and what was decided
-4. `IMPLEMENTATION-STATUS.md` — what actually shipped (kept distinct from intent)
+4. `upstream.md` — what to tell other projects; not sent
+5. `IMPLEMENTATION-STATUS.md` — what actually shipped (kept distinct from intent)
 
 ## Milestones at a glance
 | Milestone | What it lands | Done when |

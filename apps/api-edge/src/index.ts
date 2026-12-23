@@ -14,7 +14,7 @@ import { isMeteringRoute, handleMeteringRoute } from "./metering-facade";
 import { isBillingRoute, handleBillingRoute } from "./billing-facade";
 import { isBillingWebhookRoute, handleBillingWebhookRoute } from "./billing-webhooks-facade";
 import { isNotificationsRoute, handleNotificationsRoute } from "./notifications-facade";
-import { handlePhotosRoute, handleShareRoute, isPhotosRoute, isShareRoute } from "./photos-facade";
+import { handlePhotosRoute, handleShareRoute, isPhotosRoute, isShareRoute, uploadOptions } from "./photos-facade";
 import {
   isIntegrationsRoute,
   isIntegrationsIngressRoute,
@@ -30,10 +30,12 @@ export { RateLimiterDO } from "./rate-limit-do";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const offered = uploadOptions(request, url.pathname);
+    if (offered) return applyCorsHeaders(offered, request, env);
     const preflight = handlePreflight(request, env);
     if (preflight) return preflight;
 
-    const url = new URL(request.url);
     const requestId = resolveRequestId(request);
 
     let response: Response;
