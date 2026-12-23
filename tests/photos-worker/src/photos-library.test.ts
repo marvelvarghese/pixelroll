@@ -1,8 +1,9 @@
 import { inflateRawSync } from "node:zlib";
 import type { DownloadPlan, FolderView, MapCluster, MapMarker, PhotoAlbum, PhotoAsset, PhotoAssetDetail, PhotoMemory, PhotoPlace, PhotosStats, PhotoStack, PhotoTag, SharedLink, TimelineBucket, UploadedAsset } from "@saas/contracts/photos";
 import { countryName, nearestPlace } from "@saas/places";
+import { sweepJobs } from "@photos-worker/jobs";
 import { deleteFiles, erase, sweepTrash } from "@photos-worker/trash";
-import { contextForTenant, indexScope } from "@saas/photos-db";
+import { aiResults, contextForTenant, indexScope } from "@saas/photos-db";
 import { crc32, eachOnce } from "@photos-worker/zip";
 import { route } from "@photos-worker/router";
 import { bytes, exifSegment, jpeg, movie, sof, xmpSegment } from "../../media/src/build";
@@ -179,6 +180,20 @@ describe("changing photos", () => {
     expect(after.place).toBeNull();
     expect(after.title).toBeUndefined();
     for (const bad of [{ takenAt: "2001-07-04" }, { takenAt: "2001-07-04T18:30:00" }, { takenAt: "9999-01-01T00:00:00Z" }, { place: { lat: 91, lon: 0 } }, { rating: 6 }, { visibility: "hidden" }, {}]) expect(await w.code("/assets:update", "POST", { assetIds: [a], ...bad })).toEqual([400, "validation_failed"]);
+  });
+
+  it("gives photos from before their town, folder and tags, once", async () => {
+    const w = await world();
+    const a = await w.addPhoto({ words: keywords("Old") });
+    await w.run();
+    const db = w.env.DB_IDX_00 as D1Database;
+    await db.batch(["photos_asset_folder", "photos_asset_tag", "photos_asset_place"].map((t) => db.prepare(`DELETE FROM ${t}`)));
+    const night = Date.UTC(2026, 11, 25, 4);
+    await db.prepare("UPDATE photos_asset_media SET processed_at = ?").bind(night).run();
+    expect(await sweepJobs(w.env as never, night)).toBe(1);
+    expect(await w.run()).toEqual([]);
+    expect((await w.detail(a)).details).toMatchObject({ folder: "2023/05", tags: [{ name: "Old" }] });
+    expect(await sweepJobs(w.env as never, night + 1)).toBe(0);
   });
 
   it("keeps what a person changed when a file's picture cannot be made", async () => {
@@ -384,6 +399,9 @@ describe("the trash", () => {
     await w.post<SharedLink>("/shared-links", { assetIds: [still] });
     await w.post("/stacks", { assetIds: [still, kept, third] });
     await w.update([still], { place: LISBON });
+    const ctx = (await contextForTenant(w.env as never, w.tenantId, "test"))!;
+    const ai = aiResults(w.env as never, ctx);
+    for (const id of [still, kept]) await ai.run(ai.saveStatements({ libraryId: w.libraryId, assetId: id, task: "ocr", modelId: "m", connectionId: "aic_1", body: "passport number", tags: [] }, 1));
     const before = w.s3.objects.size;
     await w.post("/assets:trash", { assetIds: [still] });
     // A second person's page may still show it: a delete that comes twice does no harm.
@@ -395,6 +413,8 @@ describe("the trash", () => {
     expect(before - w.s3.objects.size).toBeGreaterThanOrEqual(6);
     expect([...w.s3.objects.keys()].filter((k) => k.includes(still) || k.includes(clip))).toEqual([]);
     expect(await w.rows("photos_file_delete")).toBe(0);
+    // What a model read in it goes with it.
+    for (const t of ["photos_ai_result", "photos_ai_text"]) expect([t, await w.rows(t)]).toEqual([t, 1]);
     for (const t of ["photos_asset_tag", "photos_asset_place", "photos_asset_edit", "photos_activity"]) expect([t, await w.rows(t)]).toEqual([t, 0]);
     expect(await w.rows("photos_stack_asset")).toBe(2);
     expect((await w.json<PhotoAlbum>(`/albums/${album.id}`)).assetCount).toBe(1);
