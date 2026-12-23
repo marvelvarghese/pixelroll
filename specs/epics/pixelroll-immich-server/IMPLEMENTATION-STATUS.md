@@ -5,7 +5,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXK0: the spec | ✅ Shipped 2026-12-21, with the grand epic's PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXK1: virtual servers at full breadth | ⏳ Built; not deployed yet | [#62](https://github.com/marvelvarghese/pixelroll/pull/62) |
+| PXK1: virtual servers at full breadth | ⏳ Live on stage and prod since 2026-12-23, and checked on stage; not tried on a phone or with a real domain | [#62](https://github.com/marvelvarghese/pixelroll/pull/62) |
 | PXK2: the Immich surface over the core | ⏳ Built; not deployed yet | this PR |
 | PXK3: sync and multi-device | ⏳ Built; not deployed yet | this PR |
 | PXK4: conformance, flags and version gate | ⏳ Built; not deployed yet | this PR |
