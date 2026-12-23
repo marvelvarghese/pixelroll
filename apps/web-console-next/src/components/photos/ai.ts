@@ -96,3 +96,9 @@ export function aiErrorMessage(e: { code?: string | undefined; message: string; 
       return e.message;
   }
 }
+
+/** "gemma4 (openai-compatible)" for "openai-compatible:gemma4". */
+export function modelName(modelId: string): string {
+  const at = modelId.indexOf(":");
+  return at < 0 ? modelId : `${modelId.slice(at + 1)} (${modelId.slice(0, at)})`;
+}

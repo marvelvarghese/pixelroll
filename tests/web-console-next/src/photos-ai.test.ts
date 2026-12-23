@@ -1,4 +1,4 @@
-import { EMPTY_AI_FORM, aiErrorMessage, aiRequest, connectionStatus, consentText, newPlaces, progressText, visibleFields } from "@web-console-next/components/photos/ai";
+import { EMPTY_AI_FORM, aiErrorMessage, aiRequest, connectionStatus, consentText, modelName, newPlaces, progressText, visibleFields } from "@web-console-next/components/photos/ai";
 import type { AiConnection, AiProviderManifest } from "@saas/contracts/photos-ai";
 
 const field = (key: string, over = {}) => ({ key, label: key, secret: false, required: true, placeholder: "", ...over });
@@ -38,6 +38,7 @@ describe("AI page helpers", () => {
   });
 
   it("reports progress and errors in plain words", () => {
+    expect(modelName("openai-compatible:org/model:7b")).toBe("org/model:7b (openai-compatible)");
     expect(progressText({ queued: 1200, done: 3, failed: 0, skipped: 9 })).toBe("3 done, 1,200 waiting, 9 skipped");
     expect(aiErrorMessage({ code: "connection_check_failed", message: "x", details: { tasks: { caption: "It refused the key", ocr: "It refused the key" } } })).toBe("That model could not be used. It refused the key.");
   });

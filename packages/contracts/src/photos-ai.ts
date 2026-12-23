@@ -125,3 +125,32 @@ export interface AiReindexRequest {
   /** missing: what no model in the route has done. all: everything again. */
   scope?: "missing" | "all";
 }
+
+/** One thing a model said about a photo, or read in it. */
+export interface AiResult {
+  id: string;
+  task: "caption" | "ocr";
+  /** `<provider>:<model>`. */
+  modelId: string;
+  text: string;
+  tags: string[];
+  createdAt: string;
+}
+
+/** GET …/photos/libraries/{lib}/ai/results: what each model has in the library. */
+export interface AiModelResults {
+  task: AiTask;
+  modelId: string;
+  count: number;
+  latestAt: string;
+}
+
+/** GET …/photos/libraries/{lib}/ai/search?q= */
+export interface AiSearchHit {
+  assetId: string;
+  takenAt: string;
+  task: "caption" | "ocr";
+  modelId: string;
+  /** The part of the text around the first word found. */
+  snippet: string;
+}
