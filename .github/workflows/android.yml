@@ -83,6 +83,7 @@ jobs:
       npm_config_store_dir: /home/runner/.pnpm-store
       MINIO_VERSION: v0.0.0-20260212201848-7aac2a2c5b7c
       IMAGE: system-images;android-35;default;x86_64
+      ANDROID_AVD_HOME: /home/runner/avd
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -120,8 +121,9 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           yes | "$sdk/sdkmanager" "emulator" "platform-tools" "$IMAGE" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$sdk/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_6 --force
-          echo "disk.dataPartition.size=8G" >> "$HOME/.android/avd/phone.avd/config.ini"
+          echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > /tmp/emulator.log 2>&1 &
       - name: A backup with the app closed, cut off and restarted, and 50,000 photos
         run: |

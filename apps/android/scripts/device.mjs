@@ -132,7 +132,10 @@ try {
   await booted();
   adb("install", "-r", "-g", APK);
   sh(`pm clear ${APP}`);
-  for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS", "READ_EXTERNAL_STORAGE"]) quiet(() => sh(`pm grant ${APP} android.permission.${p}`));
+  // A test phone may have no way to the internet, only to this machine: Android is not to look for one.
+  sh("settings put global captive_portal_mode 0");
+  quiet(() => sh("svc wifi disable; svc data disable; sleep 2; svc wifi enable; svc data enable"));
+  for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS"]) quiet(() => sh(`pm grant ${APP} android.permission.${p}`));
   reach();
 
   if (wants("instant") || wants("video")) {
@@ -150,8 +153,9 @@ try {
         const name = `shot-${i}.jpg`;
         const file = picture(name, i);
         const open = running();
-        put(file, name);
+        // From before it is written, as a camera writes one.
         const from = Date.now();
+        put(file, name);
         await until(name, async () => (await listed(s)).some((a) => a.originalName === name), 300, 250);
         out.instantSeconds.push(Number(((Date.now() - from) / 1000).toFixed(1)));
         say(`${name}: ${out.instantSeconds.at(-1)} s, the app was ${open ? "still in memory" : "not running"}`);

@@ -5,7 +5,7 @@
 
 | Started by | With | When |
 |---|---|---|
-| A new photo | a content trigger, then expedited work | seconds later, where Android has time to give |
+| A new photo | a content trigger of our own (`NewPhotos.kt` says why), then expedited work | seconds later, where Android has time to give |
 | A network again | the same work, waiting for one | as Android says |
 | Every four hours, and hourly on the charger | periodic work | also after a restart; it looks at everything itself, because a trigger can be lost |
 | "Back up now" | a user-initiated job; before Android 14 a foreground service | at once |

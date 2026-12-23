@@ -5,7 +5,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
-import android.provider.MediaStore
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -13,6 +12,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -155,10 +155,11 @@ object Backup {
     fun plan(app: App) {
         val w = WorkManager.getInstance(app)
         if (!app.prefs.backup || app.prefs.session == null) {
-            for (n in listOf(NOW, WATCH, OFTEN, NIGHT)) w.cancelUniqueWork(n)
+            for (n in listOf(NOW, OFTEN, NIGHT)) w.cancelUniqueWork(n)
+            NewPhotos.stop(app)
             return
         }
-        watch(app, ExistingWorkPolicy.KEEP)
+        NewPhotos.watch(app)
         w.enqueueUniquePeriodicWork(OFTEN, ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<Run>(4, TimeUnit.HOURS).setConstraints(network(app).build()).build())
         w.enqueueUniquePeriodicWork(NIGHT, ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<Run>(1, TimeUnit.HOURS).setConstraints(network(app).setRequiresCharging(true).build()).build())
     }
@@ -168,44 +169,24 @@ object Backup {
         if (!app.prefs.backup || app.prefs.session == null) return
         val run = OneTimeWorkRequestBuilder<Run>().setConstraints(network(app).build())
             // Sent in the first seconds, where Android has that to give; else as any other work.
-            .setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
         WorkManager.getInstance(app).enqueueUniqueWork(NOW, ExistingWorkPolicy.APPEND_OR_REPLACE, run)
     }
 
-    /** Android calls once when MediaStore changes, so each call asks for the next. */
-    internal fun watch(app: App, policy: ExistingWorkPolicy) {
-        val on = Constraints.Builder()
-            .addContentUriTrigger(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
-            .addContentUriTrigger(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
-            .setTriggerContentUpdateDelay(1, TimeUnit.SECONDS)
-            .setTriggerContentMaxDelay(10, TimeUnit.SECONDS)
-        WorkManager.getInstance(app).enqueueUniqueWork(WATCH, policy, OneTimeWorkRequestBuilder<Watch>().setConstraints(on.build()).build())
-    }
-
     private fun network(app: App) = Constraints.Builder().setRequiredNetworkType(if (app.prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
     private const val NOW = "backup"
-    private const val WATCH = "new-photos"
     private const val OFTEN = "backup-often"
     private const val NIGHT = "backup-charging"
 }
 
 /** One run of the backup by itself. */
 class Run(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
-    override suspend fun doWork(): Result = when (Backup.run(App.of(applicationContext), asked = false)) {
-        Backup.End.WAIT -> Result.retry()
-        else -> Result.success()
+    override suspend fun doWork(): Result {
+        val app = App.of(applicationContext)
+        if (app.prefs.backup) NewPhotos.watch(app)
+        return if (Backup.run(app, asked = false) == Backup.End.WAIT) Result.retry() else Result.success()
     }
     // Asked for before Android 12, where work that is to start at once shows itself.
     override suspend fun getForegroundInfo() = Notes.foreground(applicationContext)
-}
-
-/** A photo was taken, or something else changed among them. */
-class Watch(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
-    override suspend fun doWork(): Result {
-        val app = App.of(applicationContext)
-        Backup.soon(app)
-        Backup.watch(app, ExistingWorkPolicy.APPEND_OR_REPLACE)
-        return Result.success()
-    }
 }

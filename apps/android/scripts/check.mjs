@@ -24,7 +24,7 @@ export const ALLOWED = {
   "android.permission.RUN_USER_INITIATED_JOBS": "\"Back up now\" from Android 14",
   "android.permission.FOREGROUND_SERVICE": "\"Back up now\" up to Android 13",
   "android.permission.WAKE_LOCK": "WorkManager",
-  "android.permission.RECEIVE_BOOT_COMPLETED": "WorkManager plans the backup again after a restart",
+  "android.permission.RECEIVE_BOOT_COMPLETED": "the backup is planned again after a restart",
   "app.pixelroll.android.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION": "androidx.core, for the app itself",
 };
 
