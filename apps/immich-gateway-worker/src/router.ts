@@ -8,6 +8,11 @@ import "./immich/groups.js";
 import "./immich/assets.js";
 import "./immich/sync.js";
 import "./immich/keys.js";
+import "./immich/people.js";
+import "./immich/albums.js";
+import "./immich/sharing.js";
+import "./immich/links.js";
+import { SHARE_PAGE_RE } from "./immich/share-page.js";
 import "./immich/sessions.js";
 import { API_KEYS_RE, APP_PASSWORDS_RE, handleApiKeys, handleAppPasswords, handleOAuthCode, OAUTH_CODES_RE } from "./app-auth.js";
 
@@ -30,12 +35,13 @@ export async function route(request: Request, env: Env): Promise<Response> {
 
   // The Immich surface: public, on each virtual server's address.
   const surface = SURFACE_RE.exec(url.pathname);
-  if (surface) return handleSurface(request, env, surface[1]!, surface[2] ?? "");
+  // `/s/<slug>` alone is a shared link on a server at a hostname of its own.
+  if (surface?.[2]) return handleSurface(request, env, surface[1]!, surface[2] ?? "");
 
   // Platform routes: only through api-edge, which sets the actor.
   if (url.hostname !== EDGE_HOSTNAME) {
     // A server at a hostname of its own.
-    if (url.pathname.startsWith("/api/") || url.pathname === "/.well-known/immich") return handleHost(request, env, url);
+    if (url.pathname.startsWith("/api/") || SHARE_PAGE_RE.test(url.pathname) || url.pathname === "/.well-known/immich") return handleHost(request, env, url);
     return errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);
   }
   const actorId = request.headers.get("x-actor-subject-id");

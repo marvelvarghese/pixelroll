@@ -25,5 +25,7 @@ export interface Env extends ShardEnv {
   IMMICH_HOSTNAMES_ZONE_ID?: string;
   IMMICH_HOSTNAMES_TOKEN?: string;
   IMMICH_HOSTNAMES_TARGET?: string;
+  /** 64 hex digits, made at the first deploy: encrypts the keys of shared links, so that the app can show them (PXK-5). */
+  IMMICH_LINKS_KEY?: string;
   ENVIRONMENT: string;
 }

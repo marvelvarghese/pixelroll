@@ -397,6 +397,8 @@ export interface SharedLink {
   expiresAt: string | null;
   expired: boolean;
   createdAt: string;
+  /** A link to single photos, asked for with `?assets=true`: which they are. */
+  assetIds?: string[];
   /** Only in the answer that makes or renews the link: it is not kept. */
   key?: string;
 }

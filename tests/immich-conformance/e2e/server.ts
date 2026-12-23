@@ -36,7 +36,7 @@ async function make() {
   };
   await w.connect();
   const ctx = { waitUntil: () => undefined } as unknown as ExecutionContext;
-  const env = { ...w.env, PUBLIC_GATEWAY_URL: `http://127.0.0.1:${PORT}`, PHOTOS_WORKER: { fetch: (u: string, init?: RequestInit) => photos(new Request(u, init), w.env as never, ctx) } };
+  const env = { ...w.env, IMMICH_LINKS_KEY: "5e".repeat(32), PUBLIC_GATEWAY_URL: `http://127.0.0.1:${PORT}`, PHOTOS_WORKER: { fetch: (u: string, init?: RequestInit) => photos(new Request(u, init), w.env as never, ctx) } };
   const made = await gateway(
     new Request(`https://immich-gateway.internal/v1/organizations/${ORG}/immich-servers`, { method: "POST", headers: { "x-actor-subject-id": "usr_owner", "x-actor-subject-type": "user" }, body: JSON.stringify({ name: "e2e", slug: SLUG }) }),
     env as never,
@@ -123,13 +123,18 @@ async function handle(request: Request): Promise<Response> {
     const from = since === "now" ? events.length : Number(since);
     return Response.json({ events: events.slice(from), cursor: events.length });
   }
-  if (!url.pathname.startsWith("/api/")) return new Response("not found", { status: 404 });
-  const path = url.pathname.slice(4);
+  // The server's own address, as its pages name it.
+  if (url.pathname.startsWith(`/s/${SLUG}/`)) url.pathname = url.pathname.slice(SLUG.length + 3);
+  const page = /^\/(share|s)\//.test(url.pathname);
+  if (!page && !url.pathname.startsWith("/api/")) return new Response("not found", { status: 404 });
+  const path = page ? "" : url.pathname.slice(4);
   const done = await elsewhere(request.method, path, () => request.clone().json() as Promise<Record<string, never>>);
   if (done) return done;
   url.pathname = `/s/${SLUG}${url.pathname}`;
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
-  const res = await gateway(new Request(url, { method: request.method, headers: request.headers, ...(hasBody ? { body: await request.arrayBuffer() } : {}) }), world.env as never);
+  // The suite's link has the password "foo". PixelRoll takes 4 characters or more, so here it is one longer.
+  const longer = path.startsWith("/shared-links") && hasBody ? (await request.clone().text()).replace('"password":"foo"', '"password":"foo4"') : null;
+  const res = await gateway(new Request(url, { method: request.method, headers: request.headers, ...(hasBody ? { body: longer ?? (await request.arrayBuffer()) } : {}) }), world.env as never);
   if (request.method === "POST" && path === "/assets") void settle();
   return res;
 }

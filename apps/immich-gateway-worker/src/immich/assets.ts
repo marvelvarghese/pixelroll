@@ -1,10 +1,12 @@
+import type { SharedAsset } from "@saas/contracts/photos";
 import { fromImmichId, toImmichId } from "@saas/contracts/immich-ids";
 import type { AppUser } from "./auth.js";
 import { userUuid } from "./auth.js";
 import { signedIn } from "./groups.js";
-import { immichError, immichJson } from "./http.js";
-import { NativeError, nativeFetch, nativeJson, serverLibraries, uploadLibrary } from "./native.js";
+import { bodyOf, ImmichError, immichError, immichJson } from "./http.js";
+import { NativeError, nativeFetch, nativeJson, sending, serverLibraries, uploadLibrary } from "./native.js";
 import { on, type ServerRequest } from "./surface.js";
+import { visitFailure, visitFetch, visitorAssets, type Visitor } from "./visitor.js";
 
 // PX-20: assets: upload, read, thumbnails and originals, bulk-upload-check,
 // and the timeline. Native ids (`ast_<ULID>`) go on the wire as UUIDs.
@@ -62,48 +64,102 @@ export function assetResponse(a: FeedAsset) {
   const s = syncAsset(a);
   return {
     ...s, updatedAt: iso(a.updatedAt), originalPath: `/library/${s.id}`, originalMimeType: a.mime, isArchived: a.visibility === "archive", isTrashed: a.trashedAt !== null,
-    isOffline: false, hasMetadata: a.exif !== null, duration: a.durationMs ? `${Math.floor(a.durationMs / 3_600_000)}:${String(Math.floor(a.durationMs / 60_000) % 60).padStart(2, "0")}:${String(((a.durationMs / 1000) % 60).toFixed(3)).padStart(6, "0")}` : "0:00:00.00000",
+    isOffline: false, hasMetadata: true,
     exifInfo: syncExif(a), tags: [], people: [], duplicateId: null, owner: undefined,
   };
 }
 
-/** Fetch one asset's state through the native feed's asset view. */
-async function getAsset(r: ServerRequest, u: AppUser, immichId: string): Promise<FeedAsset | null> {
-  const id = fromImmichId(immichId, "ast");
-  if (!id) return null;
-  try {
-    const a = await nativeJson<{ id: string; libraryId: string }>(r, u, `/photos/assets/${id}`);
-    const libs = await serverLibraries(r, u);
-    if (!libs.includes(a.libraryId)) return null;
-    const page = await nativeJson<{ assets: Record<string, FeedAsset> }>(r, u, `/photos/libraries/${a.libraryId}/assets:view?ids=${id}`);
-    return page.assets[id] ?? null;
-  } catch {
-    return null;
-  }
+/** A photo as a visitor may see it, in the native feed's terms: what is not shown is left empty. */
+export function asFeed(v: Visitor, a: SharedAsset): FeedAsset {
+  const at = Date.parse(a.takenAt ?? v.link.createdAt);
+  return {
+    id: a.id, ownerId: v.userId, libraryId: "", checksumSha1: "", kind: a.kind, mime: a.mime ?? "", sizeBytes: a.sizeBytes ?? 0, originalName: a.name ?? null, takenAt: at, tz: null, width: a.width, height: a.height,
+    durationMs: a.durationMs, exif: null, geo: null, favourite: false, visibility: "timeline", trashedAt: null, createdAt: at, updatedAt: at,
+  };
 }
 
+/** The same as an asset of the app's: only what it is made of, unless the link shows more. */
+export function visitorAsset(v: Visitor, a: SharedAsset) {
+  const w = assetResponse(asFeed(v, a));
+  if (v.link.showMetadata) return w;
+  return { id: w.id, type: w.type, thumbhash: null, ...(a.mime ? { originalMimeType: a.mime } : {}), localDateTime: w.localDateTime, duration: w.duration, livePhotoVideoId: null, hasMetadata: false, width: w.width, height: w.height };
+}
+
+/** Photos this person may see on this server, by native id: their own, and those shared with them. */
+export async function viewAssets(r: ServerRequest, u: AppUser, ids: string[]): Promise<Map<string, FeedAsset>> {
+  const out = new Map<string, FeedAsset>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const { assets } = await nativeJson<{ assets: Record<string, FeedAsset> }>(r, u, "/photos/assets:view", sending("POST", { assetIds: ids.slice(i, i + 500) }));
+    for (const [id, a] of Object.entries(assets)) out.set(id, a);
+  }
+  return out;
+}
+
+async function getAsset(r: ServerRequest, u: AppUser, immichId: string): Promise<FeedAsset | null> {
+  const id = fromImmichId(immichId, "ast");
+  return id ? ((await viewAssets(r, u, [id])).get(id) ?? null) : null;
+}
+
+/** Native ids for the app's, or 400 for something that is no id. */
+export function assetIdsOf(v: unknown, field = "ids"): string[] {
+  if (!Array.isArray(v)) throw new ImmichError(400, `${field}: a list of asset ids`);
+  return v.map((x) => {
+    const id = typeof x === "string" ? fromImmichId(x, "ast") : null;
+    if (!id) throw new ImmichError(400, `${field}: asset ids`);
+    return id;
+  });
+}
+
+const chunks = <T,>(all: T[], n: number): T[][] => Array.from({ length: Math.ceil(all.length / n) }, (_, i) => all.slice(i * n, i * n + n));
+
+/** DELETE /assets {ids, force}: to the trash, or for good. All of them, or none. */
+on(
+  "DELETE",
+  "/assets",
+  signedIn(async (r, u) => {
+    const b = await bodyOf(r.request);
+    const ids = [...new Set(assetIdsOf(b.ids))];
+    const known = await viewAssets(r, u, ids);
+    const mine = new Set(await serverLibraries(r, u));
+    if (ids.some((id) => !known.has(id) || !(known.get(id)!.ownerId === u.userId || mine.has(known.get(id)!.libraryId)))) throw new ImmichError(400, "Not found or no asset.delete access");
+    const go = async (action: "trash" | "delete", of: string[], n: number) => {
+      for (const part of chunks(of, n)) await nativeJson(r, u, `/photos/assets:${action}`, sending("POST", { assetIds: part }));
+    };
+    await go("trash", ids.filter((id) => known.get(id)!.trashedAt === null), 500);
+    if (b.force === true) await go("delete", ids, 100);
+  }),
+);
+
 // ── upload ──────────────────────────────────────────────────────────────────
+
+const NOT_SAID = "00000000-0000-0000-0000-000000000000";
+
+/** What the app is told of a file it sent. */
+export function uploadResponse(d: { asset: { id: string }; duplicate: boolean }): Response {
+  return immichJson({ id: toImmichId(d.asset.id), status: d.duplicate ? "duplicate" : "created" }, d.duplicate ? 200 : 201);
+}
+
+async function uploaded(r: ServerRequest): Promise<{ form: FormData; file: File; headers: Record<string, string> }> {
+  const form = await r.request.formData().catch(() => {
+    throw new ImmichError(400, "Expected multipart/form-data");
+  });
+  const file = form.get("assetData") as unknown as File | string | null;
+  if (!file || typeof file === "string" || typeof file.stream !== "function") throw new ImmichError(400, "assetData is required");
+  const headers: Record<string, string> = { "content-type": file.type || "application/octet-stream" };
+  const name = (form.get("filename") as string | null) ?? file.name;
+  if (name) headers["x-pixelroll-filename"] = encodeURIComponent(name); // a header holds only Latin-1
+  const created = form.get("fileCreatedAt");
+  if (typeof created === "string") headers["x-pixelroll-taken-at"] = created;
+  return { form, file, headers };
+}
 
 on(
   "POST",
   "/assets",
   signedIn(async (r, u) => {
-    let form: FormData;
-    try {
-      form = await r.request.formData();
-    } catch {
-      return immichError(400, "Expected multipart/form-data");
-    }
-    const entry = form.get("assetData") as unknown;
-    if (!entry || typeof entry === "string" || typeof (entry as Blob).stream !== "function") return immichError(400, "assetData is required");
-    const file = entry as File;
+    const { form, file, headers } = await uploaded(r);
     const lib = await uploadLibrary(r, u);
     if (!lib) return immichError(403, "You can look at the photos on this server, but not add to them");
-    const headers: Record<string, string> = { "content-type": file.type || "application/octet-stream" };
-    const name = (form.get("filename") as string | null) ?? file.name;
-    if (name) headers["x-pixelroll-filename"] = encodeURIComponent(name); // a header holds only Latin-1
-    const created = form.get("fileCreatedAt");
-    if (typeof created === "string") headers["x-pixelroll-taken-at"] = created;
     for (const [field, header] of [["deviceId", "x-pixelroll-device-id"], ["deviceAssetId", "x-pixelroll-device-asset-id"], ["isFavorite", "x-pixelroll-favourite"]] as const) {
       const v = form.get(field);
       if (typeof v === "string" && v) headers[header] = v;
@@ -111,7 +167,13 @@ on(
     const res = await nativeFetch(r, u, `/photos/libraries/${lib}/assets`, { method: "POST", body: file.stream(), headers, duplex: "half" } as RequestInit);
     const body = (await res.json().catch(() => null)) as { data?: { asset: { id: string }; duplicate: boolean }; error?: { code?: string; message?: string } } | null;
     if (!res.ok || !body?.data) throw new NativeError(res.status, body?.error?.code ?? "upstream_error", body?.error?.message);
-    return immichJson({ id: toImmichId(body.data.asset.id), status: body.data.duplicate ? "duplicate" : "created" }, body.data.duplicate ? 200 : 201);
+    return uploadResponse(body.data);
+  }, async (r, v) => {
+    const { file, headers } = await uploaded(r);
+    const res = await visitFetch(r, v, "/assets", { method: "POST", body: file.stream(), headers, duplex: "half" } as RequestInit);
+    if (!res.ok) throw await visitFailure(res);
+    // Which photo it became, or was already, is its owner's to know.
+    return immichJson({ id: NOT_SAID, status: "created" }, 201);
   }),
 );
 
@@ -140,11 +202,25 @@ on(
 
 // ── read ────────────────────────────────────────────────────────────────────
 
-async function assetFile(r: ServerRequest, u: AppUser, kind: "thumbnail" | "original"): Promise<Response> {
+type Kind = "thumbnail" | "original";
+const partOf = (r: ServerRequest, kind: Kind) => (kind === "original" ? "original" : ["preview", "fullsize"].includes(r.url.searchParams.get("size") ?? "") ? "preview" : "thumbnail");
+
+/** A file of a photo in a shared link. The native API says whether it is in it, and whether the original may be had. */
+async function visitorFile(r: ServerRequest, v: Visitor, part: "thumbnail" | "preview" | "original" | "playback"): Promise<Response> {
+  const id = fromImmichId(r.params.id!, "ast");
+  if (!id) throw new ImmichError(400, "Not found or no asset.view access");
+  const range = r.request.headers.get("range");
+  const res = await visitFetch(r, v, `/assets/${id}/${part}`, range ? { headers: { range } } : {});
+  if (!res.ok) throw await visitFailure(res);
+  const headers = new Headers({ "cache-control": "private, max-age=600", "x-robots-tag": "noindex, nofollow" });
+  for (const h of ["content-type", "content-length", "content-range", "accept-ranges", "content-disposition"]) if (res.headers.has(h)) headers.set(h, res.headers.get(h)!);
+  return new Response(res.body, { status: res.status, headers });
+}
+
+async function assetFile(r: ServerRequest, u: AppUser, kind: Kind): Promise<Response> {
   const a = await getAsset(r, u, r.params.id!);
   if (!a) return immichError(404, "Asset not found");
-  const size = r.url.searchParams.get("size");
-  const part = kind === "thumbnail" ? (size === "preview" || size === "fullsize" ? "preview" : "thumbnail") : "original";
+  const part = partOf(r, kind);
   let res = await nativeFetch(r, u, `/photos/assets/${a.id}/${part}`);
   if (res.status === 404 && part !== "original") res = await nativeFetch(r, u, `/photos/assets/${a.id}/original`);
   if (!res.ok) return immichError(res.status === 404 ? 404 : 502, "No copy of this photo is reachable right now");
@@ -157,13 +233,47 @@ on(
   signedIn(async (r, u) => {
     const a = await getAsset(r, u, r.params.id!);
     return a ? assetResponse(a) : immichError(404, "Asset not found");
+  }, async (r, v) => {
+    const a = (await visitorAssets(r, v)).find((x) => toImmichId(x.id) === r.params.id);
+    if (!a) throw new ImmichError(400, "Not found or no asset.read access");
+    return visitorAsset(v, a);
   }),
 );
-on("GET", "/assets/{id}/thumbnail", signedIn((r, u) => assetFile(r, u, "thumbnail")));
-on("GET", "/assets/{id}/original", signedIn((r, u) => assetFile(r, u, "original")));
-on("GET", "/assets/{id}/video/playback", signedIn((r, u) => assetFile(r, u, "original")));
+on("GET", "/assets/{id}/thumbnail", signedIn((r, u) => assetFile(r, u, "thumbnail"), (r, v) => visitorFile(r, v, partOf(r, "thumbnail"))));
+on("GET", "/assets/{id}/original", signedIn((r, u) => assetFile(r, u, "original"), (r, v) => visitorFile(r, v, "original")));
+on("GET", "/assets/{id}/video/playback", signedIn((r, u) => assetFile(r, u, "original"), (r, v) => visitorFile(r, v, "playback")));
 
 // ── timeline ────────────────────────────────────────────────────────────────
+
+/** The month a photo is under: the one it was where it was taken. */
+const monthOf = (a: FeedAsset) => localDateTime(a.takenAt, a.tz).slice(0, 7);
+const bucketsWire = (months: Map<string, number>) => [...months].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([b, count]) => ({ timeBucket: `${b}-01`, count }));
+
+function bucketWire(assets: FeedAsset[]): Response {
+  return immichJson({
+    id: assets.map((a) => toImmichId(a.id)),
+    ownerId: assets.map((a) => userUuid(a.ownerId)),
+    isImage: assets.map((a) => a.kind !== "video"),
+    isFavorite: assets.map((a) => a.favourite),
+    isTrashed: assets.map((a) => a.trashedAt !== null),
+    visibility: assets.map((a) => a.visibility),
+    fileCreatedAt: assets.map((a) => iso(a.takenAt)),
+    createdAt: assets.map((a) => iso(a.createdAt)),
+    localOffsetHours: assets.map((a) => {
+      const m = a.tz ? TZ_RE.exec(a.tz) : null;
+      return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) + Number(m[3]) / 60) : 0;
+    }),
+    duration: assets.map((a) => (a.durationMs ? String(a.durationMs) : null)),
+    ratio: assets.map((a) => (a.width && a.height ? a.width / a.height : 1)),
+    thumbhash: assets.map(() => null),
+    livePhotoVideoId: assets.map(() => null),
+    projectionType: assets.map(() => null),
+    latitude: assets.map((a) => a.geo?.lat ?? null),
+    longitude: assets.map((a) => a.geo?.lon ?? null),
+    city: assets.map(() => null),
+    country: assets.map(() => null),
+  });
+}
 
 on(
   "GET",
@@ -173,7 +283,11 @@ on(
     for (const lib of await serverLibraries(r, u)) {
       for (const b of await nativeJson<{ bucket: string; count: number }[]>(r, u, `/photos/libraries/${lib}/buckets`)) out.set(b.bucket, (out.get(b.bucket) ?? 0) + b.count);
     }
-    return immichJson([...out].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([b, count]) => ({ timeBucket: `${b}-01`, count })));
+    return bucketsWire(out);
+  }, async (r, v) => {
+    const out = new Map<string, number>();
+    for (const a of await visitorAssets(r, v)) out.set(monthOf(asFeed(v, a)), (out.get(monthOf(asFeed(v, a))) ?? 0) + 1);
+    return bucketsWire(out);
   }),
 );
 
@@ -203,28 +317,10 @@ on(
       }
     }
     assets.sort((a, b) => b.takenAt - a.takenAt);
-    return immichJson({
-      id: assets.map((a) => toImmichId(a.id)),
-      ownerId: assets.map((a) => userUuid(a.ownerId)),
-      isImage: assets.map((a) => a.kind !== "video"),
-      isFavorite: assets.map((a) => a.favourite),
-      isTrashed: assets.map((a) => a.trashedAt !== null),
-      visibility: assets.map((a) => a.visibility),
-      fileCreatedAt: assets.map((a) => iso(a.takenAt)),
-      createdAt: assets.map((a) => iso(a.createdAt)),
-      localOffsetHours: assets.map((a) => {
-        const m = a.tz ? TZ_RE.exec(a.tz) : null;
-        return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) + Number(m[3]) / 60) : 0;
-      }),
-      duration: assets.map((a) => (a.durationMs ? String(a.durationMs) : null)),
-      ratio: assets.map((a) => (a.width && a.height ? a.width / a.height : 1)),
-      thumbhash: assets.map(() => null),
-      livePhotoVideoId: assets.map(() => null),
-      projectionType: assets.map(() => null),
-      latitude: assets.map((a) => a.geo?.lat ?? null),
-      longitude: assets.map((a) => a.geo?.lon ?? null),
-      city: assets.map(() => null),
-      country: assets.map(() => null),
-    });
+    return bucketWire(assets);
+  }, async (r, v) => {
+    const month = MONTH_RE.exec(r.url.searchParams.get("timeBucket") ?? "")?.[1];
+    if (!month) throw new ImmichError(400, "timeBucket is required");
+    return bucketWire((await visitorAssets(r, v)).map((a) => asFeed(v, a)).filter((a) => monthOf(a) === month));
   }),
 );

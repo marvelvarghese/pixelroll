@@ -126,7 +126,18 @@ spec:
     typecheckCommand: pnpm exec turbo run typecheck --filter=@saas/immich-gateway-worker
     dryRunCommand: pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --env prod
     deployCommand: pnpm exec wrangler deploy --config wrangler.jsonc --env prod
-    preDeployCommand: "echo 'No pre-deploy step configured.'"
+    # The key that shared links' keys are encrypted with (PXK-5). Made if it is
+    # missing and never replaced, as integrations-worker does for storage
+    # credentials; it goes straight to Cloudflare and is never logged.
+    preDeployCommand: |
+      for e in stage prod; do
+        if ! pnpm exec wrangler secret list --config wrangler.jsonc --env "$e" 2>/dev/null | grep -q '"IMMICH_LINKS_KEY"'; then
+          echo "Provisioning IMMICH_LINKS_KEY for env $e"
+          openssl rand -hex 32 | pnpm exec wrangler secret put IMMICH_LINKS_KEY --config wrangler.jsonc --env "$e"
+        else
+          echo "IMMICH_LINKS_KEY already present for env $e"
+        fi
+      done
     migrationCommand: "echo 'No migrations configured.'"
     smokeCommand: "echo 'No smoke test configured.'"
   labels:

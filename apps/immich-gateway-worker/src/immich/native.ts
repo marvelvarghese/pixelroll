@@ -40,6 +40,22 @@ export async function nativeFetch(r: ServerRequest, u: AppUser, path: string, in
   return r.env.PHOTOS_WORKER.fetch(`https://photos.internal/v1/organizations/${r.ctx.orgId}${path}`, { ...init, headers });
 }
 
+/** A list a page at a time, up to `most`. */
+export async function nativePages<T>(r: ServerRequest, u: AppUser, path: string, most = 20_000): Promise<T[]> {
+  const out: T[] = [];
+  let cursor: string | null = null;
+  do {
+    const res = await nativeFetch(r, u, `${path}${cursor ? `${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : ""}`);
+    const page = (await res.json().catch(() => null)) as { data?: T[]; meta?: { cursor?: string | null }; error?: { code?: string; message?: string } } | null;
+    if (!res.ok || !page?.data) throw new NativeError(res.ok ? 502 : res.status, page?.error?.code ?? "upstream_error", page?.error?.message);
+    out.push(...page.data);
+    cursor = page.meta?.cursor ?? null;
+  } while (cursor && out.length < most);
+  return out;
+}
+
+export const sending = (method: string, body: unknown): RequestInit => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
 /** The libraries on the server, the one uploads go to first; read once in a request. */
 const known = new WeakMap<ServerRequest, Promise<string[]>>();
 export function librariesOn(r: ServerRequest): Promise<string[]> {

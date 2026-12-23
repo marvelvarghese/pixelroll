@@ -297,7 +297,7 @@ export async function handleServer(request: Request, env: Env, org: string, id: 
     // Rows and the name only; assets, albums, replicas and libraries stay.
     await c.atomically([
       ...signOut(c, id),
-      ...(["immich_user", "immich_server_member", "immich_server_library", "immich_server_access"] as const).map((t) => c.deleteStatement(t, { server_id: id })),
+      ...(["immich_shared_link", "immich_user", "immich_server_member", "immich_server_library", "immich_server_access"] as const).map((t) => c.deleteStatement(t, { server_id: id })),
       c.updateStatement("immich_server", { id }, { state: "deleted", updated_at: now }),
     ]);
     await audit(env, ctx, "immich.server.deleted", row, `Deleted the Immich server “${row.name}”`, { actorId: asker.id, requestId });

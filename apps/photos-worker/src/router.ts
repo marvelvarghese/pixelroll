@@ -36,7 +36,7 @@ import {
 } from "./albums.js";
 import { handlePartner, handlePartners, PARTNER_RE, PARTNERS_RE } from "./partners.js";
 import { visit } from "./share-visit.js";
-import { handleLink, handleLinks, LINK_RE, LINK_RENEW_RE, LINKS_RE } from "./shared-links.js";
+import { handleLink, handleLinkAssets, handleLinks, LINK_ASSETS_RE, LINK_RE, LINK_RENEW_RE, LINKS_RE } from "./shared-links.js";
 import { ARCHIVE_RE, handleArchive, handlePlan, PLAN_RE } from "./downloads.js";
 import { handleUpdate, UPDATE_RE } from "./edits.js";
 import { FOLDERS_RE, handleFolders } from "./folders.js";
@@ -50,7 +50,7 @@ import { FEED_ACK_RE, FEED_RE, handleFeed, handleFeedAck } from "./device-feed.j
 import { handleTimeline, handleTimelineBucket, TIMELINE_BUCKET_RE, TIMELINE_RE } from "./timeline.js";
 import { handleInspect, INSPECT_RE } from "./inspect.js";
 import { handleJobs, handleRetry, JOBS_RE, JOBS_RETRY_RE } from "./jobs.js";
-import { CHANGES_RE, CHECK_RE, CURSORS_RE, VIEW_RE, handleChanges, handleCheck, handleCursors, handleView } from "./feed.js";
+import { CHANGES_RE, CHECK_RE, CURSORS_RE, VIEW_ANY_RE, VIEW_RE, handleChanges, handleCheck, handleCursors, handleView, handleViewAny } from "./feed.js";
 
 const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/photos\/health$/;
 
@@ -142,6 +142,7 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
     [PARTNER_RE, ["PUT", "PATCH", "DELETE"], (m) => handlePartner(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [LINKS_RE, ["GET", "POST"], (m) => handleLinks(request, env, m[1]!, actor.id, requestId)],
     [LINK_RE, ["GET", "PATCH", "DELETE"], (m) => handleLink(request, env, m[1]!, m[2]!, false, actor.id, requestId)],
+    [LINK_ASSETS_RE, ["POST"], (m) => handleLinkAssets(request, env, m[1]!, m[2]!, Boolean(m[3]), actor.id, requestId)],
     [LINK_RENEW_RE, ["POST"], (m) => handleLink(request, env, m[1]!, m[2]!, true, actor.id, requestId)],
     [UPDATE_RE, ["POST"], (m) => handleUpdate(request, env, m[1]!, actor.id, requestId)],
     [TAGS_RE, ["GET", "POST"], (m) => handleTags(request, env, m[1]!, actor.id, requestId)],
@@ -172,6 +173,7 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
     [FEED_ACK_RE, ["POST"], (m) => handleFeedAck(request, env, m[1]!, actor.id, requestId)],
     [CHANGES_RE, ["GET"], (m) => handleChanges(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [VIEW_RE, ["GET"], (m) => handleView(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [VIEW_ANY_RE, ["POST"], (m) => handleViewAny(request, env, m[1]!, actor.id, requestId)],
     [CHECK_RE, ["POST"], (m) => handleCheck(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [CURSORS_RE, ["GET", "PUT", "DELETE"], (m) => handleCursors(request, env, m[1]!, actor.id, requestId)],
     // Last: the AI epic's own routes come before it, as they are built.

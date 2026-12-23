@@ -14,6 +14,8 @@ import { hashPassword, newKey, sha256Hex } from "./passwords.js";
 //   GET|POST          …/photos/shared-links            {albumId | assetIds, …}
 //   GET|PATCH|DELETE  …/photos/shared-links/{shl}
 //   POST              …/photos/shared-links/{shl}:renew
+//   POST              …/photos/shared-links/{shl}/assets         {assetIds}
+//   POST              …/photos/shared-links/{shl}/assets:remove  {assetIds}
 //
 // Only a link's maker sees it. The key is in the answer that makes it and
 // nowhere else, because we keep only its hash; `:renew` gives a new one and
@@ -22,8 +24,11 @@ import { hashPassword, newKey, sha256Hex } from "./passwords.js";
 export const LINKS_RE = /^\/v1\/organizations\/([^/]+)\/photos\/shared-links$/;
 export const LINK_RE = /^\/v1\/organizations\/([^/]+)\/photos\/shared-links\/(shl_[0-9A-HJKMNP-TV-Z]{26})$/;
 export const LINK_RENEW_RE = /^\/v1\/organizations\/([^/]+)\/photos\/shared-links\/(shl_[0-9A-HJKMNP-TV-Z]{26}):renew$/;
+export const LINK_ASSETS_RE = /^\/v1\/organizations\/([^/]+)\/photos\/shared-links\/(shl_[0-9A-HJKMNP-TV-Z]{26})\/assets(:remove)?$/;
 const ALBUM_ID_RE = /^alb_[0-9A-HJKMNP-TV-Z]{26}$/;
 const MAX_LINKS = 500;
+/** Photos in a link to single photos. */
+const MAX_ASSETS = 500;
 
 export function linkWire(r: SharedLinkRow, assetCount: number | null, now: number, key?: string): SharedLink {
   return {
@@ -32,6 +37,17 @@ export function linkWire(r: SharedLinkRow, assetCount: number | null, now: numbe
     expiresAt: r.expires_at === null ? null : iso(r.expires_at), expired: r.expires_at !== null && r.expires_at <= now, createdAt: iso(r.created_at),
     ...(key ? { key } : {}),
   };
+}
+
+/** The photos of links to single photos, by link. */
+async function photosOf(c: ReturnType<typeof controlScope>, links: SharedLinkRow[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>(links.filter((l) => l.kind === "individual").map((l) => [l.id, []]));
+  const ids = [...out.keys()];
+  for (let i = 0; i < ids.length; i += 90) {
+    const rows = await c.select<{ link_id: string; asset_id: string }>("photos_shared_link_asset", { link_id: { in: ids.slice(i, i + 90) } }, { columns: ["link_id", "asset_id"] });
+    for (const r of rows) out.get(r.link_id)!.push(r.asset_id);
+  }
+  return out;
 }
 
 /** The choices a link has, checked; a string says what is wrong with them. */
@@ -65,10 +81,12 @@ export async function handleLinks(request: Request, env: Env, org: string, actor
   const c = controlScope(env, o.ctx);
   const now = Date.now();
   if (request.method === "GET") {
-    const album = new URL(request.url).searchParams.get("album");
+    const q = new URL(request.url).searchParams;
+    const album = q.get("album");
     if (album !== null && !ALBUM_ID_RE.test(album)) return errorResponse("validation_failed", "album: an album id", 400, requestId);
     const rows = await c.select<SharedLinkRow>("photos_shared_link", { owner_id: actorId, ...(album ? { album_id: album } : {}) }, { orderBy: [["id", "desc"]], limit: MAX_LINKS });
-    return successResponse(rows.map((r) => linkWire(r, null, now)), requestId);
+    const photos = q.get("assets") === "true" ? await photosOf(c, rows) : null;
+    return successResponse(rows.map((r) => ({ ...linkWire(r, null, now), ...(photos?.has(r.id) ? { assetIds: photos.get(r.id)! } : {}) })), requestId);
   }
   const b = await bodyOf(request);
   const chosen = await choices(b, now);
@@ -126,4 +144,36 @@ export async function handleLink(request: Request, env: Env, org: string, linkId
   if (request.method !== "GET") await o.s.atomically([change(o.s, "shared_link", `${actorId}/${linkId}`, "upsert", now)]);
   const row = (await c.first<SharedLinkRow>("photos_shared_link", mine))!;
   return successResponse(linkWire(row, row.kind === "album" ? null : await c.count("photos_shared_link_asset", { link_id: linkId }), now, key), requestId);
+}
+
+/** Puts photos in a link to single photos, or takes them out. What visitors see changes at once. */
+export async function handleLinkAssets(request: Request, env: Env, org: string, linkId: string, remove: boolean, actorId: string, requestId: string): Promise<Response> {
+  const o = await open(env, org, actorId, requestId);
+  if (o instanceof Response) return o;
+  const c = controlScope(env, o.ctx);
+  const link = await c.first<SharedLinkRow>("photos_shared_link", { id: linkId, owner_id: actorId });
+  if (!link) return errorResponse("not_found", "No such shared link", 404, requestId);
+  if (link.kind !== "individual") return errorResponse("validation_failed", "A link to an album shows what is in the album", 400, requestId);
+  const ids = assetIdsOf((await bodyOf(request)).assetIds);
+  if (!ids?.length) return errorResponse("validation_failed", "assetIds: 1 to 500 asset ids", 400, requestId);
+  const now = Date.now();
+  const has = new Set((await photosOf(c, [link])).get(linkId));
+  const touched = async () => {
+    await c.update("photos_shared_link", { id: linkId, owner_id: actorId }, { updated_at: now });
+    await o.s.atomically([change(o.s, "shared_link", `${actorId}/${linkId}`, "upsert", now)]);
+  };
+  if (remove) {
+    const removed = ids.filter((id) => has.has(id));
+    for (let i = 0; i < removed.length; i += 90) await c.delete("photos_shared_link_asset", { link_id: linkId, asset_id: { in: removed.slice(i, i + 90) } });
+    if (removed.length) await touched();
+    return successResponse({ removed }, requestId);
+  }
+  const mine = new Set((await editableAssets<AssetRow>(env, o.ctx, o.viewer, ids)).filter((a) => a.trashed_at === null && a.visibility !== "locked").map((a) => a.id));
+  const added = ids.filter((id) => mine.has(id) && !has.has(id));
+  if (has.size + added.length > MAX_ASSETS) return errorResponse("quota_exceeded", `A link shows up to ${MAX_ASSETS} photos; share an album instead`, 409, requestId);
+  if (added.length) {
+    await c.atomically([c.insertManyStatement("photos_shared_link_asset", added.map((a) => ({ link_id: linkId, asset_id: a })), { skip: true })]);
+    await touched();
+  }
+  return successResponse({ added, refused: ids.filter((id) => !mine.has(id) && !has.has(id)) }, requestId);
 }

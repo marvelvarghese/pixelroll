@@ -100,6 +100,13 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "1ec4dac10164240d10b5b81758d091dfc349605a49300ef5517bbdea2de8095e",
       description: "A hostname of its owner's for a virtual Immich server",
     },
+    {
+      id: "photos_control_063_immich_links",
+      context: "photos",
+      path: "photos-control/063_immich_links/up.sql",
+      checksum: "3942062105da2bb591eba77cf7378e0806e871e0282031643fb873539c31d917",
+      description: "Keys and addresses of shared links made through a virtual Immich server",
+    },
   ],
 };
 

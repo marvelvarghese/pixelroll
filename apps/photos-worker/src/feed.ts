@@ -1,7 +1,7 @@
-import { indexScope, resolveTenant } from "@saas/photos-db";
+import { indexScope, readableAssets, resolveTenant } from "@saas/photos-db";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
-import { openLibrary } from "./open.js";
+import { assetIdsOf, bodyOf, open, openLibrary } from "./open.js";
 import { mediaOf, type MediaRow } from "./media.js";
 
 // The native change feed and device cursors (design §1.2, §2.1; PX-20). The
@@ -20,6 +20,7 @@ export const CHANGES_RE = /^\/v1\/organizations\/([^/]+)\/photos\/libraries\/(li
 export const CHECK_RE = /^\/v1\/organizations\/([^/]+)\/photos\/libraries\/(lib_[0-9A-HJKMNP-TV-Z]{26})\/assets:check$/;
 export const VIEW_RE = /^\/v1\/organizations\/([^/]+)\/photos\/libraries\/(lib_[0-9A-HJKMNP-TV-Z]{26})\/assets:view$/;
 export const CURSORS_RE = /^\/v1\/organizations\/([^/]+)\/photos\/cursors$/;
+export const VIEW_ANY_RE = /^\/v1\/organizations\/([^/]+)\/photos\/assets:view$/;
 const DEVICE_RE = /^[\w.:-]{1,128}$/;
 const STREAM_RE = /^[A-Za-z0-9]{1,40}$/;
 
@@ -160,4 +161,20 @@ export async function handleView(request: Request, env: Env, org: string, lib: s
   const rows = ids.length ? await s.select<AssetRow>("photos_asset", { library_id: lib, id: { in: ids } }) : [];
   const media = await mediaOf(s, rows.map((r) => r.id));
   return successResponse({ assets: Object.fromEntries(rows.filter((r) => r.visibility !== "locked" || r.owner_id === actorId).map((r) => [r.id, feedAsset(r, media.get(r.id))])) }, requestId);
+}
+
+/**
+ * POST …/photos/assets:view {assetIds}: the same view of any photos this person
+ * may see, also through an album or a partner. Which of those are someone
+ * else's favourites is not said, as in the rest of the API. Up to 500.
+ */
+export async function handleViewAny(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
+  const o = await open(env, org, actorId, requestId);
+  if (o instanceof Response) return o;
+  const ids = assetIdsOf((await bodyOf(request)).assetIds);
+  if (!ids) return errorResponse("validation_failed", "assetIds: up to 500 asset ids", 400, requestId);
+  const rows = await readableAssets<AssetRow>(env, o.ctx, o.viewer, ids);
+  const media = await mediaOf(o.s, rows.map((r) => r.id));
+  const theirs = (r: AssetRow) => r.owner_id === actorId || o.viewer.libraries.has(r.library_id);
+  return successResponse({ assets: Object.fromEntries(rows.map((r) => [r.id, { ...feedAsset(r, media.get(r.id)), ...(theirs(r) ? {} : { favourite: false, deviceId: null, deviceAssetId: null }) }])) }, requestId);
 }

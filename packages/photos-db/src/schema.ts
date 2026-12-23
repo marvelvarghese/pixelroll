@@ -27,6 +27,7 @@ export const CONTROL_TABLES = {
   immich_server_library: ["tenant_id", "server_id", "library_id", "as_default"],
   immich_server_member: ["tenant_id", "server_id", "user_id", "role"],
   immich_server_access: ["server_id", "tenant_id", "everyone", "updated_at"],
+  immich_shared_link: ["link_id", "tenant_id", "server_id", "sealed_key", "slug", "created_at"],
   immich_session_device: ["session_id", "tenant_id", "server_id", "user_id", "os", "app_version", "parent_id", "expires_at", "resync"],
   immich_hostname: ["server_id", "tenant_id", "hostname", "provider_id", "state", "record", "problem", "created_at", "checked_at"],
   immich_session: ["id", "tenant_id", "server_id", "user_id", "token_hash", "device_id", "device_type", "last_seen_at", "created_at"],

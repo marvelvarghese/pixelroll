@@ -2,6 +2,7 @@ import { controlScope } from "@saas/photos-db";
 import { sourceUrl } from "@saas/contracts/source";
 import { authenticate, deviceOf, endSessions, isGranted, requireUse, sha256Hex, startSession, userUuid, verifyPassword, type AppUser } from "./auth.js";
 import { ImmichError, immichError, immichJson } from "./http.js";
+import { visitorOf, type Visitor } from "./visitor.js";
 import { on, type Handler, type ServerRequest } from "./surface.js";
 
 // PX-19: the groups the pinned app needs to sign in and look around (immich-
@@ -13,9 +14,16 @@ export const PINNED = { major: 4, minor: 0, patch: 1, featureLevel: 5 };
 /**
  * Wraps a handler for someone signed in. What the pinned API asks of the
  * operation is asked here, for all of them: an admin, or a key that may do it.
+ * `visitor` answers someone with a shared link, where the API lets one in.
  */
-export function signedIn(h: (r: ServerRequest, u: AppUser) => unknown): Handler {
+export function signedIn(h: (r: ServerRequest, u: AppUser) => unknown, visitor?: (r: ServerRequest, v: Visitor) => unknown): Handler {
   return async (r) => {
+    // Someone with a shared link is only that, whoever else they are.
+    const v = await visitorOf(r);
+    if (v) {
+      if (!r.op.link || !visitor) throw new ImmichError(403, "Forbidden");
+      return visitor(r, v);
+    }
     const u = await authenticate(r.env, r.ctx, r.server, r.request);
     if (r.op.admin && !u.isAdmin) throw new ImmichError(403, "Forbidden");
     if (u.apiKey && r.op.need !== "any" && !isGranted(u.apiKey.permissions, [r.op.need])) throw new ImmichError(403, `Missing required permission: ${r.op.need}`);

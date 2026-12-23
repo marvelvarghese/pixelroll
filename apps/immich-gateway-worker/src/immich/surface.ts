@@ -2,6 +2,7 @@ import { IMMICH_OPERATIONS, type ImmichOperation } from "@saas/contracts/immich-
 import { immichServerByHostname, immichServerBySlug, type ImmichServerRow, type TenantContext } from "@saas/photos-db";
 import type { Env } from "../env.js";
 import { ImmichError, immichError } from "./http.js";
+import { SHARE_PAGE_RE, sharePage } from "./share-page.js";
 import { nativeFailure, NativeError } from "./native.js";
 
 // The Immich-compatible surface (immich-server design §2), on a virtual
@@ -73,8 +74,10 @@ on("GET", "/server/ping", () => ({ res: "pong" }));
 type Found = Awaited<ReturnType<typeof immichServerBySlug>>;
 
 export async function handleSurface(request: Request, env: Env, slug: string, rest: string): Promise<Response> {
-  if (!rest.startsWith("/api/")) return immichError(404, "Not found");
-  return serve(request, env, await immichServerBySlug(env, slug, "immich:anonymous"), rest.slice(4));
+  const page = SHARE_PAGE_RE.exec(rest);
+  if (!page && !rest.startsWith("/api/")) return immichError(404, "Not found");
+  const found = await immichServerBySlug(env, slug, "immich:anonymous");
+  return page ? sharePage(request, env, found, page) : serve(request, env, found, rest.slice(4));
 }
 
 /** The same, for a server at a hostname of its own: `<slug>.<domain>`, or its owner's. */
@@ -83,6 +86,8 @@ export async function handleHost(request: Request, env: Env, url: URL): Promise<
   const domain = env.SERVERS_DOMAIN && `.${env.SERVERS_DOMAIN.toLowerCase()}`;
   const found = domain && host.endsWith(domain) ? await immichServerBySlug(env, host.slice(0, -domain.length), "immich:anonymous") : await immichServerByHostname(env, host, "immich:anonymous");
   if (url.pathname === "/.well-known/immich") return found && request.method === "GET" ? Response.json({ api: { endpoint: "/api" } }) : immichError(404, "Not found");
+  const page = SHARE_PAGE_RE.exec(url.pathname);
+  if (page) return sharePage(request, env, found, page);
   return serve(request, env, found, url.pathname.slice(4));
 }
 
