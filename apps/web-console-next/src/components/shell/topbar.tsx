@@ -49,9 +49,12 @@ export function Topbar() {
             </kbd>
           </Button>
 
-          <Badge variant={isLocked ? "secondary" : "outline"} className="hidden lg:inline-flex">
-            {isLocked ? `locked · ${target.name}` : `target · ${target.name}`}
-          </Badge>
+          {/* Which copy of the product this is, where that is not the real one. */}
+          {target.name !== "prod" && (
+            <Badge variant={isLocked ? "secondary" : "outline"} className="hidden lg:inline-flex">
+              {isLocked ? target.name : `target · ${target.name}`}
+            </Badge>
+          )}
 
           {/* Theme toggle lives in the profile menu (sidebar account chip on
               desktop; account menu / drawer on mobile), not the topbar. */}

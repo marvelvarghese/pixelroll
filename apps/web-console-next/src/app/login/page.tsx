@@ -41,6 +41,7 @@ export default function LoginPage() {
   const router = useRouter();
   const { client, target, availableTargets, setTarget, setToken, isLocked } = useSession();
   const { toast } = useToast();
+  const testing = target.name !== "prod";
   const [stage, setStage] = React.useState<"email" | "code">("email");
   const [challengeId, setChallengeId] = React.useState<string | null>(null);
   const [emailHint, setEmailHint] = React.useState<string>("");
@@ -75,20 +76,18 @@ export default function LoginPage() {
       <div className="w-full max-w-md space-y-4">
         <div className="flex items-center gap-3">
           <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-primary to-primary/40 grid place-items-center text-primary-foreground font-bold">
-            S
+            <span aria-hidden>{consoleTitle().slice(0, 1)}</span>
           </div>
           <div>
-            <div className="text-base font-semibold tracking-tight">{consoleTitle()}</div>
-            <div className="text-xs text-muted-foreground">
-              {isLocked ? `locked to ${target.name}` : `target: ${target.name}`}
-            </div>
+            <h1 className="text-base font-semibold tracking-tight">{consoleTitle()}</h1>
+            {testing && <div className="text-xs text-muted-foreground">{isLocked ? `locked to ${target.name}` : `target: ${target.name}`}</div>}
           </div>
         </div>
 
         <Card className="animate-fade-in">
           <CardHeader>
             <CardTitle>Sign in</CardTitle>
-            <CardDescription>Use email code or paste a bearer token for prod testing.</CardDescription>
+            <CardDescription>We send you a code by e-mail. If you are new here, that makes your account.</CardDescription>
           </CardHeader>
           <CardContent>
             {oauthProviders.length > 0 && (
@@ -117,10 +116,13 @@ export default function LoginPage() {
               </div>
             )}
             <Tabs defaultValue="email" className="w-full">
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="email">Email code</TabsTrigger>
-                <TabsTrigger value="token">Bearer token</TabsTrigger>
-              </TabsList>
+              {/* A token by hand is for whoever tests; nobody else has one. */}
+              {testing && (
+                <TabsList className="grid w-full grid-cols-2">
+                  <TabsTrigger value="email">Email code</TabsTrigger>
+                  <TabsTrigger value="token">Bearer token</TabsTrigger>
+                </TabsList>
+              )}
 
               <TabsContent value="email" className="space-y-3 pt-2">
                 {stage === "email" && (
@@ -215,7 +217,7 @@ export default function LoginPage() {
                     onChange={(e) => setTokenInput(e.target.value)}
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    Stored locally only. Use this path for prod parity testing.
+                    Kept in this browser only.
                   </p>
                 </div>
                 <Button
