@@ -65,6 +65,17 @@ Two reviews by readers who had not written it, one for ways to lose a photo and 
 - **A copy that lands while its photo is deleted for good** is deleted again by whoever made it; if the provider refuses at that moment it is noted and tried for a month. One case is left: the copy was cut off before it was finished and its connection does not answer when that is cleaned up. The file then stays, under PixelRoll's folder.
 - **Someone's locked photo was named** in the repair queue to others in the library. No more.
 
+Of shards and encryption (`placement-shards.test.ts`, `photos-encryption.test.ts`):
+
+- **Too few connections for all shards.** Such a photo is kept as two whole copies, as when it was uploaded, and these are now repaired and moved off a connection like any others.
+- **Encrypted uploads did not get through the public API**: its edge dropped the header they need. The tests had called the Worker behind it.
+- **The Immich apps could be given an encrypted library**, and would have sent photos to the server as they are. They never see one now.
+- **Reading a video in parts did not notice that its end was missing.** What reaches the end is given out only when it is the end.
+- **The recovery script passed over photos kept in pieces**, and said all was well. It puts them together, and says so when it finds nothing.
+- **A stop at the wrong moment could leave a plain photo in an encrypted library.** A daily sweep takes it out.
+- **AI and encryption** cannot be on for one library.
+- What a server that cheats could still do is written down in `packages/sdk/docs/encrypted-libraries.md`.
+
 ## Departures from the design
 - **One planner, not a Workflow for each job.** The design has a Workflow each for repair, drain and rebalance. They are one comparison with different causes, and two of them planning for one photo at once could each count on a copy the other removes. A Durable Object's alarm gives one planner per tenant, and goes on where it stopped.
 - **One ledger per tenant, not per pool.** A connection can be in several pools, and two ledgers would each give out its last bytes.
@@ -85,7 +96,7 @@ Two reviews by readers who had not written it, one for ways to lose a photo and 
 - **One lock for each copy, not a rolling one.** It is not renewed when it ends, and changing the days changes it for copies locked from then on.
 - **Shards are not `replica` rows.** The design has `replica.shard_index`. A shard that some query took for a copy could cost a photo its last one, so they are in a table of their own.
 - **Cut in the background, not during the upload.** A person does not wait for six services, and an upload that finds one of them down is still two whole copies. It costs reading: a photo is read about three times over while it is cut (once to know the shards' checksums, then in part for each shard).
-- **A photo keeps the k and m it was cut with** when the rule's change. The new ones are for photos cut from then on.
+- **A photo keeps the k and m it was cut with** when the rule's change, unless its shards could never all be placed: then it is cut anew.
 - **A rebalance does not move shards.** They go where there is room when they are made, and off a connection that is being emptied.
 - **The recovery key is the library's key**, not a second wrapped copy: it still works when the server's part is lost, or PixelRoll is.
 - **A library is encrypted from its first photo or not at all.** What was uploaded before would stay readable on the services.
