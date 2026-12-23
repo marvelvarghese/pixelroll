@@ -27,6 +27,14 @@ A 404 on the route for a signed-in user means they are not a member of that org.
 
 An icon is not a failure: `details.iconReason` on the asset says why there is no picture (`no_preview`: a RAW without one; `too_large`, `too_long`: over what the services take; `refused_<code>`).
 
+## A large video did not come in from its camera folder
+
+`GET …/photos/camera-folders` says whether the folder is `on`, or why it stopped, and when it was last looked through (every ten minutes). A stopped one is removed and added again by someone who may. The file must be in the file index first: OneDrive, Dropbox and Google Drive are listed every 15 minutes, everything else once a day unless someone asks (`files:refresh`). Files of 95 MB and less are left to the app. `photos_camera_file` on the tenant's index shard has what was done with each file, and `photos_upload` how far it is.
+
+## Videos wait for a thumbnail
+
+`largeVideos.waiting` in `GET …/photos/jobs` counts videos too large for PixelRoll to make a thumbnail of. They wait for a home agent and are not a fault.
+
 ## Deleted photos' files are still on storage
 
 `photos_file_delete` on the tenant's index shard has a row for each file still to be deleted, with the last `error` and when it is tried next (`not_before`). The 04:00 UTC cron tries again, up to 30 times. `connection_read_only` means the connection was made read-only: its files stay until it is writable. After 30 tries the row stays and is not tried again; set `attempts` to 0 once the cause is gone.

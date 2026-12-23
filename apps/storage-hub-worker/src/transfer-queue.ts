@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { contextForTenant, controlScope, fileIndex, indexScope, newId, nextTransfer, replicaChecksumKind, trashStatements, type QueuedTransfer, type TenantContext } from "@saas/photos-db";
 import { AdapterError, copyFile, digestOf, fileFromShards, removeSource, shardFile, ShardsLost, shardSums, streamOf, TransferError, writeStream, type Coding, type Copied, type Piece, type StorageAdapter, type StoredObject } from "@saas/storage-adapters";
+import { typeOf } from "@saas/media";
 import { audit } from "./alerts.js";
 import { CustodyError } from "./custody.js";
 import type { Env } from "./env.js";
@@ -8,6 +9,7 @@ import { indexer } from "./file-indexer.js";
 import { wakeKeeper } from "./keeper.js";
 import { LedgerError } from "./ledger.js";
 import { connectionAdapter } from "./objects.js";
+import { endLargeCopy, largeCopy, Waiting, type LargeCopies, type LargeCopy } from "./large-copy.js";
 import { healed } from "./scrub.js";
 import { codingOf, piecesOf, SHARD_COLUMNS, sumsOf, type ErasureRow, type ShardRow } from "./shards.js";
 import { giveBack, withRoom } from "./space.js";
@@ -27,19 +29,23 @@ import { giveBack, withRoom } from "./space.js";
 // there and still that file, and it removes nothing.
 
 export const TRANSFER_PRIORITY: Record<QueuedTransfer["kind"], number> = { repair: 5, copy: 7, move: 7, drain: 8, rebalance: 9 };
-/** Larger files wait for the large-upload epic: one alarm has to be able to finish a file. */
-export const MAX_TRANSFER_BYTES = 2 * 1024 ** 3;
+/** One alarm can finish a file of this size; a larger one is copied by an UploadSession (large-copy.ts). */
+export const IN_ONE_ALARM = 2 * 1024 ** 3;
 const PARALLEL = 3;
 export const MAX_ATTEMPTS = 8;
 /** New transfers start for this long; one that has started has the rest of the alarm's 15 minutes. */
 const START_FOR_MS = 5 * 60 * 1000;
 /** A Worker may make 1,000 requests per invocation. A part takes three: the provider, and its governor twice. */
 const REQUESTS = 800;
-const requestsFor = (bytes: number) => 25 + 3 * Math.ceil(bytes / (8 * 1024 * 1024));
+const requestsFor = (bytes: number) => (bytes > TransferQueue.large ? 40 : 25 + 3 * Math.ceil(bytes / (8 * 1024 * 1024)));
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const MINUTE = 60 * 1000;
+/** How often a large copy is looked at. */
+const LOOK_MS = 2 * MINUTE;
 /** Longer than an alarm can run, so that no credential ends in the middle of a file. */
 const LIFE_SECONDS = 20 * 60;
+
+const nameOf = (t: QueuedTransfer) => `${t.to_connection_id}:${t.target_name.normalize("NFC").toLowerCase()}`;
 
 /** What went wrong, for the API and the transfer's row; `again` when a later try can succeed. */
 class Refused extends Error {
@@ -78,6 +84,14 @@ export class TransferQueue extends DurableObject<Env> {
   private readonly exposed = new Set<string>();
   /** Copies made good in this alarm, by connection. */
   private readonly repaired = new Map<string, string[]>();
+  /** Files over this take the way of large ones; a test's to change. */
+  static large = IN_ONE_ALARM;
+  private readonly copies: LargeCopies = {
+    get: (id) => this.ctx.storage.get<LargeCopy>(`large:${id}`),
+    put: (id, c) => this.ctx.storage.put(`large:${id}`, c),
+    delete: (id) => this.ctx.storage.delete(`large:${id}`),
+    all: async () => new Map([...(await this.ctx.storage.list<LargeCopy>({ prefix: "large:" }))].map(([k, c]) => [k.slice("large:".length), c])),
+  };
 
   async fetch(request: Request): Promise<Response> {
     const { tenantId } = (await request.json()) as { tenantId: string };
@@ -122,13 +136,13 @@ export class TransferQueue extends DurableObject<Env> {
     // Nothing else runs this tenant's transfers, so what says it is running was cut off.
     await scope.update("storage_transfer", { state: "running" }, { state: "queued", updated_at: Date.now() });
     await this.tidy(ctx);
+    await this.dropCancelled(ctx);
     const until = Date.now() + START_FOR_MS;
     const running = new Set<Promise<void>>();
     const touched = new Set<string>();
     // Two files going to one name would each find it free, and the second would
     // replace the first: they go one after the other. Some providers ignore case.
     const names = new Set<string>();
-    const nameOf = (t: QueuedTransfer) => `${t.to_connection_id}:${t.target_name.normalize("NFC").toLowerCase()}`;
     let requests = REQUESTS;
     for (;;) {
       while (running.size < PARALLEL && Date.now() < until) {
@@ -172,6 +186,15 @@ export class TransferQueue extends DurableObject<Env> {
       ]);
       if (t.asset_id) await this.tell(ctx, t, null);
     } catch (err) {
+      if (err instanceof Waiting) {
+        // Not a try: a copy of many gigabytes is looked at many times. If it was cancelled meanwhile, it stays so.
+        await scope.atomically([
+          scope.updateStatement("storage_transfer", { id: t.id, state: "running" }, { state: "queued", attempts: t.attempts - 1, error: null, updated_at: now() }),
+          scope.updateStatement("storage_transfer_file", { transfer_id: t.id }, { not_before: now() + LOOK_MS }),
+        ]);
+        return;
+      }
+      await endLargeCopy(this.env, this.copies, t.id, "drop").catch(() => undefined);
       const { text, again } = verdict(err);
       const retry = again && t.attempts < MAX_ATTEMPTS;
       await scope.atomically([
@@ -357,6 +380,24 @@ export class TransferQueue extends DurableObject<Env> {
     // A move that was cut off after its source was removed.
     if (moves && t.target_ref && held.length === 0 && !(await from.adapter.head(t.source_ref)) && (await to.adapter.head(t.target_ref))) return;
 
+    for (const [id, c] of await this.copies.all()) if (id !== t.id && c.name === nameOf(t)) throw new Waiting();
+    if (t.size_bytes > TransferQueue.large) {
+      const copied = await largeCopy(env, ctx, this.copies, {
+        id: t.id, targetRef: t.target_ref, name: t.target_name, nameKey: nameOf(t), contentType: typeOf("", t.source_name) ?? "application/octet-stream",
+        from: { connectionId: t.from_connection_id, ref: t.source_ref, adapter: from.adapter },
+        to: { connectionId: t.to_connection_id, adapter: to.adapter },
+        begin: async () => void (await scope.update("storage_transfer_file", { transfer_id: t.id }, { began: 1 })),
+        refuse: (code, message) => new Refused(code, message),
+      });
+      if (copied) await this.settle(ctx, t, copied, held, moves, from.adapter, to.adapter, touched);
+      else if (moves && (await from.adapter.head(t.source_ref))) throw new TransferError("source_changed", "the file was changed after it was copied, so it was not removed");
+      // Last: until then the copy is the session's, which would take it away in the end.
+      await endLargeCopy(env, this.copies, t.id, "forget").catch(() => {
+        throw new Waiting();
+      });
+      return;
+    }
+
     const copied: Copied & { sizeBytes: number } = await withRoom(
       env,
       ctx,
@@ -372,6 +413,13 @@ export class TransferQueue extends DurableObject<Env> {
       // One that was there before is counted already, unless we were cut off before we could.
       { counted: (c) => !c.already || (Boolean(t.began) && !t.target_ref), other: !t.asset_id && held.length === 0 },
     );
+    await this.settle(ctx, t, copied, held, moves, from.adapter, to.adapter, touched);
+  }
+
+  /** The copy is there and proven: it is written down, and a move is brought to its end. */
+  private async settle(ctx: TenantContext, t: QueuedTransfer, copied: Copied, held: ReplicaRow[], moves: boolean, from: StorageAdapter, to: StorageAdapter, touched: Set<string>): Promise<void> {
+    const env = this.env;
+    const scope = controlScope(env, ctx);
     await scope.update("storage_transfer_file", { transfer_id: t.id }, {
       target_ref: copied.stored.path,
       checksum: copied.stored.providerChecksum,
@@ -380,12 +428,12 @@ export class TransferQueue extends DurableObject<Env> {
       verified_by: copied.verifiedBy,
       size_bytes: copied.stored.sizeBytes,
     });
-    await this.note(ctx, t.to_connection_id, to.adapter, { ...copied, name: t.target_name }, touched);
-    if (t.asset_id) return this.record(ctx, { ...t, asset_id: t.asset_id }, copied, to.adapter);
+    await this.note(ctx, t.to_connection_id, to, { ...copied, name: t.target_name }, touched);
+    if (t.asset_id) return this.record(ctx, { ...t, asset_id: t.asset_id }, copied, to);
     if (!moves) return;
 
-    if (held.length) await this.repoint(ctx, t, held, copied, to.adapter);
-    await removeSource(from.adapter, t.source_ref, copied.source);
+    if (held.length) await this.repoint(ctx, t, held, copied, to);
+    await removeSource(from, t.source_ref, copied.source);
     if (held.length) await giveBack(env, ctx, t.from_connection_id, copied.source.sizeBytes);
     await fileIndex(env, ctx, t.from_connection_id).forget([{ path: t.source_ref }]);
   }
@@ -454,6 +502,13 @@ export class TransferQueue extends DurableObject<Env> {
     if (adapter.changes) return void touched.add(connectionId);
     const { path, sizeBytes, providerChecksum, checksumKind, modifiedAt } = c.stored;
     await fileIndex(this.env, ctx, connectionId).save([{ ref: path, name: c.name, sizeBytes, checksum: providerChecksum, checksumKind, modifiedAt: modifiedAt ?? null }], Date.now());
+  }
+
+  /** Large copies whose transfer was cancelled while they were on their way. */
+  private async dropCancelled(ctx: TenantContext): Promise<void> {
+    const all = [...(await this.copies.all()).keys()];
+    if (!all.length) return;
+    for (const t of await controlScope(this.env, ctx).select<{ id: string }>("storage_transfer", { id: { in: all.slice(0, 90) }, state: { in: ["canceled", "failed"] } }, { columns: ["id"] })) await endLargeCopy(this.env, this.copies, t.id, "drop").catch(() => undefined);
   }
 
   /** Forgets what finished a month ago. */

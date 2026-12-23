@@ -21,6 +21,7 @@ import { handleRepairs, REPAIRS_RE } from "./repairs.js";
 import { handleScrub, handleScrubPage, handleScrubs, SCRUB_PAGE_RE, SCRUB_RE, SCRUBS_RE } from "./scrub.js";
 import { wakeKeeper } from "./keeper.js";
 import type { Actor } from "./connections.js";
+import { handleUploadSession, UPLOAD_SESSION_RE } from "./uploads.js";
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 
@@ -126,6 +127,8 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
       return handleScrubPage(request, env, scrub[1]!, requestId);
     }
+    const up = UPLOAD_SESSION_RE.exec(url.pathname);
+    if (up) return handleUploadSession(request, env, up[1]!, up[2]!, up[3], requestId);
     const rf = READ_FIRST_RE.exec(url.pathname);
     if (rf) {
       if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);

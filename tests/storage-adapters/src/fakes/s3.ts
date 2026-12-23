@@ -28,7 +28,7 @@ export interface Version {
   lock?: { until: number; mode: string };
 }
 
-export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccessKey?: string; now?: () => number; lock?: boolean }): FakeS3 {
+export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccessKey?: string; now?: () => number; lock?: boolean; partsPerPage?: number }): FakeS3 {
   const versions: FakeS3["versions"] = new Map();
   let nextVersion = 1;
   /** A bucket with Object Lock keeps every version. What a test puts in by hand is a write like any other. */
@@ -54,12 +54,13 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
   let nextUpload = 1;
 
   /** A presigned URL is good when signing the same request again gives the same signature. */
-  const presigned = async (method: string, url: URL): Promise<boolean> => {
+  const presigned = async (method: string, url: URL, size: number): Promise<boolean> => {
     const q = url.searchParams;
     const [accessKeyId, , region] = (q.get("X-Amz-Credential") ?? "").split("/");
     const bare = new URL(url);
     for (const k of [...q.keys()]) if (k.startsWith("X-Amz-")) bare.searchParams.delete(k);
-    const again = await presignV4({ method, url: bare, expiresIn: Number(q.get("X-Amz-Expires")), accessKeyId: accessKeyId!, secretAccessKey: opts.secretAccessKey ?? "secret", region: region!, amzDate: q.get("X-Amz-Date")! });
+    const signed = (q.get("X-Amz-SignedHeaders") ?? "").split(";");
+    const again = await presignV4({ ...(signed.includes("content-length") ? { contentLength: size } : {}), method, url: bare, expiresIn: Number(q.get("X-Amz-Expires")), accessKeyId: accessKeyId!, secretAccessKey: opts.secretAccessKey ?? "secret", region: region!, amzDate: q.get("X-Amz-Date")! });
     return accessKeyId === opts.accessKeyId && new URL(again).searchParams.get("X-Amz-Signature") === q.get("X-Amz-Signature");
   };
   const now = opts.now ?? (() => Date.UTC(2026, 11, 22));
@@ -89,7 +90,9 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
     requests.push({ method, url });
     const h = new Headers(init?.headers);
     if (url.searchParams.has("X-Amz-Signature")) {
-      if (!(await presigned(method, url))) return xmlError(403, "SignatureDoesNotMatch");
+      const at = Date.parse((url.searchParams.get("X-Amz-Date") ?? "").replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, "$1-$2-$3T$4:$5:$6Z"));
+      if (Date.now() > at + Number(url.searchParams.get("X-Amz-Expires")) * 1000) return xmlError(403, "ExpiredRequest");
+      if (!(await presigned(method, url, (init?.body as Uint8Array | undefined)?.byteLength ?? 0))) return xmlError(403, "SignatureDoesNotMatch");
     } else if (!h.get("authorization")?.startsWith(`AWS4-HMAC-SHA256 Credential=${opts.accessKeyId}/`)) return xmlError(403, "InvalidAccessKeyId");
     const [, bucket, ...rest] = url.pathname.split("/");
     if (decodeURIComponent(bucket!) !== opts.bucket) return xmlError(404, "NoSuchBucket");
@@ -133,6 +136,17 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
       const u = uploads.get(uploadId);
       if (!u || u.key !== key) return xmlError(404, "NoSuchUpload");
       if (method === "DELETE") return uploads.delete(uploadId), new Response(null, { status: 204 });
+      if (method === "GET") {
+        const from = Number(url.searchParams.get("part-number-marker") ?? 0);
+        const all = [...u.parts].filter(([n]) => n > from).sort((a, b) => a[0] - b[0]);
+        const page = all.slice(0, opts.partsPerPage ?? 1000);
+        const more = all.length > page.length;
+        return new Response(
+          `<?xml version="1.0"?><ListPartsResult><IsTruncated>${more}</IsTruncated>${more ? `<NextPartNumberMarker>${page.at(-1)![0]}</NextPartNumberMarker>` : ""}` +
+            page.map(([n, b]) => `<Part><PartNumber>${n}</PartNumber><ETag>&quot;${md5(b)}&quot;</ETag><Size>${b.byteLength}</Size></Part>`).join("") +
+            "</ListPartsResult>",
+        );
+      }
       if (method === "PUT") {
         const part = new Uint8Array(init!.body as Uint8Array);
         u.parts.set(Number(url.searchParams.get("partNumber")), part);

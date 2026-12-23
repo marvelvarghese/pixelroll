@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXU-8
+  title: "413 hint and camera-upload matching"
+spec:
+  goal: "A video too large for the Immich app becomes a photo by way of a cloud folder the phone already backs up to, and large files can be copied between connections."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "docs/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "specs/epics/pixelroll-large-uploads/**"
+    - "tasks/**"
+  doneWhen:
+    - "A file over 95 MB sent in one request is refused with words that name the way that works."
+    - "A 300 MB video that appears in a camera folder becomes one photo with its copies, and the file in the folder is only read."
+    - "The same video is never two photos: the app is told that it is there, and a second file with the same bytes adds nothing."
+    - "A camera folder works only while whoever set it up is an owner or admin and may add to the library."
+    - "A file that changes or goes while it is fetched leaves nothing behind."
+    - "Copies and moves of files over 2 GB work, go on after being cut off at any database call, and never lose the source."
+    - "Migrations photos_control_041, photos_index_040 and photos_index_041 are applied on stage and prod."
+  gates: []

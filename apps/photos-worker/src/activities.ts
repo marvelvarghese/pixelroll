@@ -44,7 +44,8 @@ export async function handleActivities(request: Request, env: Env, org: string, 
       { album_id: albumId, ...(asset ? { asset_id: asset } : {}), ...(kind ? { kind } : {}), ...(cursor ? { id: { gt: cursor } } : {}) },
       { orderBy: [["id", "asc"]], limit: PAGE },
     );
-    return pageResponse(rows.map(activityWire), rows.length === PAGE ? rows.at(-1)!.id : null, requestId);
+    const on = env.LIBRARY_SCOPE ? new Set((await albums.shown<{ id: string }>(albumId, rows.flatMap((r) => r.asset_id ?? []))).map((a) => a.id)) : null;
+    return pageResponse(rows.filter((r) => !on || r.asset_id === null || on.has(r.asset_id)).map(activityWire), rows.length === PAGE ? rows.at(-1)!.id : null, requestId);
   }
   if (o.album.activity !== 1) return errorResponse("album_forbidden", "The album's owner turned comments and likes off", 403, requestId);
   const b = await bodyOf(request);

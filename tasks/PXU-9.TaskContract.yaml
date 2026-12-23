@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXU-9
+  title: "Large video processing routing"
+spec:
+  goal: "A video too large for Cloudflare waits for a home agent, which can give it a thumbnail and a copy that plays everywhere."
+  affects:
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-large-uploads/**"
+    - "tasks/**"
+  doneWhen:
+    - "Until an agent takes it up, the video has an icon and plays from its original."
+    - "A job goes to one agent at a time, on a lease that ends when the agent is gone."
+    - "Only a picture that opens and an H.264 MP4 without a location are taken from an agent."
+    - "People see how many videos wait, and can try failed ones again."
+    - "A real thumbnail from a connected agent is PXG-7's to show, when there is an agent."
+  gates: []

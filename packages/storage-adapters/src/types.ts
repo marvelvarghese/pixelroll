@@ -6,6 +6,8 @@
 // (an object key, a Drive file id) and is opaque to callers; `name` is where
 // the file sits under the connection's root, for people.
 
+import type { ResumableUploads } from "./resumable.js";
+
 export type ChecksumKind = "md5" | "etag" | "sha256" | "sha1" | "content_hash" | "quickxor";
 
 export interface StoredObject {
@@ -19,6 +21,8 @@ export interface StoredObject {
   sha256?: string | null;
   /** Epoch ms. */
   modifiedAt?: number | null;
+  /** SHA-1 the provider worked out itself, where it reports one beside its main checksum. */
+  sha1?: string | null;
   /** The adapter itself proved the provider holds these bytes (a multipart ETag it could recompute). */
   verified?: boolean;
 }
@@ -86,6 +90,8 @@ export interface UploadOptions {
   contentType: string;
   /** Kept beside the object where the provider stores metadata, when the caller already knows it. */
   sha256?: string;
+  /** Where to write until the file is whole, for storage that needs a second name; the caller clears it away if this is cut off. */
+  scratch?: string;
 }
 
 export interface PresignOptions {
@@ -168,6 +174,8 @@ export interface StorageAdapter {
   changes?(cursor: string | null): Promise<ChangePage>;
   /** With `capabilities.objectLock`. */
   lock?: ObjectLock;
+  /** Uploads that go on over many calls, for files too large for one. */
+  readonly resumable?: ResumableUploads;
   /** With `capabilities.presign`: a URL that needs no credential. `path` is as `put` returns it. */
   presign?(path: string, opts: PresignOptions): Promise<string>;
 }

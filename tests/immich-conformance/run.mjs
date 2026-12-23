@@ -158,7 +158,40 @@ async function main() {
     const ack = await app("POST", "/sync/ack", { token: t, body: { acks: lines.map((l) => l.ack) } });
     check("POST /sync/ack answers 204", ack.status === 204, String(ack.status));
 
-    // 6. Out.
+    // 6. A second server beside it (PXK1): neither's session opens the other,
+    // pausing one leaves the other going, and deleting it leaves the photos.
+    const two = await api("POST", `/v1/organizations/${org}/immich-servers`, { token, body: { name: "Conformance two", slug: `conformance-two-${org.slice(4, 12)}` } });
+    check("a second server is created", two.status === 201, `${two.status} ${two.json?.error?.code ?? ""}`);
+    if (two.status === 201) {
+      const second = `${two.json.data.url}/api`;
+      const at = async (p, h = {}) => (await fetch(`${second}${p}`, { headers: h })).status;
+      const act = (what, method = "POST") => api(method, `/v1/organizations/${org}/immich-servers/${two.json.data.id}${what}`, { token });
+      try {
+        check("the second server answers", (await at("/server/ping")) === 200);
+        check("the first server's session is refused there", (await at("/users/me", { authorization: `Bearer ${t}` })) === 401);
+        await act(":pause");
+        check("paused, it answers 503", (await at("/server/ping")) === 503);
+        check("the first goes on", (await app("GET", "/users/me", { token: t })).status === 200);
+        await act(":resume");
+        check("resumed, it answers again", (await at("/server/ping")) === 200);
+      } finally {
+        const count = async () => (await api("GET", `/v1/organizations/${org}/photos/statistics`, { token })).json?.data?.timeline?.total;
+        const before = await count();
+        const gone = await act("", "DELETE");
+        check("it is deleted", gone.status === 200, String(gone.status));
+        check("deleted, it is not found", (await at("/server/ping")) === 404);
+        check("no photo went with it", before !== undefined && before === (await count()), String(before));
+      }
+    }
+    const key = await app("POST", "/api-keys", { token: t, body: { name: "conformance", permissions: ["user.read"] } });
+    check("an API key is made", key.status === 201, String(key.status));
+    const byKey = (p) => app("GET", p, { headers: { "x-api-key": key.json?.secret ?? "" } });
+    check("it does what it may", (await byKey("/users/me")).status === 200);
+    check("and nothing else", (await byKey("/timeline/buckets")).status === 403);
+    await app("DELETE", `/api-keys/${key.json?.id}`, { token: t });
+    check("deleted, it opens nothing", (await byKey("/users/me")).status === 401);
+
+    // 7. Out.
     const out = await app("POST", "/auth/logout", { token: t });
     conforms("POST /auth/logout", "LogoutResponseDto", out.json);
     check("the token is dead after logout", (await app("POST", "/auth/validateToken", { token: t })).status === 401);

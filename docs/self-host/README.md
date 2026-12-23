@@ -121,6 +121,7 @@ deploy; the Worker that needs it says so when it is missing.
 | `ONEDRIVE_CLIENT_ID`, `ONEDRIVE_CLIENT_SECRET` | integrations | Connecting OneDrive (personal, work or school) as photo storage. |
 | `BOX_CLIENT_ID`, `BOX_CLIENT_SECRET` | integrations | Connecting Box as photo storage. |
 | `PCLOUD_CLIENT_ID`, `PCLOUD_CLIENT_SECRET` | integrations | Connecting pCloud as photo storage. |
+| `IMMICH_HOSTNAMES_ZONE_ID`, `IMMICH_HOSTNAMES_TOKEN`, `IMMICH_HOSTNAMES_TARGET` | immich-gateway | Optional: people's own domains for their Immich servers, through [Cloudflare for SaaS](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/start/advanced-settings/worker-as-origin/) on a zone of yours. The zone's id; a token with SSL and Certificates: Edit on that zone only; and the name in it that people point a CNAME at, which is the zone's fallback origin. Give immich-gateway-worker the route `*/*` on that zone, and use a zone with nothing else on it. |
 | `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` | billing | Paid plans through Polar; leave unset for a free instance. |
 | `GITHUB_APP_*` | integrations | The GitHub App integration; not used by the photos product. |
 

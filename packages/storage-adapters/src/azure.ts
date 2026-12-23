@@ -16,6 +16,7 @@ import {
   type UploadOptions,
   type UploadSession,
 } from "./types.js";
+import { heldFrom, partCount, partSize, type OpenUpload, type ResumableUploads } from "./resumable.js";
 import { decodeEntities, elements, text } from "./xml.js";
 
 // Azure Blob Storage adapter (https://learn.microsoft.com/rest/api/storageservices).
@@ -183,6 +184,71 @@ export class AzureBlobAdapter implements StorageAdapter {
       },
     };
   }
+
+  private blockId(u: OpenUpload, n: number): string {
+    return btoa(`${u.ref.upload}-${String(n).padStart(6, "0")}`);
+  }
+
+  /** The numbers of the whole blocks Azure holds for this upload and has not put in a file yet. */
+  private async blocks(u: OpenUpload): Promise<number[]> {
+    const res = await this.send("GET", this.blobUrl(this.keyFor(u.key), { comp: "blocklist", blocklisttype: "uncommitted" }));
+    // Without a block or a file there is nothing under the name at all.
+    if (res.status === 404 && res.headers.get("x-ms-error-code") !== "ContainerNotFound") {
+      await res.body?.cancel();
+      return [];
+    }
+    if (!res.ok) throw await this.failed("list blocks", res);
+    const xml = await res.text();
+    const ids = new Map(elements(xml, "Block").map((b) => [text(b, "Name") ?? "", Number(text(b, "Size"))]));
+    return Array.from({ length: partCount(u) }, (_, i) => i + 1).filter((n) => ids.get(this.blockId(u, n)) === partSize(u, n));
+  }
+
+  /**
+   * Blocks under a name, put together at the end. A client is not let in by
+   * itself: the SAS that may write a block may also replace the file, before
+   * it is checked and after, for as long as it lasts.
+   */
+  readonly resumable: ResumableUploads = {
+    // Blocks of 32 MiB: one and its copy have to fit in a Worker's 128 MB.
+    maxBytes: 32 * MIB * MAX_BLOCKS,
+    open: async (key, opts) => {
+      this.keyFor(key);
+      return {
+        key, sizeBytes: opts.sizeBytes, contentType: opts.contentType,
+        partBytes: Math.max(PART, Math.ceil(opts.sizeBytes / MAX_BLOCKS / MIB) * MIB),
+        ref: { upload: crypto.randomUUID().slice(0, 8) },
+      };
+    },
+    append: async (u, offset, part) => {
+      const res = await this.send("PUT", this.blobUrl(this.keyFor(u.key), { comp: "block", blockid: this.blockId(u, offset / u.partBytes + 1) }), { "content-md5": hexToBase64(hashOf("md5", part)) }, part);
+      if (!res.ok) throw await this.failed("block", res);
+      await res.body?.cancel();
+      return u;
+    },
+    held: async (u) => {
+      const parts = await this.blocks(u);
+      if (parts.length) return { ...heldFrom(u, parts), parts: null };
+      const done = await this.head(this.keyFor(u.key));
+      return { bytes: done?.sizeBytes === u.sizeBytes ? u.sizeBytes : 0, parts: null };
+    },
+    finish: async (u, sums) => {
+      const path = this.keyFor(u.key);
+      const parts = await this.blocks(u);
+      const md5 = sums?.own ?? null;
+      if (parts.length === partCount(u)) {
+        const xml = `<?xml version="1.0" encoding="utf-8"?><BlockList>${parts.map((n) => `<Latest>${this.blockId(u, n)}</Latest>`).join("")}</BlockList>`;
+        const res = await this.send("PUT", this.blobUrl(path, { comp: "blocklist" }), { "x-ms-blob-content-type": u.contentType, ...(md5 ? { "x-ms-blob-content-md5": hexToBase64(md5) } : {}) }, new TextEncoder().encode(xml));
+        if (!res.ok) throw await this.failed("complete upload", res);
+        await res.body?.cancel();
+      } else if (parts.length) throw new AdapterError(this.provider, 400, `the container holds ${parts.length} of ${partCount(u)} blocks`, { code: "invalid" });
+      const o = await this.head(path);
+      if (o?.sizeBytes !== u.sizeBytes) throw new AdapterError(this.provider, 400, "upload is not finished", { code: "invalid" });
+      // Azure keeps the whole's MD5 as it is told, but checked each block against its own as it came.
+      return { ...o, ...(md5 !== null && o.providerChecksum === md5 ? { verified: true } : {}) };
+    },
+    // Blocks that no file took are dropped by Azure after a week; there is no call for it.
+    cancel: async (u) => this.delete(this.keyFor(u.key)),
+  };
 
   async get(path: string, opts: GetOptions = {}): Promise<Response | null> {
     const res = await this.send("GET", this.blobUrl(path), opts.range ? { range: rangeHeader(opts.range) } : {});

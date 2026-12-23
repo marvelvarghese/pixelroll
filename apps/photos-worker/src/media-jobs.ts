@@ -1,0 +1,168 @@
+import type { MediaJob } from "@saas/contracts/photos";
+import { readMetadata, sniff } from "@saas/media";
+import { contextForTenant, indexScope, type IndexScope } from "@saas/photos-db";
+import { change } from "./changes.js";
+import { makeStills } from "./derive.js";
+import type { Env } from "./env.js";
+import { errorResponse, successResponse } from "./http.js";
+import { bodyOf } from "./open.js";
+import { heldOriginal } from "./original.js";
+import { sourcesOf } from "./assets.js";
+import { besideOf, replacing, store, type Loaded } from "./pipeline.js";
+import { serve } from "./serve.js";
+import type { Sources } from "./storage-client.js";
+import { MAX_UPLOAD } from "./upload.js";
+
+// Work on videos too large for Cloudflare's own services (large-uploads design
+// §4; PXU-9). Media Transformations takes under 100 MB, so such a video gets an
+// icon and plays from its original, and a job waits here until something with
+// ffmpeg takes it up: a home agent (the home-agent epic), which asks, so that
+// nothing has to reach into anyone's home.
+//
+// Internal: whoever serves the agents calls these over a service binding, having
+// checked which tenant the agent belongs to. The edge never forwards them.
+//
+//   POST …/media-jobs:claim            {max?}: jobs, each with a lease
+//   POST …/media-jobs/{ast}:extend     {lease}: still at it
+//   GET  …/media-jobs/{ast}/original   ?lease=, with a Range or whole
+//   PUT  …/media-jobs/{ast}/still      ?lease=: a frame, JPEG, PNG or WebP; the thumbnail and preview are made from it here
+//   PUT  …/media-jobs/{ast}/playback   ?lease=: an MP4 that plays everywhere
+//   POST …/media-jobs/{ast}:complete   {lease}
+//   POST …/media-jobs/{ast}:fail       {lease, reason, final?}
+
+export const MEDIA_JOBS_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/media-jobs(?::(claim)|\/(ast_[0-9A-HJKMNP-TV-Z]{26})(?:\/(original|still|playback)|:(extend|complete|fail)))$/;
+
+/** An agent that says nothing for this long is taken to be gone. */
+export const LEASE_MS = 15 * 60_000;
+const ATTEMPTS = 5;
+const PER_CLAIM = 10;
+const MAX_STILL = 20 * 1024 * 1024;
+const LEASE_RE = /^[0-9a-f-]{36}$/;
+const REASON_RE = /^[a-z0-9_]{1,60}$/;
+
+interface JobRow {
+  asset_id: string;
+  library_id: string;
+  state: "pending" | "running" | "failed";
+  attempts: number;
+  updated_at: number;
+  lease: string | null;
+  lease_until: number | null;
+}
+type Asset = Loaded["asset"] & { width: number | null; height: number | null; duration_ms: number | null; pipeline_state: string };
+
+const key = (assetId: string) => ({ asset_id: assetId });
+
+async function claim(request: Request, s: IndexScope, requestId: string, now: number): Promise<Response> {
+  const { max } = await bodyOf(request);
+  const most = Number.isInteger(max) ? Math.min(PER_CLAIM, Math.max(1, max as number)) : 1;
+  const waiting = await s.select<JobRow>("photos_media_job", { state: "pending" }, { orderBy: [["updated_at", "asc"]], limit: most * 3 });
+  const left = await s.select<JobRow>("photos_media_job", { state: "running", lease_until: { lt: now } }, { orderBy: [["updated_at", "asc"]], limit: most });
+  const jobs = [...left, ...waiting];
+  const assets = new Map((jobs.length ? await s.select<Asset>("photos_asset", { id: { in: jobs.map((j) => j.asset_id) }, trashed_at: null, pipeline_state: "done" }) : []).map((a) => [a.id, a]));
+  const out: MediaJob[] = [];
+  for (const j of jobs) {
+    const a = assets.get(j.asset_id);
+    if (!a || out.length >= most) continue;
+    if (j.attempts >= ATTEMPTS) {
+      await s.update("photos_media_job", { ...key(j.asset_id), updated_at: j.updated_at }, { state: "failed", reason: "agent_lost", lease: null, lease_until: null, updated_at: now });
+      continue;
+    }
+    const lease = crypto.randomUUID();
+    // Two agents may ask at once: the row goes to the one whose update finds it as it was.
+    const won = await s.update("photos_media_job", { ...key(j.asset_id), state: j.state, lease: j.lease, updated_at: j.updated_at }, { state: "running", attempts: j.attempts + 1, lease, lease_until: now + LEASE_MS, reason: null, updated_at: now });
+    if (won) out.push({ assetId: a.id, lease, leaseUntil: new Date(now + LEASE_MS).toISOString(), mime: a.mime, sizeBytes: a.size_bytes, checksum: a.checksum_sha1, width: a.width, height: a.height, durationMs: a.duration_ms, wants: ["still", "playback"], maxPlaybackBytes: MAX_UPLOAD });
+  }
+  return successResponse(out, requestId);
+}
+
+/** The asset, for whoever holds its job; a file that was replaced or thrown away meanwhile is nobody's job. */
+async function held(s: IndexScope, assetId: string, lease: unknown, requestId: string, now: number): Promise<(Loaded & { from: Sources }) | Response> {
+  const gone = () => errorResponse("lease_lost", "This job is no longer yours", 409, requestId);
+  if (typeof lease !== "string" || !LEASE_RE.test(lease)) return gone();
+  const job = await s.first<JobRow>("photos_media_job", { ...key(assetId), state: "running", lease });
+  if (!job || (job.lease_until ?? 0) < now) return gone();
+  const asset = await s.first<Asset>("photos_asset", { id: assetId, trashed_at: null, pipeline_state: "done" });
+  if (!asset) return gone();
+  const from = (await sourcesOf(s, [assetId])).get(assetId)!;
+  if (from.replicas.length === 0 && !from.shards) return errorResponse("not_found", "No copy of this video can be read now", 404, requestId);
+  return { asset, from, beside: besideOf(from) };
+}
+
+export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecArray, requestId: string, now = Date.now()): Promise<Response> {
+  const [, tenantId, claims, id, part, act] = m as unknown as [string, string, string | undefined, string | undefined, string | undefined, string | undefined];
+  const ctx = await contextForTenant(env, tenantId, "internal:media-jobs");
+  if (!ctx) return errorResponse("tenant_not_found", "No such tenant", 404, requestId);
+  const s = indexScope(env, ctx);
+  const method = part === "original" ? "GET" : part ? "PUT" : "POST";
+  if (request.method !== method) return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  if (claims) return claim(request, s, requestId, now);
+  const assetId = id!;
+
+  if (act) {
+    const { lease, reason, final } = await bodyOf(request);
+    const l = await held(s, assetId, lease, requestId, now);
+    if (l instanceof Response) return l;
+    const mine = { ...key(assetId), lease: lease as string };
+    if (act === "extend") {
+      await s.update("photos_media_job", mine, { lease_until: now + LEASE_MS, updated_at: now });
+      return successResponse({ leaseUntil: new Date(now + LEASE_MS).toISOString() }, requestId);
+    }
+    if (act === "fail") {
+      const job = await s.first<JobRow>("photos_media_job", mine);
+      const ends = final === true || (job?.attempts ?? 0) >= ATTEMPTS;
+      await s.update("photos_media_job", mine, { state: ends ? "failed" : "pending", reason: typeof reason === "string" && REASON_RE.test(reason) ? reason : "agent_failed", lease: null, lease_until: null, updated_at: now });
+      return successResponse({ again: !ends }, requestId);
+    }
+    if ((await s.count("photos_asset_media", { asset_id: assetId, still: "ready" })) === 0) return errorResponse("incomplete", "Send a still first, or say that it failed", 409, requestId);
+    await s.delete("photos_media_job", mine);
+    return successResponse({ done: true }, requestId);
+  }
+
+  const l = await held(s, assetId, new URL(request.url).searchParams.get("lease"), requestId, now);
+  if (l instanceof Response) return l;
+  if (part === "original") {
+    const res = await serve(request, env, tenantId, { ...l.from, size: l.asset.size_bytes, type: l.asset.mime }, requestId);
+    res.headers.set("cache-control", "no-store");
+    return res;
+  }
+
+  const limit = part === "still" ? MAX_STILL : MAX_UPLOAD;
+  const tooLarge = () => errorResponse("payload_too_large", `At most ${limit} bytes`, 413, requestId);
+  if (Number(request.headers.get("content-length") ?? 0) > limit) return tooLarge();
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.byteLength > limit) return tooLarge();
+  // Sending it took a while: what is written next goes over the files that are there.
+  const still = await held(s, assetId, new URL(request.url).searchParams.get("lease"), requestId, Date.now());
+  if (still instanceof Response) return still;
+  const kind = sniff(bytes.subarray(0, 64));
+  const wrong = (message: string) => errorResponse("unsupported_media_type", message, 415, requestId);
+
+  if (part === "still") {
+    if (kind !== "jpeg" && kind !== "png" && kind !== "webp") return wrong("A still is a JPEG, PNG or WebP");
+    const made = await makeStills(env, heldOriginal(bytes, `image/${kind}`), null);
+    if (made.still === "icon") return made.reason === "unavailable" ? errorResponse("internal_error", "Images is not available", 503, requestId) : wrong("This is not a picture that can be opened");
+    const files = await store(env, { tenantId, assetId }, l, made.files, requestId);
+    await commit(s, l, files, { still: "ready", reason: null }, now);
+    return successResponse({ still: "ready" }, requestId);
+  }
+  if (kind !== "mp4") return wrong("Playback is an MP4");
+  // What it says it is, and not what it was said to be: a browser will be given it.
+  const meta = await readMetadata(heldOriginal(bytes, "video/mp4").source, "video/mp4").catch(() => null);
+  if (!meta?.width || !meta.height || !/^avc[1-4]$/.test(meta.videoCodec ?? "")) return wrong("Playback is H.264 in an MP4");
+  // This copy can reach people who may see the video and not where it was taken.
+  if (meta.gps) return wrong("Playback carries no location: leave the original's metadata out");
+  const files = await store(env, { tenantId, assetId }, l, [{ kind: "video_preview", mime: "video/mp4", width: meta.width, height: meta.height, bytes }], requestId);
+  await commit(s, l, files, { playback: "preview" }, now);
+  return successResponse({ playback: "preview" }, requestId);
+}
+
+/** The made files take the place of what was there, and every device hears of it. */
+async function commit(s: IndexScope, l: Loaded, files: Awaited<ReturnType<typeof store>>, media: Record<string, string | null>, now: number): Promise<void> {
+  await s.atomically([
+    ...(await replacing(s, l.asset.id, files, now)),
+    s.updateStatement("photos_asset_media", { asset_id: l.asset.id }, media),
+    s.updateStatement("photos_asset", { id: l.asset.id }, { updated_at: now }),
+    change(s, "asset", l.asset.id, "upsert", now, l.asset.library_id),
+  ]);
+}

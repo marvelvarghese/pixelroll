@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXU-5
+  title: "Dropbox and WebDAV chunked paths"
+spec:
+  goal: "Every kind of storage takes large files, through PixelRoll where it needs PixelRoll's credential."
+  affects:
+    - "packages/storage-adapters/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-large-uploads/**"
+    - "tasks/**"
+  doneWhen:
+    - "Dropbox, Box, Azure and Nextcloud use their own upload sessions; plain WebDAV and pCloud keep parts as hidden files and put them together at the end, up to 2 GB."
+    - "The checks for resumable uploads pass on a fake of every provider, and on real MinIO, WsgiDAV and Azurite servers."
+    - "An upload that is cancelled or cut off leaves no parts behind."
+    - "1 GB to a WebDAV server completes and is the same byte for byte."
+    - "1 GB to a real Dropbox is recorded as open for the owner until that account exists."
+  gates: []

@@ -24,6 +24,7 @@ import { OrganizationsClient } from "./organizations.js";
 import { ImmichServersClient, PhotosClient } from "./photos.js";
 import { PhotoLibraryClient } from "./photo-library.js";
 import { StoragePlacementClient } from "./storage-placement.js";
+import { PhotoUploadsClient } from "./photo-uploads.js";
 import { AlbumsClient, PartnersClient, SharedLinksClient } from "./photo-sharing.js";
 import { PhotosAiClient } from "./photosAi.js";
 import { ProjectsClient } from "./projects.js";
@@ -48,6 +49,7 @@ export class PixelRoll {
   readonly integrations: IntegrationsClient;
   readonly photos: PhotosClient;
   readonly photoLibrary: PhotoLibraryClient;
+  readonly photoUploads: PhotoUploadsClient;
   readonly albums: AlbumsClient;
   readonly partners: PartnersClient;
   readonly sharedLinks: SharedLinksClient;
@@ -75,6 +77,7 @@ export class PixelRoll {
     this.integrations = new IntegrationsClient(this.transport);
     this.photos = new PhotosClient(this.transport);
     this.photoLibrary = new PhotoLibraryClient(this.transport);
+    this.photoUploads = new PhotoUploadsClient(this.transport);
     this.albums = new AlbumsClient(this.transport);
     this.partners = new PartnersClient(this.transport);
     this.sharedLinks = new SharedLinksClient(this.transport);
@@ -91,12 +94,13 @@ export { ImmichServersClient, PhotosClient } from "./photos.js";
 export { PhotoLibraryClient } from "./photo-library.js";
 export type { Changed, MapQuery } from "./photo-library.js";
 export { StoragePlacementClient } from "./storage-placement.js";
+export { PhotoUploadsClient } from "./photo-uploads.js";
 export { PhotoMirror } from "./photo-mirror.js";
 export type { MirrorSource } from "./photo-mirror.js";
 export { AlbumsClient, PartnersClient, SharedLinksClient } from "./photo-sharing.js";
 export type { AlbumInput, SharedLinkInput } from "./photo-sharing.js";
 export { PhotosAiClient } from "./photosAi.js";
-export type { ImmichAppPassword, ImmichServer, ImmichSession, StorageProviderManifest, CreateConnectionInput, UpdateConnectionInput, UploadResult } from "./photos.js";
+export type { ImmichApiKey, ImmichAppPassword, ImmichHostname, ImmichServer, ImmichServerChoices, ImmichServerMember, ImmichSession, StorageProviderManifest, CreateConnectionInput, UpdateConnectionInput, UploadResult } from "./photos.js";
 export { EnvironmentsClient } from "./environments.js";
 export { MembershipsClient } from "./memberships.js";
 export {

@@ -8,7 +8,14 @@ import { FileIndexer } from "@storage-hub-worker/file-indexer";
 import { scheduledCheck } from "@storage-hub-worker/probe";
 import { PoolLedger } from "@storage-hub-worker/pool-ledger";
 import { TransferQueue } from "@storage-hub-worker/transfer-queue";
+import { UploadSession } from "@storage-hub-worker/upload-session";
 import { route as hub } from "@storage-hub-worker/router";
+import { fakeBox } from "../../storage-adapters/src/fakes/box";
+import { fakeDrive } from "../../storage-adapters/src/fakes/drive";
+import { fakeDropbox } from "../../storage-adapters/src/fakes/dropbox";
+import { fakeOneDrive } from "../../storage-adapters/src/fakes/onedrive";
+import { fakePCloud } from "../../storage-adapters/src/fakes/pcloud";
+import { fakeWebDav } from "../../storage-adapters/src/fakes/webdav";
 import { fakeS3 } from "../../storage-adapters/src/fakes/s3";
 import { d1 } from "./d1-sqlite";
 
@@ -34,8 +41,13 @@ class DurableStorage {
   readonly data = new Map<string, unknown>();
   alarmAt: number | null = null;
   get = async (k: string) => structuredClone(this.data.get(k));
-  put = async (k: string, v: unknown) => void this.data.set(k, structuredClone(v));
-  delete = async (k: string) => this.data.delete(k);
+  put = async (k: string | Record<string, unknown>, v?: unknown) => {
+    for (const [key, value] of typeof k === "string" ? [[k, v] as const] : Object.entries(k)) {
+      if (value instanceof Uint8Array && value.byteLength > 2 * 1024 * 1024) throw new Error("the value is too large");
+      this.data.set(key, structuredClone(value));
+    }
+  };
+  delete = async (k: string | string[]) => (Array.isArray(k) ? k.filter((x) => this.data.delete(x)).length : this.data.delete(k));
   list = async ({ prefix }: { prefix: string }) => new Map([...this.data].filter(([k]) => k.startsWith(prefix)));
   getAlarm = async () => this.alarmAt;
   setAlarm = async (at: number) => void (this.alarmAt = at);
@@ -72,7 +84,11 @@ export function objects(make: (storage: DurableStorage) => AnyObject) {
     }
     return rang;
   };
-  return { ns, all, ring };
+  /** Every object is put out of memory, and starts again from its storage. */
+  const restart = () => {
+    for (const o of all.values()) o.object = make(o.storage);
+  };
+  return { ns, all, ring, restart };
 }
 
 const realFetch = globalThis.fetch;
@@ -98,7 +114,7 @@ export interface Sent {
 }
 
 export async function hubWorld() {
-  const s3 = fakeS3({ bucket: "photos", accessKeyId: "AKIAGOOD" });
+  const s3 = fakeS3({ bucket: "photos", accessKeyId: "AKIAGOOD", secretAccessKey: "secret-secret" });
   globalThis.fetch = s3.fetchFn as typeof fetch;
   const credentials = new Map<string, Record<string, unknown>>();
   const revoked: string[] = [];
@@ -147,8 +163,23 @@ export async function hubWorld() {
   env.TRANSFER_QUEUE = queue.ns;
   const keepers = objects((storage) => new PlacementKeeper({ storage } as never, env as never) as unknown as AnyObject);
   env.PLACEMENT_KEEPER = keepers.ns;
+  const uploads = objects((storage) => new UploadSession({ storage } as never, env as never) as unknown as AnyObject);
+  env.UPLOAD_SESSION = uploads.ns;
   const ledgers = objects((storage) => new PoolLedger({ storage } as never, env as never) as unknown as AnyObject);
   env.POOL_LEDGER = ledgers.ns;
+
+  /** A connection to another provider, made as if someone had signed in. The fakes for it answer global fetch. */
+  const connectTo = async (provider: "dropbox" | "onedrive" | "google-drive" | "box" | "webdav" | "pcloud") => {
+    const fakes = { dropbox: () => fakeDropbox({ token: "tok" }), onedrive: () => fakeOneDrive({ token: "tok" }), "google-drive": () => fakeDrive({ token: "tok" }), box: () => fakeBox({ token: "tok" }), webdav: () => fakeWebDav({ user: "me", pass: "pw" }), pcloud: () => fakePCloud({ tokens: ["tok"] }) };
+    const fake = fakes[provider]();
+    globalThis.fetch = fake.fetchFn as typeof fetch;
+    const root = provider === "box" ? (fake as ReturnType<typeof fakeBox>).add("PixelRoll", "0") : provider === "google-drive" ? "ourfolder0001" : provider === "pcloud" ? "0" : "PixelRoll";
+    const ref = `isc_${String(credentials.size + 1).padStart(32, "0")}`;
+    credentials.set(`${ORG}:${ref}`, provider === "webdav" ? { kind: "basic", provider, url: "https://dav.test/dav", username: "me", password: "pw" } : { kind: "oauth", provider, accessToken: "tok", expiresIn: 3600, facts: { access: "app", apiHost: "api.pcloud.com" } });
+    const id = `con_${"0123456789ABCDEFGHJKMNPQRS".slice(0, 25)}${"BDGWXP"[["dropbox", "onedrive", "google-drive", "box", "webdav", "pcloud"].indexOf(provider)]}`;
+    await control.prepare("INSERT INTO storage_connection (id, tenant_id, provider, integration_ref, label, root_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0)").bind(id, tenantId, provider, ref, provider, root).run();
+    return { id, fake, fetchFn: fake.fetchFn };
+  };
 
   const call = (path: string, method = "GET", body?: unknown, actor = "usr_owner", org = ORG): Promise<Response> => {
     const req = new Request(`https://x/v1/organizations/${org}${path}`, {
@@ -173,7 +204,7 @@ export async function hubWorld() {
   const events = async (): Promise<{ type: string; actor_id: string; payload: string; org_id: string }[]> =>
     (await (env.PLATFORM_DB as D1Database).prepare("SELECT type, actor_id, payload, org_id FROM events_event_log ORDER BY rowid").all<{ type: string; actor_id: string; payload: string; org_id: string }>()).results;
   const connection = async (id: string): Promise<StorageConnection> => data(await call(`/storage/connections/${id}`));
-  return { env, s3, credentials, call, internal, connect, connection, control, tenantId, mail, events, revoked, refuse, governors, indexers, queue, transfers: queue, keepers, ledgers };
+  return { env, s3, credentials, call, internal, connect, connectTo, connection, control, tenantId, mail, events, revoked, refuse, governors, indexers, queue, transfers: queue, keepers, uploads, ledgers };
 }
 
 export async function data<T>(r: Response): Promise<T> {

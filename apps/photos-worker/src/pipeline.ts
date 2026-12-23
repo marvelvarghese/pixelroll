@@ -9,7 +9,7 @@ import { monthFolder } from "./original-key.js";
 import { pairLivePhoto } from "./live.js";
 import { sourcesOf } from "./assets.js";
 import { storedOriginal, type Original } from "./original.js";
-import { putObject } from "./storage-client.js";
+import { putObject, type Sources } from "./storage-client.js";
 import { ensureTags, tagName } from "./tags.js";
 import { fileDeletes } from "./trash.js";
 
@@ -76,6 +76,9 @@ async function scopeFor(env: Env, tenantId: string): Promise<IndexScope> {
   return indexScope(env, ctx);
 }
 
+/** Where what is made of a photo goes: beside its copies, or where some of its shards are. */
+export const besideOf = ({ replicas, shards }: Sources): string[] => [...new Set((replicas.length ? replicas : (shards?.pieces.slice(0, 2) ?? [])).map((r) => r.connectionId))];
+
 /** Null when there is nothing to do: the asset is gone, or this already ran to its end. */
 export async function loadStep(env: Env, p: PipelineParams, now = Date.now()): Promise<Loaded | null> {
   const s = await scopeFor(env, p.tenantId);
@@ -87,8 +90,7 @@ export async function loadStep(env: Env, p: PipelineParams, now = Date.now()): P
     s.updateStatement("photos_asset", { id: p.assetId }, { pipeline_state: "running" }),
     s.upsertStatement("photos_job", ["asset_id", "kind"], { asset_id: p.assetId, kind: PIPELINE, library_id: asset.library_id, state: "running", attempts: (job?.attempts ?? 0) + 1, reason: null, updated_at: now }),
   ]);
-  // Where what is made of it goes: beside its copies, or where some of its shards are.
-  return { asset, beside: [...new Set((replicas.length ? replicas : (shards?.pieces.slice(0, 2) ?? [])).map((r) => r.connectionId))] };
+  return { asset, beside: besideOf({ replicas, ...(shards ? { shards } : {}) }) };
 }
 
 /** Looked up at each step: a photo can be cut into shards, or a copy moved, while this runs. */
@@ -111,7 +113,7 @@ async function madeBefore(env: Env, p: PipelineParams): Promise<(kind: string, c
 }
 
 /** Writes made files beside every copy of the original. One copy written is enough to go on. */
-async function store(env: Env, p: PipelineParams, l: Loaded, files: MadeFile[], requestId: string): Promise<WrittenFile[]> {
+export async function store(env: Env, p: PipelineParams, l: Loaded, files: MadeFile[], requestId: string): Promise<WrittenFile[]> {
   const out: WrittenFile[] = [];
   const before = await madeBefore(env, p);
   for (const f of files) {
@@ -204,14 +206,27 @@ export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: M
   for (const bucket of new Set([bucketOf(asset.taken_at), bucketOf(takenAt)])) stmts.push(s.bucketRecount(asset.library_id, bucket));
 
   // Run again, the new files take the old ones' place.
-  const old = await s.select<{ id: string }>("photos_derivative", { asset_id: p.assetId, kind: { in: ["thumb", "preview", "video_preview"] } }, { columns: ["id"] });
+  stmts.push(...(await replacing(s, p.assetId, files, now, ["thumb", "preview", "video_preview"])));
+  // Too much for the services here, not for an agent's ffmpeg (media-jobs.ts). A lease from before is of another file.
+  if (video && stills.still === "icon" && (stills.reason === "too_large" || stills.reason === "too_long")) {
+    stmts.push(s.upsertStatement("photos_media_job", ["asset_id"], { asset_id: p.assetId, library_id: asset.library_id, state: "pending", attempts: 0, reason: null, lease: null, lease_until: null, updated_at: now }));
+  } else stmts.push(s.deleteStatement("photos_media_job", { asset_id: p.assetId }));
+  stmts.push(s.insertStatement("photos_change", { id: newId("chg", now), library_id: asset.library_id, entity: "asset", entity_id: p.assetId, op: "upsert", at: now }));
+  await s.atomically(stmts);
+  return { takenAt, derivatives: files.length };
+}
+
+/** The rows of made files, in place of those of the same kinds that were there; `kinds` when some are not made again. */
+export async function replacing(s: IndexScope, assetId: string, files: WrittenFile[], now: number, kinds: string[] = files.map((f) => f.kind)): Promise<D1PreparedStatement[]> {
+  const stmts: D1PreparedStatement[] = [];
+  const old = await s.select<{ id: string }>("photos_derivative", { asset_id: assetId, kind: { in: kinds } }, { columns: ["id"] });
   if (old.length) {
     const ids = { in: old.map((d) => d.id) };
     stmts.push(s.deleteStatement("photos_replica", { derivative_id: ids }), s.deleteStatement("photos_derivative", { id: ids }));
   }
   for (const f of files) {
     const drv = newId("drv", now);
-    stmts.push(s.insertStatement("photos_derivative", { id: drv, asset_id: p.assetId, kind: f.kind, mime: f.mime, width: f.width, height: f.height, size_bytes: f.sizeBytes, created_at: now }));
+    stmts.push(s.insertStatement("photos_derivative", { id: drv, asset_id: assetId, kind: f.kind, mime: f.mime, width: f.width, height: f.height, size_bytes: f.sizeBytes, created_at: now }));
     for (const c of f.copies) {
       stmts.push(
         s.insertStatement("photos_replica", {
@@ -221,9 +236,7 @@ export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: M
       );
     }
   }
-  stmts.push(s.insertStatement("photos_change", { id: newId("chg", now), library_id: asset.library_id, entity: "asset", entity_id: p.assetId, op: "upsert", at: now }));
-  await s.atomically(stmts);
-  return { takenAt, derivatives: files.length };
+  return stmts;
 }
 
 const STORAGE_CODE_RE = /storage-hub: (\w+)/;

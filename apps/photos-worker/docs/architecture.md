@@ -14,6 +14,11 @@
 - `src/trash.ts`: the trash, deleting for good, and the files that go after. `src/replace.ts`: another file for a photo. `src/downloads.ts`, `src/zip.ts`: archives, streamed.
 - `src/scrub.ts`, `src/scrub-workflow.ts`: the weekly and daily scrubs, driven from here a few pages in each step; storage-hub-worker looks at the copies.
 - `src/placement.ts`: puts photos in the repair queue for storage-hub-worker's keeper: stored with too few copies, or changed so that another rule may hold.
+- `src/uploads.ts`: files too large for one request. It knows whose upload it is and what it becomes; storage-hub-worker moves and proves the bytes. An upload is its starter's alone: for anyone else it is not there, and it stops when they may no longer add to the library. A five-minute cron records what was proven after the client had gone.
+- `src/resumable-draft.ts`: the same uploads for clients of the IETF resumable-upload draft: `POST` to a library's assets with `Upload-Complete`, then `HEAD` and `PATCH` on the upload. A left-over smaller than one part is kept in the UploadSession object until the rest of the part comes.
+- `src/camera-folders.ts`: folders that a phone's cloud app fills. A cron looks through the file index for files the Immich app could not send and has storage-hub-worker fetch them.
+- `src/media-jobs.ts`: videos over what Media Transformations takes wait in `photos_media_job`. Whoever serves the home agents claims them here for an agent, over a service binding, and hands in what it made.
+- `src/store-asset.ts`: what a file becomes once it is stored, the same for a small upload and a large one.
 - `src/events.ts`: events for webhooks.
 - `src/device-feed.ts`: the change feed a person's devices follow (PXA4). `src/feed.ts` is the one per library, which the Immich gateway reads.
 - `src/share-visit.ts`: a shared link's visitor. The only routes without an actor; every request checks the link from the start.

@@ -18,6 +18,7 @@ import {
   type UploadOptions,
   type UploadSession,
 } from "./types.js";
+import type { ResumableUploads } from "./resumable.js";
 
 // Dropbox API v2 adapter (https://github.com/dropbox/dropbox-api-spec). A
 // file's `path` here is its lower-cased Dropbox path: Dropbox ignores case, and
@@ -207,6 +208,74 @@ export class DropboxAdapter implements StorageAdapter {
       abort: async () => undefined,
     };
   }
+
+  /** Where a session is, from its refusal of an offset that cannot be right; null when it is gone. */
+  private async sessionOffset(id: string, wrong: number): Promise<number | null> {
+    const res = await this.content("files/upload_session/append_v2", { cursor: { session_id: id, offset: wrong }, close: false }, new Uint8Array());
+    // Nothing was added, so an offset that was right after all is still where it is.
+    if (res.ok) {
+      await res.body?.cancel();
+      return wrong;
+    }
+    const body = await res.clone().text();
+    const correct = /"correct_offset"\s*:\s*(\d+)/.exec(body);
+    if (correct) {
+      await res.body?.cancel();
+      return Number(correct[1]);
+    }
+    const err = await this.failed("upload status", res);
+    if (err.code === "not_found") return null;
+    throw err;
+  }
+
+  /**
+   * An upload session, for a week, taken up again by its id and how far it is.
+   * Dropbox has no way to ask for that; it says so when it is told a wrong one.
+   * Every request needs our token, so a client cannot send bytes by itself:
+   * the one address Dropbox gives out takes 150 MB at most.
+   */
+  readonly resumable: ResumableUploads = {
+    maxBytes: 2_199_019_061_248,
+    open: async (key, opts) => {
+      this.pathFor(key);
+      const res = await this.content("files/upload_session/start", { close: false }, new Uint8Array());
+      if (!res.ok) throw await this.failed("start upload", res);
+      const { session_id } = (await res.json()) as { session_id: string };
+      return { key, sizeBytes: opts.sizeBytes, contentType: opts.contentType, partBytes: PART, ref: { session: session_id } };
+    },
+    append: async (u, offset, part) => {
+      const res = await this.content("files/upload_session/append_v2", { cursor: { session_id: u.ref.session, offset }, close: false, content_hash: hashOf("content_hash", part) }, part);
+      if (res.ok) {
+        await res.body?.cancel();
+        return u;
+      }
+      const correct = Number(/"correct_offset"\s*:\s*(\d+)/.exec(await res.clone().text())?.[1] ?? -1);
+      const err = await this.failed("upload", res);
+      // It has these bytes from a try whose answer was lost.
+      if (correct >= offset + part.byteLength) return u;
+      throw err;
+    },
+    held: async (u) => {
+      // One past the end is never right.
+      const at = await this.sessionOffset(u.ref.session!, u.sizeBytes + 1);
+      if (at !== null) return { bytes: Math.min(at, u.sizeBytes), parts: null };
+      return (await this.find(u.key))?.sizeBytes === u.sizeBytes ? { bytes: u.sizeBytes, parts: null } : null;
+    },
+    finish: async (u) => {
+      const res = await this.content("files/upload_session/finish", { cursor: { session_id: u.ref.session, offset: u.sizeBytes }, commit: this.commit(this.pathFor(u.key)) }, new Uint8Array());
+      if (res.ok) return this.stored((await res.json()) as Meta);
+      const err = await this.failed("finish upload", res);
+      // Finished before, and the answer was lost.
+      const done = err.code === "not_found" ? await this.find(u.key) : null;
+      if (done) return done;
+      throw err.code === "not_found" || err.code === "conflict" ? new AdapterError(this.provider, 400, "upload is not finished", { code: "invalid" }) : err;
+    },
+    // Dropbox has no call for dropping a session: it shows nowhere, and ends after a week.
+    cancel: async (u) => {
+      const done = await this.find(u.key);
+      if (done) await this.delete(done.path);
+    },
+  };
 
   async get(path: string, opts: GetOptions = {}): Promise<Response | null> {
     const res = await this.content("files/download", { path: this.checkPath(path) }, undefined, opts.range ? { range: rangeHeader(opts.range) } : {});

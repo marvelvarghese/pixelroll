@@ -33,6 +33,12 @@ const ALLOWED_HEADERS = [
   "x-pixelroll-favourite",
   "x-pixelroll-live-video",
   "x-pixelroll-folder",
+  "x-pixelroll-visibility",
+  "upload-complete",
+  "upload-offset",
+  "upload-length",
+  "upload-draft-interop-version",
+  "repr-digest",
   "x-share-pass",
 ].join(", ");
 
@@ -43,9 +49,14 @@ const EXPOSED_HEADERS = [
   "content-disposition",
   "x-pixelroll-replica",
   "x-pixelroll-thumbnail",
+  "location",
+  "upload-complete",
+  "upload-offset",
+  "upload-length",
+  "upload-limit",
 ].join(", ");
 
-const ALLOWED_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
+const ALLOWED_METHODS = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS";
 const MAX_AGE = "86400";
 
 export function isAllowedOrigin(origin: string | null, env: Env): boolean {

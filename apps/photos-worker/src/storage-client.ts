@@ -130,3 +130,49 @@ export async function scrubPage(hub: Fetcher, tenantId: string, job: { runId: st
   if (!res.ok) return fail(res);
   return ((await res.json()) as { data: { after: string | null; counts: ScrubCounts } }).data;
 }
+
+/** A large upload, as storage-hub's session has it (upload-session.ts there). */
+export interface SessionStatus {
+  phase: "open" | "checking" | "stored" | "failed";
+  sizeBytes: number;
+  partBytes: number;
+  receivedBytes: number;
+  parts: number[] | null;
+  direct: boolean;
+  sendBytes: number;
+  expiresAt: number;
+  error: { code: string; message: string } | null;
+  file: { path: string; providerChecksum: string | null; checksumKind: string; sizeBytes: number; sha1: string; sha256: string | null } | null;
+}
+
+export type SessionAnswer<T> = { ok: true; data: T } | { ok: false; status: number; code: string; message: string; details: Record<string, unknown> };
+
+/** Asks about, or acts on, one large upload. A refusal is an answer, not an exception: it is mostly for the person. */
+export async function uploadSession<T = SessionStatus>(hub: Fetcher, tenantId: string, uploadId: string, what: "GET" | "quiet" | "DELETE" | "open" | "links" | "complete" | "forget", requestId: string, body?: unknown): Promise<SessionAnswer<T>> {
+  const reads = what === "GET" || what === "quiet" || what === "DELETE";
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/uploads/${uploadId}${what === "quiet" ? "?quiet=1" : reads || what === "open" ? "" : `/${what}`}`, {
+    method: what === "DELETE" ? "DELETE" : reads ? "GET" : "POST",
+    headers: headers(requestId, { "content-type": "application/json" }),
+    ...(reads ? {} : { body: JSON.stringify(body ?? {}) }),
+  });
+  return sessionAnswer<T>(res);
+}
+
+/**
+ * What to do with bytes that are held already, and with a part that does not
+ * come whole. `skip` them and drop it; `keep` skips them and keeps it; `exact`
+ * refuses them and keeps it.
+ */
+export type AppendMode = "skip" | "keep" | "exact";
+
+/** Passes bytes on to an upload as they come. */
+export async function uploadContent(hub: Fetcher, tenantId: string, uploadId: string, offset: number, mode: AppendMode, body: ReadableStream | null, requestId: string): Promise<SessionAnswer<SessionStatus>> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/uploads/${uploadId}/content?offset=${offset}&mode=${mode}`, { method: "PUT", headers: headers(requestId), body, ...(body ? { duplex: "half" } : {}) } as RequestInit);
+  return sessionAnswer(res);
+}
+
+async function sessionAnswer<T>(res: Response): Promise<SessionAnswer<T>> {
+  const b = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null;
+  if (res.ok && b && !b.error) return { ok: true, data: b.data as T };
+  return { ok: false, status: res.ok ? 502 : res.status, code: b?.error?.code ?? "upstream_error", message: b?.error?.message ?? "The storage did not answer", details: b?.error?.details ?? {} };
+}

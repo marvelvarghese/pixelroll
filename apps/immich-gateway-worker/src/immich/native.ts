@@ -1,5 +1,6 @@
-import { controlScope, viewerOf } from "@saas/photos-db";
+import { controlScope, viewerOf, type LibraryRole } from "@saas/photos-db";
 import type { AppUser } from "./auth.js";
+import { immichError } from "./http.js";
 import type { ServerRequest } from "./surface.js";
 
 // Calls to the native photos API (design §2.3: the gateway never reads the
@@ -9,31 +10,54 @@ export class NativeError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** What the native API said, in words meant for people. */
+    readonly said = "",
   ) {
     super(`native: ${code} (${status})`);
   }
 }
 
-export function nativeFetch(r: ServerRequest, u: AppUser, path: string, init: RequestInit = {}): Promise<Response> {
+/** The native API's refusal as Immich would put it: what is not there, or not theirs, is a 400 there. */
+export function nativeFailure(err: NativeError): Response {
+  if (err.code === "no_connections") return immichError(400, "This server has no storage yet. Ask its owner to add storage in PixelRoll.");
+  if (err.code === "feature_off") return immichError(400, "This is not turned on for this server");
+  if (err.status === 413) return immichError(413, err.said || "File too large", { "x-pixelroll-upload-hint": "camera-folders" });
+  if (err.status === 415) return immichError(400, "Unsupported file type");
+  if (err.status === 503) return immichError(503, "PixelRoll cannot answer right now. Try again in a moment.", { "retry-after": "30" });
+  if (err.status >= 500) return immichError(500, "Something went wrong. Try again.");
+  return immichError(err.status === 403 || err.status === 404 || err.status === 409 ? 400 : err.status, err.said || "Not found or no access");
+}
+
+export async function nativeFetch(r: ServerRequest, u: AppUser, path: string, init: RequestInit = {}): Promise<Response> {
   if (!r.env.PHOTOS_WORKER) throw new NativeError(503, "photos_unavailable");
   const headers = new Headers(init.headers);
   headers.set("x-actor-subject-id", u.userId);
   headers.set("x-actor-subject-type", "user");
   headers.set("x-actor-email", u.email);
+  // Only this server's libraries, whatever else the person has (photos-worker's `scoped`).
+  headers.set("x-photos-libraries", (await librariesOn(r)).join(","));
   headers.set("x-request-id", `ims_${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`);
   return r.env.PHOTOS_WORKER.fetch(`https://photos.internal/v1/organizations/${r.ctx.orgId}${path}`, { ...init, headers });
 }
 
-export async function nativeJson<T>(r: ServerRequest, u: AppUser, path: string, init: RequestInit = {}): Promise<T> {
-  const res = await nativeFetch(r, u, path, init);
-  const body = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string } } | null;
-  if (!res.ok || !body || body.data === undefined) throw new NativeError(res.status, body?.error?.code ?? "upstream_error");
-  return body.data;
+/** Every library on the server, whoever asks: say nothing about any one of them. The one uploads go to first; read once in a request. */
+const known = new WeakMap<ServerRequest, Promise<string[]>>();
+export function librariesOn(r: ServerRequest): Promise<string[]> {
+  let ids = known.get(r);
+  if (!ids) {
+    ids = controlScope(r.env, r.ctx)
+      .select<{ library_id: string }>("immich_server_library", { server_id: r.server.id }, { columns: ["library_id"], orderBy: [["as_default", "desc"], ["library_id", "asc"]] })
+      .then((rows) => rows.map((x) => x.library_id));
+    known.set(r, ids);
+  }
+  return ids;
 }
 
-/** Every library on the server, whoever asks. Only for what says nothing about any one of them. */
-export async function librariesOn(r: ServerRequest): Promise<string[]> {
-  return (await controlScope(r.env, r.ctx).select<{ library_id: string }>("immich_server_library", { server_id: r.server.id }, { columns: ["library_id"] })).map((x) => x.library_id);
+export async function nativeJson<T>(r: ServerRequest, u: AppUser, path: string, init: RequestInit = {}): Promise<T> {
+  const res = await nativeFetch(r, u, path, init);
+  const body = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string; message?: string } } | null;
+  if (!res.ok || !body || body.data === undefined) throw new NativeError(res.ok ? 502 : res.status, body?.error?.code ?? "upstream_error", body?.error?.message);
+  return body.data;
 }
 
 /**
@@ -42,13 +66,17 @@ export async function librariesOn(r: ServerRequest): Promise<string[]> {
  * native API would refuse them, and signing in gave each person a library.
  */
 export async function serverLibraries(r: ServerRequest, u: AppUser): Promise<string[]> {
-  const c = controlScope(r.env, r.ctx);
-  const [on, viewer] = await Promise.all([
-    c.select<{ library_id: string; as_default: number }>("immich_server_library", { server_id: r.server.id }, { orderBy: [["as_default", "desc"]] }),
-    viewerOf(r.env, r.ctx, u.userId),
-  ]);
-  const role = (id: string) => viewer.libraries.get(id);
-  // Uploads need a library they may add to; their own before one shared with them.
-  const rank = (id: string) => ["owner", "editor", "viewer"].indexOf(role(id)!);
-  return on.map((x) => x.library_id).filter((id) => role(id)).sort((a, b) => rank(a) - rank(b));
+  return (await rolesHere(r, u)).map(([id]) => id);
+}
+
+/** Where this person's uploads go: the first of the server's libraries that they may add to. */
+export async function uploadLibrary(r: ServerRequest, u: AppUser): Promise<string | null> {
+  return (await rolesHere(r, u)).find(([, role]) => role !== "viewer")?.[0] ?? null;
+}
+
+async function rolesHere(r: ServerRequest, u: AppUser): Promise<[string, LibraryRole][]> {
+  const [on, viewer] = await Promise.all([librariesOn(r), viewerOf(r.env, r.ctx, u.userId)]);
+  const rank = { owner: 0, editor: 1, viewer: 2 };
+  // Their own before one shared with them.
+  return on.flatMap((id): [string, LibraryRole][] => (viewer.libraries.has(id) ? [[id, viewer.libraries.get(id)!]] : [])).sort((a, b) => rank[a[1]] - rank[b[1]]);
 }

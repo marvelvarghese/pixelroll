@@ -26,6 +26,11 @@ export async function recheckInAlbum(env: Env, ctx: TenantContext, s: IndexScope
   return recheck(env, ctx, s, await s.select<{ id: string; library_id: string }>("photos_asset", { id: { in: assetIds } }, { columns: ["id", "library_id"] }), now);
 }
 
+/** A photo whose copies nobody has compared with its rule yet. */
+export function check(s: IndexScope, asset: { id: string; library_id: string }, now: number): D1PreparedStatement[] {
+  return [s.upsertStatement("photos_repair", ["asset_id"], { asset_id: asset.id, library_id: asset.library_id, risk: CHECK_RISK, reason: "check", attempts: 0, not_before: 0, updated_at: now })];
+}
+
 /** A photo that was stored with fewer copies than it should have, and why. */
 export function short(s: IndexScope, asset: { id: string; library_id: string }, stored: StoreResult, now: number): D1PreparedStatement[] {
   const [held, missing] = [stored.copies.length, stored.wanted - stored.copies.length];
