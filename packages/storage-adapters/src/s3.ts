@@ -17,6 +17,7 @@ import {
   type UploadOptions,
   type UploadSession,
 } from "./types.js";
+import { heldFrom, LINK_SECONDS, partCount, partSize, type OpenUpload, type ResumableUploads } from "./resumable.js";
 import { elements, text } from "./xml.js";
 
 export interface S3Config {
@@ -35,6 +36,8 @@ const MIB = 1024 * 1024;
 /** S3's rules: 5 MiB to 5 GiB a part (the last may be smaller), 10,000 parts. */
 const MIN_PART = 8 * MIB;
 const MAX_PARTS = 10_000;
+/** A part a browser sends by itself: fewer, larger requests. */
+const DIRECT_PART = 16 * MIB;
 
 /** 8 MiB parts, or bigger ones for a file that would need over 10,000 of them. */
 export function s3PartBytes(sizeBytes: number): number {
@@ -205,6 +208,127 @@ export class S3Adapter implements StorageAdapter {
     return { entries, cursor: next };
   }
 
+  private partUrl(path: string, params: Record<string, string>): URL {
+    const url = this.objectUrl(path);
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    return url;
+  }
+
+  /** Publishes a multipart upload; S3 can answer 200 and then report an error in the body. */
+  private async completeParts(path: string, uploadId: string, etags: string[]): Promise<string> {
+    const xml = `<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${etags.map((e, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>&quot;${e}&quot;</ETag></Part>`).join("")}</CompleteMultipartUpload>`;
+    const res = await this.send("POST", this.partUrl(path, { uploadId }), new TextEncoder().encode(xml), { "content-type": "application/xml" });
+    if (!res.ok) throw await this.failed("complete upload", res);
+    const body = await res.text();
+    const error = text(body, "Code");
+    const etag = unquote(text(body, "ETag"));
+    if (error || !etag) throw new AdapterError(this.provider, 502, `complete upload failed (${error ?? "no ETag"})`, { code: classify(200, body) ?? "unavailable" });
+    return etag;
+  }
+
+  /** The whole parts of an upload, by number; null when S3 no longer knows it. */
+  private async listParts(path: string, u: OpenUpload): Promise<Map<number, string> | null> {
+    const parts = new Map<number, string>();
+    for (let marker = ""; ; ) {
+      const res = await this.send("GET", this.partUrl(path, { uploadId: u.ref.uploadId!, ...(marker ? { "part-number-marker": marker } : {}) }));
+      if (res.status === 404) {
+        await res.body?.cancel();
+        return null;
+      }
+      if (!res.ok) throw await this.failed("list parts", res);
+      const xml = await res.text();
+      for (const p of elements(xml, "Part")) {
+        const n = Number(text(p, "PartNumber"));
+        const etag = unquote(text(p, "ETag"));
+        // One of the wrong size is as good as missing: it is asked for again.
+        if (etag && n >= 1 && n <= partCount(u) && Number(text(p, "Size")) === partSize(u, n)) parts.set(n, etag);
+      }
+      const next = text(xml, "IsTruncated") === "true" ? text(xml, "NextPartNumberMarker") : null;
+      if (!next || next === marker) return parts;
+      marker = next;
+    }
+  }
+
+  /**
+   * Multipart uploads that go on over many calls. A browser sends parts to
+   * presigned addresses, each for one part of one upload: once the upload is
+   * finished or dropped, the address writes nothing.
+   *
+   * `ref.md5` keeps the MD5 of each part that went through us. When every part
+   * did, the final ETag proves the object; a part from a browser leaves a gap.
+   */
+  readonly resumable: ResumableUploads = {
+    // The largest object R2 and older S3 services take, and well within 10,000 parts of 64 MiB.
+    maxBytes: 625 * 1024 * MIB,
+    open: async (key, opts) => {
+      const path = this.keyFor(key);
+      const created = await this.send("POST", this.partUrl(path, { uploads: "" }), undefined, { "content-type": opts.contentType });
+      if (!created.ok) throw await this.failed("start upload", created);
+      const uploadId = text(await created.text(), "UploadId");
+      if (!uploadId) throw new AdapterError(this.provider, 502, "start upload returned no upload id");
+      return { key, sizeBytes: opts.sizeBytes, contentType: opts.contentType, partBytes: Math.max(DIRECT_PART, s3PartBytes(opts.sizeBytes)), ref: { uploadId, md5: "" } };
+    },
+    append: async (u, offset, part) => {
+      const at = offset / u.partBytes;
+      const res = await this.send("PUT", this.partUrl(this.keyFor(u.key), { partNumber: String(at + 1), uploadId: u.ref.uploadId! }), part);
+      if (!res.ok) throw await this.failed(`part ${at + 1}`, res);
+      await res.body?.cancel();
+      const before = (u.ref.md5 ?? "").slice(0, at * 32);
+      const md5 = before.length === at * 32 ? before + hashOf("md5", part) : before;
+      return { ...u, ref: { ...u.ref, md5 } };
+    },
+    held: async (u) => {
+      const path = this.keyFor(u.key);
+      const parts = await this.listParts(path, u);
+      if (parts) return heldFrom(u, parts.keys());
+      // Finished before, and the answer was lost.
+      return (await this.head(path))?.sizeBytes === u.sizeBytes ? { bytes: u.sizeBytes, parts: null } : null;
+    },
+    finish: async (u) => {
+      const path = this.keyFor(u.key);
+      const parts = await this.listParts(path, u);
+      let etag: string | null = null;
+      if (parts) {
+        const etags = Array.from({ length: partCount(u) }, (_, i) => parts.get(i + 1));
+        if (etags.some((e) => e === undefined)) throw new AdapterError(this.provider, 400, `the bucket holds ${parts.size} of ${etags.length} parts`, { code: "invalid" });
+        etag = await this.completeParts(path, u.ref.uploadId!, etags as string[]);
+      }
+      // Asked for, not assumed: the size is what the bucket says it is.
+      const o = await this.head(path);
+      if (!o) throw new AdapterError(this.provider, 404, "the file is not there after the upload");
+      const md5s = (u.ref.md5 ?? "").match(/../g) ?? [];
+      const ours = md5s.length === partCount(u) * 16 ? `${hashOf("md5", Uint8Array.from(md5s, (h) => parseInt(h, 16)))}-${partCount(u)}` : null;
+      const providerChecksum = etag ?? o.providerChecksum;
+      return { ...o, providerChecksum, ...(ours !== null && providerChecksum === ours ? { verified: true } : {}) };
+    },
+    cancel: async (u) => {
+      const path = this.keyFor(u.key);
+      const res = await this.send("DELETE", this.partUrl(path, { uploadId: u.ref.uploadId! }));
+      if (!res.ok && res.status !== 404) throw await this.failed("abort upload", res);
+      await res.body?.cancel();
+      await this.delete(path);
+    },
+    links: async (u, parts) => {
+      const now = this.now();
+      const path = this.keyFor(u.key);
+      const signed = parts.map(async (n) => ({
+        n,
+        url: await presignV4({
+          method: "PUT",
+          url: this.partUrl(path, { partNumber: String(n), uploadId: u.ref.uploadId! }),
+          expiresIn: LINK_SECONDS,
+          accessKeyId: this.cfg.accessKeyId,
+          secretAccessKey: this.cfg.secretAccessKey,
+          region: this.cfg.region,
+          amzDate: amzDateOf(now),
+          // The size is part of what is signed, so nothing larger or smaller is taken.
+          contentLength: partSize(u, n),
+        }),
+      }));
+      return { kind: "parts", parts: await Promise.all(signed), expiresAt: now.getTime() + LINK_SECONDS * 1000 };
+    },
+  };
+
   /**
    * Multipart upload. Each part is signed with its SHA-256, so the server
    * refuses a damaged one; the final ETag is the MD5 of the parts' MD5s where
@@ -213,11 +337,7 @@ export class S3Adapter implements StorageAdapter {
   async startUpload(key: string, opts: UploadOptions): Promise<UploadSession> {
     const path = this.keyFor(key);
     const partBytes = s3PartBytes(opts.sizeBytes);
-    const target = (params: Record<string, string>): URL => {
-      const url = this.objectUrl(path);
-      for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-      return url;
-    };
+    const target = (params: Record<string, string>): URL => this.partUrl(path, params);
     const created = await this.send("POST", target({ uploads: "" }), undefined, {
       "content-type": opts.contentType,
       ...(opts.sha256 ? { "x-amz-meta-sha256": opts.sha256 } : {}),
@@ -240,16 +360,7 @@ export class S3Adapter implements StorageAdapter {
         sent += part.byteLength;
       },
       complete: async () => {
-        const xml = `<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${parts
-          .map((p, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>&quot;${unquote(p.etag)}&quot;</ETag></Part>`)
-          .join("")}</CompleteMultipartUpload>`;
-        const res = await this.send("POST", target({ uploadId }), new TextEncoder().encode(xml), { "content-type": "application/xml" });
-        if (!res.ok) throw await this.failed("complete upload", res);
-        // S3 can answer 200 and then report an error in the body.
-        const body = await res.text();
-        const error = text(body, "Code");
-        const etag = unquote(text(body, "ETag"));
-        if (error || !etag) throw new AdapterError(this.provider, 502, `complete upload failed (${error ?? "no ETag"})`, { code: classify(200, body) ?? "unavailable" });
+        const etag = await this.completeParts(path, uploadId, parts.map((p) => unquote(p.etag)!));
         const md5s = new Uint8Array(parts.flatMap((p) => p.md5.match(/../g)!.map((h) => parseInt(h, 16))));
         const verified = etag === `${hashOf("md5", md5s)}-${parts.length}`;
         return { path, providerChecksum: etag, checksumKind: "etag", sizeBytes: sent, sha256: opts.sha256 ?? null, ...(verified ? { verified } : {}) };
