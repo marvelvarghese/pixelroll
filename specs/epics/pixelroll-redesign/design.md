@@ -1,6 +1,6 @@
 # pixelroll-redesign: design
 
-Refines the grand design (`../pixelroll-photos-hub/design.md`) §3 and the console's design. Checked against the code of `orun/PXC-console` at 660d13b.
+Refines the grand design (`../pixelroll-photos-hub/design.md`) §3 and the console's design. Checked against the code of `orun/PXC-console` at 660d13b, and again at its final head, e75fc50.
 
 ## 1. The resource
 None. No table, no migration, no new route. What a page remembers about first steps that were skipped is in the browser (§5.3).
@@ -12,6 +12,7 @@ The console's pages take their colours from CSS variables in `src/styles/globals
 
 - **Variables keep their names** (`--primary`, `--card`, `--destructive-text` and the rest). New ones are added beside them.
 - **Shared components keep their names, props and variants.** New variants may be added.
+- **A picture inside a button lets presses through** (`pointer-events-none` in `photo-image.tsx`). One that arrives while the button is pressed must not take the press with it.
 - **A page may not name a colour, a font or a shadow of its own.** A unit test reads the sources and refuses raw colours in class names, with a short list of exceptions (a photo's own backdrop, a provider's mark).
 
 ### 2.2 What it consists of
@@ -43,7 +44,7 @@ The page does not load the app: no query client, no command palette. Those provi
 | Backup from the phone with the Immich app, and that we are not affiliated | PXK, NOTICE |
 | Free software under the AGPL v3, with the source link | NOTICE |
 
-One storage means one copy, and the page says so.
+One storage means one copy, and the page says so. If captions, text in photos or faces are mentioned, the page says that a library's owner has to connect a model first. Only what is live on that deployment is on the page.
 
 **Not said:** smart search (paused), end-to-end encryption (waits for an outside review), prices, numbers of users, ratings, certifications, "never lose a photo". Import and the home agent are added when they are on `main`.
 
