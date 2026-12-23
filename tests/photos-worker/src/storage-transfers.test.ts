@@ -302,12 +302,25 @@ describe("the queue", () => {
     const made = await data<StorageTransfer[]>(await w.start("copy", from, to, refs));
     await w.control.prepare("UPDATE storage_transfer SET priority = 5, kind = 'repair' WHERE id = ?").bind(made[7]!.id).run();
     await w.control.prepare("UPDATE storage_transfer SET priority = 9, kind = 'rebalance' WHERE id = ?").bind(made[0]!.id).run();
-    const order: string[] = [];
-    w.hook.before = (url, method) => void (url.host === "a.test" && method === "GET" && order.push(url.pathname.split("/").pop()!));
+    // The order they are started in. Three run at once, so the order of their
+    // requests is nobody's to promise.
+    const started: string[] = [];
+    const db = w.env.DB_CONTROL as D1Database;
+    w.env.DB_CONTROL = {
+      batch: (l: D1PreparedStatement[]) => db.batch(l),
+      prepare: (sql: string) => {
+        const st = db.prepare(sql);
+        return Object.assign(Object.create(st) as D1PreparedStatement, {
+          bind: (...p: unknown[]) => {
+            if (sql.startsWith("UPDATE storage_transfer SET state = ?, attempts") && p[0] === "running") started.push(String(p.find((x) => typeof x === "string" && x.startsWith("trf_"))));
+            return st.bind(...p);
+          },
+        });
+      },
+    } as unknown as D1Database;
     await w.finish();
-    // Three start together.
-    expect(order.slice(0, 3)).toContain("f7.jpg");
-    expect(order.at(-1)).toBe("f0.jpg");
+    const ids = made.map((t) => t.id);
+    expect(started).toEqual([ids[7], ...ids.slice(1, 7).sort(), ids[0]]);
   });
 
   it("can be told not to start one", async () => {
