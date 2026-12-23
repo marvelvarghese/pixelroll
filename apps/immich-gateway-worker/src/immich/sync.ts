@@ -3,7 +3,7 @@ import { toImmichId } from "@saas/contracts/immich-ids";
 import { controlScope } from "@saas/photos-db";
 import { iso, syncAsset, syncExif, viewAssets, type FeedAsset } from "./assets.js";
 import { sha256Hex, userUuid, type AppUser } from "./auth.js";
-import { PREFERENCES, sessionOf, signedIn } from "./groups.js";
+import { preferencesOf, sessionOf, signedIn } from "./groups.js";
 import { bodyOf, ImmichError } from "./http.js";
 import { memoryId } from "./memories.js";
 import { nativeJson, nativeFetch, NativeError, rolesOn, sending } from "./native.js";
@@ -203,7 +203,8 @@ class Sync {
     const all = [...new Set([u.userId, ...known.keys(), ...this.partners.flatMap((p) => [p.by, p.with])])].sort().map((id) => wire(id, known.get(id)));
     all.forEach((w) => this.sent.add(w.id));
     yield* this.state("UsersV1", all, () => all.map((w) => line("UserV1", w)));
-    yield* this.state("UserMetadataV1", PREFERENCES, () => [line("UserMetadataV1", { userId: userUuid(u.userId), key: "preferences", value: PREFERENCES })]);
+    const preferences = await preferencesOf(this.r, u);
+    yield* this.state("UserMetadataV1", preferences, () => [line("UserMetadataV1", { userId: userUuid(u.userId), key: "preferences", value: preferences })]);
     if (!this.wants("PartnersV1")) return;
     // What the device has is in its place, so that it can be told who is a partner no longer.
     const pair = (p: (typeof this.partners)[number]) => `${userUuid(p.by)}/${userUuid(p.with)}`;

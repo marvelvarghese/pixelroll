@@ -56,7 +56,7 @@ export async function nativePages<T>(r: ServerRequest, u: AppUser, path: string,
 
 export const sending = (method: string, body: unknown): RequestInit => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-/** The libraries on the server, the one uploads go to first; read once in a request. */
+/** The libraries on the server, whoever asks, the one uploads go to first; read once in a request. */
 const known = new WeakMap<ServerRequest, Promise<string[]>>();
 export function librariesOn(r: ServerRequest): Promise<string[]> {
   let ids = known.get(r);

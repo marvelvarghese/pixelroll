@@ -1,7 +1,8 @@
-import { controlScope } from "@saas/photos-db";
+import { controlScope, libraryFeatures } from "@saas/photos-db";
 import { sourceUrl } from "@saas/contracts/source";
 import { authenticate, deviceOf, endSessions, isGranted, requireUse, sha256Hex, startSession, userUuid, verifyPassword, type AppUser } from "./auth.js";
 import { ImmichError, immichError, immichJson } from "./http.js";
+import { librariesOn, serverLibraries } from "./native.js";
 import { visitorOf, type Visitor } from "./visitor.js";
 import { on, type Handler, type ServerRequest } from "./surface.js";
 
@@ -81,12 +82,21 @@ on("GET", "/server/about", (r) => {
   });
 });
 
-const features = (oauth: boolean) => ({
-  configFile: false, duplicateDetection: false, email: false, facialRecognition: false, importFaces: false, map: false,
-  oauth, oauthAutoLaunch: false, ocr: false, passwordLogin: true, realtimeTranscoding: false, reverseGeocoding: true,
-  search: true, sidecar: false, smartSearch: false, trash: true,
+/**
+ * What the server's libraries can do with the models connected to them
+ * (PXI-3): this person's libraries, or all on the server where Immich asks
+ * without a session. Which library it is, is never said.
+ */
+export const aiFeatures = async (r: ServerRequest, u: AppUser | null) => libraryFeatures(controlScope(r.env, r.ctx), u ? await serverLibraries(r, u) : await librariesOn(r));
+
+on("GET", "/server/features", async (r) => {
+  const ai = await aiFeatures(r, null);
+  return immichJson({
+    configFile: false, duplicateDetection: false, email: false, facialRecognition: ai.faces, importFaces: false, map: false,
+    oauth: true, oauthAutoLaunch: false, ocr: ai.ocr, passwordLogin: true, realtimeTranscoding: false, reverseGeocoding: true,
+    search: true, sidecar: false, smartSearch: ai.smartSearch, trash: true,
+  });
 });
-on("GET", "/server/features", () => immichJson(features(true)));
 
 on("GET", "/server/config", (r) =>
   immichJson({
@@ -206,21 +216,23 @@ on(
   }),
 );
 
-/** What the app shows and hides. The same for everyone until they can be changed. */
-export const PREFERENCES = {
-  albums: { defaultAssetOrder: "desc" },
-  appriseNotifications: { albumInvite: false, albumUpdate: false, enabled: false, tag: "", urls: [], useServerConfig: true },
-  cast: { gCastEnabled: false },
-  download: { archiveSize: 4 * 1024 ** 3, includeEmbeddedVideos: false },
-  emailNotifications: { albumInvite: false, albumUpdate: false, enabled: false },
-  folders: { enabled: true, sidebarWeb: false },
-  memories: { duration: 5, enabled: true, sidebarWeb: false },
-  people: { enabled: false, sidebarWeb: false, updateStrategy: "self" },
-  purchase: { hideBuyButtonUntil: "2100-01-01T00:00:00.000Z", showSupportBadge: false },
-  ratings: { enabled: true },
-  recentlyAdded: { sidebarWeb: false },
-  sharedLinks: { enabled: true, sidebarWeb: false },
-  tags: { enabled: true, sidebarWeb: false },
+/** What the app shows and hides. The same for everyone until they can be changed, but for people: those need a model that finds faces. */
+export const preferencesOf = async (r: ServerRequest, u: AppUser) => {
+  const people = (await aiFeatures(r, u)).faces;
+  return {
+    albums: { defaultAssetOrder: "desc" },
+    appriseNotifications: { albumInvite: false, albumUpdate: false, enabled: false, tag: "", urls: [], useServerConfig: true },
+    cast: { gCastEnabled: false },
+    download: { archiveSize: 4 * 1024 ** 3, includeEmbeddedVideos: false },
+    emailNotifications: { albumInvite: false, albumUpdate: false, enabled: false },
+    folders: { enabled: true, sidebarWeb: false },
+    memories: { duration: 5, enabled: true, sidebarWeb: false },
+    people: { enabled: people, sidebarWeb: people, updateStrategy: "self" },
+    purchase: { hideBuyButtonUntil: "2100-01-01T00:00:00.000Z", showSupportBadge: false },
+    ratings: { enabled: true },
+    recentlyAdded: { sidebarWeb: false },
+    sharedLinks: { enabled: true, sidebarWeb: false },
+    tags: { enabled: true, sidebarWeb: false },
+  };
 };
-on("GET", "/users/me/preferences", signedIn(() => PREFERENCES));
-
+on("GET", "/users/me/preferences", signedIn(preferencesOf));

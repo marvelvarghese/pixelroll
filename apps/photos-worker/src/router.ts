@@ -1,5 +1,6 @@
 import type { PhotosHealth } from "@saas/contracts/photos";
 import { requireMember } from "./access.js";
+import { AI_ROUTES } from "./ai/routes.js";
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 import { probeDb, probeImages, probeIndexShards, probeMedia, probeStorageHub } from "./probes.js";
@@ -115,6 +116,16 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
       checks: { controlShard, indexShards, images, media, workflow, storageHub },
     };
     return successResponse(data, requestId);
+  }
+
+  for (const [ROUTE_RE, methods, handler] of AI_ROUTES) {
+    const m = ROUTE_RE.exec(url.pathname);
+    if (!m) continue;
+    const need = methods[request.method];
+    if (!need) return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, m[1]!, requestId, need);
+    if (denied) return denied;
+    return handler({ request, env, url, org: m[1]!, params: m.slice(2), actorId: actor.id, requestId });
   }
 
   const routes: [RegExp, string[], (m: RegExpExecArray) => Promise<Response>][] = [

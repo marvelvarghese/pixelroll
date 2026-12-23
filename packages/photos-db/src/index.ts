@@ -6,6 +6,12 @@ export { SHARD_COUNT, controlDb, indexDb, resolveTenant, pickShard, createTenant
 export type { ShardBinding, ShardEnv, TenantRow, ImmichServerRow } from "./resolve.js";
 export { ulid, newId, bucketOf } from "./ids.js";
 export type { IdPrefix } from "./ids.js";
+export { AiJobs, aiJobs } from "./ai-jobs.js";
+export type { AiJobRow, AiTaskCounts } from "./ai-jobs.js";
+export { aiRoute, aiWorks, BUILT_TASKS, featuresOf, libraryFeatures, parseAiConnection, parseAiOptin } from "./ai-features.js";
+export type { AiConnectionRow, AiConnectionView, AiOptin } from "./ai-features.js";
+export { AiResults, aiResults, searchWords } from "./ai-results.js";
+export type { AiHit, AiModelCount } from "./ai-results.js";
 export { FileIndex, fileIndex } from "./file-index.js";
 export type { FolderLine, IndexedFile } from "./file-index.js";
 export { editableAssets, ensureLibrary, leaveLibrary, readableAssets, viewerOf } from "./library-access.js";
@@ -16,3 +22,4 @@ export { AssetQuery, SUGGEST } from "./asset-query.js";
 export type { AssetFilter, AssetPage, PlaceCount, SuggestField } from "./asset-query.js";
 export { nextTransfer } from "./transfers.js";
 export type { QueuedTransfer, TransferKind } from "./transfers.js";
+export { outdatedAssets } from "./outdated.js";

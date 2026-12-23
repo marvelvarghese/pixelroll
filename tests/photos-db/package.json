@@ -30,6 +30,7 @@
     ],
     "moduleNameMapper": {
       "^(\\.{1,2}/.*)\\.js$": "$1",
+      "^@saas/contracts/(.*)$": "<rootDir>/../../packages/contracts/src/$1.ts",
       "^@saas/photos-db$": "<rootDir>/../../packages/photos-db/src/index.ts",
       "^@saas/db/photos-manifest$": "<rootDir>/../../packages/db/src/photos-manifest.ts"
     },

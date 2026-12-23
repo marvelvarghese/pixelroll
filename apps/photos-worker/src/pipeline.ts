@@ -1,9 +1,11 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
+import { enqueueAi } from "./ai/enqueue.js";
 import { readMetadata, type MediaMetadata } from "@saas/media";
 import { bucketOf, contextForTenant, indexScope, newId, replicaChecksumKind, type IndexScope } from "@saas/photos-db";
 import { editsOf, overlay, placing, withEdits } from "./edits.js";
 import { makeClip, makeStills, needsClip, type MadeFile, type NoStill } from "./derive.js";
 import type { Env } from "./env.js";
+import { monthFolder } from "./original-key.js";
 import { pairLivePhoto } from "./live.js";
 import { storedOriginal, type Original } from "./original.js";
 import { putObject } from "./storage-client.js";
@@ -16,6 +18,7 @@ import { fileDeletes } from "./trash.js";
 //   stills   → a thumbnail and a preview, or an icon and why
 //   clip     → for a short video a browser may not play, a preview it can
 //   commit   → metadata, derivative and replica rows, bucket counts, the change
+//   ai       → queues AI tasks, if the library opted in (ai/enqueue.ts)
 //   pair     → a Live Photo's still and video become one item
 // Each step is durable: a retry resumes after the last finished one, and any
 // step may run twice. Made files are written to `.photos/<asset>/` on every
@@ -137,7 +140,7 @@ export async function clipStep(env: Env, p: PipelineParams, l: Loaded, meta: Med
 
 /** What is kept of a file's own words as `exif`; the rest has columns, or is only needed while the pipeline runs. */
 function exifOf(m: MediaMetadata): Record<string, unknown> {
-  const elsewhere = new Set<string>(["container", "kind", "width", "height", "durationMs", "takenAt", "contentId", "motion", "previews", "bitmap"] satisfies (keyof MediaMetadata)[]);
+  const elsewhere = new Set<string>(["container", "kind", "width", "height", "durationMs", "takenAt", "subSecond", "contentId", "motion", "previews", "bitmap"] satisfies (keyof MediaMetadata)[]);
   return Object.fromEntries(Object.entries(m).filter(([k]) => !elsewhere.has(k)));
 }
 
@@ -176,7 +179,9 @@ export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: M
   const patch = { ...seen, ...columns, ...(asset.kind !== "raw" && meta?.motion ? { kind: "live" } : {}), pipeline_state: "done", updated_at: now };
   // A file's own keywords become its owner's tags, the first time it is read:
   // a tag taken off later stays off.
-  const first = !(await s.first("photos_asset_media", { asset_id: p.assetId, processed_at: { not: null } }, { columns: ["asset_id"] }));
+  // One with no folder was read before there were tags.
+  const [read, folder] = await Promise.all([s.first("photos_asset_media", { asset_id: p.assetId, processed_at: { not: null } }, { columns: ["asset_id"] }), s.first("photos_asset_folder", { asset_id: p.assetId })]);
+  const first = !read || !folder;
   const words = first ? (meta?.keywords ?? []).map(tagName).filter((w) => w !== null).slice(0, 50) : [];
   const tags = await ensureTags(s, asset.owner_id, words, now);
   const stmts: D1PreparedStatement[] = [
@@ -188,6 +193,7 @@ export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: M
     s.deleteStatement("photos_job", { asset_id: p.assetId, kind: PIPELINE }),
   ];
   if (gps !== undefined) stmts.push(await placing(s, p.assetId, asset.library_id, gps));
+  if (!folder) stmts.push(s.insertStatement("photos_asset_folder", { asset_id: p.assetId, library_id: asset.library_id, folder: monthFolder(asset.taken_at) }));
   if (tags.length) stmts.push(s.insertManyStatement("photos_asset_tag", tags.map((t) => ({ tag_id: t.id, asset_id: p.assetId, added_at: now })), { skip: true }));
   // A changed capture time can move the asset to another month.
   for (const bucket of new Set([bucketOf(asset.taken_at), bucketOf(takenAt)])) stmts.push(s.bucketRecount(asset.library_id, bucket));
@@ -259,6 +265,8 @@ export class AssetPipeline extends WorkflowEntrypoint<Env, PipelineParams> {
       const clip = about && loaded.asset.mime.startsWith("video/") && needsClip(loaded.asset.size_bytes, about) ? await step.do("clip", RETRY, () => clipStep(this.env, p, loaded, about, requestId)).catch(() => null) : null;
       const committed = await step.do("commit", RETRY, () => commitStep(this.env, p, loaded, meta, stills, clip));
       if (!committed) return { assetId: p.assetId, skipped: true };
+      // The photo is done; trouble here must not say otherwise.
+      await step.do("ai", () => enqueueAi(this.env, p.tenantId, p.assetId)).catch(() => []);
       if (meta?.contentId) await step.do("pair", RETRY, async () => pairLivePhoto(await scopeFor(this.env, p.tenantId), p.assetId));
       return { assetId: p.assetId, ...committed };
     } catch (err) {

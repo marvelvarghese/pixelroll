@@ -33,24 +33,22 @@
 // Key/envelope shape (latitude exercised under the Task 0095 architect
 // brief):
 //
-//   - Key: `idem:v1:{orgScope}:{routeKey}:{idempotencyKey}` where
-//     `orgScope` is the path-derived org id (`/v1/organizations/{orgId}/...`)
-//     or the literal `"anon"` when the route has no org segment;
-//     `routeKey` is the URL path with concrete IDs collapsed to `:id`
-//     placeholders (so `/v1/organizations/org_abc/projects/proj_xyz/foo`
-//     → `/v1/organizations/:id/projects/:id/foo`); both segments are
-//     length-bounded and the whole key is fingerprinted with SHA-256 +
-//     re-encoded as `idem:v1:{orgScope}:{hash40}` if the literal form
-//     would exceed the 512-byte cap.
+//   - Key: `idem:v2:{orgScope}:{sha256}`. `orgScope` is the path-derived org
+//     id (`/v1/organizations/{orgId}/...`) or `"anon"`; the hash covers who
+//     asks (the Authorization header), the method, the exact path and query,
+//     and the caller's key.
 //
-//     Rationale: org-scope by URL path keeps the lookup work synchronous
-//     and avoids dragging `resolveActor` ahead of the KV touch (Stripe's
-//     replay is identity-agnostic — the key itself is the principal).
-//     Anon scope handles `/v1/auth/login/start` which has no org. Route
-//     canonicalisation prevents `org_a/.../foo` and `org_b/.../foo`
-//     colliding when callers reuse keys but lets `/foo` and `/bar`
-//     coexist. SHA-256 fallback guarantees we stay under the 512-byte
-//     cap regardless of caller-supplied key length.
+//     Who asks is part of it because the lookup runs before anything checks
+//     the session: a stored answer may only go back to the credential it was
+//     given to. Without that, a key somebody else used, or a missing or made-up
+//     token, would read their answer. The exact path is part of it so that one
+//     key on two resources is two operations. Sign-in has no credential yet,
+//     so its requests are told apart by their body; any other request without
+//     one is passed on and never stored. A caller whose token changed between
+//     two tries runs the operation again.
+//
+//   - Never stored: an answer marked `no-store`, an archive, and a completed
+//     sign-in, which holds a session token.
 //
 //   - Envelope: JSON `{ status, headers, contentType, body, bodyEncoding,
 //     storedAt, requestId }`. Headers are a strict allow-list (see
@@ -76,10 +74,18 @@ import {
 
 const UNSAFE_METHODS: ReadonlySet<string> = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 
-const KV_KEY_PREFIX = "idem:v1";
-const KV_KEY_BYTE_CAP = 512;
+const KV_KEY_PREFIX = "idem:v2";
 const KV_TTL_SECONDS = 86_400; // 24h, matches Stripe's documented replay window.
 const KV_ENVELOPE_VERSION = 1 as const;
+
+/** Answers that hold a session token. A second try gets the worker's own answer. */
+const NEVER_STORED_PATHS: ReadonlySet<string> = new Set(["/v1/auth/login/complete"]);
+
+function mayStore(request: Request, routeFamily: RouteFamily): boolean {
+  if (NEVER_STORED_PATHS.has(new URL(request.url).pathname)) return false;
+  // Nobody to keep it for, and the body may be a whole photo.
+  return routeFamily === "auth" || request.headers.has("authorization");
+}
 
 /**
  * Headers that are SAFE to store and replay. Any header outside this list is
@@ -198,13 +204,12 @@ export async function replayOrExecute(
     } else if (parsed.key === null) {
       // Header absent on an unsafe method is allowed (Task 0094 contract).
       response = mergeRateLimitHeaders(await downstream(), rateHeaders);
-    } else if (!env.IDEMPOTENCY_KV) {
+    } else if (!env.IDEMPOTENCY_KV || !mayStore(request, routeFamily)) {
       // KV binding missing → degrade open.
       response = mergeRateLimitHeaders(await downstream(), rateHeaders);
     } else {
       const kv = env.IDEMPOTENCY_KV;
-      const url = new URL(request.url);
-      const cacheKey = await buildCacheKey(parsed.key, url.pathname);
+      const cacheKey = await buildCacheKey(parsed.key, request);
 
       // --- Lookup (timed as edge_idem): colo-local Cache API L1, then KV. ---
       // KV stays the GLOBAL source of truth (a cross-colo retry must still find
@@ -242,8 +247,9 @@ export async function replayOrExecute(
         const fresh = await downstream();
 
         // Only cache "successful" final responses (skip 5xx — transient), and
-        // never an archive: it is gigabytes, streamed, and changes nothing.
-        if (fresh.status < 500 && fresh.headers.get("content-type") !== "application/zip") {
+        // never an archive: it is gigabytes, streamed, and changes nothing. Nor
+        // what must not be kept: an upload's address is as good as a password.
+        if (fresh.status < 500 && !/\bno-store\b/.test(fresh.headers.get("cache-control") ?? "") && fresh.headers.get("content-type") !== "application/zip") {
           try {
             const envelope = await buildEnvelope(fresh, requestId);
             // `buildEnvelope` operates on a clone, so `fresh` is still streamable.
@@ -301,25 +307,14 @@ function finishGate(
   return response;
 }
 
-async function buildCacheKey(
-  idempotencyKey: string,
-  pathname: string,
-): Promise<string> {
-  const orgScope = extractOrgScope(pathname);
-  const routeKey = canonicaliseRoute(pathname);
-  const literal = `${KV_KEY_PREFIX}:${orgScope}:${routeKey}:${idempotencyKey}`;
-
-  // Cheap path: literal fits the cap. Useful for debug / forensic lookups.
-  // (UTF-8 encoding length, since KV measures bytes.)
-  const bytes = new TextEncoder().encode(literal);
-  if (bytes.byteLength <= KV_KEY_BYTE_CAP) {
-    return literal;
-  }
-
-  // Fallback: collapse the variable tail into a stable SHA-256 hash so the
-  // total length is bounded regardless of caller-supplied key size.
-  const hash = await sha256Hex(`${routeKey}:${idempotencyKey}`);
-  return `${KV_KEY_PREFIX}:${orgScope}:${hash}`;
+async function buildCacheKey(idempotencyKey: string, request: Request): Promise<string> {
+  const url = new URL(request.url);
+  const credential = request.headers.get("authorization");
+  // Without one it is a sign-in (mayStore), whose body is a few short fields.
+  const who = credential ? ["credential", credential] : ["body", await request.clone().text()];
+  // As JSON, so that no part can run into the next.
+  const hash = await sha256Hex(JSON.stringify([...who, request.method, url.pathname, url.search, idempotencyKey]));
+  return `${KV_KEY_PREFIX}:${extractOrgScope(url.pathname)}:${hash}`;
 }
 
 const ORG_SEGMENT_RE = /^\/v1\/organizations\/([^/]+)(?:\/|$)/;
@@ -328,29 +323,6 @@ function extractOrgScope(pathname: string): string {
   const m = ORG_SEGMENT_RE.exec(pathname);
   if (!m || !m[1]) return "anon";
   return m[1];
-}
-
-/**
- * Collapse concrete IDs in the path into the literal `:id`. Heuristic: any
- * path segment that looks like an opaque identifier (containing a `_`, a
- * `-`, or being purely alphanumeric and >= 8 chars) is replaced. This is
- * good enough for our route surface — all current IDs are either ULIDs,
- * UUIDs, or `prefix_…` opaque tokens.
- */
-function canonicaliseRoute(pathname: string): string {
-  return pathname
-    .split("/")
-    .map((segment) => {
-      if (segment === "") return segment;
-      if (/^[a-z]+$/.test(segment)) return segment;
-      if (/^v\d+$/.test(segment)) return segment;
-      // Looks like an opaque ID.
-      if (segment.length >= 8 || segment.includes("_") || segment.includes("-")) {
-        return ":id";
-      }
-      return segment;
-    })
-    .join("/");
 }
 
 async function sha256Hex(input: string): Promise<string> {
