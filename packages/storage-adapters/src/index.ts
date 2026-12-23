@@ -13,3 +13,4 @@ export { scrubAll, scrubReplica, type ExpectedReplica, type ScrubResult, type Sc
 export { presignV4, sha256Hex, signV4 } from "./sigv4.js";
 export { copyFile, removeSource, TransferError, type Copied, type CopyOptions, type TransferProblem } from "./transfer.js";
 export { BoxAdapter, BOX_CAPABILITIES, createBoxFolder, type BoxConfig } from "./box.js";
+export { PCloudAdapter, PCLOUD_CAPABILITIES, PCLOUD_HOSTS, createPCloudFolder, pcloudHost, type PCloudConfig } from "./pcloud.js";

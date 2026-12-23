@@ -66,3 +66,51 @@ export function underRoot(root: string, path: string): string | null {
   if (!root) return path;
   return path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null;
 }
+
+export interface StreamedRequest {
+  write(part: Uint8Array): Promise<void>;
+  /** Ends the body; the response once the server has taken it all. */
+  finish(): Promise<Response>;
+  /** Breaks it off, and waits until the server's side of it is over. */
+  abort(): Promise<void>;
+}
+
+/**
+ * One request whose body is written piece by piece, for a server that takes a
+ * large file only whole. `send` starts it; `refuse` turns a response that is
+ * not a success into an error.
+ */
+export function streamedRequest(bytes: number, send: (body: ReadableStream<Uint8Array>) => Promise<Response>, refuse: (res: Response) => Promise<Error | null>): StreamedRequest {
+  // Workers send a Content-Length only for a stream of known length.
+  const Fixed = (globalThis as { FixedLengthStream?: new (n: number) => TransformStream<Uint8Array, Uint8Array> }).FixedLengthStream;
+  const pipe = Fixed ? new Fixed(bytes) : new TransformStream<Uint8Array, Uint8Array>();
+  const writer = pipe.writable.getWriter();
+  // An early refusal must stop the writes, which would otherwise wait for a reader that left.
+  const accepted = send(pipe.readable).then(async (res) => {
+    const err = await refuse(res);
+    if (err) throw err;
+    return res;
+  });
+  accepted.catch(() => undefined);
+  writer.closed.catch(() => undefined);
+  return {
+    async write(part) {
+      const wrote = writer.write(new Uint8Array(part));
+      wrote.catch(() => undefined);
+      // `accepted` only settles before the end when the server gave up on the upload.
+      await Promise.race([wrote, accepted.then(() => wrote)]);
+    },
+    async finish() {
+      const closed = writer.close();
+      closed.catch(() => undefined);
+      const res = await accepted;
+      await closed;
+      return res;
+    },
+    async abort() {
+      // Not awaited: it waits for a write that nobody may be reading any more.
+      writer.abort(new Error("aborted")).catch(() => undefined);
+      await accepted.then((r) => r.body?.cancel()).catch(() => undefined);
+    },
+  };
+}

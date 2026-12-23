@@ -28,8 +28,19 @@ export interface OAuthProvider {
   required(access: string): string[];
   /** Send a PKCE challenge. Dropbox documents it in place of the client secret, not beside it. */
   pkce: boolean;
+  /**
+   * The provider's access token has no end and there is no refresh token: the
+   * access token itself is what is kept.
+   */
+  lasting?: true;
+  /**
+   * For a provider with several API servers: which one has this account, from
+   * what came back with the browser. Null refuses the answer. It is kept as the
+   * fact `apiHost`, and `tokenUrl` is asked there.
+   */
+  apiHost?(callback: URLSearchParams): string | null;
   /** Public facts about the account, for the console. Best effort: no name is no failure. */
-  identify(t: TokenAnswer, fetchFn: (input: string, init?: RequestInit) => Promise<Response>): Promise<Record<string, string>>;
+  identify(t: TokenAnswer, fetchFn: (input: string, init?: RequestInit) => Promise<Response>, apiHost: string | null): Promise<Record<string, string>>;
 }
 
 /** The claims of an id token that came straight from the token endpoint over TLS. */
@@ -132,7 +143,36 @@ const box: OAuthProvider = {
   },
 };
 
-export const OAUTH_PROVIDERS: Record<string, OAuthProvider> = Object.fromEntries([googleDrive, dropbox, onedrive, box].map((p) => [p.id, p]));
+const PCLOUD_HOSTS = ["api.pcloud.com", "eapi.pcloud.com"];
+
+// An account's data is in the United States or in Europe, each with an API
+// server of its own that the browser brings back. It comes through the address
+// bar, so only the two documented names are taken: the app's secret is sent there.
+const pcloud: OAuthProvider = {
+  id: "pcloud",
+  displayName: "pCloud",
+  authorizeUrl: "https://my.pcloud.com/oauth2/authorize",
+  tokenUrl: "https://api.pcloud.com/oauth2_token",
+  client: (env) => pair(env.PCLOUD_CLIENT_ID, env.PCLOUD_CLIENT_SECRET),
+  access: { app: [], full: [] },
+  // Several accounts can be connected, so always ask.
+  params: { force_reapprove: "1" },
+  pkce: false,
+  required: () => [],
+  lasting: true,
+  apiHost: (q) => {
+    const host = q.get("hostname") ?? "api.pcloud.com";
+    return PCLOUD_HOSTS.includes(host) ? host : null;
+  },
+  identify: async (t, fetchFn, apiHost) => {
+    // `logout` first: pCloud signs in the connection, and it may have been someone else's.
+    const res = await fetchFn(`https://${apiHost}/userinfo`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ logout: "1", access_token: String(t.access_token) }).toString() });
+    const email = res.ok ? ((await res.json()) as { email?: unknown }).email : undefined;
+    return typeof email === "string" ? { accountEmail: email } : {};
+  },
+};
+
+export const OAUTH_PROVIDERS: Record<string, OAuthProvider> = Object.fromEntries([googleDrive, dropbox, onedrive, box, pcloud].map((p) => [p.id, p]));
 
 export function oauthProvider(id: string): OAuthProvider | null {
   return Object.hasOwn(OAUTH_PROVIDERS, id) ? OAUTH_PROVIDERS[id]! : null;
