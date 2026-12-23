@@ -1,7 +1,7 @@
 import { controlScope, indexScope, type TenantContext } from "@saas/photos-db";
 import { AdapterError } from "@saas/storage-adapters";
 import { CustodyError } from "./custody.js";
-import { checkCopy } from "./check.js";
+import { checkCopy, READ_MOST } from "./check.js";
 import type { Env } from "./env.js";
 import { connectionAdapter } from "./objects.js";
 import type { Layout, LockRule } from "./placement.js";
@@ -58,8 +58,11 @@ export async function recoverLocked(env: Env, ctx: TenantContext, copy: CopyRow,
   if (copy.locked_until === null || copy.locked_until <= now || copy.provider_checksum === null) return false;
   try {
     const { adapter } = await connectionAdapter(env, ctx, copy.connection_id, requestId, { priority: 4 });
-    if (!adapter.lock || !(await adapter.lock.recover(copy.path, copy.provider_checksum))) return false;
-    const v = await checkCopy(env, ctx, adapter, copy, { read: true }, null);
+    // One too large to be read is believed only with the checksum it had, which a
+    // version brought back over another file need not have.
+    const large = copy.size_bytes > READ_MOST;
+    if (!adapter.lock || !(await adapter.lock.recover(copy.path, copy.provider_checksum, { deletedOnly: large }))) return false;
+    const v = await checkCopy(env, ctx, adapter, copy, { read: true }, large ? copy.provider_checksum : null);
     if (v.state !== "ok") return false;
     // One that was written over is a new file at its provider: with another checksum, and not locked yet.
     const held = await adapter.lock.get(copy.path);

@@ -18,7 +18,7 @@ Merge a change under `apps/storage-hub-worker/`; or the CI workflow's manual run
 
 ## Are the copies all right?
 
-`POST …/storage/scrubs` checks them all now, `{"connectionId": …}` those on one connection, `{"read": true}` by reading every byte. `GET …/storage/scrubs` lists the last runs, and `…/scrubs/{scr}` the copies one found and whether each was repaired. `errors` counts copies whose provider did not answer: they are neither good nor bad, and are asked about again in the next run.
+`POST …/storage/scrubs` checks them all now, `{"connectionId": …}` those on one connection, `{"read": true}` by reading every byte, except of files over 4 GB: of those only the size and the provider's checksum are compared, and one whose provider gives no checksum counts under `errors`. `GET …/storage/scrubs` lists the last runs, and `…/scrubs/{scr}` the copies one found and whether each was repaired. `errors` counts copies whose provider did not answer: they are neither good nor bad, and are asked about again in the next run.
 
 ## A connection cannot be removed
 

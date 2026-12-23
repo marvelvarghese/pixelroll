@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { contextForTenant, controlScope, fileIndex, indexScope, newId, nextTransfer, replicaChecksumKind, trashStatements, type QueuedTransfer, type TenantContext, type Where } from "@saas/photos-db";
-import { AdapterError, copyFile, digestOf, fileFromShards, left, readHashes, removeOurs, removeSource, shardFile, ShardsLost, shardSums, streamOf, TransferError, writeStream, type Coding, type Copied, type Piece, type StorageAdapter, type StoredObject } from "@saas/storage-adapters";
+import { AdapterError, copyFile, digestOf, fileFromShards, left, LEFT_THERE, readHashes, removeOurs, removeSource, shardFile, ShardsLost, shardSums, streamOf, TransferError, writeStream, type Coding, type Copied, type Piece, type StorageAdapter, type StoredObject } from "@saas/storage-adapters";
 import { typeOf } from "@saas/media";
 import { audit } from "./alerts.js";
 import { checkCopy, type Checked } from "./check.js";
@@ -205,8 +205,10 @@ export class TransferQueue extends DurableObject<Env> {
         ]);
         return;
       }
-      await endLargeCopy(this.env, this.copies, t.id).catch(() => undefined);
-      const { text, again } = verdict(err);
+      const stays = await endLargeCopy(this.env, this.copies, t.id).catch(() => false);
+      const { text: why, again } = verdict(err);
+      // A photo's own copy has a name nobody else would take, and goes below.
+      const text = stays && !t.asset_id ? `${why}; ${LEFT_THERE}` : why;
       const retry = again && t.attempts < MAX_ATTEMPTS;
       await scope.atomically([
         scope.updateStatement("storage_transfer", { id: t.id }, { state: retry ? "queued" : "failed", error: text, updated_at: now() }),
@@ -603,7 +605,10 @@ export class TransferQueue extends DurableObject<Env> {
     const going = await controlScope(this.env, ctx).select<{ id: string }>("storage_transfer", { id: { in: all.slice(0, 90) }, state: { in: ["queued", "running"] } }, { columns: ["id"] });
     const still = new Set(going.map((t) => t.id));
     // A finished transfer's copy was handed over before it was finished, so this deletes none.
-    for (const id of all.slice(0, 90)) if (!still.has(id)) await endLargeCopy(this.env, this.copies, id).catch(() => undefined);
+    for (const id of all.slice(0, 90)) {
+      if (still.has(id) || !(await endLargeCopy(this.env, this.copies, id).catch(() => false))) continue;
+      await controlScope(this.env, ctx).update("storage_transfer", { id, state: "canceled" }, { error: `canceled: ${LEFT_THERE}` });
+    }
   }
 
   /** Forgets what finished a month ago. */

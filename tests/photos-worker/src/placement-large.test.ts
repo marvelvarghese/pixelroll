@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import type { PhotoUpload, StartedUpload, StorageConnection, UploadLinks } from "@saas/contracts/photos";
 import type { StoragePool } from "@saas/contracts/placement";
+import { contextForTenant } from "@saas/photos-db";
 import { sampleBytes } from "@saas/storage-adapters/conformance";
-import { groupsFor, MAX_ERASURE_BYTES, place } from "@storage-hub-worker/placement";
+import { groupsFor, layoutOf, MAX_ERASURE_BYTES, place } from "@storage-hub-worker/placement";
+import { removeCopy } from "@storage-hub-worker/removal";
+import type { CopyRow } from "@storage-hub-worker/survey";
 import { TransferQueue } from "@storage-hub-worker/transfer-queue";
 import { data, errorCode, pass, restoreGlobals } from "./hub-world";
 import { placementWorld } from "./placement-world";
@@ -258,4 +261,115 @@ it("keeps a file too large to be cut whole, twice where its rule asks for shards
   const whole = by([], MAX_ERASURE_BYTES + 1);
   expect([whole.erasure, place("ast_1", MAX_ERASURE_BYTES + 1, conns, whole.groups, whole.spread)]).toMatchObject([undefined, { wanted: 2, targets: [expect.any(String), expect.any(String)] }]);
   expect(by([{ pool: "q", count: 1 }], MAX_ERASURE_BYTES + 1)).toMatchObject({ groups: [{ pool: "q", count: 1 }] });
+});
+
+it.each([["none at all", ""], ["another than before", '"0123456789abcdef0123456789abcdef"']])("keeps a good copy of a file too large to read when the other's storage gives a checksum of %s", async (_n, etag) => {
+  const w = await world();
+  const r2 = await w.bucket("r2", "primary");
+  const b2 = await w.bucket("b2", "backup");
+  const id = await w.photo();
+  await w.settle();
+  expect(await w.copies(id)).toHaveLength(2);
+  const size = 5 * 1024 ** 3;
+  await w.rows("UPDATE photos_replica SET size_bytes = ? WHERE asset_id = ? RETURNING id", size, id);
+  await w.rows("UPDATE photos_asset SET size_bytes = ? WHERE id = ? RETURNING id", size, id);
+  const gone: string[] = [];
+  // Both are the right size; the one on b2 has other bytes, and its storage does not say so.
+  w.hook.before = (host, method, key) => {
+    if (key.includes(".pixelroll/")) return;
+    if (method === "DELETE") return void gone.push(host);
+    const o = w.buckets.get(host)!.objects.get(key.replace(/^photos\//, ""));
+    if (method !== "HEAD" || !o) return;
+    const says = host === "b2.test" ? etag : `"${o.etag}"`;
+    return new Response(null, { headers: { "content-length": String(size), ...(says ? { etag: says } : {}) } });
+  };
+  await w.patch(b2, { role: "primary" });
+  expect((await w.call(`/storage/connections/${r2.id}/drain`, "POST")).status).toBeLessThan(300);
+  await w.settleFor(8);
+  expect(gone).toEqual([]);
+  expect(w.originals("r2")).toHaveLength(1);
+  expect((await w.copies(id)).map((c) => [c.connection_id, c.state]).sort()).toEqual([[r2.id, "ok"], [b2.id, "ok"]].sort());
+});
+
+it("lets large copies hold up no others: a few at a time, apart from the small ones", async () => {
+  const w = await world();
+  await w.bucket("r2", "primary");
+  const large: string[] = [];
+  for (let i = 0; i < 9; i++) large.push(await w.add(new TextEncoder().encode(`a much longer photo, number ${i}`), "image/jpeg"));
+  const small: string[] = [];
+  for (let i = 0; i < 5; i++) small.push(await w.photo());
+  TransferQueue.largeFrom = 20;
+  const b2 = await w.bucket("b2", "backup");
+  const here = async (ids: string[]) => (await Promise.all(ids.map((id) => w.copies(id)))).filter((c) => c.some((x) => x.connection_id === b2.id)).length;
+  const going = async () => (await (w.env.DB_CONTROL as D1Database).prepare("SELECT count(*) AS n FROM storage_transfer t JOIN storage_transfer_file f ON f.transfer_id = t.id WHERE t.state IN ('queued', 'running') AND f.size_bytes > 20").first<{ n: number }>())!.n;
+  await w.settle();
+  // Each of these is a last copy, so the two extra places are taken too.
+  expect([await here(small), await here(large), await going()]).toEqual([5, 0, 8]);
+  for (let i = 0; i < 30 && (await here(large)) < 9; i++) {
+    pass(5 * 60_000);
+    await w.settle();
+    expect(await going()).toBeLessThanOrEqual(8);
+  }
+  expect(await here(large)).toBe(9);
+  expect(w.ledger().reserved).toBe(0);
+});
+
+it("leaves a file to the trash when its photo was deleted before the upload had let go of it", async () => {
+  const w = await world();
+  const r2 = await w.bucket("r2", "primary");
+  const sessions = w.env.UPLOAD_SESSION as { get: (n: string) => { fetch: (u: string, i?: RequestInit) => Promise<Response> } };
+  const get = sessions.get;
+  let name = "";
+  sessions.get = (n) => {
+    name = n;
+    const stub = get(n);
+    return { fetch: async (u, i) => (String(i?.body).includes('"forget"') ? Promise.reject(new Error("no answer")) : stub.fetch(u, i)) };
+  };
+  const u = await w.start();
+  await w.send(u);
+  await w.photos(`/uploads/${u.id}:complete`, { method: "POST", body: JSON.stringify({ checksum: hash("sha1", body) }), headers: { "content-type": "application/json" } }).catch(() => undefined);
+  const [{ id }] = (await w.rows<{ id: string }>("SELECT id FROM photos_asset")) as [{ id: string }];
+  await w.post("/assets:trash", { assetIds: [id] });
+  await w.post("/assets:delete", { assetIds: [id] });
+  expect(await w.rows("SELECT state FROM photos_trash_file")).toHaveLength(1);
+  await sessions.get(name).fetch("https://upload-session.internal/", { method: "POST", body: JSON.stringify({ op: "drop" }) });
+  expect(w.on("r2").filter((k) => k.endsWith(".mov"))).toHaveLength(1);
+  expect(w.ledger().reserved).toBe(0);
+  // It has its days, and then goes, and its bytes with it.
+  await w.settle();
+  pass(8 * 24 * 60 * 60_000);
+  await w.settle();
+  expect([w.on("r2").filter((k) => k.endsWith(".mov")), w.ledger().used(r2)]).toEqual([[], 0]);
+});
+
+it("does not count the room of large copies that are put off", async () => {
+  const w = await placementWorld();
+  await w.bucket("r2", "primary");
+  for (let i = 0; i < 70; i++) await w.add(new TextEncoder().encode(`${"long ".repeat(200)}${i}`), "image/jpeg");
+  const small: string[] = [];
+  for (let i = 0; i < 5; i++) small.push(await w.photo());
+  TransferQueue.largeFrom = 900;
+  const b2 = await w.bucket("b2", "backup", { capBytes: 20_000 });
+  await w.settle();
+  for (const id of small) expect((await w.copies(id)).map((c) => c.connection_id)).toContain(b2.id);
+});
+
+it("reads the one copy that answers before another goes on the strength of it", async () => {
+  const w = await placementWorld();
+  const [a, b, c] = [await w.bucket("a", "primary"), await w.bucket("b", "backup"), await w.bucket("c", "backup")];
+  const id = await w.photo();
+  await w.settle();
+  expect(await w.copies(id)).toHaveLength(3);
+  // c holds other bytes under the checksum it had; b says nothing at the moment. One copy is enough, on either.
+  const [key] = w.originals("c");
+  const o = w.buckets.get("c.test")!.objects.get(key!)!;
+  w.buckets.get("c.test")!.objects.set(key!, { ...o, body: o.body.slice().reverse() });
+  w.buckets.get("b.test")!.down = true;
+  const ctx = (await contextForTenant(w.env as never, w.tenantId, "test"))!;
+  const layout = await layoutOf(w.env as never, ctx);
+  const [row] = await w.rows<CopyRow>("SELECT * FROM photos_replica WHERE asset_id = ? AND connection_id = ?", id, a.id);
+  const out = await removeCopy(w.env as never, ctx, layout, row!, row!.size_bytes, { groups: [{ from: [b.id, c.id], count: 1 }], spread: "provider" }, "test");
+  expect(out).toMatchObject({ done: false });
+  expect(w.originals("a")).toHaveLength(1);
+  expect((await w.copies(id)).map((r) => [r.connection_id, r.state]).sort()).toEqual([[a.id, "ok"], [b.id, "ok"], [c.id, "suspect"]].sort());
 });

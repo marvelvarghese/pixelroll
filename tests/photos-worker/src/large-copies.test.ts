@@ -264,3 +264,49 @@ it.each(["ours", "theirs", "theirs, of another size"])("knows whose file has the
   expect([t.state, t.error?.split(":")[0] ?? null, sha(files.get(key)!.body)]).toEqual(whose === "ours" ? ["done", null, sha(file)] : ["failed", "name_taken", sha(theirs)]);
   expect([...files.keys()].filter((k) => k.includes(".pixelroll"))).toEqual([]);
 });
+
+describe("a finished copy that is given up", () => {
+  const key = "PixelRoll/clips/long.mov";
+  const setup = async (dav: { noEtag?: boolean }) => {
+    const w = await world();
+    const s3 = globalThis.fetch;
+    const to = await w.connectTo("webdav", dav);
+    const net = { down: 0 };
+    globalThis.fetch = (async (url: string, i?: RequestInit) => {
+      if (!String(url).startsWith("https://dav.test/")) return s3(url, i);
+      if (net.down > 0 && String(url).endsWith("/clips/long.mov") && net.down--) throw new TypeError("connection lost");
+      return to.fetchFn(url, i);
+    }) as typeof fetch;
+    const files = (to.fake as unknown as { files: Map<string, { body: Uint8Array; rev: number }> }).files;
+    await w.start("copy", w.a, { id: to.id } as StorageConnection);
+    await copiedNotTaken(w);
+    expect(sha(files.get(key)!.body)).toBe(sha(file));
+    const cancel = async () => {
+      const [{ id }] = (await w.list()) as [StorageTransfer];
+      expect((await w.call(`/storage/transfers/${id}:cancel`, "POST")).status).toBe(200);
+      await w.queue.ring();
+      return (await w.list())[0]!;
+    };
+    return { ...w, files, net, cancel };
+  };
+  const theirs = sampleBytes(file.byteLength, 65);
+
+  it.each([["gives no checksums", { noEtag: true }], ["gives them", {}]])("is not taken for another of the same size, where the storage %s", async (_n, dav) => {
+    const w = await setup(dav);
+    w.files.set(key, { body: theirs, rev: 99 });
+    expect(await w.cancel()).toMatchObject({ state: "canceled", error: expect.stringContaining("was left there, because it may not be ours") });
+    // Nor by a later alarm.
+    for (let i = 0; i < 3; i++) (pass(2 * 86_400_000), await w.uploads.ring());
+    expect(sha(w.files.get(key)!.body)).toBe(sha(theirs));
+    expect([w.reserved(), w.kept()]).toEqual([0, 0]);
+  });
+
+  it("is taken away when it is still ours, however often the storage does not answer first", async () => {
+    const w = await setup({});
+    w.net.down = 3;
+    expect(await w.cancel()).toMatchObject({ state: "canceled", error: null });
+    expect(w.files.has(key)).toBe(true);
+    for (let i = 0; i < 8; i++) (pass(86_400_000), await w.uploads.ring());
+    expect([w.files.has(key), w.reserved()]).toEqual([false, 0]);
+  });
+});

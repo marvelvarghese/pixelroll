@@ -21,15 +21,17 @@ export interface Checked {
  * proven by a SHA-1 its provider said, as large uploads straight to Drive or
  * OneDrive are, has no SHA-256 written down. It is then judged by the photo's
  * SHA-1, and the first time it is read its SHA-256 is written down too. A file
- * over `READ_MOST` is not read: its provider's word is taken, and where that has
- * changed nothing is known, which is said as if it did not answer.
+ * over `READ_MOST` is not read. Its provider's checksum has to be the one it had
+ * when the copy was proven. Where that has changed, or there is none, nothing is
+ * known of the file, which is said as if its provider did not answer: size alone
+ * must never be the reason that another copy goes.
  */
 export async function checkCopy(env: Env, ctx: TenantContext, adapter: StorageAdapter, r: Checked, opts: { read: boolean }, says: string | null = r.provider_checksum): Promise<CopyVerdict> {
   if (r.size_bytes > READ_MOST) {
     const now = await adapter.head(r.path);
     if (!now) return { state: "missing" };
     if (now.sizeBytes !== r.size_bytes) return { state: "damaged", reason: "size" };
-    if (now.providerChecksum !== null && says !== null && now.providerChecksum !== says) throw new AdapterError(adapter.provider, 503, "too large to be read in one go", { code: "unavailable" });
+    if (now.providerChecksum === null || says === null || now.providerChecksum !== says) throw new AdapterError(adapter.provider, 503, "too large to be read in one go", { code: "unavailable" });
     return { state: "ok", read: false, now };
   }
   const s = indexScope(env, ctx);

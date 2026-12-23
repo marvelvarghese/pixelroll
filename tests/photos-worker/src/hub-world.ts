@@ -169,8 +169,8 @@ export async function hubWorld() {
   env.POOL_LEDGER = ledgers.ns;
 
   /** A connection to another provider, made as if someone had signed in. The fakes for it answer global fetch. */
-  const connectTo = async (provider: "dropbox" | "onedrive" | "google-drive" | "box" | "webdav" | "pcloud") => {
-    const fakes = { dropbox: () => fakeDropbox({ token: "tok" }), onedrive: () => fakeOneDrive({ token: "tok" }), "google-drive": () => fakeDrive({ token: "tok" }), box: () => fakeBox({ token: "tok" }), webdav: () => fakeWebDav({ user: "me", pass: "pw" }), pcloud: () => fakePCloud({ tokens: ["tok"] }) };
+  const connectTo = async (provider: "dropbox" | "onedrive" | "google-drive" | "box" | "webdav" | "pcloud", dav: { noEtag?: boolean } = {}) => {
+    const fakes = { dropbox: () => fakeDropbox({ token: "tok" }), onedrive: () => fakeOneDrive({ token: "tok" }), "google-drive": () => fakeDrive({ token: "tok" }), box: () => fakeBox({ token: "tok" }), webdav: () => fakeWebDav({ user: "me", pass: "pw", ...dav }), pcloud: () => fakePCloud({ tokens: ["tok"] }) };
     const fake = fakes[provider]();
     globalThis.fetch = fake.fetchFn as typeof fetch;
     const root = provider === "box" ? (fake as ReturnType<typeof fakeBox>).add("PixelRoll", "0") : provider === "google-drive" ? "ourfolder0001" : provider === "pcloud" ? "0" : "PixelRoll";

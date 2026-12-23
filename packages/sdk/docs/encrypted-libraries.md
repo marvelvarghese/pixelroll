@@ -54,7 +54,7 @@ Someone else in the library needs its passphrase from you. Taking them out of th
 
 The files cannot be read or changed by it. But:
 
-- It could say that the library is **not encrypted**, so that an app sends the next photo as it is. An app must remember on the device that a library is encrypted, and never upload to it any other way, whatever the server says.
+- It could say that the library is **not encrypted**, so that an app sends the next photo as it is. An app must remember on the device that a library is encrypted, and never upload to it any other way on the server's word alone. There is one honest case: turning encryption on was cut off while a photo came in, and the library was then not encrypted after all. An app cannot tell the two apart, so it stops, tells the owner, and uploads in the clear only if they say so.
 - It could give out **another library's key** in place of this one's, if both have the same passphrase; the other library's members could then read new photos. Remember the `keyId` on the device and give it to `openWithPassphrase`, and use a passphrase for one library only.
 - It could withhold photos, or show an old one for a date.
 

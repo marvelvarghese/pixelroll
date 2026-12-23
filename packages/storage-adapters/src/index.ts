@@ -13,7 +13,7 @@ export { WEBDAV_PRESETS, type WebDavPreset } from "./webdav-presets.js";
 export { readHedged, writeCopies, type HedgedRead, type HedgeOptions, type ReadSource, type ReplicaResult } from "./copies.js";
 export { scrubAll, scrubReplica, type ExpectedReplica, type ScrubResult, type ScrubState } from "./scrub.js";
 export { presignV4, sha256Hex, signV4 } from "./sigv4.js";
-export { copyFile, left, readHashes, removeOurs, removeSource, TransferError, type Copied, type CopyOptions, type TransferProblem } from "./transfer.js";
+export { copyFile, isOurs, left, LEFT_THERE, readHashes, removeOurs, removeSource, TransferError, type Copied, type CopyOptions, type TransferProblem } from "./transfer.js";
 export { digestOf, verifyCopy, type CopyVerdict, type RecordedCopy } from "./verify.js";
 export { BoxAdapter, BOX_CAPABILITIES, createBoxFolder, type BoxConfig } from "./box.js";
 export { PCloudAdapter, PCLOUD_CAPABILITIES, PCLOUD_HOSTS, createPCloudFolder, pcloudHost, type PCloudConfig } from "./pcloud.js";
