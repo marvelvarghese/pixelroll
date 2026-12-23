@@ -2,7 +2,7 @@
 // Logout and invitations on stage (PXC-12), against the real identity, membership,
 // policy, photos and Immich gateway Workers.
 //
-//   API_URL=https://… node tests/web-console-next/stage/people.mjs [logout|people]
+//   API_URL=https://… node tests/web-console-next/stage/people.mjs [logout|links|people]
 //
 // Signs in the stage test user the other stage checks use (stage gives login codes
 // inline), and for `people` a second one, GUEST_EMAIL. Prints no token and no
@@ -55,6 +55,25 @@ const groups = {
     await wants(401, "and for workspaces", "GET", "/v1/organizations", one);
     await wants(200, "another session of the same person goes on", "GET", "/v1/auth/profile", other);
     await call("POST", "/v1/auth/logout", other);
+  },
+  async links() {
+    const owner = await signIn(EMAIL);
+    const org = (await call("GET", "/v1/organizations", owner)).json?.data?.organizations?.[0];
+    const O = `/v1/organizations/${org.id}`;
+    say(org.role === "owner", "the list of workspaces says what one is there", { status: 200 });
+    await wants(200, "who is here", "GET", `${O}/members`, owner, undefined, (d) => d.members.length > 0);
+    const made = await wants(201, "a link is made", "POST", `${O}/invitations`, owner, { role: "viewer" }, (d) => typeof d.token === "string" && d.invitation.email === "");
+    const has = (d) => d.invitations.some((i) => i.id === made.invitation.id);
+    try {
+      await wants(200, "it is in the list, without its secret", "GET", `${O}/invitations`, owner, undefined, (d) => has(d) && !JSON.stringify(d).includes(made.token));
+      await wants(200, "it says that this person is here already", "POST", `${O}/invitations/preview`, owner, { token: made.token }, (d) => d.alreadyMember === true);
+      await wants(404, "with another secret there is nothing", "POST", `${O}/invitations/preview`, owner, { token: made.token.replace(/^./, (c) => (c === "a" ? "b" : "a")) });
+    } finally {
+      await wants(200, "it is cancelled", "DELETE", `${O}/invitations/${made.invitation.id}`, owner);
+    }
+    await wants(404, "and opens nothing after it", "POST", `${O}/invitations/preview`, owner, { token: made.token });
+    await wants(404, "what is not for a single person stays closed", "GET", `${O}/projects`, owner);
+    await call("POST", "/v1/auth/logout", owner);
   },
   async people() {
     if (!GUEST) throw new Error("GUEST_EMAIL is required for this");
