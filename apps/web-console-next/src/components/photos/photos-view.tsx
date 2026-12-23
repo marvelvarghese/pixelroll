@@ -152,7 +152,7 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
             </p>
             <Button variant={selection.on ? "secondary" : "outline"} size="sm" className="h-9 shrink-0" aria-pressed={selection.on} onClick={() => (selection.on ? clear() : selection.set(() => new Map(), true))}>
               <CheckSquare aria-hidden />
-              Choose
+              <span className="max-[379px]:sr-only">Choose</span>
             </Button>
           </div>
           {source.error() != null && <LoadError stale what={label.toLowerCase()} error={asProblem(source.error())} onRetry={() => void source.reload()} />}

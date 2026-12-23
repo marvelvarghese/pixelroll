@@ -1,6 +1,7 @@
 /**
  * The storage services the landing page names, in plain text: what the
- * console's picker offers (apps/storage-hub-worker/src/manifests.ts). Being
+ * console's picker offers (apps/storage-hub-worker/src/manifests.ts and the
+ * presets of packages/storage-adapters). Being
  * named says that PixelRoll works with a service, not that it was tried on a
  * real account or that its owner knows of us. This is the one place: take a
  * name out here where a deployment cannot offer it, as a drive whose app

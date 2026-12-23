@@ -93,7 +93,7 @@ function OrgBreadcrumbs({ orgSlug, orgName }: { orgSlug: string; orgName: string
   const crumbs = buildBreadcrumbs({ orgSlug, orgName, pathname });
   // A page of the first level is named by its heading, and the way home is beside it.
   // One of the settings, or of the tabs of storage and photos, is marked in the list of them.
-  if (/\/(storage\/(health|policies|pools|transfers)|photos\/(favourites|archive|locked|trash))$/.test(pathname)) return null;
+  if (/\/(storage\/(health|policies|pools|transfers|agents)|photos\/(favourites|archive|locked|trash))$/.test(pathname)) return null;
   if (crumbs.length <= 2 || (crumbs.length === 3 && crumbs[1]?.label === "Settings" && flattenSettingsNav(buildSettingsNav(orgSlug)).some((s) => s.href === pathname))) return null;
 
   return (

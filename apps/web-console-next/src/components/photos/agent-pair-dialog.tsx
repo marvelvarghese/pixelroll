@@ -103,7 +103,7 @@ export function AgentPairDialog({ orgId, known, onClose }: { orgId: string; know
                   </Notice>
                 ) : (
                   <div className="flex flex-wrap items-center gap-3">
-                    <code className="rounded-md border bg-muted/50 px-4 py-2 text-2xl font-semibold tracking-widest" data-testid="pairing-code">
+                    <code className="rounded-lg bg-muted px-4 py-2 text-2xl font-semibold tracking-widest" data-testid="pairing-code">
                       {pairing.code}
                     </code>
                     <CopyButton value={pairing.code} label="Copy the code" />
@@ -144,7 +144,7 @@ export function Guide({ children }: { children: React.ReactNode }) {
 
 export function Command({ text }: { text: string }) {
   return (
-    <div className="flex items-start gap-2 rounded-md border bg-muted/50 py-1.5 pl-3 pr-1.5">
+    <div className="flex items-start gap-2 rounded-lg bg-muted py-1.5 pl-3 pr-1.5">
       <code className="min-w-0 flex-1 self-center break-all text-xs">{text}</code>
       <CopyButton value={text} variant="ghost" label="Copy" aria-label={`Copy ${text}`} />
     </div>

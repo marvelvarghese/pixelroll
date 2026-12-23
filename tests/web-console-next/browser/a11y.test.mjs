@@ -150,3 +150,47 @@ for (const [look, how] of Object.entries(LOOKS)) {
     assert.deepEqual(found, {});
   });
 }
+
+/** Goes through a page with the Tab key and says where the focus could not be seen. */
+const unseen = async (page) => {
+  const found = new Set();
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.press("Tab");
+    const at = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return null;
+      // A field in a label or a card may show the focus around itself; look two up.
+      const marked = (e) => {
+        if (!e) return false;
+        const c = getComputedStyle(e);
+        return (c.outlineStyle !== "none" && parseFloat(c.outlineWidth) > 0) || /(?:^|,)\s*(?:rgba?\([^)]*\)|oklab\([^)]*\)|hsla?\([^)]*\)) 0px 0px 0px [1-9]/.test(c.boxShadow);
+      };
+      const box = el.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) return `nothing to see: ${el.outerHTML.slice(0, 120)}`;
+      return marked(el) || marked(el.parentElement) || marked(el.parentElement?.parentElement) || [...el.children].some(marked) ? null : `no ring: ${el.outerHTML.slice(0, 120)}`;
+    });
+    if (at) found.add(at);
+  }
+  return [...found];
+};
+
+test("every page at 320 px, and with the Tab key", async () => {
+  const found = {};
+  const queue = Object.entries(PAGES);
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      const page = await open(browser, { viewport: { width: 320, height: 640 }, isMobile: false, hasTouch: false });
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        await page.goto("about:blank");
+        await page.goto(next[1](made));
+        await page.locator("h1, [role=dialog] h2").first().waitFor();
+        await settle(page);
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        const wrong = await unseen(page);
+        if (wide > 0) wrong.push(`${wide}px wider than the window`);
+        if (wrong.length) found[next[0]] = wrong;
+      }
+    }),
+  );
+  assert.deepEqual(found, {});
+});
