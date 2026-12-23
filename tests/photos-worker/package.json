@@ -7,7 +7,8 @@
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "lint": "eslint src"
+    "lint": "eslint src",
+    "drain": "node --experimental-vm-modules node_modules/jest/bin/jest.js --testMatch \"<rootDir>/src/live/drain.live.ts\" --testTimeout 1800000"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250508.0",
@@ -17,6 +18,7 @@
     "@types/node": "^20.17.0",
     "jest": "^29.7.0",
     "ts-jest": "^29.3.4",
+    "tus-js-client": "^4.3.1",
     "typescript": "^5.8.3"
   },
   "dependencies": {
@@ -39,6 +41,9 @@
       "^@saas/photos-db$": "<rootDir>/../../packages/photos-db/src/index.ts",
       "^@immich-gateway-worker/(.*)$": "<rootDir>/../../apps/immich-gateway-worker/src/$1.ts",
       "^@saas/storage-adapters$": "<rootDir>/../../packages/storage-adapters/src/index.ts",
+      "^@saas/storage-adapters/saved-hash$": "<rootDir>/../../packages/storage-adapters/src/saved-hash.ts",
+      "^@saas/upload-client$": "<rootDir>/../../packages/upload-client/src/index.ts",
+      "^@saas/storage-adapters/conformance$": "<rootDir>/../../packages/storage-adapters/src/conformance.ts",
       "^@saas/db/(.*)$": "<rootDir>/../../packages/db/src/$1",
       "^@saas/notifications-client$": "<rootDir>/../../packages/notifications-client/src/index.ts",
       "^@saas/media$": "<rootDir>/../../packages/media/src/index.ts",
@@ -46,7 +51,8 @@
       "^@saas/sdk$": "<rootDir>/../../packages/sdk/src/index.ts",
       "^@saas/webhook-verifier$": "<rootDir>/../../packages/webhook-verifier/src/index.ts",
       "^@cli/(.*)$": "<rootDir>/../../packages/cli/src/$1.ts",
-      "^@api-edge/(.*)$": "<rootDir>/../../apps/api-edge/src/$1.ts"
+      "^@api-edge/(.*)$": "<rootDir>/../../apps/api-edge/src/$1.ts",
+      "^@saas/placement$": "<rootDir>/../../packages/placement/src/index.ts"
     },
     "transform": {
       "^.+\\.ts$": [
@@ -58,6 +64,7 @@
     },
     "testMatch": [
       "<rootDir>/src/**/*.test.ts"
-    ]
+    ],
+    "testTimeout": 30000
   }
 }

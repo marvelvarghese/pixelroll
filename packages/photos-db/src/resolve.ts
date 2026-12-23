@@ -115,6 +115,22 @@ export async function listTenantIds(env: ShardEnv): Promise<string[]> {
 }
 
 /**
+ * Large uploads, in every tenant, that nothing has moved since `before`: a
+ * client that left does not finish them. Ids and tenants only; each is then
+ * opened in its own tenant's scope.
+ */
+export async function idleUploads(env: ShardEnv, state: "open" | "checking", before: number, limit: number): Promise<{ id: string; tenantId: string }[]> {
+  const rows = await controlDb(env).prepare("SELECT id, tenant_id FROM photos_upload WHERE state = ? AND updated_at < ? ORDER BY updated_at LIMIT ?").bind(state, before, limit).all<{ id: string; tenant_id: string }>();
+  return rows.results.map((r) => ({ id: r.id, tenantId: r.tenant_id }));
+}
+
+/** Camera folders, in every tenant, that were not looked through since `before`. Ids and tenants only, as above. */
+export async function dueCameraFolders(env: ShardEnv, before: number, limit: number): Promise<{ id: string; tenantId: string }[]> {
+  const rows = await controlDb(env).prepare("SELECT id, tenant_id FROM photos_camera_folder WHERE state = 'on' AND checked_at < ? ORDER BY checked_at LIMIT ?").bind(before, limit).all<{ id: string; tenant_id: string }>();
+  return rows.results.map((r) => ({ id: r.id, tenantId: r.tenant_id }));
+}
+
+/**
  * How many storage connections a person has, in every workspace, for the limit
  * per person. A number about the caller alone: nothing of a tenant is read out.
  */

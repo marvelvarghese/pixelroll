@@ -1,5 +1,5 @@
 import type {
-  AssetUpdate, DownloadPlan, FolderView, MapCluster, MapMarker, PhotoAsset, PhotoChanges, PhotoMemory, PhotoPlace, PhotoSearch, PhotosStats, PhotoStack, PhotoTag, UploadedAsset,
+  AssetUpdate, DownloadPlan, FolderView, LockedFiles, MapCluster, MapMarker, PhotoAsset, PhotoChanges, PhotoMemory, PhotoPlace, PhotoSearch, PhotosStats, PhotoStack, PhotoTag, UploadedAsset,
 } from "@saas/contracts/photos";
 
 import type { RequestOptions, Transport } from "./transport.js";
@@ -10,6 +10,18 @@ const enc = encodeURIComponent;
 export interface Changed {
   changed: string[];
   refused: string[];
+  /** After deleting for good: files under Object Lock, which go when they may. */
+  filesLocked?: LockedFiles;
+}
+
+/**
+ * The photo's own files stay for some days in the trash folder of each storage
+ * they are on. With `deleteFilesNow` PixelRoll deletes them there as soon as
+ * each storage answers. A service's own bin, or a bucket's old versions, are its
+ * owner's to empty (`DeletePhotosInput` in the contracts).
+ */
+export interface DeleteFilesOptions {
+  deleteFilesNow?: boolean;
 }
 
 export interface MapQuery {
@@ -36,11 +48,11 @@ export class PhotoLibraryClient {
     return this.transport.request({ method: "POST", path: this.at(orgId, "assets:update"), body: { assetIds, ...change } }, opts);
   }
 
-  /** Another file in a photo's place, say one edited elsewhere; its albums and tags stay. */
-  async replace(orgId: string, assetId: string, file: Blob, filename?: string): Promise<UploadedAsset> {
+  /** Another file in a photo's place, say one edited elsewhere; its albums and tags stay. `deleteFilesNow` is for the old file. */
+  async replace(orgId: string, assetId: string, file: Blob, filename?: string, input: DeleteFilesOptions = {}): Promise<UploadedAsset> {
     const headers: Record<string, string> = { "content-type": file.type || "application/octet-stream" };
     if (filename) headers["x-pixelroll-filename"] = enc(filename);
-    const res = await this.transport.raw("PUT", this.at(orgId, `assets/${enc(assetId)}/original`), { body: file, headers });
+    const res = await this.transport.raw("PUT", this.at(orgId, `assets/${enc(assetId)}/original${input.deleteFilesNow ? "?deleteFilesNow=true" : ""}`), { body: file, headers });
     return ((await res.json()) as { data: UploadedAsset }).data;
   }
 
@@ -150,9 +162,9 @@ export class PhotoLibraryClient {
     return this.transport.request({ method: "POST", path: this.at(orgId, "assets:restore"), body: { assetIds } }, opts);
   }
 
-  /** For good, and only from the trash: the files on the person's own storage go too. Up to 100. */
-  deleteForever(orgId: string, assetIds: string[], opts: RequestOptions = {}): Promise<Changed> {
-    return this.transport.request({ method: "POST", path: this.at(orgId, "assets:delete"), body: { assetIds } }, opts);
+  /** For good, and only from the trash: the files on the person's own storage go too, after some days or at once. Up to 100. */
+  deleteForever(orgId: string, assetIds: string[], { deleteFilesNow, ...opts }: RequestOptions & DeleteFilesOptions = {}): Promise<Changed> {
+    return this.transport.request({ method: "POST", path: this.at(orgId, "assets:delete"), body: { assetIds, ...(deleteFilesNow ? { deleteFilesNow } : {}) } }, opts);
   }
 
   trashed(orgId: string, cursor?: string, opts: RequestOptions = {}) {
@@ -160,8 +172,8 @@ export class PhotoLibraryClient {
   }
 
   /** Deletes what is in the trash for good, 100 at a time: call again while `more`. */
-  emptyTrash(orgId: string, opts: RequestOptions = {}): Promise<{ changed: number; more: boolean }> {
-    return this.transport.request({ method: "POST", path: this.at(orgId, "trash:empty") }, opts);
+  emptyTrash(orgId: string, { deleteFilesNow, ...opts }: RequestOptions & DeleteFilesOptions = {}): Promise<{ changed: number; more: boolean; filesLocked?: LockedFiles }> {
+    return this.transport.request({ method: "POST", path: this.at(orgId, "trash:empty"), ...(deleteFilesNow ? { body: { deleteFilesNow } } : {}) }, opts);
   }
 
   /** Puts back what is in the trash, 500 at a time: call again while `more`. */

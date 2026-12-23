@@ -89,7 +89,7 @@ export function fakeDropbox(opts: { token: string; limit?: number; team?: boolea
         const { session_id, offset } = arg.cursor as { session_id: string; offset: number };
         const have = sessions.get(session_id);
         if (!have) return fail("lookup_failed/not_found");
-        if (have.byteLength !== offset) return fail("lookup_failed/incorrect_offset");
+        if (have.byteLength !== offset) return Response.json({ error_summary: "lookup_failed/incorrect_offset/..", error: { ".tag": "lookup_failed", lookup_failed: { ".tag": "incorrect_offset", correct_offset: have.byteLength } } }, { status: 409 });
         const all = new Uint8Array(Buffer.concat([have, body]));
         if (route.endsWith("append_v2")) return sessions.set(session_id, all), new Response("null");
         sessions.delete(session_id);
@@ -113,6 +113,19 @@ export function fakeDropbox(opts: { token: string; limit?: number; team?: boolea
         touch(p, files.get(p)!.display, true);
         files.delete(p);
         return Response.json({ metadata: m });
+      }
+      case "files/move_v2": {
+        const { from_path, to_path } = arg as unknown as { from_path: string; to_path: string };
+        const [from, to] = [from_path.toLowerCase(), to_path.toLowerCase()];
+        const f = files.get(from);
+        if (!f) return fail("from_lookup/not_found");
+        if (files.has(to)) return fail("to/conflict/file");
+        touch(from, f.display, true);
+        files.delete(from);
+        for (let at = to.indexOf("/", 1); at > 0; at = to.indexOf("/", at + 1)) folders.add(to.slice(0, at));
+        files.set(to, { ...f, display: to_path });
+        touch(to, to_path, false);
+        return Response.json({ metadata: meta(to) });
       }
       case "files/create_folder_v2":
         folders.add(arg.path.toLowerCase());

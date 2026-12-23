@@ -166,6 +166,40 @@ export class TenantScope<T extends Table> {
       .bind(this.ctx.tenantId, JSON.stringify(values));
   }
 
+  /**
+   * Inserts a row only while what it stands on is there: each of `exists` finds
+   * a row, and none of `absent` does. Decided in the one statement, so a photo
+   * deleted a moment ago gets no new copies.
+   */
+  insertWhenStatement(t: T, row: Record<string, Scalar>, when: { exists?: [T, Where][]; absent?: [T, Where][] }): D1PreparedStatement {
+    const table = this.table(t);
+    if ("tenant_id" in row) throw new TenancyError("tenant_id comes from the context, never from the caller");
+    const cols = Object.keys(row).map((c) => checkColumn(table, c));
+    const params: Scalar[] = [this.ctx.tenantId, ...Object.values(row)];
+    const conditions = [...(when.exists ?? []).map((w) => ["EXISTS", w] as const), ...(when.absent ?? []).map((w) => ["NOT EXISTS", w] as const)].map(([op, [other, where]]) => {
+      const w = whereSql(this.table(other), this.ctx, where);
+      params.push(...w.params);
+      return `${op} (SELECT 1 FROM ${other} WHERE ${w.sql})`;
+    });
+    if (conditions.length === 0) throw new TenancyError("insertWhen needs a condition");
+    return this.db.prepare(`INSERT INTO ${table} (tenant_id, ${cols.join(", ")}) SELECT ?, ${cols.map(() => "?").join(", ")} WHERE ${conditions.join(" AND ")}`).bind(...params);
+  }
+
+  /** `upsertStatement` for many rows of one shape. */
+  upsertManyStatement(t: T, key: string[], rows: Record<string, Scalar>[]): D1PreparedStatement {
+    const table = this.table(t);
+    const cols = Object.keys(rows[0] ?? {}).map((c) => checkColumn(table, c));
+    const rest = cols.filter((c) => !key.includes(c));
+    if (cols.length === 0 || cols.includes("tenant_id") || rest.length === 0 || key.some((k) => !cols.includes(k))) throw new TenancyError("upsertMany needs rows with their key and something to set");
+    // `WHERE true`: without it SQLite reads ON CONFLICT as part of a join.
+    return this.db
+      .prepare(
+        `INSERT INTO ${table} (tenant_id, ${cols.join(", ")}) SELECT ?, ${cols.map((_, i) => `value ->> ${i}`).join(", ")} FROM json_each(?) WHERE true ` +
+          `ON CONFLICT (${key.join(", ")}) DO UPDATE SET ${rest.map((c) => `${c} = excluded.${c}`).join(", ")} WHERE tenant_id = excluded.tenant_id`,
+      )
+      .bind(this.ctx.tenantId, JSON.stringify(rows.map((r) => cols.map((c) => r[c] ?? null))));
+  }
+
   /** Inserts a row, or changes the one with the same key; another tenant's row is never touched. */
   upsertStatement(t: T, key: string[], row: Record<string, Scalar>): D1PreparedStatement {
     const table = this.table(t);
@@ -209,6 +243,27 @@ export class TenantScope<T extends Table> {
   }
 
   /**
+   * Notes the files of these photos for the trash of the storage they are on
+   * (PXP-10). Goes in the batch that forgets the copies, before that: read and
+   * written in one step, so a copy that lands at that moment is not missed. Of
+   * a photo kept as shards, those: with enough of them it can be put together.
+   * With `due` their days are over from the start, and a copy that was not found
+   * where it should be is looked for once more: somebody wants all of them gone.
+   */
+  trashOriginals(assetIds: string[], now: number, opts: { due?: boolean } = {}): D1PreparedStatement {
+    for (const t of ["photos_trash_file", "photos_replica", "photos_asset", "photos_shard", "photos_erasure"]) this.table(t as T);
+    return this.db
+      .prepare(
+        "INSERT INTO photos_trash_file (id, tenant_id, connection_id, path, name, size_bytes, provider_checksum, locked_until, deleted_at) " +
+          "SELECT 'bin_' || substr(r.id, 5), r.tenant_id, r.connection_id, r.path, substr(coalesce(a.original_name, r.path), 1, 200), CASE r.state WHEN 'missing' THEN 0 ELSE r.size_bytes END, CASE WHEN r.state IN ('suspect', 'missing') THEN NULL ELSE r.provider_checksum END, r.locked_until, ?2 " +
+          "FROM photos_replica r LEFT JOIN photos_asset a ON a.id = r.asset_id AND a.tenant_id = r.tenant_id WHERE r.tenant_id = ?1 AND r.asset_id IN (SELECT value FROM json_each(?3)) AND (?4 = 1 OR r.state <> 'missing') " +
+          "UNION ALL SELECT 'bin_' || substr(h.id, 5), h.tenant_id, h.connection_id, h.path, substr(coalesce(a.original_name, h.asset_id), 1, 180) || '.' || (h.shard_index + 1) || 'of' || (e.k + e.m), CASE h.state WHEN 'missing' THEN 0 ELSE h.size_bytes END, CASE WHEN h.state IN ('suspect', 'missing') THEN NULL ELSE h.provider_checksum END, NULL, ?2 " +
+          "FROM photos_shard h JOIN photos_erasure e ON e.asset_id = h.asset_id AND e.tenant_id = h.tenant_id LEFT JOIN photos_asset a ON a.id = h.asset_id AND a.tenant_id = h.tenant_id WHERE h.tenant_id = ?1 AND h.asset_id IN (SELECT value FROM json_each(?3)) AND (?4 = 1 OR h.state <> 'missing')",
+      )
+      .bind(this.ctx.tenantId, opts.due ? 0 : now, JSON.stringify(assetIds), opts.due ? 1 : 0);
+  }
+
+  /**
    * Counts a month bucket again from the assets a timeline shows. For changes
    * that may run twice or touch many assets, where a delta could be applied
    * twice; put it after the change, in the same batch.
@@ -237,9 +292,9 @@ export class TenantScope<T extends Table> {
     return this.db.prepare(`SELECT json(CASE WHEN EXISTS (SELECT 1 FROM ${table} WHERE ${w.sql}) THEN '1' ELSE 'changed' END)`).bind(...w.params);
   }
 
-  /** Runs this scope's statements atomically (D1 batch). */
-  async atomically(statements: D1PreparedStatement[]): Promise<void> {
-    await this.db.batch(statements);
+  /** Runs this scope's statements atomically (D1 batch); how many rows each changed. */
+  async atomically(statements: D1PreparedStatement[]): Promise<number[]> {
+    return (await this.db.batch(statements)).map((r) => r.meta?.changes ?? 0);
   }
 }
 

@@ -1,7 +1,7 @@
 import type { AuthorizationContextResponse, MembershipFact } from "@saas/contracts/policy";
 
 export type MembershipContextResult =
-  | { ok: true; memberships: MembershipFact[] }
+  | { ok: true; memberships: MembershipFact[]; member?: AuthorizationContextResponse["member"] }
   | { ok: false };
 
 export async function fetchAuthorizationContext(
@@ -56,5 +56,5 @@ export async function fetchAuthorizationContext(
     return { ok: false };
   }
 
-  return { ok: true, memberships: typed.memberships };
+  return { ok: true, memberships: typed.memberships, ...(typed.member ? { member: typed.member } : {}) };
 }

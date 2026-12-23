@@ -15,7 +15,11 @@ import {
   type StoredObject,
   type UploadOptions,
   type UploadSession,
+  nameTaken,
+  type PutOptions,
 } from "./types.js";
+import { inPieces } from "./pieces.js";
+import { heldFrom, partCount, partSize, type OpenUpload, type ResumableUploads } from "./resumable.js";
 import { elements, text } from "./xml.js";
 
 // WebDAV adapter (RFC 4918) for Nextcloud, ownCloud, Synology, Koofr and other
@@ -77,6 +81,12 @@ interface WalkState {
   /** How far into the last of them the previous page got. */
   skip: number;
 }
+
+/** Nextcloud and ownCloud 10: a person's files are here, and uploads in chunks go next to them. */
+const NEXTCLOUD_RE = /^(https?:\/\/.+\/remote\.php\/dav)\/files\/([^/]+)(?=\/|$)/;
+/** Nextcloud takes chunks numbered to 10,000, each of 5 MB to 5 GB but the last. */
+const MAX_CHUNKS = 10_000;
+const MIB = 1024 * 1024;
 
 export class WebDavAdapter implements StorageAdapter {
   readonly provider = "webdav";
@@ -187,9 +197,9 @@ export class WebDavAdapter implements StorageAdapter {
     return { ...base, sha256, ...(hash ? { verified: true } : {}) };
   }
 
-  private async write(path: string, body: Uint8Array, contentType: string, what: string): Promise<StoredObject> {
+  private async write(path: string, body: Uint8Array, contentType: string, what: string, exclusive = false): Promise<StoredObject> {
     const sha256 = await sha256Hex(body);
-    const put = () => this.send("PUT", this.urlOf(path), { "content-type": contentType, "x-hash": "sha256" }, new Uint8Array(body));
+    const put = () => this.send("PUT", this.urlOf(path), { "content-type": contentType, "x-hash": "sha256", ...(exclusive ? { "if-none-match": "*" } : {}) }, new Uint8Array(body));
     let res = await put();
     // 409 is the standard's "no such folder"; some servers say 404 or 403.
     if (res.status === 409 || res.status === 404 || res.status === 403) {
@@ -197,12 +207,16 @@ export class WebDavAdapter implements StorageAdapter {
       await this.ensureFolders(path);
       res = await put();
     }
+    if (exclusive && res.status === 412) {
+      await res.body?.cancel();
+      throw nameTaken(this.provider);
+    }
     if (!res.ok) throw await this.failed(what, res);
     return this.written(path, res, body.byteLength, sha256);
   }
 
-  async put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
-    return this.write(this.pathFor(key), body, contentType, "upload");
+  async put(key: string, body: Uint8Array, contentType: string, opts: PutOptions = {}): Promise<StoredObject> {
+    return this.write(this.pathFor(key), body, contentType, "upload", opts.exclusive);
   }
 
   async overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
@@ -218,7 +232,7 @@ export class WebDavAdapter implements StorageAdapter {
     const path = this.pathFor(key);
     await this.ensureFolders(path);
     const slash = path.lastIndexOf("/") + 1;
-    const temp = `${path.slice(0, slash)}.pixelroll-upload-${crypto.randomUUID().slice(0, 13)}`;
+    const temp = opts.scratch ? this.pathFor(opts.scratch) : `${path.slice(0, slash)}.pixelroll-upload-${crypto.randomUUID().slice(0, 13)}`;
     const upload = streamedRequest(
       opts.sizeBytes,
       (body) => this.fetchFn(this.urlOf(temp), { method: "PUT", redirect: "manual", headers: { authorization: this.auth, "content-type": opts.contentType }, body, duplex: "half" } as RequestInit),
@@ -236,7 +250,11 @@ export class WebDavAdapter implements StorageAdapter {
         await (await upload.finish()).body?.cancel();
         const there = await this.head(temp);
         if (there?.sizeBytes !== sent) throw new AdapterError(this.provider, 502, `the server kept ${there?.sizeBytes ?? 0} of ${sent} bytes`, { code: "unavailable" });
-        const res = await this.send("MOVE", this.urlOf(temp), { destination: this.urlOf(path), overwrite: "T" });
+        const res = await this.send("MOVE", this.urlOf(temp), { destination: this.urlOf(path), overwrite: opts.exclusive ? "F" : "T" });
+        if (opts.exclusive && res.status === 412) {
+          await res.body?.cancel();
+          throw nameTaken(this.provider);
+        }
         if (!res.ok) throw await this.failed("finish upload", res);
         await res.body?.cancel();
         const done = await this.head(path);
@@ -249,6 +267,90 @@ export class WebDavAdapter implements StorageAdapter {
       },
     };
   }
+
+  private readonly pieces = inPieces(this, async (dir) => {
+    await this.delete(this.pathFor(dir));
+    this.made.delete(this.pathFor(dir));
+  });
+
+  private chunkFolder(u: OpenUpload, rest = ""): string {
+    const m = NEXTCLOUD_RE.exec(this.base);
+    if (!m || !/^pixelroll-[0-9a-f-]{36}$/.test(u.ref.chunks ?? "")) throw new AdapterError(this.provider, 400, "not an upload in chunks", { code: "invalid" });
+    return `${m[1]}/uploads/${m[2]}/${u.ref.chunks}${rest}`;
+  }
+
+  /** The numbers of the whole chunks that are there; null when the upload is gone, as it is after a day of nothing. */
+  private async chunks(u: OpenUpload): Promise<number[] | null> {
+    const xml = await this.propfind(this.chunkFolder(u), "1", PROPS, "list chunks");
+    if (xml === null) return null;
+    return (this.parse(xml)?.children ?? []).filter((c) => /^\d{5}$/.test(c.name) && c.size === partSize(u, Number(c.name))).map((c) => Number(c.name));
+  }
+
+  /**
+   * On Nextcloud, chunks that the server puts together itself. It forgets an
+   * upload after 24 hours without a chunk; then it starts again. Other servers
+   * have no standard way to write a part of a file, so there the parts are kept
+   * as files until the last one is there.
+   */
+  readonly resumable: ResumableUploads = {
+    // Chunks of 32 MiB: one and its copy have to fit in a Worker's 128 MB.
+    maxBytes: 32 * MIB * MAX_CHUNKS,
+    open: async (key, opts) => {
+      const path = this.pathFor(key);
+      if (NEXTCLOUD_RE.test(this.base)) {
+        const u: OpenUpload = {
+          key, sizeBytes: opts.sizeBytes, contentType: opts.contentType,
+          partBytes: Math.max(PART, Math.ceil(opts.sizeBytes / MAX_CHUNKS / MIB) * MIB),
+          ref: { chunks: `pixelroll-${crypto.randomUUID()}` },
+        };
+        await this.ensureFolders(path);
+        const res = await this.send("MKCOL", this.chunkFolder(u), { destination: this.urlOf(path) });
+        await res.body?.cancel();
+        if (res.ok) return u;
+        if (res.status === 401) throw new AdapterError(this.provider, 401, "start upload failed (401)");
+      }
+      if (opts.sizeBytes > this.pieces.maxBytes) throw new AdapterError(this.provider, 413, "this server takes no file over 2 GB", { code: "invalid" });
+      return this.pieces.open(key, opts);
+    },
+    append: async (u, offset, part) => {
+      if (u.ref.pieces) return this.pieces.append(u, offset, part);
+      const n = String(offset / u.partBytes + 1).padStart(5, "0");
+      const res = await this.send("PUT", this.chunkFolder(u, `/${n}`), { destination: this.urlOf(this.pathFor(u.key)), "oc-total-length": String(u.sizeBytes) }, new Uint8Array(part));
+      if (!res.ok) throw await this.failed("chunk", res);
+      await res.body?.cancel();
+      return u;
+    },
+    held: async (u) => {
+      if (u.ref.pieces) return this.pieces.held(u);
+      const have = await this.chunks(u);
+      if (have) return { ...heldFrom(u, have), parts: null };
+      return (await this.find(u.key))?.sizeBytes === u.sizeBytes ? { bytes: u.sizeBytes, parts: null } : null;
+    },
+    finish: async (u) => {
+      if (u.ref.pieces) return this.pieces.finish(u);
+      const have = await this.chunks(u);
+      if (have && have.length < partCount(u)) throw new AdapterError(this.provider, 400, `the server holds ${have.length} of ${partCount(u)} chunks`, { code: "invalid" });
+      if (have) {
+        const res = await this.send("MOVE", this.chunkFolder(u, "/.file"), { destination: this.urlOf(this.pathFor(u.key)), overwrite: u.exclusive ? "F" : "T", "oc-total-length": String(u.sizeBytes) });
+        if (u.exclusive && res.status === 412) {
+          await res.body?.cancel();
+          throw nameTaken(this.provider);
+        }
+        if (!res.ok) throw await this.failed("finish upload", res);
+        await res.body?.cancel();
+      }
+      const o = await this.find(u.key);
+      if (!o) throw new AdapterError(this.provider, 404, "the file is not there after the upload");
+      return o;
+    },
+    cancel: async (u) => {
+      if (u.ref.pieces) return this.pieces.cancel(u);
+      const res = await this.send("DELETE", this.chunkFolder(u));
+      if (!res.ok && res.status !== 404) throw await this.failed("abort upload", res);
+      await res.body?.cancel();
+      if (!u.exclusive) await this.delete(this.pathFor(u.key));
+    },
+  };
 
   async get(path: string, opts: GetOptions = {}): Promise<Response | null> {
     const res = await this.send("GET", this.urlOf(path), opts.range ? { range: rangeHeader(opts.range) } : {});
@@ -274,6 +376,18 @@ export class WebDavAdapter implements StorageAdapter {
     const res = await this.send("DELETE", this.urlOf(path));
     if (!res.ok && res.status !== 404) throw await this.failed("delete", res);
     await res.body?.cancel();
+  }
+
+  async move(path: string, key: string): Promise<StoredObject | null> {
+    const target = this.pathFor(key);
+    if (target === path || !(await this.head(path))) return this.head(path);
+    await this.ensureFolders(target);
+    const res = await this.send("MOVE", this.urlOf(path), { destination: this.urlOf(target), overwrite: "T" });
+    if (!res.ok) throw await this.failed("move", res);
+    await res.body?.cancel();
+    const there = await this.head(target);
+    if (!there) throw new AdapterError(this.provider, 502, "the file is not there after the move", { code: "unavailable" });
+    return there;
   }
 
   /** Folder by folder, as many servers refuse `Depth: infinity`. The cursor holds the folders still to come. */

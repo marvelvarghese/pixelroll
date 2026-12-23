@@ -24,5 +24,7 @@ export interface Env extends ShardEnv {
   AI_RUNNER?: DurableObjectNamespace;
   /** PeopleIndex Durable Objects: groups a library's faces, one per library (PXI-10). */
   PEOPLE_INDEX?: DurableObjectNamespace;
+  /** "true": people may make encrypted libraries. Anything else, or nothing: they may not (encryption.ts). */
+  ENCRYPTED_LIBRARIES?: string;
   ENVIRONMENT: string;
 }

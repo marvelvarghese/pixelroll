@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-4
+  title: "Reservations, high-water and spill"
+spec:
+  goal: "No connection is ever filled past its limit, and a copy that one connection cannot take goes to another."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/placement/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+  doneWhen:
+    - "500 uploads at once into a nearly full pool never exceed any connection's limit, checked after every write, and fill it to the last file."
+    - "A provider's own quota is an upper bound; what was written since its reading counts on top."
+    - "A connection over 90% full is said to be, once, in the audit trail and on the connection."
+    - "A copy that is refused, or whose provider is down, goes to the next connection or a spare within the upload."
+    - "Thumbnails count against the limit too."
+    - "The count of what is used is put right from the rows weekly."
+  gates: []

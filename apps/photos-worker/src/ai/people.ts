@@ -193,7 +193,7 @@ export async function personThumbnail(r: AiRequest): Promise<Response> {
   const d = await s.first<{ id: string; width: number | null; height: number | null }>("photos_derivative", { asset_id: f.asset_id, kind: "preview" });
   const copies = d ? await s.select<{ connection_id: string; path: string }>("photos_replica", { derivative_id: d.id, state: "ok" }, { columns: ["connection_id", "path"] }) : [];
   if (!d || copies.length === 0) return missing("picture of them", r);
-  const preview = await readFirst(r.env.STORAGE_HUB_WORKER, o.ctx.tenantId, copies.map((c) => ({ connectionId: c.connection_id, path: c.path })), r.requestId);
+  const preview = await readFirst(r.env.STORAGE_HUB_WORKER, o.ctx.tenantId, { replicas: copies.map((c) => ({ connectionId: c.connection_id, path: c.path })) }, r.requestId);
   const trim = squareAround(f, d.width ?? f.image_width, d.height ?? f.image_height);
   const made = await r.env.IMAGES.input(preview.body!).transform({ trim, width: 250, height: 250, fit: "cover" }).output({ format: "image/webp", quality: 80 });
   return new Response(made.response().body, { headers: { "content-type": "image/webp", "cache-control": "private, max-age=3600" } });

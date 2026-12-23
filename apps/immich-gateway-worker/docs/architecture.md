@@ -10,6 +10,7 @@
 - `src/immich/users.ts` has the server's users; `people.ts` the people in photos, whom models find (ai-integrations). What the server says it can do (`/server/features`) comes from what is built and from the models connected to its libraries.
 - The map is off until `MAP_LIGHT_STYLE_URL` or `MAP_DARK_STYLE_URL` names a map style (https): the app would otherwise ask Immich's own tile service.
 - `src/immich/versions.ts`: the pinned release, and what an app of another major is told. `ALSO_APP_MAJORS` (for example `5`) lets one in once it has been tried.
+- `src/immich/resumable.ts`: Immich's resumable uploads (`/api/uploads`), which are the IETF draft with Immich's description of the file. It translates; photos-worker does the work.
 - `src/events.ts`: the audit trail (`immich.server.*`, `immich.session.*`, `immich.api_key.*`).
 - A server is reached at `PUBLIC_GATEWAY_URL/s/<slug>` until the product has a domain (`SERVERS_DOMAIN`, then `<slug>.<domain>`), or at a hostname of its owner's.
 - `src/hostnames.ts`: those hostnames, through Cloudflare for SaaS. Off until `IMMICH_HOSTNAMES_ZONE_ID`, `_TOKEN` and `_TARGET` are all set; the self-host guide says how.

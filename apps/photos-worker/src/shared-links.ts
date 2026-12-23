@@ -5,7 +5,8 @@ import { change } from "./changes.js";
 import type { Env } from "./env.js";
 import { emit } from "./events.js";
 import { errorResponse, successResponse } from "./http.js";
-import { inRequest, assetIdsOf, bodyOf, iso, open } from "./open.js";
+import { encryptedAssets } from "./encryption.js";
+import { assetIdsOf, bodyOf, inRequest, iso, open } from "./open.js";
 import { hashPassword, newKey, sha256Hex } from "./passwords.js";
 
 // Shared links, for the person who makes them (photos-api design §2; PXA-7).
@@ -121,6 +122,7 @@ export async function handleLinks(request: Request, env: Env, org: string, actor
     assetIds = assetIdsOf(b.assetIds) ?? [];
     const mine = await editableAssets<AssetRow>(env, o.ctx, o.viewer, assetIds);
     if (assetIds.length === 0 || mine.filter((a) => a.trashed_at === null && a.visibility !== "locked").length !== assetIds.length) return errorResponse("asset_not_found", "assetIds: 1 to 500 photos that are yours to share", 404, requestId);
+    if ((await encryptedAssets(o.s, assetIds)).size > 0) return encrypted(requestId);
   }
   const key = newKey();
   const id = newId("shl", now);
@@ -132,6 +134,8 @@ export async function handleLinks(request: Request, env: Env, org: string, actor
   await emit(env, o.ctx, "photos.link.created", { kind: "photos_shared_link", id }, { linkId: id, albumId }, requestId);
   return successResponse(linkWire((await c.first<SharedLinkRow>("photos_shared_link", { id }))!, albumId ? null : assetIds.length, now, key), requestId, 201);
 }
+
+const encrypted = (requestId: string) => errorResponse("encrypted", "Encrypted photos cannot be shared by a link: whoever opens it has no key", 409, requestId);
 
 export async function handleLink(request: Request, env: Env, org: string, linkId: string, renew: boolean, actorId: string, requestId: string): Promise<Response> {
   const o = await open(env, org, actorId, requestId);
@@ -186,6 +190,7 @@ export async function handleLinkAssets(request: Request, env: Env, org: string, 
     if (removed.length) await touched();
     return successResponse({ removed }, requestId);
   }
+  if ((await encryptedAssets(o.s, ids)).size > 0) return encrypted(requestId);
   const mine = new Set((await editableAssets<AssetRow>(env, o.ctx, o.viewer, ids)).filter((a) => a.trashed_at === null && a.visibility !== "locked").map((a) => a.id));
   const added = ids.filter((id) => mine.has(id) && !has.has(id));
   if (has.size + added.length > MAX_ASSETS) return errorResponse("quota_exceeded", `A link shows up to ${MAX_ASSETS} photos; share an album instead`, 409, requestId);

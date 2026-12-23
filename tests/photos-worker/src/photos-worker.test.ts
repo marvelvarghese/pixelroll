@@ -8,8 +8,10 @@ const OTHER = "org_00000000000000000000000000000001";
 
 function d1(ok = true): D1Database {
   return {
-    prepare() {
-      return { first: () => (ok ? Promise.resolve({ one: 1 }) : Promise.reject(new Error("D1 down"))) };
+    prepare(q: string) {
+      // It answers the ping, and has no workspace in it.
+      const s = { bind: () => s, first: () => (ok ? Promise.resolve(q.includes("photos_tenant") ? null : { one: 1 }) : Promise.reject(new Error("D1 down"))) };
+      return s;
     },
   } as unknown as D1Database;
 }

@@ -1,4 +1,4 @@
-import { handlePhotosRoute, handleShareRoute, isPhotosRoute, isShareRoute } from "@api-edge/photos-facade";
+import { handlePhotosRoute, handleShareRoute, isPhotosRoute, isShareRoute, uploadOptions } from "@api-edge/photos-facade";
 
 interface FetchCall {
   url: string;
@@ -172,6 +172,35 @@ describe("photos files through the edge", () => {
     expect(got.get("x-internal-actor")).toBeNull();
   });
 
+  it("passes the resumable-upload draft on in both directions, HEAD and PATCH included", async () => {
+    const said = { "upload-complete": "?0", "upload-offset": "100", "upload-limit": "max-append-size=99614720" };
+    const { fetcher, calls } = createFakeFetcher(new Response(null, { status: 204, headers: said }));
+    const env = createEnv({ PHOTOS_WORKER: fetcher }) as never;
+    const url = "https://edge.test/v1/organizations/org_1/photos/uploads/ups_1";
+    const sent = { "content-type": "application/partial-upload", "upload-offset": "0", "upload-complete": "?0", "upload-length": "500", "upload-draft-interop-version": "11", "repr-digest": "sha=:x:" };
+    const headers = { ...sent, authorization: "Bearer sps_ses_test", "x-photos-libraries": "lib_1" };
+    for (const method of ["PATCH", "HEAD"]) {
+      const res = await handlePhotosRoute(new Request(url, { method, headers, ...(method === "PATCH" ? { body: "x" } : {}) }), env, "req_1", new URL(url).pathname);
+      expect([res.status, ...Object.keys(said).map((k) => res.headers.get(k))]).toEqual([204, ...Object.values(said)]);
+      const { init } = calls.at(-1)!;
+      expect([init.method, init.body !== undefined]).toEqual([method, method === "PATCH"]);
+      const got = new Headers(init.headers);
+      for (const [k, v] of Object.entries(sent)) expect(got.get(k)).toBe(v);
+      // Which libraries an Immich server shows is the gateway's to say.
+      expect(got.get("x-photos-libraries")).toBeNull();
+    }
+  });
+
+  it("says what may be sent where files go, and leaves a browser's preflight to CORS", () => {
+    const ask = (path: string, headers: Record<string, string> = {}, method = "OPTIONS") => uploadOptions(new Request(`https://edge.test${path}`, { method, headers }), path);
+    const target = "/v1/organizations/org_1/photos/libraries/lib_1/assets";
+    expect(ask(target)!.headers.get("upload-limit")).toBe("min-size=1, max-append-size=99614720");
+    expect(ask(target)!.headers.get("accept-patch")).toBe("application/partial-upload");
+    expect(ask(target, { "access-control-request-method": "POST" })).toBeNull();
+    expect(ask(target, {}, "GET")).toBeNull();
+    expect(ask("/v1/organizations/org_1/photos/assets")).toBeNull();
+  });
+
   it("passes a range on, and the 206 back", async () => {
     const { fetcher, calls } = createFakeFetcher(new Response("ftyp", { status: 206, headers: { "content-range": "bytes 4-7/100" } }));
     const r = new Request("https://edge.test/v1/organizations/org_1/photos/assets/ast_1/playback", { headers: { authorization: "Bearer sps_ses_test", range: "bytes=4-7" } });
@@ -192,6 +221,24 @@ describe("the storage hub's internal routes", () => {
     const r = req("/v1/organizations/org_1/storage/health", "DELETE");
     r.headers.set("x-internal-actor", "photos-worker");
     await handlePhotosRoute(r, createEnv({ STORAGE_HUB_WORKER: fetcher }) as never, "req_1", new URL(r.url).pathname);
+    expect(calls).toHaveLength(1);
+    expect(new Headers(calls[0]!.init.headers).get("x-internal-actor")).toBeNull();
+  });
+});
+
+describe("photos-worker's internal routes", () => {
+  it("are not reached from outside, by their path, a way round it, or a header", async () => {
+    const internal = `internal/organizations/org_${"0".repeat(32)}/members/usr_1`;
+    for (const end of [":ended", "/sharing"]) {
+      for (const p of [`/v1/${internal}${end}`, `/v1/organizations/org_1/photos/../../../${internal}${end}`, `/v1/organizations/org_1/photos/%2e%2e/%2e%2e/%2e%2e/${internal}${end}`, `/v1/public/photos/shares/../../../${internal}${end}`]) {
+        const { pathname } = new URL(p, "https://edge.test");
+        expect([p, isPhotosRoute(pathname), isShareRoute(pathname)]).toEqual([p, false, false]);
+      }
+    }
+    const { fetcher, calls } = createFakeFetcher();
+    const r = req("/v1/organizations/org_1/photos/tenants/current", "GET");
+    r.headers.set("x-internal-actor", "membership-worker");
+    await handlePhotosRoute(r, createEnv({ PHOTOS_WORKER: fetcher }) as never, "req_1", new URL(r.url).pathname);
     expect(calls).toHaveLength(1);
     expect(new Headers(calls[0]!.init.headers).get("x-internal-actor")).toBeNull();
   });

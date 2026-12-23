@@ -18,22 +18,49 @@ export interface FakeS3 {
   requests: { method: string; url: URL }[];
   /** Multipart uploads neither completed nor aborted. */
   uploads: Map<string, { key: string; meta: Record<string, string>; parts: Map<number, Uint8Array> }>;
+  /** With `lock`: every version of each file, newest first. */
+  versions: Map<string, Version[]>;
   fetchFn: FetchFn;
 }
+export interface Version {
+  id: string;
+  object: { body: Uint8Array; etag: string; meta: Record<string, string>; at: number } | null;
+  lock?: { until: number; mode: string };
+}
 
-export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccessKey?: string; now?: () => number }): FakeS3 {
-  const objects: FakeS3["objects"] = new Map();
+export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccessKey?: string; now?: () => number; partsPerPage?: number; lock?: boolean; /** Takes no notice of If-None-Match, as some services do. */ deaf?: boolean }): FakeS3 {
+  const versions: FakeS3["versions"] = new Map();
+  let nextVersion = 1;
+  /** A bucket with Object Lock keeps every version. What a test puts in by hand is a write like any other. */
+  class Versioned extends Map<string, NonNullable<Version["object"]>> {
+    override set(key: string, object: NonNullable<Version["object"]>): this {
+      versions.set(key, [{ id: `v${nextVersion++}`, object }, ...(versions.get(key) ?? [])]);
+      return super.set(key, object);
+    }
+    override delete(key: string): boolean {
+      versions.set(key, [{ id: `v${nextVersion++}`, object: null }, ...(versions.get(key) ?? [])]);
+      return super.delete(key);
+    }
+    /** What is on top now. */
+    settle(key: string): void {
+      const top = versions.get(key)?.[0]?.object;
+      if (top) super.set(key, top);
+      else super.delete(key);
+    }
+  }
+  const objects: FakeS3["objects"] = opts.lock ? new Versioned() : new Map();
   const requests: FakeS3["requests"] = [];
   const uploads: FakeS3["uploads"] = new Map();
   let nextUpload = 1;
 
   /** A presigned URL is good when signing the same request again gives the same signature. */
-  const presigned = async (method: string, url: URL): Promise<boolean> => {
+  const presigned = async (method: string, url: URL, size: number): Promise<boolean> => {
     const q = url.searchParams;
     const [accessKeyId, , region] = (q.get("X-Amz-Credential") ?? "").split("/");
     const bare = new URL(url);
     for (const k of [...q.keys()]) if (k.startsWith("X-Amz-")) bare.searchParams.delete(k);
-    const again = await presignV4({ method, url: bare, expiresIn: Number(q.get("X-Amz-Expires")), accessKeyId: accessKeyId!, secretAccessKey: opts.secretAccessKey ?? "secret", region: region!, amzDate: q.get("X-Amz-Date")! });
+    const signed = (q.get("X-Amz-SignedHeaders") ?? "").split(";");
+    const again = await presignV4({ ...(signed.includes("content-length") ? { contentLength: size } : {}), method, url: bare, expiresIn: Number(q.get("X-Amz-Expires")), accessKeyId: accessKeyId!, secretAccessKey: opts.secretAccessKey ?? "secret", region: region!, amzDate: q.get("X-Amz-Date")! });
     return accessKeyId === opts.accessKeyId && new URL(again).searchParams.get("X-Amz-Signature") === q.get("X-Amz-Signature");
   };
   const now = opts.now ?? (() => Date.UTC(2026, 11, 22));
@@ -63,13 +90,40 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
     requests.push({ method, url });
     const h = new Headers(init?.headers);
     if (url.searchParams.has("X-Amz-Signature")) {
-      if (!(await presigned(method, url))) return xmlError(403, "SignatureDoesNotMatch");
+      const at = Date.parse((url.searchParams.get("X-Amz-Date") ?? "").replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, "$1-$2-$3T$4:$5:$6Z"));
+      if (Date.now() > at + Number(url.searchParams.get("X-Amz-Expires")) * 1000) return xmlError(403, "ExpiredRequest");
+      if (!(await presigned(method, url, (init?.body as Uint8Array | undefined)?.byteLength ?? 0))) return xmlError(403, "SignatureDoesNotMatch");
     } else if (!h.get("authorization")?.startsWith(`AWS4-HMAC-SHA256 Credential=${opts.accessKeyId}/`)) return xmlError(403, "InvalidAccessKeyId");
     const [, bucket, ...rest] = url.pathname.split("/");
     if (decodeURIComponent(bucket!) !== opts.bucket) return xmlError(404, "NoSuchBucket");
     const key = decodeURIComponent(rest.join("/"));
+    const q = url.searchParams;
+    if (!key && q.has("object-lock")) return opts.lock ? new Response("<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>") : xmlError(404, "ObjectLockConfigurationNotFoundError");
+    if (!key && q.has("versions")) {
+      const all = [...versions].filter(([k]) => k.startsWith(q.get("prefix") ?? ""));
+      return new Response(`<ListVersionsResult>${all.map(([k, vs]) => vs.map((v, i) => `<${v.object ? "Version" : "DeleteMarker"}><Key>${esc(k)}</Key><VersionId>${v.id}</VersionId><IsLatest>${i === 0}</IsLatest>${v.object ? `<ETag>&quot;${v.object.etag}&quot;</ETag>` : ""}</${v.object ? "Version" : "DeleteMarker"}>`).join("")).join("")}</ListVersionsResult>`);
+    }
     if (!key) return method === "GET" ? list(url) : xmlError(405, "MethodNotAllowed");
+    const top = versions.get(key)?.[0];
+    if (q.has("retention")) {
+      if (!top?.object) return xmlError(404, "NoSuchKey");
+      if (method === "GET") return top.lock ? new Response(`<Retention><Mode>${top.lock.mode}</Mode><RetainUntilDate>${new Date(top.lock.until).toISOString()}</RetainUntilDate></Retention>`) : xmlError(404, "NoSuchObjectLockConfiguration");
+      const xml = new TextDecoder().decode(init!.body as Uint8Array);
+      if (h.get("content-md5") !== createHash("md5").update(init!.body as Uint8Array).digest("base64")) return xmlError(400, "InvalidRequest");
+      const lock = { mode: /<Mode>(\w+)</.exec(xml)![1]!, until: Date.parse(/<RetainUntilDate>([^<]+)</.exec(xml)![1]!) };
+      if (top.lock && lock.until < top.lock.until) return xmlError(403, "AccessDenied");
+      top.lock = lock;
+      return new Response(null);
+    }
+    if (method === "DELETE" && q.has("versionId")) {
+      const v = versions.get(key)?.find((x) => x.id === q.get("versionId"));
+      if (v?.lock && v.lock.until > Date.now()) return xmlError(403, "AccessDenied");
+      versions.set(key, (versions.get(key) ?? []).filter((x) => x !== v));
+      (objects as Versioned).settle(key);
+      return new Response(null, { status: 204 });
+    }
     const o = objects.get(key);
+    const taken = () => !opts.deaf && Boolean(o) && new Headers(init?.headers).get("if-none-match") === "*";
     const meta: Record<string, string> = {};
     h.forEach((v, k) => void (k.startsWith("x-amz-meta-") && (meta[k] = v)));
 
@@ -83,6 +137,17 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
       const u = uploads.get(uploadId);
       if (!u || u.key !== key) return xmlError(404, "NoSuchUpload");
       if (method === "DELETE") return uploads.delete(uploadId), new Response(null, { status: 204 });
+      if (method === "GET") {
+        const from = Number(url.searchParams.get("part-number-marker") ?? 0);
+        const all = [...u.parts].filter(([n]) => n > from).sort((a, b) => a[0] - b[0]);
+        const page = all.slice(0, opts.partsPerPage ?? 1000);
+        const more = all.length > page.length;
+        return new Response(
+          `<?xml version="1.0"?><ListPartsResult><IsTruncated>${more}</IsTruncated>${more ? `<NextPartNumberMarker>${page.at(-1)![0]}</NextPartNumberMarker>` : ""}` +
+            page.map(([n, b]) => `<Part><PartNumber>${n}</PartNumber><ETag>&quot;${md5(b)}&quot;</ETag><Size>${b.byteLength}</Size></Part>`).join("") +
+            "</ListPartsResult>",
+        );
+      }
       if (method === "PUT") {
         const part = new Uint8Array(init!.body as Uint8Array);
         u.parts.set(Number(url.searchParams.get("partNumber")), part);
@@ -92,13 +157,26 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
       const parts = listed.map((m) => ({ part: u.parts.get(Number(m[1])), etag: m[2] }));
       if (!parts.length || parts.some((p) => !p.part || md5(p.part) !== p.etag)) return xmlError(400, "InvalidPart");
       if (parts.slice(0, -1).some((p) => p.part!.byteLength < 5 * 1024 * 1024)) return xmlError(400, "EntityTooSmall");
+      // As R2 does: the upload goes with it.
+      if (taken()) return uploads.delete(uploadId), xmlError(412, "PreconditionFailed");
       const body = new Uint8Array(Buffer.concat(parts.map((p) => p.part!)));
       const etag = `${createHash("md5").update(Buffer.concat(parts.map((p) => Buffer.from(p.etag!, "hex")))).digest("hex")}-${parts.length}`;
       objects.set(key, { body, etag, meta: u.meta, at: now() });
       uploads.delete(uploadId);
       return new Response(`<?xml version="1.0"?><CompleteMultipartUploadResult><Key>${esc(key)}</Key><ETag>&quot;${etag}&quot;</ETag></CompleteMultipartUploadResult>`);
     }
+    const source = h.get("x-amz-copy-source");
+    if (method === "PUT" && source) {
+      const [name, version] = source.split("?versionId=");
+      const path = decodeURIComponent(name!).replace(`/${opts.bucket}/`, "");
+      const from = version ? versions.get(path)?.find((v) => v.id === version)?.object : objects.get(path);
+      if (!from) return xmlError(404, "NoSuchKey");
+      // A copy is one object however its source was sent, so its ETag can be another.
+      objects.set(key, { ...from, etag: md5(from.body), at: now() });
+      return new Response(`<?xml version="1.0"?><CopyObjectResult><ETag>&quot;${md5(from.body)}&quot;</ETag></CopyObjectResult>`);
+    }
     if (method === "PUT") {
+      if (taken()) return xmlError(412, "PreconditionFailed");
       const body = new Uint8Array(init!.body as Uint8Array);
       objects.set(key, { body, etag: md5(body), meta, at: now() });
       return new Response(null, { headers: { etag: `"${md5(body)}"` } });
@@ -113,5 +191,5 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
     if (from >= o.body.byteLength) return xmlError(416, "InvalidRange");
     return new Response(o.body.slice(from, r[2] ? Number(r[2]) + 1 : undefined), { status: 206, headers });
   };
-  return { objects, requests, uploads, fetchFn };
+  return { objects, requests, uploads, versions, fetchFn };
 }

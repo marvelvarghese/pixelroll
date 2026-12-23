@@ -97,6 +97,15 @@ export function fakePCloud(opts: { tokens: string[]; host?: string; quota?: numb
         if (!folder?.folder) return no(2002);
         if (/[/\\]/.test(p.get("name")!)) return no(2001);
         return Response.json({ result: 0, metadata: wire(all.get(add(all, p.get("name")!, folder.id))!) });
+      case "deletefolderrecursive": {
+        if (!folder?.folder) return no(2005);
+        const gone = (id: number): void => {
+          for (const i of [...all.values()]) if (i.parent === id) gone(i.id);
+          all.delete(id);
+        };
+        gone(folder.id);
+        return Response.json({ result: 0, deletedfiles: 0, deletedfolders: 1 });
+      }
       case "listfolder":
         if (!folder?.folder) return no(2005);
         return Response.json({ result: 0, metadata: { ...wire(folder), contents: [...all.values()].filter((i) => i.parent === folder.id && (!p.get("nofiles") || i.folder)).map(wire) } });
@@ -104,6 +113,7 @@ export function fakePCloud(opts: { tokens: string[]; host?: string; quota?: numb
         if (!folder?.folder) return no(2005);
         if (!file) return no(1001);
         if (opts.quota !== undefined && used() + file.body.byteLength > opts.quota) return no(2008);
+        if (p.get("renameifexists") === "1" && [...all.values()].some((i) => i.parent === folder.id && i.name === file!.name)) file.name = file.name.replace(/(\.[^.]*)?$/, " (1)$1");
         return Response.json({ result: 0, metadata: [wire(all.get(add(all, file.name, folder.id, file.body))!)] });
       case "stat":
         return isFile ? Response.json({ result: 0, metadata: wire(target) }) : no(2009);
@@ -111,6 +121,14 @@ export function fakePCloud(opts: { tokens: string[]; host?: string; quota?: numb
         return isFile ? Response.json({ result: 0, sha1: sha1(target.body), metadata: wire(target) }) : no(2009);
       case "getfilelink":
         return isFile ? Response.json({ result: 0, hosts: ["c63.pcloud.com", "c1.pcloud.com"], path: `/${token}/${target.id}` }) : no(2009);
+      case "renamefile": {
+        const to = all.get(Number(p.get("tofolderid")));
+        if (!isFile) return no(2009);
+        if (!to?.folder) return no(2005);
+        for (const i of [...all.values()]) if (i !== target && !i.folder && i.parent === to.id && i.name === p.get("toname")) all.delete(i.id);
+        Object.assign(target, { parent: to.id, name: p.get("toname")! });
+        return Response.json({ result: 0, metadata: wire(target) });
+      }
       case "deletefile":
         if (!isFile) return no(2009);
         all.delete(target.id);

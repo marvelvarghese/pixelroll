@@ -151,7 +151,12 @@ async function links(albumId) {
   await expect([401, "share_password_wrong"], "POST", `${visit}:unlock`, { password: "guess" }, undefined, NOBODY);
   const { pass } = await expect(200, "POST", `${visit}:unlock`, { password: "open sesame" }, (d) => d.pass, NOBODY);
   await expect(200, "GET", visit, undefined, (d, r) => d.title === mark && r.headers.get("x-robots-tag")?.includes("noindex"), { ...NOBODY, headers: { "x-share-pass": pass } });
-  await expect([404, "asset_not_found"], "GET", `${visit}/assets/${GHOST}/original?pass=${pass}`, undefined, undefined, NOBODY);
+  const withPass = { ...NOBODY, headers: { "x-share-pass": pass } };
+  await expect([404, "asset_not_found"], "GET", `${visit}/assets/${GHOST}/original`, undefined, undefined, withPass);
+  // The pass is for a header; an address has a ticket for one file, and only someone with the pass gets one.
+  await expect([401, "share_password_required"], "GET", `${visit}?pass=${pass}`, undefined, undefined, NOBODY);
+  await expect([401, "share_password_required"], "POST", `${visit}:tickets`, { archives: [1] }, undefined, NOBODY);
+  await expect(200, "POST", `${visit}:tickets`, { files: [{ assetId: GHOST, part: "preview" }] }, (d) => d.files.length === 0 && d.refused.length === 1, withPass);
   await expect(200, "GET", "/shared-links", undefined, (d) => d.some((l) => l.id === link.id) && !JSON.stringify(d).includes(link.key));
   const again = await expect(200, "POST", `/shared-links/${link.id}:renew`, undefined, (d) => d.key !== link.key);
   await expect([404, "not_found"], "GET", visit, undefined, undefined, NOBODY);

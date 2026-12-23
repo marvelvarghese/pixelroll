@@ -43,8 +43,10 @@ describe("a person's library", () => {
       [l.trash("org_1", ["a"]), `POST ${P}/assets:trash {"assetIds":["a"]}`],
       [l.restore("org_1", ["a"]), `POST ${P}/assets:restore {"assetIds":["a"]}`],
       [l.deleteForever("org_1", ["a"]), `POST ${P}/assets:delete {"assetIds":["a"]}`],
+      [l.deleteForever("org_1", ["a"], { deleteFilesNow: true }), `POST ${P}/assets:delete {"assetIds":["a"],"deleteFilesNow":true}`],
       [l.trashed("org_1"), `GET ${P}/trash`],
       [l.emptyTrash("org_1"), `POST ${P}/trash:empty`],
+      [l.emptyTrash("org_1", { deleteFilesNow: true }), `POST ${P}/trash:empty {"deleteFilesNow":true}`],
       [l.restoreTrash("org_1"), `POST ${P}/trash:restore`],
       [l.planDownload("org_1", { albumId: "b" }), `POST ${P}/downloads:plan {"albumId":"b"}`],
       [l.downloadArchive("org_1", ["a"], "Trip"), `POST ${P}/downloads:archive {"assetIds":["a"],"name":"Trip"}`],
@@ -58,6 +60,6 @@ describe("a person's library", () => {
     await Promise.all(cases.map(([p]) => p));
     expect([...sent].sort()).toEqual(cases.map(([, s]) => s).sort());
     expect(headers.map((h) => h.get("x-pixelroll-folder")).filter(Boolean)).toEqual(["%C3%89t%C3%A9%2F2023"]);
-    expect(pr.sharedLinks.archivePath("KEY", 2, "p")).toBe("/v1/public/photos/shares/KEY/archives/2?pass=p");
+    expect(pr.sharedLinks.archivePath("KEY", 2, "p")).toBe("/v1/public/photos/shares/KEY/archives/2?ticket=p");
   });
 });

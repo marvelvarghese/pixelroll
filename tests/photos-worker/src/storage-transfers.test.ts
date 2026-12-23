@@ -240,7 +240,9 @@ describe("files that could be lost by moving them", () => {
 
   it("one bucket behind two connections: the only file there is not removed", async () => {
     const w = await world();
-    const [from, to] = [await w.s3("a.test"), await w.s3("a.test")];
+    const [from, to] = [await w.s3("a.test"), await w.s3("b.test")];
+    // Not noticed when it was connected (that is refused): the second is another name for the first.
+    w.buckets["b.test"] = w.buckets["a.test"];
     const ref = await w.put(from, "a.jpg");
     await w.index();
     await w.start("move", from, to, [{ ref }]);

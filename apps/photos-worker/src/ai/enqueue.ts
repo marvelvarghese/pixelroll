@@ -1,6 +1,6 @@
 import type { AiTask } from "@saas/contracts/photos-ai";
 import { AI_TASKS } from "@saas/contracts/photos-ai";
-import { aiJobs, aiRoute, contextForTenant, controlScope, indexScope, listTenantIds, parseAiConnection, parseAiOptin, type AiConnectionRow } from "@saas/photos-db";
+import { encryptedOf, aiJobs, aiRoute, contextForTenant, controlScope, indexScope, listTenantIds, parseAiConnection, parseAiOptin, type AiConnectionRow } from "@saas/photos-db";
 import type { Env } from "../env.js";
 import { aiRunner } from "./ai-runner.js";
 
@@ -13,6 +13,7 @@ export async function enqueueAi(env: Env, tenantId: string, assetId: string): Pr
   if (!ctx) return [];
   const asset = await indexScope(env, ctx).first<{ library_id: string; kind: string }>("photos_asset", { id: assetId }, { columns: ["library_id", "kind"] });
   if (!asset || asset.kind === "video") return [];
+  if ((await encryptedOf(env, ctx, [asset.library_id])).size > 0) return [];
   const control = controlScope(env, ctx);
   const lib = await control.first<{ ai_optin: string }>("photos_library", { id: asset.library_id }, { columns: ["ai_optin"] });
   const optin = parseAiOptin(lib?.ai_optin);

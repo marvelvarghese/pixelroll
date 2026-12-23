@@ -1,6 +1,6 @@
 import { AI_TASKS, isAiTask, type AiLibrarySettings, type AiTask, type AiTaskProgress } from "@saas/contracts/photos-ai";
 import {
-  aiJobs, aiRoute, aiWorks, BUILT_TASKS, controlScope, featuresOf, parseAiConnection, parseAiOptin,
+  encryptedOf, aiJobs, aiRoute, aiWorks, BUILT_TASKS, controlScope, featuresOf, parseAiConnection, parseAiOptin,
   type AiConnectionRow, type AiConnectionView, type AiOptin, type TenantContext,
 } from "@saas/photos-db";
 import { errorResponse, successResponse } from "../http.js";
@@ -48,7 +48,7 @@ async function wire(r: AiRequest, l: Loaded): Promise<AiLibrarySettings> {
     const p = (progress[c.task as AiTask] ??= { queued: 0, done: 0, failed: 0, skipped: 0 });
     p[c.state === "running" ? "queued" : (c.state as keyof AiTaskProgress)] += c.n;
   }
-  const routes = Object.fromEntries(Object.entries(l.optin.routes).map(([t, ids]) => [t, ids.filter((id) => l.connections.has(id))]));
+  const routes = Object.fromEntries(Object.entries(l.optin.routes).map(([t, ids]) => [t, (ids ?? []).filter((id) => l.connections.has(id))]));
   return { libraryId: l.libraryId, optedIn: l.optin.optedIn, routes, consents: l.optin.consents, features: featuresOf([l.optin], l.connections), progress };
 }
 
@@ -60,6 +60,7 @@ export async function librarySettings(r: AiRequest): Promise<Response> {
   const b = ((await r.request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   if (typeof b.optedIn !== "boolean") return errorResponse("validation_failed", "optedIn is true or false", 400, r.requestId);
   if (b.scope !== undefined && b.scope !== "new" && b.scope !== "all") return errorResponse("validation_failed", "scope is new or all", 400, r.requestId);
+  if (b.optedIn && (await encryptedOf(r.env, l.ctx, [l.libraryId])).has(l.libraryId)) return errorResponse("encrypted", "This library is encrypted: no model can read its photos", 409, r.requestId);
   const routes: AiOptin["routes"] = {};
   for (const [t, ids] of Object.entries((b.routes ?? {}) as Record<string, unknown>)) {
     if (!isAiTask(t) || !BUILT_TASKS.includes(t)) return errorResponse("validation_failed", `routes: ${BUILT_TASKS.join(", ")}`, 400, r.requestId);
@@ -70,7 +71,7 @@ export async function librarySettings(r: AiRequest): Promise<Response> {
     if (unable) return errorResponse("task_not_supported", `${l.connections.get(unable)!.label} did not pass its check for ${t}`, 409, r.requestId, { connectionId: unable, task: t });
     if (ids.length) routes[t] = ids as string[];
   }
-  const used = [...new Set(Object.values(routes).flat())];
+  const used = [...new Set(Object.values(routes).flatMap((ids) => ids ?? []))];
   const acknowledged = Array.isArray(b.acknowledged) ? (b.acknowledged as unknown[]) : [];
   const unread = used.filter((id) => !acknowledged.includes(id));
   if (b.optedIn && unread.length) {

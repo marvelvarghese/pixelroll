@@ -4,8 +4,12 @@
 // remembers how far this device has read, and it is told only after every
 // change has been printed. Stopped half way, it prints the rest again.
 
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
+
+import type { PixelRoll } from "@saas/sdk";
+import { uploadFile, type UploadedFile } from "@saas/upload-client";
 
 import type { CommandContext, CommandResult } from "../router.js";
 import { CLI_BIN } from "../brand.js";
@@ -49,6 +53,50 @@ function outcome(ctx: CommandContext, data: { changed: string[]; refused: string
   return data.refused.length ? { exitCode: 1 } : OK;
 }
 
+/** Larger files are sent in parts. The API takes 95 MB in one request; well below it, a part that fails costs less to send again. */
+const ONE_REQUEST = 50 * 1024 * 1024;
+
+/** A large file, straight to the storage where that takes it. Stopped half way, the same command goes on with it. */
+async function uploadLarge(ctx: CommandContext, sdk: PixelRoll, to: { orgId: string; libraryId: string }, file: string, about: { filename: string; takenAt: string; size: number }): Promise<UploadedFile> {
+  const handle = await fs.open(file);
+  let shown = -1;
+  try {
+    return await uploadFile(
+      sdk.photoUploads,
+      {
+        name: about.filename,
+        type: "",
+        size: about.size,
+        takenAt: about.takenAt,
+        async slice(from, end) {
+          const bytes = new Uint8Array(end - from);
+          for (let at = 0; at < bytes.byteLength; ) {
+            const { bytesRead } = await handle.read(bytes, at, bytes.byteLength - at, from + at);
+            if (bytesRead === 0) throw new Error(`${file} got shorter while it was being sent`);
+            at += bytesRead;
+          }
+          return bytes;
+        },
+      },
+      {
+        ...to,
+        hasher: () => {
+          const h = createHash("sha1");
+          return { update: (b) => void h.update(b), digest: () => h.digest("hex") };
+        },
+        onProgress: ({ phase, bytes, total }) => {
+          const tenth = Math.floor((bytes / total) * 10);
+          if (ctx.outputMode === "json" || (tenth === shown && phase !== "checking")) return;
+          shown = tenth;
+          ctx.stderr(phase === "checking" ? `${about.filename}: checking the copy` : `${about.filename}: ${phase} ${tenth * 10}%`);
+        },
+      },
+    );
+  } finally {
+    await handle.close();
+  }
+}
+
 export async function photosUploadCommand(ctx: CommandContext): Promise<CommandResult> {
   const files = some(ctx, "photos upload <file> [<file>…] [--library=ID] [--album=ID]");
   const orgId = await resolveOrgId(ctx, false);
@@ -56,8 +104,9 @@ export async function photosUploadCommand(ctx: CommandContext): Promise<CommandR
   const libraryId = flag(ctx, "library") ?? (await sdk.photos.current(orgId)).libraries[0]!.id;
   const done = [];
   for (const file of files) {
-    const [body, stat] = await Promise.all([fs.readFile(file), fs.stat(file)]);
-    const { asset, duplicate } = await sdk.photos.upload(orgId, libraryId, new Blob([body]), { filename: path.basename(file), takenAt: stat.mtime.toISOString() });
+    const { size, mtime } = await fs.stat(file);
+    const [filename, takenAt] = [path.basename(file), mtime.toISOString()];
+    const { asset, duplicate } = size > ONE_REQUEST ? await uploadLarge(ctx, sdk, { orgId, libraryId }, file, { filename, takenAt, size }) : await sdk.photos.upload(orgId, libraryId, new Blob([await fs.readFile(file)]), { filename, takenAt });
     done.push({ file, id: asset.id, duplicate, trashed: asset.trashedAt !== null });
   }
   const albumId = flag(ctx, "album");

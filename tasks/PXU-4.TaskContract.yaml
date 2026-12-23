@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXU-4
+  title: "UploadSession DO and resume"
+spec:
+  goal: "An upload through PixelRoll goes on from its last part, whoever stopped: the browser, the network, the storage or the Worker."
+  affects:
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "packages/upload-client/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-large-uploads/**"
+    - "tasks/**"
+  doneWhen:
+    - "A browser that is killed in the middle of an upload goes on from the last part after it is opened again, shown in Cloudflare's runtime with a real browser."
+    - "At most one part of the file is in memory at a time."
+    - "The newest request of an upload wins; the older one ends without damage."
+    - "The storage forgetting a part or all of an upload is noticed at the next part, not at the end."
+  gates: []

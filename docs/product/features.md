@@ -68,7 +68,7 @@ These were made by the product owner and are not reopened by planning.
 - **PoolLedger Durable Object (one per pool).** Atomically reserves bytes against quota readings that lag. A reservation becomes used on commit and is released on failure.
 - **Connection roles.** Each storage service is primary, backup or spare. Adding one asks "Use as backup? Every photo gets a copy here." Each backup keeps a guaranteed copy of every photo; the default policy follows from the roles.
 - **Under-replication state.** A visible reason and a repair-queue entry, and a "1 of 2 copies" badge.
-- **Scrub.** A weekly provider-checksum comparison (Drive `md5Checksum`, Dropbox `content_hash`, OneDrive `quickXorHash`, S3 ETag or a stored SHA-256). Plus a daily full read of a 0.5% sample, and a rescan after a token is restored.
+- **Scrub.** A weekly provider-checksum comparison (Drive `md5Checksum`, Dropbox `content_hash`, OneDrive `quickXorHash`, S3 ETag or a stored SHA-256). Plus a daily full read of a 0.5% sample, and a rescan after a token is restored. A file over 4 GB is never read again: only its size and its provider's checksum are compared.
 - **Repair ordered by risk.** Missing copies first; favourites and originals before thumbnails; then oldest first. Assets down to their last copy jump the queue.
 - **Drain before removal.** Copies are rebuilt elsewhere before a connection leaves the index.
 - **Rebalance on demand,** or when a connection passes its high-water mark. Each move is copy, verify, delete.

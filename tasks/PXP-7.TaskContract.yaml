@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-7
+  title: "Repair queue and Workflow"
+spec:
+  goal: "What is damaged is repaired from a good copy, the photo most at risk first."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/placement/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+  doneWhen:
+    - "A damaged copy found by a scrub is replaced from a good one, proven by the photo's own SHA-256."
+    - "A photo down to its last copy goes before any backlog, favourites before the rest, photos before thumbnails, oldest first."
+    - "A source that turns out to be damaged is not used again; another is."
+    - "The last-copy counter in storage health matches a direct query of the index."
+    - "Cut off at any step, the scrub and its repairs come to the same end."
+  gates: []

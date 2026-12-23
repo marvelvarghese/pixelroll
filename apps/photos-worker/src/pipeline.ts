@@ -7,6 +7,7 @@ import { makeClip, makeStills, needsClip, type MadeFile, type NoStill } from "./
 import type { Env } from "./env.js";
 import { monthFolder } from "./original-key.js";
 import { pairLivePhoto } from "./live.js";
+import { sourcesOf } from "./assets.js";
 import { storedOriginal, type Original } from "./original.js";
 import { putObject } from "./storage-client.js";
 import { ensureTags, tagName } from "./tags.js";
@@ -47,7 +48,8 @@ interface AssetRow {
 
 export interface Loaded {
   asset: AssetRow;
-  replicas: { connectionId: string; path: string }[];
+  /** Connections that what is made of it is written to. */
+  beside: string[];
 }
 
 export interface WrittenFile {
@@ -79,22 +81,40 @@ export async function loadStep(env: Env, p: PipelineParams, now = Date.now()): P
   const s = await scopeFor(env, p.tenantId);
   const asset = await s.first<AssetRow>("photos_asset", { id: p.assetId, pipeline_state: { not: "done" } });
   if (!asset) return null;
-  const reps = await s.select<{ connection_id: string; path: string }>("photos_replica", { asset_id: p.assetId, state: "ok" }, { columns: ["connection_id", "path"] });
+  if (await s.first("photos_asset_encryption", { asset_id: p.assetId }, { columns: ["asset_id"] })) {
+    // Nothing can be made of it here. Its thumbnails come from people's apps
+    // (encryption.ts). It is here because one was lost: that one is forgotten.
+    const made = await s.select<{ id: string; kind: string }>("photos_derivative", { asset_id: p.assetId }, { columns: ["id", "kind"] });
+    const there = new Set((await s.select<{ derivative_id: string }>("photos_replica", { derivative_id: { in: made.map((d) => d.id) }, state: "ok" }, { columns: ["derivative_id"] })).map((r) => r.derivative_id));
+    const lost = made.filter((d) => !there.has(d.id));
+    const still = made.some((d) => d.kind === "thumb" && there.has(d.id)) ? "ready" : "icon";
+    await s.atomically([
+      ...(await derivativeRows(s, p.assetId, lost.map((d) => d.kind), [], now)),
+      s.updateStatement("photos_asset", { id: p.assetId }, { pipeline_state: "done", updated_at: now }),
+      s.upsertStatement("photos_asset_media", ["asset_id"], { asset_id: p.assetId, library_id: asset.library_id, still, reason: still === "icon" ? "encrypted" : null, processed_at: now }),
+      s.deleteStatement("photos_job", { asset_id: p.assetId, kind: PIPELINE }),
+    ]);
+    return null;
+  }
+  const { replicas, shards } = (await sourcesOf(s, [p.assetId])).get(p.assetId)!;
   const job = await s.first<{ attempts: number }>("photos_job", { asset_id: p.assetId, kind: PIPELINE });
   await s.atomically([
     s.updateStatement("photos_asset", { id: p.assetId }, { pipeline_state: "running" }),
     s.upsertStatement("photos_job", ["asset_id", "kind"], { asset_id: p.assetId, kind: PIPELINE, library_id: asset.library_id, state: "running", attempts: (job?.attempts ?? 0) + 1, reason: null, updated_at: now }),
   ]);
-  return { asset, replicas: reps.map((r) => ({ connectionId: r.connection_id, path: r.path })) };
+  // Where what is made of it goes: beside its copies, or where some of its shards are.
+  return { asset, beside: [...new Set((replicas.length ? replicas : (shards?.pieces.slice(0, 2) ?? [])).map((r) => r.connectionId))] };
 }
 
-function originalOf(env: Env, p: PipelineParams, l: Loaded, requestId: string): Original {
-  if (l.replicas.length === 0) throw new Error("no copy is reachable");
-  return storedOriginal(env, p.tenantId, l.replicas, l.asset.size_bytes, l.asset.mime, requestId);
+/** Looked up at each step: a photo can be cut into shards, or a copy moved, while this runs. */
+async function originalOf(env: Env, p: PipelineParams, l: Loaded, requestId: string): Promise<Original> {
+  const from = (await sourcesOf(await scopeFor(env, p.tenantId), [p.assetId])).get(p.assetId)!;
+  if (from.replicas.length === 0 && !from.shards) throw new Error("no copy is reachable");
+  return storedOriginal(env, p.tenantId, from, l.asset.size_bytes, l.asset.mime, requestId);
 }
 
 export async function metadataStep(env: Env, p: PipelineParams, l: Loaded, requestId: string): Promise<MediaMetadata | null> {
-  return readMetadata(originalOf(env, p, l, requestId).source, l.asset.mime);
+  return readMetadata((await originalOf(env, p, l, requestId)).source, l.asset.mime);
 }
 
 /** Where a file made before is on each connection, by kind: run again, the new one is written over it. */
@@ -105,15 +125,17 @@ async function madeBefore(env: Env, p: PipelineParams): Promise<(kind: string, c
   return (kind, connectionId) => copies.find((c) => c.connection_id === connectionId && made.some((d) => d.id === c.derivative_id && d.kind === kind))?.path;
 }
 
-/** Writes made files beside every copy of the original. One copy written is enough to go on. */
-async function store(env: Env, p: PipelineParams, l: Loaded, files: MadeFile[], requestId: string): Promise<WrittenFile[]> {
+const store = (env: Env, p: PipelineParams, l: Loaded, files: MadeFile[], requestId: string): Promise<WrittenFile[]> => writeMade(env, p, l.beside, files, requestId);
+
+/** Writes made files on these connections, beside every copy of the original. One copy written is enough to go on. */
+export async function writeMade(env: Env, p: PipelineParams, beside: string[], files: { kind: MadeFile["kind"]; mime: string; width: number; height: number; bytes: Uint8Array }[], requestId: string): Promise<WrittenFile[]> {
   const out: WrittenFile[] = [];
   const before = await madeBefore(env, p);
   for (const f of files) {
-    const key = `.photos/${p.assetId}/${f.kind}${f.mime === "video/mp4" ? ".mp4" : ".webp"}`;
+    const key = `.photos/${p.assetId}/${f.kind}${f.mime === "video/mp4" ? ".mp4" : f.mime === "image/webp" ? ".webp" : ".pxe"}`;
     const copies: WrittenFile["copies"] = [];
     let failed: unknown;
-    for (const { connectionId } of l.replicas) {
+    for (const connectionId of beside) {
       try {
         const s = await putObject(env.STORAGE_HUB_WORKER!, p.tenantId, connectionId, key, f.bytes, f.mime, requestId, "background", before(f.kind, connectionId));
         copies.push({ connectionId, path: s.path, providerChecksum: s.providerChecksum, checksumKind: s.checksumKind });
@@ -128,13 +150,13 @@ async function store(env: Env, p: PipelineParams, l: Loaded, files: MadeFile[], 
 }
 
 export async function stillsStep(env: Env, p: PipelineParams, l: Loaded, meta: MediaMetadata | null, requestId: string): Promise<StillsResult> {
-  const made = await makeStills(env, originalOf(env, p, l, requestId), meta);
+  const made = await makeStills(env, await originalOf(env, p, l, requestId), meta);
   if (made.still === "icon") return { still: "icon", reason: made.reason, width: null, height: null, files: [] };
   return { still: "ready", reason: null, width: made.width || null, height: made.height || null, files: await store(env, p, l, made.files, requestId) };
 }
 
 export async function clipStep(env: Env, p: PipelineParams, l: Loaded, meta: MediaMetadata, requestId: string): Promise<WrittenFile | null> {
-  const clip = await makeClip(env, originalOf(env, p, l, requestId), meta);
+  const clip = await makeClip(env, await originalOf(env, p, l, requestId), meta);
   return clip ? (await store(env, p, l, [clip], requestId))[0]! : null;
 }
 
@@ -170,7 +192,7 @@ export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: M
   if (asset?.checksum_sha1 !== l.asset.checksum_sha1) {
     // Deleted for good, or given another file, since this began. What was made
     // is of a file that is gone; a new file's own run writes over it.
-    if (!asset) await s.atomically(fileDeletes(s, files.flatMap((f) => f.copies.map((c) => ({ connection_id: c.connectionId, path: c.path, size_bytes: 0 }))), now));
+    if (!asset) await s.atomically(fileDeletes(s, files.flatMap((f) => f.copies.map((c) => ({ connection_id: c.connectionId, path: c.path, size_bytes: f.sizeBytes }))), now));
     return null;
   }
   const video = asset.mime.startsWith("video/");
@@ -198,19 +220,35 @@ export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: M
   // A changed capture time can move the asset to another month.
   for (const bucket of new Set([bucketOf(asset.taken_at), bucketOf(takenAt)])) stmts.push(s.bucketRecount(asset.library_id, bucket));
 
-  // Run again, the new files take the old ones' place; those that no new one
-  // was written over (a picture could be made before, and now cannot) go too.
-  const old = await s.select<{ id: string }>("photos_derivative", { asset_id: p.assetId, kind: { in: ["thumb", "preview", "video_preview"] } }, { columns: ["id"] });
+  // Run again, the new files take the old ones' place.
+  stmts.push(...(await derivativeRows(s, p.assetId, ["thumb", "preview", "video_preview"], files, now)));
+  // Too much for the services here, not for an agent's ffmpeg (media-jobs.ts). A lease from before is of another file.
+  if (video && stills.still === "icon" && (stills.reason === "too_large" || stills.reason === "too_long")) {
+    stmts.push(s.upsertStatement("photos_media_job", ["asset_id"], { asset_id: p.assetId, library_id: asset.library_id, state: "pending", attempts: 0, reason: null, lease: null, lease_until: null, updated_at: now }));
+  } else stmts.push(s.deleteStatement("photos_media_job", { asset_id: p.assetId }));
+  stmts.push(s.insertStatement("photos_change", { id: newId("chg", now), library_id: asset.library_id, entity: "asset", entity_id: p.assetId, op: "upsert", at: now }));
+  await s.atomically(stmts);
+  return { takenAt, derivatives: files.length };
+}
+
+/**
+ * The rows of made files. Made again, they take the place of the old ones of
+ * these kinds; those that no new one was written over (a picture could be made
+ * before, and now cannot) go too.
+ */
+export async function derivativeRows(s: IndexScope, assetId: string, kinds: string[], files: WrittenFile[], now: number): Promise<D1PreparedStatement[]> {
+  const stmts: D1PreparedStatement[] = [];
+  const old = await s.select<{ id: string }>("photos_derivative", { asset_id: assetId, kind: { in: kinds } }, { columns: ["id"] });
   if (old.length) {
     const ids = { in: old.map((d) => d.id) };
     const rewritten = new Set(files.flatMap((f) => f.copies.map((c) => `${c.connectionId} ${c.path}`)));
-    const copies = await s.select<{ connection_id: string; path: string }>("photos_replica", { derivative_id: ids }, { columns: ["connection_id", "path"] });
-    stmts.push(...fileDeletes(s, copies.filter((c) => !rewritten.has(`${c.connection_id} ${c.path}`)).map((c) => ({ ...c, size_bytes: 0 })), now));
+    const copies = await s.select<{ connection_id: string; path: string; size_bytes: number }>("photos_replica", { derivative_id: ids }, { columns: ["connection_id", "path", "size_bytes"] });
+    stmts.push(...fileDeletes(s, copies.filter((c) => !rewritten.has(`${c.connection_id} ${c.path}`)), now));
     stmts.push(s.deleteStatement("photos_replica", { derivative_id: ids }), s.deleteStatement("photos_derivative", { id: ids }));
   }
   for (const f of files) {
     const drv = newId("drv", now);
-    stmts.push(s.insertStatement("photos_derivative", { id: drv, asset_id: p.assetId, kind: f.kind, mime: f.mime, width: f.width, height: f.height, size_bytes: f.sizeBytes, created_at: now }));
+    stmts.push(s.insertStatement("photos_derivative", { id: drv, asset_id: assetId, kind: f.kind, mime: f.mime, width: f.width, height: f.height, size_bytes: f.sizeBytes, created_at: now }));
     for (const c of f.copies) {
       stmts.push(
         s.insertStatement("photos_replica", {
@@ -220,9 +258,7 @@ export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: M
       );
     }
   }
-  stmts.push(s.insertStatement("photos_change", { id: newId("chg", now), library_id: asset.library_id, entity: "asset", entity_id: p.assetId, op: "upsert", at: now }));
-  await s.atomically(stmts);
-  return { takenAt, derivatives: files.length };
+  return stmts;
 }
 
 const STORAGE_CODE_RE = /storage-hub: (\w+)/;
@@ -235,7 +271,11 @@ function reasonOf(err: unknown): string {
   return STORAGE_CODE_RE.exec(String(err))?.[1] ?? "internal_error";
 }
 
-/** Gives up on a file's pictures, not on what it says: a photo keeps its date and place while the media service is down. */
+/**
+ * Gives up on a file's pictures, not on what it says: a photo keeps its date and
+ * place while the media service is down. Pictures there was no room for are
+ * tried again every day for as long as it takes: the file is not at fault.
+ */
 export async function failStep(env: Env, p: PipelineParams, l: Loaded, err: unknown, meta: MediaMetadata | null = null, now = Date.now()): Promise<void> {
   const s = await scopeFor(env, p.tenantId);
   const asset = await s.first<AssetRow>("photos_asset", { id: p.assetId });
@@ -243,11 +283,12 @@ export async function failStep(env: Env, p: PipelineParams, l: Loaded, err: unkn
   if (asset?.checksum_sha1 !== l.asset.checksum_sha1) return;
   const { columns, takenAt, gps } = await described(s, asset, meta);
   const months = new Set([bucketOf(asset.taken_at), bucketOf(takenAt)]);
+  const reason = reasonOf(err);
   await s.atomically([
     s.updateStatement("photos_asset", { id: p.assetId, pipeline_state: { not: "done" } }, { ...columns, pipeline_state: "failed", updated_at: now }),
     ...[...months].map((m) => s.bucketRecount(asset.library_id, m)),
     ...(gps === undefined ? [] : [await placing(s, p.assetId, asset.library_id, gps)]),
-    s.updateStatement("photos_job", { asset_id: p.assetId, kind: PIPELINE }, { state: "failed", reason: reasonOf(err), updated_at: now }),
+    s.updateStatement("photos_job", { asset_id: p.assetId, kind: PIPELINE }, { state: "failed", reason, updated_at: now, ...(reason === "quota_exceeded" ? { attempts: 0 } : {}) }),
     s.insertStatement("photos_change", { id: newId("chg", now), library_id: l.asset.library_id, entity: "asset", entity_id: p.assetId, op: "upsert", at: now }),
   ]);
 }

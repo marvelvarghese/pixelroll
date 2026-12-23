@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-8
+  title: "Drain Workflow and removal guard"
+spec:
+  goal: "A connection can be emptied and removed without a photo losing its last good copy."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/placement/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+  doneWhen:
+    - "Every photo on a connection being drained gets its copies elsewhere, each checked at its provider, before the one there is deleted."
+    - "Removing the connection is refused until nothing counts on it, also for a photo that lands while it is being removed."
+    - "How far a drain has come, and what stands in its way, can be read; its end is said once."
+    - "10,000 copies are drained in a test, and removal is refused all the way there."
+    - "Cut off at any step, the drain comes to the same end and every photo keeps a good copy."
+  gates: []
