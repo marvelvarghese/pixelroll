@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXI-10
+  title: "Clustering Workflow and people endpoints"
+spec:
+  goal: "The photos of each person in a library are together, in PixelRoll and in the Immich app, and people can be named, merged, hidden and corrected."
+  affects:
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "apps/integrations-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/immich-gateway-worker/**"
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-ai-integrations/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+    - "NOTICE"
+  doneWhen:
+    - "Faces are grouped the same in any order and any batch size; people seen fewer than three times are left out."
+    - "On a sample of real photos with Immich's own model no one is split and no face is in the wrong group."
+    - "What a person decides about a face is never changed by grouping."
+    - "The Immich app's people endpoints and its PeopleV1 and AssetFacesV3 streams answer in the pinned release's shapes, and facialRecognition is on only when a model works."
+    - "The pinned app shows people for a sample library (needs a phone and the owner's ML server)."
+  gates: []

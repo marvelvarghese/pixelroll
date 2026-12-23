@@ -93,6 +93,9 @@ export async function readMetadata(src: ByteSource, type = ""): Promise<MediaMet
     if (!(err instanceof RangeError)) throw err;
   }
   settleTakenAt(out);
+  // Some older sensors (Fujifilm's SuperCCD, the Nikon D1X) have pixels twice
+  // as tall as wide, and state how many there are, not the picture's shape.
+  if (raw && out.width && out.height && out.width > out.height * 2.5) out.height *= 2;
   if (out.orientation && out.orientation >= 5 && out.width && out.height) [out.width, out.height] = [out.height, out.width];
   return out;
 }

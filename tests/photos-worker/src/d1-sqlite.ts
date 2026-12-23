@@ -40,8 +40,8 @@ export function d1(manifest: MigrationManifest, log: SqlLog[] = []): D1Database 
       },
       async run() {
         log.push({ sql, params });
-        // D1 returns the rows of a write that says RETURNING.
-        if (/\bRETURNING\b/i.test(sql)) {
+        // D1 returns the rows of a read, and of a write that says RETURNING.
+        if (/^\s*SELECT\b|\bRETURNING\b/i.test(sql)) {
           const results = db.prepare(sql).all(...params);
           return { success: true, results, meta: { changes: results.length, duration: 0 } };
         }
@@ -51,26 +51,27 @@ export function d1(manifest: MigrationManifest, log: SqlLog[] = []): D1Database 
     };
     return s;
   };
-  // One batch at a time, as D1 runs them.
-  let last: Promise<unknown> = Promise.resolve();
-  const batch = async (stmts: { run(): Promise<unknown> }[]) => {
-    db.exec("BEGIN");
-    try {
-      const out = [];
-      for (const s of stmts) out.push(await s.run());
-      db.exec("COMMIT");
-      return out;
-    } catch (e) {
-      db.exec("ROLLBACK");
-      throw e;
-    }
-  };
+  let turn = Promise.resolve();
   return {
     prepare: (sql: string) => prepared(sql),
-    batch: (stmts: { run(): Promise<unknown> }[]) => {
-      const mine = last.then(() => batch(stmts));
-      last = mine.catch(() => undefined);
-      return mine;
+    // One at a time, as D1 runs them: two batches at once never mix.
+    async batch(stmts: { run(): Promise<unknown> }[]) {
+      const before = turn;
+      let done = () => {};
+      turn = new Promise<void>((r) => (done = r));
+      await before;
+      db.exec("BEGIN");
+      try {
+        const out = [];
+        for (const s of stmts) out.push(await s.run());
+        db.exec("COMMIT");
+        return out;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      } finally {
+        done();
+      }
     },
   } as unknown as D1Database;
 }

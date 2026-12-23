@@ -145,6 +145,9 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   const bytes = await readUpload(request, requestId);
   if (bytes instanceof Response) return bytes;
   const [sha1, sha256] = await Promise.all([sha("SHA-1", bytes), sha("SHA-256", bytes)]);
+  const theirs = await s.first<AssetRow>("photos_asset", { library_id: libraryId, checksum_sha1: sha1 });
+  // Someone else's locked photo: that this file is here, and all else about it, is for them alone.
+  if (theirs?.visibility === "locked" && theirs.owner_id !== ownerId) return errorResponse("conflict", "This file could not be added to the library", 409, requestId);
   const known = await sameFile(s, libraryId, sha1);
   if (known) return known;
   const clip = await clipFor(s, request.headers.get("x-pixelroll-live-video"), about.mime, libraryId, ownerId, requestId);
