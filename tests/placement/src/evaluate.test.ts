@@ -42,6 +42,9 @@ describe("what a photo is missing", () => {
     // Even the only copy: it is one, and it is at risk.
     expect(look([ok("google-1")], [two[0]!, away])).toMatchObject({ held: 0, state: "last_copy", missing: [{ target: "r2-1" }, { target: null }] });
     expect(look([ok("google-1")], [{ ...away, role: "primary" }]).state).toBe("last_copy");
+    // Two connections to one folder there show one file twice.
+    const same = { failureDomain: { provider: "home", account: "disk" }, rootPath: "disk/pixelroll" };
+    expect(look([ok("google-1"), ok("google-2")], [{ ...away, ...same }, { ...away, ...same, id: "google-2" }]).state).toBe("last_copy");
     // It got its other copy: safe without the one that is away, which stays.
     expect(look([ok("r2-1"), ok("google-1"), ok("b2-1")], [two[0]!, away, b2], either)).toMatchObject({ held: 2, state: "ok", missing: [], extra: [] });
     // Unless it is emptied, because it will never be back; and then only once the photo is safe without it.
