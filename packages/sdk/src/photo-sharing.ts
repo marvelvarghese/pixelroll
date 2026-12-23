@@ -123,6 +123,7 @@ export interface SharedLinkInput {
   /** ISO time; null for never. */
   expiresAt?: string | null;
   allowUpload?: boolean;
+  /** Needs `showMetadata`: a downloaded file says where and when it was taken. Off unless asked for. */
   allowDownload?: boolean;
   showMetadata?: boolean;
 }
