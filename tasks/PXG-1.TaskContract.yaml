@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXG-1
+  title: "Agent binary and release pipeline"
+spec:
+  goal: "One small static program for Linux, macOS and Windows, with a release pipeline only the owner can start and updates that cannot be forged or turned back."
+  affects:
+    - "apps/agent/**"
+    - ".github/workflows/agent-release.yml"
+    - "pnpm-lock.yaml"
+    - "specs/epics/pixelroll-home-agent/**"
+    - "tasks/**"
+  doneWhen:
+    - "The program is cross-compiled for seven systems from one machine, and the same source gives the same bytes."
+    - "An update is installed only when it is newer, signed with the key built in, and the file that the signed list names."
+    - "A build without a key, which is every build until the owner makes one, never updates itself."
+    - "The release workflow starts by hand, for the owner only, and publishes nothing unless asked."
+  gates: []
