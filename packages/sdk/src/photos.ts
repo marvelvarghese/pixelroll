@@ -4,7 +4,7 @@ import type {
   CreateLibraryInput,
   EncryptedUpload,
   InspectedFile,
-  LibraryEncryption,
+  LibraryEncryption, StartEncryptionInput,
   LibraryMember,
   PhotoAsset,
   PhotoAssetDetail,
@@ -155,7 +155,7 @@ export class PhotosClient {
   }
 
   /** PUT …/photos/libraries/:lib/encryption: encrypts a library that has no photos yet, or gives its key another passphrase. */
-  setLibraryEncryption(orgId: string, libraryId: string, input: LibraryEncryption, opts: RequestOptions = {}): Promise<LibraryEncryption> {
+  setLibraryEncryption(orgId: string, libraryId: string, input: StartEncryptionInput, opts: RequestOptions = {}): Promise<LibraryEncryption> {
     return this.transport.request({ method: "PUT", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/encryption`, body: input }, opts);
   }
 

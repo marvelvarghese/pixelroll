@@ -47,6 +47,10 @@ function bytesOf(v: unknown): Uint8Array | null {
 }
 const only = (o: Record<string, unknown>, keys: string[]): boolean => Object.keys(o).every((k) => keys.includes(k));
 
+/** A library is encrypted only after its owner said that they know what is lost with the key, and have it somewhere. Held to here, so that no app can leave it out. */
+const notSaved = (requestId: string) =>
+  errorResponse("consent_required", "If the passphrase and the recovery key are both lost, the photos in this library are lost, and PixelRoll cannot help. Have the person save the recovery key and say so, then send recoveryKeySaved: true", 409, requestId);
+
 /** What a client sends of its library's key, or what is wrong with it. Never says what was in it. */
 export function readEncryption(v: unknown): LibraryEncryption | string {
   const b = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
@@ -87,7 +91,8 @@ export async function handleEncryption(request: Request, env: Env, org: string, 
   // Everyone in the library may have it: they need it to open the library, and it is worth nothing without the passphrase.
   if (request.method === "GET") return row ? successResponse(wire(row), requestId) : errorResponse("not_found", "This library is not encrypted", 404, requestId);
   if (o.viewer.libraries.get(lib) !== "owner") return errorResponse("library_forbidden", "Only the library's owner can change this", 403, requestId);
-  const given = readEncryption(await bodyOf(request));
+  const { recoveryKeySaved, ...sent } = await bodyOf(request);
+  const given = readEncryption(sent);
   if (typeof given === "string") return errorResponse("validation_failed", given, 400, requestId);
   const now = Date.now();
   if (row) {
@@ -102,6 +107,7 @@ export async function handleEncryption(request: Request, env: Env, org: string, 
   const ai = await c.first<{ ai_optin: string }>("photos_library", { id: lib }, { columns: ["ai_optin"] });
   if (parseAiOptin(ai?.ai_optin).optedIn) return errorResponse("conflict", "AI is on for this library, and could not read encrypted photos; turn it off first", 409, requestId);
   if ((await c.count("immich_server_library", { library_id: lib })) > 0) return errorResponse("encrypted", "This library is on an Immich server, which could not show encrypted photos", 409, requestId);
+  if (recoveryKeySaved !== true) return notSaved(requestId);
   await encryptionStatement(env, o.ctx, lib, given, actorId, now).run();
   // A photo that was on its way got in before this was written, or finds it written (store-asset.ts).
   if ((await photos()) > 0) {
@@ -222,6 +228,7 @@ export async function createLibrary(request: Request, env: Env, org: string, act
   if (!name || name.length > 200) return errorResponse("validation_failed", "name: 1 to 200 characters", 400, requestId);
   const encryption = b.encryption === undefined || b.encryption === null ? null : readEncryption(b.encryption);
   if (typeof encryption === "string") return errorResponse("validation_failed", `encryption.${encryption}`, 400, requestId);
+  if (encryption && b.recoveryKeySaved !== true) return notSaved(requestId);
   if ([...o.viewer.libraries.values()].filter((r) => r === "owner").length >= MAX_LIBRARIES) return errorResponse("quota_exceeded", `A person has up to ${MAX_LIBRARIES} libraries`, 409, requestId);
   const now = Date.now();
   const id = newId("lib", now);

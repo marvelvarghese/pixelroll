@@ -11,6 +11,8 @@ So, when a library is encrypted, the app must:
 1. show the recovery key and have it printed or written down, and
 2. have the person type it in again, and check it with `openWithRecoveryKey(typed, kept)`, before the first photo is uploaded.
 
+Only then may it send `recoveryKeySaved: true`. The server encrypts no library without that, and answers `consent_required`.
+
 The recovery key is the library's key itself. Whoever finds the paper can read every photo, also after the passphrase was changed. It belongs where you would keep a passport.
 
 | You still have | You can |
@@ -26,7 +28,11 @@ A forgotten passphrase is therefore no loss while the recovery key is there. A n
 
 That there is a photo; when it was taken; whether it is a photo or a video, its size in pixels, its length and how large the file is; whose it is; and what people do with it in PixelRoll: albums, tags, favourites, a date or place corrected by hand. What a person types into those is not encrypted.
 
-What it does not know: the picture, its name, its file type, the camera, the place in the file.
+What it does not know: the picture, its thumbnail and preview, its name, its file type, the camera, the place and everything else in the file (EXIF). Those leave the app only encrypted.
+
+Three checksums are kept, and none is of the photo itself: a tag made with the library's key, by which the same photo is known if it is added twice; and the SHA-256 and the service's own checksum of the encrypted file. Someone who has the original cannot tell from them that it is here.
+
+The services the files are stored on see their size, when they were written, and their path: `2026/12/<id>.pxe`, with the year and month the photo was taken.
 
 ## What does not work for an encrypted library
 

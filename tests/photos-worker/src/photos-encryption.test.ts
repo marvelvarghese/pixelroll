@@ -42,7 +42,7 @@ async function world() {
   /** An encrypted library of the owner's, and its key. */
   const library = async (): Promise<{ key: LibraryKey; lib: PhotosLibrary }> => {
     const key = await newLibraryKey();
-    return { key, lib: await mine.createLibrary(ORG, { name: "Private", encryption: await key.wrap(WORDS) }) };
+    return { key, lib: await mine.createLibrary(ORG, { name: "Private", encryption: await key.wrap(WORDS), recoveryKeySaved: true }) };
   };
   const everything = () => [...w.buckets.values()].flatMap((b) => [...b.objects.values()].map((o) => text(o.body)));
   return { ...w, cons, sent, sdk, mine, library, everything };
@@ -159,7 +159,7 @@ describe("what the server refuses", () => {
     const w = await world();
     const id = await w.photo();
     const e = await (await newLibraryKey()).wrap(WORDS);
-    const put = (lib: string, actor?: string) => w.photos(`/libraries/${lib}/encryption`, { method: "PUT", body: JSON.stringify(e), ...(actor ? { actor } : {}) });
+    const put = (lib: string, actor?: string) => w.photos(`/libraries/${lib}/encryption`, { method: "PUT", body: JSON.stringify({ ...e, recoveryKeySaved: true }), ...(actor ? { actor } : {}) });
     expect(await errorCode(await put(w.libraryId))).toEqual([409, "library_not_empty"]);
     expect((await w.json<{ libraries: PhotosLibrary[] }>("/tenants/current")).libraries[0]!.encryption).toBeNull();
     await w.post("/assets:trash", { assetIds: [id] });
@@ -181,7 +181,7 @@ describe("what the server refuses", () => {
       const step = async () => {
         if (++n === at) {
           w.env.DB_IDX_00 = db;
-          encrypted = await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify(e) });
+          encrypted = await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify({ ...e, recoveryKeySaved: true }) });
         }
       };
       w.hook.before = async (_h, method) => {
@@ -247,7 +247,7 @@ describe("what the server cannot do for it", () => {
     const server = (body: unknown) => immich(new Request(`https://immich-gateway.internal/v1/organizations/${ORG}/immich-servers`, { method: "POST", body: JSON.stringify(body), headers: { "x-actor-subject-id": "usr_owner", "x-actor-subject-type": "user" } }), w.env as never);
     expect(await errorCode(await server({ name: "Home", libraryIds: [lib.id] }))).toEqual([409, "encrypted"]);
     expect((await data<{ libraryIds: string[] }>(await server({ name: "Home" }))).libraryIds).toEqual([w.libraryId]);
-    expect(await errorCode(await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify(await key.wrap(WORDS)) }))).toEqual([409, "library_not_empty"]);
+    expect(await errorCode(await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify({ ...(await key.wrap(WORDS)), recoveryKeySaved: true }) }))).toEqual([409, "library_not_empty"]);
   });
 });
 
@@ -320,7 +320,7 @@ describe("on the way in", () => {
     const server = await data<{ id: string }>(await gateway("/immich-servers", { name: "Home" }, "usr_admin"));
     // Their only library, which they had encrypted before they signed in.
     const key = await newLibraryKey();
-    expect((await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify(await key.wrap(WORDS)) })).status).toBe(201);
+    expect((await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify({ ...(await key.wrap(WORDS)), recoveryKeySaved: true }) })).status).toBe(201);
     expect((await gateway(`/immich-servers/${server.id}/app-passwords`, { label: "phone" })).status).toBe(201);
     const on = (await (w.env.DB_CONTROL as D1Database).prepare("SELECT l.library_id, m.user_id FROM immich_server_library l JOIN photos_library_member m ON m.library_id = l.library_id WHERE m.user_id = 'usr_owner'").all<{ library_id: string }>()).results;
     expect(on).toHaveLength(1);
@@ -343,12 +343,28 @@ describe("on the way in", () => {
     expect(await sweepUnencrypted(w.env as never)).toBe(0);
   });
 
+  it("no library becomes encrypted before its owner said that the recovery key is saved", async () => {
+    const w = await world();
+    const e = await (await newLibraryKey()).wrap(WORDS);
+    const put = (body: unknown) => w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify(body) });
+    for (const more of [{}, { recoveryKeySaved: false }, { recoveryKeySaved: "yes" }]) {
+      const res = await put({ ...e, ...more });
+      expect(await res.clone().text()).toContain("PixelRoll cannot help");
+      expect(await errorCode(res)).toEqual([409, "consent_required"]);
+      expect(await errorCode(await w.photos("/libraries", { method: "POST", body: JSON.stringify({ name: "P", encryption: e, ...more }) }))).toEqual([409, "consent_required"]);
+    }
+    expect((await (w.env.DB_CONTROL as D1Database).prepare("SELECT * FROM photos_library_encryption").all()).results).toEqual([]);
+    expect((await put({ ...e, recoveryKeySaved: true })).status).toBe(201);
+    // A new passphrase for the same key is no new promise.
+    expect((await put(e)).status).toBe(200);
+  });
+
   it("AI and encryption are not on together", async () => {
     const w = await world();
     const { lib } = await w.library();
     expect(await errorCode(await w.photos(`/libraries/${lib.id}/ai`, { method: "PUT", body: JSON.stringify({ optedIn: true }) }))).toEqual([409, "encrypted"]);
     await (w.env.DB_CONTROL as D1Database).prepare(`UPDATE photos_library SET ai_optin = '{"optedIn":true}' WHERE id = ?`).bind(w.libraryId).run();
-    expect(await errorCode(await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify(await (await newLibraryKey()).wrap(WORDS)) }))).toEqual([409, "conflict"]);
+    expect(await errorCode(await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify({ ...(await (await newLibraryKey()).wrap(WORDS)), recoveryKeySaved: true }) }))).toEqual([409, "conflict"]);
   });
 });
 

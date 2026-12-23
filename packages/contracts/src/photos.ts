@@ -88,6 +88,18 @@ export interface LibraryEncryption {
 export interface CreateLibraryInput {
   name: string;
   encryption?: LibraryEncryption;
+  /** Needed with `encryption`, as in `StartEncryptionInput`. */
+  recoveryKeySaved?: true;
+}
+
+/** PUT …/photos/libraries/{lib}/encryption. A new passphrase for a library that is encrypted needs no `recoveryKeySaved`. */
+export interface StartEncryptionInput extends LibraryEncryption {
+  /**
+   * The person was told that a lost key means lost photos and that PixelRoll
+   * cannot help, and said that they saved the recovery key. Without it a library
+   * does not become encrypted (`consent_required`).
+   */
+  recoveryKeySaved?: true;
 }
 
 /** Header `x-pixelroll-encryption` on an upload to an encrypted library: this as JSON, in base64url. */
