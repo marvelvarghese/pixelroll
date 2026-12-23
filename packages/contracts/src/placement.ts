@@ -90,7 +90,7 @@ export interface PlannedAsset {
   sharedDomain?: true;
 }
 
-/** POST …/storage/policies/{plc}:dry-run {rules?, libraryId?, sample?}. Nothing is moved. */
+/** POST …/storage/policies/{plc}:dry-run {rules?, libraryId?, sample?}, or …/storage/policies:dry-run with `rules` before any policy is saved. Nothing is moved. */
 export interface PolicyDryRun {
   /** The newest photos of this person's libraries, as if they were added now. */
   assets: PlannedAsset[];

@@ -65,4 +65,9 @@ export class StoragePlacementClient {
   dryRun(orgId: string, policyId: string, input: { rules?: PolicyRule[]; libraryId?: string; sample?: number } = {}, opts: RequestOptions = {}): Promise<PolicyDryRun> {
     return this.transport.request({ method: "POST", path: `${this.base(orgId, "policies", policyId)}:dry-run`, body: input }, opts);
   }
+
+  /** The same for rules that are not saved yet. */
+  dryRunRules(orgId: string, input: { rules: PolicyRule[]; libraryId?: string; sample?: number }, opts: RequestOptions = {}): Promise<PolicyDryRun> {
+    return this.transport.request({ method: "POST", path: `${this.base(orgId, "policies")}:dry-run`, body: input }, opts);
+  }
 }

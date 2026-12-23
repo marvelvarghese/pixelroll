@@ -39,7 +39,7 @@ async function find(env: Env, org: string, connectionId: string, actor: Actor, r
 }
 
 const copiesOn = (env: Env, ctx: TenantContext, connectionId: string): Promise<number> =>
-  indexScope(env, ctx).count("photos_replica", { connection_id: connectionId, state: { in: ["ok", "suspect", "pending"] } });
+  indexScope(env, ctx).count("photos_replica", { connection_id: connectionId, state: { in: ["ok", "suspect", "pending", "draining"] } });
 
 async function wire(env: Env, ctx: TenantContext, connectionId: string): Promise<StorageConnection> {
   const row = (await controlScope(env, ctx).first<ConnectionRow>("storage_connection", { id: connectionId }))!;

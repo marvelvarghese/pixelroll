@@ -31,10 +31,14 @@ import { enqueue, type NewTransfer } from "./transfers.js";
 export interface Wake {
   /** Go over every photo, and why. */
   survey?: string;
-  /** Photos in the queue that waited for something that has now changed. */
+  /** A connection answers again: photos in the queue that may have waited for it are due. */
   retry?: string;
 }
 
+/** What a connection that answers again may set going at once. */
+const WAITED = { in: ["connections_unavailable", "copy_wanted", "copy_missing", "copy_damaged", "copy_moving", "thumbnails"] };
+/** Of these, kept for photos that lost a copy: a source that is slow to fail must not hold them up. */
+const URGENT = { risk: 20, extra: 20 };
 /** Copies on their way at one time. Few enough that a photo down to its last copy is not behind a backlog. */
 const UNDER_WAY = 60;
 const PAGE = 100;
@@ -100,6 +104,8 @@ export class PlacementKeeper extends DurableObject<Env> {
       const [due] = await s.select<{ not_before: number }>("photos_repair", {}, { columns: ["not_before"], orderBy: [["not_before", "asc"]], limit: 1 });
       // While the transfer queue is full it says when there is room; a minute is for when it cannot.
       if (due) next.push(Math.max(due.not_before, now + 60_000));
+      const count = await this.ctx.storage.get<number>("recountAt");
+      if (count !== undefined) next.push(Math.max(count, now + 60_000));
     }
     await this.ctx.storage.setAlarm(Math.max(now, Math.min(...next)));
   }
@@ -113,7 +119,7 @@ export class PlacementKeeper extends DurableObject<Env> {
 
     const retry = await this.ctx.storage.get<string>("retry");
     if (retry) {
-      await s.update("photos_repair", { reason: retry }, { not_before: 0 });
+      await s.update("photos_repair", { reason: WAITED }, { not_before: 0 });
       await this.ctx.storage.delete("retry");
     }
     const surveyAt = await this.ctx.storage.get<number>("surveyAt");
@@ -127,7 +133,10 @@ export class PlacementKeeper extends DurableObject<Env> {
       const survey = await this.ctx.storage.get<Survey>("survey");
       if (survey) await this.page(ctx, layout, survey, budget);
       // After its last page too: that page may have put photos in the queue.
-      if (!survey && mended !== "more") return false;
+      if (!survey && mended !== "more") {
+        await this.recount(ctx, layout);
+        return false;
+      }
       if (budget.left <= 0 || Date.now() > until) return true;
     }
   }
@@ -143,7 +152,7 @@ export class PlacementKeeper extends DurableObject<Env> {
     if ((await this.ctx.storage.get<Survey>("survey"))?.n !== survey.n) return;
     if (assets.length === PAGE) return this.ctx.storage.put("survey", { ...survey, after: assets.at(-1)!.id, seen: survey.seen + assets.length });
     const byAge = [...layout.policies.values()].some((p) => p.rules.some((r) => r.match.age_gt_days !== undefined));
-    await this.recount(ctx, layout);
+    await this.ctx.storage.put("recountAt", 0);
     await this.ctx.storage.delete("survey");
     await this.ctx.storage.put("surveyAt", now + (byAge ? SURVEY_EVERY.byAge : SURVEY_EVERY.else));
   }
@@ -152,13 +161,26 @@ export class PlacementKeeper extends DurableObject<Env> {
    * The ledger's count of what is used, put right from the rows after every
    * survey: a call that was lost would otherwise count for ever, and a workspace
    * older than the ledger's rules begins with a count that left thumbnails out.
+   * Files known to be gone take no room. While files are being written the count
+   * is not taken, and is tried again.
    */
   private async recount(ctx: TenantContext, layout: Layout): Promise<void> {
-    if (!this.env.POOL_LEDGER) return;
+    const at = await this.ctx.storage.get<number>("recountAt");
+    if (!this.env.POOL_LEDGER || at === undefined || at > Date.now()) return;
     const ledger = ledgerFor(this.env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL);
     const before = new Map((await ledger.call<ConnectionUsage[]>({ op: "all" })).map((u) => [u.connectionId, u]));
     const rows = await bytesByConnection(this.env, ctx);
-    for (const c of layout.conns) await ledger.call({ op: "recount", connectionId: c.id, usedBytes: rows.get(c.id) ?? 0, changes: before.get(c.id)?.changes ?? 0 });
+    let all = true;
+    let freed = false;
+    for (const c of layout.conns) {
+      const u = before.get(c.id);
+      const { taken } = await ledger.call<{ taken: boolean }>({ op: "recount", connectionId: c.id, usedBytes: rows.get(c.id) ?? 0, changes: u?.changes ?? 0 });
+      all &&= taken;
+      if (taken && u && (await ledger.call<ConnectionUsage>({ op: "usage", connectionId: c.id })).usedBytes < u.usedBytes) freed = true;
+    }
+    if (freed) await indexScope(this.env, ctx).update("photos_repair", { reason: "connections_full" }, { not_before: 0 });
+    if (all) await this.ctx.storage.delete("recountAt");
+    else await this.ctx.storage.put("recountAt", Date.now() + WAIT.again);
   }
 
   /** Takes the most urgent photos that are due. `more` when there are others it can go on with. */
@@ -169,9 +191,10 @@ export class PlacementKeeper extends DurableObject<Env> {
     // Asked for before we were cut off, perhaps, and the queue never told.
     if (underWay.size && !this.nudged) await wakeTransfers(this.env, ctx.tenantId);
     this.nudged = true;
-    const room = UNDER_WAY - underWay.size;
+    const urgent = underWay.size >= UNDER_WAY;
+    const room = UNDER_WAY + (urgent ? URGENT.extra : 0) - underWay.size;
     if (room <= 0) return "done";
-    const queued = await s.select<{ asset_id: string }>("photos_repair", { not_before: { lte: now } }, { columns: ["asset_id"], orderBy: [["risk", "asc"], ["asset_id", "asc"]], limit: room + underWay.size });
+    const queued = await s.select<{ asset_id: string }>("photos_repair", { not_before: { lte: now }, ...(urgent ? { risk: { lt: URGENT.risk } } : {}) }, { columns: ["asset_id"], orderBy: [["risk", "asc"], ["asset_id", "asc"]], limit: room + underWay.size });
     budget.left -= 4;
     const ids = queued.map((q) => q.asset_id).filter((id) => !underWay.has(id)).slice(0, room);
     if (ids.length === 0) return "done";
@@ -198,13 +221,18 @@ export class PlacementKeeper extends DurableObject<Env> {
         later(id, WAIT.underWay);
         continue;
       }
+      // Nothing to copy from until a connection answers, which starts it again.
+      if ([l.original, ...l.made].some((i) => makeable(i).length && this.silent(layout, i))) {
+        later(id, WAIT.unreachable);
+        continue;
+      }
       if (l.remake && makeable(l.original).length === 0) await this.remake(ctx, l, now);
       const outcome = await this.clear(ctx, layout, l, budget);
       // Something was done for it, so there may be more to do, or it can leave the queue.
       if (outcome === "removed") more = true;
       else later(id, outcome === "stuck" ? (l.original.e.state === "lost" ? WAIT.lost : WAIT.stuck) : WAIT[outcome]);
     }
-    for (const [ms, held] of wait) await s.update("photos_repair", { asset_id: { in: held } }, { not_before: now + ms });
+    for (const [ms, held] of wait) await s.update("photos_repair", { asset_id: { in: held }, updated_at: { lte: now } }, { not_before: now + ms });
     if (wanted.length) {
       await enqueue(this.env, ctx, wanted, "placement");
       budget.left -= 3;
@@ -212,12 +240,22 @@ export class PlacementKeeper extends DurableObject<Env> {
     return more ? "more" : "done";
   }
 
+  /** Copies that others can be made from; not one that is paused, which its owner wants left alone. */
+  private sources(layout: Layout, i: Item): CopyRow[] {
+    const usable = new Set(layout.conns.filter((c) => c.state !== "paused").map((c) => c.id));
+    return i.copies.filter((r) => r.state === "ok" && usable.has(r.connection_id));
+  }
+
+  /** There are copies to copy from, and none of them is on a connection that answers. */
+  private silent(layout: Layout, i: Item): boolean {
+    const from = this.sources(layout, i);
+    return from.length > 0 && from.every((r) => layout.conns.find((c) => c.id === r.connection_id)!.breaker === "open");
+  }
+
   /** The copies to ask for now: the photo's own first, and what was made from it once those are there. */
   private copies(layout: Layout, l: Look): NewTransfer[] {
     const at = new Map(layout.conns.map((c) => [c.id, c]));
-    // From one that answers; not from one that is paused, which its owner wants left alone.
-    const sourceOf = (i: Item): CopyRow | undefined =>
-      i.copies.filter((r) => r.state === "ok" && at.get(r.connection_id) && at.get(r.connection_id)!.state !== "paused").sort((a, b) => Number(at.get(a.connection_id)!.breaker === "open") - Number(at.get(b.connection_id)!.breaker === "open") || (at.get(a.connection_id)!.latencyMs ?? 1e9) - (at.get(b.connection_id)!.latencyMs ?? 1e9))[0];
+    const sourceOf = (i: Item): CopyRow | undefined => this.sources(layout, i).filter((r) => at.get(r.connection_id)!.breaker !== "open").sort((a, b) => (at.get(a.connection_id)!.latencyMs ?? 1e9) - (at.get(b.connection_id)!.latencyMs ?? 1e9))[0];
     const of = (i: Item, name: string, priority: number): NewTransfer[] => {
       const from = sourceOf(i);
       if (!from) return [];

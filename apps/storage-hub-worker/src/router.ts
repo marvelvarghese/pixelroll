@@ -14,7 +14,7 @@ import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, R
 import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
 import { handleTransferAction, handleTransfers, TRANSFER_ACTION_RE, TRANSFERS_RE } from "./transfers.js";
 import { handlePool, handlePools, POOL_RE, POOLS_RE } from "./pools.js";
-import { handlePolicies, handlePolicy, handlePolicyDryRun, POLICIES_RE, POLICY_DRY_RUN_RE, POLICY_RE } from "./policies.js";
+import { handlePolicies, handlePolicy, handlePolicyDryRun, NEW_POLICY_DRY_RUN_RE, POLICIES_RE, POLICY_DRY_RUN_RE, POLICY_RE } from "./policies.js";
 import { handleRepairs, REPAIRS_RE } from "./repairs.js";
 import { wakeKeeper } from "./keeper.js";
 import type { Actor } from "./connections.js";
@@ -35,6 +35,7 @@ const PLACEMENT: [RegExp, Record<string, "read" | "manage">, Handler][] = [
   [POLICIES_RE, { GET: "read", POST: "manage" }, (r, env, org, _id, actor, rid) => handlePolicies(r, env, org, actor, rid)],
   [POLICY_RE, { GET: "read", PATCH: "manage", DELETE: "manage" }, handlePolicy],
   [POLICY_DRY_RUN_RE, { POST: "read" }, handlePolicyDryRun],
+  [NEW_POLICY_DRY_RUN_RE, { POST: "read" }, (r, env, org, _id, actor, rid) => handlePolicyDryRun(r, env, org, null, actor, rid)],
   [REPAIRS_RE, { GET: "read" }, (r, env, org, _id, actor, rid) => handleRepairs(r, env, org, actor, rid)],
 ];
 const CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/([a-z0-9-]{1,40}):connect$/;
