@@ -2,7 +2,7 @@
 //   SCENE=demo PHOTOS=40, freshly started
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { API, AT, PHONE, act, chromium, open } from "./lib.mjs";
+import { API, AT, PHONE, act, chromium, faults, open, settle } from "./lib.mjs";
 
 const ORG = "org_588df0a755204f96a6bf0da326e9daa0";
 const call = async (method, path, body, who = "usr_owner") => {
@@ -217,4 +217,17 @@ test("a press on a photo counts also when its picture comes in between down and 
   await page.mouse.up();
   await page.getByRole("region", { name: "Chosen photos" }).getByText("1 photo").waitFor();
   assert.deepEqual(page.problems, []);
+});
+
+test("a photo whose picture is still being made says so, to a screen reader too", async () => {
+  const page = await open(browser);
+  await page.route(/\/timeline\/buckets\/\d{4}-/, async (r) => {
+    const res = await r.fetch();
+    const j = await res.json();
+    return r.fulfill({ response: res, json: { ...j, data: j.data.map((a, i) => (i === 0 ? { ...a, thumbnail: "pending" } : a)) } });
+  });
+  await page.goto(`${AT}/photos`);
+  await page.getByRole("button", { name: /^Photo, .*, getting ready$/ }).first().waitFor();
+  await settle(page);
+  assert.deepEqual(await faults(page), []);
 });
