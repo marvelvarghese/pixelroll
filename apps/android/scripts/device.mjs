@@ -159,6 +159,8 @@ try {
   sh(`pm clear ${APP}`);
   // A test phone may have no way to the internet, only to this machine: Android is not to look for one.
   sh("settings put global captive_portal_mode 0");
+  // Images made for tests draw nothing otherwise, and the pictures of the pages are empty.
+  quiet(() => sh("setprop debug.hwui.drawing_enabled 1"));
   quiet(() => sh("svc wifi disable; svc data disable; sleep 2; svc wifi enable; svc data enable"));
   for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS"]) quiet(() => sh(`pm grant ${APP} android.permission.${p}`));
   reach();
@@ -274,7 +276,7 @@ try {
       sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
       await page("welcome", "Continue with email");
       await press("Use another server");
-      const typed = async (label, text) => { await press(label); sh("input keyevent MOVE_END"); sh(`input keyevent ${"67 ".repeat(80)}`); sh(`input text '${text}'`); sh("input keyevent 111"); await sleep(800); };
+      const typed = async (label, text, dialog = false) => { await press(label); sh("input keyevent MOVE_END"); sh(`input keyevent ${"67 ".repeat(80)}`); sh(`input text '${text}'`); if (!dialog) sh("input keyevent 111"); await sleep(800); }; // Escape puts the keyboard away, and a dialog too.
       await typed("Server", API);
       await press("Done");
       await typed("Email", "asha@example.com");
@@ -306,7 +308,7 @@ try {
       await press("Album");
       await page("into-album", "New album");
       await press("New album");
-      await typed("Name", "Nepal");
+      await typed("Name", "Nepal", true);
       await press("Done");
       await see("3 added.");
       await press("Albums");
