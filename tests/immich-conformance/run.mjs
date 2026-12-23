@@ -80,6 +80,11 @@ async function main() {
     servers = [made.json.data];
   }
   const server = servers[0];
+  // As the app finds it: without this answer it calls the address with no `/api`.
+  const wellKnown = await fetch(`${server.url}/.well-known/immich`);
+  const said = wellKnown.ok ? String((await wellKnown.json())?.api?.endpoint ?? "") : "";
+  const endpoint = said.startsWith("/") ? server.url + said : said || server.url;
+  check("the app finds the API at the server's address", endpoint === `${server.url}/api`, `${wellKnown.status} ${endpoint}`);
   const base = `${server.url}/api`;
   check("server address is served", (await fetch(`${base}/server/ping`)).ok, base);
 
