@@ -46,6 +46,8 @@ export interface ImmichServerWire {
   customHostname?: HostnameWire | null;
   /** Whether one can be added here at all. */
   customHostnames: boolean;
+  /** The asker is one of its people. */
+  canSignIn: boolean;
   /** The asker may change this server. */
   canManage: boolean;
   createdAt: string;
@@ -121,6 +123,8 @@ async function wire(env: Env, ctx: TenantContext, r: Row, asker: Asker): Promise
     libraryIds: ids,
     libraries: ids.map((id) => ({ id, name: names.get(id) ?? null })),
     customHostnames: hostnamesConfig(env) !== null,
+    // Whoever is not a manager was shown it because they are.
+    canSignIn: everyone || !asker.manager || chosen.some((m) => m.user_id === asker.id),
     canManage: asker.manager,
     createdAt: new Date(r.created_at).toISOString(),
     ...(asker.manager ? { members, devices, customHostname: own } : {}),

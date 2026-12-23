@@ -110,6 +110,7 @@ describe("who may use a server", () => {
     // An admin of the workspace manages it, and still is not one of its people.
     expect((await w.platform(ADMIN, `/${closed.id}`, "PATCH", { name: "Club" })).status).toBe(200);
     expect((await w.platform(ADMIN, `/${closed.id}/app-passwords`, "POST", {})).status).toBe(403);
+    for (const [user, may] of [[ADMIN, false], [ANN, true], [OWNER, true]] as const) expect((await w.platform<{ canSignIn: boolean }>(user, `/${closed.id}`)).body.data.canSignIn).toBe(may);
     const seen = (await w.platform<Server>(OWNER, `/${closed.id}`)).body.data;
     expect(seen.members).toEqual([{ userId: OWNER, role: "admin", chosen: true, email: null }, { userId: ANN, role: "user", chosen: true, email: emailOf(ANN) }]);
     expect(seen.devices).toBe(1);
