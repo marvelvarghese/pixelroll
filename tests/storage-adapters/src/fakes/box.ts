@@ -160,6 +160,9 @@ export function fakeBox(opts: { token: string; total?: number; partSize?: number
       const whole = new Uint8Array(Buffer.concat(s.parts.sort((a, b) => a.offset - b.offset).map((p) => p.body)));
       if (parts.length !== s.parts.length || whole.byteLength !== s.size) return fail(400, "parts_mismatch");
       if (h.get("digest") !== `sha=${sha1(whole, "base64")}`) return fail(412, "digest_mismatch");
+      // Names are unique in a folder, so a new file cannot take one that was taken meanwhile.
+      const no = s.id ? null : refuse(s.parent, s.name, s.size);
+      if (no) return no;
       sessions.delete(sess[1]!);
       const i = s.id ? items.get(s.id)! : make("file", s.name, s.parent);
       i.body = whole;

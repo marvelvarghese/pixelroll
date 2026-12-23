@@ -25,6 +25,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXU-8, camera folders.** A 300 MB video put in a folder on a WebDAV server became one photo in a bucket in 18 seconds, in Cloudflare's runtime, identical byte for byte. It is fetched in parts over as many alarms as it takes, goes on after a failure from where it was, and leaves nothing when the file changes or goes meanwhile.
 - **PXU-8, the 413.** It names the way that works, in words. `docs/large-videos.md` explains it to people.
 - **PXU-8, large copies.** Copies and moves over 2 GB, which the transfer engine refused. Tested by cutting the queue and the session off at each of their first 30 database calls: and by losing the answer to each of a move's last steps: the source goes only when nothing is left that could take the copy away.
+- **PXU-8, nothing is written over.** A copy or move of any size, small ones included, is written only if its name is free at the moment it lands, and is deleted again only if it is still the file we wrote. Otherwise the file is left and the transfer's error says so. Before this, a file that somebody put under the name while a copy ran was lost. Tested with a file that appears just before the last request, on every provider's fake and in two sizes, and the refusal itself on real MinIO, WsgiDAV and Azurite servers. When the answer to that last request is lost, the bytes decide whose file is there. Photo uploads were never affected: their names hold our own ids.
 - **Fixed on the way.** When the transfer queue's loop failed while a file was under way, its retry started the same file a second time beside the first. It waits for what it started now.
 - **PXU-9, videos for an agent.** Jobs with leases, and the routes an agent's server uses. Tested with a stand-in for the agent.
 - **Measured** on one machine, in Cloudflare's runtime (workerd) with Chromium in front and MinIO behind: a 2 GB file from a web page straight to the bucket in 46 seconds, reading back included, and identical byte for byte. 1 GB through PixelRoll to the bucket took 50 seconds, and 1 GB to a WebDAV server 62 seconds, both identical too.
@@ -36,6 +37,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXU-7: the draft against stage.** Connect a storage there, then run `tests/photos-worker/interop/resumable.mjs` against the API and against a virtual Immich server.
 - **PXU-8: a phone's camera upload.** Turn it on in OneDrive or Dropbox, add the folder, and send a video over 100 MB. It needs the accounts of PXH-5 and PXH-6 with full access. Look at whether the cloud's app keeps the original bytes: if it does, the Immich app stops trying to send that video.
 - **PXU-9: a real thumbnail** needs the home agent (PXG-7).
+- **PXU-8: writing over on real accounts.** Dropbox's `add`, Box's answer to a commit under a taken name, and Nextcloud's `Overwrite: F` for chunks follow the documentation or our reading of it, and were not tried on the real thing.
 - **PXU-7: tell Immich and tus-js-client.** `upstream.md` has the text for each. Nothing was sent.
 
 ## Departures from the design
@@ -60,4 +62,6 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - The photo gets its own copies, and the file in the camera folder is not counted as one: its owner may delete it at any time.
 - Nothing runs on a GPU: that would cost money. A video waits for a home agent.
 - A copy from an agent has at most 95 MB, because it arrives in one request.
-- A large copy that turns out damaged at the destination is left there when its transfer fails, because it cannot be told from a file someone else put under that name. A small one is deleted.
+- A large copy that turns out damaged at the destination is left there when its transfer fails, because it cannot be told from a file someone else put under that name. A small one is deleted, if it is still the one we wrote.
+- **A small window remains** where a storage ignores the request not to overwrite. That can be an S3-compatible service (Backblaze B2 does not document the header) or a plain WebDAV server. PixelRoll looks at the name right before the last request, and a file that appears between the two would be written over.
+- On pCloud a copy that meets a taken name lands beside it under another name for a moment, and is then deleted.

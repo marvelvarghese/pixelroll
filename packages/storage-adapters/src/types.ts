@@ -92,6 +92,18 @@ export interface UploadOptions {
   sha256?: string;
   /** Where to write until the file is whole, for storage that needs a second name; the caller clears it away if this is cut off. */
   scratch?: string;
+  /** As for `put`. */
+  exclusive?: boolean;
+}
+
+export interface PutOptions {
+  /**
+   * Only if nothing has this name: otherwise it fails with `conflict` and leaves
+   * what is there. For names a person chose, which others use too. Some storage
+   * cannot be told so, or does not listen (docs/architecture.md), so whoever asks
+   * for it looks just before as well.
+   */
+  exclusive?: boolean;
 }
 
 export interface PresignOptions {
@@ -122,7 +134,7 @@ export interface StorageAdapter {
   /** Connection label, for logs and the replica row. */
   readonly label: string;
   readonly capabilities: AdapterCapabilities;
-  put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject>;
+  put(key: string, body: Uint8Array, contentType: string, opts?: PutOptions): Promise<StoredObject>;
   /** Null when the object does not exist. With a range, the body is exactly those bytes. */
   get(path: string, opts?: GetOptions): Promise<Response | null>;
   head(path: string): Promise<StoredObject | null>;
@@ -186,3 +198,5 @@ export class AdapterError extends Error {
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
 export const defaultFetch: FetchFn = (input, init) => fetch(input, init);
+
+export const nameTaken = (provider: string): AdapterError => new AdapterError(provider, 412, "another file has that name", { code: "conflict" });

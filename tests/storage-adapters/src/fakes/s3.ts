@@ -21,7 +21,7 @@ export interface FakeS3 {
   fetchFn: FetchFn;
 }
 
-export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccessKey?: string; now?: () => number; partsPerPage?: number }): FakeS3 {
+export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccessKey?: string; now?: () => number; partsPerPage?: number; /** Takes no notice of If-None-Match, as some services do. */ deaf?: boolean }): FakeS3 {
   const objects: FakeS3["objects"] = new Map();
   const requests: FakeS3["requests"] = [];
   const uploads: FakeS3["uploads"] = new Map();
@@ -73,6 +73,7 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
     const key = decodeURIComponent(rest.join("/"));
     if (!key) return method === "GET" ? list(url) : xmlError(405, "MethodNotAllowed");
     const o = objects.get(key);
+    const taken = () => !opts.deaf && Boolean(o) && new Headers(init?.headers).get("if-none-match") === "*";
     const meta: Record<string, string> = {};
     h.forEach((v, k) => void (k.startsWith("x-amz-meta-") && (meta[k] = v)));
 
@@ -106,6 +107,8 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
       const parts = listed.map((m) => ({ part: u.parts.get(Number(m[1])), etag: m[2] }));
       if (!parts.length || parts.some((p) => !p.part || md5(p.part) !== p.etag)) return xmlError(400, "InvalidPart");
       if (parts.slice(0, -1).some((p) => p.part!.byteLength < 5 * 1024 * 1024)) return xmlError(400, "EntityTooSmall");
+      // As R2 does: the upload goes with it.
+      if (taken()) return uploads.delete(uploadId), xmlError(412, "PreconditionFailed");
       const body = new Uint8Array(Buffer.concat(parts.map((p) => p.part!)));
       const etag = `${createHash("md5").update(Buffer.concat(parts.map((p) => Buffer.from(p.etag!, "hex")))).digest("hex")}-${parts.length}`;
       objects.set(key, { body, etag, meta: u.meta, at: now() });
@@ -113,6 +116,7 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
       return new Response(`<?xml version="1.0"?><CompleteMultipartUploadResult><Key>${esc(key)}</Key><ETag>&quot;${etag}&quot;</ETag></CompleteMultipartUploadResult>`);
     }
     if (method === "PUT") {
+      if (taken()) return xmlError(412, "PreconditionFailed");
       const body = new Uint8Array(init!.body as Uint8Array);
       objects.set(key, { body, etag: md5(body), meta, at: now() });
       return new Response(null, { headers: { etag: `"${md5(body)}"` } });

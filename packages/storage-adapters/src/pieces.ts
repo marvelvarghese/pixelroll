@@ -53,14 +53,14 @@ export function inPieces(a: StorageAdapter, dropFolder: (dir: string) => Promise
     finish: async (u) => {
       const have = await pieces(u);
       if (have.size === partCount(u)) {
-        const session = u.sizeBytes > PIECE && a.startUpload ? await a.startUpload(u.key, { sizeBytes: u.sizeBytes, contentType: u.contentType, scratch: `${dir(u)}/whole` }) : null;
+        const session = u.sizeBytes > PIECE && a.startUpload ? await a.startUpload(u.key, { sizeBytes: u.sizeBytes, contentType: u.contentType, scratch: `${dir(u)}/whole`, ...(u.exclusive ? { exclusive: true } : {}) }) : null;
         try {
           for (let n = 1; n <= partCount(u); n++) {
             const res = await a.get(have.get(n)!);
             const bytes = res && new Uint8Array(await res.arrayBuffer());
             if (bytes?.byteLength !== partSize(u, n)) throw new AdapterError(a.provider, 502, `piece ${n} came back with ${bytes?.byteLength ?? 0} bytes`, { code: "unavailable" });
             if (session) for (let at = 0; at < bytes.byteLength; at += session.partBytes) await session.write(bytes.subarray(at, at + session.partBytes));
-            else await a.put(u.key, bytes, u.contentType);
+            else await a.put(u.key, bytes, u.contentType, u.exclusive ? { exclusive: true } : {});
           }
           await session?.complete();
         } catch (err) {

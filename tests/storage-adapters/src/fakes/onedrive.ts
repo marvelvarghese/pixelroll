@@ -28,7 +28,7 @@ const fail = (status: number, code: string, headers: Record<string, string> = {}
 
 export function fakeOneDrive(opts: { token: string; total?: number; access?: "app" | "full" }): FakeOneDrive {
   const items = new Map<string, Item>([["ROOT", { id: "ROOT", name: "root", parent: null, body: null }]]);
-  const sessions = new Map<string, { parent: string; name: string; id: string | null; size: number | null; got: Uint8Array[]; at: number }>();
+  const sessions = new Map<string, { parent: string; name: string; id: string | null; size: number | null; got: Uint8Array[]; at: number; only: boolean }>();
   const log: string[] = [];
   let n = 0;
   let epoch = 1;
@@ -112,6 +112,7 @@ export function fakeOneDrive(opts: { token: string; total?: number; access?: "ap
       s.got.push(body);
       s.at = to;
       if (to < size) return Response.json({ nextExpectedRanges: [`${to}-`] }, { status: 202 });
+      if (s.only && child(s.parent, s.name)) return fail(409, "nameAlreadyExists");
       sessions.delete(u.pathname.slice(1));
       return save(s.parent, s.name, new Uint8Array(Buffer.concat(s.got)));
     }
@@ -151,7 +152,9 @@ export function fakeOneDrive(opts: { token: string; total?: number; access?: "ap
       const target = missing ?? (id ? { parent: items.get(id)!.parent!, name: items.get(id)!.name } : null);
       if (!target) return fail(404, "itemNotFound");
       const s = `s${++n}`;
-      sessions.set(s, { ...target, id, size: null, got: [], at: 0 });
+      const only = String(init?.body ?? "").includes('"@microsoft.graph.conflictBehavior":"fail"');
+      if (only && child(target.parent, target.name)) return fail(409, "nameAlreadyExists");
+      sessions.set(s, { ...target, id, size: null, got: [], at: 0, only });
       return Response.json({ uploadUrl: `https://up.1drv.test/${s}` });
     }
     if (!id) return fail(404, "itemNotFound");

@@ -238,3 +238,29 @@ it("does not count a changed source as copied, and says when there is no room", 
   expect(await v.finish()).toMatchObject({ state: "failed", error: expect.stringContaining("quota_exceeded") });
   expect(await errorCode(await v.call("/storage/transfers/trf_00000000000000000000000000:cancel", "POST"))).toEqual([404, "not_found"]);
 });
+
+it.each(["ours", "theirs", "theirs, of another size"])("knows whose file has the name when the answer to putting it there was lost: %s", async (whose) => {
+  // A WebDAV server keeps the pieces after the file is there, so the second try meets it.
+  const w = await world();
+  const s3 = globalThis.fetch;
+  const dav = await w.connectTo("webdav");
+  const files = (dav.fake as unknown as { files: Map<string, { body: Uint8Array; rev: number }> }).files;
+  const key = "PixelRoll/clips/long.mov";
+  const theirs = whose === "theirs" ? sampleBytes(file.byteLength, 64) : new Uint8Array(9);
+  let lost = 0;
+  globalThis.fetch = (async (url: string, i?: RequestInit) => {
+    if (!String(url).startsWith("https://dav.test/")) return s3(url, i);
+    const to = new Headers(i?.headers).get("destination");
+    const publishes = (i?.method === "MOVE" && to?.endsWith("/clips/long.mov")) || (i?.method === "PUT" && String(url).endsWith("/clips/long.mov"));
+    if (!publishes || lost) return dav.fetchFn(url, i);
+    lost++;
+    if (whose === "ours") await dav.fetchFn(url, i);
+    else files.set(key, { body: theirs, rev: 99 });
+    throw new TypeError("connection lost");
+  }) as typeof fetch;
+  await w.start("copy", w.a, { id: dav.id } as StorageConnection);
+  const t = await w.finish(20);
+  expect(lost).toBe(1);
+  expect([t.state, t.error?.split(":")[0] ?? null, sha(files.get(key)!.body)]).toEqual(whose === "ours" ? ["done", null, sha(file)] : ["failed", "name_taken", sha(theirs)]);
+  expect([...files.keys()].filter((k) => k.includes(".pixelroll"))).toEqual([]);
+});

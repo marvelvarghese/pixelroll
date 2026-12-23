@@ -15,6 +15,8 @@ import {
   type StoredObject,
   type UploadOptions,
   type UploadSession,
+  nameTaken,
+  type PutOptions,
 } from "./types.js";
 import { heldFrom, partCount, partSize, type OpenUpload, type ResumableUploads } from "./resumable.js";
 import { inPieces } from "./pieces.js";
@@ -223,13 +225,15 @@ export class BoxAdapter implements StorageAdapter {
     return this.stored(f);
   }
 
-  async put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
-    if (body.byteLength > ONE_REQUEST) return this.sendAll(await this.startUpload(key, { sizeBytes: body.byteLength, contentType }), body);
+  async put(key: string, body: Uint8Array, contentType: string, opts: PutOptions = {}): Promise<StoredObject> {
+    if (body.byteLength > ONE_REQUEST) return this.sendAll(await this.startUpload(key, { sizeBytes: body.byteLength, contentType, ...opts }), body);
     const { dir, name } = this.split(key);
     const res = await this.send(`${UPLOAD}/files/content`, { name, parent: { id: await this.folder(dir) } }, body, contentType);
     const there = res.status === 409 ? conflictOf(await res.clone().text()) : null;
     if (there?.type !== "file") return this.uploaded("upload", res);
     await res.body?.cancel();
+    // Box never writes over a file by its name: that takes its id.
+    if (opts.exclusive) throw nameTaken(this.provider);
     return this.uploaded("upload", await this.send(`${UPLOAD}/files/${this.checkId(there.id)}/content`, { name }, body, contentType));
   }
 
@@ -260,6 +264,7 @@ export class BoxAdapter implements StorageAdapter {
     const there = res.status === 409 ? conflictOf(await res.clone().text()) : null;
     if (there?.type !== "file") return this.opened(res, opts.sizeBytes, true);
     await res.body?.cancel();
+    if (opts.exclusive) throw nameTaken(this.provider);
     return this.session(`${UPLOAD}/files/${this.checkId(there.id)}/upload_sessions`, { file_size: opts.sizeBytes }, opts.sizeBytes, false);
   }
 
@@ -278,7 +283,7 @@ export class BoxAdapter implements StorageAdapter {
       },
       complete: async () => {
         if (at !== all.byteLength) throw new AdapterError(this.provider, 400, "fewer bytes than were announced", { code: "invalid" });
-        return (done = await this.put(key, all, opts.contentType));
+        return (done = await this.put(key, all, opts.contentType, opts));
       },
       abort: async () => {
         if (done) await this.delete(done.path);

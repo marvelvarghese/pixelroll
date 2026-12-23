@@ -17,6 +17,7 @@ import {
   type StoredObject,
   type UploadOptions,
   type UploadSession,
+  type PutOptions,
 } from "./types.js";
 import type { ResumableUploads } from "./resumable.js";
 
@@ -154,35 +155,35 @@ export class DropboxAdapter implements StorageAdapter {
   }
 
   /** `overwrite` needs no lookup first, and `mute` keeps every photo from raising a desktop notification. */
-  private commit(path: string): Record<string, unknown> {
-    return { path, mode: "overwrite", autorename: false, mute: true };
+  private commit(path: string, exclusive = false): Record<string, unknown> {
+    return { path, mode: exclusive ? "add" : "overwrite", autorename: false, mute: true };
   }
 
-  private async write(path: string, body: Uint8Array, what: string): Promise<StoredObject> {
+  private async write(path: string, body: Uint8Array, what: string, exclusive = false): Promise<StoredObject> {
     if (body.byteLength > ONE_REQUEST) {
-      const s = this.session(path);
+      const s = this.session(path, exclusive);
       for (let at = 0; at < body.byteLength; at += PART) await s.write(body.subarray(at, at + PART));
       return s.complete();
     }
     // Dropbox refuses the upload when what arrived does not match the hash.
-    const res = await this.content("files/upload", { ...this.commit(path), content_hash: hashOf("content_hash", body) }, body);
+    const res = await this.content("files/upload", { ...this.commit(path, exclusive), content_hash: hashOf("content_hash", body) }, body);
     if (!res.ok) throw await this.failed(what, res);
     return this.stored((await res.json()) as Meta);
   }
 
-  async put(key: string, body: Uint8Array, _contentType: string): Promise<StoredObject> {
-    return this.write(this.pathFor(key), body, "upload");
+  async put(key: string, body: Uint8Array, _contentType: string, opts: PutOptions = {}): Promise<StoredObject> {
+    return this.write(this.pathFor(key), body, "upload", opts.exclusive);
   }
 
   async overwrite(path: string, body: Uint8Array, _contentType: string): Promise<StoredObject> {
     return this.write(this.checkPath(path), body, "overwrite");
   }
 
-  async startUpload(key: string, _opts: UploadOptions): Promise<UploadSession> {
-    return this.session(this.pathFor(key));
+  async startUpload(key: string, opts: UploadOptions): Promise<UploadSession> {
+    return this.session(this.pathFor(key), opts.exclusive);
   }
 
-  private session(path: string): UploadSession {
+  private session(path: string, exclusive = false): UploadSession {
     let id: string | null = null;
     let offset = 0;
     return {
@@ -200,7 +201,7 @@ export class DropboxAdapter implements StorageAdapter {
       },
       complete: async () => {
         if (id === null) throw new AdapterError(this.provider, 400, "nothing was uploaded", { code: "invalid" });
-        const res = await this.content("files/upload_session/finish", { cursor: { session_id: id, offset }, commit: this.commit(path) }, new Uint8Array());
+        const res = await this.content("files/upload_session/finish", { cursor: { session_id: id, offset }, commit: this.commit(path, exclusive) }, new Uint8Array());
         if (!res.ok) throw await this.failed("finish upload", res);
         return this.stored((await res.json()) as Meta);
       },
@@ -262,12 +263,13 @@ export class DropboxAdapter implements StorageAdapter {
       return (await this.find(u.key))?.sizeBytes === u.sizeBytes ? { bytes: u.sizeBytes, parts: null } : null;
     },
     finish: async (u) => {
-      const res = await this.content("files/upload_session/finish", { cursor: { session_id: u.ref.session, offset: u.sizeBytes }, commit: { ...this.commit(this.pathFor(u.key)), ...(u.exclusive ? { mode: "add" } : {}) } }, new Uint8Array());
+      const res = await this.content("files/upload_session/finish", { cursor: { session_id: u.ref.session, offset: u.sizeBytes }, commit: this.commit(this.pathFor(u.key), u.exclusive) }, new Uint8Array());
       if (res.ok) return this.stored((await res.json()) as Meta);
       const err = await this.failed("finish upload", res);
       // Finished before, and the answer was lost.
       const done = err.code === "not_found" ? await this.find(u.key) : null;
       if (done) return done;
+      if (u.exclusive && err.code === "conflict") throw err;
       throw err.code === "not_found" || err.code === "conflict" ? new AdapterError(this.provider, 400, "upload is not finished", { code: "invalid" }) : err;
     },
     // Dropbox has no call for dropping a session: it shows nowhere, and ends after a week.

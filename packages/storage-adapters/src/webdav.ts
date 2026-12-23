@@ -15,6 +15,8 @@ import {
   type StoredObject,
   type UploadOptions,
   type UploadSession,
+  nameTaken,
+  type PutOptions,
 } from "./types.js";
 import { inPieces } from "./pieces.js";
 import { heldFrom, partCount, partSize, type OpenUpload, type ResumableUploads } from "./resumable.js";
@@ -195,9 +197,9 @@ export class WebDavAdapter implements StorageAdapter {
     return { ...base, sha256, ...(hash ? { verified: true } : {}) };
   }
 
-  private async write(path: string, body: Uint8Array, contentType: string, what: string): Promise<StoredObject> {
+  private async write(path: string, body: Uint8Array, contentType: string, what: string, exclusive = false): Promise<StoredObject> {
     const sha256 = await sha256Hex(body);
-    const put = () => this.send("PUT", this.urlOf(path), { "content-type": contentType, "x-hash": "sha256" }, new Uint8Array(body));
+    const put = () => this.send("PUT", this.urlOf(path), { "content-type": contentType, "x-hash": "sha256", ...(exclusive ? { "if-none-match": "*" } : {}) }, new Uint8Array(body));
     let res = await put();
     // 409 is the standard's "no such folder"; some servers say 404 or 403.
     if (res.status === 409 || res.status === 404 || res.status === 403) {
@@ -205,12 +207,16 @@ export class WebDavAdapter implements StorageAdapter {
       await this.ensureFolders(path);
       res = await put();
     }
+    if (exclusive && res.status === 412) {
+      await res.body?.cancel();
+      throw nameTaken(this.provider);
+    }
     if (!res.ok) throw await this.failed(what, res);
     return this.written(path, res, body.byteLength, sha256);
   }
 
-  async put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
-    return this.write(this.pathFor(key), body, contentType, "upload");
+  async put(key: string, body: Uint8Array, contentType: string, opts: PutOptions = {}): Promise<StoredObject> {
+    return this.write(this.pathFor(key), body, contentType, "upload", opts.exclusive);
   }
 
   async overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
@@ -244,7 +250,11 @@ export class WebDavAdapter implements StorageAdapter {
         await (await upload.finish()).body?.cancel();
         const there = await this.head(temp);
         if (there?.sizeBytes !== sent) throw new AdapterError(this.provider, 502, `the server kept ${there?.sizeBytes ?? 0} of ${sent} bytes`, { code: "unavailable" });
-        const res = await this.send("MOVE", this.urlOf(temp), { destination: this.urlOf(path), overwrite: "T" });
+        const res = await this.send("MOVE", this.urlOf(temp), { destination: this.urlOf(path), overwrite: opts.exclusive ? "F" : "T" });
+        if (opts.exclusive && res.status === 412) {
+          await res.body?.cancel();
+          throw nameTaken(this.provider);
+        }
         if (!res.ok) throw await this.failed("finish upload", res);
         await res.body?.cancel();
         const done = await this.head(path);
@@ -321,7 +331,11 @@ export class WebDavAdapter implements StorageAdapter {
       const have = await this.chunks(u);
       if (have && have.length < partCount(u)) throw new AdapterError(this.provider, 400, `the server holds ${have.length} of ${partCount(u)} chunks`, { code: "invalid" });
       if (have) {
-        const res = await this.send("MOVE", this.chunkFolder(u, "/.file"), { destination: this.urlOf(this.pathFor(u.key)), overwrite: "T", "oc-total-length": String(u.sizeBytes) });
+        const res = await this.send("MOVE", this.chunkFolder(u, "/.file"), { destination: this.urlOf(this.pathFor(u.key)), overwrite: u.exclusive ? "F" : "T", "oc-total-length": String(u.sizeBytes) });
+        if (u.exclusive && res.status === 412) {
+          await res.body?.cancel();
+          throw nameTaken(this.provider);
+        }
         if (!res.ok) throw await this.failed("finish upload", res);
         await res.body?.cancel();
       }

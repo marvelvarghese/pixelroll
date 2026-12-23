@@ -117,6 +117,8 @@ interface Saved {
   claimed: string | null;
   /** Nothing had its name when it was about to be put together, so what is there after that is this. For `exclusive` uploads. */
   publishing: boolean;
+  /** Asked for a second time, so what has the name may be this or what somebody put there in between. Its bytes say; it is never deleted. */
+  unsure?: boolean;
   stored: StoredObject | null;
   /** How far reading back got, for a file that takes several runs. */
   read: { at: number; hashes: Hashes } | null;
@@ -574,6 +576,7 @@ export class UploadSession extends DurableObject<Env> {
       }
     } catch (err) {
       if (err instanceof UploadError) return this.giveUp(s, err.code, err.message);
+      if (s.upload.exclusive && !s.stored && err instanceof AdapterError && err.code === "conflict") return this.giveUp(s, nameTaken().code, nameTaken().message);
       const lasting = err instanceof AdapterError && (err.code === "invalid" || err.code === "not_found");
       // The code only: what a provider answers can hold an address that takes bytes.
       console.warn(JSON.stringify({ level: "warn", msg: "storage.upload_check_failed", upload: this.ctx.id?.name ?? null, tenantId: s.who.tenantId, connectionId: s.who.connectionId, attempt: s.attempts, code: err instanceof AdapterError || err instanceof CustodyError ? err.code : err instanceof Error ? err.name : "unknown" }));
@@ -591,27 +594,36 @@ export class UploadSession extends DurableObject<Env> {
     const kind = adapter.capabilities.checksumKind;
     const ours = s.hashes && s.offset === sizeBytes ? Hashing.from(kind, s.hashes).digests() : null;
     if (!s.stored) {
-      if (s.upload.exclusive && !s.publishing && !uploads.publishesWhole) {
-        if (await adapter.find(s.upload.key)) throw nameTaken();
+      if (s.upload.exclusive && !uploads.publishesWhole) {
+        if (s.publishing) s.unsure = true;
+        else if (await adapter.find(s.upload.key)) throw nameTaken();
         s.publishing = true;
         await this.save();
       }
       // Where the provider wants to be told, and checks it: what was announced will do.
-      s.stored = await uploads.finish(s.upload, ours ?? (s.claimed ? { sha1: s.claimed, own: null } : undefined));
+      s.stored = await uploads.finish(s.upload, ours ?? (s.claimed ? { sha1: s.claimed, own: null } : undefined)).catch(async (err: unknown) => {
+        // The name may be taken by this very file, put there by a call whose answer was lost.
+        const there = s.unsure && err instanceof AdapterError && err.code === "conflict" ? await adapter.find(s.upload.key) : null;
+        if (!there) throw err;
+        // What it was sent in is of no more use, whosever file that is. An exclusive upload's cancel leaves the file.
+        await uploads.cancel(s.upload).catch(() => undefined);
+        return there;
+      });
       await this.save();
     }
     const o = s.stored;
+    if (s.unsure && o.sizeBytes !== sizeBytes) throw nameTaken();
     if (o.sizeBytes !== sizeBytes) throw new UploadError(422, "upload_damaged", `The storage kept ${o.sizeBytes} of ${sizeBytes} bytes`);
 
     let truth: { sha1: string; sha256: string | null };
     const says = ours && (o.verified || o.sha1 === ours.sha1 ? true : ours.own !== null ? provesContent(o, { providerHash: ours.own }) : null);
-    if (says === false) throw new UploadError(422, "upload_damaged", "The storage holds other bytes than were sent");
+    if (says === false) throw s.unsure ? nameTaken() : new UploadError(422, "upload_damaged", "The storage holds other bytes than were sent");
     if (ours && says) truth = ours;
     else if (!ours && o.sha1) truth = { sha1: o.sha1.toLowerCase(), sha256: null };
     else {
       const read = await this.readBack(s, adapter);
       if (!read) return false;
-      if (ours && read.sha256 !== ours.sha256) throw new UploadError(422, "upload_damaged", "The storage holds other bytes than were sent");
+      if (ours && read.sha256 !== ours.sha256) throw s.unsure ? nameTaken() : new UploadError(422, "upload_damaged", "The storage holds other bytes than were sent");
       truth = read;
     }
     if (s.claimed !== null && s.claimed !== truth.sha1) throw new UploadError(422, "checksum_mismatch", "The file that arrived is not the one that was announced");
@@ -668,7 +680,7 @@ export class UploadSession extends DurableObject<Env> {
 
   /** Ends the upload and takes away what the provider holds of it. */
   private async giveUp(s: Saved, code: string, message: string): Promise<void> {
-    if (s.phase === "stored" && s.upload.exclusive) s.remove = s.stored;
+    if (s.phase === "stored" && s.upload.exclusive && !s.unsure) s.remove = s.stored;
     s.phase = "failed";
     s.error = { code, message };
     s.hashes = null;

@@ -180,6 +180,7 @@ export class DriveAdapter implements StorageAdapter {
     return path;
   }
 
+  /** Names are not unique in Drive, so nothing is ever written over by one. */
   async put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
     checkKey(this.provider, key);
     if (body.byteLength > ONE_REQUEST) {
