@@ -4,7 +4,7 @@ import { orgRole } from "../access.js";
 import { AiCustodyError, eraseImportKey, mintGoogleSignIn, startGoogleSignIn, storeImportKey } from "../ai/custody.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse } from "../http.js";
-import { bodyOf, iso, open, openLibrary, pageResponse, type Opened } from "../open.js";
+import { bodyOf, inScope, iso, open, openLibrary, pageResponse, type Opened } from "../open.js";
 import { folderName } from "../storage-names.js";
 import { startImport } from "./engine.js";
 import { bring as uploadInStep, cancelUpload, type UploadRow } from "../uploads.js";
@@ -250,7 +250,7 @@ async function go(o: Opened, id: string, status = 200): Promise<Response> {
 export async function handleImports(env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
-  const rows = await o.s.select<ImportRow>("photos_import", { user_id: actorId }, { orderBy: [["created_at", "desc"]], limit: 50 });
+  const rows = await o.s.select<ImportRow>("photos_import", { user_id: actorId, ...(o.viewer.scope ? { library_id: { in: [...o.viewer.scope] } } : {}) }, { orderBy: [["created_at", "desc"]], limit: 50 });
   return successResponse(await Promise.all(rows.map((r) => importWire(o, r))), requestId);
 }
 
@@ -258,7 +258,7 @@ async function mine(env: Env, org: string, id: string, actorId: string, requestI
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
   const row = await o.s.first<ImportRow>("photos_import", { id, user_id: actorId });
-  return row ? { o, row } : errorResponse("not_found", "No such import", 404, requestId);
+  return row && inScope(o, row.library_id) ? { o, row } : errorResponse("not_found", "No such import", 404, requestId);
 }
 
 export async function handleImport(env: Env, org: string, id: string, actorId: string, requestId: string): Promise<Response> {
