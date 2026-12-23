@@ -27,6 +27,9 @@ export interface Item {
   derivative: { id: string; kind: string; mime: string } | null;
   copies: CopyRow[];
   e: Evaluation;
+  /** Where its copies belong. */
+  groups: CopyGroup[];
+  spread: Spread | null;
   /** Copies whose removal was begun; it is finished before anything else. */
   leaving: CopyRow[];
 }
@@ -35,16 +38,23 @@ export interface Look {
   asset: AssetRow;
   original: Item;
   made: Item[];
+  /** Copies a rebalance wants somewhere else, or gone (`photos_copy_move`). */
+  moves: { replicaId: string; to: string | null; rebalanceId: string }[];
   /** A made file no copy is left of: the pipeline makes it again. */
   remake: boolean;
 }
 
-export const held = (rows: CopyRow[]): HeldCopy[] =>
-  rows.flatMap((r) => (r.state === "ok" || r.state === "missing" || r.state === "suspect" ? [{ id: r.id, connectionId: r.connection_id, state: r.state === "ok" ? ("ok" as const) : ("bad" as const), lockedUntil: r.locked_until }] : []));
+export const held = (rows: CopyRow[], going: ReadonlySet<string> = new Set()): HeldCopy[] =>
+  rows.flatMap((r) => (r.state === "ok" || r.state === "missing" || r.state === "suspect" ? [{ id: r.id, connectionId: r.connection_id, state: r.state === "ok" ? ("ok" as const) : ("bad" as const), lockedUntil: r.locked_until, ...(going.has(r.id) ? { going: true } : {}) }] : []));
 
-const REMOVED = new Set(["draining", "spare", "bad"]);
-/** Copies the keeper takes away by itself; what is merely outside the rules waits for a rebalance. */
-export const removable = (i: Item) => i.e.extra.filter((x) => REMOVED.has(x.why));
+/**
+ * Copies the keeper takes away. A photo's own that is merely outside the rules
+ * stays until a rebalance says it is to go; a made file goes when it is beside
+ * no copy of its photo any more.
+ */
+export const removable = (i: Item, moves: Look["moves"] = []) => i.e.extra.filter((x) => x.why !== "outside" || i.derivative !== null || moves.some((m) => m.replicaId === x.copyId));
+/** Moves that still want their copy made. */
+export const unmade = (l: Look) => l.moves.filter((m) => m.to !== null && !l.original.copies.some((c) => c.connection_id === m.to && c.state === "ok"));
 export const makeable = (i: Item) => i.e.missing.filter((m) => m.target !== null);
 
 export function reasonOf(l: Look): RepairReason | null {
@@ -56,7 +66,7 @@ export function reasonOf(l: Look): RepairReason | null {
     if (e.held >= e.wanted) return "copy_moving";
     return copies.some((c) => c.state === "missing") ? "copy_missing" : copies.some((c) => c.state === "suspect") ? "copy_damaged" : "copy_wanted";
   }
-  if (removable(l.original).length || l.original.leaving.length) return "copy_moving";
+  if (l.moves.length || removable(l.original).length || l.original.leaving.length) return "copy_moving";
   return l.remake || l.made.some((m) => makeable(m).length || removable(m).length || m.leaving.length) ? "thumbnails" : null;
 }
 
@@ -96,18 +106,20 @@ export async function look(env: Env, ctx: TenantContext, layout: Layout, assets:
     s.select<{ id: string; asset_id: string; kind: string; mime: string | null }>("photos_derivative", { asset_id: ids }, { columns: ["id", "asset_id", "kind", "mime"] }),
     albumsOf(s, layout, assets.map((a) => a.id)),
   ]);
+  const moves = await s.select<{ replica_id: string; asset_id: string; to_connection_id: string | null; rebalance_id: string }>("photos_copy_move", { asset_id: ids }, { columns: ["replica_id", "asset_id", "to_connection_id", "rebalance_id"] });
   const files = derived.length ? await s.select<CopyRow>("photos_replica", { derivative_id: { in: derived.map((d) => d.id) } }, { columns: COPY_COLUMNS }) : [];
   return assets.map((asset) => {
     const by = groupsFor(layout.policyOf(asset.library_id), factsOf(asset, albums(asset.id)), layout.pools, layout.conns, now);
     const copies = originals.filter((r) => r.asset_id === asset.id);
-    const original: Item = { derivative: null, copies, e: evaluate(asset.id, asset.size_bytes, held(copies), layout.conns, by.groups, by.spread, now), leaving: copies.filter((c) => c.state === "draining") };
+    const mine = moves.filter((m) => m.asset_id === asset.id && copies.some((c) => c.id === m.replica_id)).map((m) => ({ replicaId: m.replica_id, to: m.to_connection_id, rebalanceId: m.rebalance_id }));
+    const original: Item = { derivative: null, copies, groups: by.groups, spread: by.spread, e: evaluate(asset.id, asset.size_bytes, held(copies, new Set(mine.map((m) => m.replicaId))), layout.conns, by.groups, by.spread, now), leaving: copies.filter((c) => c.state === "draining") };
     const theirs = derived.filter((d) => d.asset_id === asset.id && files.some((f) => f.derivative_id === d.id));
     const made = theirs.map((d): Item => {
       const rows = files.filter((f) => f.derivative_id === d.id);
       const m = madeGroups(layout, asset, albums(asset.id), original, rows, now);
-      return { derivative: { id: d.id, kind: d.kind, mime: d.mime ?? "application/octet-stream" }, copies: rows, e: evaluate(asset.id, rows[0]!.size_bytes, held(rows), layout.conns, m.groups, m.spread, now), leaving: rows.filter((c) => c.state === "draining") };
+      return { derivative: { id: d.id, kind: d.kind, mime: d.mime ?? "application/octet-stream" }, copies: rows, groups: m.groups, spread: m.spread, e: evaluate(asset.id, rows[0]!.size_bytes, held(rows), layout.conns, m.groups, m.spread, now), leaving: rows.filter((c) => c.state === "draining") };
     });
-    return { asset, original, made: made.filter((x) => x.e.state !== "lost"), remake: made.some((x) => x.e.state === "lost") && original.e.state !== "lost" };
+    return { asset, original, moves: mine, made: made.filter((x) => x.e.state !== "lost"), remake: made.some((x) => x.e.state === "lost") && original.e.state !== "lost" };
   });
 }
 

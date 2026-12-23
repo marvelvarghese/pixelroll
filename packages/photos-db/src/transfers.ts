@@ -58,3 +58,12 @@ export async function repairCounts(env: ShardEnv, ctx: TenantContext): Promise<R
   const rows = await indexDb(env, ctx.shardId).prepare("SELECT reason, count(*) AS n FROM photos_repair WHERE tenant_id = ? GROUP BY reason").bind(ctx.tenantId).all<{ reason: string; n: number }>();
   return Object.fromEntries(rows.results.map((r) => [r.reason, r.n]));
 }
+
+/** Why photos with a copy on this connection are waiting in the repair queue, and how many. */
+export async function repairCountsOn(env: ShardEnv, ctx: TenantContext, connectionId: string): Promise<Record<string, number>> {
+  const rows = await indexDb(env, ctx.shardId)
+    .prepare("SELECT q.reason, count(DISTINCT q.asset_id) AS n FROM photos_replica r JOIN photos_repair q ON q.asset_id = r.asset_id AND q.tenant_id = r.tenant_id WHERE r.tenant_id = ? AND r.connection_id = ? AND r.state IN ('ok', 'suspect', 'missing') GROUP BY q.reason")
+    .bind(ctx.tenantId, connectionId)
+    .all<{ reason: string; n: number }>();
+  return Object.fromEntries(rows.results.map((r) => [r.reason, r.n]));
+}

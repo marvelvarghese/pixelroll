@@ -15,6 +15,7 @@ import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
 import { handleTransferAction, handleTransfers, TRANSFER_ACTION_RE, TRANSFERS_RE } from "./transfers.js";
 import { handlePool, handlePools, POOL_RE, POOLS_RE } from "./pools.js";
 import { handlePolicies, handlePolicy, handlePolicyDryRun, POLICIES_RE, POLICY_DRY_RUN_RE, POLICY_RE } from "./policies.js";
+import { handleRebalanceCancel, handleRebalances, POOL_REBALANCE_RE, REBALANCE_CANCEL_RE, REBALANCES_RE } from "./rebalance.js";
 import { handleRepairs, REPAIRS_RE } from "./repairs.js";
 import { handleScrub, handleScrubPage, handleScrubs, SCRUB_PAGE_RE, SCRUB_RE, SCRUBS_RE } from "./scrub.js";
 import { wakeKeeper } from "./keeper.js";
@@ -38,6 +39,9 @@ const PLACEMENT: [RegExp, Record<string, "read" | "manage">, Handler][] = [
   [POLICY_DRY_RUN_RE, { POST: "read" }, handlePolicyDryRun],
   [SCRUBS_RE, { GET: "read", POST: "manage" }, (r, env, org, _id, actor, rid) => handleScrubs(r, env, org, actor, rid)],
   [SCRUB_RE, { GET: "read" }, (_r, env, org, id, actor, rid) => handleScrub(env, org, id, actor, async (ctx) => [...(await viewerOf(env, ctx)).libraries.keys()], rid)],
+  [REBALANCES_RE, { GET: "read", POST: "manage" }, handleRebalances],
+  [POOL_REBALANCE_RE, { POST: "manage" }, handleRebalances],
+  [REBALANCE_CANCEL_RE, { POST: "manage" }, (_r, env, org, id, actor, rid) => handleRebalanceCancel(env, org, id, actor, rid)],
   [REPAIRS_RE, { GET: "read" }, (r, env, org, _id, actor, rid) => handleRepairs(r, env, org, actor, rid)],
 ];
 const CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/([a-z0-9-]{1,40}):connect$/;

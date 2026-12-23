@@ -82,7 +82,7 @@ describe("the rule for a photo", () => {
   it("falls back to the roles when no rule matches", () => {
     const conns = [conn("nas-1"), conn("google-1", { role: "backup" })];
     expect(groupsFor(parsed([{ match: { kind: "raw" }, copies: own }]), photo(), pools, conns, NOW)).toEqual({ groups: [{ from: ["nas-1"], count: 1 }, { from: ["google-1"], count: 1 }], spread: "provider", rule: null });
-    expect(groupsFor(parsed([{ match: { any: true }, copies: [{ pool: "pol_google", count: 2 }], spread: "account" }]), photo(), pools, conns, NOW)).toEqual({ groups: [{ from: ["google-1", "google-2"], count: 2, strategy: "balance" }], spread: "account", rule: 0 });
+    expect(groupsFor(parsed([{ match: { any: true }, copies: [{ pool: "pol_google", count: 2 }], spread: "account" }]), photo(), pools, conns, NOW)).toEqual({ groups: [{ from: ["google-1", "google-2"], count: 2, pool: "pol_google", strategy: "balance" }], spread: "account", rule: 0 });
   });
 
   it("knows which changes to a photo can change its rule", () => {

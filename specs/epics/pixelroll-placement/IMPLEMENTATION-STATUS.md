@@ -8,7 +8,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXP1 — Policy engine and strategies | Built; not yet on stage | |
 | PXP2 — PoolLedger at full breadth | Built; not yet on stage | |
 | PXP3 — Scrub and repair | Built; not yet on stage | |
-| PXP4 — Drain, rebalance and trash | | |
+| PXP4 — Drain, rebalance and trash | Built; not yet on stage | |
 | PXP5 — Protection: Object Lock, erasure coding, encryption | | |
 
 ## As built
@@ -20,9 +20,11 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXP-5, short of copies.** The photo itself (`copies.reason`), `GET …/storage/repairs` and storage health say which photos lack a copy and why. They are seen to at once when there is room, or when a provider answers again.
 - **PXP-6, scrub.** The weekly run asks each provider about each copy, thumbnails too; the daily one reads 0.5% of the photos in full. A checksum that changed is not taken for damage: the file is read, and if it is the photo the new checksum is written down. Runs go page by page, so their length has no limit. `POST …/storage/scrubs` starts one (owners and admins), and signing in to a connection again starts one for its copies. Each copy found missing or damaged is on record with when it was repaired. One email for each run that found something goes to whoever connected the storage, and says so plainly when no good copy of a photo is left.
 - **PXP-7, repair.** What a scrub finds goes into the repair queue: a photo down to its last copy first, favourites before the rest, photos before thumbnails, oldest first. A new copy is written under a new name, proven by the photo's own SHA-256, and only then takes the bad one's place. A source that turns out to be damaged is marked so, and another is used.
+- **PXP-8, draining.** `POST …/connections/{con}/drain` empties a connection; the connection says how many copies are left and what the rest wait for. A copy there goes only after the others were checked at their providers. Removal is refused until nothing counts on the connection. It is marked first and asked about after, so a photo that lands meanwhile stops it. `storage.connection.drained` is said once. A connection whose provider is dead can be drained and removed too; its files are then the owner's. 10,000 copies were drained in 224 seconds against servers in memory, and removal was refused all twenty times it was tried on the way.
+- **PXP-9, rebalancing.** `POST …/storage/rebalances`, or `…/pools/{pol}:rebalance` for one pool. Nothing moves because a connection was added. A connection over 90% full is taken down to 80% by itself. At most 200 copies are on their way at one time, behind every repair, and `:cancel` leaves what has not begun where it is.
 
 ## How it was tested
-On SQLite with both real Workers and their Durable Objects, against S3 servers in memory that can be broken. The keeper's work (filling a backup, scrubbing, repairing, emptying a spare) is stopped at each request and database call in turn, once before it is done and once after it is done but before the answer arrives. Each time, every photo still had a good copy that a row names, and everything was finished afterwards with no file left that nothing names.
+On SQLite with both real Workers and their Durable Objects, against S3 servers in memory that can be broken. The keeper's work (filling a backup, scrubbing, repairing, emptying a spare, draining, rebalancing) is stopped at each request and database call in turn, once before it is done and once after it is done but before the answer arrives. Each time, every photo still had a good copy that a row names, and everything was finished afterwards with no file left that nothing names.
 
 ## Open for the owner
 - **Real accounts.** Stage has no storage connection, so none of this has run against a real provider. With two connections there: add photos, mark a third connection as backup, and see storage health count no photo short and each photo show one more copy.

@@ -87,6 +87,13 @@ export const photosControlManifest: MigrationManifest = {
       description: "What each scrub looked at, and the copies it found missing or damaged",
     },
     {
+      id: "photos_control_012_rebalance",
+      context: "storage",
+      path: "photos-control/012_rebalance/up.sql",
+      checksum: "d06ce1eb1889ff67f8b44bfb086f0c5e8e39ed464a712fdec5446be8d934d371",
+      description: "Rebalancing: what was asked for, how far it is; and when draining began and ended",
+    },
+    {
       id: "photos_control_020_shared_links",
       context: "photos",
       path: "photos-control/020_shared_links/up.sql",
@@ -140,6 +147,13 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/011_pages/up.sql",
       checksum: "cb877e4c460779a74500f96e44ba0e418d75bc3252eb4ddf434431ffed6e8f21",
       description: "Indexes for going over a tenant's photos and copies by id",
+    },
+    {
+      id: "photos_index_012_copy_moves",
+      context: "storage",
+      path: "photos-index/012_copy_moves/up.sql",
+      checksum: "e2a459ea313194c28f3675654c86711645dee0a89f2a02e54bb6ec4d444ad26b",
+      description: "Copies that go once the photo has one somewhere else",
     },
     {
       id: "photos_index_020_asset_media",

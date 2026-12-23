@@ -189,7 +189,7 @@ export function groupsFor(policy: PolicyRules | null, facts: AssetFacts, pools: 
   if (!found) return { groups: roleGroups(conns), spread: "provider", rule: null };
   const { rule, index } = found;
   return {
-    groups: rule.copies.map((c) => ({ from: pools.get(c.pool)?.members ?? [], count: c.count, strategy: pools.get(c.pool)?.strategy ?? "rendezvous" })),
+    groups: rule.copies.map((c) => ({ from: pools.get(c.pool)?.members ?? [], count: c.count, pool: c.pool, strategy: pools.get(c.pool)?.strategy ?? "rendezvous" })),
     spread: rule.spread ?? "provider",
     rule: index,
   };

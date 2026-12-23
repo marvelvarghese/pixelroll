@@ -4,6 +4,7 @@ import { audit } from "./alerts.js";
 import type { Env } from "./env.js";
 import { LedgerError, type ConnectionUsage } from "./ledger.js";
 import { DEFAULT_POOL } from "./placement.js";
+import { beginRebalance } from "./rebalance.js";
 import { ledgerFor } from "./pool-ledger.js";
 
 // Room on a connection, for whoever writes to one (PXP-4): bytes are reserved
@@ -41,13 +42,14 @@ export async function giveBack(env: Env, ctx: TenantContext, connectionId: strin
   if (env.POOL_LEDGER && bytes > 0) await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call({ op: "free", connectionId, bytes }).catch(() => undefined);
 }
 
-/** A connection went over 90% full. Said once, until it is below 85% again. */
+/** A connection went over 90% full. Said once, until it is below 85% again; and copies start to move off it, if they have somewhere to go. */
 export async function highWater(env: Env, ctx: TenantContext, u: ConnectionUsage): Promise<void> {
   const row = await controlScope(env, ctx).first<{ id: string; label: string; provider: string }>("storage_connection", { id: u.connectionId }).catch(() => null);
   if (!row) return;
   await audit(env, ctx, "storage.pool.high_water", row, `Storage connection "${row.label}" is over 90% full`, {
     payload: { usedBytes: u.usedBytes, capBytes: u.capBytes, quotaUsed: u.quotaUsed, quotaTotal: u.quotaTotal },
   });
+  await beginRebalance(env, ctx, { connectionId: u.connectionId }).catch(() => undefined);
 }
 
 export const isFull = (err: unknown): boolean => (err instanceof LedgerError && err.code === "quota_exceeded") || (err instanceof AdapterError && err.code === "quota");

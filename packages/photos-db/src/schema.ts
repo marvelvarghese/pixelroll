@@ -34,6 +34,8 @@ export const CONTROL_TABLES = {
   immich_user: ["tenant_id", "server_id", "user_id", "email", "name", "created_at"],
   immich_api_key: ["id", "tenant_id", "server_id", "user_id", "key_hash", "name", "permissions", "created_at"],
   storage_scrub_run: ["id", "tenant_id", "kind", "started_at", "finished_at", "checked", "ok", "missing", "mismatch", "errors", "repaired"],
+  storage_rebalance: ["id", "tenant_id", "pool_id", "connection_id", "reason", "state", "after_id", "planned", "moved", "bytes", "freed", "asked_by", "started_at", "finished_at"],
+  storage_drain: ["connection_id", "tenant_id", "copies", "started_at", "finished_at"],
   storage_scrub_scope: ["run_id", "tenant_id", "connection_id", "reason", "asked_by"],
   storage_scrub_finding: ["run_id", "replica_id", "tenant_id", "connection_id", "asset_id", "state", "found_at", "repaired_at"],
   storage_transfer_file: [
@@ -64,6 +66,7 @@ export const INDEX_TABLES = {
     "id", "tenant_id", "asset_id", "derivative_id", "connection_id", "path", "provider_checksum", "checksum_kind",
     "sha256", "size_bytes", "state", "locked_until", "shard_index", "encrypted", "verified_at", "created_at",
   ],
+  photos_copy_move: ["replica_id", "tenant_id", "asset_id", "connection_id", "to_connection_id", "rebalance_id", "size_bytes", "created_at"],
   photos_repair: ["asset_id", "tenant_id", "library_id", "risk", "held", "missing", "reason", "attempts", "not_before", "updated_at"],
   photos_album: ["id", "tenant_id", "owner_id", "name", "description", "cover_asset_id", "shared", "created_at", "updated_at"],
   photos_album_asset: ["tenant_id", "album_id", "asset_id", "added_by", "added_at"],

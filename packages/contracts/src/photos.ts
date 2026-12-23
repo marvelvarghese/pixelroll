@@ -2,7 +2,7 @@
 // baseline `{ data, meta }` envelope. The native API is PixelRoll's own; the
 // Immich gateway maps onto it and never changes these shapes (design §5).
 
-import type { RepairReason } from "./placement.js";
+import type { DrainProgress, RepairReason } from "./placement.js";
 
 export interface ProbeResult {
   bound: boolean;
@@ -109,6 +109,8 @@ export interface StorageConnection {
 export interface StorageConnectionDetail extends StorageConnection {
   /** Copies of photos it holds; it can be removed once there are none. */
   copies: number;
+  /** While it is being emptied: how far that is. */
+  drain: DrainProgress | null;
 }
 
 export interface FileIndexStatus {

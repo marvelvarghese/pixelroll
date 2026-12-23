@@ -173,3 +173,33 @@ export interface ScrubRunDetail extends ScrubRun {
   /** Up to 1,000, of photos in the libraries this person is in. */
   findings: { assetId: string; connectionId: string; state: "missing" | "damaged"; repairedAt: string | null }[];
 }
+
+/** Moving copies to where they belong now (`rbl_…`). GET …/storage/rebalances: the last 50, newest first. */
+export interface Rebalance {
+  id: string;
+  /** asked: by a person; high_water: a connection was over 90% full, and is taken down to 80%. */
+  reason: "asked" | "high_water";
+  /** Only copies a rule puts in this pool; null: all. */
+  poolId: string | null;
+  /** The connection copies are moved off; null when they are spread. */
+  connectionId: string | null;
+  state: "running" | "done" | "canceled";
+  /** Copies found to move so far, and how many of them have. */
+  planned: number;
+  moved: number;
+  bytes: number;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+/** On a connection that is being emptied. */
+export interface DrainProgress {
+  startedAt: string;
+  /** Set once it holds no photo any more: it can be removed. */
+  finishedAt: string | null;
+  /** Copies when it began, and now. */
+  copies: number;
+  left: number;
+  /** Photos on it that cannot be moved for now, by why. */
+  waiting: Record<string, number>;
+}

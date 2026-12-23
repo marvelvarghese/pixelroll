@@ -188,6 +188,8 @@ export class TransferQueue extends DurableObject<Env> {
     const s = indexScope(this.env, ctx);
     const at = { asset_id: t.asset_id };
     if (err === null) return void (await s.update("photos_repair", at, { not_before: 0, attempts: 0 }));
+    // It has its copies where they are. Moving one was for the sake of order, and is let be.
+    if (t.kind === "rebalance") await s.delete("photos_copy_move", at);
     // The copy it was made from is not what its row says: the next try uses another.
     const code = err instanceof TransferError ? err.code : null;
     const from = { ...(t.derivative_id ? { derivative_id: t.derivative_id } : at), connection_id: t.from_connection_id, path: t.source_ref, state: "ok" };

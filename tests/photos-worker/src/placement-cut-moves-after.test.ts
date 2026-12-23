@@ -1,0 +1,17 @@
+import { restoreGlobals } from "./hub-world";
+import { drained, draining, rebalanced, rebalancing } from "./placement-cut-moves";
+import { everyCut } from "./placement-cuts";
+
+const realWarn = console.warn;
+beforeEach(() => void (console.warn = () => undefined));
+afterEach(() => {
+  console.warn = realWarn;
+  restoreGlobals();
+});
+
+it("a drain cut after each step empties the connection and loses nothing", async () => {
+  expect(await everyCut(draining, "after", 1, 1, drained)).toBeGreaterThan(40);
+}, 120_000);
+it("a rebalance cut after each step ends, and loses nothing", async () => {
+  expect(await everyCut(rebalancing, "after", 1, 1, rebalanced)).toBeGreaterThan(20);
+}, 120_000);
