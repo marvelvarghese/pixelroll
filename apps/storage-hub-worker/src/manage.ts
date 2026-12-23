@@ -1,17 +1,20 @@
 import type { StorageConnection, StorageConnectionDetail } from "@saas/contracts/photos";
 import { controlScope, indexScope, type TenantContext } from "@saas/photos-db";
 import { audit } from "./alerts.js";
-import { CHECK_KEY, domainOf, domainOfRow, fail, healthOf, ROLES, tenant, toWire, type Actor, type ConnectionRow, type Domain } from "./connections.js";
+import { CHECK_KEY, domainOf, domainOfRow, fail, healthOf, ROLES, tenant, toWire, usageOf, type Actor, type ConnectionRow, type Domain } from "./connections.js";
 import { adapterForRow, CustodyError, mintCredential, revokeCredential, storeCredential } from "./custody.js";
 import type { Env } from "./env.js";
 import { breakerChanged, saveHealth } from "./health.js";
 import { indexer } from "./file-indexer.js";
 import { errorResponse, successResponse } from "./http.js";
+import { wakeKeeper } from "./keeper.js";
 import { manifest, type StorageManifest } from "./manifests.js";
 import { governorOf } from "./objects.js";
+import type { ConnectionUsage } from "./ledger.js";
 import { ledgerFor } from "./pool-ledger.js";
+import { highWater } from "./space.js";
 import { probeConnection } from "./probe.js";
-import { DEFAULT_POOL } from "./store.js";
+import { DEFAULT_POOL } from "./placement.js";
 
 // What an owner or admin does to a connection that exists (PXH-10): change its
 // settings, pause it, give it a new credential, drain it, remove it.
@@ -36,11 +39,11 @@ async function find(env: Env, org: string, connectionId: string, actor: Actor, r
 }
 
 const copiesOn = (env: Env, ctx: TenantContext, connectionId: string): Promise<number> =>
-  indexScope(env, ctx).count("photos_replica", { connection_id: connectionId, state: { in: ["ok", "suspect", "pending"] } });
+  indexScope(env, ctx).count("photos_replica", { connection_id: connectionId, state: { in: ["ok", "suspect", "pending", "draining"] } });
 
 async function wire(env: Env, ctx: TenantContext, connectionId: string): Promise<StorageConnection> {
   const row = (await controlScope(env, ctx).first<ConnectionRow>("storage_connection", { id: connectionId }))!;
-  return toWire(row, await healthOf(env, ctx, connectionId));
+  return toWire(row, await healthOf(env, ctx, connectionId), (await usageOf(env, ctx)).get(connectionId) ?? null);
 }
 
 async function detail(env: Env, ctx: TenantContext, connectionId: string): Promise<StorageConnectionDetail> {
@@ -120,12 +123,13 @@ async function change(request: Request, env: Env, ctx: TenantContext, row: Conne
   if (changed.length) {
     await controlScope(env, ctx).update("storage_connection", { id: row.id }, { ...patch, updated_at: Date.now() });
     if (patch.cap_bytes !== undefined && env.POOL_LEDGER) {
-      const ledger = ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL);
-      const u = await ledger.call<{ usedBytes: number }>({ op: "usage", connectionId: row.id });
-      await ledger.call({ op: "set", connectionId: row.id, capBytes: patch.cap_bytes as number | null, usedBytes: u.usedBytes });
+      const u = await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call<ConnectionUsage>({ op: "set", connectionId: row.id, capBytes: patch.cap_bytes as number | null });
+      if (u.crossed) await highWater(env, ctx, u);
     }
     await audit(env, ctx, "storage.connection.updated", row, `Storage connection "${row.label}" changed`, { actor, requestId, payload: { changed } });
   }
+  // What it is for, or whether it takes files, decides where every photo's copies belong.
+  if (["role", "state", "mode", "cap_bytes", "failure_domain"].some((k) => k in patch)) await wakeKeeper(env, ctx.tenantId, { survey: "connection_changed" });
   // Nobody checked it while it was paused. What is found shows in its health;
   // it is resumed either way.
   if (row.state === "paused" && patch.state === "active") {
@@ -143,6 +147,7 @@ async function remove(env: Env, ctx: TenantContext, org: string, row: Connection
     return errorResponse("policy_invalid", "Make another connection primary first", 409, requestId);
   }
   await scope.update("storage_connection", { id: row.id }, { state: "removed", updated_at: Date.now() });
+  await scope.delete("storage_pool_member", { connection_id: row.id });
   await revokeCredential(env.INTEGRATIONS_WORKER, org, row.integration_ref, requestId).catch(() => undefined);
   await indexer(env, ctx, row.id, { op: "stop" });
   // Nobody is to be written to about a connection that is gone.
@@ -165,6 +170,7 @@ export async function handleDrain(env: Env, org: string, connectionId: string, a
     await controlScope(env, ctx).update("storage_connection", { id: connectionId }, { state: "draining", updated_at: Date.now() });
     await audit(env, ctx, "storage.connection.updated", row, `Storage connection "${row.label}" is being drained`, { actor, requestId, payload: { changed: ["state"], state: "draining" } });
   }
+  await wakeKeeper(env, ctx.tenantId, { survey: "draining" });
   return successResponse(await detail(env, ctx, connectionId), requestId, 202);
 }
 

@@ -11,6 +11,7 @@ import { mediaOf } from "./media.js";
 import { open } from "./open.js";
 import { originalKey } from "./original-key.js";
 import { PIPELINE } from "./pipeline.js";
+import { albumsThatCount, askKeeper, short } from "./placement.js";
 import { sha } from "./store-asset.js";
 import { StorageCallError, storeOriginal, type StoreResult } from "./storage-client.js";
 import { deleteFiles, fileDeletes, mayErase, type Wait } from "./trash.js";
@@ -54,9 +55,12 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   const now = Date.now();
   // A name of its own: the old file stays whole until the new one counts.
   const key = originalKey(assetId, row.taken_at, mime).replace(assetId, `${assetId}-${now.toString(36)}${crypto.randomUUID().slice(0, 8)}`);
+  // For the rules that say where it goes; whether it is still a live photo is looked at again below.
+  const rough = isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : row.kind === "live" ? "live" : "image";
+  const albumIds = await albumsThatCount(env, ctx, s, assetId);
   let stored: StoreResult;
   try {
-    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, requestId);
+    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, { libraryId: row.library_id, kind: rough, mime, ownerId: row.owner_id, takenAt: row.taken_at, favourite: row.favourite === 1, albumIds }, requestId);
   } catch (err) {
     if (err instanceof StorageCallError) return errorResponse(err.code, "Storage did not take the file", err.status, requestId);
     throw err;
@@ -88,6 +92,9 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
         }),
       ),
       s.upsertStatement("photos_job", ["asset_id", "kind"], { asset_id: assetId, kind: PIPELINE, library_id: row.library_id, state: "pending", attempts: 0, reason: null, updated_at: now }),
+      // What was asked for the old file is off; what the new one lacks is asked for.
+      s.deleteStatement("photos_repair", { asset_id: assetId }),
+      ...short(s, row, stored, now),
       change(s, "asset", assetId, "upsert", now, row.library_id),
     ]);
   } catch (err) {
@@ -100,7 +107,8 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
     throw err;
   }
   await startPipeline(env, ctx.tenantId, assetId, now);
+  if (verified < stored.wanted) await askKeeper(env, ctx, requestId);
   wait(deleteFiles(env, ctx, s, 10, requestId));
   const [asset] = await assetViews(s, (await s.select<AssetRow>("photos_asset", { id: assetId })), o.viewer);
-  return successResponse({ asset: { ...asset!, copies: { verified, wanted: stored.wanted } }, duplicate: false, failed: stored.failed } satisfies UploadedAsset, requestId);
+  return successResponse({ asset: asset!, duplicate: false, failed: stored.failed } satisfies UploadedAsset, requestId);
 }

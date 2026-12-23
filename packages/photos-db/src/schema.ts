@@ -24,6 +24,8 @@ export const CONTROL_TABLES = {
   storage_pool: ["id", "tenant_id", "name", "strategy", "created_at"],
   storage_pool_member: ["tenant_id", "pool_id", "connection_id"],
   storage_policy: ["id", "tenant_id", "name", "version", "rules", "created_at"],
+  storage_setting: ["tenant_id", "default_policy_id", "updated_at"],
+  storage_transfer_copy: ["transfer_id", "tenant_id", "asset_id", "derivative_id", "replaces", "checksum_sha1"],
   immich_server: [
     "id", "tenant_id", "name", "slug", "hostname", "custom_hostname", "state", "app_major_pinned", "oauth_enabled",
     "created_by", "created_at", "updated_at",
@@ -67,6 +69,7 @@ export const INDEX_TABLES = {
     "id", "tenant_id", "asset_id", "derivative_id", "connection_id", "path", "provider_checksum", "checksum_kind",
     "sha256", "size_bytes", "state", "locked_until", "shard_index", "encrypted", "verified_at", "created_at",
   ],
+  photos_repair: ["asset_id", "tenant_id", "library_id", "risk", "held", "missing", "reason", "attempts", "not_before", "updated_at"],
   photos_ai_job: [
     "tenant_id", "library_id", "asset_id", "task", "state", "priority", "attempts", "not_before", "error", "model_id",
     "created_at", "updated_at",

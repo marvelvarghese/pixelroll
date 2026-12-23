@@ -2,6 +2,8 @@
 // baseline `{ data, meta }` envelope. The native API is PixelRoll's own; the
 // Immich gateway maps onto it and never changes these shapes (design §5).
 
+import type { RepairReason } from "./placement.js";
+
 export interface ProbeResult {
   bound: boolean;
   ok: boolean;
@@ -25,15 +27,21 @@ export interface PhotosHealth {
   };
 }
 
-/** GET /v1/organizations/{org}/storage/health */
+/**
+ * GET /v1/organizations/{org}/storage/health. `connections`, `replicas` and
+ * `repairs` are null, and `status` is degraded, when they could not be counted:
+ * that is not the same as none, and must not be shown as "all is well".
+ */
 export interface StorageHealth {
   service: "storage-hub-worker";
   environment: string;
   status: "ok" | "degraded";
   controlShard: ProbeResult;
   poolLedger: ProbeResult;
-  connections: { total: number; tripped: number };
-  replicas: { underReplicated: number; lastCopy: number; lost: number };
+  connections: { total: number; tripped: number } | null;
+  replicas: { underReplicated: number; lastCopy: number; lost: number } | null;
+  /** Photos in the repair queue, by why they are there; GET …/storage/repairs lists them. */
+  repairs: { waiting: number; byReason: Partial<Record<RepairReason, number>> } | null;
   lastScrub: { kind: string; startedAt: string; checked: number; missing: number; mismatch: number; repaired: number } | null;
 }
 
@@ -93,6 +101,10 @@ export interface StorageConnection {
   failureDomain: { provider: string | null; location: string | null };
   quotaUsed: number | null;
   quotaTotal: number | null;
+  /** What PixelRoll keeps on it, counted as it is written; null when that is not known. */
+  usedBytes: number | null;
+  /** Over 90% of its own limit or the provider's: new photos go elsewhere while something else can take them. */
+  nearlyFull: boolean;
   state: ConnectionState;
   createdAt: string;
 }
@@ -272,8 +284,8 @@ export interface PhotoAsset {
   visibility: "timeline" | "archive" | "hidden" | "locked";
   trashedAt: string | null;
   replicaState: ReplicaState;
-  /** "2 of 2" */
-  copies: { verified: number; wanted: number };
+  /** "2 of 2"; `reason` (a RepairReason) says why there are fewer than wanted. */
+  copies: { verified: number; wanted: number; reason?: RepairReason };
   createdAt: string;
   /** pending: being made; ready; icon: there is none to make, so the thumbnail route answers with an icon. */
   thumbnail: "pending" | "ready" | "icon";

@@ -1,4 +1,5 @@
 import type { PhotoAsset, PhotoAssetDetail, PhotoReplica } from "@saas/contracts/photos";
+import type { RepairReason } from "@saas/contracts/placement";
 import { isVideoType, offsetMinutes } from "@saas/media";
 import type { IndexScope, Viewer } from "@saas/photos-db";
 import { mediaOf, ofOldFile, type MediaRow } from "./media.js";
@@ -14,7 +15,7 @@ export interface AssetRow {
   geo_lat: number | null; geo_lon: number | null; created_at: number; checksum_sha1: string;
 }
 
-export function assetWire(r: AssetRow, copies: { verified: number; wanted: number }, media?: MediaRow): PhotoAsset {
+export function assetWire(r: AssetRow, copies: PhotoAsset["copies"], media?: MediaRow): PhotoAsset {
   return {
     id: r.id, libraryId: r.library_id, ownerId: r.owner_id, kind: r.kind, mime: r.mime, sizeBytes: r.size_bytes, originalName: r.original_name,
     takenAt: iso(r.taken_at), width: r.width, height: r.height, durationMs: r.duration_ms, favourite: r.favourite === 1, archived: r.archived === 1,
@@ -57,20 +58,22 @@ export async function detailOf(s: IndexScope, r: AssetRow, media: MediaRow | und
   };
 }
 
-export async function copiesOf(s: IndexScope, assetIds: string[]): Promise<Map<string, { verified: number; wanted: number }>> {
-  const out = new Map(assetIds.map((id) => [id, { verified: 0, wanted: 0 }]));
-  if (assetIds.length === 0) return out;
-  const reps = await s.select<{ asset_id: string; state: string }>(
-    "photos_replica",
-    { asset_id: { in: assetIds }, state: { not: "trashed" } },
-    { columns: ["asset_id", "state"] },
-  );
-  for (const r of reps) {
-    const c = out.get(r.asset_id)!;
-    c.wanted++;
-    if (r.state === "ok") c.verified++;
-  }
-  return out;
+/**
+ * How many copies each photo has, and how many it should have. What it should
+ * have is its policy's business (storage-hub-worker), which leaves a row in the
+ * repair queue for each photo that is short; without one, a copy that is known
+ * to be bad is one it should have.
+ */
+export async function copiesOf(s: IndexScope, assetIds: string[]): Promise<Map<string, PhotoAsset["copies"]>> {
+  if (assetIds.length === 0) return new Map();
+  const [reps, short] = await Promise.all([
+    s.select<{ asset_id: string; state: string }>("photos_replica", { asset_id: { in: assetIds }, state: { in: ["ok", "suspect", "missing"] } }, { columns: ["asset_id", "state"] }),
+    s.select<{ asset_id: string; missing: number; reason: RepairReason }>("photos_repair", { asset_id: { in: assetIds }, missing: { gt: 0 } }, { columns: ["asset_id", "missing", "reason"] }),
+  ]);
+  const why = new Map(short.map((r) => [r.asset_id, r]));
+  const out = new Map(assetIds.map((id) => [id, { ok: 0, bad: 0 }]));
+  for (const r of reps) out.get(r.asset_id)![r.state === "ok" ? "ok" : "bad"]++;
+  return new Map([...out].map(([id, { ok, bad }]) => [id, why.has(id) ? { verified: ok, wanted: ok + why.get(id)!.missing, reason: why.get(id)!.reason } : { verified: ok, wanted: ok + bad }]));
 }
 
 /** The stacks these photos are in. A request about some libraries sees only what of a stack is in them. */

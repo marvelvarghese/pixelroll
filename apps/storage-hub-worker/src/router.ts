@@ -1,5 +1,5 @@
 import type { StorageHealth } from "@saas/contracts/photos";
-import { controlScope, indexScope, pingDb, resolveTenant } from "@saas/photos-db";
+import { controlScope, indexScope, pingDb, repairCounts, resolveTenant } from "@saas/photos-db";
 import { requireMember } from "./access.js";
 import { CustodyError, startOAuth } from "./custody.js";
 import { manifest, MANIFESTS } from "./manifests.js";
@@ -13,32 +13,53 @@ import { overLimit } from "./limits.js";
 import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, REAUTH_RE } from "./manage.js";
 import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
 import { handleTransferAction, handleTransfers, TRANSFER_ACTION_RE, TRANSFERS_RE } from "./transfers.js";
+import { handlePool, handlePools, POOL_RE, POOLS_RE } from "./pools.js";
+import { handlePolicies, handlePolicy, handlePolicyDryRun, NEW_POLICY_DRY_RUN_RE, POLICIES_RE, POLICY_DRY_RUN_RE, POLICY_RE } from "./policies.js";
+import { handleRepairs, REPAIRS_RE } from "./repairs.js";
+import { wakeKeeper } from "./keeper.js";
+import type { Actor } from "./connections.js";
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 
 const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/storage\/health$/;
 const DRY_RUN_RE = /^\/v1\/organizations\/([^/]+)\/storage\/placement:dry-run$/;
 const PROVIDERS_RE = /^\/v1\/organizations\/([^/]+)\/storage\/providers$/;
+/** photos-worker: photos in the repair queue want looking at. */
+const WAKE_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/placement:wake$/;
+
+/** Placement's routes: who may use each, by method. Reading is for members, all else for owners and admins. */
+type Handler = (request: Request, env: Env, org: string, id: string, actor: Actor, requestId: string) => Promise<Response>;
+const PLACEMENT: [RegExp, Record<string, "read" | "manage">, Handler][] = [
+  [POOLS_RE, { GET: "read", POST: "manage" }, (r, env, org, _id, actor, rid) => handlePools(r, env, org, actor, rid)],
+  [POOL_RE, { GET: "read", PATCH: "manage", DELETE: "manage" }, handlePool],
+  [POLICIES_RE, { GET: "read", POST: "manage" }, (r, env, org, _id, actor, rid) => handlePolicies(r, env, org, actor, rid)],
+  [POLICY_RE, { GET: "read", PATCH: "manage", DELETE: "manage" }, handlePolicy],
+  [POLICY_DRY_RUN_RE, { POST: "read" }, handlePolicyDryRun],
+  [NEW_POLICY_DRY_RUN_RE, { POST: "read" }, (r, env, org, _id, actor, rid) => handlePolicyDryRun(r, env, org, null, actor, rid)],
+  [REPAIRS_RE, { GET: "read" }, (r, env, org, _id, actor, rid) => handleRepairs(r, env, org, actor, rid)],
+];
 const CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/([a-z0-9-]{1,40}):connect$/;
 
-/** Per-tenant counts for storage health: connections, copies at risk, the last scrub. */
-async function tenantCounts(env: Env, org: string, actorId: string) {
-  if (!env.DB_CONTROL) return null;
+/** Per-tenant counts for storage health: connections, copies at risk, the last scrub. Throws when they cannot be had: that is not none. */
+async function tenantCounts(env: Env, org: string, actorId: string): Promise<Pick<StorageHealth, "connections" | "replicas" | "repairs" | "lastScrub">> {
   const ctx = await resolveTenant(env, org, actorId);
-  if (!ctx) return null;
+  // Photos were never set up here, so there is nothing to count.
+  if (!ctx) return { connections: { total: 0, tripped: 0 }, replicas: { underReplicated: 0, lastCopy: 0, lost: 0 }, repairs: { waiting: 0, byReason: {} }, lastScrub: null };
   const c = controlScope(env, ctx);
   const i = indexScope(env, ctx);
-  const [total, tripped, under, lastCopy, lost, last] = await Promise.all([
+  const [total, tripped, under, lastCopy, lost, byReason, last] = await Promise.all([
     c.count("storage_connection", { state: { not: "removed" } }),
     c.count("storage_connection", { breaker: "open" }),
     i.count("photos_asset", { replica_state: "under", trashed_at: null }),
     i.count("photos_asset", { replica_state: "last_copy", trashed_at: null }),
     i.count("photos_asset", { replica_state: "lost", trashed_at: null }),
+    repairCounts(env, ctx),
     c.first<Record<string, number | string>>("storage_scrub_run", {}, { orderBy: [["started_at", "desc"]] }),
   ]);
   return {
     connections: { total, tripped },
     replicas: { underReplicated: under, lastCopy, lost },
+    repairs: { waiting: Object.values(byReason).reduce((n, x) => n + x, 0), byReason },
     lastScrub: last
       ? { kind: String(last.kind), startedAt: new Date(Number(last.started_at)).toISOString(), checked: Number(last.checked), missing: Number(last.missing), mismatch: Number(last.mismatch), repaired: Number(last.repaired) }
       : null,
@@ -85,6 +106,13 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (obj) return handleObject(request, env, obj[1]!, obj[2]!, requestId);
     const st = STORE_RE.exec(url.pathname);
     if (st) return handleStore(request, env, st[1]!, st[2]!, requestId);
+    const wake = WAKE_RE.exec(url.pathname);
+    if (wake) {
+      if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+      const { survey } = ((await request.json().catch(() => null)) ?? {}) as { survey?: unknown };
+      await wakeKeeper(env, wake[1]!, typeof survey === "string" ? { survey } : {});
+      return successResponse({ woken: true }, requestId);
+    }
     const rf = READ_FIRST_RE.exec(url.pathname);
     if (rf) {
       if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
@@ -101,16 +129,17 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (denied) return denied;
     }
     const [controlShard, poolLedger] = await Promise.all([controlProbe(env), ledgerProbe(env)]);
-    const counts = await tenantCounts(env, health[1]!, actorId ?? "internal").catch(() => null);
+    const counts = await tenantCounts(env, health[1]!, actorId ?? "internal").catch((err: unknown) => {
+      console.warn(JSON.stringify({ level: "warn", msg: "storage.health_not_counted", requestId, error: err instanceof Error ? err.name : "unknown" }));
+      return null;
+    });
     const data: StorageHealth = {
       service: "storage-hub-worker",
       environment: env.ENVIRONMENT,
-      status: controlShard.ok && poolLedger.ok ? "ok" : "degraded",
+      status: controlShard.ok && poolLedger.ok && counts ? "ok" : "degraded",
       controlShard,
       poolLedger,
-      connections: counts?.connections ?? { total: 0, tripped: 0 },
-      replicas: counts?.replicas ?? { underReplicated: 0, lastCopy: 0, lost: 0 },
-      lastScrub: counts?.lastScrub ?? null,
+      ...(counts ?? { connections: null, replicas: null, repairs: null, lastScrub: null }),
     };
     return successResponse(data, requestId);
   }
@@ -131,6 +160,17 @@ export async function route(request: Request, env: Env): Promise<Response> {
     const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, dry[1]!, requestId);
     if (denied) return denied;
     return handleDryRun(env, dry[1]!, actorId, await request.json().catch(() => null), requestId);
+  }
+
+  for (const [ROUTE_RE, needs, handle] of actorId ? PLACEMENT : []) {
+    const m = ROUTE_RE.exec(url.pathname);
+    if (!m) continue;
+    const need = needs[request.method];
+    if (!need) return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    const actor = { id: actorId!, type: request.headers.get("x-actor-subject-type") ?? "user" };
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, m[1]!, requestId, need);
+    if (denied) return denied;
+    return handle(request, env, m[1]!, m[2] ?? "", { ...actor, email: request.headers.get("x-actor-email") || null }, requestId);
   }
 
   const conns = CONNECTIONS_RE.exec(url.pathname);

@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-5
+  title: "Under-replication state and badges"
+spec:
+  goal: "A photo without the copies it should have says so, and why, wherever it is shown."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/placement/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+  doneWhen:
+    - "A photo that cannot reach its copy count is marked with a reason and queued."
+    - "The reason is on the photo, in the repair queue's route and, by count, in storage health."
+    - "The queue names photos only of libraries the person asking is in."
+    - "It is seen to at once when a connection gets room or answers again."
+  gates: []

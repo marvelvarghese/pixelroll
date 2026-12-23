@@ -1,4 +1,4 @@
-import { aiPeople, aiResults, AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, editingOf, indexScope, listTenantIds, newId, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { aiPeople, aiResults, AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, editingOf, indexScope, listTenantIds, newId, noteFilesStatement, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
 import { albumAssetId, changes } from "./changes.js";
@@ -110,22 +110,18 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
   if (all.length === 0) return [];
   const ids = { in: all.map((r) => r.id) };
   const made = { in: (await s.select<{ id: string }>("photos_derivative", { asset_id: ids }, { columns: ["id"] })).map((d) => d.id) };
-  const columns = ["connection_id", "path", "size_bytes"];
-  const [originals, previews] = await Promise.all([s.select<File>("photos_replica", { asset_id: ids }, { columns }), s.select<File>("photos_replica", { derivative_id: made }, { columns })]);
-  // Only originals count against a connection's limit, so only they give bytes back.
-  const files = [...originals, ...previews.map((p) => ({ ...p, size_bytes: 0 }))];
   // People who saw it only in an album hear that the album has it no more.
   const placed = await s.select<{ album_id: string; asset_id: string }>("photos_album_asset", { asset_id: ids }, { columns: ["album_id", "asset_id"] });
   // In the control shard, so not in the same batch: first, because a link must not outlive its photo.
   await controlScope(env, ctx).delete("photos_shared_link_asset", { asset_id: ids });
   await s.atomically([
-    ...fileDeletes(s, files, now),
+    noteFilesStatement(env, ctx, ids.in, now),
     s.deleteStatement("photos_replica", { derivative_id: made }),
     s.deleteStatement("photos_derivative", { id: made }),
     s.deleteStatement("photos_replica", { asset_id: ids }),
     ...(await leaving(s, ids.in, now)),
     s.updateStatement("photos_asset_media", { motion_asset_id: ids }, { motion_asset_id: null }),
-    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_media", "photos_job"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
+    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_media", "photos_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
     ...aiResults(env, ctx).forgetStatements(ids.in),
     ...aiPeople(env, ctx).forgetStatements(all, now),
     s.deleteStatement("photos_asset", { id: ids }),
@@ -154,7 +150,8 @@ export async function deleteFiles(env: Env, ctx: TenantContext, s: IndexScope, m
       // Taken by one runner only, or its bytes would be given back twice.
       if ((await s.update("photos_file_delete", { id: f.id, not_before: f.not_before }, { attempts: f.attempts + 1, not_before: now + RETRY_MS })) === 0) continue;
       try {
-        await deleteObject(hub, ctx.tenantId, f.connection_id, f.path, f.size_bytes, requestId);
+        // A name can be taken again. What a photo now counts on is not deleted for an older one.
+        if ((await s.count("photos_replica", { connection_id: f.connection_id, path: f.path })) === 0) await deleteObject(hub, ctx.tenantId, f.connection_id, f.path, f.size_bytes, requestId);
         done.push(f.id);
       } catch (err) {
         const code = err instanceof StorageCallError ? err.code : "upstream_error";

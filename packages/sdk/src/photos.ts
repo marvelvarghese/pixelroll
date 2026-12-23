@@ -38,6 +38,8 @@ export interface CreateConnectionInput {
   rootPath?: string;
   capBytes?: number | null;
   priority?: number;
+  /** After `place_unknown`: a connection that may reach the same storage does not answer, and a person says this is another place. */
+  separate?: boolean;
 }
 
 export interface UploadResult {
@@ -111,6 +113,11 @@ export class PhotosClient {
   /** GET …/photos/tenants/current */
   current(orgId: string, opts: RequestOptions = {}): Promise<{ tenant: PhotosTenant; libraries: PhotosLibrary[] }> {
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/tenants/current` }, opts);
+  }
+
+  /** PATCH …/photos/libraries/:lib, by its owner: its name, and which storage policy its photos follow (null: the workspace's default). */
+  updateLibrary(orgId: string, libraryId: string, patch: { name?: string; policyId?: string | null }, opts: RequestOptions = {}): Promise<PhotosLibrary> {
+    return this.transport.request({ method: "PATCH", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}`, body: patch }, opts);
   }
 
   /** POST …/photos/libraries/:lib/assets, the file as the body. */

@@ -12,6 +12,7 @@ import { ASSET_ID_RE } from "./open.js";
 import { folderPath } from "./folders.js";
 import { monthFolder, originalKey } from "./original-key.js";
 import { PIPELINE } from "./pipeline.js";
+import { askKeeper, short } from "./placement.js";
 import { StorageCallError, storeOriginal } from "./storage-client.js";
 import { filenameOf, readUpload } from "./upload.js";
 
@@ -61,9 +62,10 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   if (live && !clip) return errorResponse("validation_failed", "x-pixelroll-live-video: a video of yours in this library", 400, requestId);
 
   const assetId = newId("ast", now);
+  const kind = isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : "image";
   let stored;
   try {
-    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, originalKey(assetId, takenAt, mime), bytes, mime, requestId);
+    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, originalKey(assetId, takenAt, mime), bytes, mime, { libraryId, kind, mime, ownerId, takenAt, favourite: favourite === 1 }, requestId);
   } catch (err) {
     if (err instanceof StorageCallError) return errorResponse(err.code, err.code === "no_connections" ? "Add a storage connection before uploading" : "Storage did not take the file", err.status, requestId);
     throw err;
@@ -71,7 +73,6 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   if (stored.copies.length === 0) return errorResponse("under_replicated", "No copy could be written", 502, requestId);
   const verified = stored.copies.length;
   const state = verified >= stored.wanted ? "ok" : verified === 1 ? "last_copy" : "under";
-  const kind = isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : "image";
   try {
     await s.atomically([
       s.insertStatement("photos_asset", {
@@ -88,6 +89,7 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
       ),
       s.insertStatement("photos_asset_folder", { asset_id: assetId, library_id: libraryId, folder: folder ?? monthFolder(takenAt) }),
       s.bucketDelta(libraryId, bucketOf(takenAt), 1),
+      ...short(s, { id: assetId, library_id: libraryId }, stored, now),
       change(s, "asset", assetId, "upsert", now, libraryId),
     ]);
   } catch (err) {
@@ -98,7 +100,8 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   }
   if (clip) await joinLivePhoto(s, { id: assetId, library_id: libraryId, owner_id: ownerId, kind, mime, taken_at: takenAt }, clip, now);
   await startPipeline(env, ctx.tenantId, assetId);
+  if (verified < stored.wanted) await askKeeper(env, ctx, requestId);
   await emit(env, ctx, "photos.asset.created", { kind: "photos_asset", id: assetId }, { assetId, libraryId, kind }, requestId);
   const [asset] = await assetViews(s, [(await s.first<AssetRow>("photos_asset", { id: assetId }))!]);
-  return { asset: { ...asset!, copies: { verified, wanted: stored.wanted } }, duplicate: false, failed: stored.failed };
+  return { asset: asset!, duplicate: false, failed: stored.failed };
 }
