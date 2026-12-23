@@ -16,6 +16,7 @@
     "./projects": "./src/projects.ts",
     "./events": "./src/events.ts",
     "./security-events": "./src/security-events.ts",
+    "./agents": "./src/agents.ts",
     "./api-keys": "./src/api-keys.ts",
     "./service-principal": "./src/service-principal.ts",
     "./config": "./src/config.ts",

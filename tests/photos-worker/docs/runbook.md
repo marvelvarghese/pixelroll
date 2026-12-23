@@ -16,6 +16,10 @@
 
 The storage conformance workflow shows how to start the servers. CI does not run this.
 
+## A real home agent
+
+`node tests/photos-worker/e2e/agent.mjs [--case pairing|network]` builds the agent and runs it as a process against api-edge, storage-hub-worker and photos-worker in workerd: pairing, killing it, a second copy, a cut and a dead line, revoking. It needs Go. CI does not run it.
+
 ## The resumable-upload draft against a server
 
 `tests/photos-worker/interop/resumable.mjs` is a client written from the draft alone. Its first lines show how to point it at a deployed API or at a virtual Immich server. That server needs a connected storage, and the file it sends stays there as a photo.
