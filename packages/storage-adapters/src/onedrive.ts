@@ -18,6 +18,7 @@ import {
   type UploadOptions,
   type UploadSession,
 } from "./types.js";
+import type { OpenUpload, ResumableUploads } from "./resumable.js";
 
 // OneDrive adapter over Microsoft Graph v1.0, for personal and for work or
 // school accounts. A file's `path` is its driveItem id, which survives a
@@ -38,6 +39,8 @@ const DRIVE = `${GRAPH}/me/drive`;
 const APP = `${DRIVE}/special/approot`;
 /** Fragments are multiples of 320 KiB and under 60 MiB. */
 const PART = 32 * 320 * 1024;
+/** What a browser sends at a time: the most that is still under 60 MiB, in whole parts. */
+const DIRECT_FRAGMENT = 5 * PART;
 const ID_RE = /^[A-Za-z0-9!_.-]{1,256}$/;
 const SELECT = "$select=id,name,size,file,folder,parentReference,lastModifiedDateTime";
 
@@ -210,6 +213,76 @@ export class OneDriveAdapter implements StorageAdapter {
       },
     };
   }
+
+  private sessionUrl(u: OpenUpload): string {
+    if (!u.ref.url?.startsWith("https://")) throw new AdapterError(this.provider, 400, "not an upload session", { code: "invalid" });
+    return u.ref.url;
+  }
+
+  /** How far a session is; null when it is not there: done, dropped or too old. */
+  private async sessionBytes(u: OpenUpload): Promise<number | null> {
+    const res = await this.fetchFn(this.sessionUrl(u), { method: "GET" });
+    if (res.status === 404 || res.status === 410) {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.ok) throw await this.failed("upload status", res);
+    const { nextExpectedRanges } = (await res.json()) as { nextExpectedRanges?: string[] };
+    const next = Number(nextExpectedRanges?.[0]?.split("-")[0]);
+    return Number.isFinite(next) ? next : u.sizeBytes;
+  }
+
+  /**
+   * Upload sessions, taken up again by any later call or by a browser: the
+   * address is the permission to write this one file. Each fragment puts off
+   * the session's end. The file appears with the last one, under its key.
+   */
+  readonly resumable: ResumableUploads = {
+    // OneDrive's own limit on one file.
+    maxBytes: 250_000_000_000,
+    open: async (key, opts) => {
+      const res = await this.call(`${this.keyUrl(key)}/createUploadSession`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }),
+      });
+      if (!res.ok) throw await this.failed("start upload", res);
+      const { uploadUrl } = (await res.json()) as { uploadUrl?: string };
+      const u: OpenUpload = { key, sizeBytes: opts.sizeBytes, contentType: opts.contentType, partBytes: PART, ref: { url: uploadUrl ?? "" } };
+      this.sessionUrl(u);
+      return u;
+    },
+    append: async (u, offset, part) => {
+      const end = offset + part.byteLength;
+      const res = await this.fetchFn(this.sessionUrl(u), { method: "PUT", headers: { "content-range": `bytes ${offset}-${end - 1}/${u.sizeBytes}` }, body: new Uint8Array(part) });
+      if (res.ok) {
+        await res.body?.cancel();
+        return u;
+      }
+      const err = await this.failed("upload", res);
+      // 416 is its word for bytes it has; a session that is gone may have ended with them.
+      if (res.status !== 416 && err.code !== "not_found") throw err;
+      const held = await this.resumable.held(u);
+      if (held === null || held.bytes < end) throw err;
+      return u;
+    },
+    held: async (u) => {
+      const bytes = await this.sessionBytes(u);
+      if (bytes !== null) return { bytes, parts: null };
+      return (await this.find(u.key))?.sizeBytes === u.sizeBytes ? { bytes: u.sizeBytes, parts: null } : null;
+    },
+    finish: async (u) => {
+      const o = await this.find(u.key);
+      if (!o) throw new AdapterError(this.provider, 400, `upload is not finished (${(await this.sessionBytes(u)) ?? 0} of ${u.sizeBytes} bytes)`, { code: "invalid" });
+      return o;
+    },
+    cancel: async (u) => {
+      await (await this.fetchFn(this.sessionUrl(u), { method: "DELETE" })).body?.cancel();
+      const o = await this.find(u.key);
+      if (o) await this.delete(o.path);
+    },
+    links: async (u) => ({ kind: "session", url: this.sessionUrl(u), sendBytes: DIRECT_FRAGMENT }),
+  };
 
   /**
    * Graph answers with a redirect to a short-lived address that needs no token.

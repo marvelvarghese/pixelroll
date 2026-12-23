@@ -101,6 +101,7 @@ export function fakeOneDrive(opts: { token: string; total?: number; access?: "ap
       const s = sessions.get(u.pathname.slice(1));
       if (!s) return fail(404, "itemNotFound");
       if (method === "DELETE") return sessions.delete(u.pathname.slice(1)), new Response(null, { status: 204 });
+      if (method === "GET") return Response.json({ expirationDateTime: "2027-01-01T00:00:00Z", nextExpectedRanges: [`${s.at}-`] });
       const m = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(h.get("content-range") ?? "")!;
       const body = new Uint8Array(init!.body as Uint8Array);
       const [from, to, size] = [Number(m[1]), Number(m[2]) + 1, Number(m[3])];
