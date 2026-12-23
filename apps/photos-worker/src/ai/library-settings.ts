@@ -1,12 +1,11 @@
 import { AI_TASKS, isAiTask, type AiLibrarySettings, type AiTask, type AiTaskProgress } from "@saas/contracts/photos-ai";
 import {
-  aiJobs, aiWorks, BUILT_TASKS, controlScope, featuresOf, parseAiConnection, parseAiOptin,
+  aiJobs, aiRoute, aiWorks, BUILT_TASKS, controlScope, featuresOf, parseAiConnection, parseAiOptin,
   type AiConnectionRow, type AiConnectionView, type AiOptin, type TenantContext,
 } from "@saas/photos-db";
 import { errorResponse, successResponse } from "../http.js";
-import { aiRunner } from "./ai-runner.js";
 import { refuseLibrary, type LibraryNeed } from "./library-access.js";
-import { tenantOf } from "./connections.js";
+import { hurry, tenantOf } from "./connections.js";
 import { modelId } from "./providers.js";
 import type { AiRequest } from "./routes.js";
 
@@ -88,10 +87,11 @@ export async function librarySettings(r: AiRequest): Promise<Response> {
   await controlScope(r.env, l.ctx).update("photos_library", { id: l.libraryId }, { ai_optin: JSON.stringify(next.optin) });
 
   const jobs = aiJobs(r.env, l.ctx);
-  const off = AI_TASKS.filter((t) => modelsFor(next, t).length === 0);
+  const off = AI_TASKS.filter((t) => aiRoute(next.optin, next.connections, t).length === 0);
   if (off.length) await jobs.cancel(l.libraryId, off);
-  if (b.scope === "all") for (const t of AI_TASKS) if (!off.includes(t)) await jobs.backfill(l.libraryId, t, "missing", modelsFor(next, t), Date.now());
-  if (off.length < AI_TASKS.length) await aiRunner(r.env, l.ctx.tenantId, { op: "wake" });
+  if (b.scope === "all") for (const t of AI_TASKS) if (modelsFor(next, t).length) await jobs.backfill(l.libraryId, t, "missing", modelsFor(next, t), Date.now());
+  // What waited for one model may go to the one chosen now.
+  if (off.length < AI_TASKS.length) await hurry(r.env, l.ctx);
   return successResponse(await wire(r, next), r.requestId);
 }
 
@@ -107,6 +107,6 @@ export async function reindex(r: AiRequest): Promise<Response> {
   const jobs = aiJobs(r.env, l.ctx);
   const queued: Partial<Record<AiTask, number>> = {};
   for (const t of tasks) queued[t] = await jobs.backfill(l.libraryId, t, b.scope ?? "missing", modelsFor(l, t), Date.now());
-  await aiRunner(r.env, l.ctx.tenantId, { op: "wake" });
+  await hurry(r.env, l.ctx);
   return successResponse({ queued }, r.requestId, 202);
 }

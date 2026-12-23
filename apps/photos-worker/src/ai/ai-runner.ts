@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { aiJobs, contextForTenant } from "@saas/photos-db";
+import { aiJobs, aiResults, contextForTenant } from "@saas/photos-db";
 import type { Env } from "../env.js";
 import { admit, clearPause, monthOf, newGovernor, report, type CallOutcome, type GovernorState, type TripReason } from "./governor.js";
 import { runRound } from "./runner.js";
@@ -12,6 +12,7 @@ import { runRound } from "./runner.js";
 
 export type RunnerOp = { tenantId: string } & (
   | { op: "wake" }
+  | { op: "tend" }
   | { op: "admit"; connectionId: string; cap: number | null }
   | { op: "report"; connectionId: string; outcome: CallOutcome }
   | { op: "fixed"; connectionId: string }
@@ -21,8 +22,6 @@ export type RunnerOp = { tenantId: string } & (
 
 export type Usage = Record<string, { calls: number; tripped: TripReason | null }>;
 
-/** How long one alarm works before it hands over to the next. */
-const WORK_MS = 5 * 60 * 1000;
 const PREFIX = "governor:";
 
 export class AiRunner extends DurableObject<Env> {
@@ -53,18 +52,15 @@ export class AiRunner extends DurableObject<Env> {
     const tenantId = await this.ctx.storage.get<string>("tenant");
     if (!tenantId) return;
     const all = await this.load();
-    const until = Date.now() + WORK_MS;
     try {
-      for (;;) {
-        const { full } = await runRound(this.env, tenantId, {
-          of: (id) => this.of(all, id),
-          // Not awaited: the object holds back anything it sends until this is stored.
-          changed: (id) => void this.ctx.storage.put(PREFIX + id, this.of(all, id)),
-        });
-        await this.save(all);
-        if (!full) break;
-        if (Date.now() > until) return await this.wake();
-      }
+      // One round an alarm: each has its own allowance of time and of database queries.
+      const { full } = await runRound(this.env, tenantId, {
+        of: (id) => this.of(all, id),
+        // Not awaited: the object holds back anything it sends until this is stored.
+        changed: (id) => void this.ctx.storage.put(PREFIX + id, this.of(all, id)),
+      });
+      await this.save(all);
+      if (full) return await this.wake();
       const ctx = await contextForTenant(this.env, tenantId, "durable-object:ai-runner");
       const next = ctx ? await aiJobs(this.env, ctx).nextDue() : null;
       if (next !== null) await this.wake(Math.max(next, Date.now() + 1000));
@@ -84,6 +80,13 @@ export class AiRunner extends DurableObject<Env> {
       case "wake":
         await this.wake();
         return Response.json({ data: { ok: true } });
+      case "tend": {
+        const ctx = await contextForTenant(this.env, op.tenantId, "cron:ai");
+        if (!ctx) return Response.json({ data: { ok: true } });
+        await aiResults(this.env, ctx).sweep();
+        if ((await aiJobs(this.env, ctx).nextDue()) !== null) await this.wake();
+        return Response.json({ data: { ok: true } });
+      }
       case "admit": {
         // A person asked for this one, so a pause does not stop it; the cap does.
         const data = admit(this.of(all, op.connectionId), op.cap, Date.now(), true);

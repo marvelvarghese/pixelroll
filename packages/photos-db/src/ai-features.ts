@@ -46,13 +46,18 @@ export function parseAiConnection(r: AiConnectionRow): AiConnectionView {
   return { ...r, models: JSON.parse(r.models) as AiConnection["models"], tasks: JSON.parse(r.tasks) as AiConnection["tasks"] };
 }
 
-/** The connections that may be asked to do a task for a library now, in order. */
-export function aiWorks(optin: AiOptin, connections: Map<string, AiConnectionView>, task: AiTask): AiConnectionView[] {
+/** The connections a library chose for a task and still has, whether or not they can be asked now. */
+export function aiRoute(optin: AiOptin, connections: Map<string, AiConnectionView>, task: AiTask): AiConnectionView[] {
   if (!optin.optedIn || !BUILT_TASKS.includes(task)) return [];
   return (optin.routes[task] ?? []).flatMap((id) => {
     const c = connections.get(id);
-    return c && c.state === "active" && c.tasks[task]?.ok && optin.consents[id] ? [c] : [];
+    return c && c.state !== "removed" && optin.consents[id] ? [c] : [];
   });
+}
+
+/** Those of them that may be asked to do it now, in order. */
+export function aiWorks(optin: AiOptin, connections: Map<string, AiConnectionView>, task: AiTask): AiConnectionView[] {
+  return aiRoute(optin, connections, task).filter((c) => c.state === "active" && c.tasks[task]?.ok);
 }
 
 export function featuresOf(optins: AiOptin[], connections: Map<string, AiConnectionView>): AiFeatures {

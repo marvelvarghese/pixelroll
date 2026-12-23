@@ -57,9 +57,12 @@ async function probeAll(env: Env, ctx: TenantContext, p: Provider, v: { id: stri
   const ok = found.some(([, f]) => f.status.ok);
   if (ok) await aiRunner(env, ctx.tenantId, { op: "fixed", connectionId: v.id });
   else if (errors[0]) await aiRunner(env, ctx.tenantId, { op: "report", connectionId: v.id, outcome: outcomeOf(errors[0]) });
+  const notNow = (e: unknown) => e instanceof ModelError && (e.code === "unavailable" || e.code === "throttled");
   // Everything it said was "not now": a rented machine that is still starting.
-  const starting = errors.length === found.length && errors.every((e) => e instanceof ModelError && (e.code === "unavailable" || e.code === "throttled"));
-  return { tasks, ok, starting };
+  const starting = errors.length === found.length && errors.every(notNow);
+  /** Tasks this check found out nothing about. */
+  const untold = new Set<string>(found.flatMap(([t, f]) => (f.capped || notNow(f.error) ? [t] : [])));
+  return { tasks, ok, starting, untold };
 }
 
 export async function listProviders(r: AiRequest): Promise<Response> {
@@ -130,11 +133,12 @@ async function recheck(r: AiRequest, ctx: TenantContext, c: AiConnectionView, mo
   if (!p) return;
   const secrets = await mintAiSecrets(r.env.INTEGRATIONS_WORKER, r.org, c.integration_ref, r.requestId);
   const found = await probeAll(r.env, ctx, p, { id: c.id, endpoint: c.endpoint, secrets, models, cap });
-  // A machine that is asleep can still do what it could before.
+  // A machine that is asleep, or a cap that is used up, says nothing about what
+  // it can do, so it can still do what it could before.
   const tasks = Object.fromEntries(
     Object.entries(found.tasks).map(([t, s]) => {
       const before = c.tasks[t as AiTask];
-      return [t, found.starting && before?.ok && before.model === s.model ? before : s];
+      return [t, found.untold.has(t) && before?.ok && before.model === s.model ? { ...before, error: s.error } : s];
     }),
   );
   await controlScope(r.env, ctx).update("photos_ai_connection", { id: c.id }, { tasks: JSON.stringify(tasks), models: JSON.stringify(models), updated_at: Date.now() });
@@ -156,12 +160,16 @@ export async function connection(r: AiRequest): Promise<Response> {
     }
     if (r.request.method === "GET") return await one(r, ctx, id);
     if (r.request.method === "DELETE") {
-      // Results stay: they are the library's, and can be deleted by model.
-      await scope.update("photos_ai_connection", { id }, { state: "removed", updated_at: Date.now() });
+      // Results stay: they are the library's, and can be deleted by model. It
+      // stops at once, but is only gone when its key is, so that removing it
+      // again tries the key again.
+      await scope.update("photos_ai_connection", { id }, { state: "paused", updated_at: Date.now() });
       await revokeAiSecrets(r.env.INTEGRATIONS_WORKER, r.org, c.integration_ref, r.requestId).catch((err: unknown) => {
         if (!(err instanceof AiCustodyError && err.status === 404)) throw err;
       });
+      await scope.update("photos_ai_connection", { id }, { state: "removed", updated_at: Date.now() });
       await aiRunner(r.env, ctx.tenantId, { op: "forget", connectionId: id });
+      await hurry(r.env, ctx);
       return successResponse({ id, state: "removed" }, r.requestId);
     }
 
@@ -190,7 +198,10 @@ export async function connection(r: AiRequest): Promise<Response> {
     await hurry(r.env, ctx);
     return await one(r, ctx, id);
   } catch (err) {
-    if (err instanceof AiCustodyError) return errorResponse(err.status === 404 ? "connection_tripped" : err.code, "The stored key could not be read; add the connection again", err.status === 404 ? 409 : err.status, r.requestId);
+    if (err instanceof AiCustodyError) {
+      if (r.request.method === "DELETE") return errorResponse(err.code, "It is paused, but its key could not be erased yet. Remove it again in a moment.", err.status, r.requestId);
+      return errorResponse(err.status === 404 ? "connection_tripped" : err.code, "The stored key could not be read; add the connection again", err.status === 404 ? 409 : err.status, r.requestId);
+    }
     throw err;
   }
 }

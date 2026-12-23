@@ -75,6 +75,7 @@ export function progressText(p: { queued: number; done: number; failed: number; 
   const parts = [`${p.done.toLocaleString("en-US")} done`];
   if (p.queued) parts.push(`${p.queued.toLocaleString("en-US")} waiting`);
   if (p.failed) parts.push(`${p.failed.toLocaleString("en-US")} failed`);
+  if (p.skipped) parts.push(`${p.skipped.toLocaleString("en-US")} skipped`);
   return parts.join(", ");
 }
 

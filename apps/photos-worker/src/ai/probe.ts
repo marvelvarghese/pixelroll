@@ -44,12 +44,12 @@ export function explain(err: unknown): string {
 export type Spend = () => Promise<boolean>;
 
 /** Tries one task. `spend` counts each call against the monthly cap first. */
-export async function probeTask(p: Provider, endpoint: string, secrets: Record<string, string>, model: string, task: AiTask, spend: Spend, fetchFn?: FetchLike): Promise<{ status: StoredStatus; error: unknown }> {
+export async function probeTask(p: Provider, endpoint: string, secrets: Record<string, string>, model: string, task: AiTask, spend: Spend, fetchFn?: FetchLike): Promise<{ status: StoredStatus; error: unknown; capped?: boolean }> {
   const at = () => new Date().toISOString();
   const jpeg = task === "faces" ? faceSample() : textSample();
   let failure: unknown = null;
   for (let variant = 0; variant < p.variants.length; variant++) {
-    if (!(await spend())) return { status: { ok: false, model, latencyMs: null, error: "The monthly call limit is used up", at: at() }, error: null };
+    if (!(await spend())) return { status: { ok: false, model, latencyMs: null, error: "The monthly call limit is used up", at: at() }, error: null, capped: true };
     const started = Date.now();
     try {
       const answer = await askModel(targetOf(p, endpoint, secrets, model, variant), task, jpeg, fetchFn, PROBE_TIMEOUT_MS);

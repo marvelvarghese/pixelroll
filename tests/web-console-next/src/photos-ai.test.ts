@@ -38,7 +38,7 @@ describe("AI page helpers", () => {
   });
 
   it("reports progress and errors in plain words", () => {
-    expect(progressText({ queued: 1200, done: 3, failed: 0, skipped: 9 })).toBe("3 done, 1,200 waiting");
+    expect(progressText({ queued: 1200, done: 3, failed: 0, skipped: 9 })).toBe("3 done, 1,200 waiting, 9 skipped");
     expect(aiErrorMessage({ code: "connection_check_failed", message: "x", details: { tasks: { caption: "It refused the key", ocr: "It refused the key" } } })).toBe("That model could not be used. It refused the key.");
   });
 });

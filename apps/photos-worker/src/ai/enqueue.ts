@@ -1,6 +1,6 @@
 import type { AiTask } from "@saas/contracts/photos-ai";
 import { AI_TASKS } from "@saas/contracts/photos-ai";
-import { aiJobs, aiResults, aiWorks, contextForTenant, controlScope, indexScope, listTenantIds, parseAiConnection, parseAiOptin, type AiConnectionRow } from "@saas/photos-db";
+import { aiJobs, aiRoute, contextForTenant, controlScope, indexScope, listTenantIds, parseAiConnection, parseAiOptin, type AiConnectionRow } from "@saas/photos-db";
 import type { Env } from "../env.js";
 import { aiRunner } from "./ai-runner.js";
 
@@ -17,9 +17,10 @@ export async function enqueueAi(env: Env, tenantId: string, assetId: string): Pr
   const lib = await control.first<{ ai_optin: string }>("photos_library", { id: asset.library_id }, { columns: ["ai_optin"] });
   const optin = parseAiOptin(lib?.ai_optin);
   if (!optin.optedIn) return [];
-  const rows = await control.select<AiConnectionRow>("photos_ai_connection", { state: "active" });
+  const rows = await control.select<AiConnectionRow>("photos_ai_connection", { state: { not: "removed" } });
   const connections = new Map(rows.map((r) => [r.id, parseAiConnection(r)]));
-  const tasks = AI_TASKS.filter((t) => aiWorks(optin, connections, t).length > 0);
+  // A paused model's photos wait for it.
+  const tasks = AI_TASKS.filter((t) => aiRoute(optin, connections, t).length > 0);
   if (tasks.length === 0) return [];
   await aiJobs(env, ctx).add(asset.library_id, assetId, tasks, Date.now());
   await aiRunner(env, tenantId, { op: "wake" });
@@ -27,19 +28,13 @@ export async function enqueueAi(env: Env, tenantId: string, assetId: string): Pr
 }
 
 /**
- * The cron, for every tenant: drops what is left of photos that were deleted,
- * and wakes the runner if a job waits (an alarm can be lost to a deploy).
+ * The cron: each tenant's runner drops what is left of photos that were
+ * deleted, and wakes if a job waits (an alarm can be lost to a deploy). Each
+ * does it for itself, so many tenants do not share one allowance of queries.
  */
 export async function scheduledAi(env: Env): Promise<void> {
   if (!env.AI_RUNNER) return;
   for (const tenantId of await listTenantIds(env)) {
-    try {
-      const ctx = await contextForTenant(env, tenantId, "cron:ai");
-      if (!ctx) continue;
-      await aiResults(env, ctx).sweep();
-      if ((await aiJobs(env, ctx).nextDue()) !== null) await aiRunner(env, tenantId, { op: "wake" });
-    } catch (err) {
-      console.error(JSON.stringify({ at: "ai.cron", error: err instanceof Error ? err.name : "unknown" }));
-    }
+    await aiRunner(env, tenantId, { op: "tend" }).catch((err: unknown) => console.error(JSON.stringify({ at: "ai.cron", error: err instanceof Error ? err.name : "unknown" })));
   }
 }

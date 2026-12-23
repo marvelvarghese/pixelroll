@@ -87,15 +87,31 @@ export class AiJobs {
     return res.results;
   }
 
-  /** When the next waiting job is due; null when none waits. */
+  /** When there is next something to take: a waiting job, or one whose worker may have vanished. Null when there is neither. */
   async nextDue(): Promise<number | null> {
-    const row = await this.bind("SELECT min(not_before) AS t FROM photos_ai_job WHERE tenant_id = ?1 AND state = 'queued'").first<{ t: number | null }>();
+    const row = await this.bind(
+      "SELECT min(CASE state WHEN 'queued' THEN not_before ELSE updated_at + ?2 + 1 END) AS t FROM photos_ai_job WHERE tenant_id = ?1 AND state IN ('queued', 'running')",
+      STALE_MS,
+    ).first<{ t: number | null }>();
     return row?.t ?? null;
+  }
+
+  /**
+   * Put first in a batch, it undoes the whole batch unless the job is still
+   * being worked on. It is not once its library turned AI off: `cancel` takes
+   * the row away, and an answer that arrives after that is not kept.
+   */
+  stillRunningStatement(j: AiJobRow): D1PreparedStatement {
+    return this.bind("SELECT json(CASE WHEN EXISTS (SELECT 1 FROM photos_ai_job WHERE tenant_id = ?1 AND asset_id = ?2 AND task = ?3 AND state = 'running') THEN '1' ELSE 'no such job' END)", j.asset_id, j.task);
+  }
+
+  async isRunning(j: AiJobRow): Promise<boolean> {
+    return (await this.bind("SELECT 1 AS x FROM photos_ai_job WHERE tenant_id = ?1 AND asset_id = ?2 AND task = ?3 AND state = 'running'", j.asset_id, j.task).first()) !== null;
   }
 
   settleStatement(j: AiJobRow, v: { state: "done" | "failed" | "skipped"; modelId?: string; error?: string }, now: number): D1PreparedStatement {
     return this.bind(
-      "UPDATE photos_ai_job SET state = ?4, model_id = ?5, error = ?6, updated_at = ?7 WHERE tenant_id = ?1 AND asset_id = ?2 AND task = ?3",
+      "UPDATE photos_ai_job SET state = ?4, model_id = ?5, error = ?6, updated_at = ?7 WHERE tenant_id = ?1 AND asset_id = ?2 AND task = ?3 AND state = 'running'",
       j.asset_id,
       j.task,
       v.state,
@@ -108,7 +124,7 @@ export class AiJobs {
   /** Puts a job back for later. `counted` false when nothing was tried, so it is not one of its attempts. */
   async defer(j: AiJobRow, until: number, counted: boolean, error: string, now: number): Promise<void> {
     await this.bind(
-      "UPDATE photos_ai_job SET state = 'queued', not_before = ?4, attempts = max(0, attempts - ?5), error = ?6, updated_at = ?7 WHERE tenant_id = ?1 AND asset_id = ?2 AND task = ?3",
+      "UPDATE photos_ai_job SET state = 'queued', not_before = ?4, attempts = max(0, attempts - ?5), error = ?6, updated_at = ?7 WHERE tenant_id = ?1 AND asset_id = ?2 AND task = ?3 AND state = 'running'",
       j.asset_id,
       j.task,
       until,
@@ -116,6 +132,11 @@ export class AiJobs {
       error,
       now,
     ).run();
+  }
+
+  /** No model can be asked before `until`, so nothing of a library's task is taken before then. */
+  async rest(libraryId: string, task: string, until: number): Promise<void> {
+    await this.bind("UPDATE photos_ai_job SET not_before = ?4 WHERE tenant_id = ?1 AND library_id = ?2 AND task = ?3 AND state = 'queued' AND not_before < ?4", libraryId, task, until).run();
   }
 
   /** Waiting jobs are due now: a connection was fixed, or a cap raised. */

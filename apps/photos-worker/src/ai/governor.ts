@@ -36,6 +36,12 @@ export function newGovernor(now: number): GovernorState {
   return { month: monthOf(now), calls: 0, pausedUntil: 0, reason: null, failures: 0, trips: 0 };
 }
 
+/** Until when no call may go out; 0 when one may. Counts nothing. */
+export function restsUntil(s: GovernorState, cap: number | null, now: number): number {
+  if (cap !== null && (s.month === monthOf(now) ? s.calls : 0) >= cap) return nextMonth(now);
+  return s.pausedUntil > now ? s.pausedUntil : 0;
+}
+
 /** May one call go out now? If so it is counted here, before it is sent, so a cap is never passed. */
 export function admit(s: GovernorState, cap: number | null, now: number, forced = false): Admitted {
   if (s.month !== monthOf(now)) {

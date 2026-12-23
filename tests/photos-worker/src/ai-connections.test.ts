@@ -92,6 +92,21 @@ describe("AI connections", () => {
     expect((await w.api("GET", `/ai/connections/${c.id}`)).status).toBe(404);
   });
 
+  it("a key that could not be erased is tried again: until then the model is paused, not gone", async () => {
+    const w = aiWorld();
+    await w.setup();
+    const c = await connect(w, VLM);
+    const custody = w.env.INTEGRATIONS_WORKER;
+    w.env.INTEGRATIONS_WORKER = { fetch: async () => new Response(null, { status: 503 }) };
+    expect((await w.api("DELETE", `/ai/connections/${c.id}`)).status).toBe(503);
+    expect((await w.api<{ state: string }>("GET", `/ai/connections/${c.id}`)).data.state).toBe("paused");
+    w.env.INTEGRATIONS_WORKER = custody;
+    expect((await w.api("DELETE", `/ai/connections/${c.id}`)).status).toBe(200);
+    expect((await w.api("GET", `/ai/connections/${c.id}`)).status).toBe(404);
+    const [grant] = (await w.platformDb.prepare("SELECT status, envelope FROM integrations_ai_grants").all()).results;
+    expect(grant).toEqual({ status: "revoked", envelope: "{}" });
+  });
+
   it("refuses an address it must not call, before anything is stored or sent", async () => {
     const w = aiWorld();
     await w.setup();

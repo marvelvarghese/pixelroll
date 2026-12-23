@@ -77,11 +77,56 @@ describe("no AI without a model and an opt-in", () => {
     await w.api("PATCH", `/ai/connections/${c.id}`, { state: "paused" });
     await add();
     await w.runner.run();
-    expect([calls.length, (await jobs()).length, (await settings()).features.captions]).toEqual([0, 0, false]);
+    expect([calls.length, (await jobs()).map((j) => j.state), (await settings()).features.captions]).toEqual([0, ["queued"], false]);
     await w.api("PATCH", `/ai/connections/${c.id}`, { state: "active" });
     expect((await settings()).features.captions).toBe(true);
     await w.api("PUT", `/libraries/${libraryId}/ai`, { optedIn: true, routes: {}, acknowledged: [] });
     expect((await on({ acknowledged: [] })).error!.code).toBe("consent_required");
+  });
+
+  /** Does something while the model is thinking about its first photo. */
+  const during = (act: () => Promise<unknown>) => {
+    let first = true;
+    const answer = chat();
+    models.set("llm.test", (async (c: never) => {
+      if (first) [first] = [false, await act()];
+      return answer(c);
+    }) as never);
+  };
+
+  it("removing or pausing the model, or switching off, stops the photos behind the one it has", async () => {
+    for (const how of ["remove", "pause", "off"]) {
+      const { w, on, add, c, libraryId } = await ready();
+      await on();
+      for (let i = 0; i < 12; i++) await add();
+      during(() =>
+        how === "remove" ? w.api("DELETE", `/ai/connections/${c.id}`)
+        : how === "pause" ? w.api("PATCH", `/ai/connections/${c.id}`, { state: "paused" })
+        : w.api("PUT", `/libraries/${libraryId}/ai`, { optedIn: false, routes: {}, acknowledged: [] }),
+      );
+      await w.runner.run();
+      // Three are asked at a time, so those and what they were about to ask had gone.
+      expect([how, calls.length <= 6]).toEqual([how, true]);
+    }
+  });
+
+  it("an answer that comes after AI was switched off is not kept", async () => {
+    const { w, on, add, libraryId, tenantId, jobs } = await ready();
+    await on();
+    await add();
+    during(() => w.api("PUT", `/libraries/${libraryId}/ai`, { optedIn: false, routes: {}, acknowledged: [] }));
+    await w.runner.run();
+    expect([calls.length, await jobs(), await results(w, tenantId)]).toEqual([1, [], []]);
+  });
+
+  it("a photo locked while its preview was read is not sent", async () => {
+    const { w, on, add, tenantId, jobs } = await ready();
+    await on();
+    const id = await add();
+    const hub = w.env.STORAGE_HUB_WORKER as { fetch: (...a: unknown[]) => Promise<Response> };
+    w.env.STORAGE_HUB_WORKER = { fetch: async (...a: unknown[]) => { await (await w.index(tenantId)).update("photos_asset", { id }, { visibility: "locked" }); return hub.fetch(...a); } };
+    await w.runner.run();
+    expect([calls.length, (await jobs())[0]!.state]).toEqual([0, "skipped"]);
   });
 
   it("one library's opt-in is not another's", async () => {
@@ -214,6 +259,53 @@ describe("jobs", () => {
     await w.api("POST", `/ai/connections/${c.id}:probe`);
     await w.runner.run();
     expect((await settings()).progress.caption).toMatchObject({ done: 9, queued: 0 });
+  });
+
+  it("what waits is kept while a model is paused, or checked with its calls used up", async () => {
+    const { w, on, c, add, settings } = await ready(undefined, { monthlyCallCap: 2 });
+    await on();
+    for (let i = 0; i < 20; i++) await add();
+    await w.runner.run();
+    expect((await w.api<AiConnection>("POST", `/ai/connections/${c.id}:probe`)).data.tasks.caption).toMatchObject({ ok: true, error: "The monthly call limit is used up" });
+    await w.api("PATCH", `/ai/connections/${c.id}`, { state: "paused" });
+    await w.runner.run();
+    expect((await settings()).progress.caption).toEqual({ queued: 20, done: 0, failed: 0, skipped: 0 });
+    await w.api("PATCH", `/ai/connections/${c.id}`, { state: "active", monthlyCallCap: null });
+    await w.runner.run();
+    expect((await settings()).progress.caption).toEqual({ queued: 0, done: 20, failed: 0, skipped: 0 });
+  });
+
+  it("a refused key waits too, and nothing is read for photos nobody can be asked about", async () => {
+    const { w, on, c, add, settings } = await ready();
+    await on();
+    models.set("llm.test", () => new Response(null, { status: 401 }));
+    for (let i = 0; i < 30; i++) await add();
+    w.reads.length = 0;
+    await w.runner.run();
+    expect(calls.length).toBeLessThanOrEqual(3);
+    expect(w.reads.length).toBeLessThanOrEqual(3);
+    await w.api("POST", `/ai/connections/${c.id}:probe`);
+    await w.runner.run();
+    models.set("llm.test", chat());
+    await w.api("POST", `/ai/connections/${c.id}:probe`);
+    await w.runner.run();
+    expect((await settings()).progress.caption).toEqual({ queued: 0, done: 30, failed: 0, skipped: 0 });
+  });
+
+  it("a job whose runner died is taken up again, by the alarm or the cron", async () => {
+    const { scheduledAi } = await import("@photos-worker/ai/enqueue");
+    const { w, on, add, tenantId, jobs } = await ready();
+    await on();
+    await add();
+    const s = await w.index(tenantId);
+    await s.update("photos_ai_job", { state: "queued" }, { state: "running", attempts: 1, updated_at: Date.now() });
+    await w.runner.run();
+    expect((await jobs())[0]!.state).toBe("running"); // someone may be at it
+    expect(calls).toHaveLength(0);
+    await s.update("photos_ai_job", { state: "running" }, { updated_at: Date.now() - 21 * 60_000 });
+    await scheduledAi(w.env as never);
+    await w.runner.run();
+    expect((await jobs())[0]!.state).toBe("done");
   });
 
   it("gives up on a photo a model cannot do, after a few tries, but never because a model is down", async () => {
