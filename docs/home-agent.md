@@ -102,6 +102,8 @@ Settings you change later are picked up by themselves within seconds.
 
 Nothing is lost. PixelRoll reads your photos from their other copies, and what should be done at home waits. When the computer is back, it goes on by itself. Keep at least one more copy somewhere else: a photo that is only at home cannot be seen while the computer is off.
 
+After seven days PixelRoll stops counting on the copies there and makes others, if you have storage with room for them: a second backup or a spare. Without any, photos show as short of a copy, and you cannot empty another storage until the computer is back. If it will never be back, open its storage in PixelRoll and choose **Empty it**, then remove it.
+
 ## See how it is
 
 - **Storage → Agents** shows whether it is there, its version and what it offers.
