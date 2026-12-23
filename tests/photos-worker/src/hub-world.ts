@@ -106,8 +106,10 @@ export async function hubWorld() {
       const p = new URL(url).pathname;
       if (p === "/v1/internal/storage-credentials") {
         const ref = `isc_${String(credentials.size + 1).padStart(32, "0")}`;
-        credentials.set(`${b.orgId}:${ref}`, { kind: "s3", provider: b.provider, region: "auto", ...b.credentials });
-        return Response.json({ data: { ref, facts: { endpoint: b.credentials.endpoint, bucket: b.credentials.bucket } } }, { status: 201 });
+        const { endpoint, bucket, region = "auto" } = b.credentials;
+        const facts = { endpoint, bucket, region };
+        credentials.set(`${b.orgId}:${ref}`, { kind: "s3", provider: b.provider, facts, region, ...b.credentials });
+        return Response.json({ data: { ref, facts } }, { status: 201 });
       }
       const [, ref, action] = /storage-credentials\/(isc_\w+)\/(\w+)$/.exec(p)!;
       const c = credentials.get(`${b.orgId}:${ref}`);
@@ -149,16 +151,16 @@ export async function hubWorld() {
   const tenantId = (await control.prepare("SELECT id FROM photos_tenant").first<{ id: string }>())!.id;
 
   let made = 0;
-  const connect = async (over: Record<string, unknown> = {}, actor = "usr_owner"): Promise<StorageConnection> => {
+  const connect = async (over: Record<string, unknown> = {}, actor = "usr_owner", org = ORG): Promise<StorageConnection> => {
     const n = ++made;
-    const res = await call("/storage/connections", "POST", { provider: "s3-compatible", label: `Bucket ${n}`, rootPath: `c${n}`, credentials: { endpoint: `https://s${n}.test`, bucket: "photos", accessKeyId: "AKIAGOOD", secretAccessKey: "secret-secret" }, ...over }, actor);
+    const res = await call("/storage/connections", "POST", { provider: "s3-compatible", label: `Bucket ${n}`, rootPath: `c${n}`, credentials: { endpoint: `https://s${n}.test`, bucket: "photos", accessKeyId: "AKIAGOOD", secretAccessKey: "secret-secret" }, ...over }, actor, org);
     if (res.status !== 201) throw new Error(`connect answered ${res.status}: ${await res.text()}`);
     return data<StorageConnection>(res);
   };
   const events = async (): Promise<{ type: string; actor_id: string; payload: string; org_id: string }[]> =>
     (await (env.PLATFORM_DB as D1Database).prepare("SELECT type, actor_id, payload, org_id FROM events_event_log ORDER BY rowid").all<{ type: string; actor_id: string; payload: string; org_id: string }>()).results;
   const connection = async (id: string): Promise<StorageConnection> => data(await call(`/storage/connections/${id}`));
-  return { env, s3, call, internal, connect, connection, control, tenantId, mail, events, revoked, refuse, governors };
+  return { env, s3, credentials, call, internal, connect, connection, control, tenantId, mail, events, revoked, refuse, governors };
 }
 
 export async function data<T>(r: Response): Promise<T> {

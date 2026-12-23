@@ -1,7 +1,7 @@
 // Pure helpers for the Photos and Storage pages (PX-16). No React, so they
 // are unit-tested in tests/web-console-next.
 
-import type { ConnectionProbeReport, PhotoAsset, StorageConnection, StorageProviderManifest, StorageProviderPreset, TimelineBucket } from "@saas/contracts/photos";
+import type { ConnectionProbe, ConnectionProbeReport, PhotoAsset, StorageConnection, StorageProviderManifest, StorageProviderPreset, TimelineBucket, UpdateConnectionInput } from "@saas/contracts/photos";
 
 export const ROLE_LABEL: Record<StorageConnection["role"], string> = {
   primary: "Primary",
@@ -149,6 +149,90 @@ export function keysCredentials(m: StorageProviderManifest, f: KeysForm): { cred
   return problems.length ? { problems } : { credentials: Object.fromEntries(Object.entries(values).filter(([, v]) => v !== "")) };
 }
 
+/** How a connection is doing, in a word or two. */
+export function connectionStatus(c: StorageConnection): { label: string; tone: "secondary" | "destructive" | "warning" | "success" } {
+  if (c.state === "draining") return { label: "Being emptied", tone: "warning" };
+  if (c.state === "paused") return { label: "Paused", tone: "secondary" };
+  if (c.breaker === "open") return c.breakerReason === "auth" ? { label: "Needs reconnecting", tone: "destructive" } : { label: "Not responding", tone: "destructive" };
+  if (c.breaker === "half_open") return { label: "Trying again", tone: "warning" };
+  return c.healthScore < 0.6 ? { label: "Unreliable", tone: "warning" } : { label: "Healthy", tone: "success" };
+}
+
+/** How full a connection is, against the lower of its limit and what the provider gives. */
+export function spaceOf(c: StorageConnection): { text: string; share: number | null } {
+  const limits = [c.capBytes, c.quotaTotal].filter((n): n is number => n !== null && n > 0);
+  const limit = limits.length ? Math.min(...limits) : null;
+  if (limit === null) return { text: c.quotaUsed === null ? "Not known" : `${formatBytes(c.quotaUsed)} used`, share: null };
+  return { text: `${formatBytes(c.quotaUsed)} of ${formatBytes(limit)}`, share: c.quotaUsed === null ? null : Math.min(1, c.quotaUsed / limit) };
+}
+
+const PROBE_WORDS: Record<ConnectionProbe["kind"], string> = { auth: "its credentials", quota: "its free space", latency: "its speed", write: "a test file" };
+
+/** A connection's checks, newest first: each is several probes made at one moment. */
+export function checksOf(probes: ConnectionProbe[]): { at: string; ok: boolean; text: string }[] {
+  const byTime = new Map<string, ConnectionProbe[]>();
+  for (const p of probes) byTime.set(p.at, [...(byTime.get(p.at) ?? []), p]);
+  return [...byTime].map(([at, all]) => {
+    const failed = all.find((p) => !p.ok);
+    const ms = all.find((p) => p.kind === "latency")?.latencyMs;
+    return { at, ok: !failed, text: failed ? `Failed on ${PROBE_WORDS[failed.kind]}` : ms === undefined ? "Passed" : `Passed, answered in ${ms} ms` };
+  });
+}
+
+/** What can be changed about a connection, as its form holds it. */
+export interface SettingsForm {
+  label: string;
+  role: StorageConnection["role"];
+  mode: StorageConnection["mode"];
+  tier: StorageConnection["tier"];
+  /** In GB, empty for no limit. */
+  capGb: string;
+  priority: string;
+  location: string;
+}
+
+export const MODE_LABEL: Record<StorageConnection["mode"], string> = {
+  rw: "Read and write",
+  append: "Add new files, change none",
+  ro: "Read only",
+  import: "Import from it only",
+};
+
+export const TIER_LABEL: Record<StorageConnection["tier"], string> = { hot: "Fast", warm: "Slower", cold: "Archive" };
+
+const GB = 1024 ** 3;
+
+export const settingsOf = (c: StorageConnection): SettingsForm => ({
+  label: c.label,
+  role: c.role,
+  mode: c.mode,
+  tier: c.tier,
+  capGb: c.capBytes === null ? "" : String(Math.round((c.capBytes / GB) * 100) / 100),
+  priority: String(c.priority),
+  location: c.failureDomain.location ?? "",
+});
+
+/** Only what was changed, or what is wrong with it. */
+export function settingsPatch(c: StorageConnection, f: SettingsForm): { patch: UpdateConnectionInput } | { problems: string[] } {
+  const was = settingsOf(c);
+  const patch: UpdateConnectionInput = {};
+  const problems: string[] = [];
+  if (!f.label.trim()) problems.push("Enter a name.");
+  else if (f.label.trim() !== was.label) patch.label = f.label.trim();
+  if (f.role !== was.role) patch.role = f.role;
+  if (f.mode !== was.mode) patch.mode = f.mode;
+  if (f.tier !== was.tier) patch.tier = f.tier;
+  if (f.priority !== was.priority) patch.priority = Number(f.priority);
+  if (f.capGb.trim() !== was.capGb) {
+    const n = Number(f.capGb.trim().replace(",", "."));
+    if (!f.capGb.trim()) patch.capBytes = null;
+    else if (Number.isFinite(n) && Math.round(n * GB) > 0) patch.capBytes = Math.round(n * GB);
+    else problems.push("The limit is a number of GB, or empty for no limit.");
+  }
+  if (f.location.trim() !== was.location) patch.failureDomain = { location: f.location.trim() || null };
+  return problems.length ? { problems } : { patch };
+}
+
 /** One line for what a connection check found. */
 export function probeSummary(r: ConnectionProbeReport): string {
   if (!r.ok) {
@@ -197,6 +281,12 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
       return "That account is already connected.";
     case "forbidden":
       return "Only an owner or admin of this workspace can change its storage.";
+    case "different_account":
+      return "That works, but it isn't the storage this connection uses. Sign in to the same account, or add it as a new connection.";
+    case "different_access":
+      return "Choose the same access as before, or add it as a new connection.";
+    case "connection_limit_reached":
+      return "You have reached the number of storage connections this server allows. Remove one first.";
     case "not_drained":
       return "This connection still holds copies. Move them off it before removing it.";
     case "policy_invalid":

@@ -1,3 +1,5 @@
+import { photosControlManifest } from "@saas/db/photos-manifest";
+import { d1 } from "./d1-sqlite";
 import { route as hubRoute } from "@storage-hub-worker/router";
 import { adapterFrom, CustodyError, mintCredential } from "@storage-hub-worker/custody";
 import { MANIFESTS, manifest } from "@storage-hub-worker/manifests";
@@ -95,6 +97,7 @@ describe("Google Drive connect", () => {
       ENVIRONMENT: "t",
       MEMBERSHIP_WORKER: membership,
       INTEGRATIONS_WORKER: i,
+      DB_CONTROL: d1(photosControlManifest),
     });
     expect(((await res.json()) as { data: { url: string } }).data.url).toMatch(/^https:\/\/accounts\.google\.com/);
     expect(i.calls).toEqual(["/v1/internal/storage-oauth/google-drive/start"]);
@@ -106,6 +109,7 @@ describe("Google Drive connect", () => {
       ENVIRONMENT: "t",
       MEMBERSHIP_WORKER: membership,
       INTEGRATIONS_WORKER: i,
+      DB_CONTROL: d1(photosControlManifest),
     });
     expect(res.status).toBe(409);
   });

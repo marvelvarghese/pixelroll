@@ -24,6 +24,11 @@ describe("placement: roles make the default rule", () => {
     expect(p).toEqual({ targets: ["r2-a"], wanted: 1, spilled: 0, underReplicated: false });
   });
 
+  it("owes no copy to a connection that is being drained", () => {
+    const p = place("ast_1", 10, [conn("r2-a"), conn("google-a", { role: "backup", state: "draining" })]);
+    expect(p).toEqual({ targets: ["r2-a"], wanted: 1, spilled: 0, underReplicated: false });
+  });
+
   it("adding a backup makes it two, spread across providers", () => {
     const p = place("ast_1", 10, [conn("r2-a"), conn("google-a", { role: "backup" })]);
     expect(p.targets).toEqual(["r2-a", "google-a"]);

@@ -48,7 +48,9 @@
     "stage": {
       "workers_dev": false,
       "vars": {
-        "ENVIRONMENT": "stage"
+        "ENVIRONMENT": "stage",
+        "MAX_CONNECTIONS_PER_USER": "50",
+        "MAX_CONNECTIONS_PER_POOL": "20"
       },
       "d1_databases": [
         {
@@ -126,7 +128,9 @@
     "prod": {
       "workers_dev": false,
       "vars": {
-        "ENVIRONMENT": "prod"
+        "ENVIRONMENT": "prod",
+        "MAX_CONNECTIONS_PER_USER": "50",
+        "MAX_CONNECTIONS_PER_POOL": "20"
       },
       "d1_databases": [
         {

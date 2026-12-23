@@ -1,6 +1,6 @@
 import { contextForTenant, controlScope, type TenantContext } from "@saas/photos-db";
 import { AdapterError, readFirst, type StorageAdapter } from "@saas/storage-adapters";
-import { adapterFrom, CustodyError, mintCredential } from "./custody.js";
+import { adapterForRow, CustodyError, mintCredential } from "./custody.js";
 import type { Env } from "./env.js";
 import { governed, governorFor, runner, type GovernorClient } from "./governed.js";
 import { PRIORITY, type Reported } from "./governor.js";
@@ -49,11 +49,7 @@ export async function connectionAdapter(env: Env, ctx: TenantContext, connection
   const onTransition = (t: NonNullable<Reported["transition"]>) => breakerChanged(env, ctx, row.id, t.to, t.reason);
   let adapter: StorageAdapter;
   try {
-    adapter = adapterFrom(await mintCredential(env.INTEGRATIONS_WORKER, ctx.orgId, row.integration_ref, requestId), {
-      label: row.id,
-      rootPath: row.provider === "google-drive" ? "" : row.root_path,
-      ...(row.provider === "google-drive" ? { folderId: row.root_path } : {}),
-    });
+    adapter = adapterForRow(await mintCredential(env.INTEGRATIONS_WORKER, ctx.orgId, row.integration_ref, requestId), row);
   } catch (err) {
     // The provider took the grant back: no request was made, but the breaker must know.
     if (governor && err instanceof CustodyError && err.code === "connection_tripped") {
