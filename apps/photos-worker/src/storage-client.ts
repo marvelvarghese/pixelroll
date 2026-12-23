@@ -95,10 +95,10 @@ export interface PlacementFacts {
 }
 
 /** Places and writes an asset's original copies (storage-hub chooses where). */
-export async function storeOriginal(hub: Fetcher, tenantId: string, assetId: string, key: string, body: Uint8Array, contentType: string, facts: PlacementFacts, requestId: string): Promise<StoreResult> {
+export async function storeOriginal(hub: Fetcher, tenantId: string, assetId: string, key: string, body: Uint8Array, contentType: string, facts: PlacementFacts, requestId: string, priority?: StoragePriority): Promise<StoreResult> {
   const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/assets/${assetId}:store?key=${encodeURIComponent(key)}&facts=${encodeURIComponent(JSON.stringify(facts))}`, {
     method: "POST",
-    headers: headers(requestId, { "content-type": contentType }),
+    headers: headers(requestId, { "content-type": contentType, ...pace(priority) }),
     body: new Uint8Array(body),
   });
   if (res.status === 502) return ((await res.json()) as { data: StoreResult }).data;

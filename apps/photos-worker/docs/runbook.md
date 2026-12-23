@@ -35,6 +35,8 @@ An icon is not a failure: `details.iconReason` on the asset says why there is no
 
 Its starter sees `problem` in `GET …/photos/imports/{imp}`. While `state` is `running` it goes on by itself: it waits, up to an hour at a time, for storage that does not answer or is paused, and for thumbnails when more than 200 are still to be made in that library. `failed` needs a person: `:resume` goes on where it was and tries failed files again. `library_forbidden` and `not_a_manager`: whoever started it may no longer do so. An import that said nothing for three hours has lost its Workflow and is taken up by the 04:00 UTC cron. The Workflow instance is named `<import id>-<run>-<leg>`; `run` is in the row, and an instance of an older run ends by itself.
 
+For an Immich server: `source_unavailable` is a server that does not answer from the internet, `source_refused` a key that was deleted there or lost a permission, `key_needed` a key erased here because the import had ended. `:resume` takes `{apiKey}` of the same Immich user for the last two. `storage_full` goes on by itself when there is room.
+
 ## Videos wait for a thumbnail
 
 `largeVideos.waiting` in `GET …/photos/jobs` counts videos too large for PixelRoll to make a thumbnail of. They wait for a home agent and are not a fault.

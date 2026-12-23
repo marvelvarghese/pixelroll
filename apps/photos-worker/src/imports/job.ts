@@ -16,6 +16,7 @@ export interface ImportRow {
   run: number;
   waits: number;
   problem: ImportProblem | null;
+  credential_ref: string | null;
   created_at: number;
   updated_at: number;
   finished_at: number | null;
@@ -30,6 +31,7 @@ export interface ItemRow {
   asset_id: string | null;
   attempts: number;
   detail: string | null;
+  upload_id: string | null;
 }
 
 /** Where a phase goes on, and what it counted; each source keeps what it needs. */
@@ -48,14 +50,18 @@ export type Outcome =
   | { next: "more" }
   /** Not now. `progress`: something was done all the same. */
   | { next: "wait"; ms: number; problem?: ImportProblem; progress?: boolean }
+  /** Only a person can help. */
+  | { next: "stop"; problem: ImportProblem }
   /** This phase is over. */
   | { next: "done" };
 
-export interface Source {
-  /** What it needs besides the library: false when the person may no longer use it. */
-  allowed(j: Job): Promise<ImportProblem | "unknown" | null>;
-  /** A page of what there is, as items; changes `j.cursor`. */
-  find(j: Job): Promise<Outcome>;
+/** A source that is ready to be read. */
+export interface Work {
+  /** A page of what there is, as items; changes the job's cursor. */
+  find(): Promise<Outcome>;
   /** Some of what waits. */
-  take(j: Job): Promise<Outcome>;
+  take(): Promise<Outcome>;
 }
+
+/** Makes a source ready for one step, or says why this person cannot use it (any more). `unknown`: nobody could say. */
+export type Source = (j: Job) => Promise<Work | ImportProblem | "unknown">;

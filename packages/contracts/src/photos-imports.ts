@@ -1,7 +1,8 @@
 // Wire types for bringing photos in from where they already are (import design
 // §1, §2), in the baseline `{ data, meta }` envelope.
+import type { StorageManifestField } from "./photos.js";
 
-/** folder: photos on a connection, where they are. The others are added as they are built. */
+/** folder: photos on a connection, where they are. The others are copied into the library's storage. */
 export type ImportKind = "folder" | "immich" | "takeout" | "picker";
 
 export type ImportState =
@@ -22,6 +23,15 @@ export type ImportProblem =
   | "connection_paused"
   | "storage_unavailable"
   | "encryption_required"
+  /** No connection has room, or may be written to. */
+  | "storage_full"
+  | "no_writable_storage"
+  /** The server the photos are on does not answer. */
+  | "source_unavailable"
+  /** It no longer takes the key, or the key may not do what is needed: `:resume` with another. */
+  | "source_refused"
+  /** The key was erased when the import ended: `:resume` with it again. */
+  | "key_needed"
   | "internal_error";
 
 /** Why one file was not added. */
@@ -33,11 +43,17 @@ export type ImportItemReason =
   | "in_use"
   /** The library would not take it; nothing more can be said. */
   | "not_added"
+  /** Another person's, and the import was not asked for those. */
+  | "not_yours"
+  | "unsupported_type"
   | "empty"
   | "source_gone"
   | "source_changed"
+  | "source_unavailable"
   | "scope_insufficient"
   | "storage_unavailable"
+  /** The storage takes no file this large. */
+  | "too_large"
   | "internal_error";
 
 /** POST …/photos/libraries/{lib}/imports. The files of a folder stay where they are and become the photos' first copies. */
@@ -47,7 +63,51 @@ export interface NewFolderImport {
   /** Its path as the connection's files are listed, such as `Pictures/2019`; empty for all of it. */
   folder: string;
 }
-export type NewPhotoImport = NewFolderImport;
+/**
+ * An Immich server's photos, copied into this library with their albums, tags,
+ * favourites, archive, dates, places and descriptions. Nothing on it is changed.
+ */
+export interface NewImmichImport {
+  kind: "immich";
+  /** Its https address, as typed into a browser. */
+  url: string;
+  /** Kept encrypted while the import needs it, and never shown again. */
+  apiKey: string;
+  /** Also albums other people share with the key's owner, with their photos in them. */
+  sharedAlbums?: boolean;
+}
+export type NewPhotoImport = NewFolderImport | NewImmichImport;
+
+/** GET …/photos/imports/sources: what can be imported from, and what each asks for. */
+export interface ImportSourceManifest {
+  kind: ImportKind;
+  displayName: string;
+  fields: StorageManifestField[];
+  /** Things a person may choose; off unless they do. */
+  options: { key: string; label: string; notes: string }[];
+  /** What the key must be allowed to do, and what it may be allowed for more to come along. */
+  permissions: { required: string[]; optional: string[] };
+  notes: string;
+}
+
+/** POST …/photos/libraries/{lib}/imports:check {kind: "immich", url, apiKey}: what an import would find. */
+export interface ImmichCheck {
+  version: string;
+  /** Whose key it is, by name. */
+  user: string;
+  /** Null when the key may not count them. */
+  photos: number | null;
+  videos: number | null;
+  albums: number;
+  /** Optional permissions the key lacks: what they are for stays behind. */
+  missing: string[];
+}
+
+/** POST …/photos/imports/{imp}:resume */
+export interface ResumeImport {
+  /** For an import from a server whose key was erased, or is no longer taken. */
+  apiKey?: string;
+}
 
 export interface ImportCounts {
   /** Photos and videos found so far. */
@@ -69,10 +129,10 @@ export interface PhotoImport {
   id: string;
   libraryId: string;
   kind: ImportKind;
-  source: { connectionId?: string; folder?: string };
+  source: { connectionId?: string; folder?: string; url?: string; sharedAlbums?: boolean };
   state: ImportState;
-  /** find: looking at what there is; take: adding it. Null when it is not running. */
-  phase: "find" | "take" | null;
+  /** find: looking at what there is; take: adding it; sets: albums and tags. Null when it is not running. */
+  phase: "find" | "take" | "sets" | null;
   counts: ImportCounts;
   /** Set while it waits, too: it goes on by itself when `state` is `running`. */
   problem: ImportProblem | null;

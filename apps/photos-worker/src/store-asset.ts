@@ -3,11 +3,12 @@ import { isRawType, isVideoType, typeOf } from "@saas/media";
 import { bucketOf, newId, replicaChecksumKind, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { change } from "./changes.js";
+import type { Edits } from "./edits.js";
 import type { Env } from "./env.js";
 import { emit } from "./events.js";
 import { errorResponse } from "./http.js";
 import { startPipeline } from "./jobs.js";
-import { joinLivePhoto } from "./live.js";
+import { joining } from "./live.js";
 import { ASSET_ID_RE } from "./open.js";
 import { folderPath } from "./folders.js";
 import { monthFolder, originalKey } from "./original-key.js";
@@ -44,6 +45,8 @@ export interface About {
   deviceAssetId: string | null;
   /** Where it goes from the start; the timeline when nothing is said. */
   visibility?: "archive" | "locked";
+  /** What is known better than the file knows it (PXM-3): kept as a person's changes are. */
+  edits?: Edits;
 }
 
 /** What the request says about its file, or why it cannot be taken. */
@@ -145,6 +148,8 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
       // A month counts what its timeline shows.
       s.bucketDelta(libraryId, bucketOf(about.takenAt), about.visibility ? 0 : 1),
       ...lacks,
+      ...(about.edits && Object.keys(about.edits).length ? [s.insertStatement("photos_asset_edit", { asset_id: a.id, edits: JSON.stringify(about.edits), updated_by: ownerId, updated_at: now })] : []),
+      ...(a.clip ? joining(s, { id: a.id, library_id: libraryId, kind }, a.clip, about.visibility === "locked", now) : []),
       ...(a.also ?? []),
       change(s, "asset", a.id, "upsert", now, libraryId),
     ]);
@@ -154,7 +159,6 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
     if (other) return other;
     throw err;
   }
-  if (a.clip) await joinLivePhoto(s, { id: a.id, library_id: libraryId, owner_id: ownerId, kind, mime: about.mime, taken_at: about.takenAt }, a.clip, now);
   await startPipeline(env, ctx.tenantId, a.id);
   if (lacks.length && !a.quiet) await askKeeper(env, ctx, requestId);
   await emit(env, ctx, "photos.asset.created", { kind: "photos_asset", id: a.id }, { assetId: a.id, libraryId, kind }, requestId);

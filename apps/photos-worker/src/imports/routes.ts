@@ -1,28 +1,41 @@
-import type { ImportCounts, ImportItem, ImportItemState, PhotoImport } from "@saas/contracts/photos-imports";
+import type { ImportCounts, ImportItem, ImportItemState, ImportKind, ImportSourceManifest, PhotoImport } from "@saas/contracts/photos-imports";
 import { controlScope, importCounts, newId } from "@saas/photos-db";
 import { orgRole } from "../access.js";
+import { eraseImportKey, storeImportKey } from "../ai/custody.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse } from "../http.js";
 import { bodyOf, iso, open, openLibrary, pageResponse, type Opened } from "../open.js";
 import { folderName } from "../storage-names.js";
 import { startImport } from "./engine.js";
+import { bring as uploadInStep, cancelUpload, type UploadRow } from "../uploads.js";
 import type { FolderSource } from "./folder.js";
-import type { Cursor, ImportRow, ItemRow } from "./job.js";
+import type { ImmichSource } from "./immich.js";
+import { immichAddress } from "./immich-client.js";
+import { checkImmich, IMMICH, type Checked } from "./immich-server.js";
+import { settle } from "./items.js";
+import type { Cursor, ImportRow, ItemRow, Job } from "./job.js";
+import { forgetKey } from "./keys.js";
 
 // Imports (import design §2; PXM-1).
 //
+//   GET  …/photos/imports/sources                what can be imported from, and what each asks for
+//   POST …/photos/libraries/{lib}/imports:check  {kind: "immich", url, apiKey}: what is there
 //   POST …/photos/libraries/{lib}/imports        {kind: "folder", connectionId, folder}
+//                                                {kind: "immich", url, apiKey, sharedAlbums?}
 //   GET  …/photos/imports                        mine, newest first
 //   GET  …/photos/imports/{imp}
 //   GET  …/photos/imports/{imp}/items            ?state=&cursor=: what became of each file
 //   POST …/photos/imports/{imp}:cancel           what is added stays
-//   POST …/photos/imports/{imp}:resume           goes on, and tries what failed again
+//   POST …/photos/imports/{imp}:resume           {apiKey?}: goes on, and tries what failed again
 //   POST …/photos/imports/{imp}:undo             what it added goes into the trash; files stay as they are
 //
 // An import is its starter's alone: it shows the names of files in their storage.
+// A key is checked, handed to integrations-worker and never kept or shown here.
 
 const ONE = "\\/v1\\/organizations\\/([^/]+)\\/photos\\/imports\\/(imp_[0-9A-HJKMNP-TV-Z]{26})";
 export const LIBRARY_IMPORTS_RE = /^\/v1\/organizations\/([^/]+)\/photos\/libraries\/(lib_[0-9A-HJKMNP-TV-Z]{26})\/imports$/;
+export const LIBRARY_CHECK_RE = /^\/v1\/organizations\/([^/]+)\/photos\/libraries\/(lib_[0-9A-HJKMNP-TV-Z]{26})\/imports:check$/;
+export const IMPORT_SOURCES_RE = /^\/v1\/organizations\/([^/]+)\/photos\/imports\/sources$/;
 export const IMPORTS_RE = /^\/v1\/organizations\/([^/]+)\/photos\/imports$/;
 export const IMPORT_RE = new RegExp(`^${ONE}$`);
 export const IMPORT_ITEMS_RE = new RegExp(`^${ONE}\\/items$`);
@@ -34,18 +47,77 @@ const PAGE = 100;
 /** At one time, in a workspace. */
 const RUNNING = 3;
 
+const SOURCES: ImportSourceManifest[] = [
+  {
+    kind: "folder", displayName: "A folder on connected storage", fields: [], options: [], permissions: { required: [], optional: [] },
+    notes: "Photos stay where they are and are shown from there. PixelRoll never moves, renames, changes or deletes them.",
+  },
+  IMMICH,
+];
+
 export async function importWire(o: Opened, r: ImportRow): Promise<PhotoImport> {
   const n = await importCounts(o.env, o.ctx, r.id);
   const counts: ImportCounts = {
     found: Object.values(n).reduce((a, b) => a + b, 0), waiting: n.pending ?? 0, added: n.added ?? 0, duplicate: n.duplicate ?? 0, skipped: n.skipped ?? 0, failed: n.failed ?? 0, undone: n.undone ?? 0,
     otherFiles: (JSON.parse(r.cursor) as Cursor).other ?? 0,
   };
-  const source = JSON.parse(r.source) as FolderSource;
   return {
-    id: r.id, libraryId: r.library_id, kind: r.kind, source: { connectionId: source.connectionId, folder: source.folder.replace(/\/$/, "") }, state: r.state,
-    phase: r.state === "running" && (r.phase === "find" || r.phase === "take") ? r.phase : null, counts, problem: r.problem,
+    id: r.id, libraryId: r.library_id, kind: r.kind, source: sourceWire(r), state: r.state,
+    phase: r.state === "running" && (r.phase === "find" || r.phase === "take" || r.phase === "sets") ? r.phase : null, counts, problem: r.problem,
     createdAt: iso(r.created_at), updatedAt: iso(r.updated_at), finishedAt: r.finished_at === null ? null : iso(r.finished_at),
   };
+}
+
+function sourceWire(r: ImportRow): PhotoImport["source"] {
+  if (r.kind === "immich") {
+    const { url, sharedAlbums } = JSON.parse(r.source) as ImmichSource;
+    return { url, sharedAlbums };
+  }
+  const { connectionId, folder } = JSON.parse(r.source) as FolderSource;
+  return { connectionId, folder: folder.replace(/\/$/, "") };
+}
+
+export async function handleImportSources(env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
+  const o = await open(env, org, actorId, requestId);
+  return o instanceof Response ? o : successResponse(SOURCES, requestId);
+}
+
+const KEY_RE = /^[\x21-\x7e]{8,512}$/;
+
+/** Why an import from this server cannot be, in our words: what the server said could quote the key. */
+function sourceRefusal(c: Extract<Checked, { ok: false }>, requestId: string): Response {
+  const say = {
+    source_unavailable: "The server did not answer. Is its address right, and can it be reached from the internet?",
+    source_refused: "The server does not take this API key",
+    source_unsupported: c.version ? `This server runs Immich ${c.version}; update it to version 2 or later` : "There is no Immich server at this address, or it sends visitors on to another one",
+    source_permissions: `The key also needs these permissions: ${c.missing?.join(", ")}`,
+  } as const;
+  return errorResponse(c.code, say[c.code], 422, requestId, c.missing ? { missing: c.missing } : undefined);
+}
+
+/** The server a request names, asked who the key is for. */
+async function immichOf(b: Record<string, unknown>, requestId: string): Promise<{ url: string; apiKey: string; checked: Extract<Checked, { ok: true }> } | Response> {
+  const at = immichAddress(typeof b.url === "string" ? b.url.slice(0, 2000) : "");
+  if (!at.ok) return errorResponse("validation_failed", `url: ${at.problem}`, 400, requestId);
+  const apiKey = typeof b.apiKey === "string" ? b.apiKey.trim() : "";
+  if (!KEY_RE.test(apiKey)) return errorResponse("validation_failed", "apiKey: a key made in Immich", 400, requestId);
+  const checked = await checkImmich(at.url, apiKey);
+  return checked.ok ? { url: at.url, apiKey, checked } : sourceRefusal(checked, requestId);
+}
+
+export async function handleImportCheck(request: Request, env: Env, org: string, lib: string, actorId: string, requestId: string): Promise<Response> {
+  const o = await openLibrary(env, org, lib, actorId, requestId, "write");
+  if (o instanceof Response) return o;
+  const b = await bodyOf(request);
+  if (b.kind !== "immich") return errorResponse("validation_failed", "kind: immich", 400, requestId);
+  const at = await immichOf(b, requestId);
+  return at instanceof Response ? at : successResponse(at.checked.check, requestId);
+}
+
+/** Storage that new files can go to, or why there is none. */
+async function needsStorage(o: Opened): Promise<Response | null> {
+  const n = await controlScope(o.env, o.ctx).count("storage_connection", { state: "active", mode: { in: ["rw", "append"] } });
+  return n ? null : errorResponse("no_writable_storage", "Add storage that PixelRoll may write to first", 409, o.requestId);
 }
 
 /** A folder on a connection, for someone who may browse it; or why not. */
@@ -72,15 +144,30 @@ export async function handleNewImport(request: Request, env: Env, org: string, l
   const o = await openLibrary(env, org, lib, actor.id, requestId, "write");
   if (o instanceof Response) return o;
   const b = await bodyOf(request);
-  if (b.kind !== "folder") return errorResponse("validation_failed", "kind: folder", 400, requestId);
-  const source = await folderSource(o, org, actor, b);
+  const kind = b.kind as ImportKind;
+  let source: FolderSource | ImmichSource | Response;
+  let apiKey: string | null = null;
+  if (kind === "folder") source = await folderSource(o, org, actor, b);
+  else if (kind === "immich") {
+    if (b.sharedAlbums !== undefined && typeof b.sharedAlbums !== "boolean") return errorResponse("validation_failed", "sharedAlbums: true or false", 400, requestId);
+    const at = (await needsStorage(o)) ?? (await immichOf(b, requestId));
+    if (at instanceof Response) return at;
+    apiKey = at.apiKey;
+    source = { url: at.url, user: at.checked.user, sharedAlbums: b.sharedAlbums === true };
+  } else return errorResponse("validation_failed", "kind: folder or immich", 400, requestId);
   if (source instanceof Response) return source;
   const running = await o.s.select<{ source: string; library_id: string }>("photos_import", { state: { in: ["running", "undoing"] } }, { columns: ["source", "library_id"], limit: RUNNING });
   if (running.some((r) => r.library_id === lib && r.source === JSON.stringify(source))) return errorResponse("conflict", "This is being imported already", 409, requestId);
   if (running.length >= RUNNING) return errorResponse("limit_reached", `Up to ${RUNNING} imports run at one time; wait for one to end`, 409, requestId);
   const now = Date.now();
   const id = newId("imp", now);
-  await o.s.insert("photos_import", { id, library_id: lib, user_id: actor.id, kind: "folder", source: JSON.stringify(source), state: "running", phase: "find", created_at: now, updated_at: now });
+  const ref = apiKey && (await storeImportKey(env.INTEGRATIONS_WORKER, { orgId: o.ctx.orgId, actorId: actor.id, provider: kind, apiKey }, requestId));
+  try {
+    await o.s.insert("photos_import", { id, library_id: lib, user_id: actor.id, kind, source: JSON.stringify(source), state: "running", phase: "find", credential_ref: ref, created_at: now, updated_at: now });
+  } catch (err) {
+    if (ref) await eraseImportKey(env.INTEGRATIONS_WORKER, o.ctx.orgId, ref, requestId);
+    throw err;
+  }
   return go(o, id, 201);
 }
 
@@ -132,7 +219,19 @@ export async function handleImportItems(request: Request, env: Env, org: string,
   return pageResponse(data, rows.length === PAGE ? btoa(encodeURIComponent(rows.at(-1)!.ref)) : null, requestId);
 }
 
-export async function handleImportAct(env: Env, org: string, id: string, act: string, actorId: string, requestId: string): Promise<Response> {
+/** Ends the uploads of large files that were under way, so that none turns up as a photo later. */
+async function endUploads(o: Opened, row: ImportRow): Promise<void> {
+  const j: Job = { o, row, cursor: {} };
+  for (const item of await o.s.select<ItemRow>("photos_import_item", { import_id: row.id, state: "pending", upload_id: { not: null } }, { limit: 50 })) {
+    const upload = await controlScope(o.env, o.ctx).first<UploadRow>("photos_upload", { id: item.upload_id!, user_id: row.user_id });
+    if (upload) await cancelUpload(o.env, o, upload);
+    const now = upload && (await uploadInStep(o.env, o, (await controlScope(o.env, o.ctx).first<UploadRow>("photos_upload", { id: upload.id }))!)).row;
+    if (now?.state === "done" && now.result_id === now.asset_id) await settle(j, item, "added", null, now.result_id);
+    else if (now?.state !== "checking") await o.s.update("photos_import_item", { import_id: row.id, ref: item.ref, state: "pending" }, { upload_id: null });
+  }
+}
+
+export async function handleImportAct(request: Request, env: Env, org: string, id: string, act: string, actorId: string, requestId: string): Promise<Response> {
   const m = await mine(env, org, id, actorId, requestId);
   if (m instanceof Response) return m;
   const { o, row } = m;
@@ -142,6 +241,7 @@ export async function handleImportAct(env: Env, org: string, id: string, act: st
   if (act === "cancel") {
     // The run goes up, so that whatever is at work on it finds nothing of its own.
     if (row.state !== "running" || (await o.s.update("photos_import", at, { state: "cancelled", run: row.run + 1, problem: null, updated_at: now, finished_at: now })) === 0) return conflict("This import is not running");
+    await endUploads(o, row);
     return handleImport(env, org, id, actorId, requestId);
   }
   if (row.state === "running" || row.state === "undoing") return conflict("This import is still running");
@@ -158,7 +258,29 @@ export async function handleImportAct(env: Env, org: string, id: string, act: st
   if (undoing) return (await o.s.update("photos_import", at, { ...again, state: "undoing" })) ? go(o, id) : conflict("This import was changed a moment ago");
   const role = o.viewer.libraries.get(row.library_id);
   if (role !== "owner" && role !== "editor") return errorResponse("library_forbidden", "You can no longer add to this library", 403, requestId);
-  if ((await o.s.update("photos_import", at, { ...again, state: "running" })) === 0) return conflict("This import was changed a moment ago");
-  await o.s.update("photos_import_item", { import_id: id, state: "failed" }, { state: "pending", reason: null, attempts: 0 });
+  const ref = row.kind === "immich" ? await keyFor(o, row, await bodyOf(request)) : null;
+  if (ref instanceof Response) return ref;
+  // What is added now goes into the albums too.
+  const phase = row.phase === "sets" ? { phase: "take" } : {};
+  if ((await o.s.update("photos_import", at, { ...again, ...phase, state: "running", credential_ref: ref })) === 0) {
+    if (ref && ref !== row.credential_ref) await eraseImportKey(env.INTEGRATIONS_WORKER, o.ctx.orgId, ref, requestId);
+    return conflict("This import was changed a moment ago");
+  }
+  if (ref !== row.credential_ref) await forgetKey(env, o.ctx, row, requestId);
+  await o.s.atomically([
+    o.s.updateStatement("photos_import_item", { import_id: id, state: "failed" }, { state: "pending", reason: null, attempts: 0 }),
+    o.s.updateStatement("photos_import_set", { import_id: id }, { next: "" }),
+  ]);
   return go(o, id);
+}
+
+/** Where the key for a server is kept: the one there is, or one sent now. */
+async function keyFor(o: Opened, row: ImportRow, b: Record<string, unknown>): Promise<string | Response> {
+  const { env, ctx, requestId } = o;
+  const { url, user } = JSON.parse(row.source) as ImmichSource;
+  if (b.apiKey === undefined) return row.credential_ref ?? errorResponse("key_needed", "The API key was erased when this import ended; send it again", 409, requestId);
+  const at = await immichOf({ url, apiKey: b.apiKey }, requestId);
+  if (at instanceof Response) return at;
+  if (at.checked.user !== user) return errorResponse("validation_failed", "apiKey: this import was started with another person's key; start a new one instead", 400, requestId);
+  return storeImportKey(env.INTEGRATIONS_WORKER, { orgId: ctx.orgId, actorId: row.user_id, provider: "immich", apiKey: at.apiKey }, requestId);
 }

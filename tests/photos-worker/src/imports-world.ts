@@ -53,6 +53,7 @@ export async function importsWorld() {
           pass(ms);
           await w.indexers.ring();
           await w.governors.ring();
+          await w.uploads.ring();
           await w.run();
         },
       };

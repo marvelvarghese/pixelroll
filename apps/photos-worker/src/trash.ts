@@ -184,7 +184,7 @@ export async function handleTrashAct(request: Request, env: Env, wait: Wait, org
   const inTrash = action !== "trash";
   const rows = (await editableAssets<AssetRow>(env, o.ctx, o.viewer, assetIds)).filter((r) => (r.trashed_at !== null) === inTrash && (action !== "delete" || mayErase(o, r)));
   // Files that were the person's before they were photos stay on their storage (PXM-1), and they should know.
-  const left = action === "delete" ? { filesLeft: await filesLeft(o.s, rows.map((r) => r.id)) } : {};
+  const left = action === "delete" ? await leftOver(o.s, rows.map((r) => r.id)) : {};
   const done = action === "delete" ? await erase(env, o.ctx, o.s, rows.map((r) => r.id), requestId) : await move(o, rows, action === "trash");
   if (action === "delete" && done.length) wait(Promise.all([askKeeper(env, o.ctx, requestId), deleteFiles(env, o.ctx, o.s, 100, requestId)]));
   return successResponse({ changed: done, refused: assetIds.filter((id) => !done.includes(id)), ...left }, requestId);
@@ -214,7 +214,7 @@ export async function handleTrashAll(env: Env, wait: Wait, org: string, action: 
   const libraryIds = editing(o).filter((l) => action === "restore" || o.viewer.libraries.get(l) === "owner");
   const rows = await new AssetQuery(env, o.ctx).page<AssetRow>({ userId: actorId, libraryIds, trashed: true, shown: true }, { order: "desc", limit: size });
   if (rows.length && action === "restore") await move(o, rows, false);
-  const left = action === "empty" ? { filesLeft: await filesLeft(o.s, rows.map((r) => r.id)) } : {};
+  const left = action === "empty" ? await leftOver(o.s, rows.map((r) => r.id)) : {};
   if (rows.length && action === "empty") {
     await erase(env, o.ctx, o.s, rows.map((r) => r.id), requestId);
     wait(Promise.all([askKeeper(env, o.ctx, requestId), deleteFiles(env, o.ctx, o.s, 100, requestId)]));
@@ -243,4 +243,10 @@ export async function sweepTrash(env: Env, now = Date.now()): Promise<{ photos: 
     files += await deleteFiles(env, ctx, s, 500, requestId, now);
   }
   return { photos, files };
+}
+
+/** How many files of these photos are the person's own and stay where they are (PXM-1); said only where there are any. */
+async function leftOver(s: IndexScope, assetIds: string[]): Promise<{ filesLeft?: number }> {
+  const n = await filesLeft(s, assetIds);
+  return n ? { filesLeft: n } : {};
 }

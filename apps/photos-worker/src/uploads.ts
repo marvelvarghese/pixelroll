@@ -131,7 +131,7 @@ export async function handleStart(request: Request, env: Env, org: string, lib: 
  * was cut off. With a `source`, storage-hub fetches the file from there and no
  * client sends anything; the cron records the photo.
  */
-export async function startUpload(env: Env, o: Opened, lib: string, file: { about: KeptAbout; sizeBytes: number; checksum: string | null }, origin: string | null, source?: { connectionId: string; ref: string }): Promise<{ answer: StartedUpload; isNew: boolean } | Response> {
+export async function startUpload(env: Env, o: Opened, lib: string, file: { about: KeptAbout; sizeBytes: number; checksum: string | null }, origin: string | null, source?: { connectionId: string; ref: string }, background = false): Promise<{ answer: StartedUpload; isNew: boolean } | Response> {
   const { ctx, s, requestId } = o;
   const c = controlScope(env, ctx);
   const hub = env.STORAGE_HUB_WORKER;
@@ -160,7 +160,7 @@ export async function startUpload(env: Env, o: Opened, lib: string, file: { abou
   const id = newId("ups", now);
   const assetId = newId("ast", now);
   const made = await uploadSession<SessionStatus & { connectionId: string; wanted: number }>(hub, ctx.tenantId, id, "open", requestId, {
-    assetId, key: originalKey(assetId, about.takenAt, about.mime), sizeBytes, contentType: about.mime, facts: factsOf(lib, ctx.actorId, about), ...(origin ? { origin } : {}), ...(source ? { source } : {}),
+    assetId, key: originalKey(assetId, about.takenAt, about.mime), sizeBytes, contentType: about.mime, facts: factsOf(lib, ctx.actorId, about), ...(origin ? { origin } : {}), ...(source ? { source } : {}), ...(background ? { background } : {}),
   });
   if (!made.ok) return refusal(made, requestId);
   const row: UploadRow = {
