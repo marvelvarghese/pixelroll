@@ -62,6 +62,7 @@ The app shows a provider's button only if the server lists it.
 - **Files in their own storage stay**, unless they choose otherwise. Files under a lock cannot be deleted before its date, and that is said.
 - **A workspace with others in it** is given to one of them first, or ends for all, with their names shown.
 - **At once:** the account is closed; every session, phone, API key, Immich app password, home agent and link ends; the subscription ends too, and the address is free to sign up anew.
+- **Signing in to a closed account** answers `account_closed`, a code of its own. Today it is `precondition_failed`, as for a code that is over, and the app would offer new codes that never work. The app says that the account is closed.
 - **The last email's address** is kept in the deletion's own row until that email is sent, and then removed.
 - **Backups of the database** go by their own schedule: Cloudflare keeps D1 so that it can be put back to any minute of the last 30 days (7 on the free plan), and nothing can be taken out of that. The page says so, with the number.
 - **A Worker that fails** is asked again, at growing distances, ten times. Then the row is `stuck`, it is on the admin page and in the daily check, and somebody has to look. Never silently for ever.
