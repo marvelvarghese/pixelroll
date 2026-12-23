@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-8
+  title: "The Immich surface: jobs status and server statistics from the core"
+spec:
+  goal: "The pinned Immich app can use jobs status and server statistics from the core on a virtual server, with PixelRoll's own data behind them."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "Server storage and statistics come from the core, and the jobs page shows its queues."
+    - "Only an admin of the server sees them."
+    - "Immich's own e2e tests for these groups pass, but for the differences listed in IMPLEMENTATION-STATUS.md."
+  gates: []

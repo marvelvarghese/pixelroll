@@ -18,6 +18,7 @@ import "./immich/memories.js";
 import "./immich/search.js";
 import "./immich/timeline.js";
 import "./immich/library.js";
+import "./immich/jobs.js";
 import { SHARE_PAGE_RE } from "./immich/share-page.js";
 import "./immich/sessions.js";
 import { API_KEYS_RE, APP_PASSWORDS_RE, handleApiKeys, handleAppPasswords, handleOAuthCode, OAUTH_CODES_RE } from "./app-auth.js";
