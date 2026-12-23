@@ -292,7 +292,6 @@ export interface UploadedAsset {
   failed?: { connectionId: string; error: string }[];
 }
 
-/** GET …/photos/assets/{ast} */
 /** One copy of an original. */
 export interface PhotoReplica {
   connectionId: string;
@@ -303,6 +302,7 @@ export interface PhotoReplica {
   sizeBytes: number;
 }
 
+/** GET …/photos/assets/{ast} */
 export interface PhotoAssetDetail extends PhotoAsset {
   details: {
     make?: string;
