@@ -266,14 +266,16 @@ const identity = {
     if (path.endsWith("/login/complete")) {
       const email = Buffer.from(body.challengeId!.slice(4), "hex").toString();
       const known = await platform.prepare("SELECT * FROM identity_users WHERE email_lower = ?").bind(email).first<Row>();
-      let row = known && (await personOf(/^usr_/.test(known.id) ? known.id : `usr_${known.id.replace(/-/g, "")}`));
+      const theirs = known && (/^usr_/.test(known.id) ? known.id : `usr_${known.id.replace(/-/g, "")}`);
+      // A new session, though it goes by the name of one that was signed out.
+      if (theirs) ended.delete(theirs);
+      let row = theirs && (await personOf(theirs));
       if (!row) {
         const id = `usr_${crypto.randomUUID().replace(/-/g, "")}`;
         await platform.prepare("INSERT INTO identity_users (id, email, email_lower) VALUES (?, ?, ?)").bind(kept(id), email, email).run();
         await (env.MEMBERSHIP_WORKER as Fetcher).fetch("https://membership.internal/v1/organizations", { method: "POST", headers: { "content-type": "application/json", "x-actor-subject-id": id, "x-actor-subject-type": "user", "x-actor-email": email }, body: JSON.stringify({ name: email.split("@")[0], slug: `personal-${id.replace("_", "-")}` }) });
         row = (await personOf(id))!;
       }
-      ended.delete(row.id);
       return answer({ token: row.id, tokenType: "bearer", expiresAt: new Date(Date.now() + 86_400_000).toISOString(), user: { id: row.id, email: row.email, displayName: row.display_name } });
     }
     if (path.includes("/oauth/")) return answer({ providers: [] });
