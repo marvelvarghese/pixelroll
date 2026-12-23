@@ -27,7 +27,8 @@ export async function samba() {
   const dirs = ["private dir", "lock directory", "state directory", "cache directory", "pid directory"].map((d) => `${d} = ${state}`).join("\n");
   writeFileSync(conf, `[global]\nserver role = standalone server\nsmb ports = ${port}\ninterfaces = 127.0.0.1\nbind interfaces only = yes\ndisable netbios = yes\npassdb backend = smbpasswd:${state}/smbpasswd\n${dirs}\nncalrpc dir = ${state}/ncalrpc\nlog file = ${state}/log\nload printers = no\nserver min protocol = SMB3\nserver smb encrypt = required\n[nas]\npath = ${files}\nread only = no\n`);
   execFileSync("smbpasswd", ["-c", conf, "-L", "-a", "-s", me], { input: `${PASSWORD}\n${PASSWORD}\n`, stdio: ["pipe", "ignore", "ignore"] });
-  const p = spawn("/usr/sbin/smbd", ["--foreground", "--no-process-group", `--configfile=${conf}`], { stdio: "ignore" });
+  // In a group of its own: it ends the whole group when it is stopped, which would be this script too.
+  const p = spawn("/usr/sbin/smbd", ["--foreground", "--no-process-group", `--configfile=${conf}`], { stdio: "ignore", detached: true });
   await answers(port);
   return { files, add: [`//127.0.0.1:${port}/nas`, "--user", me], stop: () => p.kill() };
 }

@@ -5,6 +5,7 @@
 - `internal/channel`: the connection to PixelRoll. The messages are in `packages/contracts/src/agents.ts`.
 - `internal/folder`: the user's folders. `local.go`, `smb.go` and `sftp.go` are the three kinds; `folder.go` is what is the same for all, `ops.go` what PixelRoll can ask for, `sums.go` the checksums that are known.
 - `internal/mlproxy`: passes questions to the one machine-learning server the user set, at `/predict` and nowhere else. No redirect is followed, and a failure is passed on as its number only.
+- `internal/transcode`: videos. `jobs.go` takes a job from PixelRoll and hands in what it made; `ffmpeg.go` has every argument ffmpeg is ever given; `limit_linux.go` its limits.
 - `internal/update`: installs a newer release that is signed with the key built into the binary.
 - `internal/version`: set by the release build.
 - `scripts/go.mjs`: runs Go for turbo. `scripts/release.mjs`: builds a release.
@@ -24,6 +25,12 @@ An error that goes to PixelRoll is a code and words that name nothing on the mac
 - **An unplugged disk is not an empty one.** A folder that PixelRoll may write to holds `.pixelroll-folder`. While that file is not there, everything is answered with "unavailable", never "not found": otherwise PixelRoll would think that all copies were lost, and write new ones into the empty mount point.
 - **Checksums** are SHA-256, worked out by the agent. They are kept with the file's size and time in `checksums.jsonl`, for thirty days; then a file is read again when it is asked about, which is how a disk that loses bits is found.
 - **Not shown:** what NAS systems keep beside files (`@eaDir`, `#recycle` and the like), links, and names that PixelRoll could not ask for.
+
+## Videos
+
+While videos are switched on, the agent asks for one every three minutes, and at once after it finished one (`/v1/agents/media-jobs…`, photos-worker's `media-jobs.ts`). It has the job on a lease that it renews every five minutes; when it is killed or revoked the lease runs out and the job goes to another. The original is fetched in ranges of 32 MiB and compared with its checksum.
+
+ffmpeg is started directly with fixed arguments and an empty environment. The kind of file is given from PixelRoll's type, from a list without playlists, and only the `file` protocol is allowed, so a "video" cannot have it read other files or addresses. It is stopped after its time. On Linux it also has a limit on memory and on what it writes, runs after everything else, and ends with the agent. The copy is H.264 and AAC, at most 1280 pixels and 2.5 Mbit/s, less when it would not fit in 95 MB; under 120 kbit/s none is made and the video plays from its original. HDR is turned into ordinary colours when this ffmpeg has `zscale`.
 
 ## What the agent does not trust
 

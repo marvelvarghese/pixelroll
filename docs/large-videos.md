@@ -13,3 +13,7 @@ Another app can bring the large ones:
 PixelRoll looks for new files in it every ten minutes. OneDrive and Dropbox tell it about them within a quarter of an hour, Nextcloud once a day unless you refresh its files. A video over 95 MB becomes a photo in your library, with as many copies as your other photos. The app then shows it as backed up.
 
 PixelRoll only reads the camera folder. Once a video is in your library you can delete it there.
+
+## A picture and a smaller copy
+
+A video over 100 MB is too large for PixelRoll to work on. It shows an icon and plays from its original. With a [home agent](home-agent.md) and ffmpeg on a computer of yours, it gets a real picture and a copy that plays everywhere.

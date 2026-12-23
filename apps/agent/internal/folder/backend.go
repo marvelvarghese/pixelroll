@@ -164,3 +164,12 @@ func outward(err error) error {
 	}
 	return err
 }
+
+// FreeSpace is how much room there is on the disk that a directory of this machine is on.
+func FreeSpace(dir string) (int64, error) {
+	s, err := diskSpace(dir)
+	if err != nil {
+		return 0, err
+	}
+	return s.Free, nil
+}

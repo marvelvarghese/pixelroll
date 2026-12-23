@@ -3,12 +3,12 @@
 // through two Workers into a Durable Object, bytes joined between two requests,
 // and what happens when the agent is killed or its network goes.
 //
-//   node tests/photos-worker/e2e/agent.mjs [--case pairing|network|storage|large|ml]
+//   node tests/photos-worker/e2e/agent.mjs [--case pairing|cut|network|storage|large|ml|video]
 //
 // Needs Go. Not part of `pnpm test`: see docs/runbook.md.
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomFillSync } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, openAsBlob, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer as http } from "node:http";
 import { createServer, connect as tcp } from "node:net";
 import { tmpdir } from "node:os";
@@ -92,7 +92,7 @@ export async function road() {
 }
 
 /** storage-hub-worker's own link and the adapter, for this process. */
-const tools = () => load(`export { agentLink } from "./apps/storage-hub-worker/src/agent-link.ts"; export { HomeAgentAdapter, writeStream } from "./packages/storage-adapters/src/index.ts"; export { conformanceChecks } from "./packages/storage-adapters/src/conformance.ts"; export { faceSample } from "./apps/photos-worker/src/ai/samples.ts";`);
+const tools = () => load(`export { agentLink } from "./apps/storage-hub-worker/src/agent-link.ts"; export { HomeAgentAdapter, writeStream } from "./packages/storage-adapters/src/index.ts"; export { conformanceChecks } from "./packages/storage-adapters/src/conformance.ts"; export { faceSample } from "./apps/photos-worker/src/ai/samples.ts"; export { PixelRoll } from "./packages/sdk/src/index.ts"; export { fileSource, uploadFile } from "./packages/upload-client/src/index.ts";`);
 /** Every file in a folder but the agent's own mark. */
 const filesIn = (d) => readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name !== ".pixelroll-folder").map((e) => join(e.parentPath, e.name).slice(d.length + 1));
 
@@ -169,6 +169,52 @@ const cases = {
     await m.run("unpair");
     ok((await m.exit) === 0 && (await agents()).every((a) => a.id !== m.id), "unpaired on the machine, it is gone in PixelRoll too");
     r.close();
+  },
+
+  /** Bytes that are on their way when an agent is revoked, or that never end. The agent is this script, so that it can misbehave. */
+  async cut() {
+    await w.call("POST", "/photos/tenants");
+    const { agentLink } = await tools();
+    const ns = await w.mf.getDurableObjectNamespace("AGENT_SESSION", "hub");
+    const [, { data: { code } }] = await w.call("POST", "/storage/agents:pair", { name: "Bad" });
+    const { data: a } = await (await fetch(`${w.api}/v1/agents:pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, version: "1.0.0", system: "linux-amd64" }) })).json();
+    const headers = { authorization: `Bearer ${a.token}` };
+    const ws = new WebSocket(`${w.api.replace("http", "ws")}/v1/agents/channel`, { headers });
+    const work = [];
+    ws.onmessage = (m) => { const x = JSON.parse(m.data); if (x.type === "work") work.push(x.id); };
+    await new Promise((go, no) => { ws.onopen = go; ws.onerror = no; });
+    ws.send(JSON.stringify({ type: "hello", protocol: 1, version: "1.0.0", system: "linux-amd64", folders: [], ml: false, transcode: false }));
+    await online(a.agentId);
+    const link = agentLink(ns, a.agentId);
+    /**
+     * Sends a chunk now and then for ever; answers what whoever asked got, and when that ended.
+     * Between Workers a stream that breaks can look like one that ended, which is why the
+     * adapter compares the length and the checksum of every piece.
+     */
+    const drip = async (opts, every = 100) => {
+      const n = work.length;
+      const asked = link.work("file.read", {}, opts);
+      await until(() => work.length > n, "work");
+      const stop = new AbortController();
+      const body = new ReadableStream({ async pull(c) { await new Promise((r) => setTimeout(r, every)); c.enqueue(new Uint8Array(1000)); } });
+      const put = fetch(`${w.api}/v1/agents/streams/${work.at(-1)}`, { method: "PUT", headers, body, duplex: "half", signal: stop.signal }).then((r) => r.status, () => "cut");
+      const from = (await asked).bytes.getReader();
+      let got = (await from.read()).value.length;
+      const end = (async () => { try { for (let r = await from.read(); !r.done; r = await from.read()) got += r.value.length; return "whole"; } catch { return "cut"; } })();
+      return { end: Promise.race([end, new Promise((r) => setTimeout(r, 8000, "still going"))]), put: Promise.race([put, new Promise((r) => setTimeout(r, 8000, "still going"))]), got: () => got, close: () => stop.abort() };
+    };
+    const slow = await drip({ timeoutMs: 1500 });
+    ok((await slow.end) !== "still going", "an answer that never ends is cut when its time is up");
+    slow.close();
+    const much = await drip({ timeoutMs: 20_000, maxBytes: 5000 }, 1);
+    ok((await much.end) !== "still going" && much.got() <= 5000, `an answer longer than was asked for is cut, after ${much.got()} of 5000 bytes`);
+    much.close();
+    const going = await drip({ timeoutMs: 60_000 });
+    const began = Date.now();
+    await w.call("DELETE", `/storage/agents/${a.agentId}`);
+    ok((await going.end) !== "still going" && Date.now() - began < 5000 && (await going.put) !== 204, `revoked, its bytes on their way are cut within ${Date.now() - began} ms`);
+    going.close();
+    ws.close();
   },
 
   /** The conformance suite of the storage adapters, through the real agent, on every kind of folder there is here. */
@@ -300,6 +346,66 @@ const cases = {
     const after = (await w.call("POST", `/photos/ai/connections/${cid}:probe`))[1].data;
     ok(!after.tasks.faces.ok && after.tripped === "auth", `then it can do nothing more: ${after.tasks.faces.error}`);
     fake?.close();
+  },
+
+  /** A video of VIDEO_MB (2048) with a place in it: stored at home, a picture and a playable copy made at home, and an agent that is killed half way. */
+  async video() {
+    const [, { data: { libraries: [{ id: library }] } }] = await w.call("POST", "/photos/tenants");
+    const { PixelRoll, fileSource, uploadFile } = await tools();
+    const mb = Number(process.env.VIDEO_MB ?? 2048);
+    const file = join(dir, "holiday.mp4");
+    const ten = join(dir, "ten.mp4");
+    const ff = (...a) => promisify(execFile)("ffmpeg", ["-v", "error", "-y", ...a]);
+    const mbit = 160;
+    await ff("-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30:duration=10,noise=alls=60:allf=t", "-f", "lavfi", "-i", "sine=duration=10", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", `${mbit}M`, "-minrate", `${mbit}M`, "-maxrate", `${mbit}M`, "-bufsize", `${mbit}M`, "-x264-params", "nal-hrd=cbr", "-pix_fmt", "yuv420p", "-c:a", "aac", ten);
+    await ff("-stream_loop", String(Math.ceil((mb * 1024 * 1024) / statSync(ten).size) - 1), "-i", ten, "-c", "copy", "-metadata", "location=+48.8584+002.2945/", "-movflags", "+use_metadata_tags", file);
+    const size = statSync(file).size;
+    ok(size > mb * 1e6, `a video of ${Math.round(size / 1024 / 1024)} MB, generated here`);
+    const local = join(dir, "videos");
+    mkdirSync(local);
+    const m = await paired("Desktop");
+    await m.run("folder", "add", "disk", local);
+    m.start();
+    await online(m.id);
+    ok((await w.call("POST", "/storage/connections", { provider: "home-agent", agentId: m.id, folder: "disk" }))[0] === 201, "a folder for it");
+    let began = Date.now();
+    const sdk = new PixelRoll({ baseUrl: w.api, auth: { kind: "bearer", token: "usr_owner" } });
+    const { asset } = await uploadFile(sdk.photoUploads, fileSource(new File([await openAsBlob(file)], "holiday.mp4", { type: "video/mp4" })), { orgId: ORG, libraryId: library });
+    ok(asset.id && statSync(join(local, filesIn(local)[0])).size === size, `uploaded to the folder at home in ${Math.round((Date.now() - began) / 1000)} s`);
+    const detail = async () => (await w.call("GET", `/photos/assets/${asset.id}`))[1].data;
+    const jobs = async () => (await w.call("GET", "/photos/jobs"))[1].data.largeVideos;
+    await until(async () => (await jobs()).waiting === 1, "the job", 60_000);
+    ok(true, "it waits for an agent that works on videos");
+    const part = async (p) => fetch(`${w.api}/v1/organizations/${ORG}/photos/assets/${asset.id}/${p}`, { headers: { authorization: "Bearer usr_owner" } });
+
+    // Taken up, and killed in the middle.
+    const work = join(dir, "work");
+    mkdirSync(work);
+    await m.run("transcode", "on", "--work-dir", work);
+    await until(() => /working on a video/.test(m.log), "the video to be taken up", 60_000);
+    await until(() => readdirSync(work, { recursive: true }).some((f) => String(f).endsWith("play.mp4")), "ffmpeg", 100_000);
+    const before = (await w.control.prepare("SELECT shard_id FROM photos_tenant WHERE org_id = ?").bind(ORG).first()).shard_id;
+    const db = await w.mf.getD1Database(`DB_IDX_0${before}`, "photos");
+    await m.stop("SIGKILL");
+    await new Promise((r) => setTimeout(r, 1500));
+    ok(!execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).includes(work), "killed, it leaves no ffmpeg running");
+    const row = await db.prepare("SELECT state, attempts FROM photos_media_job WHERE asset_id = ?").bind(asset.id).first();
+    ok(row.state === "running" && row.attempts === 1, "its job is on a lease");
+    // Fifteen minutes later.
+    await db.prepare("UPDATE photos_media_job SET lease_until = 1 WHERE asset_id = ?").bind(asset.id).run();
+    began = Date.now();
+    m.start();
+    await until(async () => (await jobs()).waiting === 0 && (await db.prepare("SELECT count(*) AS n FROM photos_media_job").first()).n === 0, "the video", 200_000);
+    ok(true, `the next agent does it, in ${Math.round((Date.now() - began) / 1000)} s`);
+    const d = await detail();
+    const [thumb, preview, play] = await Promise.all(["thumbnail", "preview", "playback"].map(async (p) => { const r = await part(p); return { type: r.headers.get("content-type"), bytes: Buffer.from(await r.arrayBuffer()) }; }));
+    ok(/^image\/(webp|jpeg|avif)/.test(thumb.type) && thumb.bytes.length > 1000 && preview.bytes.length > thumb.bytes.length, `a real thumbnail and preview: ${thumb.type}, ${thumb.bytes.length} and ${preview.bytes.length} bytes`);
+    const copy = join(dir, "copy.mp4");
+    writeFileSync(copy, play.bytes);
+    const said = execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration:format_tags:stream=codec_name,width,height", "-of", "compact", copy], { encoding: "utf8" });
+    ok(play.bytes.length < 95 * 1024 * 1024 && /h264/.test(said) && /width=1280\|height=720/.test(said) && !play.bytes.includes("48.8584"), `a copy that plays everywhere, ${Math.round(play.bytes.length / 1024 / 1024)} MB, without the place: ${said.trim().replace(/\n/g, " ")}`);
+    ok(d.kind === "video" && readdirSync(work, { recursive: true }).length <= 1, "and nothing left in the folder it worked in");
+    await m.stop();
   },
 
   /** 2 GB each way, and an agent that is killed in the middle. */
