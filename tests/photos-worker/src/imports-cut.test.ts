@@ -1,5 +1,6 @@
 import { sweepImports } from "@photos-worker/imports/engine";
 import { sweepJobs } from "@photos-worker/jobs";
+import { closeDatabases } from "./d1-sqlite";
 import { pass, restoreGlobals } from "./hub-world";
 import { importsWorld, killedAt, shot } from "./imports-world";
 
@@ -37,6 +38,7 @@ async function killed(n: number, when: "before" | "after"): Promise<boolean> {
   expect([say, (await w.rows("SELECT id FROM photos_replica WHERE asset_id IS NOT NULL")).length]).toEqual([say, 2]);
   expect([say, w.theirs("a")]).toEqual([say, before]);
   restoreGlobals();
+  closeDatabases();
   return reached;
 }
 

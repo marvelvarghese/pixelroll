@@ -4,6 +4,7 @@ import { sweepImports } from "@photos-worker/imports/engine";
 import { sweepJobs } from "@photos-worker/jobs";
 import { sweepUploads } from "@photos-worker/uploads";
 import { movie } from "../../media/src/build";
+import { closeDatabases } from "./d1-sqlite";
 import { data, pass, restoreGlobals } from "./hub-world";
 import { importsWorld, killedAt, liveClip, liveStill, shot } from "./imports-world";
 import { side, zipOf } from "./takeout-zip";
@@ -61,6 +62,7 @@ async function killed(n: number, when: "before" | "after", large: boolean): Prom
   expect([say, w.theirs("a")]).toEqual([say, before]);
   expect([say, await w.rows("SELECT name FROM photos_import_file")]).toEqual([say, []]);
   restoreGlobals();
+  closeDatabases();
   return reached;
 }
 
