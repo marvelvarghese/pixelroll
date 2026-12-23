@@ -1,0 +1,79 @@
+import type { AiResult, Face, PeopleChanges, PeopleList } from "@saas/contracts/photos-ai";
+import { aiJobs, aiPeople, aiResults, contextForTenant, controlScope, indexScope } from "@saas/photos-db";
+import { runRound } from "@photos-worker/ai/runner";
+import { exifSegment, jpeg, sof } from "../../media/src/build";
+import { restoreGlobals } from "./hub-world";
+import { photosWorld } from "./photos-world";
+
+// A photo whose file is replaced: what was known of the old picture goes, and
+// the new one is looked at. The upload, the replacing and the pipeline are real.
+
+afterEach(restoreGlobals);
+
+let shot = 0;
+const photo = () => jpeg(exifSegment({ 0x0131: { ascii: `n${++shot}` } }), sof(4000, 3000));
+
+async function known() {
+  const w = await photosWorld();
+  await w.connect();
+  const wakes: unknown[] = [];
+  w.env.AI_RUNNER = { idFromName: (n: string) => n, get: () => ({ fetch: async (_u: string, init: RequestInit) => (wakes.push(JSON.parse(String(init.body))), Response.json({ data: { ok: true } })) }) };
+  const id = await w.add(photo(), "image/jpeg");
+  await w.run();
+  const ctx = (await contextForTenant(w.env as never, w.tenantId, "test"))!;
+  const s = indexScope(w.env as never, ctx);
+  const c = controlScope(w.env as never, ctx);
+  const aic = "aic_00000000000000000000000001";
+  const ok = { ok: true, model: "m", latencyMs: 1, error: null, at: "" };
+  await c.insert("photos_ai_connection", {
+    id: aic, provider: "immich-ml", integration_ref: "iai_x", label: "Mine", endpoint: "https://ml.test", tasks: JSON.stringify({ caption: ok, ocr: ok, faces: ok }), created_by: "usr_owner", created_at: 1, updated_at: 1,
+  });
+  await c.update("photos_library", { id: w.libraryId }, { ai_optin: JSON.stringify({ optedIn: true, routes: { caption: [aic], ocr: [aic], faces: [aic] }, consents: { [aic]: { sendsTo: "ml.test", by: "usr_owner", at: "" } } }) });
+  // As the runner leaves it when all three are done.
+  await aiJobs(w.env as never, ctx).add(w.libraryId, id, ["caption", "ocr", "faces"], 1);
+  await s.update("photos_ai_job", { asset_id: id }, { state: "done", model_id: "immich-ml:m" });
+  const from = { libraryId: w.libraryId, assetId: id, modelId: "immich-ml:m", connectionId: aic };
+  const results = aiResults(w.env as never, ctx);
+  await results.run(results.saveStatements({ ...from, task: "ocr", body: "THE OLD PICTURE", tags: [] }, 1));
+  const people = aiPeople(w.env as never, ctx);
+  await results.run(await people.saveFacesStatements({ ...from, imageWidth: 100, imageHeight: 100, faces: [{ x1: 1, y1: 1, x2: 50, y2: 50, score: 0.9, embedding: "AAAA" }] }, 1));
+  const [face] = await w.json<Face[]>(`/assets/${id}/faces`);
+  const ana = await w.post<{ id: string }>(`/libraries/${w.libraryId}/people`, { name: "Ana" });
+  await w.json(`/faces/${face!.id}`, { method: "PUT", body: JSON.stringify({ personId: ana.id }) });
+  const changes = (entity: string, after = 0) => w.json<PeopleChanges>(`/libraries/${w.libraryId}/people:changes?entity=${entity}&after=${after}`);
+  const jobs = async () => (await s.select<{ task: string; state: string }>("photos_ai_job", { asset_id: id })).map((j) => [j.task, j.state]).sort();
+  const replace = async () => expect((await w.photos(`/assets/${id}/original`, { method: "PUT", body: photo() as never, headers: { "content-type": "image/jpeg" } })).status).toBe(200);
+  return { w, s, ctx, id, face: face!, ana, changes, jobs, replace, wakes };
+}
+
+it("what was known of the old picture goes with it, and the new one is queued for everything", async () => {
+  const { w, s, id, face, ana, changes, jobs, replace, wakes } = await known();
+  const [f, p] = [(await changes("face")).cursor, (await changes("person")).cursor];
+  await replace();
+  expect(await jobs()).toEqual([]);
+  expect(await s.select("photos_face")).toEqual([]);
+  expect(await w.json<AiResult[]>(`/assets/${id}/ai`)).toEqual([]);
+  expect((await changes("face", f)).changes).toMatchObject([{ id: face.id, op: "delete" }]);
+  expect((await changes("person", p)).changes).toMatchObject([{ id: ana.id, op: "delete" }]);
+  expect((await w.json<PeopleList>(`/libraries/${w.libraryId}/people`)).total).toBe(0);
+  expect((await w.json<unknown[]>(`/libraries/${w.libraryId}/ai/search?q=picture`))).toEqual([]);
+
+  wakes.length = 0;
+  expect(await w.run()).toEqual([]);
+  expect(await jobs()).toEqual([["caption", "queued"], ["faces", "queued"], ["ocr", "queued"]]);
+  expect(wakes).toEqual([{ op: "wake", tenantId: w.tenantId }]);
+});
+
+it("asked for again before the new file is processed, the old preview is not sent for it", async () => {
+  const { w, jobs, replace } = await known();
+  await replace();
+  await w.post(`/libraries/${w.libraryId}/ai:reindex`, {});
+  const sent: unknown[] = [];
+  const governor = { month: "", calls: 0, pausedUntil: 0, reason: null, failures: 0, trips: 0 };
+  await runRound(w.env as never, w.tenantId, { of: () => governor, changed: () => undefined }, { fetchFn: (async (u: string) => (sent.push(u), Response.json({}))) as never });
+  expect(sent).toEqual([]);
+  expect(await jobs()).toEqual([["caption", "skipped"], ["faces", "skipped"], ["ocr", "skipped"]]);
+  // Being processed puts it in the queue again.
+  await w.run();
+  expect(await jobs()).toEqual([["caption", "queued"], ["faces", "queued"], ["ocr", "queued"]]);
+});

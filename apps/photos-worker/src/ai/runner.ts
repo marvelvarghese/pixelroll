@@ -91,7 +91,7 @@ async function mayAsk(r: Round, j: AiJobRow): Promise<AiConnectionView[] | "paus
   const control = controlScope(r.env, r.ctx);
   const [lib, asset, rows] = await Promise.all([
     control.first<{ ai_optin: string }>("photos_library", { id: j.library_id }, { columns: ["ai_optin"] }),
-    indexScope(r.env, r.ctx).first<{ visibility: string }>("photos_asset", { id: j.asset_id, library_id: j.library_id, trashed_at: null }, { columns: ["visibility"] }),
+    indexScope(r.env, r.ctx).first<{ visibility: string; pipeline_state: string }>("photos_asset", { id: j.asset_id, library_id: j.library_id, trashed_at: null }, { columns: ["visibility", "pipeline_state"] }),
     control.select<AiConnectionRow>("photos_ai_connection", { state: { not: "removed" } }),
   ]);
   const optin = parseAiOptin(lib?.ai_optin);
@@ -99,6 +99,8 @@ async function mayAsk(r: Round, j: AiJobRow): Promise<AiConnectionView[] | "paus
   const task = j.task as AiTask;
   if (aiRoute(optin, connections, task).length === 0) return { never: "AI is off for this library, or no connected model does this" };
   if (!asset || !["timeline", "archive"].includes(asset.visibility)) return { never: "The photo is in the trash, hidden or locked" };
+  // Its preview may still be of the file it had before. Being done queues it again.
+  if (asset.pipeline_state !== "done") return { never: "The photo has not been processed yet" };
   const works = aiWorks(optin, connections, task);
   return works.length ? works : "paused";
 }
