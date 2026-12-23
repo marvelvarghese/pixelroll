@@ -247,6 +247,13 @@ export const photosIndexManifest: MigrationManifest = {
       description: "AI results: captions, tags and text read in photos, per model, with a trigram search index",
     },
     {
+      id: "photos_index_032_faces",
+      context: "photos",
+      path: "photos-index/032_faces/up.sql",
+      checksum: "4e11f68b189dda9c33c9e5c213f64d58c3fad96ee65a17d63b6246aecb84f606",
+      description: "Faces with their embeddings, people, and what changed about them for syncing devices",
+    },
+    {
       id: "photos_index_040_camera_files",
       context: "photos",
       path: "photos-index/040_camera_files/up.sql",

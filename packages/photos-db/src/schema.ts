@@ -88,6 +88,12 @@ export const INDEX_TABLES = {
   photos_copy_move: ["replica_id", "tenant_id", "asset_id", "connection_id", "to_connection_id", "rebalance_id", "size_bytes", "created_at"],
   photos_trash_file: ["id", "tenant_id", "connection_id", "path", "name", "size_bytes", "provider_checksum", "state", "deleted_at", "locked_until", "attempts", "error", "not_before"],
   photos_repair: ["asset_id", "tenant_id", "library_id", "risk", "held", "missing", "reason", "attempts", "not_before", "updated_at"],
+  photos_face: [
+    "seq", "id", "tenant_id", "library_id", "asset_id", "model_id", "image_width", "image_height", "x1", "y1", "x2", "y2", "score",
+    "embedding", "person_id", "placed", "by_user", "created_at",
+  ],
+  photos_person: ["id", "tenant_id", "library_id", "name", "birth_date", "hidden", "favourite", "color", "cover_face_id", "created_at", "updated_at"],
+  photos_people_change: ["seq", "tenant_id", "library_id", "entity", "entity_id", "op", "at"],
   photos_album: ["id", "tenant_id", "owner_id", "name", "description", "cover_asset_id", "shared", "created_at", "updated_at"],
   photos_album_asset: ["tenant_id", "album_id", "asset_id", "added_by", "added_at"],
   photos_album_member: ["tenant_id", "album_id", "user_id", "role", "added_by", "added_at"],

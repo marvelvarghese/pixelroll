@@ -62,7 +62,7 @@ export function assetResponse(a: FeedAsset) {
   const s = syncAsset(a);
   return {
     ...s, updatedAt: iso(a.updatedAt), originalPath: `/library/${s.id}`, originalMimeType: a.mime, isArchived: a.visibility === "archive", isTrashed: a.trashedAt !== null,
-    isOffline: false, hasMetadata: a.exif !== null, duration: a.durationMs ? `${Math.floor(a.durationMs / 3_600_000)}:${String(Math.floor(a.durationMs / 60_000) % 60).padStart(2, "0")}:${String(((a.durationMs / 1000) % 60).toFixed(3)).padStart(6, "0")}` : "0:00:00.00000",
+    isOffline: false, hasMetadata: a.exif !== null,
     exifInfo: syncExif(a), tags: [], people: [], duplicateId: null, owner: undefined,
   };
 }
