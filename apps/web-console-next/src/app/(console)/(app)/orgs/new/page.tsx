@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { LoadError } from "@/components/photos/page-parts";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { pickAccountBillingOrg } from "@/components/billing/account-org";
 import { CreateOrgFlow } from "@/components/orgs/create-org-flow";
 import { useSession } from "@/lib/session";
@@ -57,12 +57,7 @@ export default function NewOrgPage() {
 
   if (orgs.error) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-destructive-text">Failed to load your account</CardTitle>
-          <CardDescription>{orgs.error.message}</CardDescription>
-        </CardHeader>
-      </Card>
+      <LoadError what="your workspaces" error={orgs.error} onRetry={orgs.reload} />
     );
   }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { PageHeader } from "@/components/photos/page-parts";
+import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { useParams } from "next/navigation";
 import type { NotificationCategory } from "@saas/contracts/notifications";
 import { OrgScope } from "@/components/shell/org-scope";
@@ -79,12 +79,7 @@ function Inner({ orgId }: { orgId: string }) {
           </CardContent>
         </Card>
       ) : prefs.error ? (
-        <Card>
-          <CardContent className="pt-6">
-            <div className="text-sm font-medium text-destructive-text">Failed to load preferences</div>
-            <div className="text-xs text-muted-foreground">{prefs.error.message}</div>
-          </CardContent>
-        </Card>
+        <LoadError what="your choices" error={prefs.error} onRetry={prefs.reload} />
       ) : (
         <Card>
           <CardContent className="divide-y divide-border pt-2">

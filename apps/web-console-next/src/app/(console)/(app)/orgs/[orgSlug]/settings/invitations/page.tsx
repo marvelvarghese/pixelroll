@@ -5,8 +5,9 @@ import { useParams } from "next/navigation";
 import { z } from "zod";
 import { Plus, Mail } from "lucide-react";
 import { OrgScope } from "@/components/shell/org-scope";
+import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -49,11 +50,7 @@ function Inner({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-5">
-      <header className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Invitations</h1>
-          <p className="text-sm text-muted-foreground">Pending and historical invites for this organization.</p>
-        </div>
+      <PageHeader title="Invitations" description="Invitations that are waiting, and earlier ones.">
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button>
@@ -65,7 +62,7 @@ function Inner({ orgId }: { orgId: string }) {
             <DialogHeader>
               <DialogTitle>Send invitation</DialogTitle>
               <DialogDescription>
-                Invite a teammate by email to join this organization.
+                Invite a teammate by email to join this workspace.
               </DialogDescription>
             </DialogHeader>
             <ZodForm
@@ -97,7 +94,7 @@ function Inner({ orgId }: { orgId: string }) {
             />
           </DialogContent>
         </Dialog>
-      </header>
+      </PageHeader>
 
       {precondition && (
         <PreconditionInsight error={precondition} resource="invitation" onDismiss={() => setPrecondition(null)} />
@@ -112,17 +109,12 @@ function Inner({ orgId }: { orgId: string }) {
           </CardContent>
         </Card>
       ) : invs.error ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-destructive-text">{invs.error.code}</CardTitle>
-            <CardDescription>{invs.error.message}</CardDescription>
-          </CardHeader>
-        </Card>
+        <LoadError what="the invitations" error={invs.error} onRetry={invs.reload} />
       ) : !invs.data || invs.data.length === 0 ? (
         <EmptyState
           icon={Mail}
           title="No invitations"
-          description="Invite teammates to collaborate in this organization."
+          description="Invite teammates to collaborate in this workspace."
           primaryAction={{ label: "Invite member", onClick: () => setOpen(true) }}
         />
       ) : (

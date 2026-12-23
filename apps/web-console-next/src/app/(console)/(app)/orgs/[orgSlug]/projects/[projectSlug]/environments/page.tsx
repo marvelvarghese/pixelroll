@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { z } from "zod";
 import { Plus, Boxes } from "lucide-react";
 import { OrgScope } from "@/components/shell/org-scope";
+import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -102,15 +103,7 @@ function Inner({ orgId, orgSlug, projectSlug }: { orgId: string; orgSlug: string
 
   return (
     <div className="space-y-5">
-      <header className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
-            Environments <span className="text-muted-foreground font-normal">· {project.name}</span>
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Deployment targets within this project. Each gets isolated config and bindings.
-          </p>
-        </div>
+      <PageHeader title={`Environments of ${project.name}`} description="Where this project runs. Each environment has its own configuration.">
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button>
@@ -152,7 +145,7 @@ function Inner({ orgId, orgSlug, projectSlug }: { orgId: string; orgSlug: string
             />
           </DialogContent>
         </Dialog>
-      </header>
+      </PageHeader>
 
       {precondition && (
         <PreconditionInsight
@@ -174,12 +167,7 @@ function Inner({ orgId, orgSlug, projectSlug }: { orgId: string; orgSlug: string
           ))}
         </div>
       ) : envs.error ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-destructive-text">{envs.error.code}</CardTitle>
-            <CardDescription>{envs.error.message}</CardDescription>
-          </CardHeader>
-        </Card>
+        <LoadError what="the environments" error={envs.error} onRetry={envs.reload} />
       ) : items.length === 0 ? (
         <EmptyState
           icon={Boxes}

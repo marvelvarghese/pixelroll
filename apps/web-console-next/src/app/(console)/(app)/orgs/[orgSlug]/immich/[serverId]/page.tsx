@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import type { PhotosLibrary } from "@saas/contracts/photos";
 import type { ImmichServer, ImmichSession, PublicMember } from "@saas/sdk";
+import { PageHeader } from "@/components/photos/page-parts";
 import { OrgScope } from "@/components/shell/org-scope";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -110,13 +111,15 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="flex flex-wrap items-center gap-2 break-words text-2xl font-semibold tracking-tight">
-            {server.name} <Badge variant={active ? "success" : "secondary"}>{active ? "Active" : "Paused"}</Badge>
-          </h1>
-          <p className="text-sm text-muted-foreground">{serverSummary(server)}</p>
-        </div>
+      <PageHeader
+        title={server.name}
+        description={
+          <>
+            <Badge variant={active ? "success" : "secondary"} className="mr-2">{active ? "Active" : "Paused"}</Badge>
+            {serverSummary(server)}
+          </>
+        }
+      >
         {server.canManage &&
           (active ? (
             <Button variant="outline" disabled={busy} onClick={() => void act(() => wrap(() => client.immichServers.pause(orgId, id)), "Paused. The app says this server is offline until you resume it.")}>
@@ -127,7 +130,7 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
               Resume
             </Button>
           ))}
-      </div>
+      </PageHeader>
       <Notice error={error} done={done} />
 
       <div className="grid gap-6 lg:grid-cols-2">

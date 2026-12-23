@@ -7,6 +7,7 @@ import { Smartphone } from "lucide-react";
 import type { PhotosLibrary } from "@saas/contracts/photos";
 import type { ImmichServer } from "@saas/sdk";
 import { OrgScope } from "@/components/shell/org-scope";
+import { PageHeader } from "@/components/photos/page-parts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -67,13 +68,9 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 max-w-2xl">
-          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Immich servers</h1>
-          <p className="text-sm text-muted-foreground">Use the official Immich app with your PixelRoll photos. Each server has its own address, libraries and people; the photos stay where they are.</p>
-        </div>
+      <PageHeader title="Immich servers" description="Use the official Immich app with your PixelRoll photos. Each server has its own address, libraries and people; the photos stay where they are.">
         {manager && servers !== null && servers.length > 0 && !form && <Button onClick={() => setForm(newServerForm(libraries, me))}>Create server</Button>}
-      </div>
+      </PageHeader>
       <Notice error={error} />
       {form && (
         <Card>

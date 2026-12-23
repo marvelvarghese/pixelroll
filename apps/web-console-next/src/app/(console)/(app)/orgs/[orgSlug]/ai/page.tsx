@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import type { AiConnection, AiProviderManifest } from "@saas/contracts/photos-ai";
 import type { PhotosLibrary } from "@saas/contracts/photos";
 import { OrgScope } from "@/components/shell/org-scope";
+import { Notice, PageHeader } from "@/components/photos/page-parts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AiConnectCard } from "@/components/photos/ai-connect-card";
 import { AiConnectionsCard } from "@/components/photos/ai-connections-card";
@@ -51,14 +52,9 @@ function Inner({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">AI</h1>
-        <p className="text-sm text-muted-foreground">
-          PixelRoll has no AI of its own. Connect a model you trust, then choose what each library uses it for. Nothing is sent anywhere until you do both.
-        </p>
-      </div>
-      {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">{error}</div>}
-      {notice && <div role="status" className="rounded-md border border-success/40 bg-success/10 px-4 py-3 text-sm">{notice}</div>}
+      <PageHeader title="AI" description="PixelRoll has no AI of its own. Connect a model you trust, then choose what each library uses it for. Nothing is sent anywhere until you do both." />
+      {error && <Notice tone="error">{error}</Notice>}
+      {notice && <Notice tone="success">{notice}</Notice>}
       {connections === null ? (
         error === null && <Skeleton className="h-40 w-full" />
       ) : (

@@ -10,7 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Notice } from "@/components/photos/page-parts";
+import { Notice, PageHeader } from "@/components/photos/page-parts";
 import { canManage } from "@/components/photos/problems";
 import { TransferBar } from "@/components/photos/transfer-bar";
 import { fileName, formatBytes, indexSummary, pathSteps, photosErrorMessage } from "@/components/photos/photos";
@@ -104,17 +104,11 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="break-words text-2xl font-semibold tracking-tight">{source?.label ?? "Files"}</h1>
-          <p className="text-sm text-muted-foreground" aria-live="polite">
-            {page ? indexSummary(page.index) : manage && !error ? "Reading the list" : ""}
-          </p>
-        </div>
+      <PageHeader title={source?.label ?? "Files"} description={<span aria-live="polite">{page ? indexSummary(page.index) : manage && !error ? "Reading the list" : ""}</span>}>
         <Button variant="outline" disabled={busy || listing || !manage} onClick={() => void refresh()}>
           Look for changes
         </Button>
-      </div>
+      </PageHeader>
 
       {!manage && <Notice tone="warning">Browsing shows the name of every file there, so only owners and admins of this workspace can do it.</Notice>}
       {error && (

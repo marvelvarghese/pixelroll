@@ -13,9 +13,12 @@ export interface EmptyStateProps {
   primaryAction?: { label: string; onClick?: () => void; href?: string };
   secondaryAction?: { label: string; onClick?: () => void; href?: string };
   className?: string;
+  /** 1 where it is all there is on the page. */
+  level?: 1 | 2;
 }
 
-export function EmptyState({ icon: Icon, title, description, primaryAction, secondaryAction, className }: EmptyStateProps) {
+export function EmptyState({ icon: Icon, title, description, primaryAction, secondaryAction, className, level = 2 }: EmptyStateProps) {
+  const Title = level === 1 ? "h1" : "h2";
   return (
     <div
       className={cn(
@@ -28,7 +31,7 @@ export function EmptyState({ icon: Icon, title, description, primaryAction, seco
           <Icon className="h-8 w-8" strokeWidth={1.75} aria-hidden />
         </div>
       )}
-      <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+      <Title className="text-xl font-semibold tracking-tight">{title}</Title>
       {description && <p className="mt-2 max-w-md text-sm text-muted-foreground">{description}</p>}
       {(primaryAction || secondaryAction) && (
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">

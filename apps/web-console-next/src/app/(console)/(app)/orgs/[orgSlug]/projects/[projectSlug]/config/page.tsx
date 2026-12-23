@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { useParams } from "next/navigation";
-import { SlidersHorizontal } from "lucide-react";
 import { OrgScope } from "@/components/shell/org-scope";
+import { PageHeader } from "@/components/photos/page-parts";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ConfigSurface } from "@/components/config/config-surface";
@@ -43,16 +43,7 @@ function Inner({ orgId, projectSlug }: { orgId: string; projectSlug: string }) {
 
   return (
     <div className="space-y-5">
-      <header>
-        <div className="flex items-center gap-2">
-          <SlidersHorizontal className="h-5 w-5 text-muted-foreground" />
-          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Config · {project.name}</h1>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Project-scoped settings, feature flags, and secrets. Environment scope lives on each
-          environment&apos;s page.
-        </p>
-      </header>
+      <PageHeader title={`Config of ${project.name}`} description="Settings, feature flags and secrets of this project. Those of an environment are on its own page." />
       <ConfigSurface scope={{ kind: "project", orgId, projectId: project.id }} />
     </div>
   );

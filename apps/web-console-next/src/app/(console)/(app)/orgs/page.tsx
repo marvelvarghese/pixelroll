@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building2, Plus } from "lucide-react";
+import { LoadError } from "@/components/photos/page-parts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -128,12 +129,7 @@ export default function OrgsPage() {
           ))}
         </div>
       ) : orgs.error ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-destructive-text">Failed to load organizations</CardTitle>
-            <CardDescription>{orgs.error.message}</CardDescription>
-          </CardHeader>
-        </Card>
+        <LoadError what="your workspaces" error={orgs.error} onRetry={orgs.reload} />
       ) : !orgs.data || orgs.data.length === 0 ? (
         // Transient: the shell's OnboardingGate redirects zero-org accounts to
         // /onboarding; this renders only for the moment before it fires.

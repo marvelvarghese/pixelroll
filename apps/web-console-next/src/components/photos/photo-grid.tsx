@@ -281,7 +281,7 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
       aria-label={label}
       aria-colcount={layout.columns}
       aria-multiselectable={selection ? true : undefined}
-      className="relative w-full select-none"
+      className="relative select-none max-sm:-mx-4"
       style={{ height: layout.height }}
       onKeyDown={onKeyDown}
       onFocus={() => setInside(true)}
@@ -335,7 +335,7 @@ function allChosen(source: PhotoSource, section: number, count: number, chosen: 
 
 function Heading({ id, top, label, count, columns, broken, onRetry, all, onAll }: { id: string; top: number; label: string; count: number; columns: number; broken: boolean; onRetry: () => void; all?: boolean; onAll?: (on: boolean) => void }) {
   return (
-    <div role="row" className="absolute left-0 flex w-full items-end gap-3 pb-2" style={{ top, height: HEADING }}>
+    <div role="row" className="absolute left-0 flex w-full items-end gap-3 pb-2 max-sm:px-4" style={{ top, height: HEADING }}>
       <div role="rowheader" aria-colspan={columns} className="flex min-w-0 items-baseline gap-2">
         <h2 id={headerId(id)} className="truncate text-sm font-semibold">
           {label}
@@ -397,7 +397,7 @@ const Tile = React.memo(function Tile({ orgId, asset, section, index, size, acti
             <span className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-1 p-1.5">
               <span className="flex gap-1">{bare && <span className="rounded bg-warning p-0.5 text-warning-foreground"><LockOpen className="h-3 w-3" /></span>}{asset.favourite && <Heart className="h-4 w-4 fill-on-photo text-on-photo drop-shadow-[0_0_2px_rgba(0,0,0,.8)]" />}</span>
               {tone !== "ok" && (
-                <span className={cn("flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium", tone === "bad" ? "bg-destructive text-destructive-foreground" : "bg-warning text-warning-foreground")}>
+                <span className={cn("flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium", tone === "bad" ? "bg-destructive text-destructive-foreground" : "bg-on-photo text-destructive-on-photo")}>
                   {tone === "bad" ? <ShieldX className="h-3 w-3" /> : <ShieldAlert className="h-3 w-3" />}
                   {copiesLabel(asset.copies).replace(/ cop(y|ies)$/, "")}
                 </span>

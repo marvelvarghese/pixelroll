@@ -9,7 +9,7 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 ## Status
 | Field | Value |
 |-------|-------|
-| Status | Draft; the look waits for the owner's choice |
+| Status | Built on its branch, in review; the look is The wall |
 | Cluster | **PXD** (PXD0–PXD5) |
 | Owner(s) | `apps/web-console-next` · `tests/web-console-next` |
 | Builds on | The console (PXC), the photos API (PXA), placement (PXP), the auth flows of `identity-worker` as they are |

@@ -22,7 +22,22 @@ The console's pages take their colours from CSS variables in `src/styles/globals
 - **Motion.** It answers an act or shows a change of state, in 120 to 280 ms. With reduced motion there is none.
 - **Contrast.** 4.5:1 for words, 3:1 for the edges of controls and for the focus ring, in both themes.
 
-The direction itself, with its values, is written here once the owner has chosen.
+The owner chose **The wall** on 2026-12-23, from three directions drawn as working pages. Photos touch, with a joint of 4 px, and they are the only thing that is loud: they frame the landing page and the pages where people come in, and they are most of home. Everything else is quiet.
+
+| | Light | Dark |
+|---|---|---|
+| Background | white | black, so that a photo has no frame |
+| Brand (`--primary`) | petrol, `186 100% 19%` | pale petrol, `182 63% 74%` |
+| Between photos (`--wall`) | 4 px | 4 px |
+| Edge of a control (`--field`) | 3:1 or more on the background | the same |
+| Words on a photo | on a white or dark plate (`--on-photo`, `--scrim`), never on the photo itself | the same |
+
+- **Face:** Mona Sans, one variable file with its width axis. Headings are set a little wide (`type-wide`). No second family; identifiers use the system's monospace face.
+- **Shapes:** buttons are pills, cards and fields have rounded corners, photos have none.
+- **On a phone** photos reach the edges of the screen, on home, in the timeline and in albums.
+- **Navigation** on a wide window is a rail of 96 px with an icon over each word, so that photos get the width.
+- **The theme** follows the device until a person chooses.
+- **Photos on our own pages** are 22 by Carol M. Highsmith from the Library of Congress, which knows of no restrictions on them. No person can be recognised in any. NOTICE lists each.
 
 ### 2.3 What the console does that must stay
 - **Logging out** calls `signOut()` from `useSession`, which ends the session on the server. `setToken(null)` does not.
@@ -47,14 +62,14 @@ The page does not load the app: no query client, no command palette. Those provi
 | Every copy is asked about weekly, a sample is read in full daily | PXP-6 |
 | A missing or damaged copy is made again from a good one | PXP-7 |
 | A connection is emptied before it is removed | PXP-8 |
-| The services it works with, by name in plain text | the manifests of `packages/storage-adapters`; see risk PXD-B |
+| The kinds of storage it works with: a cloud drive, a bucket, a server of your own | the manifests of `packages/storage-adapters`. They are named in plain text, all that the picker offers, by the owner's decision of 2026-12-23 (risk PXD-B); the names stand in `components/site/storage-names.ts` and nowhere else |
 | Own library each, invitations, albums, links with a password | PXC-8, PXC-12 |
 | Backup from the phone with the Immich app, and that we are not affiliated | PXK, NOTICE |
 | Free software under the AGPL v3, with the source link | NOTICE |
 
 One storage means one copy, and the page says so. If captions, text in photos or faces are mentioned, the page says that a library's owner has to connect a model first. Only what is live on that deployment is on the page.
 
-**Not said:** smart search (paused), end-to-end encryption (waits for an outside review), prices, numbers of users, ratings, certifications, "never lose a photo". Import and the home agent are added when they are on `main`.
+**Not said:** smart search (paused), end-to-end encryption (waits for an outside review), prices, numbers of users, ratings, certifications, "never lose a photo". The home agent is not mentioned before it can be downloaded.
 
 ### 3.3 Found and shared
 Title, description, canonical address, Open Graph and Twitter tags, and a preview picture of ours at 1200×630 served from the console. The address comes from the request's host, because there is no domain yet. Only `/` may be indexed: every other page says `noindex`, `/share` and `/join` above all.
@@ -75,7 +90,7 @@ Connect storage, add photos, connect the phone. Each is a link to the page that 
 ## 5. Home (`/orgs/{slug}/home`)
 
 ### 5.1 Where it is
-`orgHomePath` leads here under the Solo profile, so signing in, `/`, the workspace switcher and "back to app" all do. The timeline keeps its address. The sidebar and the phone's tab bar get Home first; the phone's bar holds five, so Search moves into the page for photos and the drawer.
+`orgHomePath` leads here under the Solo profile, so signing in, `/`, the workspace switcher and "back to app" all do. The timeline keeps its address. The rail and the phone's tab bar get Home first; the phone's bar holds five, and Sharing is in the drawer.
 
 ### 5.2 What it shows, and from where
 | Part | Route | When it cannot be read |
@@ -104,12 +119,12 @@ A connection that needs a person (`breakerReason: auth`), one that is nearly ful
 First steps that were put away are remembered per workspace in the browser. On another device they show again until they are done, which costs a click.
 
 ## 6. The rest
-Settings, billing, account and security, `/share`, `/join`, the Immich authorize page, error and not-found pages. Their behaviour stays. Baseline words that do not fit a family ("Organization", "control plane") are replaced where the Solo profile shows them. Billing keeps its plans and prices as they are.
+Settings, billing, account and security, `/share`, `/join`, the Immich authorize page, error and not-found pages. Their behaviour stays. An invitation, and a shared link that asks for a password or no longer works, stand in the same wall as signing in; shared photos themselves do not, so that nobody takes ours for theirs. Baseline words that do not fit a family ("Organization", "control plane") are replaced where the Solo profile shows them. Billing keeps its plans and prices as they are.
 
 ## 7. States, access, size
 - Every page: loading, empty, failing, partly failing, without permission.
 - WCAG 2.2 AA: no axe fault on any page in either theme; keyboard, visible focus, reduced motion, targets of 24 px or more and 44 px on touch, 320 px without scrolling sideways.
-- The landing page: under 100 kB of script and largest paint under 2.5 s on a slow phone, measured on the production build.
+- The landing page: script of its own of 5 kB or less beside what Next.js puts on every page (100 kB) and largest paint under 2.5 s on a slow phone (1.1 s measured here with 1.6 Mbit/s, 150 ms and a processor slowed four times; the server was on the same machine), measured on the production build.
 
 ## 8. Events, secrets, and integrations
 None. No analytics. No request to a third party from any page.

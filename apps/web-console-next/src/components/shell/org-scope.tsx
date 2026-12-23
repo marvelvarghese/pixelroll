@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { LoadError } from "@/components/photos/page-parts";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { PublicOrganization } from "@saas/contracts/membership";
@@ -11,6 +12,7 @@ import { useOrgBySlug } from "@/lib/use-org";
 import { readLastOrgSlug, clearLastOrgSlug } from "@/lib/last-org";
 import { SOLO_MODE } from "@/lib/solo-mode";
 import { buildBreadcrumbs } from "./breadcrumbs";
+import { buildSettingsNav, flattenSettingsNav } from "./settings-nav";
 import { AlertTriangle, ChevronRight } from "lucide-react";
 
 /**
@@ -25,7 +27,7 @@ export function OrgScope({
   slug: string;
   children: (org: PublicOrganization) => React.ReactNode;
 }) {
-  const { org, loading, error } = useOrgBySlug(slug);
+  const { org, loading, error, reload } = useOrgBySlug(slug);
 
   // Self-heal the remembered-org hint: if this slug resolves to nothing (org
   // archived or access revoked), drop it so the default landing falls back to
@@ -58,21 +60,14 @@ export function OrgScope({
 
   if (error) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-destructive-text flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4" />
-            Failed to load organization
-          </CardTitle>
-          <CardDescription>{error.message}</CardDescription>
-        </CardHeader>
-      </Card>
+      <LoadError what={SOLO_MODE ? "this workspace" : "this organization"} error={error} onRetry={reload} />
     );
   }
 
   if (!org) {
     return (
       <EmptyState
+        level={1}
         icon={AlertTriangle}
         {...(SOLO_MODE
           ? { title: "You are not in this workspace", description: "You may have left it, or somebody removed you. Your own workspace is still there.", primaryAction: { label: "Go to my photos", href: "/onboarding" } }
@@ -97,7 +92,9 @@ function OrgBreadcrumbs({ orgSlug, orgName }: { orgSlug: string; orgName: string
   const pathname = usePathname();
   const crumbs = buildBreadcrumbs({ orgSlug, orgName, pathname });
   // A page of the first level is named by its heading, and the way home is beside it.
-  if (crumbs.length <= 2) return null;
+  // One of the settings, or of the tabs of storage and photos, is marked in the list of them.
+  if (/\/(storage\/(health|policies|pools|transfers)|photos\/(favourites|archive|locked|trash))$/.test(pathname)) return null;
+  if (crumbs.length <= 2 || (crumbs.length === 3 && crumbs[1]?.label === "Settings" && flattenSettingsNav(buildSettingsNav(orgSlug)).some((s) => s.href === pathname))) return null;
 
   return (
     <nav aria-label="Breadcrumb">

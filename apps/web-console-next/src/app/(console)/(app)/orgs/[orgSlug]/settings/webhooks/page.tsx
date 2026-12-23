@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Webhook, ArrowRight, Plus } from "lucide-react";
 import { OrgScope } from "@/components/shell/org-scope";
+import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -43,19 +44,12 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
 
   return (
     <div className="space-y-5">
-      <header className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Webhooks</h1>
-          <p className="text-sm text-muted-foreground">
-            Endpoints that receive signed event deliveries from this organization.
-            Open an endpoint to inspect its signing-secret version or rotate it.
-          </p>
-        </div>
+      <PageHeader title="Webhooks" description="Addresses that are told when something happens in this workspace. Every message is signed.">
         <Button onClick={() => setCreateOpen(true)}>
           <Plus className="h-4 w-4 mr-1.5" />
           New endpoint
         </Button>
-      </header>
+      </PageHeader>
 
       {endpoints.loading ? (
         <Card>
@@ -66,17 +60,12 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
           </CardContent>
         </Card>
       ) : endpoints.error ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-destructive-text">{endpoints.error.code}</CardTitle>
-            <CardDescription>{endpoints.error.message}</CardDescription>
-          </CardHeader>
-        </Card>
+        <LoadError what="the webhooks" error={endpoints.error} onRetry={endpoints.reload} />
       ) : !endpoints.data || endpoints.data.length === 0 ? (
         <EmptyState
           icon={Webhook}
           title="No webhook endpoints"
-          description="Create your first endpoint to start receiving signed event deliveries from this organization."
+          description="Create your first endpoint to start receiving signed event deliveries from this workspace."
           primaryAction={{ label: "Create endpoint", onClick: () => setCreateOpen(true) }}
         />
       ) : (

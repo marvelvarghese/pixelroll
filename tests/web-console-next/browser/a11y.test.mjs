@@ -1,7 +1,7 @@
 // axe over every page and dialog of the photos console, in a wide light window
 // and a dark phone (PXC-10). It finds what a machine can find; keyboard, focus
 // and words are in the other files.
-//   SCENE=demo PHOTOS=12
+//   SCENE=demo PHOTOS=12     SHOTS=<folder> for pictures
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { API, AT, CONSOLE, DESKTOP, PHONE, act, chromium, faults, open, settle } from "./lib.mjs";
@@ -34,6 +34,12 @@ after(() => browser.close());
 
 const PAGES = {
   "signing in": () => `${CONSOLE}/login`,
+  "no such page": () => `${CONSOLE}/nothing/here`,
+  "no such workspace": () => `${CONSOLE}/orgs/nothing-here/photos`,
+  "the app asks to sign in": () => `${CONSOLE}/immich/authorize?client_id=x&redirect_uri=app.immich%3A%2F%2F%2Foauth-callback&state=s`,
+  "new library": () => `${AT}/libraries/new`,
+  "Immich servers": () => `${AT}/immich`,
+  AI: () => `${AT}/ai`,
   timeline: () => `${AT}/photos`,
   photo: (m) => `${AT}/photos?photo=${m.ids[0]}`,
   favourites: () => `${AT}/photos/favourites`,
@@ -80,6 +86,7 @@ for (const [look, how] of Object.entries(LOOKS)) {
           await page.goto(next[1](made));
           await page.locator("h1, [role=dialog] h2").first().waitFor();
           await settle(page);
+          if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${next[0].replace(/\W+/g, "-")}-${look === "wide and light" ? "desktop-light" : "phone-dark"}.png`, fullPage: true });
           const wrong = await faults(page);
           const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
           if (wide > 0) wrong.push(`${wide}px wider than the window`);
@@ -97,6 +104,7 @@ for (const [look, how] of Object.entries(LOOKS)) {
     const check = async (name) => {
       await page.getByRole("dialog").last().waitFor();
       await settle(page);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/d-${name.replace(/\W+/g, "-")}-${look === "wide and light" ? "desktop-light" : "phone-dark"}.png` });
       const wrong = await faults(page);
       if (wrong.length) found[name] = wrong;
       // Closed by Escape, and the focus is somewhere on the page again.

@@ -154,7 +154,7 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
   if (made) {
     const words = `PixelRoll recovery key for the library “${name.trim()}”\r\n\r\n${made.recovery}\r\n\r\nWhoever has this key can see every photo in the library. Keep it where you keep your passport.\r\nWithout it and without the passphrase, the photos are lost. Nobody can bring them back.\r\n`;
     return (
-      <div className="mx-auto max-w-2xl space-y-6">
+      <div className="max-w-2xl space-y-6">
         <PageHeader title="Save the recovery key" description="The library is made once you have it." />
         <Notice tone="warning" title="There is no reset">
           If you lose both the passphrase and this key, your photos are gone. PixelRoll cannot open them, and neither can the services they are stored on.
@@ -207,7 +207,7 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
   }
 
   return (
-    <form noValidate className="mx-auto max-w-2xl space-y-6" onSubmit={(e) => void start(e)}>
+    <form noValidate className="max-w-2xl space-y-6" onSubmit={(e) => void start(e)}>
       <PageHeader title="New library" description="A library has its own people, and its own policy." />
       <Field id="library-name" label="Name" error={noName ? "Enter a name." : undefined}>
         {(p) => <Input {...p} autoComplete="off" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}

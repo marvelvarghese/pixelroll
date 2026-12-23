@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import type { ListPaymentMethodsResponse } from "@saas/contracts/billing";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/lib/session";
@@ -128,7 +128,6 @@ export function BillingActions({
     <Card>
       <CardHeader>
         <CardTitle>Manage plan</CardTitle>
-        <CardDescription>Change your plan or update your payment method.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {finalizing ? (
@@ -147,12 +146,12 @@ export function BillingActions({
             Contact support to change or cancel it.
           </p>
         ) : (
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <Button asChild>
               <Link href={`/orgs/${slug}/settings/billing/change-plan`}>Change plan</Link>
             </Button>
             {manageable ? (
-              <span className="flex items-center gap-2">
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 {card ? (
                   <span className="text-sm text-muted-foreground">
                     {capitalize(card.brand)} •••• {card.last4}

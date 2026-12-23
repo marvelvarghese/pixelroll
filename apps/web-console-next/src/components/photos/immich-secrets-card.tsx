@@ -60,7 +60,7 @@ export function ImmichSecretsCard(props: {
       <CardContent className="space-y-3">
         <Notice error={error} />
         {fresh && (
-          <div role="status" className="space-y-1 rounded-md border border-success/40 bg-success/10 p-3 text-sm">
+          <div role="status" className="space-y-1 rounded-lg bg-success/10 p-4 text-sm">
             <p>{fresh.note} It is shown only once.</p>
             <div className="flex items-center gap-2">
               <code className="min-w-0 break-all rounded bg-muted px-2 py-1">{fresh.secret}</code>

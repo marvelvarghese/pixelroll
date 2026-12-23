@@ -11,6 +11,7 @@ import type {
 } from "@saas/contracts/integrations";
 import type { PublicEnvironment } from "@saas/contracts/projects";
 import { OrgScope } from "@/components/shell/org-scope";
+import { PageHeader } from "@/components/photos/page-parts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -122,24 +123,14 @@ function Inner({ orgId, orgSlug, projectSlug }: { orgId: string; orgSlug: string
 
   return (
     <div className="space-y-5">
-      <header className="flex items-center justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <GitBranch className="h-5 w-5 text-muted-foreground" />
-            <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Git</h1>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Link repositories to this project and map branches to environments. Pushes and pull
-            requests on linked repos emit project-scoped events.
-          </p>
-        </div>
+      <PageHeader title="Git" description="Repositories linked to this project, and which branch goes to which environment.">
         {activeConnection ? (
           <Button onClick={() => setPickerOpen(true)} disabled={!project}>
             <Plus className="mr-1.5 h-4 w-4" />
             Link repository
           </Button>
         ) : null}
-      </header>
+      </PageHeader>
 
       {gateError ? (
         <PreconditionInsight
@@ -161,7 +152,7 @@ function Inner({ orgId, orgSlug, projectSlug }: { orgId: string; orgSlug: string
         <EmptyState
           icon={Github}
           title="No GitHub connection"
-          description="Connect GitHub for this organization first — then link repositories to projects here."
+          description="Connect GitHub for this workspace first — then link repositories to projects here."
           primaryAction={{
             label: "Open Integrations settings",
             href: `/orgs/${orgSlug}/settings/integrations`,

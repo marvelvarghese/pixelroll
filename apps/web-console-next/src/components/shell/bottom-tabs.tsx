@@ -2,10 +2,10 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useParams, usePathname } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Building2, FolderHeart, FolderKanban, Gauge, HardDrive, House, Images, Search, Settings, User2, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { navSlug } from "@/lib/last-org";
+import { useNavSlug } from "./use-nav-slug";
 import { SOLO_MODE } from "@/lib/solo-mode";
 import { isLinkActive } from "./nav-items";
 
@@ -22,9 +22,8 @@ interface Tab {
  * owns the full/contextual nav (org switching, settings sub-pages, account).
  */
 export function BottomTabs() {
-  const params = useParams<{ orgSlug?: string }>();
   const pathname = usePathname();
-  const orgSlug = navSlug(params?.orgSlug);
+  const orgSlug = useNavSlug();
 
   // Solo suppresses projects and usage (metering) at the edge: no tabs for them.
   const tabs: Tab[] = orgSlug

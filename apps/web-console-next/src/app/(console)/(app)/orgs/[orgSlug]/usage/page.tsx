@@ -4,6 +4,7 @@ import * as React from "react";
 import { useParams } from "next/navigation";
 import { Gauge, AlertTriangle, BarChart3 } from "lucide-react";
 import { OrgScope } from "@/components/shell/org-scope";
+import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -61,12 +62,7 @@ export default function UsagePage() {
 function Inner({ orgId }: { orgId: string }) {
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Usage &amp; quota</h1>
-        <p className="text-sm text-muted-foreground">
-          Metered consumption and quota status for this organization.
-        </p>
-      </header>
+      <PageHeader title="Usage and quota" description="What this workspace uses, and its limits." />
       <UsageSummary orgId={orgId} />
       <QuotaViolations orgId={orgId} />
     </div>
@@ -137,12 +133,12 @@ function UsageSummary({ orgId }: { orgId: string }) {
             </datalist>
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">Bucket</Label>
+            <Label htmlFor="bucket" className="text-xs">Bucket</Label>
             <Select
               value={draft.bucketType}
               onValueChange={(v) => setDraft((d) => ({ ...d, bucketType: v as BucketType }))}
             >
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger id="bucket"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="day">Daily</SelectItem>
                 <SelectItem value="hour">Hourly</SelectItem>
@@ -150,12 +146,12 @@ function UsageSummary({ orgId }: { orgId: string }) {
             </Select>
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">Range</Label>
+            <Label htmlFor="range" className="text-xs">Range</Label>
             <Select
               value={draft.range}
               onValueChange={(v) => setDraft((d) => ({ ...d, range: v as RangePreset }))}
             >
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger id="range"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {RANGE_PRESETS.map((p) => (
                   <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>
@@ -181,10 +177,7 @@ function UsageSummary({ orgId }: { orgId: string }) {
             {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}
           </div>
         ) : error ? (
-          <div className="rounded-md border border-destructive/40 bg-destructive/5 p-4">
-            <div className="font-medium text-destructive-text">{error.code}</div>
-            <div className="text-sm text-muted-foreground">{error.message}</div>
-          </div>
+          <LoadError what="the usage" error={error} onRetry={() => setApplied((a) => a && { ...a })} />
         ) : data && rollups.length > 0 ? (
           <div className="space-y-4">
             <div className="flex flex-wrap gap-6">
@@ -333,10 +326,7 @@ function QuotaViolations({ orgId }: { orgId: string }) {
             {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}
           </div>
         ) : error ? (
-          <div className="rounded-md border border-destructive/40 bg-destructive/5 p-4">
-            <div className="font-medium text-destructive-text">{error.code}</div>
-            <div className="text-sm text-muted-foreground">{error.message}</div>
-          </div>
+          <LoadError what="the usage" error={error} onRetry={() => void loadFirst()} />
         ) : state.violations.length === 0 ? (
           <EmptyState
             icon={AlertTriangle}

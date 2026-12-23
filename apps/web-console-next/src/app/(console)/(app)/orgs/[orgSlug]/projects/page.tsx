@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { z } from "zod";
 import { Plus, FolderKanban } from "lucide-react";
 import { OrgScope } from "@/components/shell/org-scope";
+import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -70,11 +71,7 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
 
   return (
     <div className="space-y-5">
-      <header className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Projects</h1>
-          <p className="text-sm text-muted-foreground">Project containers for environments and configuration.</p>
-        </div>
+      <PageHeader title="Projects" description="Environments and configuration, grouped.">
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button>
@@ -117,7 +114,7 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
             />
           </DialogContent>
         </Dialog>
-      </header>
+      </PageHeader>
 
       {precondition && (
         <PreconditionInsight
@@ -139,12 +136,7 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
           ))}
         </div>
       ) : projects.error ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-destructive-text">{projects.error.code}</CardTitle>
-            <CardDescription>{projects.error.message}</CardDescription>
-          </CardHeader>
-        </Card>
+        <LoadError what="the projects" error={projects.error} onRetry={projects.reload} />
       ) : items.length === 0 ? (
         <EmptyState
           icon={FolderKanban}

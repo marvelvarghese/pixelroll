@@ -10,6 +10,7 @@ import type {
   PublicFeatureFlag,
   PublicSecretMetadata,
 } from "@saas/contracts/config";
+import { LoadError } from "@/components/photos/page-parts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -174,7 +175,7 @@ function SettingsTab({ scope, scopeKey }: { scope: ConfigScope; scopeKey: string
       {settings.loading ? (
         <ListSkeleton />
       ) : settings.error ? (
-        <LoadError title="Failed to load settings" message={settings.error.message} />
+        <LoadError what="the settings" error={settings.error} onRetry={settings.reload} />
       ) : !settings.data || settings.data.length === 0 ? (
         <EmptyState
           icon={SlidersHorizontal}
@@ -303,7 +304,7 @@ function FlagsTab({ scope, scopeKey }: { scope: ConfigScope; scopeKey: string })
       {flags.loading ? (
         <ListSkeleton />
       ) : flags.error ? (
-        <LoadError title="Failed to load feature flags" message={flags.error.message} />
+        <LoadError what="the feature flags" error={flags.error} onRetry={flags.reload} />
       ) : !flags.data || flags.data.length === 0 ? (
         <EmptyState
           icon={Flag}
@@ -472,7 +473,7 @@ function SecretsTab({ scope, scopeKey }: { scope: ConfigScope; scopeKey: string 
       {secrets.loading ? (
         <ListSkeleton />
       ) : secrets.error ? (
-        <LoadError title="Failed to load secrets" message={secrets.error.message} />
+        <LoadError what="the secrets" error={secrets.error} onRetry={secrets.reload} />
       ) : !secrets.data || secrets.data.length === 0 ? (
         <EmptyState
           icon={Lock}
@@ -542,13 +543,3 @@ function ListSkeleton() {
   );
 }
 
-function LoadError({ title, message }: { title: string; message: string }) {
-  return (
-    <Card>
-      <CardContent className="pt-6">
-        <div className="text-sm font-medium text-destructive-text">{title}</div>
-        <div className="text-xs text-muted-foreground">{message}</div>
-      </CardContent>
-    </Card>
-  );
-}

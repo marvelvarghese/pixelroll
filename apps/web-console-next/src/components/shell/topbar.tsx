@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Search, Sun, Moon, LogOut, User2, Building2, Command as CommandIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { ScopeSwitcher } from "./scope-switcher";
@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Wordmark } from "@/components/brand";
 import { appConfig } from "@/lib/app-config";
 import { cn } from "@/lib/cn";
-import { navSlug } from "@/lib/last-org";
+import { useNavSlug } from "./use-nav-slug";
 import { useSession } from "@/lib/session";
 import { SOLO_MODE, orgHomePath } from "@/lib/solo-mode";
 import { usePalette } from "./command-palette";
@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 function TopbarHome() {
-  const slug = navSlug(useParams<{ orgSlug?: string }>()?.orgSlug);
+  const slug = useNavSlug();
   return (
     <Link href={slug ? orgHomePath(slug) : "/"} className="min-w-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <Wordmark name={appConfig().productName} className="text-lg" />

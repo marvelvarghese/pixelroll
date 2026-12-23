@@ -17,6 +17,7 @@ const ROOT = resolve(HERE, "../../..");
 const SUITES = {
   site: { PHOTOS: "6" },
   home: { PHOTOS: "24" },
+  settings: { PHOTOS: "3" },
   storage: { PHOTOS: "6" },
   libraries: { LOCKS: "b2", PHOTOS: "6" },
   photos: { PHOTOS: "40" },

@@ -65,11 +65,12 @@ function Inner({ orgId }: { orgId: string }) {
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <CardTitle>{plan ? plan.name : "No active plan"}</CardTitle>
-                    <CardDescription>{plan ? planPriceLabel(plan) : "No active subscription"}</CardDescription>
+                    <CardDescription>{!plan ? "No active subscription" : plan.priceAmountCents || plan.billingInterval === "none" ? planPriceLabel(plan) : "Costs nothing."}</CardDescription>
                   </div>
                   {sub ? <Badge variant={statusVariant(sub.status)}>{sub.status}</Badge> : null}
                 </div>
               </CardHeader>
+              {sub && (
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
                   <Stat label="Started" value={formatDate(sub?.currentPeriodStart ?? null)} />
@@ -86,6 +87,7 @@ function Inner({ orgId }: { orgId: string }) {
                   </p>
                 ) : null}
               </CardContent>
+              )}
             </Card>
           );
         })()
@@ -151,15 +153,18 @@ function Inner({ orgId }: { orgId: string }) {
                   <TableHead>Number</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Due</TableHead>
-                  <TableHead>Paid</TableHead>
-                  <TableHead>Issued</TableHead>
+                  <TableHead className="max-sm:hidden">Paid</TableHead>
+                  <TableHead className="max-sm:hidden">Issued</TableHead>
                   <TableHead className="text-right">Receipt</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {inv.data.invoices.map((i) => (
                   <TableRow key={i.id}>
-                    <TableCell className="font-mono text-xs">{i.number ?? i.id.slice(0, 12)}</TableCell>
+                    <TableCell>
+                      {i.number ?? i.id.slice(0, 12)}
+                      <span className="block text-xs text-muted-foreground sm:hidden">{formatDate(i.issuedAt)}</span>
+                    </TableCell>
                     <TableCell>
                       <Badge
                         variant={
@@ -170,17 +175,17 @@ function Inner({ orgId }: { orgId: string }) {
                       </Badge>
                     </TableCell>
                     <TableCell>{formatMoney(i.amountDueCents, i.currency)}</TableCell>
-                    <TableCell>{formatMoney(i.amountPaidCents, i.currency)}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{formatDate(i.issuedAt)}</TableCell>
+                    <TableCell className="max-sm:hidden">{formatMoney(i.amountPaidCents, i.currency)}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground max-sm:hidden">{formatDate(i.issuedAt)}</TableCell>
                     <TableCell className="text-right">
                       {i.hostedUrl ? (
                         <a
                           href={i.hostedUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                          className="inline-flex min-h-6 items-center gap-1 font-medium underline underline-offset-4"
                         >
-                          View <ExternalLink className="h-3 w-3" />
+                          View<span className="sr-only"> receipt {i.number}</span> <ExternalLink className="h-3 w-3" aria-hidden />
                         </a>
                       ) : (
                         <span className="text-xs text-muted-foreground">—</span>
@@ -197,11 +202,10 @@ function Inner({ orgId }: { orgId: string }) {
   );
 }
 
-/** What a plan's line is called; null for what this profile has no use for (projects and the like answer 404 at the edge). */
+/** What a plan's line is called; null for what this profile does not have: projects and the like answer 404 at the edge. */
 function entitlementLabel(key: string): string | null {
-  const people: Record<string, string> = { "limit.members": "People in the workspace", "feature.custom_domains": "Domains of your own" };
-  if (people[key]) return people[key];
-  if (SOLO_MODE && ["limit.projects", "limit.environments", "limit.organizations", "feature.multi_org"].includes(key)) return null;
+  if (key === "limit.members") return "People in the workspace";
+  if (SOLO_MODE && ["limit.projects", "limit.environments", "limit.organizations", "feature.multi_org", "feature.custom_domains"].includes(key)) return null;
   const words = key.replace(/^(limit|feature)\./, "").replace(/_/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -210,7 +214,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="font-medium truncate">{value}</div>
+      <div className="break-words font-medium">{value}</div>
     </div>
   );
 }

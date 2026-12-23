@@ -13,8 +13,8 @@ import { cn } from "@/lib/cn";
  *
  * Renders one of four shapes based on the entitlement seam's `reason`:
  *   - limit_reached     → upgrade CTA with usage vs limit bar
- *   - disabled          → entitlement disabled for this org/plan, contact sales
- *   - not_configured    → billing not yet configured for this org
+ *   - disabled          → entitlement disabled for this workspace/plan, contact sales
+ *   - not_configured    → billing not yet configured for this workspace
  *   - malformed_limit   → internal hint (billing provider misconfiguration)
  *
  * The four reason codes are documented in ai/context/current.md.
@@ -105,7 +105,7 @@ export function PreconditionInsight({
       body = (
         <p className="text-sm text-muted-foreground">
           We can't validate your {friendly(limitKey)} entitlement because billing hasn't been set up for
-          this organization. Finish setup in the Billing tab, then try again.
+          this workspace. Finish setup in the Billing tab, then try again.
         </p>
       );
       if (onUpgrade) primary = { label: "Open Billing", onClick: onUpgrade };

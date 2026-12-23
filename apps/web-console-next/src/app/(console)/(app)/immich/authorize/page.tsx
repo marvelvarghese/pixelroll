@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Smartphone } from "lucide-react";
 import type { ImmichServer } from "@saas/sdk";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Notice, PageHeader } from "@/components/photos/page-parts";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { wrap } from "@/lib/api";
@@ -48,30 +48,25 @@ export default function ImmichAuthorizePage() {
   };
 
   return (
-    <div className="mx-auto max-w-md py-10">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Smartphone className="h-5 w-5" /> Sign in to the Immich app
-          </CardTitle>
-          <CardDescription>
-            {found === undefined
-              ? "Finding the server…"
-              : found
-                ? `The Immich app is asking to sign in to “${found.server.name}” as you.`
-                : "This sign-in link is not for a server in your workspaces. Start again from the app."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {found === undefined && <Skeleton className="h-9 w-32" />}
-          {error && <p role="alert" className="text-sm text-destructive-text">{error}</p>}
-          {found && (
-            <Button onClick={() => void approve()} disabled={busy}>
-              {busy ? "Opening the app…" : "Continue to the app"}
-            </Button>
-          )}
-        </CardContent>
-      </Card>
+    <div className="max-w-xl space-y-6">
+      <PageHeader
+        title="Sign in to the Immich app"
+        description={
+          found === undefined
+            ? "Finding the server…"
+            : found
+              ? `The Immich app is asking to sign in to “${found.server.name}” as you. Go on only if you have just asked for this in the app.`
+              : "This sign-in link is not for a server in your workspaces. Start again from the app."
+        }
+      />
+      {error && <Notice tone="error">{error}</Notice>}
+      {found === undefined && <Skeleton className="h-10 w-44 rounded-full" />}
+      {found && (
+        <Button size="lg" onClick={() => void approve()} disabled={busy}>
+          <Smartphone aria-hidden />
+          {busy ? "Opening the app…" : "Continue to the app"}
+        </Button>
+      )}
     </div>
   );
 }

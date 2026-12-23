@@ -4,7 +4,8 @@ import * as React from "react";
 import { useParams } from "next/navigation";
 import { Users } from "lucide-react";
 import { OrgScope } from "@/components/shell/org-scope";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { LoadError, PageHeader } from "@/components/photos/page-parts";
+import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,15 +50,12 @@ function Inner({ orgId }: { orgId: string }) {
         open={pendingRemove !== null}
         onOpenChange={(open) => !open && setPendingRemove(null)}
         title="Remove member"
-        description="They immediately lose access to this organization and all of its projects. You can re-invite them later."
+        description="They immediately lose access to this workspace and all of its projects. You can re-invite them later."
         resourceName={pendingRemove?.subjectId}
         confirmLabel="Remove member"
         onConfirm={() => (pendingRemove ? removeMember(pendingRemove.id) : undefined)}
       />
-      <header>
-        <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Members</h1>
-        <p className="text-sm text-muted-foreground">Users and service principals attached to this organization.</p>
-      </header>
+      <PageHeader title="Members" description="Who is in this workspace, and what they may do." />
 
       {members.loading ? (
         <Card>
@@ -68,12 +66,7 @@ function Inner({ orgId }: { orgId: string }) {
           </CardContent>
         </Card>
       ) : members.error ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-destructive-text">{members.error.code}</CardTitle>
-            <CardDescription>{members.error.message}</CardDescription>
-          </CardHeader>
-        </Card>
+        <LoadError what="the members" error={members.error} onRetry={members.reload} />
       ) : !members.data || members.data.length === 0 ? (
         <EmptyState
           icon={Users}

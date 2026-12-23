@@ -35,3 +35,13 @@ export function ArriveFrame({ children, aside }: { children: React.ReactNode; as
     </div>
   );
 }
+
+/** What this step is, and a line or two about it. */
+export function ArriveTitle({ title, children }: { title: string; children?: React.ReactNode }) {
+  return (
+    <div className="space-y-2">
+      <h1 className="text-balance text-3xl font-semibold leading-tight tracking-tight sm:text-4xl [overflow-wrap:anywhere]">{title}</h1>
+      {children && <p className="text-muted-foreground">{children}</p>}
+    </div>
+  );
+}

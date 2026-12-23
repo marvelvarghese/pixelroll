@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
-import { Github, GitBranch, Plug } from "lucide-react";
+import { Github, GitBranch } from "lucide-react";
 import type { PublicConnection } from "@saas/contracts/integrations";
 import { OrgScope } from "@/components/shell/org-scope";
+import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -100,16 +101,7 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
 
   return (
     <div className="space-y-5">
-      <header>
-        <div className="flex items-center gap-2">
-          <Plug className="h-5 w-5 text-muted-foreground" />
-          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Integrations</h1>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Connect external providers to this organization. Repositories link to projects from each
-          project&apos;s Git settings once a provider is connected.
-        </p>
-      </header>
+      <PageHeader title="Integrations" description="Services connected to this workspace." />
 
       {gateError ? (
         <PreconditionInsight
@@ -121,9 +113,9 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
       ) : null}
 
       <Card>
-        <CardHeader className="flex-row items-center justify-between space-y-0">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg border bg-card">
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-4 space-y-0">
+          <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-card">
               <Github className="h-5 w-5" />
             </div>
             <div>
@@ -146,10 +138,7 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
               ))}
             </div>
           ) : list.error ? (
-            <div className="py-2">
-              <div className="text-sm font-medium text-destructive-text">Failed to load connections</div>
-              <div className="text-xs text-muted-foreground">{list.error.message}</div>
-            </div>
+            <LoadError what="the connections" error={list.error} onRetry={list.reload} />
           ) : visible.length === 0 ? (
             <EmptyState
               icon={GitBranch}

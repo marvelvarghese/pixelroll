@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { useParams } from "next/navigation";
-import { Boxes } from "lucide-react";
 import { OrgScope } from "@/components/shell/org-scope";
+import { PageHeader } from "@/components/photos/page-parts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -61,11 +61,9 @@ function Inner({
 
   return (
     <div className="space-y-5">
-      <header className="flex items-center gap-2">
-        <Boxes className="h-5 w-5 text-muted-foreground" />
-        <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{env.name}</h1>
+      <PageHeader title={env.name}>
         <Badge variant={env.status === "active" ? "success" : "secondary"}>{env.status}</Badge>
-      </header>
+      </PageHeader>
       <Card>
         <CardHeader>
           <CardTitle>Identity</CardTitle>

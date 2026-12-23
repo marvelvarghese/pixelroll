@@ -183,9 +183,9 @@ const asProblem = (e: unknown): { code: string; message: string } => ({ code: (e
 
 export function GridSkeleton() {
   return (
-    <div role="status" aria-label="Loading photos" className="grid grid-cols-3 gap-1 pt-16 sm:grid-cols-5 lg:grid-cols-7">
+    <div role="status" aria-label="Loading photos" className="grid grid-cols-3 gap-1 pt-16 max-sm:-mx-4 sm:grid-cols-5 lg:grid-cols-7">
       {Array.from({ length: 21 }, (_, i) => (
-        <Skeleton key={i} className="aspect-square w-full rounded-sm" />
+        <Skeleton key={i} className="aspect-square w-full rounded-none" />
       ))}
     </div>
   );

@@ -177,7 +177,7 @@ export function Landing({ name, sourceUrl }: { name: string; sourceUrl: string }
                   <dt className="type-wide text-2xl font-semibold tracking-tight">{k.title}</dt>
                   <dd className="mt-2 text-lg">
                     {k.text}
-                    {k.names.length > 0 && <span className="mt-3 block font-semibold">{k.names.join(", ")}</span>}
+                    {k.names.length > 0 && <span className="mt-4 block text-base font-medium">{[...k.names.slice(0, k.more ? undefined : -1)].join(", ")} and {k.more ?? k.names.at(-1)}.</span>}
                   </dd>
                 </div>
               ))}
@@ -219,7 +219,7 @@ export function Landing({ name, sourceUrl }: { name: string; sourceUrl: string }
 
       <footer className={cn(wrap, "flex flex-wrap items-center gap-x-10 gap-y-3 py-8 text-sm text-muted-foreground")}>
         <Wordmark name={name} className="text-lg text-foreground" />
-        <p className="min-w-0 flex-1 basis-80">Free software under the GNU AGPL v3. Not affiliated with or endorsed by the Immich project. Photos by Carol M. Highsmith, Library of Congress.</p>
+        <p className="min-w-0 flex-1 basis-80">Free software under the GNU AGPL v3. Not affiliated with or endorsed by the Immich project or the storage services named here. Photos by Carol M. Highsmith, Library of Congress.</p>
         <a href={sourceUrl} rel="noreferrer" className={cn(link, "underline")}>
           Source code
         </a>

@@ -13,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { OrgScope } from "@/components/shell/org-scope";
+import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -97,12 +98,7 @@ function Inner({
 
   if (endpoints.error) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-destructive-text">{endpoints.error.code}</CardTitle>
-          <CardDescription>{endpoints.error.message}</CardDescription>
-        </CardHeader>
-      </Card>
+      <LoadError what="this webhook" error={endpoints.error} onRetry={endpoints.reload} />
     );
   }
 
@@ -132,16 +128,7 @@ function Inner({
         </Link>
       </div>
 
-      <header className="flex items-start justify-between gap-4">
-        <div className="space-y-1 min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight truncate">
-            {endpoint.name ?? "Webhook endpoint"}
-          </h1>
-          <p className="text-xs text-muted-foreground font-mono break-all">
-            {endpoint.url}
-          </p>
-        </div>
-        <div className="shrink-0 flex items-center gap-2 flex-wrap justify-end">
+      <PageHeader title={endpoint.name ?? "Webhook"} description={<span className="break-all">{endpoint.url}</span>}>
           <Button variant="outline" onClick={() => setEditOpen(true)}>
             <Pencil className="h-4 w-4 mr-1.5" />
             Edit
@@ -166,8 +153,7 @@ function Inner({
             <Trash2 className="h-4 w-4 mr-1.5" />
             Delete
           </Button>
-        </div>
-      </header>
+      </PageHeader>
 
       {isDisabled && (
         <Card>

@@ -22,7 +22,8 @@ import {
 } from "lucide-react";
 import type { PublicAuditEntry } from "@saas/contracts/events";
 import { OrgScope } from "@/components/shell/org-scope";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { LoadError, PageHeader } from "@/components/photos/page-parts";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -266,13 +267,7 @@ function Inner({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-5">
-      <header className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Audit log</h1>
-          <p className="text-sm text-muted-foreground">
-            Immutable record of everything that happened in this organization.
-          </p>
-        </div>
+      <PageHeader title="Audit log" description="Everything that happened in this workspace. It cannot be changed.">
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -289,7 +284,7 @@ function Inner({ orgId }: { orgId: string }) {
             Export NDJSON
           </Button>
         </div>
-      </header>
+      </PageHeader>
 
       {/* Filter toolbar — selects apply instantly, text inputs debounce. */}
       <div className="space-y-2">
@@ -434,12 +429,7 @@ function Inner({ orgId }: { orgId: string }) {
           </CardContent>
         </Card>
       ) : error ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-destructive-text">{error.code}</CardTitle>
-            <CardDescription>{error.message}</CardDescription>
-          </CardHeader>
-        </Card>
+        <LoadError what="the audit log" error={error} onRetry={() => setRefreshNonce((n) => n + 1)} />
       ) : log.entries.length === 0 ? (
         <EmptyState
           icon={ScrollText}
@@ -447,7 +437,7 @@ function Inner({ orgId }: { orgId: string }) {
           description={
             filtersActive
               ? "No events match the current filters. Widen the time range or clear a filter."
-              : "Activity in this org will surface here as events are recorded."
+              : "Activity in this workspace will surface here as events are recorded."
           }
           {...(filtersActive ? { primaryAction: { label: "Clear filters", onClick: clearAll } } : {})}
         />

@@ -25,7 +25,7 @@ import {
 import type { AuthUser } from "@saas/contracts/auth";
 
 export default function AccountPage() {
-  const { client, setToken } = useSession();
+  const { client, signOut: endHere } = useSession();
   const router = useRouter();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -37,7 +37,7 @@ export default function AccountPage() {
   );
   const user: AuthUser | null = profile.data;
   const loading = profile.loading;
-  const error = profile.error?.message ?? null;
+  const error = profile.error;
   const [name, setName] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
@@ -69,10 +69,8 @@ export default function AccountPage() {
     toast({ kind: "success", title: "Profile updated" });
   };
 
-  const signOut = async () => {
-    // Best-effort server logout, then clear the local token regardless.
-    await wrap(() => client.auth.logout());
-    setToken(null);
+  const leave = () => {
+    endHere();
     toast({ kind: "success", title: "Signed out" });
     router.push("/login");
   };
@@ -92,13 +90,13 @@ export default function AccountPage() {
           </CardContent>
         </Card>
       ) : error ? (
-        <LoadError what="your profile" error={{ code: "internal_error", message: error }} onRetry={() => window.location.reload()} />
+        <LoadError what="your profile" error={error} onRetry={profile.reload} />
       ) : user ? (
         <>
           <Card>
             <CardHeader>
               <CardTitle>Profile</CardTitle>
-              <CardDescription>Others in your workspaces see your name. They do not see your email address.</CardDescription>
+              <CardDescription>Others in your workspaces see your name.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex items-center gap-3">
@@ -166,7 +164,7 @@ export default function AccountPage() {
               <CardDescription>Signing out ends the session on this device.</CardDescription>
             </CardHeader>
             <CardContent>
-              <Button variant="outline" onClick={() => void signOut()}>
+              <Button variant="outline" onClick={leave}>
                 <LogOut className="mr-2 h-4 w-4" />
                 Sign out
               </Button>

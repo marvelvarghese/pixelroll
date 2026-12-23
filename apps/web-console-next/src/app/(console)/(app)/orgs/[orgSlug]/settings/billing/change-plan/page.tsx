@@ -1,9 +1,8 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { PageHeader } from "@/components/photos/page-parts";
 import { OrgScope } from "@/components/shell/org-scope";
 import { ChangePlanCards } from "@/components/billing/change-plan-cards";
 
@@ -14,18 +13,7 @@ export default function ChangePlanPage() {
     <OrgScope slug={slug}>
       {(org) => (
         <div className="space-y-6">
-          <header className="space-y-1">
-            <Link
-              href={`/orgs/${slug}/settings/billing`}
-              className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-            >
-              <ArrowLeft className="h-4 w-4" /> Back to Billing
-            </Link>
-            <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Change plan</h1>
-            <p className="text-sm text-muted-foreground">
-              Choose another plan. You can change it again at any time.
-            </p>
-          </header>
+          <PageHeader title="Change plan" description="Choose another plan. You can change it again at any time." />
           <ChangePlanCards orgId={org.id} orgSlug={slug} />
         </div>
       )}
