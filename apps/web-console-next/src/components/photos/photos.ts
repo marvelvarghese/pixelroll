@@ -1,7 +1,7 @@
 // Pure helpers for the Photos and Storage pages (PX-16). No React, so they
 // are unit-tested in tests/web-console-next.
 
-import type { ConnectionProbeReport, PhotoAsset, StorageConnection, StorageProviderPreset, TimelineBucket } from "@saas/contracts/photos";
+import type { ConnectionProbeReport, PhotoAsset, StorageConnection, StorageProviderManifest, StorageProviderPreset, TimelineBucket } from "@saas/contracts/photos";
 
 export const ROLE_LABEL: Record<StorageConnection["role"], string> = {
   primary: "Primary",
@@ -48,7 +48,7 @@ export function totalPhotos(buckets: TimelineBucket[]): number {
 }
 
 /** Names for a provider id, where its manifest is not at hand. */
-export const PROVIDER_NAMES: Record<string, string> = { "s3-compatible": "S3-compatible", "google-drive": "Google Drive", dropbox: "Dropbox", onedrive: "OneDrive" };
+export const PROVIDER_NAMES: Record<string, string> = { "s3-compatible": "S3-compatible", "google-drive": "Google Drive", dropbox: "Dropbox", onedrive: "OneDrive", webdav: "WebDAV" };
 
 /** The role a new connection gets by default: primary first, then backup. */
 export function defaultRole(existing: StorageConnection[]): StorageConnection["role"] {
@@ -111,6 +111,44 @@ export function presetProblems(f: S3Form, preset: StorageProviderPreset | undefi
   return (preset?.variables ?? []).filter((v) => !/^[A-Za-z0-9-]+$/.test((f.variables[v.key] ?? "").trim())).map((v) => `Enter the ${v.label.charAt(0).toLowerCase()}${v.label.slice(1)}.`.replace("cloudflare", "Cloudflare"));
 }
 
+/** A form for any provider whose credential is typed in, built from its manifest. */
+export interface KeysForm {
+  label: string;
+  preset: string;
+  variables: Record<string, string>;
+  /** By the manifest's field keys. The first field is the address a preset can fill in. */
+  values: Record<string, string>;
+  role: StorageConnection["role"];
+}
+
+export const emptyKeys = (m: StorageProviderManifest | undefined, role: StorageConnection["role"]): KeysForm => ({ label: "", preset: m?.presets[0]?.id ?? "", variables: {}, values: {}, role });
+
+/** The credentials to send, with a preset's address filled in; or what is still missing. */
+export function keysCredentials(m: StorageProviderManifest, f: KeysForm): { credentials: Record<string, string> } | { problems: string[] } {
+  const preset = m.presets.find((p) => p.id === f.preset);
+  const address = m.fields[0]!.key;
+  const values = Object.fromEntries(m.fields.map((x) => [x.key, x.secret ? (f.values[x.key] ?? "") : (f.values[x.key] ?? "").trim()]));
+  const lower = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
+  const problems: string[] = [];
+  if (preset?.endpoint) {
+    for (const v of preset.variables) if (!(f.variables[v.key] ?? "").trim()) problems.push(`Enter the ${lower(v.label)}.`);
+    values[address] = preset.endpoint.replace(/\{(\w+)\}/g, (_all, key: string) => {
+      const typed = (f.variables[key] ?? values[key] ?? "").trim();
+      // A pasted https:// in front of a server name is meant well; a port stays as it is.
+      return key === "host" ? typed.replace(/^https?:\/\//, "").replace(/\/+$/, "") : typed.replace(/^\/+|\/+$/g, "").split("/").map(encodeURIComponent).join("/");
+    });
+  }
+  for (const x of m.fields) if (x.required && !values[x.key] && !(x.key === address && preset?.endpoint)) problems.push(`Enter the ${lower(x.label)}.`);
+  if (problems.length === 0) {
+    try {
+      if (new URL(values[address]!).protocol !== "https:") problems.push("The address must start with https.");
+    } catch {
+      problems.push("That address is not valid.");
+    }
+  }
+  return problems.length ? { problems } : { credentials: Object.fromEntries(Object.entries(values).filter(([, v]) => v !== "")) };
+}
+
 /** One line for what a connection check found. */
 export function probeSummary(r: ConnectionProbeReport): string {
   if (!r.ok) {
@@ -154,7 +192,7 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
     case "provider_not_configured":
       return "This provider isn't set up on this server yet. Ask its owner to register an OAuth client for it.";
     case "connection_check_failed":
-      return "That storage didn't accept a test file. Check the endpoint, bucket and keys.";
+      return "That storage didn't accept a test file. Check the address and the keys or password.";
     case "credential_in_use":
       return "That account is already connected.";
     case "forbidden":

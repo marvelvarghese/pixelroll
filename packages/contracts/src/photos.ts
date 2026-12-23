@@ -133,8 +133,9 @@ export interface StorageProviderCapabilities {
 export interface StorageProviderPreset {
   id: string;
   label: string;
-  /** `{name}` is filled from `variables`; null when only the owner knows it. */
+  /** The provider's address field; `{name}` is filled from `variables` or a field; null when only the owner knows it. */
   endpoint: string | null;
+  /** For S3: the signing region. Empty elsewhere. */
   region: string;
   variables: { key: string; label: string; placeholder: string }[];
   notes: string;

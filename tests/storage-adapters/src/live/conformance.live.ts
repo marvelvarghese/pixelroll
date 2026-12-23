@@ -1,4 +1,4 @@
-import { DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, type DriveConfig, type DropboxConfig, type OneDriveConfig, type S3Config, type StorageAdapter } from "@saas/storage-adapters";
+import { DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, WebDavAdapter, type DriveConfig, type DropboxConfig, type OneDriveConfig, type S3Config, type StorageAdapter, type WebDavConfig } from "@saas/storage-adapters";
 import { conformanceChecks } from "@saas/storage-adapters/conformance";
 
 // The conformance suite against a real server or account. The storage
@@ -27,6 +27,8 @@ function build(provider: string, config: unknown): StorageAdapter {
       return new DropboxAdapter(config as DropboxConfig);
     case "onedrive":
       return new OneDriveAdapter(config as OneDriveConfig);
+    case "webdav":
+      return new WebDavAdapter(config as WebDavConfig);
     default:
       throw new Error(`no adapter for ${provider}`);
   }

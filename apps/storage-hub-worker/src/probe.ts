@@ -55,7 +55,8 @@ export async function probeConnection(env: Env, ctx: TenantContext, row: Connect
     results.push(
       await timed("quota", async () => {
         const q = await a.quota();
-        if (q) return void Object.assign(quota, q, { source: "provider" });
+        // A server that cannot say leaves it to our ledger and the cap.
+        if (q && q.usedBytes !== null) return void Object.assign(quota, q, { source: "provider" });
         const used = env.POOL_LEDGER ? (await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call<{ usedBytes: number }>({ op: "usage", connectionId: row.id })).usedBytes : null;
         Object.assign(quota, { usedBytes: used, totalBytes: row.cap_bytes, source: row.cap_bytes === null ? "none" : "cap" });
       }),

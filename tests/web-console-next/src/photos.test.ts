@@ -3,7 +3,9 @@ import {
   copiesLabel,
   copiesTone,
   defaultRole,
+  emptyKeys,
   fillPreset,
+  keysCredentials,
   formatBytes,
   photosErrorMessage,
   presetProblems,
@@ -14,7 +16,7 @@ import {
   EMPTY_S3,
 } from "@web-console-next/components/photos/photos";
 import { buildNavSections } from "@web-console-next/components/shell/nav-items";
-import type { ConnectionProbeReport, StorageConnection } from "@saas/contracts/photos";
+import type { ConnectionProbeReport, StorageConnection, StorageProviderManifest } from "@saas/contracts/photos";
 
 const conn = (role: StorageConnection["role"], state: StorageConnection["state"] = "active") => ({ role, state }) as StorageConnection;
 
@@ -128,4 +130,29 @@ describe("connection check result", () => {
     [r(false, "throttled: x"), "R2 is limiting requests right now. Try again in a few minutes."],
     [r(false, "unavailable: x"), "R2 did not answer as expected. Try again in a few minutes."],
   ])("%#", (report, line) => expect(probeSummary(report)).toBe(line));
+});
+
+describe("a form built from a provider's manifest", () => {
+  const dav = {
+    id: "webdav",
+    fields: [{ key: "url", label: "Address", secret: false, required: true }, { key: "username", label: "User name", secret: false, required: true }, { key: "password", label: "App password", secret: true, required: true }],
+    presets: [
+      { id: "nextcloud", label: "Nextcloud", endpoint: "https://{host}/remote.php/dav/files/{username}", region: "", variables: [{ key: "host", label: "Server", placeholder: "" }], notes: "" },
+      { id: "other", label: "Other", endpoint: null, region: "", variables: [], notes: "" },
+    ],
+  } as unknown as StorageProviderManifest;
+  const form = { ...emptyKeys(dav, "backup"), variables: { host: " https://cloud.example.com:8443/ " }, values: { username: "ana maria", password: " pw " } };
+
+  it("fills a preset's address from the server and the user name, and keeps a password as typed", () => {
+    expect(keysCredentials(dav, form)).toEqual({ credentials: { url: "https://cloud.example.com:8443/remote.php/dav/files/ana%20maria", username: "ana maria", password: " pw " } });
+  });
+  it("asks for what is missing", () => {
+    expect(keysCredentials(dav, emptyKeys(dav, "backup"))).toEqual({ problems: ["Enter the server.", "Enter the user name.", "Enter the app password."] });
+    expect(keysCredentials(dav, { ...form, preset: "other" })).toEqual({ problems: ["Enter the address."] });
+  });
+  it("wants an https address", () => {
+    const other = (url: string) => keysCredentials(dav, { ...form, preset: "other", values: { ...form.values, url } });
+    expect(other("http://nas.local/")).toEqual({ problems: ["The address must start with https."] });
+    expect(other("nas")).toEqual({ problems: ["That address is not valid."] });
+  });
 });

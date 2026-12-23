@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-7
+  title: "WebDAV adapter (Nextcloud, Synology, Koofr presets)"
+spec:
+  goal: "A workspace can connect a WebDAV server (Nextcloud, ownCloud, Synology, Koofr or another) as photo storage, with its address built from what a person knows."
+  affects:
+    - "packages/storage-adapters/**"
+    - "apps/integrations-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "packages/contracts/**"
+    - ".github/workflows/storage-conformance.yml"
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "The WebDAV adapter passes the conformance suite on a real server (WsgiDAV) in CI, and on fakes of Nextcloud and of servers without quota, ranges or ETags on PUT."
+    - "A large file is streamed under a temporary name and moved into place whole; a refused or cut upload leaves nothing."
+    - "The password is kept encrypted, sent over https only, and never follows a redirect."
+    - "On stage GET …/storage/providers lists WebDAV with its presets, and adding a server that does not answer is refused."
+    - "The suite passes on a real Nextcloud, Synology and Koofr account (needs the owner's servers)."
+  gates: []

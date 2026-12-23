@@ -10,6 +10,7 @@ import {
   handleRevokeCredential,
   handleStoreCredential,
   validateS3,
+  validateWebDav,
 } from "@integrations-worker/storage-custody";
 import type { Env } from "@integrations-worker/env";
 
@@ -331,5 +332,32 @@ describe("OneDrive OAuth", () => {
     const answer = async (_u: string, init?: RequestInit) => (used.push(new URLSearchParams(String(init?.body)).get("refresh_token")), Response.json({ access_token: "a", refresh_token: `m.r${used.length + 1}`, expires_in: 1 }));
     for (let i = 0; i < 3; i++) await handleMintCredential(ref, post({ orgId: ORG }), env(d1, app), "r", answer);
     expect(used).toEqual(["m.r1", "m.r2", "m.r3"]);
+  });
+});
+
+describe("WebDAV sign-in custody", () => {
+  const dav = { url: "https://cloud.example.com/remote.php/dav/files/me/", username: "me", password: "app-pass-1" };
+
+  it("keeps the password encrypted, and mints it for its workspace only", async () => {
+    const { raw, d1 } = platformDb();
+    const out = await data(await handleStoreCredential(post({ orgId: ORG, actorId: "u", provider: "webdav", credentials: dav }), env(d1), "r"));
+    expect(out.facts).toEqual({ url: "https://cloud.example.com/remote.php/dav/files/me", username: "me" });
+    expect(JSON.stringify(raw.prepare("SELECT * FROM integrations_storage_grants").all())).not.toContain("app-pass-1");
+    expect(await data(await handleMintCredential(String(out.ref), post({ orgId: ORG }), env(d1), "r"))).toMatchObject({ kind: "basic", provider: "webdav", password: "app-pass-1" });
+    expect((await handleMintCredential(String(out.ref), post({ orgId: OTHER }), env(d1), "r")).status).toBe(404);
+  });
+
+  it("refuses http, a password in the address, and a colon in the name", () => {
+    expect(validateWebDav(dav)).toEqual({});
+    for (const url of ["http://x/", "https://me:pw@x/", "https://x/?a=1", "nope"]) expect(validateWebDav({ ...dav, url }).url).toBeDefined();
+    expect(validateWebDav({ ...dav, username: "a:b" }).username).toBeDefined();
+    expect(validateWebDav({ ...dav, password: "" }).password).toBeDefined();
+  });
+
+  it("does not take a password for a provider that signs in, or one it does not know", async () => {
+    const { d1 } = platformDb();
+    for (const provider of ["google-drive", "constructor"]) {
+      expect((await handleStoreCredential(post({ orgId: ORG, actorId: "u", provider, credentials: dav }), env(d1), "r")).status).toBe(400);
+    }
   });
 });

@@ -3,10 +3,10 @@
 // console builds its "Add connection" form from these; storage-hub builds an
 // adapter from a manifest plus a credential minted from custody.
 import type { StorageProviderManifest } from "@saas/contracts/photos";
-import { DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, ONEDRIVE_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS } from "@saas/storage-adapters";
+import { DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, ONEDRIVE_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS, WEBDAV_CAPABILITIES, WEBDAV_PRESETS } from "@saas/storage-adapters";
 
 export interface StorageManifest extends StorageProviderManifest {
-  id: "s3-compatible" | "google-drive" | "dropbox" | "onedrive";
+  id: "s3-compatible" | "google-drive" | "dropbox" | "onedrive" | "webdav";
 }
 
 export const MANIFESTS: StorageManifest[] = [
@@ -64,6 +64,20 @@ export const MANIFESTS: StorageManifest[] = [
       { id: "full", label: "Read the whole OneDrive", notes: "PixelRoll can also list and read the photos already in the OneDrive. It can write only to its own folder." },
     ],
     notes: "Personal and work or school accounts. New files go to PixelRoll's folder under Apps.",
+  },
+  {
+    id: "webdav",
+    displayName: "WebDAV server",
+    connect: "keys",
+    fields: [
+      { key: "url", label: "Address", secret: false, required: true, placeholder: "https://dav.example.com/files" },
+      { key: "username", label: "User name", secret: false, required: true },
+      { key: "password", label: "App password", secret: true, required: true },
+    ],
+    capabilities: WEBDAV_CAPABILITIES,
+    presets: WEBDAV_PRESETS.map((p) => ({ ...p, region: "" })),
+    access: [],
+    notes: "Nextcloud, ownCloud, Synology, Koofr and other WebDAV servers. Files go to a pixelroll folder.",
   },
 ];
 

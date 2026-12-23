@@ -82,3 +82,47 @@ jobs:
           CONFORMANCE_CONFIG: '{"endpoint":"http://127.0.0.1:9000","bucket":"conformance","region":"us-east-1","accessKeyId":"conformance","secretAccessKey":"conformance-secret","rootPath":"pixelroll"}'
           CONFORMANCE_DENIED: '{"secretAccessKey":"wrong-secret"}'
         run: pnpm --filter @saas/storage-adapters-tests test:live
+
+  webdav:
+    name: Storage conformance (WebDAV on WsgiDAV)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      npm_config_store_dir: /home/runner/.pnpm-store
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-
+      - name: Install
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile --filter @saas/storage-adapters-tests...
+      # A throwaway server on the runner: the password opens nothing else.
+      - name: Start WsgiDAV
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dav"
+          "$RUNNER_TEMP/dav/bin/pip" -q install wsgidav==4.4.1 cheroot
+          mkdir -p "$RUNNER_TEMP/dav-root"
+          cat > "$RUNNER_TEMP/wsgidav.yaml" <<EOF
+          host: 127.0.0.1
+          port: 9910
+          provider_mapping: { "/": "$RUNNER_TEMP/dav-root" }
+          simple_dc: { user_mapping: { "*": { "conformance": { password: "conformance-secret" } } } }
+          http_authenticator: { accept_basic: true, accept_digest: false, default_to_digest: false }
+          EOF
+          nohup "$RUNNER_TEMP/dav/bin/wsgidav" --config "$RUNNER_TEMP/wsgidav.yaml" > "$RUNNER_TEMP/wsgidav.log" 2>&1 &
+          for _ in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:9910/ && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/wsgidav.log"; exit 1
+      - name: Conformance
+        env:
+          CONFORMANCE_PROVIDER: webdav
+          CONFORMANCE_CONFIG: '{"url":"http://127.0.0.1:9910","username":"conformance","password":"conformance-secret","rootPath":"pixelroll"}'
+          CONFORMANCE_DENIED: '{"password":"wrong"}'
+        run: pnpm --filter @saas/storage-adapters-tests test:live

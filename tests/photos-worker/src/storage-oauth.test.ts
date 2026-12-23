@@ -5,6 +5,7 @@ import { route as hub } from "@storage-hub-worker/router";
 import { fakeDrive } from "../../storage-adapters/src/fakes/drive";
 import { fakeDropbox } from "../../storage-adapters/src/fakes/dropbox";
 import { fakeOneDrive } from "../../storage-adapters/src/fakes/onedrive";
+import { fakeWebDav } from "../../storage-adapters/src/fakes/webdav";
 import { d1 } from "./d1-sqlite";
 
 // Connecting an OAuth provider through the real routers (PXH-4): the grant the
@@ -45,9 +46,9 @@ async function world(opts: { limit?: number; provider?: string; access?: string 
     },
   } as unknown as Fetcher;
   const env = { ENVIRONMENT: "t", MEMBERSHIP_WORKER: membership, INTEGRATIONS_WORKER: custody, DB_CONTROL: d1(photosControlManifest), DB_IDX_00: d1(photosIndexManifest), DB_IDX_01: d1(photosIndexManifest), DB_IDX_02: d1(photosIndexManifest), DB_IDX_03: d1(photosIndexManifest) };
-  const call = (path: string, method = "GET", body?: unknown) => {
+  const call = (path: string, method = "GET", body?: unknown, integrations: Fetcher = custody) => {
     const req = new Request(`https://x/v1/organizations/${ORG}${path}`, { method, headers: { "x-actor-subject-id": "usr_1" }, ...(body ? { body: JSON.stringify(body) } : {}) });
-    return path.startsWith("/photos") ? photos(req, env as never) : hub(req, env as never);
+    return path.startsWith("/photos") ? photos(req, env as never) : hub(req, { ...env, INTEGRATIONS_WORKER: integrations } as never);
   };
   await call("/photos/tenants", "POST");
   return { call, drive, dropbox, onedrive, revoked, started };
@@ -116,4 +117,32 @@ it.each(["app", "full"])("connects OneDrive with %s access and reads its quota",
   const r = (await body<ConnectionProbeReport>(await call(`/storage/connections/${con.id}:probe`, "POST"))).data;
   expect(r).toMatchObject({ ok: true, checksumKind: "quickxor", quota: { usedBytes: 0, totalBytes: 5_000_000_000, source: "provider" } });
   expect(onedrive.files()).toEqual([]);
+});
+
+it("connects a WebDAV server with a typed password, in a pixelroll folder", async () => {
+  const { call, revoked } = await world();
+  const dav = fakeWebDav({ user: "me", pass: "app-pass", base: "/remote.php/dav/files/me" });
+  globalThis.fetch = dav.fetchFn as typeof fetch;
+  const secret = { url: "https://cloud.example.com/remote.php/dav/files/me", username: "me", password: "app-pass" };
+  const env = { calls: [] as Record<string, unknown>[] };
+  // The custody of this world only knows grants; this one takes a password.
+  const keys = {
+    fetch: async (u: string, i?: RequestInit) => {
+      const path = new URL(u).pathname;
+      const b = JSON.parse(String(i?.body)) as Record<string, unknown>;
+      env.calls.push({ path, ...b });
+      return path.endsWith("/storage-credentials")
+        ? Response.json({ data: { ref: REF, facts: { url: secret.url, username: "me" } } }, { status: 201 })
+        : Response.json({ data: { kind: "basic", provider: "webdav", facts: {}, ...secret } });
+    },
+  } as unknown as Fetcher;
+  const res = await call("/storage/connections", "POST", { provider: "webdav", label: "Home cloud", credentials: secret }, keys);
+  expect(res.status).toBe(201);
+  const con = (await body<StorageConnection>(res)).data;
+  expect(con).toMatchObject({ provider: "webdav", label: "Home cloud", account: "me@cloud.example.com", access: null, rootPath: "pixelroll" });
+  expect(JSON.stringify(con)).not.toContain("app-pass");
+  expect(env.calls[0]).toMatchObject({ path: "/v1/internal/storage-credentials", provider: "webdav" });
+  const r = (await body<ConnectionProbeReport>(await call(`/storage/connections/${con.id}:probe`, "POST", undefined, keys))).data;
+  expect(r).toMatchObject({ ok: true, checksumKind: "etag", quota: { usedBytes: 100, totalBytes: 1000, source: "provider" } });
+  expect([dav.files.size, revoked.length]).toEqual([0, 0]);
 });
