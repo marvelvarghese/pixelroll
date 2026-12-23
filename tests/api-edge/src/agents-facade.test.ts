@@ -20,6 +20,27 @@ describe("home agents at the edge", () => {
     expect(h.calls[0]!.url).toBe("https://storage-hub.internal/v1/agents/self");
   });
 
+  it("lets an agent at the videos of the workspace its token belongs to, whatever it says", async () => {
+    const ten = "ten_01MAH3SAW6Z74ZWEKHYE5K67WM";
+    const path = "/v1/agents/media-jobs/ast_01MAH3SAW6Z74ZWEKHYE5K67WM/original";
+    expect(isAgentRoute(path)).toBe(true);
+    for (const p of ["/v1/agents/media-jobs", "/v1/agents/media-jobs/../x:fail", `${path}/x`, "/v1/agents/media-jobs/ast_1/original"]) expect(isAgentRoute(p)).toBe(false);
+    const h = hub(() => Response.json({ data: { tenantId: ten, agentId: "agt_1" } }));
+    const photos = hub(() => new Response("video", { status: 206, headers: { "content-range": "bytes 0-4/5" } }));
+    const ask = (env: Partial<Env>) => handleAgentRoute(new Request(`https://api.test${path}?lease=x`, { headers: { authorization: "Bearer pra_x", range: "bytes=0-4", "x-internal-actor": "photos-worker", "x-actor-subject-id": "usr_1" } }), { STORAGE_HUB_WORKER: h.fetcher, ...env } as Env, "r", path);
+    const res = await ask({ PHOTOS_WORKER: photos.fetcher });
+    expect([res.status, await res.text(), res.headers.get("content-range")]).toEqual([206, "video", "bytes 0-4/5"]);
+    expect(h.calls[0]!.url).toBe("https://storage-hub.internal/v1/agents/check");
+    expect(photos.calls[0]!.url).toBe(`https://photos.internal/v1/internal/tenants/${ten}/media-jobs/ast_01MAH3SAW6Z74ZWEKHYE5K67WM/original?lease=x`);
+    expect(Object.fromEntries(photos.calls[0]!.init.headers as Headers)).toEqual({ range: "bytes=0-4", "x-internal-actor": "home-agent", "x-agent-id": "agt_1", "x-request-id": "r" });
+    expect((await ask({})).status).toBe(503);
+
+    const no = hub(() => Response.json({ error: { code: "unauthenticated" } }, { status: 401 }));
+    photos.calls.length = 0;
+    expect((await ask({ STORAGE_HUB_WORKER: no.fetcher, PHOTOS_WORKER: photos.fetcher })).status).toBe(401);
+    expect(photos.calls).toEqual([]);
+  });
+
   it("gives the hub's answer as it is", async () => {
     const answer = new Response("x");
     const h = hub(() => answer);

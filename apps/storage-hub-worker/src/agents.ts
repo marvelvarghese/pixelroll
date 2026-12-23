@@ -20,6 +20,7 @@ import { errorResponse, successResponse } from "./http.js";
 //   GET    /v1/agents/channel         WebSocket
 //   GET, PUT /v1/agents/streams/{id}  the bytes that go with a piece of work
 //   DELETE /v1/agents/self            its user took it off the machine
+//   GET    /v1/agents/check           whose token this is: api-edge asks, and lets nobody else
 //
 // A token is `pra_<the agent's ULID>_<43 characters>`. Only its SHA-256 is kept.
 

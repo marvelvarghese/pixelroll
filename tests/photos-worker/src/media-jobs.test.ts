@@ -1,6 +1,7 @@
 import type { MediaJob, PhotoAssetDetail, PhotosJobs } from "@saas/contracts/photos";
 import { route } from "@photos-worker/router";
 import { box, bytes, jpeg, movie, sof } from "../../media/src/build";
+import { agentWorld } from "./agent-world";
 import { errorCode, pass, restoreGlobals } from "./hub-world";
 import { MediaRefusal, photosWorld } from "./photos-world";
 
@@ -211,5 +212,49 @@ describe("a video too large for PixelRoll itself", () => {
     const { id: theirs } = (await (w.control.prepare("SELECT id FROM photos_tenant WHERE id <> ?").bind(w.tenantId).first<{ id: string }>()))!;
     expect(await errorCode(await w.ask(`/${id}/original?lease=${job.lease}`, { method: "GET" }, theirs))).toEqual([409, "lease_lost"]);
     expect(((await (await w.ask(":claim", { body: "{}" }, theirs)).json()) as { data: unknown[] }).data).toEqual([]);
+  });
+});
+
+describe("the agent that has a job", () => {
+  it("can do nothing more with it once it is revoked, bytes that are on their way included", async () => {
+    const w = await agentWorld(await world());
+    const a = await w.pair();
+    const { id } = await w.large();
+    const [job] = (await w.claim()) as [MediaJob];
+    const as = (path: string, init: RequestInit & { duplex?: "half" }) => w.ask(`/${id}/${path}?lease=${job.lease}`, { ...init, headers: { "x-agent-id": a.agentId } });
+    expect((await as("still", { method: "PUT", body: frame as never })).status).toBe(200);
+
+    let end!: () => void;
+    const body = new ReadableStream<Uint8Array>({ start: (ctl) => void (end = () => (ctl.enqueue(movie({ seconds: 2, created: 0 })), ctl.close())) });
+    const put = as("playback", { method: "PUT", body, duplex: "half" });
+    const original = await as("original", { method: "GET" });
+    await w.call(`/storage/agents/${a.agentId}`, "DELETE");
+    end();
+    expect(await errorCode(await put)).toEqual([409, "lease_lost"]);
+    pass(30_000);
+    await expect(original.arrayBuffer()).rejects.toBeDefined();
+    expect((await w.json<PhotoAssetDetail>(`/assets/${id}`)).playback).toBe("original");
+  });
+
+  it("uses up no try for what its machine is short of", async () => {
+    const w = await world();
+    await w.large();
+    for (let i = 0; i < 7; i++) {
+      const [job] = (await w.claim()) as [MediaJob];
+      await w.say(job, "fail", { reason: i % 2 ? "disk_full" : "ffmpeg_missing" });
+    }
+    expect(await w.waiting()).toEqual({ waiting: 1, running: 0, failed: 0 });
+    for (let i = 0; i < 5; i++) await w.say(((await w.claim()) as [MediaJob])[0], "fail", { reason: "transcode_failed" });
+    expect(await w.waiting()).toEqual({ waiting: 0, running: 0, failed: 1 });
+  });
+
+  it("cannot fill our memory with a body that does not say how long it is", async () => {
+    const w = await world();
+    const { id } = await w.large();
+    const [job] = (await w.claim()) as [MediaJob];
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({ pull: (ctl) => void (sent += 1, ctl.enqueue(new Uint8Array(1024 * 1024))) });
+    expect((await w.ask(`/${id}/still?lease=${job.lease}`, { method: "PUT", body, duplex: "half" } as RequestInit)).status).toBe(413);
+    expect(sent).toBeLessThan(30);
   });
 });

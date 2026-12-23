@@ -68,7 +68,9 @@ type Client struct {
 	BackoffMin            time.Duration
 	BackoffMax            time.Duration
 
-	HTTP     *http.Client
+	HTTP *http.Client
+	// AlsoBusy says whether work goes on that did not come over the channel.
+	AlsoBusy func() bool
 	handlers map[string]Handler
 	busy     atomic.Int32
 	online   atomic.Bool
@@ -79,7 +81,8 @@ type Client struct {
 func New(server *url.URL, token string, log *slog.Logger) *Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.MaxIdleConnsPerHost = maxWork
-	t.ResponseHeaderTimeout = 60 * time.Second
+	// PixelRoll answers once a file is where it belongs, which may be a slow disk.
+	t.ResponseHeaderTimeout = 10 * time.Minute
 	// The WebSocket's handshake needs HTTP/1.1; its requests go through this transport too.
 	t.ForceAttemptHTTP2 = false
 	t.Protocols = new(http.Protocols)
@@ -96,7 +99,13 @@ func New(server *url.URL, token string, log *slog.Logger) *Client {
 func (c *Client) Handle(op string, h Handler) { c.handlers[op] = h }
 
 // Busy is how many pieces of work are being done now.
-func (c *Client) Busy() int { return int(c.busy.Load()) }
+func (c *Client) Busy() int {
+	n := int(c.busy.Load())
+	if c.AlsoBusy != nil && c.AlsoBusy() {
+		n++
+	}
+	return n
+}
 
 // Online says whether the channel is open.
 func (c *Client) Online() bool { return c.online.Load() }

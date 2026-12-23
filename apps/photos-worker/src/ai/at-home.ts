@@ -40,6 +40,13 @@ export function withHome(env: Env, tenantId: string, fetchFn: FetchLike = (i, in
   };
 }
 
+/** Whether it is still one of this tenant's: not once it was revoked. */
+export async function isAgent(env: Env, tenantId: string, agentId: string): Promise<boolean> {
+  const res = await env.STORAGE_HUB_WORKER?.fetch(hubUrl(tenantId, agentId), { headers: HEADERS });
+  await res?.body?.cancel();
+  return res?.ok === true;
+}
+
 /** Why an agent cannot be asked, in words for the person who adds it; null when it can. */
 export async function whyNot(env: Env, tenantId: string, agentId: string): Promise<string | null> {
   const res = await env.STORAGE_HUB_WORKER?.fetch(hubUrl(tenantId, agentId), { headers: HEADERS });

@@ -1,6 +1,7 @@
 import type { MediaJob } from "@saas/contracts/photos";
 import { readMetadata, sniff } from "@saas/media";
 import { contextForTenant, indexScope, type IndexScope } from "@saas/photos-db";
+import { AGENT_RE, isAgent } from "./ai/at-home.js";
 import { sourcesOf } from "./assets.js";
 import { change } from "./changes.js";
 import { makeStills } from "./derive.js";
@@ -21,8 +22,8 @@ import { MAX_UPLOAD } from "./upload.js";
 // ffmpeg takes it up: a home agent (the home-agent epic), which asks, so that
 // nothing has to reach into anyone's home.
 //
-// Internal: whoever serves the agents calls these over a service binding, having
-// checked which tenant the agent belongs to. The edge never forwards them.
+// Internal: api-edge calls these for a home agent (agents-facade.ts), having had
+// storage-hub-worker say which tenant the agent belongs to.
 //
 //   POST …/media-jobs:claim            {max?}: jobs, each with a lease
 //   POST …/media-jobs/{ast}:extend     {lease}: still at it
@@ -42,6 +43,10 @@ const PAGES = 5;
 const MAX_STILL = 20 * 1024 * 1024;
 const LEASE_RE = /^[0-9a-f-]{36}$/;
 const REASON_RE = /^[a-z0-9_]{1,60}$/;
+/** What a machine is short of for now. It says nothing about the video, and costs it no try. */
+const NOT_ITS_FAULT = new Set(["disk_full", "agent_stopped", "ffmpeg_missing"]);
+/** While an original goes out, how often it is asked whether the agent still may have it. */
+const ASK_EVERY_MS = 20_000;
 
 interface JobRow {
   asset_id: string;
@@ -93,6 +98,39 @@ async function claim(request: Request, s: IndexScope, requestId: string, now: nu
   return successResponse(out, requestId);
 }
 
+/** `body`, until `may` says no. */
+function asLongAs(may: () => Promise<boolean>, body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+  let asked = Date.now();
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      async transform(chunk, ctl) {
+        if (Date.now() - asked >= ASK_EVERY_MS) {
+          if (!(await may())) throw new Error("the agent was revoked");
+          asked = Date.now();
+        }
+        ctl.enqueue(chunk);
+      },
+    }),
+  );
+}
+
+/** A request's body; null when it is more than `limit`, of which no more is read. */
+async function upTo(limit: number, body: ReadableStream<Uint8Array> | null): Promise<Uint8Array | null> {
+  const parts: Uint8Array[] = [];
+  let n = 0;
+  const from = body?.getReader();
+  for (let r = await from?.read(); r && !r.done; r = await from!.read()) {
+    if ((n += r.value.byteLength) > limit) {
+      await from!.cancel().catch(() => undefined);
+      return null;
+    }
+    parts.push(r.value);
+  }
+  const all = new Uint8Array(n);
+  for (let i = 0, at = 0; i < parts.length; at += parts[i++]!.byteLength) all.set(parts[i]!, at);
+  return all;
+}
+
 const lost = (requestId: string): Response => errorResponse("lease_lost", "This job is no longer yours", 409, requestId);
 
 /** The asset, for whoever holds its job; a file that was replaced or thrown away meanwhile is nobody's job. */
@@ -117,6 +155,9 @@ export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecA
   if (request.method !== method) return errorResponse("unsupported", "Method not allowed", 405, requestId);
   if (claims) return claim(request, s, requestId, now);
   const assetId = id!;
+  // Which agent is api-edge's word. It may be revoked while bytes are on their way.
+  const agentId = AGENT_RE.exec(request.headers.get("x-agent-id") ?? "")?.[0];
+  const may = async () => !agentId || (await isAgent(env, tenantId, agentId));
 
   if (act) {
     const { lease, reason, final } = await bodyOf(request);
@@ -129,8 +170,11 @@ export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecA
     }
     if (act === "fail") {
       const job = await s.first<JobRow>("photos_media_job", mine);
-      const ends = final === true || (job?.attempts ?? 0) >= ATTEMPTS;
-      await s.update("photos_media_job", mine, { state: ends ? "failed" : "pending", reason: typeof reason === "string" && REASON_RE.test(reason) ? reason : "agent_failed", lease: null, lease_until: null, updated_at: now });
+      const why = typeof reason === "string" && REASON_RE.test(reason) ? reason : "agent_failed";
+      const free = NOT_ITS_FAULT.has(why);
+      const attempts = Math.max(0, (job?.attempts ?? 0) - (free ? 1 : 0));
+      const ends = !free && (final === true || attempts >= ATTEMPTS);
+      await s.update("photos_media_job", mine, { state: ends ? "failed" : "pending", attempts, reason: why, lease: null, lease_until: null, updated_at: now });
       return successResponse({ again: !ends }, requestId);
     }
     if ((await s.count("photos_asset_media", { asset_id: assetId, still: "ready" })) === 0) return errorResponse("incomplete", "Send a still first, or say that it failed", 409, requestId);
@@ -144,17 +188,18 @@ export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecA
   if (part === "original") {
     const res = await serve(request, env, tenantId, { ...l.from, size: l.asset.size_bytes, type: l.asset.mime }, requestId);
     res.headers.set("cache-control", "no-store");
-    return res;
+    return res.ok && res.body && agentId ? new Response(asLongAs(may, res.body), { status: res.status, headers: res.headers }) : res;
   }
 
   const limit = part === "still" ? MAX_STILL : MAX_UPLOAD;
   const tooLarge = () => errorResponse("payload_too_large", `At most ${limit} bytes`, 413, requestId);
   if (Number(request.headers.get("content-length") ?? 0) > limit) return tooLarge();
-  const bytes = new Uint8Array(await request.arrayBuffer());
-  if (bytes.byteLength > limit) return tooLarge();
+  const bytes = await upTo(limit, request.body);
+  if (!bytes) return tooLarge();
   // Sending it took a while: what is written next goes over the files that are there.
   const again = await held(s, assetId, lease, requestId, Date.now());
   if (again instanceof Response) return again;
+  if (!(await may())) return lost(requestId);
   const kind = sniff(bytes.subarray(0, 64));
   const wrong = (message: string) => errorResponse("unsupported_media_type", message, 415, requestId);
 
@@ -163,7 +208,7 @@ export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecA
     const made = await makeStills(env, heldOriginal(bytes, `image/${kind}`), null);
     if (made.still === "icon") return made.reason === "unavailable" ? errorResponse("internal_error", "Images is not available", 503, requestId) : wrong("This is not a picture that can be opened");
     const files = await writeMade(env, { tenantId, assetId }, again.beside, made.files, requestId);
-    if (!(await commit(s, again, lease!, files, { still: "ready", reason: null }))) return lost(requestId);
+    if (!(await commit(s, again, lease!, may, files, { still: "ready", reason: null }))) return lost(requestId);
     return successResponse({ still: "ready" }, requestId);
   }
   if (kind !== "mp4") return wrong("Playback is an MP4");
@@ -172,7 +217,7 @@ export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecA
   const meta = await readMetadata(heldOriginal(bytes, "video/mp4").source, "video/mp4").catch(() => null);
   if (!meta?.width || !meta.height || !/^avc[1-4]$/.test(meta.videoCodec ?? "")) return wrong("Playback is H.264 in an MP4");
   const files = await writeMade(env, { tenantId, assetId }, again.beside, [{ kind: "video_preview", mime: "video/mp4", width: meta.width, height: meta.height, bytes }], requestId);
-  if (!(await commit(s, again, lease!, files, { playback: "preview" }))) return lost(requestId);
+  if (!(await commit(s, again, lease!, may, files, { playback: "preview" }))) return lost(requestId);
   return successResponse({ playback: "preview" }, requestId);
 }
 
@@ -181,7 +226,7 @@ export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecA
  * False when the job was lost while they were written: of a video that was
  * deleted meanwhile, they are deleted too.
  */
-async function commit(s: IndexScope, l: Loaded, lease: string, files: Awaited<ReturnType<typeof writeMade>>, media: Record<string, string | null>): Promise<boolean> {
+async function commit(s: IndexScope, l: Loaded, lease: string, may: () => Promise<boolean>, files: Awaited<ReturnType<typeof writeMade>>, media: Record<string, string | null>): Promise<boolean> {
   const now = Date.now();
   const mine = await s.count("photos_media_job", { ...key(l.asset.id), state: "running", lease });
   const same = await s.count("photos_asset", { id: l.asset.id, checksum_sha1: l.asset.checksum_sha1 });
@@ -189,7 +234,7 @@ async function commit(s: IndexScope, l: Loaded, lease: string, files: Awaited<Re
     if ((await s.count("photos_asset", { id: l.asset.id })) === 0) await s.atomically(fileDeletes(s, files.flatMap((f) => f.copies.map((c) => ({ connection_id: c.connectionId, path: c.path, size_bytes: f.sizeBytes }))), now));
     return false;
   };
-  if (!mine || !same) return undo();
+  if (!mine || !same || !(await may())) return undo();
   try {
     await s.atomically([
       ...(await derivativeRows(s, l.asset.id, files.map((f) => f.kind), files, now)),
