@@ -5,9 +5,9 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXM0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXM1 — Adopt existing folders | Built; not yet on stage; 10,000 photos on a real Drive are the owner's to try (below) | |
-| PXM2 — Immich server import | Built, and tried against a real Immich 4.0.1; not yet on stage | |
-| PXM3 — Google Takeout and Picker | Built, the Picker against a stand-in for Google only; not yet on stage | |
+| PXM1 — Adopt existing folders | Live on stage and prod; no real import there yet: 10,000 photos on a real Drive are the owner's to try (below) | [#74](https://github.com/marvelvarghese/pixelroll/pull/74) |
+| PXM2 — Immich server import | Live on stage and prod; tried against a real Immich 4.0.1 on a developer's machine, not yet from stage (below) | [#74](https://github.com/marvelvarghese/pixelroll/pull/74) |
+| PXM3 — Google Takeout and Picker | Live on stage and prod; no Takeout of a real account tried, and the Picker is off until Google's client is set (below) | [#74](https://github.com/marvelvarghese/pixelroll/pull/74) |
 
 ## As built
 - **PXM-1, adopting a folder.** `POST …/photos/libraries/{lib}/imports` with a connection and a folder. The file index says what is there; each photo and video is read once, to its end, for its hashes, and becomes a photo whose first copy is that file. Placement then makes the other copies its policy wants. Nothing on the connection is moved, renamed or changed; thumbnails go under `.photos/`, or on other storage where the connection only reads.
@@ -35,6 +35,13 @@ On SQLite with both real Workers, their Durable Objects and the Workflow's steps
 The Immich import was also run against a real Immich 4.0.1 with 49 generated photos and videos (albums, a shared album, a live photo, archive, a favourite, tags, a named person, edited dates and places, a 59 MB video, a locked and a trashed photo): every one that should come came, each with two copies, and a second run added nothing. The suite uses a stand-in that answers as that server did.
 
 The Takeout import was run on archives made for the tests (split, ZIP64, hostile, cut short) and on one of 1,500 photos written by another ZIP library. No export of a real Google account was at hand: the sidecar names are from public descriptions of them.
+
+## Seen on stage and prod
+After #74 (main `62a5101`, 23 December 2026). The test workspace on stage has no storage, so no import has run there; none was tried on prod.
+
+- **Both:** the deploy's logs show photos-index 070, 071 and 072 applied on each of the four index shards, platform 280 applied, and photos-worker bound to its Workflow (`pixelroll-import-stage`, `pixelroll-import-prod`). Without a session every import route asked answers 401.
+- **Stage, as the test user** (`tests/photos-worker/stage/imports.mjs`): the four sources are listed; wrong bodies, unknown libraries, connections and imports, and an import without storage are refused, and nothing of them stays; private, local and malformed server addresses are refused before any call; a site that is no Immich server is told apart, without repeating the key; the Picker says that it is not set up.
+- **Stage, in a browser:** the Import page opens from its place under Manage, says that storage is needed first, and shows the refusals of a wrong server address and of the Picker.
 
 ## Open for the owner
 - **PXM1: a real Drive.** Needs the OAuth app of PXH-4 with `full` access. Adopt a folder of 10,000 photos, see them in the timeline, and see in Drive that the originals are where they were.
