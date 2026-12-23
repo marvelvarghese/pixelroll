@@ -15,11 +15,15 @@ import { step, type GridPlace } from "./grid-layout";
 import { LoadError } from "./page-parts";
 import { PhotoDetails } from "./photo-details";
 import { useSource } from "./photo-grid";
+import { safeType } from "./encryption";
 import { PhotoImage, pictureOf } from "./photo-image";
 import { ACT_LABEL, actsFor, type PhotoAct, type PhotoView } from "./photo-rules";
 import type { PhotoSource } from "./photo-source";
 import { formatBytes } from "./photos";
 import { usePhotosQuery } from "./storage-data";
+import { UnlockNotice } from "./unlock";
+import { useReadFile } from "./use-read-file";
+import { useSealed, useVault, useBare } from "./vault";
 import type { PhotoActions } from "./use-photo-actions";
 
 const INFO = "pixelroll.viewer.info";
@@ -91,7 +95,9 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
   const act = (what: PhotoAct) => opened && actions.act(what, [opened]);
   const offered = opened ? actsFor(view, [opened], actions.who, actions.without) : { first: [], rest: [] };
   const swipe = React.useRef<{ x: number; y: number } | null>(null);
-  const isVideo = opened?.playback != null;
+  const sealed = useSealed(opened ?? undefined);
+  const bare = useBare(opened ?? undefined);
+  const isVideo = opened?.playback != null || (opened?.encrypted !== undefined && opened.kind === "video");
 
   const setShown = (on: boolean) => {
     setInfo(on);
@@ -135,7 +141,8 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
                   "Photo"
                 )}
               </DialogPrimitive.Title>
-              {opened?.originalName && <p className="hidden truncate text-xs text-muted-foreground sm:block">{opened.originalName}</p>}
+              {bare && <p className="truncate text-xs text-warning-text">Not encrypted, though its library is</p>}
+              {(sealed?.name || opened?.originalName) && <p className="hidden truncate text-xs text-muted-foreground sm:block">{sealed?.name ?? opened?.originalName}</p>}
             </div>
             {opened && !isVideo && opened.motion && <Bar label={moving ? "Stop" : "Play the live photo"} onClick={() => setMoving(!moving)} icon={moving ? Square : Play} />}
             {opened && !isVideo && opened.thumbnail === "ready" && <Bar className="hidden sm:inline-flex" label={zoom ? "Fit to the window" : "Zoom in"} onClick={() => setZoom(!zoom)} icon={zoom ? ZoomOut : ZoomIn} />}
@@ -197,7 +204,7 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
                   {stack.data.assets.map((a) => (
                     <li key={a.id}>
                       <button type="button" aria-label={photoName(a)} aria-current={a.id === assetId ? "true" : undefined} onClick={() => onGo(a.id)} className={cn("block h-14 w-14 overflow-hidden rounded border-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", a.id === assetId ? "border-primary" : "border-transparent opacity-70 hover:opacity-100")}>
-                        <PhotoImage orgId={orgId} assetId={a.id} version={pictureOf(a)} alt="" className="h-full w-full" />
+                        <PhotoImage orgId={orgId} assetId={a.id} version={pictureOf(a)} fileId={a.encrypted?.fileId} alt="" className="h-full w-full" />
                       </button>
                     </li>
                   ))}
@@ -218,7 +225,7 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
           <div hidden>
             {[before, after].map((p) => {
               const a = p && source.at(p);
-              return a && a.playback === null && a.thumbnail === "ready" ? <PhotoImage key={a.id} orgId={orgId} assetId={a.id} version={pictureOf(a)} part="preview" alt="" /> : null;
+              return a && a.playback === null && a.thumbnail === "ready" ? <PhotoImage key={a.id} orgId={orgId} assetId={a.id} version={pictureOf(a)} fileId={a.encrypted?.fileId} part="preview" alt="" /> : null;
             })}
           </div>
         </DialogPrimitive.Content>
@@ -252,7 +259,16 @@ function Step({ side, onClick }: { side: "left" | "right"; onClick: () => void }
 const BROWSER_SHOWS = /^image\/(jpeg|png|webp|avif|gif)$/;
 
 function Stage({ orgId, asset, zoom, moving, onEnded }: { orgId: string; asset: PhotoAsset; zoom: boolean; moving: boolean; onEnded: () => void }) {
-  if (asset.playback !== null) return <Movie orgId={orgId} asset={asset} part="playback" />;
+  const vault = useVault();
+  const sealed = useSealed(asset);
+  if (asset.encrypted && !vault.byId(asset.encrypted.keyId)) {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <UnlockNotice orgId={orgId} libraryId={asset.libraryId} />
+      </div>
+    );
+  }
+  if (asset.playback !== null || (asset.encrypted && asset.kind === "video")) return <Movie key={sealed?.mime ?? ""} orgId={orgId} asset={asset} part={asset.encrypted ? "original" : "playback"} type={safeType(sealed?.mime)} />;
   if (moving) return <Movie orgId={orgId} asset={asset} part="motion" onEnded={onEnded} />;
   if (asset.thumbnail !== "ready") {
     return (
@@ -268,15 +284,16 @@ function Stage({ orgId, asset, zoom, moving, onEnded }: { orgId: string; asset: 
 function Fit({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
   return (
     <>
-      <PhotoImage orgId={orgId} assetId={asset.id} version={pictureOf(asset)} alt="" fit="contain" className="absolute inset-0 h-full w-full bg-transparent" />
-      <PhotoImage orgId={orgId} assetId={asset.id} version={pictureOf(asset)} part="preview" alt={photoName(asset)} fit="contain" className="absolute inset-0 h-full w-full bg-transparent" />
+      <PhotoImage orgId={orgId} assetId={asset.id} version={pictureOf(asset)} fileId={asset.encrypted?.fileId} alt="" fit="contain" className="absolute inset-0 h-full w-full bg-transparent" />
+      <PhotoImage orgId={orgId} assetId={asset.id} version={pictureOf(asset)} fileId={asset.encrypted?.fileId} part="preview" alt={photoName(asset)} fit="contain" className="absolute inset-0 h-full w-full bg-transparent" />
     </>
   );
 }
 
 /** Large enough to look around in, from the file itself where the browser can show it. */
 function Large({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
-  const { client } = useSession();
+  const read = useReadFile(orgId);
+  const mime = useSealed(asset)?.mime ?? asset.mime;
   const [url, setUrl] = React.useState<string | null>(null);
   const box = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -285,10 +302,10 @@ function Large({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
       el.scrollTo(el.scrollWidth / 2 - el.clientWidth / 2, el.scrollHeight / 2 - el.clientHeight / 2);
       el.focus();
     }
-    if (!BROWSER_SHOWS.test(asset.mime) || asset.sizeBytes > 40_000_000) return;
+    if (!BROWSER_SHOWS.test(mime) || asset.sizeBytes > 40_000_000) return;
     const abort = new AbortController();
     let made: string | null = null;
-    client.photos.file(orgId, asset.id, "original", { signal: abort.signal }).then(
+    read(asset, "original", { signal: abort.signal, type: mime }).then(
       (b) => {
         if (!abort.signal.aborted) setUrl((made = URL.createObjectURL(b)));
       },
@@ -298,10 +315,10 @@ function Large({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
       abort.abort();
       if (made) URL.revokeObjectURL(made);
     };
-  }, [client, orgId, asset.id, asset.mime, asset.sizeBytes]);
+  }, [read, asset.id, mime, asset.sizeBytes]);
   return (
     <div ref={box} className="relative h-[250%] w-[250%]">
-      <PhotoImage orgId={orgId} assetId={asset.id} version={pictureOf(asset)} part="preview" alt={photoName(asset)} fit="contain" className="absolute inset-0 h-full w-full bg-transparent" />
+      <PhotoImage orgId={orgId} assetId={asset.id} version={pictureOf(asset)} fileId={asset.encrypted?.fileId} part="preview" alt={photoName(asset)} fit="contain" className="absolute inset-0 h-full w-full bg-transparent" />
       {url && <img src={url} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain" />}
     </div>
   );
@@ -310,9 +327,9 @@ function Large({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
 const ASK_ABOVE = 60_000_000;
 
 /** A video, read whole first: the browser cannot ask for a piece of it with the session's token. */
-function Movie({ orgId, asset, part, onEnded }: { orgId: string; asset: PhotoAsset; part: "playback" | "motion"; onEnded?: () => void }) {
-  const { client } = useSession();
-  const big = part === "playback" && asset.playback === "original" && asset.sizeBytes > ASK_ABOVE;
+function Movie({ orgId, asset, part, type, onEnded }: { orgId: string; asset: PhotoAsset; part: "playback" | "motion" | "original"; /** Of one that is encrypted. */ type?: string; onEnded?: () => void }) {
+  const read = useReadFile(orgId);
+  const big = (part === "original" || (part === "playback" && asset.playback === "original")) && asset.sizeBytes > ASK_ABOVE;
   const [wanted, setWanted] = React.useState(!big);
   const [state, setState] = React.useState<{ url: string } | "loading" | "failed" | "unplayable">("loading");
   const [again, setAgain] = React.useState(0);
@@ -321,7 +338,7 @@ function Movie({ orgId, asset, part, onEnded }: { orgId: string; asset: PhotoAss
     const abort = new AbortController();
     let made: string | null = null;
     setState("loading");
-    client.photos.file(orgId, asset.id, part, { signal: abort.signal }).then(
+    read(asset, part, { signal: abort.signal, ...(type ? { type } : {}) }).then(
       (b) => !abort.signal.aborted && setState({ url: (made = URL.createObjectURL(b)) }),
       () => !abort.signal.aborted && setState("failed"),
     );
@@ -329,11 +346,11 @@ function Movie({ orgId, asset, part, onEnded }: { orgId: string; asset: PhotoAss
       abort.abort();
       if (made) URL.revokeObjectURL(made);
     };
-  }, [client, orgId, asset.id, part, wanted, again]);
+  }, [read, asset.id, part, type, wanted, again]);
   if (typeof state === "object") return <video src={state.url} controls autoPlay={part === "motion" || big} muted={part === "motion"} playsInline aria-label={photoName(asset)} onEnded={onEnded} onError={() => setState("unplayable")} className="absolute inset-0 h-full w-full bg-black object-contain" />;
   return (
     <>
-      <PhotoImage orgId={orgId} assetId={asset.id} version={pictureOf(asset)} part={asset.thumbnail === "ready" ? "preview" : "thumbnail"} alt="" fit="contain" className="absolute inset-0 h-full w-full bg-transparent opacity-50" />
+      <PhotoImage orgId={orgId} assetId={asset.id} version={pictureOf(asset)} fileId={asset.encrypted?.fileId} part={asset.thumbnail === "ready" ? "preview" : "thumbnail"} alt="" fit="contain" className="absolute inset-0 h-full w-full bg-transparent opacity-50" />
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-sm" role="status">
         {!wanted ? (
           <Button onClick={() => setWanted(true)}>

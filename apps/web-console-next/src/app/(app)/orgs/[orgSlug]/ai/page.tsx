@@ -23,6 +23,8 @@ export default function AiPage() {
 function Inner({ orgId }: { orgId: string }) {
   const { client } = useSession();
   const [libraries, setLibraries] = React.useState<PhotosLibrary[]>([]);
+  // No model can read an encrypted one.
+  const readable = libraries.filter((l) => !l.encryption);
   const [connections, setConnections] = React.useState<AiConnection[] | null>(null);
   const [providers, setProviders] = React.useState<AiProviderManifest[]>([]);
   const [error, setError] = React.useState<string | null>(null);
@@ -62,11 +64,11 @@ function Inner({ orgId }: { orgId: string }) {
       ) : (
         <>
           <AiConnectionsCard orgId={orgId} connections={connections} providers={providers} onSay={say} onChange={load} />
-          {connections.length > 0 && libraries.map((l) => <AiLibraryCard key={l.id} orgId={orgId} library={l} connections={connections} onSay={say} />)}
-          {libraries.map((l) => (
+          {connections.length > 0 && readable.map((l) => <AiLibraryCard key={l.id} orgId={orgId} library={l} connections={connections} onSay={say} />)}
+          {readable.map((l) => (
             <AiPeopleCard key={l.id} orgId={orgId} library={l} onSay={say} />
           ))}
-          {libraries.map((l) => (
+          {readable.map((l) => (
             <AiResultsCard key={l.id} orgId={orgId} library={l} onSay={say} />
           ))}
           <AiConnectCard orgId={orgId} providers={providers} onSay={say} onConnected={load} />

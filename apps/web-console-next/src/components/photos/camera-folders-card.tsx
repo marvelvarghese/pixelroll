@@ -30,7 +30,7 @@ export function CameraFoldersCard({ orgId, connection: c }: { orgId: string; con
   const { client } = useSession();
   const { busy, problem, run } = useStorageAction(orgId);
   const all = usePhotosQuery(orgId, ["storage", "camera-folders"], () => client.photoUploads.cameraFolders(orgId));
-  const libraries = useTenant(orgId).data?.libraries.filter((l) => l.role !== "viewer") ?? [];
+  const libraries = useTenant(orgId).data?.libraries.filter((l) => l.role !== "viewer" && !l.encryption) ?? [];
   const [folder, setFolder] = React.useState("");
   const [chosen, setChosen] = React.useState<string | null>(null);
   const [asking, setAsking] = React.useState<CameraFolder | null>(null);

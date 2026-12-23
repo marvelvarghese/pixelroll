@@ -6,8 +6,12 @@ import type { PhotoAsset } from "@saas/contracts/photos";
 export interface Target {
   orgId: string;
   libraryId: string;
+  /** What the person saw it called. */
+  libraryName?: string;
   /** An album they go into as well. */
   albumId?: string;
+  /** Its library is encrypted with this key: nothing goes there in the clear. */
+  keyId?: string;
   /** The workspace's name in the address: its files are shown only there. */
   slug?: string;
 }
@@ -41,7 +45,7 @@ export const CANCELLED = "cancelled";
 export type Send = (file: File, target: Target, how: { signal: AbortSignal; onProgress: (p: Progress) => void }) => Promise<Sent>;
 
 /** Codes that would stop every other file too: no use in trying them one by one. */
-const FOR_ALL = new Set(["no_connections", "unauthenticated", "forbidden", "library_forbidden", "not_found"]);
+const FOR_ALL = new Set(["no_connections", "unauthenticated", "forbidden", "library_forbidden", "not_found", "library_locked", "encryption_doubtful", "plain_unsaid"]);
 const OVER = new Set<UploadState>(["added", "already", "trashed", "failed", "cancelled"]);
 export const isOver = (i: UploadItem): boolean => OVER.has(i.state);
 
@@ -126,7 +130,8 @@ export class UploadQueue {
         this.set(i.id, { state: "failed", code: failed });
       }
     } finally {
-      this.stops.delete(i.id);
+      // Tried again before this one had stopped: the other has the handle now.
+      if (this.stops.get(i.id) === stop) this.stops.delete(i.id);
       if (failed && FOR_ALL.has(failed)) {
         this.list = this.list.map((x) => (x.state === "waiting" && x.target.libraryId === i.target.libraryId ? { ...x, state: "failed", code: failed! } : x));
         this.changed();
@@ -141,6 +146,16 @@ export class UploadQueue {
       if (isOver(i) || !which(i)) continue;
       this.list = this.list.map((x) => (x.id === i.id ? { ...x, state: "cancelled" } : x));
       this.stops.get(i.id)?.abort(CANCELLED);
+    }
+    this.changed();
+  }
+
+  /** Stops some for a reason that may pass: they can be tried again. */
+  stop(which: Which, code: string): void {
+    for (const i of this.list) {
+      if (isOver(i) || !which(i)) continue;
+      this.list = this.list.map((x) => (x.id === i.id ? { ...x, state: "failed", code } : x));
+      this.stops.get(i.id)?.abort(code);
     }
     this.changed();
   }

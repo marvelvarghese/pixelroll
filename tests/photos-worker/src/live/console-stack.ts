@@ -48,6 +48,8 @@ const PEOPLE = [
 const w = await placementWorld();
 const env = w.env;
 const platform = env.PLATFORM_DB as D1Database;
+// Off unless asked for, as on stage and prod.
+if (process.env.ENCRYPTED_LIBRARIES) env.ENCRYPTED_LIBRARIES = process.env.ENCRYPTED_LIBRARIES;
 for (const p of PEOPLE) {
   await platform.batch([
     platform.prepare("INSERT INTO identity_users (id, email, email_lower, display_name) VALUES (?, ?, ?, ?)").bind(p.id, p.email, p.email, p.name),
@@ -168,6 +170,8 @@ env.MEDIA = { input: () => ({ transform: () => ({ output: () => ({ response: asy
 // ── scenes ─────────────────────────────────────────────────────────────────
 
 const connections: Record<string, StorageConnection> = {};
+// Buckets made with Object Lock, by name.
+for (const name of (process.env.LOCKS ?? "").split(",").filter(Boolean)) w.locks.add(name);
 const ids: string[] = [];
 
 async function demo(photos: number): Promise<void> {

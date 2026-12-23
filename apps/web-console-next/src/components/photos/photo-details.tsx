@@ -12,19 +12,24 @@ import { wrap } from "@/lib/api";
 import type { AsyncState } from "@/lib/query";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
-import { cameraText, dayOf, exposureText, fileText, placeText, takenText } from "./describe";
-import { LoadError } from "./page-parts";
+import { cameraText, dayHere, dayOf, exposureText, fileText, placeText, takenText } from "./describe";
+import { LoadError, Notice } from "./page-parts";
 import { isTheirs, mayEdit, type Who } from "./photo-rules";
 import { copiesLabel, copiesTone, photosErrorMessage } from "./photos";
 import { REPAIR_REASONS } from "./storage";
 import { photosKeys, useConnections } from "./storage-data";
+import { useSealed, useBare } from "./vault";
+import type { SealedMetadata } from "@saas/sdk";
 
 /** What is known of a photo: when, where, with what, and where its copies are. */
 export function PhotoDetails({ orgId, slug, asset, detail, who, onEdit, onTag }: { orgId: string; slug: string; asset: PhotoAsset; detail: AsyncState<PhotoAssetDetail>; who: Who; onEdit: () => void; onTag: () => void }) {
   const { client } = useSession();
   const { toast } = useToast();
   const qc = useQueryClient();
-  const d = detail.data?.details;
+  const sealed = useSealed(asset);
+  const bare = useBare(asset);
+  // What the server cannot know of an encrypted photo was read when it was added, and is opened here.
+  const d = detail.data ? withSealed(detail.data.details, sealed) : undefined;
   const own = isTheirs(asset, who);
   const edit = mayEdit(asset, who) && asset.trashedAt === null;
   const untag = async (tag: { id: string; name: string }) => {
@@ -37,7 +42,7 @@ export function PhotoDetails({ orgId, slug, asset, detail, who, onEdit, onTag }:
     <div className="space-y-6 text-sm">
       <div className="space-y-1">
         <div className="flex items-start justify-between gap-2">
-          <h2 className="break-words text-base font-semibold [overflow-wrap:anywhere]">{d?.title || asset.originalName || dayOf(asset.takenAt)}</h2>
+          <h2 className="break-words text-base font-semibold [overflow-wrap:anywhere]">{d?.title || sealed?.name || asset.originalName || dayOf(asset.takenAt)}</h2>
           {edit && (
             <Button variant="ghost" size="icon" className="-mr-2 -mt-1.5 shrink-0" aria-label="Edit date and details" onClick={onEdit}>
               <Pencil />
@@ -47,6 +52,11 @@ export function PhotoDetails({ orgId, slug, asset, detail, who, onEdit, onTag }:
         {d?.description && <p className="whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{d.description}</p>}
       </div>
 
+      {bare && (
+        <Notice tone="warning" title="This photo is not encrypted">
+          Its library is. PixelRoll’s server can see this photo, and it may not have come from you or the people in the library.
+        </Notice>
+      )}
       {detail.error && !detail.data ? (
         <LoadError what="the details" error={detail.error} onRetry={detail.reload} />
       ) : (
@@ -78,8 +88,8 @@ export function PhotoDetails({ orgId, slug, asset, detail, who, onEdit, onTag }:
             </Fact>
           )}
           <Fact icon={FileImage} name="File">
-            <span className="[overflow-wrap:anywhere]">{asset.originalName ?? "No name"}</span>
-            <span className="block text-xs text-muted-foreground">{fileText(asset)}</span>
+            <span className="[overflow-wrap:anywhere]">{sealed?.name ?? asset.originalName ?? (asset.encrypted ? "Encrypted" : "No name")}</span>
+            <span className="block text-xs text-muted-foreground">{fileText(asset.encrypted ? { ...asset, mime: sealed?.mime ?? "", sizeBytes: asset.encrypted.plainBytes } : asset)}</span>
           </Fact>
           {d?.folder && (
             <Fact icon={Folder} name="Came from">
@@ -119,6 +129,17 @@ export function PhotoDetails({ orgId, slug, asset, detail, who, onEdit, onTag }:
   );
 }
 
+/** A person's own words and corrections come before what was in the file. */
+function withSealed(d: PhotoAssetDetail["details"], s: SealedMetadata | null): PhotoAssetDetail["details"] {
+  if (!s) return d;
+  const text = (k: string) => (typeof s[k] === "string" ? { [k]: s[k] } : {});
+  const count = (k: string) => (typeof s[k] === "number" ? { [k]: s[k] } : {});
+  const gps = s.gps as { lat?: unknown; lon?: unknown } | undefined;
+  const place = typeof gps?.lat === "number" && typeof gps.lon === "number" ? { place: { lat: gps.lat, lon: gps.lon } } : {};
+  const known = Object.fromEntries(Object.entries(d).filter(([, v]) => v !== null && v !== undefined));
+  return { ...text("title"), ...text("description"), ...text("make"), ...text("model"), ...text("lensModel"), ...text("exposureTime"), ...text("localTime"), ...text("timeZone"), ...count("fNumber"), ...count("iso"), ...count("focalLength"), ...place, ...known } as PhotoAssetDetail["details"];
+}
+
 function Fact({ icon: Icon, name, children }: { icon: typeof Camera; name: string; children: React.ReactNode }) {
   return (
     <div className="flex gap-3">
@@ -146,7 +167,13 @@ function Copies({ orgId, slug, asset, replicas }: { orgId: string; slug: string;
         {copiesLabel(asset.copies)}
       </h3>
       {asset.copies.reason && tone !== "ok" && <p className="text-xs text-muted-foreground">{REPAIR_REASONS[asset.copies.reason].help}</p>}
-      {replicas && (
+      {asset.copies.lockedUntil && <p className="text-xs text-muted-foreground">One copy is locked. Its storage lets nobody delete it before {dayHere(asset.copies.lockedUntil)}.</p>}
+      {asset.copies.shards && (
+        <p className="text-xs text-muted-foreground">
+          Kept in pieces: {asset.copies.shards.held} of {asset.copies.shards.wanted} are there, and any {asset.copies.shards.needed} give the photo back.
+        </p>
+      )}
+      {replicas && replicas.length > 0 && (
         <ul className="divide-y rounded-md border">
           {replicas.map((r, i) => (
             <li key={`${r.connectionId}-${i}`} className="px-3 py-2">

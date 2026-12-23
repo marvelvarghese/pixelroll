@@ -107,7 +107,7 @@ export function PolicyTrial({ orgId, slug, rules, connections }: { orgId: string
                     <PhotoImage orgId={orgId} assetId={a.assetId} alt="Photo" className="h-10 w-10 rounded" />
                   </Link>
                   <div className="min-w-0 flex-1">
-                    <p className="break-words">{a.targets.length ? a.targets.map(label).join(", ") : "Nowhere"}</p>
+                    <p className="break-words">{[a.targets.map(label).join(", "), a.shards ? `${a.shards.filter((x) => x !== null).length} of ${plural(a.shards.length, "piece")}: ${a.shards.filter((x) => x !== null).map(label).join(", ")}` : ""].filter(Boolean).join("; ") || "Nowhere"}</p>
                     <p className="text-xs text-muted-foreground">
                       {a.rule === null ? "No rule: by role" : `Rule ${a.rule + 1}`}
                       {why(a)}
