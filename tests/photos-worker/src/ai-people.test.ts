@@ -92,10 +92,12 @@ describe("grouping", () => {
     const v = unpack(pack(someone(1)));
     const other = unpack(pack(someone(2)));
     for (let i = 0; i < 50_000; i++) faces.add(i, other);
-    const t = performance.now();
+    // CPU time, as the limit is: waiting for a core that other tests hold is not work.
+    const before = process.cpuUsage();
     for (let i = 0; i < 10; i++) faces.near(v, () => true);
+    const { user, system } = process.cpuUsage(before);
     // 78 comparisons are one round at this size; the limit is 30 s of CPU.
-    expect(((performance.now() - t) / 10) * 78).toBeLessThan(20_000);
+    expect(((user + system) / 1000 / 10) * 78).toBeLessThan(20_000);
   });
 
   it("cuts a square around a face that stays in the picture", () => {
