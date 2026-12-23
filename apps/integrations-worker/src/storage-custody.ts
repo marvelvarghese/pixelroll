@@ -20,7 +20,7 @@ interface Row {
   id: string;
   org_id: string;
   provider: string;
-  kind: "s3_keys" | "basic" | "oauth_refresh" | "oauth_token";
+  kind: "s3_keys" | "basic" | "account_key" | "oauth_refresh" | "oauth_token";
   envelope: string;
   facts: string;
   access_envelope: string | null;
@@ -73,6 +73,23 @@ export function validateWebDav(c: Record<string, unknown>): Record<string, strin
   return errs;
 }
 
+/** Validates an Azure Blob container with an account key or a SAS token; returns the problems, if any. */
+export function validateAzure(c: Record<string, unknown>): Record<string, string[]> {
+  const errs: Record<string, string[]> = {};
+  try {
+    const u = new URL(String(c.url ?? ""));
+    if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash) errs.url = ["Must be an https address, without a token in it"];
+  } catch {
+    errs.url = ["Must be an https address"];
+  }
+  if (typeof c.account !== "string" || !/^[a-z0-9]{3,24}$/.test(c.account)) errs.account = ["3 to 24 lower-case letters and digits"];
+  if (typeof c.container !== "string" || !/^[a-z0-9](?:-?[a-z0-9]){2,62}$/.test(c.container) || c.container.length > 63) errs.container = ["Not a valid container name"];
+  const key = typeof c.accountKey === "string" ? c.accountKey.trim() : "";
+  const sas = /(^|[?&])sig=[^&]+/.test(key) && /(^|[?&])sv=/.test(key) && !/\s/.test(key);
+  if (key.length > 1024 || !(sas || /^[A-Za-z0-9+/]{86}==$/.test(key))) errs.accountKey = ["Must be an account key or a SAS token"];
+  return errs;
+}
+
 /** Providers whose credential is typed in: how it is checked, kept, and described without its secrets. */
 interface KeyProvider {
   kind: Row["kind"];
@@ -93,6 +110,12 @@ const KEY_PROVIDERS: Record<string, KeyProvider> = {
       secretAccessKey: String(c.secretAccessKey),
     }),
     facts: (s) => ({ endpoint: s.endpoint!, bucket: s.bucket!, region: s.region!, accessKeyIdHint: `…${s.accessKeyId!.slice(-4)}` }),
+  },
+  "azure-blob": {
+    kind: "account_key",
+    validate: validateAzure,
+    secret: (c) => ({ url: String(c.url).replace(/\/+$/, ""), account: String(c.account), container: String(c.container), accountKey: String(c.accountKey).trim() }),
+    facts: (s) => ({ url: s.url!, account: s.account!, container: s.container! }),
   },
   webdav: {
     kind: "basic",
