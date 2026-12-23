@@ -38,6 +38,7 @@ const VISIBILITY = ["timeline", "archive", "hidden", "locked", "unlocked"];
 const WITHOUT = [...Object.keys(SUGGEST), "rating"];
 const ALBUM_ID_RE = /^alb_[0-9A-HJKMNP-TV-Z]{26}$/;
 const TAG_ID_RE = /^tag_[0-9A-HJKMNP-TV-Z]{26}$/;
+const PERSON_ID_RE = /^per_[0-9A-HJKMNP-TV-Z]{26}$/;
 const KINDS = ["image", "video", "raw", "live"];
 
 const libraries = (o: Opened): AssetFilter => ({ userId: o.ctx.actorId, libraryIds: [...o.viewer.libraries.keys()] });
@@ -45,7 +46,7 @@ const libraries = (o: Opened): AssetFilter => ({ userId: o.ctx.actorId, libraryI
 /** A person's filter as ours; a string says what is wrong with it. */
 export function readFilter(o: Opened, b: Record<string, unknown>): AssetFilter | string {
   const f: AssetFilter = libraries(o);
-  for (const k of ["filename", "make", "model", "lensModel", "city", "state", "country", "tag", "folder", "description"] as const) {
+  for (const k of ["filename", "make", "model", "lensModel", "city", "state", "country", "tag", "folder", "description", "textInPhoto"] as const) {
     if (b[k] === undefined) continue;
     if (typeof b[k] !== "string" || (b[k] as string).length > 500) return `${k}: text`;
     f[k] = b[k] as string;
@@ -76,7 +77,7 @@ export function readFilter(o: Opened, b: Record<string, unknown>): AssetFilter |
     if (typeof b.checksumSha1 !== "string" || !/^[0-9a-f]{40}$/.test(b.checksumSha1)) return "checksumSha1: 40 hex digits";
     f.checksumSha1 = b.checksumSha1;
   }
-  for (const [k, re] of [["albumIds", ALBUM_ID_RE], ["tagIds", TAG_ID_RE]] as const) {
+  for (const [k, re] of [["albumIds", ALBUM_ID_RE], ["tagIds", TAG_ID_RE], ["personIds", PERSON_ID_RE]] as const) {
     if (b[k] === undefined) continue;
     if (!Array.isArray(b[k]) || (b[k] as unknown[]).length > 50 || !(b[k] as unknown[]).every((x) => typeof x === "string" && re.test(x))) return `${k}: up to 50 ids`;
     f[k] = [...new Set(b[k] as string[])];

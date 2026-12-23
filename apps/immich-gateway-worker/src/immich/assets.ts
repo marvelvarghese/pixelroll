@@ -5,6 +5,7 @@ import { userUuid } from "./auth.js";
 import { signedIn } from "./groups.js";
 import { bodyOf, ImmichError, immichError, immichJson } from "./http.js";
 import { NativeError, nativeFetch, nativeJson, rolesOn, sending, serverLibraries, uploadLibrary } from "./native.js";
+import { peopleIn } from "./people.js";
 import { on, type ServerRequest } from "./surface.js";
 import { visitFailure, visitFetch, visitorAssets, type Visitor } from "./visitor.js";
 
@@ -293,7 +294,7 @@ on(
   signedIn(async (r, u) => {
     const a = await getAsset(r, u, r.params.id!);
     if (!a) throw new ImmichError(400, "Not found or no asset.read access");
-    return assetResponse(a);
+    return { ...assetResponse(a), people: await peopleIn(r, u, r.params.id!) };
   }, async (r, v) => {
     const a = (await visitorAssets(r, v)).find((x) => toImmichId(x.id) === r.params.id);
     if (!a) throw new ImmichError(400, "Not found or no asset.read access");
@@ -383,5 +384,5 @@ on("PATCH", "/assets/{id}", signedIn(async (r, u) => {
   const b = await bodyOf(r.request);
   if (b.livePhotoVideoId !== undefined && b.livePhotoVideoId !== syncAsset(a).livePhotoVideoId) throw new ImmichError(400, "PixelRoll pairs live photos itself, when they are uploaded");
   await change(r, u, [id], changesOf(b));
-  return assetResponse((await viewAssets(r, u, [id])).get(id)!);
+  return { ...assetResponse((await viewAssets(r, u, [id])).get(id)!), people: await peopleIn(r, u, r.params.id!) };
 }));

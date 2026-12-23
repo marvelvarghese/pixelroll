@@ -1,7 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
-import { aiJobs, aiResults, contextForTenant } from "@saas/photos-db";
+import { aiJobs, aiPeople, aiResults, contextForTenant } from "@saas/photos-db";
 import type { Env } from "../env.js";
 import { admit, clearPause, monthOf, newGovernor, report, type CallOutcome, type GovernorState, type TripReason } from "./governor.js";
+import { wakePeople } from "./people-index.js";
 import { runRound } from "./runner.js";
 
 // The AiRunner Durable Object (ai-integrations design §4, PXI-3): one per
@@ -84,6 +85,11 @@ export class AiRunner extends DurableObject<Env> {
         const ctx = await contextForTenant(this.env, op.tenantId, "cron:ai");
         if (!ctx) return Response.json({ data: { ok: true } });
         await aiResults(this.env, ctx).sweep();
+        const people = aiPeople(this.env, ctx);
+        for (const lib of await people.libraries()) {
+          await people.sweep(lib, Date.now());
+          if ((await people.waitingCount(lib)) > 0) await wakePeople(this.env, op.tenantId, lib);
+        }
         if ((await aiJobs(this.env, ctx).nextDue()) !== null) await this.wake();
         return Response.json({ data: { ok: true } });
       }

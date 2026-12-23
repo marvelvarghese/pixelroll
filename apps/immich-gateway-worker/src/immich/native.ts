@@ -99,3 +99,13 @@ async function rolesHere(r: ServerRequest, u: AppUser): Promise<[string, Library
   // Their own before one shared with them.
   return on.flatMap((id): [string, LibraryRole][] => (viewer.libraries.has(id) ? [[id, viewer.libraries.get(id)!]] : [])).sort((a, b) => rank[a[1]] - rank[b[1]]);
 }
+
+/** As nativeJson; null where there is nothing for this person, such as a library they are not in. */
+export async function nativeOrNull<T>(r: ServerRequest, u: AppUser, path: string, init?: RequestInit): Promise<T | null> {
+  try {
+    return await nativeJson<T>(r, u, path, init);
+  } catch (err) {
+    if (err instanceof NativeError && err.status === 404) return null;
+    throw err;
+  }
+}

@@ -1,3 +1,4 @@
+import { searchWords, textMatch } from "./ai-results.js";
 import { indexDb, type ShardEnv } from "./resolve.js";
 import { TenancyError } from "./schema.js";
 import type { TenantContext } from "./scope.js";
@@ -53,6 +54,9 @@ export interface AssetFilter {
   tag?: string;
   /** Words that must each be in its name, title, description, camera, place or tags. */
   words?: string[];
+  /** Everyone of these is in it, by the faces found; and a model read these words in it. Known of photos in `libraryIds` only. */
+  personIds?: string[];
+  textInPhoto?: string;
   filename?: string;
   make?: string;
   model?: string;
@@ -168,6 +172,18 @@ export class AssetQuery {
         `(${has("a.original_name")} OR ${["title", "description", "make", "model"].map((k) => has(`(a.exif ->> '$.${k}')`)).join(" OR ")}
           OR EXISTS (SELECT 1 FROM photos_asset_place l WHERE l.asset_id = a.id AND l.tenant_id = ${t()} AND (${has("l.city")} OR ${has("l.state")}))
           OR EXISTS (SELECT 1 FROM photos_asset_tag x JOIN photos_tag g ON g.id = x.tag_id WHERE x.asset_id = a.id AND x.tenant_id = ${t()} AND g.owner_id = ${p(f.userId)} AND ${has("g.name")}))`,
+      );
+    }
+    // What models found is for a library's members: not for a partner, or whoever sees one album.
+    if (f.personIds?.length || f.textInPhoto) parts.push(`a.library_id IN ${list(f.libraryIds)}`);
+    for (const id of f.personIds ?? []) parts.push(`a.id IN (SELECT x.asset_id FROM photos_face x WHERE x.tenant_id = ${t()} AND x.person_id = ${p(id)})`);
+    if (f.textInPhoto) {
+      const words = searchWords(f.textInPhoto);
+      const { match, short } = textMatch(f.libraryIds, words);
+      parts.push(
+        words.length && f.libraryIds.length
+          ? `a.id IN (SELECT x.asset_id FROM photos_ai_text w JOIN photos_ai_result x ON x.seq = w.rowid WHERE w.photos_ai_text MATCH ${p(match)} AND x.tenant_id = ${t()} AND x.task = 'ocr' AND NOT EXISTS (SELECT 1 FROM json_each(${p(short)}) s WHERE instr(w.body, s.value) = 0))`
+          : "0",
       );
     }
     if (f.filename) parts.push(holds("a.original_name", f.filename));

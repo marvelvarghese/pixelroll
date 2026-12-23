@@ -525,6 +525,10 @@ export interface PhotoSearch {
   country?: string;
   /** This tag, or one under it. */
   tag?: string;
+  /** Everyone of these is in it: ids of people (AI), in your own libraries. */
+  personIds?: string[];
+  /** Words a connected model read in the picture itself. */
+  textInPhoto?: string;
   folder?: string;
   /** At least so many stars. */
   rating?: number;

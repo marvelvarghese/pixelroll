@@ -201,6 +201,7 @@ async function openai(t: Target, task: "caption" | "ocr", jpeg: Uint8Array, fetc
 }
 
 async function anthropic(t: Target, task: "caption" | "ocr", jpeg: Uint8Array, fetchFn: FetchLike, timeoutMs: number): Promise<Answer> {
+  const { schema, effort } = t.variant ?? {};
   const body = {
     model: t.model,
     max_tokens: MAX_TOKENS,
@@ -213,9 +214,9 @@ async function anthropic(t: Target, task: "caption" | "ocr", jpeg: Uint8Array, f
         ],
       },
     ],
-    ...(t.variant?.schema ? { output_config: { format: { type: "json_schema", schema: SCHEMAS[task] } } } : {}),
+    ...(schema || effort ? { output_config: { ...(effort ? { effort } : {}), ...(schema ? { format: { type: "json_schema", schema: SCHEMAS[task] } } : {}) } } : {}),
   };
-  const v = (await post(t, "/messages", JSON.stringify(body), { "content-type": "application/json", "anthropic-version": "2023-06-01" }, fetchFn, timeoutMs)) as {
+  const v = (await post(t, "/messages", JSON.stringify(body), { "content-type": "application/json", "anthropic-version": "2026-10-21" }, fetchFn, timeoutMs)) as {
     content?: { type?: string; text?: unknown }[];
     stop_reason?: string;
   };

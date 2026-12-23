@@ -18,7 +18,7 @@ const VISIBILITY = ["timeline", "archive", "hidden", "locked"];
 
 export const locked = () => new ImmichError(403, "The locked folder is only in PixelRoll's web app");
 
-const ids = (v: unknown, prefix: "alb" | "tag", field: string): string[] => {
+const ids = (v: unknown, prefix: "alb" | "tag" | "per", field: string): string[] => {
   if (!Array.isArray(v)) throw new ImmichError(400, `${field}: a list of ids`);
   return v.map((x) => {
     const id = typeof x === "string" ? fromImmichId(x, prefix) : null;
@@ -27,13 +27,15 @@ const ids = (v: unknown, prefix: "alb" | "tag", field: string): string[] => {
   });
 };
 
-/** What Immich asks for as the native filter; null where nothing here can match, such as people. */
+/** What Immich asks for as the native filter; null where nothing here can match. */
 export function nativeFilter(b: Body): Body | null {
   const out: Body = {};
   if (b.visibility !== undefined && !VISIBILITY.includes(b.visibility as string)) throw new ImmichError(400, `visibility: ${VISIBILITY.join(", ")}`);
   if (b.visibility === "locked") throw locked();
   out.visibility = b.visibility ?? "unlocked";
-  if ((Array.isArray(b.personIds) && b.personIds.length) || b.ocr || b.isOffline === true || b.libraryId) return null;
+  if (b.isOffline === true || b.libraryId) return null;
+  if (Array.isArray(b.personIds) && b.personIds.length) out.personIds = ids(b.personIds, "per", "personIds");
+  if (typeof b.ocr === "string" && b.ocr.trim()) out.textInPhoto = b.ocr.trim();
   if (b.type !== undefined) {
     if (b.type !== "IMAGE" && b.type !== "VIDEO") return null;
     out.kinds = b.type === "VIDEO" ? ["video"] : ["image", "raw", "live"];
@@ -85,7 +87,7 @@ export function flat(b: Body): Body {
     if (["id", "libraryId", "type", "visibility", "isFavorite", "isMotion", "isOffline", "isEncoded", "checksum", "rating", ...NAMES].includes(k)) out[k] = only("eq");
     else if (k === "description" || k === "originalFileName") out[k] = String(only("like")).replace(/^%|%$/g, "");
     else if (k === "albumIds") out[k] = only("any");
-    else if (k === "tagIds") out[k] = (v.any as unknown[] | undefined)?.length === 1 ? v.any : only("all");
+    else if (k === "tagIds" || k === "personIds") out[k] = (v.any as unknown[] | undefined)?.length === 1 ? v.any : only("all");
     else if (k === "hasAlbums" && only("eq") === false) out.isNotInAlbum = true;
     else if (["takenAt", "createdAt", "updatedAt", "trashedAt"].includes(k)) {
       const name = k.slice(0, -2);

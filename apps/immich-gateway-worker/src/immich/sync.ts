@@ -1,3 +1,4 @@
+import type { Face, PeopleChanges, Person } from "@saas/contracts/photos-ai";
 import type { PhotoAlbum, PhotoChange, PhotoChanges, PhotoMemory, PhotoPartners } from "@saas/contracts/photos";
 import { toImmichId } from "@saas/contracts/immich-ids";
 import { controlScope } from "@saas/photos-db";
@@ -7,6 +8,7 @@ import { preferencesOf, sessionOf, signedIn } from "./groups.js";
 import { bodyOf, ImmichError } from "./http.js";
 import { memoryId } from "./memories.js";
 import { nativeJson, nativeFetch, NativeError, rolesOn, sending } from "./native.js";
+import { faceLine, personLine } from "./people.js";
 import { knownPeople, userWire } from "./users.js";
 import { on, type ServerRequest } from "./surface.js";
 
@@ -34,14 +36,17 @@ const OTHERS = ["PartnerAssetsV2", "PartnerAssetExifsV1"];
 const ALBUMS = ["AlbumsV2", "AlbumsV3", "AlbumUsersV1", "AlbumAssetsV2", "AlbumAssetExifsV1", "AlbumToAssetsV1"];
 const FOLLOWED = [...OWN, ...OTHERS, ...ALBUMS];
 /** Small things, sent whole when they are not what the device has. */
+/** What models found, each with a feed of its own in every library. */
+const FOUND = ["PeopleV1", "AssetFacesV3"] as const;
 const STATES = ["AuthUsersV1", "AuthUsersV2", "UsersV1", "UserMetadataV1", "PartnersV1", "MemoriesV1", "MemoriesV2", "MemoryToAssetsV1", "MemoryToAssetsV2"];
-export const SYNCED = [...FOLLOWED, ...STATES];
+export const SYNCED = [...FOLLOWED, ...FOUND, ...STATES];
 /** A stream by what it sends, for a device that throws away its place in one. */
 const STREAM_OF: Record<string, string> = {
   AssetV2: "AssetsV2", AssetDeleteV1: "AssetsV2", AssetExifV1: "AssetExifsV1", StackV1: "StacksV1", StackDeleteV1: "StacksV1", PartnerAssetV2: "PartnerAssetsV2", PartnerAssetDeleteV1: "PartnerAssetsV2", PartnerAssetExifV1: "PartnerAssetExifsV1",
   AlbumV2: "AlbumsV2", AlbumV3: "AlbumsV3", AlbumDeleteV1: "AlbumsV3", AlbumUserV1: "AlbumUsersV1", AlbumUserDeleteV1: "AlbumUsersV1", AlbumAssetCreateV2: "AlbumAssetsV2", AlbumAssetUpdateV2: "AlbumAssetsV2", AlbumAssetExifCreateV1: "AlbumAssetExifsV1", AlbumAssetExifUpdateV1: "AlbumAssetExifsV1",
   AlbumToAssetV1: "AlbumToAssetsV1", AlbumToAssetDeleteV1: "AlbumToAssetsV1", AuthUserV1: "AuthUsersV1", AuthUserV2: "AuthUsersV2", UserV1: "UsersV1", UserMetadataV1: "UserMetadataV1", PartnerV1: "PartnersV1", PartnerDeleteV1: "PartnersV1",
   MemoryV1: "MemoriesV1", MemoryV2: "MemoriesV2", MemoryDeleteV1: "MemoriesV2", MemoryToAssetV1: "MemoryToAssetsV1", MemoryToAssetV2: "MemoryToAssetsV2", MemoryToAssetDeleteV1: "MemoryToAssetsV2",
+  PersonV1: "PeopleV1", PersonDeleteV1: "PeopleV1", AssetFaceV3: "AssetFacesV3", AssetFaceDeleteV1: "AssetFacesV3",
 };
 
 /** Photos in one piece: the app writes a run of one type at once. */
@@ -145,7 +150,30 @@ class Sync {
     }
     if (place.size && !(yield* this.follow(place))) return;
     yield* this.memories();
+    if (!(yield* this.findings())) return;
     yield line("SyncCompleteV1", {}, place.size ? `At|${Math.min(...place.values())}|${[...place.keys()].join(",")}` : NOTHING);
+  }
+
+  /** People, then faces, a library at a time; the app keeps a face whether or not it has its photo. False if it has to go on another time. */
+  private async *findings(): AsyncGenerator<string, boolean> {
+    for (const stream of FOUND) {
+      if (!this.types.has(stream)) continue;
+      for (const lib of this.roles.keys()) {
+        const name = `Feed.${stream}.${lib.slice(4)}`;
+        for (let from = this.has.get(name)?.seq ?? 0, more = true; more; ) {
+          if (this.full()) return false;
+          const p = await this.ask<PeopleChanges>(`/photos/libraries/${lib}/people:changes?entity=${stream === "PeopleV1" ? "person" : "face"}&after=${from}&limit=1000`);
+          for (const c of p.changes) {
+            const now = p.now[c.id];
+            if (stream === "PeopleV1") yield now ? line("PersonV1", personLine(now as Person, this.u)) : line("PersonDeleteV1", { personId: toImmichId(c.id) });
+            else yield now ? line("AssetFaceV3", faceLine(now as Face)) : line("AssetFaceDeleteV1", { assetFaceId: toImmichId(c.id) });
+          }
+          [from, more] = [p.cursor, p.more];
+          if (p.changes.length) yield mark(name, from);
+        }
+      }
+    }
+    return true;
   }
 
   private moved = false;
@@ -435,7 +463,7 @@ on(
     // nobody has told it about since.
     const key = `${[...roles.keys()].sort().join(",")};${partners.sharedBy.map((x) => x.userId).sort().join(",")}`;
     const had = has.get("Sources")?.key;
-    if (device?.resync || (had !== undefined && had !== key) || [...has.values()].some((p) => p.seq > top)) return reset();
+    if (device?.resync || (had !== undefined && had !== key) || [...has].some(([k, p]) => !k.startsWith("Feed.") && p.seq > top)) return reset();
     if (had === undefined) await c.atomically([c.upsertStatement("immich_sync_ack", ["session_id", "type"], { ...whose(r, u), type: "Sources", user_id: u.userId, ack: `Sources|0|${key}`, updated_at: Date.now() })]);
     return answer(together(new Sync(r, u, new Set(types), has, top).lines()));
   }),
@@ -452,7 +480,7 @@ on(
       const m = ACK_RE.exec(a);
       if (!m) throw new ImmichError(400, "Invalid ack");
       if (m[1] === "SyncResetV1") return forget(r, u);
-      if (/^(At|Snap\.(own|others|albums)|State\.[A-Za-z0-9]+)$/.test(m[1]!)) next.set(m[1]!, a);
+      if (/^(At|Snap\.(own|others|albums)|State\.[A-Za-z0-9]+|Feed\.(PeopleV1|AssetFacesV3)\.[0-9A-Z]{26})$/.test(m[1]!)) next.set(m[1]!, a);
     }
     const c = controlScope(r.env, r.ctx);
     if (next.size) await c.atomically([...next].slice(0, 50).map(([type, ack]) => c.upsertStatement("immich_sync_ack", ["session_id", "type"], { ...whose(r, u), type, user_id: u.userId, ack, updated_at: Date.now() })));
@@ -479,7 +507,7 @@ on(
     const at = has.get("At");
     const stmts = [];
     if (at) stmts.push(c.updateStatement("immich_sync_ack", { ...whose(r, u), type: "At" }, { ack: `At|${at.seq}|${at.key.split(",").filter((t) => !streams.has(t)).join(",")}` }));
-    const gone = [...streams].map((t) => `State.${t}`).concat([[OWN, "own"], [OTHERS, "others"], [ALBUMS, "albums"]].flatMap(([g, n]) => ((g as string[]).some((t) => streams.has(t)) ? [`Snap.${n as string}`] : [])));
+    const gone = [...has.keys()].filter((k) => FOUND.some((t) => streams.has(t) && k.startsWith(`Feed.${t}.`))).concat([...streams].map((t) => `State.${t}`)).concat([[OWN, "own"], [OTHERS, "others"], [ALBUMS, "albums"]].flatMap(([g, n]) => ((g as string[]).some((t) => streams.has(t)) ? [`Snap.${n as string}`] : [])));
     if (gone.length) stmts.push(c.deleteStatement("immich_sync_ack", { ...whose(r, u), type: { in: gone } }));
     if (stmts.length) await c.atomically(stmts);
   }),
