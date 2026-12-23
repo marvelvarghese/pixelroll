@@ -11,7 +11,11 @@
       "@/*": ["../../apps/web-console-next/src/*"],
       "@web-console-next/*": ["../../apps/web-console-next/src/*"],
       "@saas/contracts": ["../../packages/contracts/src/index.ts"],
-      "@saas/contracts/*": ["../../packages/contracts/src/*.ts"]
+      "@saas/contracts/*": ["../../packages/contracts/src/*.ts"],
+      "@saas/sdk": ["../../packages/sdk/src/index.ts"],
+      "@saas/media": ["../../packages/media/src/index.ts"],
+      "@saas/upload-client": ["../../packages/upload-client/src/index.ts"],
+      "@saas/storage-adapters/*": ["../../packages/storage-adapters/src/*.ts"]
     }
   },
   "include": [

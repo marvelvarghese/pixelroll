@@ -9,7 +9,7 @@ import { erasedText, plural } from "./storage";
 import { useTrashDays } from "./storage-data";
 
 /** Asks before photos are deleted for good, and what is to become of their files. */
-export function EraseDialog({ orgId, open, onOpenChange, title, what, confirmLabel, onErase }: { orgId: string; open: boolean; onOpenChange: (open: boolean) => void; title: string; /** What PixelRoll forgets. */ what: string; confirmLabel: string; onErase: (deleteFilesNow: boolean) => void | Promise<void> }) {
+export function EraseDialog({ orgId, open, onOpenChange, title, what, locked = null, confirmLabel, onErase }: { orgId: string; open: boolean; onOpenChange: (open: boolean) => void; title: string; /** What PixelRoll forgets. */ what: string; /** Copies nobody can delete yet, and until when. */ locked?: LockedFiles | null; confirmLabel: string; onErase: (deleteFilesNow: boolean) => void | Promise<void> }) {
   const days = useTrashDays(orgId, open);
   const [now, setNow] = React.useState(false);
   React.useEffect(() => {
@@ -17,7 +17,7 @@ export function EraseDialog({ orgId, open, onOpenChange, title, what, confirmLab
   }, [open]);
   const id = React.useId();
   return (
-    <ConfirmDialog open={open} onOpenChange={onOpenChange} title={title} description={`${what} This cannot be undone here.${now ? "" : ` ${erasedText(days)}`}`} confirmLabel={confirmLabel} onConfirm={() => onErase(now)}>
+    <ConfirmDialog open={open} onOpenChange={onOpenChange} title={title} description={`${what} This cannot be undone here.${now ? "" : ` ${erasedText(days)}`}${locked ? ` ${lockedText(locked)}` : ""}`} confirmLabel={confirmLabel} onConfirm={() => onErase(now)}>
       {days !== 0 && (
         <div className="flex items-start gap-3 rounded-md border p-3 text-sm">
           <Checkbox id={id} className="mt-0.5" checked={now} onCheckedChange={setNow} aria-labelledby={`${id}-name`} aria-describedby={`${id}-help`} />

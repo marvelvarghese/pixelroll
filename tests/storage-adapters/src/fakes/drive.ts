@@ -58,7 +58,7 @@ export function fakeDrive(opts: { token: string; limit?: number; scope?: "app" |
   const pick = (f: FakeDriveFile, fields: string | null): Record<string, unknown> => {
     // Without `fields`, Drive returns kind, id, name and mimeType only.
     const all: Record<string, unknown> = { id: f.id, name: f.name, mimeType: f.mimeType, parents: f.parents, trashed: f.trashed, modifiedTime: f.modifiedTime };
-    if (!f.mimeType.startsWith("application/vnd.google-apps.")) Object.assign(all, { md5Checksum: md5(f.body), size: String(f.body.byteLength) });
+    if (!f.mimeType.startsWith("application/vnd.google-apps.")) Object.assign(all, { md5Checksum: md5(f.body), sha1Checksum: createHash("sha1").update(f.body).digest("hex"), size: String(f.body.byteLength) });
     if (Object.keys(f.appProperties).length) all.appProperties = f.appProperties;
     const want = (fields ?? "id,name,mimeType").split(",");
     return Object.fromEntries(Object.entries(all).filter(([k]) => want.includes(k)));
@@ -73,9 +73,14 @@ export function fakeDrive(opts: { token: string; limit?: number; scope?: "app" |
       // The session URI is the permission; no token is asked for.
       const sess = sessions.get(upload);
       const t = targets.get(upload);
+      // Asked again, a session that is done says so.
+      if (!sess && t && files.get(t.file.id)?.body.byteLength === t.size && method === "PUT") return Response.json(pick(t.file, t.fields));
       if (!sess || !t) return driveError(404, "notFound");
       if (method === "DELETE") return sessions.delete(upload), new Response(null, { status: 499 });
-      const r = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(h.get("content-range") ?? "")!;
+      const range = h.get("content-range") ?? "";
+      const far = () => new Response(null, { status: 308, headers: sess.received ? { range: `bytes=0-${sess.received - 1}` } : {} });
+      if (range === `bytes */${t.size}`) return far();
+      const r = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(range)!;
       const chunk = new Uint8Array(init!.body as Uint8Array);
       const end = Number(r[2]) + 1;
       if (Number(r[1]) !== sess.received || Number(r[3]) !== t.size || end - sess.received !== chunk.byteLength) return driveError(400, "badContentRange");

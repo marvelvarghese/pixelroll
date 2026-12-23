@@ -344,6 +344,10 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
       return "A policy uses this pool. Change the policy first.";
     case "not_in_album":
       return "Uploaded to your library, but not added to the album. Try again to add it.";
+    case "library_locked":
+      return "This library is encrypted and locked. Enter its passphrase first.";
+    case "encrypted":
+      return "This does not work with encrypted photos.";
     case "network_error":
       return "PixelRoll could not be reached. Check your connection and try again.";
     case "internal_error":
@@ -353,9 +357,36 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
     case "unsupported_media_type":
       return "That file type isn't supported yet.";
     case "payload_too_large":
-      return "Files over 95 MB aren't supported yet.";
+      return "This file is too large to upload in one go.";
     default:
       return fallback;
+  }
+}
+
+/** Why a file did not get into a library. */
+export function uploadErrorMessage(code: string | undefined): string {
+  switch (code) {
+    case "forbidden":
+    case "library_forbidden":
+      return "You may not add photos to this library.";
+    case "large_upload_unsupported":
+      return "Your storage takes no file this large from PixelRoll. Add other storage, or let that service's own app upload it.";
+    case "too_many_uploads":
+      return "You have 50 uploads that are not finished. Finish or drop some first.";
+    case "quota_exceeded":
+      return "Your storage has no room for this file.";
+    case "checksum_mismatch":
+      return "The file changed while it was uploaded, or did not arrive whole. Try again.";
+    case "encryption_required":
+      return "This library is encrypted. Load the page again, open it with its passphrase, and try again.";
+    case "encryption_doubtful":
+      return "This library was encrypted, and PixelRoll’s server says it is not. Nothing was sent. See the notice on the library.";
+    case "plain_unsaid":
+      return "This library is not encrypted, and nobody said yet that this is right. Try again to be asked.";
+    case "encrypted_too_large":
+      return "An encrypted library takes files of up to 95 MB.";
+    default:
+      return photosErrorMessage(code, "It could not be uploaded.");
   }
 }
 

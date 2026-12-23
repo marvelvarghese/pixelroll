@@ -19,7 +19,7 @@ import { useSession } from "@/lib/session";
 export function MobileNav() {
   const [open, setOpen] = React.useState(false);
   const router = useRouter();
-  const { setToken } = useSession();
+  const { signOut } = useSession();
   const { theme, setTheme } = useTheme();
   const close = () => setOpen(false);
 
@@ -76,7 +76,7 @@ export function MobileNav() {
             label="Logout"
             onClick={() => {
               close();
-              setToken(null);
+              signOut();
               router.push("/login");
             }}
           />

@@ -6,6 +6,8 @@
 // (an object key, a Drive file id) and is opaque to callers; `name` is where
 // the file sits under the connection's root, for people.
 
+import type { ResumableUploads } from "./resumable.js";
+
 export type ChecksumKind = "md5" | "etag" | "sha256" | "sha1" | "content_hash" | "quickxor";
 
 export interface StoredObject {
@@ -19,6 +21,8 @@ export interface StoredObject {
   sha256?: string | null;
   /** Epoch ms. */
   modifiedAt?: number | null;
+  /** SHA-1 the provider worked out itself, where it reports one beside its main checksum. */
+  sha1?: string | null;
   /** The adapter itself proved the provider holds these bytes (a multipart ETag it could recompute). */
   verified?: boolean;
 }
@@ -86,6 +90,20 @@ export interface UploadOptions {
   contentType: string;
   /** Kept beside the object where the provider stores metadata, when the caller already knows it. */
   sha256?: string;
+  /** Where to write until the file is whole, for storage that needs a second name; the caller clears it away if this is cut off. */
+  scratch?: string;
+  /** As for `put`. */
+  exclusive?: boolean;
+}
+
+export interface PutOptions {
+  /**
+   * Only if nothing has this name: otherwise it fails with `conflict` and leaves
+   * what is there. For names a person chose, which others use too. Some storage
+   * cannot be told so, or does not listen (docs/architecture.md), so whoever asks
+   * for it looks just before as well.
+   */
+  exclusive?: boolean;
 }
 
 export interface PresignOptions {
@@ -110,13 +128,32 @@ export interface AdapterCapabilities {
   rateLimitHint: { requestsPerSecond: number; concurrency: number };
 }
 
+/** governance: an account with a special permission can still take it off. compliance: nobody can, the account's owner included, until it ends. */
+export type LockMode = "governance" | "compliance";
+
+/**
+ * Object Lock: a file its provider will not delete before a date, whoever asks.
+ * A lock is on a version of a file. Deleting or writing over the name still
+ * "works" and hides that version, which `recover` brings back.
+ */
+export interface ObjectLock {
+  /** Is it switched on for this bucket? That is done when a bucket is made. */
+  enabled(): Promise<boolean>;
+  /** Until when the file is held, as the provider says it; null when it is not. */
+  get(path: string): Promise<{ until: number; mode: LockMode } | null>;
+  /** Holds it until then at least, and returns what `get` now says. Cannot be shortened. */
+  set(path: string, until: number, mode: LockMode): Promise<{ until: number; mode: LockMode }>;
+  /** Makes the version with this checksum the file again. False when there is no such version; with `deletedOnly`, also when another file was written over it. */
+  recover(path: string, providerChecksum: string, opts?: { deletedOnly?: boolean }): Promise<boolean>;
+}
+
 export interface StorageAdapter {
   /** Manifest id, e.g. "s3-compatible", "google-drive". */
   readonly provider: string;
   /** Connection label, for logs and the replica row. */
   readonly label: string;
   readonly capabilities: AdapterCapabilities;
-  put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject>;
+  put(key: string, body: Uint8Array, contentType: string, opts?: PutOptions): Promise<StoredObject>;
   /** Null when the object does not exist. With a range, the body is exactly those bytes. */
   get(path: string, opts?: GetOptions): Promise<Response | null>;
   head(path: string): Promise<StoredObject | null>;
@@ -147,6 +184,10 @@ export interface StorageAdapter {
    * no longer knows fails with `cursor_expired`: list everything again.
    */
   changes?(cursor: string | null): Promise<ChangePage>;
+  /** Uploads that go on over many calls, for files too large for one. */
+  readonly resumable?: ResumableUploads;
+  /** With `capabilities.objectLock`. */
+  lock?: ObjectLock;
   /** With `capabilities.presign`: a URL that needs no credential. `path` is as `put` returns it. */
   presign?(path: string, opts: PresignOptions): Promise<string>;
 }
@@ -186,3 +227,5 @@ export class AdapterError extends Error {
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
 export const defaultFetch: FetchFn = (input, init) => fetch(input, init);
+
+export const nameTaken = (provider: string): AdapterError => new AdapterError(provider, 412, "another file has that name", { code: "conflict" });

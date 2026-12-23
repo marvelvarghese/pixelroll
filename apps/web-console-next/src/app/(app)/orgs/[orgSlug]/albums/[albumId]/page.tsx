@@ -73,8 +73,8 @@ function Shown({ orgId, slug, album }: { orgId: string; slug: string; album: Pho
   const waiting = Array.from({ length: shown }, (_, index) => source.at({ section: 0, index })).some((a) => a?.thumbnail === "pending");
   useFreshPhotos(orgId, source, () => false, waiting, id);
 
-  const own = useTenant(orgId).data?.libraries.find((l) => l.role === "owner");
-  const upload = useUpload({ target: own ? { orgId, libraryId: own.id, albumId: id } : null, onArrive: () => void source.reload() });
+  const own = useTenant(orgId).data?.libraries.filter((l) => l.role === "owner").sort((a, b) => Number(a.encryption !== null) - Number(b.encryption !== null)) ?? [];
+  const upload = useUpload({ orgId, to: own, albumId: id, onArrive: () => void source.reload() });
   const albums = useAlbumActs(orgId, slug);
   const again = () => void qc.invalidateQueries({ queryKey: [...photosKeys.all(orgId), "library", "albums"] });
   const attempt = async (work: () => Promise<unknown>, done: string | null) => {

@@ -68,6 +68,10 @@ export function createClient(target: ApiTarget, token: string | null): PixelRoll
   return new PixelRoll(opts);
 }
 
+/** Ends a session on the server. The page may be gone before that answers, so the request outlives it. */
+export const endSession = (target: ApiTarget, token: string): Promise<unknown> =>
+  new PixelRoll({ baseUrl: target.url, auth: { kind: "bearer", token }, fetch: (url, init) => fetch(url, { ...init, keepalive: true }) }).auth.logout().catch(() => undefined);
+
 /**
  * Adapt an SDK promise into the `ApiResult<T>` envelope. Typed
  * `PixelRollError` subclasses surface as `{ ok: false }` carrying the

@@ -3,7 +3,7 @@
 //   SCENE=demo PHOTOS=6, freshly started
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { API, AT, CONSOLE, PHONE, chromium, open } from "./lib.mjs";
+import { API, AT, CONSOLE, DESKTOP, PHONE, chromium, open, settle } from "./lib.mjs";
 
 const ORG = "org_588df0a755204f96a6bf0da326e9daa0";
 const api = async (path, who = "usr_owner") => {
@@ -85,7 +85,12 @@ test("a link for one address does not work for another, and a cancelled one for 
   await guest.waitForURL(/\/photos$/);
   await guest.goto(link);
   await guest.getByText("This invitation does not work").waitFor();
+  const session = await guest.evaluate(() => localStorage.getItem("pixelroll.next.token"));
   await guest.getByRole("button", { name: "Use another account" }).click();
+  await guest.waitForURL(/\/login/);
+  const after = async () => (await fetch(`${API}/v1/auth/profile`, { headers: { authorization: `Bearer ${session}` } })).status;
+  for (let i = 0; i < 20 && (await after()) === 200; i++) await guest.waitForTimeout(100);
+  assert.equal(await after(), 401, "that session is over");
   await signIn(guest, "noor@example.com");
   await guest.getByRole("heading", { name: "Join Menon family" }).waitFor();
 
@@ -198,4 +203,53 @@ test("a full plan says so in plain words", async () => {
   await page.getByRole("button", { name: "Make link" }).click();
   await page.getByText("Your plan has no room for another person.").waitFor();
   assert.deepEqual(page.problems, []);
+});
+
+test("every way to sign out ends the session on the server too", async () => {
+  const menu = (trigger) => async (page) => {
+    await page.getByRole("button", { name: trigger }).click();
+    await page.getByRole("menuitem", { name: "Logout" }).click();
+  };
+  const ways = {
+    "account menu in the sidebar": [`${AT}/photos`, DESKTOP, menu(/asha@example\.com/)],
+    "account menu on a phone": [`${AT}/photos`, PHONE, menu("Account menu")],
+    "navigation on a phone": [`${AT}/photos`, PHONE, async (page) => {
+      await page.getByRole("button", { name: /navigation|menu/i }).first().click();
+      await page.getByRole("dialog").getByRole("button", { name: "Logout" }).click();
+    }],
+    "command palette": [`${AT}/photos`, DESKTOP, async (page) => {
+      await page.keyboard.press("Control+k");
+      await page.getByRole("combobox").fill("log");
+      await page.getByRole("option", { name: /log ?out/i }).click();
+    }],
+    "onboarding": [`${CONSOLE}/onboarding`, DESKTOP, (page) => page.getByRole("button", { name: "Sign out" }).click()],
+    "account page": [`${CONSOLE}/account`, DESKTOP, (page) => page.getByRole("button", { name: /sign out/i }).click()],
+  };
+  for (const [way, [at, viewport, leave]] of Object.entries(ways)) {
+    const page = await open(browser, { viewport });
+    // Somebody who has a workspace is sent on from there: their list does not come.
+    if (way === "onboarding") await page.route(/\/v1\/organizations$/, () => undefined);
+    await page.goto(at);
+    if (way !== "onboarding") await settle(page);
+    const token = await page.evaluate(() => localStorage.getItem("pixelroll.next.token"));
+    const works = async () => (await fetch(`${API}/v1/auth/profile`, { headers: { authorization: `Bearer ${token}` } })).status;
+    assert.equal(await works(), 200, way);
+    await leave(page);
+    await page.waitForURL(/\/login/);
+    for (let i = 0; i < 20 && (await works()) === 200; i++) await page.waitForTimeout(100);
+    assert.equal(await works(), 401, way);
+    await page.context().close();
+  }
+});
+
+test("signing out in one tab signs the others out", async () => {
+  const page = await open(browser);
+  await page.goto(`${AT}/photos`);
+  await settle(page);
+  const other = await page.context().newPage();
+  await other.goto(`${AT}/people`);
+  await settle(other);
+  await other.getByRole("button", { name: /asha@example\.com/ }).click();
+  await other.getByRole("menuitem", { name: "Logout" }).click();
+  await page.waitForURL(/\/login/);
 });

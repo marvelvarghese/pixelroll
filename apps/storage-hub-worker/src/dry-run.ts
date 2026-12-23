@@ -1,7 +1,8 @@
 import { resolveTenant } from "@saas/photos-db";
+import { shardBytes } from "@saas/storage-adapters";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
-import { groupsFor, liveConnections, MATCH_KINDS, parsePolicy, place, poolsOf, STRATEGIES, type PlacementConnection, type Pool } from "./placement.js";
+import { groupsFor, liveConnections, MATCH_KINDS, parsePolicy, place, planShards, poolsOf, STRATEGIES, type PlacementConnection, type PlacementPlan, type Pool } from "./placement.js";
 
 // POST /v1/organizations/{org}/storage/placement:dry-run
 // {assets: [{id, sizeBytes, kind?, mime?, favourite?, takenAt?}], connections?: PlacementConnection[],
@@ -11,6 +12,17 @@ import { groupsFor, liveConnections, MATCH_KINDS, parsePolicy, place, poolsOf, S
 // otherwise by role. Nothing is reserved.
 
 const MAX_ASSETS = 200;
+
+/** Where one new photo's copies would go, and its shards, if it is to be cut. */
+export function planOf(id: string, sizeBytes: number, conns: PlacementConnection[], by: ReturnType<typeof groupsFor>, pools: ReadonlyMap<string, Pool>): PlacementPlan & { shards?: (string | null)[] } {
+  const { erasure } = by;
+  const none: PlacementPlan = { targets: [], wanted: 0, spilled: 0, underReplicated: false };
+  const whole = erasure && by.groups.length === 0 ? none : place(id, sizeBytes, conns, by.groups, by.spread);
+  if (!erasure) return whole;
+  const { missing } = planShards(id, shardBytes({ k: erasure.k, sizeBytes }), erasure.k + erasure.m, [], conns, pools.get(erasure.pool) ?? { members: [] }, by.spread);
+  const reasons = [...(whole.reasons ?? []), ...missing.flatMap((m) => m.reason ?? [])];
+  return { ...whole, shards: missing.map((m) => m.target), underReplicated: whole.underReplicated || missing.some((m) => !m.target), ...(reasons.length ? { reasons } : {}) };
+}
 
 function validConnections(v: unknown): PlacementConnection[] | null {
   if (!Array.isArray(v) || v.length > 50) return null;
@@ -74,7 +86,7 @@ export async function handleDryRun(env: Env, org: string, actorId: string, body:
     const taken = typeof a.takenAt === "string" ? Date.parse(a.takenAt) : NaN;
     const facts = { kind: (a.kind ?? "image") as (typeof MATCH_KINDS)[number], mime: (a.mime as string | undefined) ?? "image/jpeg", sizeBytes, takenAt: Number.isFinite(taken) ? taken : now, ownerId: actorId, favourite: a.favourite === true, albumIds: [] };
     const by = groupsFor(read?.policy ?? null, facts, pools, conns, now);
-    return { assetId: id, rule: by.rule, ...place(id, sizeBytes, conns, by.groups, by.spread) };
+    return { assetId: id, rule: by.rule, ...planOf(id, sizeBytes, conns, by, pools) };
   });
   return successResponse(
     {

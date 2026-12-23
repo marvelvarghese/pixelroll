@@ -49,7 +49,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   policies: "Policies",
   libraries: "Libraries",
   apps: "Apps",
-  immich: "Immich app",
+  immich: "Immich servers",
   health: "Health",
   pools: "Pools",
 };
@@ -65,6 +65,7 @@ const ID_LABELS: Record<string, string> = { storage: "Connection", policies: "Po
 const DYNAMIC_CHILD_HREF: Record<string, string> = {
   projects: "/environments",
   storage: "",
+  immich: "",
 };
 
 /**

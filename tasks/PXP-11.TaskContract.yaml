@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-11
+  title: "Object Lock rules"
+spec:
+  goal: "A policy can have one copy held by its provider for a number of days, so that no key can delete it."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/placement/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+    - ".github/workflows/storage-conformance.yml"
+  doneWhen:
+    - "A locked copy cannot be deleted with the connection's own credentials during its days, in either mode; shown on MinIO."
+    - "A copy is locked only after its provider was asked whether it is the photo."
+    - "A lock nobody can take off (compliance) is refused without an explicit yes, and any lock where no bucket can do it."
+    - "A locked copy that was deleted or written over at its provider is brought back."
+    - "A photo can be deleted and a connection emptied; a locked file is deleted when its days are over, not before."
+    - "Never set on a real bucket: the live test refuses any server that is not on this machine."
+  gates: []

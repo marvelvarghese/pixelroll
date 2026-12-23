@@ -6,7 +6,7 @@ import { assetViews, type AssetRow } from "./assets.js";
 import { readChange } from "./changes.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
-import { bodyOf, iso, open, type Opened } from "./open.js";
+import { bodyOf, inRequest, iso, open, type Opened } from "./open.js";
 import { linkWire } from "./shared-links.js";
 import { tagWire, type TagRow } from "./tags.js";
 
@@ -69,9 +69,27 @@ function latest(rows: Logged[]): Entry[] {
   return [...out.values()];
 }
 
+/**
+ * For a request about some libraries: without the photos that are in others.
+ * One that is deleted is in none now, but its change says which it was in.
+ */
+async function inScope(o: Opened, entries: Entry[]): Promise<Entry[]> {
+  const scope = o.viewer.scope!;
+  const ids = entries.flatMap((e) => (e.kind === "asset" ? [e.id] : e.kind === "album_asset" ? [two(e.id)[1]] : []));
+  const elsewhere = new Set((ids.length ? await o.s.select<{ id: string; library_id: string }>("photos_asset", { id: { in: [...new Set(ids)] } }, { columns: ["id", "library_id"] }) : []).filter((r) => !scope.includes(r.library_id)).map((r) => r.id));
+  return entries.filter((e) => {
+    if (e.kind === "asset") return !elsewhere.has(e.id) && (e.libraryId === null || scope.includes(e.libraryId));
+    if (e.kind === "album_asset") return !elsewhere.has(two(e.id)[1]);
+    if (e.kind !== "access") return true;
+    const [what, id] = two(two(e.id)[1]);
+    return what !== "library" || scope.includes(id);
+  });
+}
+
 /** Everything on a page that this person may know of, as they see it now. */
-async function seen(o: Opened, entries: Entry[]): Promise<PhotoChange[]> {
+async function seen(o: Opened, all: Entry[]): Promise<PhotoChange[]> {
   const { s, viewer } = o;
+  const entries = viewer.scope ? await inScope(o, all) : all;
   const me = viewer.userId;
   const has = (...kinds: string[]) => entries.some((e) => kinds.includes(e.kind));
   /** The ids after the first slash, of one kind: what is in an album, or what is this person's. */
@@ -85,7 +103,7 @@ async function seen(o: Opened, entries: Entry[]): Promise<PhotoChange[]> {
 
   const none = Promise.resolve([] as never[]);
   const links = controlScope(o.env, o.ctx);
-  const [albums, partners, owners, placed, activities, tags, stacks, stacked, memories, shared] = await Promise.all([
+  const [albums, partners, owners, placed, remarks, tags, stacks, members, memories, shared] = await Promise.all([
     has("asset", "album", "album_asset", "activity", "access") ? new Albums(o.env, o.ctx).list(me) : (none as Promise<AlbumRow[]>),
     some || has("partner") ? Promise.all([s.select<Partner>("photos_partner", { shared_with_id: me }), s.select<Partner>("photos_partner", { sharer_id: me })]).then((p) => p.flat()) : (none as Promise<Partner[]>),
     some ? s.select<{ id: string; owner_id: string }>("photos_asset", { id: unseen }, { columns: ["id", "owner_id"] }) : none,
@@ -97,6 +115,10 @@ async function seen(o: Opened, entries: Entry[]): Promise<PhotoChange[]> {
     has("memory") ? s.select<{ day: string; saved: number; hidden: number; seen_at: number | null }>("photos_memory", { owner_id: me, day: under("memory", me) }) : none,
     has("shared_link") ? links.select<SharedLinkRow>("photos_shared_link", { owner_id: me, id: under("shared_link", me) }) : none,
   ]);
+  // A stack may reach over libraries, and an album's remarks may be about any photo in it.
+  const about = await inRequest(o, [...members.map((m) => m.asset_id), ...remarks.flatMap((r) => r.asset_id ?? [])]);
+  const stacked = members.filter((m) => about.has(m.asset_id));
+  const activities = remarks.filter((r) => r.asset_id === null || about.has(r.asset_id));
   const albumOf = new Map(albums.map((a) => [a.id, a]));
   // What an album shows of its photos: none in the trash, none locked, not even to their owner.
   const shows = new Set(rows.filter((r) => r.trashed_at === null && r.visibility !== "locked").map((r) => r.id));
@@ -157,7 +179,10 @@ async function seen(o: Opened, entries: Entry[]): Promise<PhotoChange[]> {
           out.push({ kind: "tag", id: second, ...either(tag && { tag: tagWire(tag) }) });
         } else if (e.kind === "stack") {
           const k = stacks.find((x) => x.id === second);
-          out.push({ kind: "stack", id: second, ...either(k && { primaryAssetId: k.primary_asset_id, assetIds: stacked.filter((m) => m.stack_id === k.id).map((m) => m.asset_id) }) });
+          const assetIds = k ? stacked.filter((m) => m.stack_id === k.id).map((m) => m.asset_id) : [];
+          // As in `stacks.ts`: one photo of it, in a request about some libraries, is no stack.
+          const whole = k && (!viewer.scope || assetIds.length > 1);
+          out.push({ kind: "stack", id: second, ...either(whole ? { primaryAssetId: assetIds.includes(k.primary_asset_id) || !viewer.scope ? k.primary_asset_id : assetIds[0]!, assetIds } : undefined) });
         } else if (e.kind === "memory") {
           const m = memories.find((x) => x.day === second);
           if (m) out.push({ kind: "memory", day: second, op: "upsert", at, saved: m.saved === 1, hidden: m.hidden === 1, seen: m.seen_at !== null });

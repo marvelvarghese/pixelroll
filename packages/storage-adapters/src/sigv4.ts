@@ -83,10 +83,11 @@ export async function signV4(input: SignInput): Promise<Record<string, string>> 
 
 /**
  * A presigned URL (query-string authentication): whoever holds it can make
- * this one request until it expires, with no credential.
+ * this one request until it expires, with no credential. With `contentLength`,
+ * only a body of exactly that size is taken.
  * https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html
  */
-export async function presignV4(input: Omit<SignInput, "headers" | "payloadHash"> & { expiresIn: number }): Promise<string> {
+export async function presignV4(input: Omit<SignInput, "headers" | "payloadHash"> & { expiresIn: number; contentLength?: number }): Promise<string> {
   if (!Number.isInteger(input.expiresIn) || input.expiresIn < 1 || input.expiresIn > 604_800) throw new RangeError("expiresIn is 1 to 604800 seconds");
   const service = input.service ?? "s3";
   const url = new URL(input.url);
@@ -94,8 +95,9 @@ export async function presignV4(input: Omit<SignInput, "headers" | "payloadHash"
   url.searchParams.set("X-Amz-Credential", `${input.accessKeyId}/${input.amzDate.slice(0, 8)}/${input.region}/${service}/aws4_request`);
   url.searchParams.set("X-Amz-Date", input.amzDate);
   url.searchParams.set("X-Amz-Expires", String(input.expiresIn));
-  url.searchParams.set("X-Amz-SignedHeaders", "host");
-  const s = await signature({ ...input, url, headers: { host: url.host }, payloadHash: "UNSIGNED-PAYLOAD", service });
+  const headers = { ...(input.contentLength === undefined ? {} : { "content-length": String(input.contentLength) }), host: url.host };
+  url.searchParams.set("X-Amz-SignedHeaders", Object.keys(headers).join(";"));
+  const s = await signature({ ...input, url, headers, payloadHash: "UNSIGNED-PAYLOAD", service });
   url.searchParams.set("X-Amz-Signature", s.signature);
   return url.toString();
 }

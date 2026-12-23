@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXI-12
+  title: "Rented GPU providers"
+spec:
+  goal: "A workspace can run captions and text recognition on a GPU it rents by the hour or second."
+  affects:
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "apps/integrations-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/immich-gateway-worker/**"
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-ai-integrations/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+    - "NOTICE"
+  doneWhen:
+    - "Runpod Serverless, Modal and Vast.ai connect with what each gives its renters; a key is never sent to a host that is not the provider's."
+    - "A machine that is asleep can be saved and is found ready later; photos wait for it and none is given up on."
+    - "Each passes its probe on stage with a real machine (needs the owner's accounts)."
+  gates: []

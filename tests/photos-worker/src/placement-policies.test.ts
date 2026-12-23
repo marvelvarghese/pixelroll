@@ -93,6 +93,26 @@ describe("policies", () => {
     expect((await w.call(`/storage/policies/${mine.id}`, "DELETE")).status).toBe(200);
   });
 
+  it("go up a version when one becomes the default or is so no more, so that nobody undoes it unseen", async () => {
+    const w = await two();
+    const p = await w.pool("Own", w.r2);
+    const [one, other] = [await w.policy(any([p, 1])), await w.policy(any([p, 1]))];
+    const set = (id: string, body: Record<string, unknown>) => w.call(`/storage/policies/${id}`, "PATCH", body);
+    const now = async (id: string) => data<StoragePolicy>(await w.call(`/storage/policies/${id}`));
+    expect(await data(await set(one.id, { isDefault: true, version: 1 }))).toMatchObject({ version: 2, isDefault: true, rules: one.rules });
+    // Somebody who still has it open as it was.
+    expect(await errorCode(await set(one.id, { isDefault: false, version: 1 }))).toEqual([409, "conflict"]);
+    expect(await now(one.id)).toMatchObject({ version: 2, isDefault: true });
+    // Said again, nothing changes.
+    expect(await data(await set(one.id, { isDefault: true, version: 2 }))).toMatchObject({ version: 2 });
+    // Another takes its place: that changes both.
+    expect(await data(await set(other.id, { isDefault: true, version: 1 }))).toMatchObject({ version: 2, isDefault: true });
+    expect(await now(one.id)).toMatchObject({ version: 3, isDefault: false });
+    expect(await errorCode(await set(one.id, { isDefault: true, version: 2 }))).toEqual([409, "conflict"]);
+    await w.call("/storage/policies", "POST", { name: "New", isDefault: true, rules: any([p, 1]) });
+    expect(await now(other.id)).toMatchObject({ version: 3, isDefault: false });
+  });
+
   it("are chosen for a library by its owner alone", async () => {
     const w = await two();
     const policy = await w.policy(any([await w.pool("Own", w.nas), 1]));

@@ -1,12 +1,11 @@
 import type { Env } from "./env.js";
 import { errorResponse } from "./http.js";
-import { readFirst, StorageCallError } from "./storage-client.js";
+import { readFirst, StorageCallError, type Sources } from "./storage-client.js";
 
 // Files to a browser or an app, from the user's storage, whole or in part. A
 // player asks for ranges, so seeking in a video reads only what it needs.
 
-export interface Served {
-  replicas: { connectionId: string; path: string }[];
+export interface Served extends Sources {
   type: string;
   /** Of what is served: the file, or the part of it from `offset`. */
   size: number;
@@ -35,7 +34,7 @@ export function contentDisposition(kind: "inline" | "attachment", name: string):
 }
 
 export async function serve(request: Request, env: Env, tenantId: string, file: Served, requestId: string): Promise<Response> {
-  if (file.replicas.length === 0) return errorResponse("lost", "No copy is reachable", 404, requestId);
+  if (file.replicas.length === 0 && !file.shards) return errorResponse("lost", "No copy is reachable", 404, requestId);
   const range = parseRange(request.headers.get("range"), file.size);
   if (range === "bad") {
     const res = errorResponse("range_not_satisfiable", "The file ends before that range", 416, requestId);
@@ -45,7 +44,7 @@ export async function serve(request: Request, env: Env, tenantId: string, file: 
   const at = file.offset ?? 0;
   const part = range ? { offset: at + range.from, length: range.to - range.from + 1 } : file.offset === undefined ? undefined : { offset: at, length: file.size };
   try {
-    const res = await readFirst(env.STORAGE_HUB_WORKER!, tenantId, file.replicas, requestId, "interactive", part);
+    const res = await readFirst(env.STORAGE_HUB_WORKER!, tenantId, file, requestId, "interactive", part);
     const headers = new Headers({
       "content-type": file.type,
       "content-length": String(part?.length ?? file.size),

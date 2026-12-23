@@ -49,13 +49,17 @@ describe("virtual Immich servers", () => {
   it("ignores actor headers on the public address: platform routes answer only over api-edge's binding", async () => {
     const { env } = await world();
     const id = "/ims_01JFQ8Y0Z2K5N7R9T1V3X5Z7B9";
-    for (const path of ["", id, `${id}/sessions`, `${id}/app-passwords`, `${id}/oauth-codes`]) {
-      for (const method of ["GET", "POST"]) {
+    const one = (prefix: string) => `${prefix}_01JFQ8Y0Z2K5N7R9T1V3X5Z7B9`;
+    const paths = ["", id, `${id}:pause`, `${id}:resume`, `${id}/sessions`, `${id}/sessions/${one("iss")}`, `${id}/app-passwords`, `${id}/app-passwords/${one("iap")}`, `${id}/oauth-codes`, `${id}/api-keys`, `${id}/api-keys/${one("iak")}`, `${id}/custom-hostname`];
+    // Over the binding, but from nobody.
+    for (const path of paths) expect([path, (await route(new Request(`https://immich-gateway.internal/v1/organizations/${ORGS.a}/immich-servers${path}`), env as never)).status]).toEqual([path, 401]);
+    for (const path of paths) {
+      for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
         const r = await route(
           new Request(`https://gw.test/v1/organizations/${ORGS.a}/immich-servers${path}`, {
             method,
-            headers: { "x-actor-subject-id": "usr_1", "x-actor-email": "me@example.com", "content-type": "application/json" },
-            ...(method === "POST" ? { body: JSON.stringify({ name: "Mine" }) } : {}),
+            headers: { "x-actor-subject-id": "usr_1", "x-actor-email": "me@example.com", authorization: "Bearer a-phones-own", "content-type": "application/json" },
+            ...(method === "GET" ? {} : { body: JSON.stringify({ name: "Mine" }) }),
           }),
           env as never,
         );
@@ -65,10 +69,10 @@ describe("virtual Immich servers", () => {
     }
   });
 
-  it("allows one per workspace for now, and a slug only once across workspaces", async () => {
+  it("takes a slug only once across workspaces", async () => {
     const { call } = await world();
     await call(ORGS.a, "/immich-servers", { method: "POST", body: JSON.stringify({ name: "Home", slug: "home" }) });
-    expect((await call(ORGS.a, "/immich-servers", { method: "POST", body: JSON.stringify({ name: "Two" }) })).status).toBe(409);
+    expect((await call(ORGS.a, "/immich-servers", { method: "POST", body: JSON.stringify({ name: "Two" }) })).status).toBe(201);
     const taken = await call(ORGS.b, "/immich-servers", { method: "POST", body: JSON.stringify({ name: "Home", slug: "home" }) });
     expect(taken.status).toBe(409);
     expect(((await taken.json()) as { error: { code: string } }).error.code).toBe("hostname_taken");

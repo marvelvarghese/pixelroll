@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXI-7
+  title: "OCR and captions tasks"
+spec:
+  goal: "People can find a photo by what it says or shows, once a model they connected has read it."
+  affects:
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "apps/integrations-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/immich-gateway-worker/**"
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-ai-integrations/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+    - "NOTICE"
+  doneWhen:
+    - "OCR search finds text in a sample set of screenshots: any case, without accents, inside run-together words, in any script, every word required."
+    - "Captions come with tags, and both are searched."
+    - "Trashed, hidden and locked photos, other libraries and other workspaces never appear."
+    - "The Immich app's search for text in photos answers in the pinned release's shape; smart search says it is off."
+  gates: []

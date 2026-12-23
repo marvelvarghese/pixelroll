@@ -1,6 +1,6 @@
 import type { UploadedAsset } from "@saas/contracts/photos";
 import { isRawType, isVideoType, typeOf } from "@saas/media";
-import { aiResults, editableAssets, heldBack, newId, replicaChecksumKind } from "@saas/photos-db";
+import { aiPeople, aiResults, editableAssets, heldBack, newId, replicaChecksumKind } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { change } from "./changes.js";
 import { editsOf, placing, withEdits } from "./edits.js";
@@ -41,6 +41,8 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   if (!mayErase(o, row)) return errorResponse("library_forbidden", "Only whoever added a photo, or its library's owner, can replace its file", 403, requestId);
   // What is being made of the old file would be written over the new one's.
   if (row.pipeline_state === "running") return errorResponse("conflict", "This photo is still being processed; try again in a minute", 409, requestId);
+  // Its thumbnails and its sealed metadata would be of the old file: add the new one as a photo of its own.
+  if (await s.first("photos_asset_encryption", { asset_id: assetId }, { columns: ["asset_id"] })) return errorResponse("encrypted", "An encrypted photo's file cannot be replaced; add the new one and delete this", 409, requestId);
   // The old file waits some days in the trash of its storage, unless it was to be got rid of.
   const asked = new URL(request.url).searchParams.get("deleteFilesNow");
   const due = filesNow(asked === null ? undefined : asked === "true" ? true : asked === "false" ? false : asked);
@@ -81,6 +83,10 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
       // Before the photo's name changes, too: the trash knows the file by its own.
       s.trashOriginals([assetId], now, { due }),
       s.deleteStatement("photos_replica", { asset_id: assetId }),
+      s.deleteStatement("photos_shard", { asset_id: assetId }),
+      s.deleteStatement("photos_erasure", { asset_id: assetId }),
+      // Another file, locked as a new one is.
+      s.deleteStatement("photos_asset_lock", { asset_id: assetId }),
       s.updateStatement("photos_asset", { id: assetId }, {
         checksum_sha1: sha1, mime, kind: isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : media?.motion_asset_id ? "live" : "image", size_bytes: bytes.byteLength, original_name: name,
         width: null, height: null, duration_ms: null, replica_state: verified >= stored.wanted ? "ok" : verified === 1 ? "last_copy" : "under", pipeline_state: "pending", updated_at: now,
@@ -88,7 +94,9 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
       }),
       s.upsertStatement("photos_asset_media", ["asset_id"], { asset_id: assetId, library_id: row.library_id, still: null, playback: null, reason: null, content_id: null, motion_offset: null, motion_length: null }),
       await placing(s, assetId, row.library_id, edits.place),
+      // What models said about the old picture, and who was in it, is not true of the new one.
       ...aiResults(env, ctx).forgetStatements([assetId]),
+      ...aiPeople(env, ctx).forgetStatements([{ id: assetId, library_id: row.library_id }], now),
       ...stored.copies.map((c) =>
         s.insertStatement("photos_replica", {
           id: newId("rep", now), asset_id: assetId, connection_id: c.connectionId, path: c.path, provider_checksum: c.providerChecksum, checksum_kind: replicaChecksumKind(c.checksumKind),

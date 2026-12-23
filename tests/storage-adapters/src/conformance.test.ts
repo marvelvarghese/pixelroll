@@ -25,7 +25,7 @@ describe("Google Drive (fake)", () => {
   const d = fakeDrive({ token: "ya29.good", limit: 100 * 1024 * 1024 });
   const a = new DriveAdapter({ accessToken: "ya29.good", folderId: "folder00000001" }, d.fetchFn);
   const denied = new DriveAdapter({ accessToken: "ya29.bad", folderId: "folder00000001" }, d.fetchFn);
-  it.each(conformanceChecks(a, { denied }).map((c) => [c.name, c] as const))("%s", (_n, c) => c.run());
+  it.each(conformanceChecks(a, { denied, fetchFn: d.fetchFn }).map((c) => [c.name, c] as const))("%s", (_n, c) => c.run());
   // A folder made for a moved file stays, and is used again.
   it("left no file behind", () => expect([[...d.files.values()].map((f) => f.mimeType), d.sessions.size]).toEqual([["application/vnd.google-apps.folder"], 0]));
 

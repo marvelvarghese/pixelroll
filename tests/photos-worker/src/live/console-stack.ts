@@ -48,6 +48,8 @@ const PEOPLE = [
 const w = await placementWorld();
 const env = w.env;
 const platform = env.PLATFORM_DB as D1Database;
+// Off unless asked for, as on stage and prod.
+if (process.env.ENCRYPTED_LIBRARIES) env.ENCRYPTED_LIBRARIES = process.env.ENCRYPTED_LIBRARIES;
 for (const p of PEOPLE) {
   await platform.batch([
     platform.prepare("INSERT INTO identity_users (id, email, email_lower, display_name) VALUES (?, ?, ?, ?)").bind(p.id, p.email, p.email, p.name),
@@ -168,6 +170,8 @@ env.MEDIA = { input: () => ({ transform: () => ({ output: () => ({ response: asy
 // ── scenes ─────────────────────────────────────────────────────────────────
 
 const connections: Record<string, StorageConnection> = {};
+// Buckets made with Object Lock, by name.
+for (const name of (process.env.LOCKS ?? "").split(",").filter(Boolean)) w.locks.add(name);
 const ids: string[] = [];
 
 async function demo(photos: number): Promise<void> {
@@ -243,7 +247,10 @@ interface Row { id: string; email: string; display_name: string | null; last_org
 const HEX_RE = /^usr_(.{8})(.{4})(.{4})(.{4})(.{12})$/;
 /** As it is kept: the made-up people by their token, new ones by their UUID. */
 const kept = (token: string) => (token.length === 36 ? token.replace(HEX_RE, "$1-$2-$3-$4-$5") : token);
+/** Sessions that were signed out: they open nothing more. */
+const ended = new Set<string>();
 const personOf = async (session: string) => {
+  if (ended.has(session)) return null;
   // Each window has a session of its own, as devices do: the limits count by it.
   const token = session.split(".")[0]!;
   const row = await platform.prepare("SELECT * FROM identity_users WHERE id = ?").bind(kept(token)).first<Row>();
@@ -265,11 +272,16 @@ const identity = {
         await (env.MEMBERSHIP_WORKER as Fetcher).fetch("https://membership.internal/v1/organizations", { method: "POST", headers: { "content-type": "application/json", "x-actor-subject-id": id, "x-actor-subject-type": "user", "x-actor-email": email }, body: JSON.stringify({ name: email.split("@")[0], slug: `personal-${id.replace("_", "-")}` }) });
         row = (await personOf(id))!;
       }
+      ended.delete(row.id);
       return answer({ token: row.id, tokenType: "bearer", expiresAt: new Date(Date.now() + 86_400_000).toISOString(), user: { id: row.id, email: row.email, displayName: row.display_name } });
     }
     if (path.includes("/oauth/")) return answer({ providers: [] });
     const p = await personOf((new Headers(i?.headers).get("authorization") ?? "").replace("Bearer ", ""));
     if (!p) return Response.json({ error: { code: "unauthenticated", message: "Sign in again" } }, { status: 401 });
+    if (path.endsWith("/logout") && i?.method === "POST") {
+      ended.add((new Headers(i.headers).get("authorization") ?? "").replace("Bearer ", ""));
+      return answer({ success: true });
+    }
     if (path.endsWith("/profile") && i?.method === "PATCH") {
       if (body.displayName !== undefined) await platform.prepare("UPDATE identity_users SET display_name = ? WHERE id = ?").bind((p.display_name = body.displayName), p.stored).run();
       if (body.lastOrgSlug !== undefined) await platform.prepare("UPDATE identity_users SET last_org_slug = ? WHERE id = ?").bind((p.last_org_slug = body.lastOrgSlug), p.stored).run();

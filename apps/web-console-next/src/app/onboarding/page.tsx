@@ -35,7 +35,7 @@ import { personalWorkspaceName, personalWorkspaceSlug } from "@/lib/personal-wor
 export default function OnboardingPage() {
   const ready = useRequireAuth();
   const router = useRouter();
-  const { client, setToken } = useSession();
+  const { client, signOut } = useSession();
   const orgs = useApiQuery(
     qk.orgs(),
     () => wrap(async () => (await client.organizations.list()).organizations),
@@ -70,7 +70,7 @@ export default function OnboardingPage() {
           variant="ghost"
           size="sm"
           onClick={() => {
-            setToken(null);
+            signOut();
             router.replace("/login");
           }}
         >

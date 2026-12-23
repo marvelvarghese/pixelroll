@@ -11,9 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CameraFoldersCard } from "@/components/photos/camera-folders-card";
 import { ConnectionEmptyCard } from "@/components/photos/connection-empty-card";
 import { ConnectionSettingsCard } from "@/components/photos/connection-settings-card";
 import { ConnectionTrashCard } from "@/components/photos/connection-trash-card";
+import { useMovedLocks } from "@/components/photos/hard-lock-dialog";
 import { LoadError, Meter, Notice, PageHeader } from "@/components/photos/page-parts";
 import { PROVIDER_NAMES, ROLE_LABEL, checksOf, connectionStatus, probeSummary, readConnectReturn, spaceOf } from "@/components/photos/photos";
 import { canManage } from "@/components/photos/problems";
@@ -34,6 +36,7 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
   const qc = useQueryClient();
   const list = `/orgs/${slug}/storage`;
   const { busy, problem, setProblem, run } = useStorageAction(orgId);
+  const movedLocks = useMovedLocks(orgId);
   const con = usePhotosQuery(orgId, ["storage", "connection", id], () => client.photos.connection(orgId, id), { poll: (c) => (c?.drain && c.drain.left > 0 ? 3000 : false) });
   const probes = usePhotosQuery(orgId, ["storage", "probes", id], () => client.photos.connectionProbes(orgId, id));
   const all = useConnections(orgId);
@@ -157,6 +160,7 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
         <div className="space-y-6">
           {manage && <ConnectionSettingsCard connection={c} busy={busy} onSave={async (patch) => void (await change(patch, "Saved."))} />}
           {!lost && reconnect}
+          {manage && c.access !== "app" && <CameraFoldersCard orgId={orgId} connection={c} />}
         </div>
       </div>
 
@@ -168,7 +172,9 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
         resourceName={c.label}
         confirmLabel="Empty it"
         onConfirm={async () => void (await run(() => client.photos.drainConnection(orgId, id), `${c.label} is being emptied.`))}
-      />
+      >
+        {movedLocks({ connection: id })}
+      </ConfirmDialog>
       <ConfirmDialog open={asking === "remove"} onOpenChange={(open) => setAsking(open ? "remove" : null)} title="Remove this connection?" description={removeText(c)} resourceName={c.label} confirmLabel="Remove" onConfirm={remove} />
     </div>
   );
