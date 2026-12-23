@@ -162,6 +162,10 @@ describe("results belong to a model", () => {
     await members.insert("photos_library_member", { library_id: libraryId, user_id: VIEWER, role: "viewer" });
     await members.insert("photos_library_member", { library_id: libraryId, user_id: ADMIN, role: "editor" });
     for (const actor of [VIEWER, ADMIN]) expect(await tries({ actor })).toEqual([200, 200, 200, 403]);
+    // What a locked photo says is for its owner alone.
+    await (await w.index(tenantId)).update("photos_asset", { id: ids.wifi! }, { visibility: "locked" });
+    expect((await w.api("GET", `/assets/${ids.wifi}/ai`, undefined, { actor: ADMIN })).status).toBe(404);
+    expect((await w.api("GET", `/assets/${ids.wifi}/ai`)).status).toBe(200);
     expect((await w.api("DELETE", `/libraries/${libraryId}/ai/results`)).status).toBe(400);
     expect(await listed()).toHaveLength(2);
   });

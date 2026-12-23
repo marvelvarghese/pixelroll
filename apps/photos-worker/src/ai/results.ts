@@ -1,8 +1,8 @@
 import { AI_TASKS, isAiTask, type AiModelResults, type AiResult, type AiSearchHit } from "@saas/contracts/photos-ai";
-import { aiResults, controlScope, indexScope, plainText, searchWords } from "@saas/photos-db";
+import { aiResults, controlScope, plainText, searchWords } from "@saas/photos-db";
 import { errorResponse, successResponse } from "../http.js";
 import { tenantOf } from "./connections.js";
-import { refuseLibrary, type LibraryNeed } from "./library-access.js";
+import { refuseAsset, refuseLibrary, type LibraryNeed } from "./library-access.js";
 import type { AiRequest } from "./routes.js";
 
 // Reading, searching and deleting what models found (ai-integrations design
@@ -73,9 +73,7 @@ export async function assetResults(r: AiRequest): Promise<Response> {
   const ctx = await tenantOf(r);
   if (ctx instanceof Response) return ctx;
   const assetId = r.params[0]!;
-  const asset = await indexScope(r.env, ctx).first<{ library_id: string }>("photos_asset", { id: assetId }, { columns: ["library_id"] });
-  if (!asset) return errorResponse("not_found", "No such asset", 404, r.requestId);
-  const refused = await refuseLibrary(r.env, ctx, asset.library_id, "see", r.requestId, "asset");
+  const refused = await refuseAsset(r.env, ctx, assetId, r.requestId);
   if (refused) return refused;
   const data: AiResult[] = (await aiResults(r.env, ctx).ofAsset(assetId)).map((x) => ({
     id: x.id, task: x.task, modelId: x.model_id, text: x.body, tags: JSON.parse(x.tags) as string[], createdAt: new Date(x.created_at).toISOString(),
