@@ -290,7 +290,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
       TENANTS_RE: [["/tenants", send({})]], TENANT_CURRENT_RE: [["/tenants/current"]],
       ASSETS_RE: "adds a file; refused below", BUCKETS_RE: [[`/libraries/${anns}/buckets`]], BUCKET_RE: [[`/libraries/${anns}/buckets/${month}`]],
       REPLACE_RE: "changes a file; refused below", ASSET_RE: ["", "/thumbnail", "/preview", "/original"].map((x) => [`/assets/${b}${x}`]),
-      LIBRARY_RE: "changes a library; refused below", LIBRARY_MEMBERS_RE: [[`/libraries/${anns}/members`]], LIBRARY_MEMBER_RE: "changes people; refused below",
+      LIBRARIES_RE: "makes a library; refused below", ENCRYPTION_RE: "a library's key; refused below", ENCRYPTED_STILL_RE: "adds a file; refused below", LIBRARY_RE: "changes a library; refused below", LIBRARY_MEMBERS_RE: [[`/libraries/${anns}/members`]], LIBRARY_MEMBER_RE: "changes people; refused below",
       TIMELINE_RE: [["/timeline/buckets"]], TIMELINE_BUCKET_RE: [[`/timeline/buckets/${month}`]],
       ALBUMS_RE: [["/albums"]], ALBUM_RE: [[`/albums/${mixed}`], [`/albums/${far}`]], ALBUM_ASSETS_RE: [[`/albums/${mixed}/assets`], [`/albums/${far}/assets`]], ALBUM_REMOVE_RE: "changes an album; refused below", ALBUM_MEMBER_RE: "people of an album, no photos",
       ACTIVITIES_RE: [[`/albums/${mixed}/activities`]], ACTIVITY_COUNT_RE: [[`/albums/${mixed}/activities:count?asset=${b}`]], ACTIVITY_RE: "changes; refused below",
@@ -350,6 +350,14 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     // Their own library, where the request is about the other: not found, and otherwise theirs to change.
     const rename = send({ name: "Renamed" }, "PATCH");
     expect([(await ask(`/libraries/${own}`, rename, anns)).status, (await ask(`/libraries/${own}`, rename)).status]).toEqual([404, 200]);
+    const key = { keyId: "0".repeat(16), keyCheck: "0".repeat(32), kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 600_000, salt: btoa("0".repeat(16)) }, wrappedKey: btoa("0".repeat(60)) };
+    const why = async (path: string, init: RequestInit, scope?: string) => ((x) => [x.status, (JSON.parse(x.text) as { error: { message: string } }).error.message])(await ask(path, init, scope));
+    // Not encrypted, both; only without the limit is that said.
+    for (const init of [{}, send(key, "PUT")]) expect(await why(`/libraries/${own}/encryption`, init, anns)).toEqual([404, "No such library"]);
+    expect((await why(`/libraries/${own}/encryption`, {}))[1]).not.toBe("No such library");
+    const picture = { method: "PUT", body: w.photo() as never };
+    expect([(await ask(`/assets/${a}/encrypted/thumbnail?width=9&height=9`, picture, anns)).status, (await ask(`/assets/${a}/encrypted/thumbnail?width=9&height=9`, picture)).status]).toEqual([404, 409]);
+    expect([(await ask("/libraries", send({ name: "More" }), own)).status, (await ask("/libraries", send({ name: "More" }))).status]).toEqual([403, 201]);
     // A stack over both: taken apart here, it stays together there.
     expect((await ask(`/stacks/${half}`, { method: "DELETE" }, own)).status).toBe(200);
     expect(await Promise.all([d, c, e].map((x) => s.count("photos_stack_asset", { asset_id: x })))).toEqual([0, 1, 1]);

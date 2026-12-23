@@ -1,4 +1,4 @@
-import { controlScope, ensureLibrary, newId, resolveTenant, viewerOf, type ControlScope, type Scalar, type TenantContext } from "@saas/photos-db";
+import { controlScope, encryptedOf, ensureLibrary, newId, resolveTenant, viewerOf, type ControlScope, type Scalar, type TenantContext } from "@saas/photos-db";
 import { standingOf } from "./access.js";
 import type { Env } from "./env.js";
 import { audit } from "./events.js";
@@ -191,6 +191,8 @@ async function choices(env: Env, ctx: TenantContext, b: Record<string, unknown>,
     const mine = (await viewerOf(env, ctx)).libraries;
     const ids = [...new Set(given as string[])];
     if (ids.some((id) => !mine.has(id) && !had.libraryIds.includes(id))) return errorResponse("library_not_in_workspace", "Pick libraries you are in", 400, requestId);
+    // Not one that is encrypted: the Immich apps have no key for it.
+    if ((await encryptedOf(env, ctx, ids)).size > 0) return errorResponse("encrypted", "An encrypted library cannot be on an Immich server: its apps could not show the photos", 409, requestId);
     out.libraryIds = ids;
   }
   if (b.members !== undefined) {
@@ -229,7 +231,9 @@ export async function handleServers(request: Request, env: Env, org: string, ask
   if (!SLUG_RE.test(slug) || RESERVED.has(slug)) return errorResponse("validation_failed", "slug: 3-40 of a-z, 0-9 and -, starting with a letter or digit", 400, requestId);
   if ((await c.count("immich_server", { state: { not: "deleted" } })) >= MAX_SERVERS) return errorResponse("quota_exceeded", `A workspace has up to ${MAX_SERVERS} Immich servers; delete one first`, 409, requestId);
   if (!chosen.libraryIds) await ensureLibrary(env, ctx, { id: newId("lib"), name: "Photos", now: Date.now() });
-  const libraryIds = chosen.libraryIds ?? [...(await viewerOf(env, ctx)).libraries.keys()].slice(0, MAX_LIBRARIES);
+  const mine = [...(await viewerOf(env, ctx)).libraries.keys()];
+  const sealed = await encryptedOf(env, ctx, mine);
+  const libraryIds = chosen.libraryIds ?? mine.filter((id) => !sealed.has(id)).slice(0, MAX_LIBRARIES);
   if (libraryIds.length === 0) return errorResponse("library_not_in_workspace", "Pick libraries you are in", 400, requestId);
 
   const now = Date.now();

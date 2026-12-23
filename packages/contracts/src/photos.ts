@@ -60,6 +60,14 @@ export interface PhotosTenant {
   createdAt: string;
 }
 
+/** POST …/photos/tenants and GET …/photos/tenants/current. */
+export interface PhotosSetup {
+  tenant: PhotosTenant;
+  libraries: PhotosLibrary[];
+  /** Whether a library can become encrypted here; otherwise that answers `feature_off`. Missing: no. Libraries that are encrypted work either way. */
+  encryptedLibraries?: boolean;
+}
+
 export interface PhotosLibrary {
   id: string;
   tenantId: string;
@@ -68,7 +76,70 @@ export interface PhotosLibrary {
   homeConnectionId: string | null;
   /** What the person asking may do in it. */
   role: "owner" | "editor" | "viewer";
+  /** Its photos are encrypted in people's own apps, with this key; null: they are not. */
+  encryption: { keyId: string } | null;
   createdAt: string;
+}
+
+/**
+ * GET|PUT …/photos/libraries/{lib}/encryption: what the server keeps of a
+ * library's key. None of it opens a photo without the passphrase, which is never
+ * sent. `@saas/sdk` (photo-encryption.ts) makes and opens it.
+ */
+export interface LibraryEncryption {
+  /** 16 hex digits, made from the key; every encrypted file says them. */
+  keyId: string;
+  /** 32 hex digits: proves that a typed recovery key is this library's. */
+  keyCheck: string;
+  kdf: { name: "PBKDF2"; hash: "SHA-256"; iterations: number; /** base64 */ salt: string };
+  /** base64: the library key under AES-256-GCM, its nonce first. */
+  wrappedKey: string;
+}
+
+/** PATCH …/photos/libraries/{lib}, by its owner. */
+export interface UpdateLibraryInput {
+  name?: string;
+  /** Which storage policy its photos follow; null: the workspace's default. */
+  policyId?: string | null;
+  /** Needed when the library comes under a policy with a `compliance` lock (`confirmation_required`): nobody can delete those photos before their days are over. */
+  acceptCompliance?: boolean;
+  /** With it: the policy the person saw (`details.policies`). Refused (`conflict`) if it is no longer that version, or another. */
+  acceptedPolicies?: { id: string; version: number }[];
+}
+
+/** POST …/photos/libraries: another library of one's own; with `encryption`, an encrypted one from the start. */
+export interface CreateLibraryInput {
+  name: string;
+  encryption?: LibraryEncryption;
+  /** Needed with `encryption`, as in `StartEncryptionInput`. */
+  recoveryKeySaved?: true;
+}
+
+/** PUT …/photos/libraries/{lib}/encryption. A new passphrase for a library that is encrypted needs no `recoveryKeySaved`. */
+export interface StartEncryptionInput extends LibraryEncryption {
+  /**
+   * The person was told that a lost key means lost photos and that PixelRoll
+   * cannot help, and said that they saved the recovery key. Without it a library
+   * does not become encrypted (`consent_required`).
+   */
+  recoveryKeySaved?: true;
+}
+
+/** Header `x-pixelroll-encryption` on an upload to an encrypted library: this as JSON, in base64url. */
+export interface EncryptedUpload {
+  keyId: string;
+  /** 32 hex digits: in the header of each of the photo's files. */
+  fileId: string;
+  /** The file's size before it was encrypted. */
+  plainBytes: number;
+  kind: "image" | "video" | "raw";
+  /** 40 hex digits: the same for the same photo in the same library. */
+  duplicateTag: string;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  /** base64: its name, type, camera and place, encrypted. */
+  metadata?: string;
 }
 
 /** Someone who sees all of a library; an editor also adds to it and changes it. */
@@ -307,7 +378,7 @@ export interface PhotoAsset {
   trashedAt: string | null;
   replicaState: ReplicaState;
   /** "2 of 2"; `reason` (a RepairReason) says why there are fewer than wanted. */
-  copies: { verified: number; wanted: number; reason?: RepairReason };
+  copies: { verified: number; wanted: number; reason?: RepairReason; /** Until when its provider refuses to delete one of them (Object Lock). */ lockedUntil?: string; /** Kept as shards, any `needed` of which give the photo back; together they count as one copy. */ shards?: { held: number; wanted: number; needed: number } };
   createdAt: string;
   /** pending: being made; ready; icon: there is none to make, so the thumbnail route answers with an icon. */
   thumbnail: "pending" | "ready" | "icon";
@@ -315,6 +386,8 @@ export interface PhotoAsset {
   playback: "preview" | "original" | null;
   /** A live or motion photo: its video is at …/motion. */
   motion: boolean;
+  /** Its files are encrypted: they and `metadata` are for the app that has the library's key. */
+  encrypted?: { keyId: string; fileId: string; plainBytes: number; metadata: string | null };
   /** Photos shown as one, and the one that stands for them. */
   stack: { id: string; primaryAssetId: string; count: number } | null;
 }
@@ -707,6 +780,13 @@ export interface TimelineBucket {
 
 export type PhotosErrorCode =
   | "not_drained"
+  /** This library takes only files that were encrypted with its key. */
+  | "encryption_required"
+  /** Not for photos that are encrypted: it needs to read them. */
+  | "encrypted"
+  | "library_not_empty"
+  | "locked"
+  | "confirmation_required"
   | "quota_exceeded"
   | "connection_tripped"
   | "policy_invalid"

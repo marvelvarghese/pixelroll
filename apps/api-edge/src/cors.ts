@@ -33,6 +33,7 @@ const ALLOWED_HEADERS = [
   "x-pixelroll-favourite",
   "x-pixelroll-live-video",
   "x-pixelroll-folder",
+  "x-pixelroll-encryption",
   "x-share-pass",
 ].join(", ");
 

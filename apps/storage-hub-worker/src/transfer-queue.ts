@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { contextForTenant, controlScope, fileIndex, indexScope, newId, nextTransfer, replicaChecksumKind, trashStatements, type QueuedTransfer, type TenantContext, type Where } from "@saas/photos-db";
-import { AdapterError, copyFile, removeSource, TransferError, verifyCopy, type Copied, type StorageAdapter } from "@saas/storage-adapters";
+import { AdapterError, copyFile, digestOf, fileFromShards, removeSource, shardFile, ShardsLost, shardSums, streamOf, TransferError, verifyCopy, writeStream, type Coding, type Copied, type Piece, type StorageAdapter, type StoredObject } from "@saas/storage-adapters";
 import { audit } from "./alerts.js";
 import { CustodyError } from "./custody.js";
 import type { Env } from "./env.js";
@@ -9,6 +9,7 @@ import { wakeKeeper } from "./keeper.js";
 import { LedgerError } from "./ledger.js";
 import { connectionAdapter } from "./objects.js";
 import { healed } from "./scrub.js";
+import { codingOf, piecesOf, SHARD_COLUMNS, sumsOf, type ErasureRow, type ShardRow } from "./shards.js";
 import { giveBack, withRoom } from "./space.js";
 
 // The transfer engine (grand design §1.3; PXH-12). One Durable Object per
@@ -73,6 +74,8 @@ export class TransferQueue extends DurableObject<Env> {
   private working = false;
   /** A photo's own copies came to an end, one way or the other: the keeper has something to look at. */
   private news = false;
+  /** Shard transfers that found which of their sources is bad. */
+  private readonly exposed = new Set<string>();
   /** Copies made good in this alarm, by connection. */
   private readonly repaired = new Map<string, string[]>();
 
@@ -194,6 +197,8 @@ export class TransferQueue extends DurableObject<Env> {
     if (t.kind === "rebalance") await s.delete("photos_copy_move", at);
     // The copy it was made from is not what its row says: the next try uses another.
     const code = err instanceof TransferError ? err.code : null;
+    // What it was made from was found out and written down: there is something else to try.
+    if (code === "source_damaged" && this.exposed.delete(t.id)) return void (await s.update("photos_repair", at, { not_before: 0 }));
     const from = { ...(t.derivative_id ? { derivative_id: t.derivative_id } : at), connection_id: t.from_connection_id, path: t.source_ref, state: "ok" };
     const bad = code === "source_damaged" || code === "source_gone" ? await this.isBad(ctx, t, from) : null;
     if (bad && (await s.update("photos_replica", from, { state: bad })) > 0) return void (await s.update("photos_repair", at, { not_before: 0, updated_at: Date.now() }));
@@ -220,10 +225,135 @@ export class TransferQueue extends DurableObject<Env> {
     if (!began) return;
     const { adapter } = await connectionAdapter(this.env, ctx, t.to_connection_id, `transfer_${t.id}`, { priority: t.priority });
     const file = await adapter.find(t.target_name);
-    if (file && (await indexScope(this.env, ctx).count("photos_replica", { connection_id: t.to_connection_id, path: file.path })) === 0) await adapter.delete(file.path);
+    if (file && (await this.named(ctx, t.to_connection_id, file.path)) === 0) await adapter.delete(file.path);
+  }
+
+  /** Rows that say this file is a copy of a photo, or a shard of one. */
+  private async named(ctx: TenantContext, connectionId: string, path: string): Promise<number> {
+    const s = indexScope(this.env, ctx);
+    const here = { connection_id: connectionId, path };
+    return (await s.count("photos_replica", here)) + (await s.count("photos_shard", here));
+  }
+
+  /**
+   * Makes one of a photo's shards, or a whole copy from its shards (PXP-12), from
+   * whatever copies and shards can be read. What every shard has to hash to was
+   * written down when the photo was first cut, from a copy that was read to its
+   * end and is the photo; so what is made here is proven, whatever it was made of.
+   */
+  private async piece(ctx: TenantContext, t: QueuedTransfer & { asset_id: string; k: number; m: number }): Promise<void> {
+    const s = indexScope(this.env, ctx);
+    const open = async (id: string) => (await connectionAdapter(this.env, ctx, id, `transfer_${t.id}`, { priority: t.priority, minSeconds: LIFE_SECONDS })).adapter;
+    const to = await connectionAdapter(this.env, ctx, t.to_connection_id, `transfer_${t.id}`, { priority: t.priority, minSeconds: LIFE_SECONDS });
+    if (to.row.state !== "active" || (to.row.mode !== "rw" && to.row.mode !== "append")) throw new Refused("connection_read_only", "the destination takes no new files");
+    const asset = await s.first<{ size_bytes: number; checksum_sha1: string; mime: string }>("photos_asset", { id: t.asset_id });
+    if (!asset || asset.checksum_sha1 !== t.checksum_sha1) throw new TransferError("source_changed", "the photo was deleted or changed meanwhile");
+    const whole = await s.select<{ id: string; connection_id: string; path: string; sha256: string | null }>("photos_replica", { asset_id: t.asset_id, state: "ok" }, { columns: ["id", "connection_id", "path", "sha256"] });
+
+    let cut = await s.first<ErasureRow>("photos_erasure", { asset_id: t.asset_id });
+    if (cut && (cut.k !== t.k || cut.m !== t.m)) {
+      // The rule was changed. One that was never cut to the end of a shard is cut by the new one.
+      if ((await s.count("photos_shard", { asset_id: t.asset_id })) > 0) throw new TransferError("source_changed", "its shards were cut another way");
+      await s.delete("photos_erasure", { asset_id: t.asset_id, k: cut.k, m: cut.m });
+      cut = null;
+    }
+    if (cut && cut.checksum_sha1 !== asset.checksum_sha1) throw new TransferError("source_changed", "its shards are of another file");
+    if (!cut) {
+      const from = whole.find((w) => w.connection_id === t.from_connection_id && w.path === t.source_ref);
+      if (!from?.sha256) throw new TransferError("source_gone", "the copy it was to be cut from is gone");
+      const coding: Coding = { k: t.k, m: t.m, sizeBytes: asset.size_bytes, sha256: from.sha256 };
+      const adapter = await open(from.connection_id);
+      const sums = await shardSums(adapter, from.path, coding);
+      if (!sums) throw new TransferError((await adapter.head(from.path)) ? "source_damaged" : "source_gone", "this copy is not the photo that was uploaded");
+      const row = { asset_id: t.asset_id, k: t.k, m: t.m, size_bytes: asset.size_bytes, sha256: from.sha256, checksum_sha1: asset.checksum_sha1, sums: JSON.stringify(sums), created_at: Date.now() };
+      await s.atomically([s.insertWhenStatement("photos_erasure", row, { exists: [["photos_asset", { id: t.asset_id, checksum_sha1: asset.checksum_sha1 }]], absent: [["photos_erasure", { asset_id: t.asset_id }]] })]);
+      cut = await s.first<ErasureRow>("photos_erasure", { asset_id: t.asset_id });
+      if (!cut) throw new TransferError("source_changed", "the photo was deleted or changed meanwhile");
+    }
+
+    const coding = codingOf(cut);
+    const want = t.shard_index === null ? cut.sha256 : sumsOf(cut)[t.shard_index];
+    if (want === undefined) throw new Refused("validation_failed", "this photo has no such shard");
+    // One that was written before we were cut off is as good as a new one, if it is right.
+    const before = await to.adapter.find(t.target_name);
+    let stored: StoredObject | null = null;
+    if (before) {
+      if (before.sizeBytes === t.size_bytes && (await digestOf(to.adapter, before.path))?.sha256 === want) {
+        // Counted now, if we were cut off before we could.
+        stored = await withRoom(this.env, ctx, t.to_connection_id, t.size_bytes, async () => before, { counted: () => Boolean(t.began) });
+      }
+      else if ((await this.named(ctx, t.to_connection_id, before.path)) === 0) await to.adapter.delete(before.path);
+    }
+    if (!stored) {
+      const shards = await s.select<ShardRow>("photos_shard", { asset_id: t.asset_id, state: "ok" }, { columns: SHARD_COLUMNS });
+      const pieces = await piecesOf(coding, shards, whole, open);
+      stored = await withRoom(this.env, ctx, t.to_connection_id, t.size_bytes, async () => {
+        await controlScope(this.env, ctx).update("storage_transfer_file", { transfer_id: t.id }, { began: 1 });
+        const bytes = t.shard_index === null ? fileFromShards(coding, pieces) : shardFile(coding, pieces, t.shard_index);
+        const w = await writeStream(to.adapter, t.target_name, streamOf(bytes), { sizeBytes: t.size_bytes, contentType: t.shard_index === null ? asset.mime : "application/octet-stream", sha256: want }).catch((err: unknown) => {
+          throw err instanceof ShardsLost ? new AdapterError("shards", 503, "too few of its shards answer", { code: "unavailable" }) : err;
+        });
+        const undo = async (err: Error): Promise<never> => {
+          await to.adapter.delete(w.stored.path).catch(() => undefined);
+          throw err;
+        };
+        if (w.sha256 !== want) {
+          await this.expose(ctx, t, shards, whole, pieces, open);
+          return undo(new TransferError("source_damaged", "what it was made from is not what was stored"));
+        }
+        if (w.proven === false || (w.proven === null && (await digestOf(to.adapter, w.stored.path))?.sha256 !== want)) return undo(new TransferError("copy_damaged", "the copy does not hold the bytes that were sent"));
+        return w.stored;
+      });
+    }
+    await this.keep(ctx, t, stored, want);
+  }
+
+  /** Something it was made from is bad: each is read, and what is not what it was is marked. */
+  private async expose(ctx: TenantContext, t: QueuedTransfer, shards: ShardRow[], whole: { id: string; connection_id: string; path: string; sha256: string | null }[], pieces: Piece[], open: (id: string) => Promise<StorageAdapter>): Promise<void> {
+    const s = indexScope(this.env, ctx);
+    const used = new Set(pieces.map((p) => p.id));
+    for (const [table, rows] of [["photos_shard", shards], ["photos_replica", whole]] as const) {
+      for (const r of rows.filter((x) => used.has(x.id))) {
+        const v = await digestOf(await open(r.connection_id), r.path).catch(() => undefined);
+        if (v === undefined || v?.sha256 === r.sha256) continue;
+        if ((await s.update(table, { id: r.id, path: r.path, state: "ok" }, { state: v === null ? "missing" : "suspect" })) > 0) this.exposed.add(t.id);
+      }
+    }
+  }
+
+  /** Writes a proven shard, or a proven copy, down as the photo's. If the photo was deleted or changed meanwhile, the file goes. */
+  private async keep(ctx: TenantContext, t: QueuedTransfer & { asset_id: string }, stored: StoredObject, sha256: string): Promise<void> {
+    const s = indexScope(this.env, ctx);
+    const now = Date.now();
+    const here = { connection_id: t.to_connection_id, path: stored.path };
+    if ((await this.named(ctx, here.connection_id, here.path)) > 0) return void (t.replaces && (await healed(this.env, ctx, t.replaces)));
+    const what = { provider_checksum: stored.providerChecksum, checksum_kind: replicaChecksumKind(stored.checksumKind), sha256, size_bytes: stored.sizeBytes, state: "ok", verified_at: now, created_at: now };
+    const exists: ["photos_asset" | "photos_erasure", { id?: string; asset_id?: string; checksum_sha1: string | null }][] = [["photos_asset", { id: t.asset_id, checksum_sha1: t.checksum_sha1 }]];
+    const shard = t.shard_index !== null;
+    const table = shard ? "photos_shard" : "photos_replica";
+    const old = t.replaces ? await s.first<{ path: string; size_bytes: number; state: string }>(table, { id: t.replaces, state: { in: ["missing", "suspect"] } }) : null;
+    const id = newId(shard ? "shd" : "rep", now);
+    const [written] = await s.atomically([
+      shard
+        ? s.insertWhenStatement("photos_shard", { id, asset_id: t.asset_id, shard_index: t.shard_index, ...here, ...what }, { exists: [...exists, ["photos_erasure", { asset_id: t.asset_id, checksum_sha1: t.checksum_sha1 }]], absent: [["photos_shard", { asset_id: t.asset_id, shard_index: t.shard_index, connection_id: t.to_connection_id, state: "ok" }]] })
+        : s.insertWhenStatement("photos_replica", { id, asset_id: t.asset_id, ...here, ...what }, { exists, absent: [["photos_replica", { asset_id: t.asset_id, connection_id: t.to_connection_id, state: "ok" }]] }),
+      ...(old ? [s.deleteStatement(table, { id: t.replaces, state: { in: ["missing", "suspect"] } })] : []),
+      ...(old?.state === "suspect" ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, created_at: now })] : []),
+      s.insertStatement("photos_change", { id: newId("chg", now), entity: "replica", entity_id: id, op: "upsert", at: now }),
+    ]);
+    if (written === 0) {
+      const { adapter } = await connectionAdapter(this.env, ctx, t.to_connection_id, `transfer_${t.id}`, { priority: t.priority });
+      await adapter.delete(stored.path).catch(() => undefined);
+      await giveBack(this.env, ctx, t.to_connection_id, stored.sizeBytes);
+      throw new TransferError("source_changed", "the photo was deleted or changed meanwhile");
+    }
+    if (!old) return;
+    await healed(this.env, ctx, t.replaces!);
+    this.repaired.set(t.to_connection_id, [...(this.repaired.get(t.to_connection_id) ?? []), t.asset_id]);
   }
 
   private async transfer(ctx: TenantContext, t: QueuedTransfer, touched: Set<string>): Promise<void> {
+    if (t.asset_id && t.k !== null && t.m !== null) return this.piece(ctx, { ...t, asset_id: t.asset_id, k: t.k, m: t.m });
     const env = this.env;
     const scope = controlScope(env, ctx);
     const requestId = `transfer_${t.id}`;
@@ -246,6 +376,8 @@ export class TransferQueue extends DurableObject<Env> {
       // Two copies in one place would be one copy.
       if (there > 0) throw new Refused("copy_there", "the destination already holds a copy of this photo");
     }
+
+    if (moves && (await replicas.count("photos_shard", { connection_id: t.from_connection_id, path: t.source_ref })) > 0) throw new Refused("in_use", "this file is one of the pieces a photo is kept as");
 
     // A move that was cut off after its source was removed.
     if (moves && t.target_ref && held.length === 0 && !(await from.adapter.head(t.source_ref)) && (await to.adapter.head(t.target_ref))) return;
@@ -306,7 +438,7 @@ export class TransferQueue extends DurableObject<Env> {
     // The bytes PixelRoll was given, not merely the ones the source has now.
     if (!from) return undo(new TransferError("source_changed", "the photo's copies were changed at the same time"));
     if (from.sha256 && from.sha256 !== copied.sha256) return undo(new TransferError("source_damaged", "this copy is not the photo that was uploaded"));
-    const old = t.replaces ? await s.first<{ path: string; size_bytes: number; state: string }>("photos_replica", { id: t.replaces, state: { in: ["missing", "suspect"] } }) : null;
+    const old = t.replaces ? await s.first<{ path: string; size_bytes: number; state: string; locked_until: number | null }>("photos_replica", { id: t.replaces, state: { in: ["missing", "suspect"] } }) : null;
     const id = newId("rep", now);
     const [written] = await s.atomically([
       s.insertWhenStatement(
@@ -316,7 +448,7 @@ export class TransferQueue extends DurableObject<Env> {
       ),
       ...(old ? [s.deleteStatement("photos_replica", { id: t.replaces, state: { in: ["missing", "suspect"] } })] : []),
       // The damaged file is still there. Little use to anyone, but it is somebody's photo: it goes by way of the trash.
-      ...(old?.state === "suspect" ? [...(t.derivative_id ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, created_at: now })] : trashStatements(s, [{ connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, provider_checksum: null }], now))] : []),
+      ...(old?.state === "suspect" ? [...(t.derivative_id ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, created_at: now })] : trashStatements(s, [{ connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, provider_checksum: null, locked_until: old.locked_until }], now))] : []),
       s.insertStatement("photos_change", { id: newId("chg", now), entity: "replica", entity_id: id, op: "upsert", at: now }),
     ]);
     if (written === 0) return undo(new TransferError("source_changed", "the photo was deleted or changed meanwhile"));

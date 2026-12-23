@@ -1,4 +1,4 @@
-import { controlScope, viewerOf, type LibraryRole } from "@saas/photos-db";
+import { controlScope, encryptedOf, viewerOf, type LibraryRole } from "@saas/photos-db";
 import type { AppUser } from "./auth.js";
 import { immichError } from "./http.js";
 import type { ServerRequest } from "./surface.js";
@@ -40,14 +40,22 @@ export async function nativeFetch(r: ServerRequest, u: AppUser, path: string, in
   return r.env.PHOTOS_WORKER.fetch(`https://photos.internal/v1/organizations/${r.ctx.orgId}${path}`, { ...init, headers });
 }
 
-/** The libraries on the server, whoever asks, the one uploads go to first; read once in a request. */
+/**
+ * The libraries on the server, whoever asks, the one uploads go to first; read
+ * once in a request. Not one that is encrypted, however it came to be here: the
+ * apps have no key, and would send photos as they are.
+ */
 const known = new WeakMap<ServerRequest, Promise<string[]>>();
 export function librariesOn(r: ServerRequest): Promise<string[]> {
   let ids = known.get(r);
   if (!ids) {
     ids = controlScope(r.env, r.ctx)
       .select<{ library_id: string }>("immich_server_library", { server_id: r.server.id }, { columns: ["library_id"], orderBy: [["as_default", "desc"], ["library_id", "asc"]] })
-      .then((rows) => rows.map((x) => x.library_id));
+      .then(async (rows) => {
+        const on = rows.map((x) => x.library_id);
+        const sealed = await encryptedOf(r.env, r.ctx, on);
+        return on.filter((id) => !sealed.has(id));
+      });
     known.set(r, ids);
   }
   return ids;
@@ -73,7 +81,8 @@ export async function nativeOrNull<T>(r: ServerRequest, u: AppUser, path: string
 /**
  * The server's libraries this person is a member of, the one uploads go to
  * first. Being let onto a server does not show anyone else's photos: the
- * native API would refuse them, and signing in gave each person a library.
+ * native API would refuse them, and signing in gave each person a library. Nor
+ * one that is encrypted, however it came to be here: the apps have no key.
  */
 export async function serverLibraries(r: ServerRequest, u: AppUser): Promise<string[]> {
   return (await rolesHere(r, u)).map(([id]) => id);

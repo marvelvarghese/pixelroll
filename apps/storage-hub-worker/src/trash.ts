@@ -66,7 +66,8 @@ async function one(env: Env, ctx: TenantContext, row: Row, days: number, now: nu
     if ((await s.delete("photos_trash_file", { id: row.id })) > 0 && freed) await giveBack(env, ctx, row.connection_id, row.size_bytes);
   };
   // A name can be taken again: what a photo now counts on is not deleted for an older one.
-  if ((await s.count("photos_replica", { connection_id: row.connection_id, path: row.path })) > 0) return drop(true);
+  const here = { connection_id: row.connection_id, path: row.path };
+  if ((await s.count("photos_replica", here)) + (await s.count("photos_shard", here)) > 0) return drop(true);
   let adapter: StorageAdapter;
   let usable: boolean;
   try {

@@ -80,9 +80,13 @@ describe("what may go", () => {
     expect(look([], []).state).toBe("lost");
   });
 
-  it("not while it is locked", () => {
-    const at = (lockedUntil: number) => evaluate("ast_1", 10, [ok("r2-1", { lockedUntil }), ok("r2-2"), ok("google-1")], cs, roleGroups(cs), "provider", 1000).extra.length;
-    expect([at(1001), at(1000)]).toEqual([0, 1]);
+  it("not while it is locked, on a connection that stays; one being emptied lets go of it", () => {
+    const at = (state: "active" | "draining", lockedUntil: number) => {
+      const conns = [conn("r2-1", { state, role: "spare" }), cs[1]!, cs[2]!];
+      return evaluate("ast_1", 10, [ok("r2-1", { lockedUntil }), ok("r2-2"), ok("google-1")], conns, roleGroups(conns), "provider", 1000).extra.map((x) => x.why);
+    };
+    expect([at("active", 1001), at("active", 1000)]).toEqual([[], ["spare"]]);
+    expect([at("draining", 1001), at("draining", 1000)]).toEqual([["draining"], ["draining"]]);
   });
 });
 

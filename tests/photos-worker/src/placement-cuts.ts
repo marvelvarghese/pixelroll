@@ -61,7 +61,7 @@ async function cut(world: () => Promise<CutWorld>, n: number, when: "before" | "
   if (wrong) throw new Error(`cut ${when} ${n}: ${wrong}`);
   if ((await w.waiting()).length) throw new Error(`cut ${when} ${n}: ${JSON.stringify(await w.waiting())}`);
   // No file without a row, but for those noted to be deleted.
-  const named = new Set((await w.rows<{ path: string }>("SELECT path FROM photos_replica UNION SELECT path FROM photos_file_delete UNION SELECT path FROM photos_trash_file")).map((x) => x.path));
+  const named = new Set((await w.rows<{ path: string }>("SELECT path FROM photos_replica UNION SELECT path FROM photos_file_delete UNION SELECT path FROM photos_trash_file UNION SELECT path FROM photos_shard")).map((x) => x.path));
   for (const b of w.buckets.keys()) for (const f of w.on(b.replace(".test", ""))) if (!named.has(f)) throw new Error(`cut ${when} ${n}: ${b} holds ${f}, which nothing names`);
   restoreGlobals();
   closeDatabases();

@@ -81,6 +81,8 @@ jobs:
           CONFORMANCE_PROVIDER: s3-compatible
           CONFORMANCE_CONFIG: '{"endpoint":"http://127.0.0.1:9000","bucket":"conformance","region":"us-east-1","accessKeyId":"conformance","secretAccessKey":"conformance-secret","rootPath":"pixelroll"}'
           CONFORMANCE_DENIED: '{"secretAccessKey":"wrong-secret"}'
+          # Made by the test, with Object Lock switched on.
+          CONFORMANCE_LOCK_BUCKET: locked
         run: pnpm --filter @saas/storage-adapters-tests test:live
 
   webdav:

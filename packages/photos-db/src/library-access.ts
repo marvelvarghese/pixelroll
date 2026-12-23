@@ -1,4 +1,4 @@
-import { controlDb, indexDb, type ShardEnv } from "./resolve.js";
+import { controlDb, controlScope, indexDb, type ShardEnv } from "./resolve.js";
 import type { TenantContext } from "./scope.js";
 
 // Who may see which photos (photos-api design §1). Belonging to the workspace
@@ -118,6 +118,22 @@ export async function editableAssets<R = Record<string, unknown>>(env: ShardEnv,
         scope.sql,
     )
     .bind(ctx.tenantId, viewer.userId, JSON.stringify(editingOf(viewer)), JSON.stringify(ids), ...scope.params)
+    .all<R>();
+  return res.results;
+}
+
+/** Of these libraries, those that are encrypted in people's own apps (PXP-13), and with which key. */
+export async function encryptedOf(env: ShardEnv, ctx: TenantContext, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const rows = await controlScope(env, ctx).select<{ library_id: string; key_id: string }>("photos_library_encryption", { library_id: { in: ids }, withdrawn_at: null }, { columns: ["library_id", "key_id"] });
+  return new Map(rows.map((r) => [r.library_id, r.key_id]));
+}
+
+/** Photos of a library that are not encrypted, the oldest first. Asked of one that is, where there should be none. */
+export async function plainAssets<R = Record<string, unknown>>(env: ShardEnv, ctx: TenantContext, libraryId: string, limit: number): Promise<R[]> {
+  const res = await indexDb(env, ctx.shardId)
+    .prepare("SELECT a.* FROM photos_asset a WHERE a.tenant_id = ?1 AND a.library_id = ?2 AND NOT EXISTS (SELECT 1 FROM photos_asset_encryption e WHERE e.asset_id = a.id AND e.tenant_id = ?1) ORDER BY a.created_at, a.id LIMIT ?3")
+    .bind(ctx.tenantId, libraryId, limit)
     .all<R>();
   return res.results;
 }
