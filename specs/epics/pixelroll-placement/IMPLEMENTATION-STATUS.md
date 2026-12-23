@@ -7,8 +7,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXP0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXP1 — Policy engine and strategies | Shipped 2026-12-23; never run with a real storage connection | [#64](https://github.com/marvelvarghese/pixelroll/pull/64) |
 | PXP2 — PoolLedger at full breadth | Shipped 2026-12-23; never run with a real storage connection | [#64](https://github.com/marvelvarghese/pixelroll/pull/64) |
-| PXP3 — Scrub and repair | Built; not yet on stage | |
-| PXP4 — Drain, rebalance and trash | Built; not yet on stage | |
+| PXP3 — Scrub and repair | Shipped 2026-12-23; never run with a real storage connection | [#65](https://github.com/marvelvarghese/pixelroll/pull/65) |
+| PXP4 — Drain, rebalance and trash | Shipped 2026-12-23; never run with a real storage connection | [#65](https://github.com/marvelvarghese/pixelroll/pull/65) |
 | PXP5 — Protection: Object Lock, erasure coding, encryption | Built; not yet on stage | |
 
 ## As built
@@ -44,6 +44,8 @@ Moving a file inside a service ran against MinIO, WsgiDAV and Azurite (with the 
 - Seen: the deploy and its migration lanes passed for both, and both answer as healthy. On stage, `tests/photos-worker/stage/placement.mjs` signed in as the test user: the routes for pools, policies, dry runs, repairs, storage health and a library's policy answer from the new tables, and the planner keeps copies apart. The same script failed on them before the deploy.
 - **Not looked at:** the tables on prod, and the keeper's own logs on either. On prod nobody signed in, so its new routes were only seen to refuse a request without a session. That the keeper runs without errors there is not shown.
 - Not possible yet: anything with a photo that is stored, for want of a storage connection.
+
+**PXP3 and PXP4 (2026-12-23):** the same. The deploy and its migration lanes passed for stage and prod, and both answer as healthy. On stage the routes for scrubs and rebalances answer now, which they did not before, and everything above still passes. Not looked at: the tables on prod, the logs, and the new routes on prod with a session. No scrub, drain, rebalance or trash has run on a real storage.
 
 ## Open for the owner
 - **Real accounts.** Stage has no storage connection, so none of this has run against a real provider. With two connections there: add photos, mark a third connection as backup, and see storage health count no photo short and each photo show one more copy.
