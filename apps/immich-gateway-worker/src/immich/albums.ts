@@ -1,6 +1,6 @@
 import type { PhotoAlbum, PhotoAsset, SharedLink } from "@saas/contracts/photos";
 import { fromImmichId, toImmichId } from "@saas/contracts/immich-ids";
-import { assetIdsOf } from "./assets.js";
+import { assetIdsOf, each } from "./assets.js";
 import { userIdOf, userUuid, type AppUser } from "./auth.js";
 import { signedIn } from "./groups.js";
 import { bodyOf, flag, ImmichError } from "./http.js";
@@ -171,16 +171,6 @@ on(
 );
 
 on("DELETE", "/albums/{id}", signedIn(async (r, u) => void (await nativeJson(r, u, `/photos/albums/${(await openAlbum(r, u, "album.delete", "owner")).id}`, { method: "DELETE" }))));
-
-/** What Immich answers for each id of a list, in its order; the second time one is named it is a duplicate, or gone. */
-function each(ids: string[], done: Set<string>, refusal: (id: string) => string, again: string) {
-  const seen = new Set<string>();
-  return ids.map((id) => {
-    const error = seen.has(id) ? again : done.has(id) ? null : refusal(id);
-    seen.add(id);
-    return { id: toImmichId(id), success: error === null, ...(error ? { error } : {}) };
-  });
-}
 
 /** Puts photos in an album; answers those that are new to it, and those that are not this person's to share. */
 async function add(r: ServerRequest, u: AppUser, albumId: string, ids: string[]): Promise<{ added: Set<string>; refused: Set<string> }> {

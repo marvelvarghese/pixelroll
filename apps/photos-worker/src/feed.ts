@@ -1,7 +1,10 @@
+import type { PhotoAsset, PhotoTag } from "@saas/contracts/photos";
 import { indexScope, readableAssets, resolveTenant } from "@saas/photos-db";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
-import { assetIdsOf, bodyOf, open, openLibrary } from "./open.js";
+import { assetIdsOf, bodyOf, open, openLibrary, type Opened } from "./open.js";
+import { stacksOf } from "./assets.js";
+import { tagWire, type TagRow } from "./tags.js";
 import { mediaOf, type MediaRow } from "./media.js";
 
 // The native change feed and device cursors (design §1.2, §2.1; PX-20). The
@@ -163,18 +166,46 @@ export async function handleView(request: Request, env: Env, org: string, lib: s
   return successResponse({ assets: Object.fromEntries(rows.filter((r) => r.visibility !== "locked" || r.owner_id === actorId).map((r) => [r.id, feedAsset(r, media.get(r.id))])) }, requestId);
 }
 
+/** What else there is to say of a photo, to someone looking at it. */
+export interface FullAsset extends FeedAsset {
+  /** The tags this person gave it. */
+  tags: PhotoTag[];
+  stack: PhotoAsset["stack"];
+  place: { city: string; state: string | null; country: string } | null;
+}
+
 /**
- * POST …/photos/assets:view {assetIds}: the same view of any photos this person
- * may see, also through an album or a partner. Which of those are someone
- * else's favourites is not said, as in the rest of the API. Up to 500.
+ * Photos as this person may see them, each with its stack, its place and their
+ * tags. Of someone else's, seen through an album or a partner, it is not said
+ * whether it is a favourite, which stack it is in, or which device sent it.
  */
+export async function fullViews(o: Opened, rows: AssetRow[]): Promise<FullAsset[]> {
+  const { s, viewer } = o;
+  const ids = rows.map((r) => r.id);
+  if (ids.length === 0) return [];
+  const [media, stacks, places, tagged] = await Promise.all([
+    mediaOf(s, ids),
+    stacksOf(s, ids, viewer.scope),
+    s.select<{ asset_id: string; city: string; state: string | null; country: string }>("photos_asset_place", { asset_id: { in: ids } }, { columns: ["asset_id", "city", "state", "country"] }),
+    s.select<{ asset_id: string; tag_id: string }>("photos_asset_tag", { asset_id: { in: ids } }, { columns: ["asset_id", "tag_id"] }),
+  ]);
+  const tags = new Map(tagged.length ? (await s.select<TagRow>("photos_tag", { owner_id: viewer.userId, id: { in: [...new Set(tagged.map((t) => t.tag_id))] } })).map((t) => [t.id, tagWire(t)]) : []);
+  const place = new Map(places.map(({ asset_id, ...p }) => [asset_id, p]));
+  return rows.map((r) => ({
+    ...feedAsset(r, media.get(r.id)),
+    place: place.get(r.id) ?? null,
+    ...(r.owner_id === viewer.userId || viewer.libraries.has(r.library_id)
+      ? { stack: stacks.get(r.id) ?? null, tags: tagged.flatMap((t) => (t.asset_id === r.id && tags.has(t.tag_id) ? [tags.get(t.tag_id)!] : [])) }
+      : { stack: null, tags: [], favourite: false, deviceId: null, deviceAssetId: null }),
+  }));
+}
+
+/** POST …/photos/assets:view {assetIds}: any photos this person may see, also through an album or a partner. Up to 500. */
 export async function handleViewAny(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
   const ids = assetIdsOf((await bodyOf(request)).assetIds);
   if (!ids) return errorResponse("validation_failed", "assetIds: up to 500 asset ids", 400, requestId);
   const rows = await readableAssets<AssetRow>(env, o.ctx, o.viewer, ids);
-  const media = await mediaOf(o.s, rows.map((r) => r.id));
-  const theirs = (r: AssetRow) => r.owner_id === actorId || o.viewer.libraries.has(r.library_id);
-  return successResponse({ assets: Object.fromEntries(rows.map((r) => [r.id, { ...feedAsset(r, media.get(r.id)), ...(theirs(r) ? {} : { favourite: false, deviceId: null, deviceAssetId: null }) }])) }, requestId);
+  return successResponse({ assets: Object.fromEntries((await fullViews(o, rows)).map((a) => [a.id, a])) }, requestId);
 }

@@ -87,6 +87,8 @@ async function elsewhere(method: string, path: string, body: () => Promise<Recor
 
 /** The tables the suite empties, as ours. */
 const TABLES: Record<string, string[]> = { api_key: ["immich_api_key"], session: ["immich_session_device", "immich_session"], person: [], person_group: [] };
+/** Those that are in the index. */
+const INDEX_TABLES: Record<string, string[]> = { tag: ["photos_asset_tag", "photos_tag"] };
 async function sql(text: string): Promise<Response> {
   const tables = [...(/TRUNCATE (.+?) CASCADE/.exec(text)?.[1] ?? "").matchAll(/"(\w+)"/g)].map((m) => m[1]!);
   if (tables.length === 0) return Response.json({ message: "unknown SQL" }, { status: 400 });
@@ -96,8 +98,9 @@ async function sql(text: string): Promise<Response> {
     events.length = 0;
     return Response.json({ ok: true });
   }
-  if (tables.some((t) => !TABLES[t])) return Response.json({ message: "unknown table" }, { status: 400 });
-  for (const t of tables.flatMap((x) => TABLES[x]!)) await world.c.delete(t as "immich_api_key", { server_id: world.serverId });
+  if (tables.some((t) => !TABLES[t] && !INDEX_TABLES[t])) return Response.json({ message: "unknown table" }, { status: 400 });
+  for (const t of tables.flatMap((x) => INDEX_TABLES[x] ?? [])) for (const db of ["DB_IDX_00", "DB_IDX_01", "DB_IDX_02", "DB_IDX_03"]) await (world.env as unknown as Record<string, D1Database>)[db]!.prepare(`DELETE FROM ${t}`).run();
+  for (const t of tables.flatMap((x) => TABLES[x] ?? [])) await world.c.delete(t as "immich_api_key", { server_id: world.serverId });
   return Response.json({ ok: true });
 }
 

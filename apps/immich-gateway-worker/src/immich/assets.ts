@@ -1,4 +1,4 @@
-import type { SharedAsset } from "@saas/contracts/photos";
+import type { PhotoTag, SharedAsset } from "@saas/contracts/photos";
 import { fromImmichId, toImmichId } from "@saas/contracts/immich-ids";
 import type { AppUser } from "./auth.js";
 import { userUuid } from "./auth.js";
@@ -15,6 +15,19 @@ export interface FeedAsset {
   id: string; ownerId: string; libraryId: string; checksumSha1: string; kind: string; mime: string; sizeBytes: number; originalName: string | null;
   takenAt: number; tz: string | null; width: number | null; height: number | null; durationMs: number | null; exif: Record<string, unknown> | null;
   geo: { lat: number; lon: number } | null; favourite: boolean; visibility: string; trashedAt: number | null; createdAt: number; updatedAt: number;
+  /** The video of a live photo, where it is a file of its own. */
+  motionAssetId?: string | null;
+  /** With one photo or some, not in the feed. */
+  tags?: PhotoTag[];
+  stack?: { id: string; primaryAssetId: string; count: number } | null;
+  place?: { city: string; state: string | null; country: string } | null;
+}
+
+/** A tag as the app knows it: under another, if that is a tag too. */
+export function tagWire(t: PhotoTag, all: PhotoTag[]) {
+  const parts = t.name.split("/");
+  const parent = parts.length > 1 ? all.find((x) => x.name.toLowerCase() === parts.slice(0, -1).join("/").toLowerCase()) : undefined;
+  return { id: toImmichId(t.id), ...(parent ? { parentId: toImmichId(parent.id) } : {}), name: parts.at(-1)!, value: t.name, createdAt: t.createdAt, updatedAt: t.createdAt, ...(t.color ? { color: t.color } : {}) };
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -44,7 +57,7 @@ export function syncAsset(a: FeedAsset) {
     id: toImmichId(a.id), ownerId: userUuid(a.ownerId), originalFileName: a.originalName ?? `${a.id}`, thumbhash: null,
     checksum: hexToBase64(a.checksumSha1), fileCreatedAt: iso(a.takenAt), fileModifiedAt: iso(a.takenAt), localDateTime: localDateTime(a.takenAt, a.tz),
     createdAt: iso(a.createdAt), type: a.kind === "video" ? "VIDEO" : "IMAGE", deletedAt: a.trashedAt ? iso(a.trashedAt) : null, isFavorite: a.favourite,
-    visibility: a.visibility, duration: a.durationMs, livePhotoVideoId: null, stackId: null, libraryId: null, width: a.width, height: a.height, isEdited: false,
+    visibility: a.visibility, duration: a.durationMs, livePhotoVideoId: a.motionAssetId ? toImmichId(a.motionAssetId) : null, stackId: a.stack ? toImmichId(a.stack.id) : null, libraryId: null, width: a.width, height: a.height, isEdited: false,
   };
 }
 
@@ -56,7 +69,7 @@ export function syncExif(a: FeedAsset) {
     assetId: toImmichId(a.id), make: str("make"), model: str("model"), lensModel: str("lensModel"), exifImageWidth: a.width, exifImageHeight: a.height,
     fileSizeInByte: a.sizeBytes, orientation: x.orientation !== undefined ? String(x.orientation) : null, dateTimeOriginal: iso(a.takenAt), modifyDate: iso(a.takenAt),
     timeZone: a.tz, latitude: a.geo?.lat ?? null, longitude: a.geo?.lon ?? null, fNumber: n("fNumber"), exposureTime: str("exposureTime"), iso: n("iso"),
-    focalLength: n("focalLength"), city: null, state: null, country: null, description: null, projectionType: null, rating: null, profileDescription: null, fps: null,
+    focalLength: n("focalLength"), city: a.place?.city ?? null, state: a.place?.state ?? null, country: a.place?.country ?? null, description: str("description") ?? "", projectionType: null, rating: n("rating"), profileDescription: null, fps: null,
   };
 }
 
@@ -65,7 +78,7 @@ export function assetResponse(a: FeedAsset) {
   return {
     ...s, updatedAt: iso(a.updatedAt), originalPath: `/library/${s.id}`, originalMimeType: a.mime, isArchived: a.visibility === "archive", isTrashed: a.trashedAt !== null,
     isOffline: false, hasMetadata: true,
-    exifInfo: syncExif(a), tags: [], people: [], duplicateId: null, owner: undefined,
+    exifInfo: syncExif(a), tags: (a.tags ?? []).map((t) => tagWire(t, a.tags!)), stack: a.stack ? { id: toImmichId(a.stack.id), primaryAssetId: toImmichId(a.stack.primaryAssetId), assetCount: a.stack.count } : null, people: [], duplicateId: null, owner: undefined,
   };
 }
 
@@ -110,7 +123,17 @@ export function assetIdsOf(v: unknown, field = "ids"): string[] {
   });
 }
 
-const chunks = <T,>(all: T[], n: number): T[][] => Array.from({ length: Math.ceil(all.length / n) }, (_, i) => all.slice(i * n, i * n + n));
+/** What Immich answers for each id of a list, in its order; the second time one is named it is a duplicate, or gone. */
+export function each(ids: string[], done: Set<string>, refusal: (id: string) => string, again: string) {
+  const seen = new Set<string>();
+  return ids.map((id) => {
+    const error = seen.has(id) ? again : done.has(id) ? null : refusal(id);
+    seen.add(id);
+    return { id: toImmichId(id), success: error === null, ...(error ? { error } : {}) };
+  });
+}
+
+export const chunks = <T,>(all: T[], n: number): T[][] => Array.from({ length: Math.ceil(all.length / n) }, (_, i) => all.slice(i * n, i * n + n));
 
 /** DELETE /assets {ids, force}: to the trash, or for good. All of them, or none. */
 on(

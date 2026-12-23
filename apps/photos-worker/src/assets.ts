@@ -69,11 +69,18 @@ export async function copiesOf(s: IndexScope, assetIds: string[]): Promise<Map<s
   return out;
 }
 
-async function stacksOf(s: IndexScope, assetIds: string[]): Promise<Map<string, NonNullable<PhotoAsset["stack"]>>> {
+/** The stacks these photos are in. A request about some libraries sees only what of a stack is in them. */
+export async function stacksOf(s: IndexScope, assetIds: string[], scope?: readonly string[]): Promise<Map<string, NonNullable<PhotoAsset["stack"]>>> {
   const mine = assetIds.length ? await s.select<{ asset_id: string; stack_id: string }>("photos_stack_asset", { asset_id: { in: assetIds } }) : [];
   if (mine.length === 0) return new Map();
   const ids = { in: [...new Set(mine.map((m) => m.stack_id))] };
-  const [stacks, all] = await Promise.all([s.select<{ id: string; primary_asset_id: string }>("photos_stack", { id: ids }), s.select<{ stack_id: string }>("photos_stack_asset", { stack_id: ids }, { columns: ["stack_id"] })]);
+  const [stacks, all] = await Promise.all([s.select<{ id: string; primary_asset_id: string }>("photos_stack", { id: ids }), s.select<{ stack_id: string; asset_id: string }>("photos_stack_asset", { stack_id: ids }, { columns: ["stack_id", "asset_id"] })]);
+  if (scope) {
+    const here = new Set((await s.select<{ id: string }>("photos_asset", { id: { in: all.map((a) => a.asset_id) }, library_id: { in: [...scope] } }, { columns: ["id"] })).map((a) => a.id));
+    const of = (stack: string) => all.filter((a) => a.stack_id === stack && here.has(a.asset_id)).map((a) => a.asset_id).sort();
+    const seen = new Map(stacks.map((k) => [k.id, { ids: of(k.id), primary: here.has(k.primary_asset_id) ? k.primary_asset_id : of(k.id)[0]! }]));
+    return new Map(mine.flatMap((m) => ((seen.get(m.stack_id)?.ids.length ?? 0) > 1 ? [[m.asset_id, { id: m.stack_id, primaryAssetId: seen.get(m.stack_id)!.primary, count: seen.get(m.stack_id)!.ids.length }]] : [])));
+  }
   const primary = new Map(stacks.map((k) => [k.id, k.primary_asset_id]));
   return new Map(mine.map((m) => [m.asset_id, { id: m.stack_id, primaryAssetId: primary.get(m.stack_id)!, count: all.filter((a) => a.stack_id === m.stack_id).length }]));
 }
@@ -85,7 +92,7 @@ async function stacksOf(s: IndexScope, assetIds: string[]): Promise<Map<string, 
  */
 export async function assetViews(s: IndexScope, rows: AssetRow[], viewer?: Viewer): Promise<PhotoAsset[]> {
   const ids = rows.map((r) => r.id);
-  const [copies, media, stacks] = await Promise.all([copiesOf(s, ids), mediaOf(s, ids), stacksOf(s, ids)]);
+  const [copies, media, stacks] = await Promise.all([copiesOf(s, ids), mediaOf(s, ids), stacksOf(s, ids, viewer?.scope)]);
   const theirs = (r: AssetRow) => !viewer || r.owner_id === viewer.userId || viewer.libraries.has(r.library_id);
   return rows.map((r) => ({ ...assetWire(r, copies.get(r.id)!, media.get(r.id)), ...(theirs(r) ? { stack: stacks.get(r.id) ?? null } : { favourite: false }) }));
 }

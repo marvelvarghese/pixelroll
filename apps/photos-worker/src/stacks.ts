@@ -30,7 +30,8 @@ async function wire(o: Opened, stack: Row): Promise<PhotoStack> {
   const rows = await editableAssets<AssetRow>(o.env, o.ctx, o.viewer, ids);
   // The one that stands for the stack comes first.
   rows.sort((a, b) => Number(b.id === stack.primary_asset_id) - Number(a.id === stack.primary_asset_id) || a.taken_at - b.taken_at || (a.id < b.id ? -1 : 1));
-  return { id: stack.id, primaryAssetId: stack.primary_asset_id, assets: await assetViews(o.s, rows, o.viewer) };
+  const primary = o.viewer.scope && !rows.some((r) => r.id === stack.primary_asset_id) ? (rows[0]?.id ?? stack.primary_asset_id) : stack.primary_asset_id;
+  return { id: stack.id, primaryAssetId: primary, assets: await assetViews(o.s, rows, o.viewer) };
 }
 
 /** Everyone in the library sees a photo's stack on the photo, so it has changed too. */
@@ -68,7 +69,9 @@ export async function handleStacks(request: Request, env: Env, org: string, acto
   if (o instanceof Response) return o;
   if (request.method === "GET") {
     const rows = await o.s.select<Row>("photos_stack", { owner_id: actorId }, { orderBy: [["id", "desc"]], limit: 200 });
-    return successResponse(await Promise.all(rows.map((r) => wire(o, r))), requestId);
+    const all = await Promise.all(rows.map((r) => wire(o, r)));
+    // Of a request about some libraries, one photo of a stack is no stack.
+    return successResponse(o.viewer.scope ? all.filter((k) => k.assets.length > 1) : all, requestId);
   }
   const b = await bodyOf(request);
   const assetIds = assetIdsOf(b.assetIds, MOST);
