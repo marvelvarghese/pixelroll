@@ -22,7 +22,7 @@ const FORWARDED_HEADERS = [
   "content-type", "traceparent", "idempotency-key", "range",
   // Which page a large upload comes from: some storage lets in only the page named.
   "origin",
-  "x-pixelroll-filename", "x-pixelroll-taken-at", "x-pixelroll-device-id", "x-pixelroll-device-asset-id", "x-pixelroll-favourite", "x-pixelroll-live-video", "x-pixelroll-folder", "x-pixelroll-visibility",
+  "x-pixelroll-filename", "x-pixelroll-taken-at", "x-pixelroll-device-id", "x-pixelroll-device-asset-id", "x-pixelroll-favourite", "x-pixelroll-live-video", "x-pixelroll-folder", "x-pixelroll-visibility", "x-pixelroll-encryption",
   // The resumable-upload draft (large-uploads design §2).
   "upload-complete", "upload-offset", "upload-length", "upload-draft-interop-version", "repr-digest", "content-encoding",
 ];

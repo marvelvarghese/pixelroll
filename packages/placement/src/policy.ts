@@ -243,6 +243,8 @@ export function roleGroups(conns: PlacementConnection[]): CopyGroup[] {
   return groups;
 }
 
+/** Of a photo that is to be kept as shards alone, and cannot be yet, or ever. */
+export const WHOLE_COPIES = 2;
 /** Cutting a file into shards reads all of it, a few times, in one go. A larger one is kept whole: twice, where its rule asks for shards alone. */
 export const MAX_ERASURE_BYTES = 2 * 1024 ** 3;
 
@@ -253,7 +255,7 @@ export function groupsFor(policy: PolicyRules | null, facts: AssetFacts, pools: 
   const { rule, index } = found;
   const erasure = facts.sizeBytes > MAX_ERASURE_BYTES ? undefined : rule.erasure;
   const groups: CopyGroup[] = rule.copies.map((c) => ({ from: pools.get(c.pool)?.members ?? [], count: c.count, pool: c.pool, strategy: pools.get(c.pool)?.strategy ?? "rendezvous" }));
-  if (rule.erasure && !erasure && groups.length === 0) groups.push({ from: pools.get(rule.erasure.pool)?.members ?? [], count: 2, pool: rule.erasure.pool });
+  if (rule.erasure && !erasure && groups.length === 0) groups.push({ from: pools.get(rule.erasure.pool)?.members ?? [], count: WHOLE_COPIES, pool: rule.erasure.pool });
   return {
     groups,
     spread: rule.spread ?? "provider",

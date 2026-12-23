@@ -1,8 +1,7 @@
 import type { PhotoUpload, StartedUpload, UploadLinks, UploadState } from "@saas/contracts/photos";
-import { contextForTenant, controlScope, idleUploads, indexScope, newId, viewerOf, type TenantContext } from "@saas/photos-db";
+import { contextForTenant, controlScope, encryptedOf, idleUploads, indexScope, newId, viewerOf, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { requireMember } from "./access.js";
-import { encryptedLibraries } from "./encryption.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { bodyOf, iso, open, openLibrary, type Opened } from "./open.js";
@@ -141,7 +140,7 @@ export async function startUpload(env: Env, o: Opened, lib: string, file: { abou
   if (!hub) return errorResponse("internal_error", "Storage service unavailable", 503, requestId);
   const { about, sizeBytes, checksum } = file;
   // Its files come encrypted, and a file that comes in parts is not looked into until it is whole.
-  if ((await encryptedLibraries(env, ctx, [lib])).size > 0) return errorResponse(SEALED.code, "An encrypted library takes files of up to 95 MB, encrypted with its key and sent in one request", 409, requestId);
+  if ((await encryptedOf(env, ctx, [lib])).size > 0) return errorResponse(SEALED.code, "An encrypted library takes files of up to 95 MB, encrypted with its key and sent in one request", 409, requestId);
   if (checksum) {
     const known = await sameFile(s, lib, checksum, ctx.actorId);
     if (known === "hidden") return hiddenFile(requestId);

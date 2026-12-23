@@ -79,6 +79,14 @@ describe("the recovery key", () => {
     for (const typed of ["", "hello", kit.slice(0, -6), `${kit}-AAAAA`, kit.replace(/^...../, "!!!!!")]) await expect(openWithRecoveryKey(typed)).rejects.toMatchObject({ code: "not_a_recovery_key" });
   });
 
+  it("is not opened as another library's, nor with a count of rounds that would never end", async () => {
+    const [a, b] = [await newLibraryKey(), await newLibraryKey()];
+    const [mine, theirs] = [await a.wrap(WORDS, fast), await b.wrap(WORDS, fast)];
+    expect((await openWithPassphrase(mine, WORDS, { keyId: a.keyId })).check).toBe(a.check);
+    await expect(openWithPassphrase(theirs, WORDS, { keyId: a.keyId })).rejects.toMatchObject({ code: "wrong_key" });
+    for (const iterations of [4_000_000_000, 0, Number.NaN]) await expect(openWithPassphrase({ ...mine, kdf: { ...mine.kdf, iterations } }, WORDS)).rejects.toMatchObject({ code: "damaged" });
+  });
+
   it("of another library is told apart", async () => {
     const [a, b] = [await newLibraryKey(), await newLibraryKey()];
     const kept = await a.wrap(WORDS, fast);
@@ -194,11 +202,15 @@ describe("a file", () => {
     for (const [offset, length] of [[0, 1], [FIRST - 1, 2], [FIRST, REST], [FIRST + REST - 5, 10], [plain.byteLength - 1, 1], [plain.byteLength - 3, 100], [0, plain.byteLength], [5 * MB, 1]] as const) {
       asked.length = 0;
       expect(same(await decryptRange(key, sealed.byteLength, read, { offset, length }), plain.slice(offset, offset + length))).toBe(true);
-      expect(asked.reduce((n, x) => n + x, 0)).toBeLessThanOrEqual(80 + (Math.ceil(length / REST) + 1) * MB);
+      expect(asked.reduce((n, x) => n + x, 0)).toBeLessThanOrEqual(80 + (Math.ceil(length / REST) + 2) * MB);
     }
     // The last piece passed off as one in the middle, or the file as shorter than it is.
     await expect(decryptRange(key, sealed.byteLength - 1000, read, { offset: plain.byteLength - 2000, length: 10 })).rejects.toMatchObject({ code: "damaged" });
     await expect(decryptRange(key, 40 + MB, read, { offset: 0, length: 10 })).rejects.toMatchObject({ code: "damaged" });
+    // Said to end where a last piece would be empty: every piece before it is right, and the end is not.
+    const cut = 40 + 2 * MB + 16;
+    for (const offset of [FIRST + REST - 900, FIRST + REST + 5]) await expect(decryptRange(key, cut, async (at, n) => sealed.slice(0, cut).slice(at, at + n), { offset, length: 5000 })).rejects.toMatchObject({ code: "damaged" });
+    for (const size of [10, 90, 40 + 2 * MB + 3]) await expect(decryptRange(key, size, read, { offset: 0, length: 10 })).rejects.toMatchObject({ code: "damaged" });
   });
 
   it("streams: little is held at a time, and a reader who leaves stops it", async () => {

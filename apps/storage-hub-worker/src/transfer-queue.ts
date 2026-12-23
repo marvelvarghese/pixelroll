@@ -1,8 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
-import { contextForTenant, controlScope, fileIndex, indexScope, newId, nextTransfer, replicaChecksumKind, trashStatements, type QueuedTransfer, type TenantContext } from "@saas/photos-db";
+import { contextForTenant, controlScope, fileIndex, indexScope, newId, nextTransfer, replicaChecksumKind, trashStatements, type QueuedTransfer, type TenantContext, type Where } from "@saas/photos-db";
 import { AdapterError, copyFile, digestOf, fileFromShards, left, readHashes, removeOurs, removeSource, shardFile, ShardsLost, shardSums, streamOf, TransferError, writeStream, type Coding, type Copied, type Piece, type StorageAdapter, type StoredObject } from "@saas/storage-adapters";
 import { typeOf } from "@saas/media";
 import { audit } from "./alerts.js";
+import { checkCopy, type Checked } from "./check.js";
 import { CustodyError } from "./custody.js";
 import type { Env } from "./env.js";
 import { indexer } from "./file-indexer.js";
@@ -223,7 +224,9 @@ export class TransferQueue extends DurableObject<Env> {
     this.news = true;
     const s = indexScope(this.env, ctx);
     const at = { asset_id: t.asset_id };
-    if (err === null) return void (await s.update("photos_repair", at, { not_before: 0, attempts: 0 }));
+    if (err === null) return void (await s.update("photos_repair", at, { not_before: 0, attempts: 0, updated_at: Date.now() }));
+    // Drained, paused or made read-only since it was asked for: the keeper finds another place, now.
+    if (err instanceof Refused && (err.code === "connection_read_only" || err.code === "connection_paused")) return void (await s.update("photos_repair", at, { not_before: 0, updated_at: Date.now() }));
     // It has its copies where they are. Moving one was for the sake of order, and is let be.
     if (t.kind === "rebalance") await s.delete("photos_copy_move", at);
     // The copy it was made from is not what its row says: the next try uses another.
@@ -231,9 +234,23 @@ export class TransferQueue extends DurableObject<Env> {
     // What it was made from was found out and written down: there is something else to try.
     if (code === "source_damaged" && this.exposed.delete(t.id)) return void (await s.update("photos_repair", at, { not_before: 0 }));
     const from = { ...(t.derivative_id ? { derivative_id: t.derivative_id } : at), connection_id: t.from_connection_id, path: t.source_ref, state: "ok" };
-    if ((code === "source_damaged" || code === "source_gone") && (await s.update("photos_replica", from, { state: code === "source_gone" ? "missing" : "suspect" })) > 0) return void (await s.update("photos_repair", at, { not_before: 0 }));
+    const bad = code === "source_damaged" || code === "source_gone" ? await this.isBad(ctx, t, from) : null;
+    if (bad && (await s.update("photos_replica", from, { state: bad })) > 0) return void (await s.update("photos_repair", at, { not_before: 0, updated_at: Date.now() }));
     const row = await s.first<{ attempts: number }>("photos_repair", at);
     if (row) await s.update("photos_repair", at, { attempts: row.attempts + 1, not_before: Date.now() + lookAgainMs(row.attempts) });
+  }
+
+  /** Read once more before it is said to be bad: one wrong answer must not cost a photo the only copy it has. */
+  private async isBad(ctx: TenantContext, t: QueuedTransfer, at: Where): Promise<"missing" | "suspect" | null> {
+    const r = await indexScope(this.env, ctx).first<Checked>("photos_replica", at);
+    if (!r) return null;
+    try {
+      const { adapter } = await connectionAdapter(this.env, ctx, t.from_connection_id, `transfer_${t.id}`, { priority: t.priority });
+      const v = await checkCopy(this.env, ctx, adapter, r, { read: true });
+      return v.state === "ok" ? null : v.state === "missing" ? "missing" : "suspect";
+    } catch {
+      return null;
+    }
   }
 
   /** What a copy that came to nothing left behind. Its name was its own, so the file is too; unless a row names it after all. */
@@ -268,6 +285,12 @@ export class TransferQueue extends DurableObject<Env> {
     let whole = await s.select<{ id: string; connection_id: string; path: string; sha256: string | null }>("photos_replica", { asset_id: t.asset_id, state: "ok" }, { columns: ["id", "connection_id", "path", "sha256"] });
 
     let cut = await s.first<ErasureRow>("photos_erasure", { asset_id: t.asset_id });
+    if (cut && (cut.k !== t.k || cut.m !== t.m)) {
+      // The rule was changed. One that was never cut to the end of a shard is cut by the new one.
+      if ((await s.count("photos_shard", { asset_id: t.asset_id })) > 0) throw new TransferError("source_changed", "its shards were cut another way");
+      await s.delete("photos_erasure", { asset_id: t.asset_id, k: cut.k, m: cut.m });
+      cut = null;
+    }
     if (cut && cut.checksum_sha1 !== asset.checksum_sha1) throw new TransferError("source_changed", "its shards are of another file");
     if (!cut) {
       const from = whole.find((w) => w.connection_id === t.from_connection_id && w.path === t.source_ref);
@@ -292,7 +315,10 @@ export class TransferQueue extends DurableObject<Env> {
     const before = await to.adapter.find(t.target_name);
     let stored: StoredObject | null = null;
     if (before) {
-      if (before.sizeBytes === t.size_bytes && (await digestOf(to.adapter, before.path))?.sha256 === want) stored = before;
+      if (before.sizeBytes === t.size_bytes && (await digestOf(to.adapter, before.path))?.sha256 === want) {
+        // Counted now, if we were cut off before we could.
+        stored = await withRoom(this.env, ctx, t.to_connection_id, t.size_bytes, async () => before, { counted: () => Boolean(t.began) });
+      }
       else if ((await this.named(ctx, t.to_connection_id, before.path)) === 0) await to.adapter.delete(before.path);
     }
     if (!stored) {
@@ -391,7 +417,7 @@ export class TransferQueue extends DurableObject<Env> {
     const held = moves ? await replicas.select<ReplicaRow>("photos_replica", { connection_id: t.from_connection_id, path: t.source_ref }) : [];
     for (const r of held) {
       if (r.locked_until !== null && r.locked_until > Date.now()) throw new Refused("locked", "this copy is locked against removal");
-      const same = { connection_id: t.to_connection_id, state: { in: ["ok", "suspect", "pending", "draining"] } };
+      const same = { connection_id: t.to_connection_id, state: { in: ["ok", "suspect", "pending", "draining", "trashed"] } };
       const there = await replicas.count("photos_replica", r.asset_id ? { ...same, asset_id: r.asset_id } : { ...same, derivative_id: r.derivative_id });
       // Two copies in one place would be one copy.
       if (there > 0) throw new Refused("copy_there", "the destination already holds a copy of this photo");
@@ -504,7 +530,18 @@ export class TransferQueue extends DurableObject<Env> {
     // Cut off after this was done and before anybody heard.
     if ((await s.count("photos_replica", here)) > 0) return void (t.replaces && (await healed(this.env, ctx, t.replaces)));
     // The name was made up for this copy, so a file found there on a second try is this one too.
-    const undo = (err: TransferError): Promise<never> => this.undo(ctx, t, copied, to, session, err);
+    const undo = async (err: TransferError): Promise<never> => {
+      // While a session has it, the session takes it away.
+      if (session) throw err;
+      try {
+        await to.delete(path);
+        await giveBack(this.env, ctx, t.to_connection_id, sizeBytes);
+      } catch {
+        // A photo that was deleted for good is to be gone everywhere: tried again until it is.
+        await s.atomically([s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path, size_bytes: sizeBytes, created_at: now })]);
+      }
+      throw err;
+    };
     const of = t.derivative_id ? { derivative_id: t.derivative_id } : { asset_id: t.asset_id };
     const from = await s.first<{ sha256: string | null }>("photos_replica", { ...of, connection_id: t.from_connection_id, path: t.source_ref });
     // The bytes PixelRoll was given, not merely the ones the source has now.

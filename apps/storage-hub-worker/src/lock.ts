@@ -1,6 +1,7 @@
 import { controlScope, indexScope, type TenantContext } from "@saas/photos-db";
-import { AdapterError, verifyCopy } from "@saas/storage-adapters";
+import { AdapterError } from "@saas/storage-adapters";
 import { CustodyError } from "./custody.js";
+import { checkCopy } from "./check.js";
 import type { Env } from "./env.js";
 import { connectionAdapter } from "./objects.js";
 import type { Layout, LockRule } from "./placement.js";
@@ -32,7 +33,7 @@ export async function lockCopy(env: Env, ctx: TenantContext, layout: Layout, cop
     if (!layout.lockable.has(copy.connection_id)) layout.lockable.set(copy.connection_id, await lockable(env, ctx, copy.connection_id, requestId));
     if (!layout.lockable.get(copy.connection_id)) return "done";
     const { adapter } = await connectionAdapter(env, ctx, copy.connection_id, requestId, { priority: 8 });
-    const v = await verifyCopy(adapter, { path: copy.path, providerChecksum: copy.provider_checksum, sizeBytes: copy.size_bytes, sha256: copy.sha256 }, { read: false });
+    const v = await checkCopy(env, ctx, adapter, copy, { read: false });
     if (v.state !== "ok") {
       await s.update("photos_replica", { id: copy.id, state: "ok", path: copy.path }, { state: v.state === "missing" ? "missing" : "suspect" });
       return "done";
@@ -58,7 +59,7 @@ export async function recoverLocked(env: Env, ctx: TenantContext, copy: CopyRow,
   try {
     const { adapter } = await connectionAdapter(env, ctx, copy.connection_id, requestId, { priority: 4 });
     if (!adapter.lock || !(await adapter.lock.recover(copy.path, copy.provider_checksum))) return false;
-    const v = await verifyCopy(adapter, { path: copy.path, providerChecksum: null, sizeBytes: copy.size_bytes, sha256: copy.sha256 }, { read: true });
+    const v = await checkCopy(env, ctx, adapter, copy, { read: true }, null);
     if (v.state !== "ok") return false;
     // One that was written over is a new file at its provider: with another checksum, and not locked yet.
     const held = await adapter.lock.get(copy.path);

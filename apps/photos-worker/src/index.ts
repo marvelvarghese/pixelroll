@@ -3,6 +3,7 @@ import { route } from "./router.js";
 import { scheduledAi } from "./ai/enqueue.js";
 import { CRON_CAMERA, sweepCameraFolders } from "./camera-folders.js";
 import { sweepJobs } from "./jobs.js";
+import { sweepUnencrypted } from "./encryption.js";
 import { sweepTrash } from "./trash.js";
 import { CRON_SAMPLE, scheduledScrub } from "./scrub-workflow.js";
 import { CRON_UPLOADS, sweepUploads } from "./uploads.js";
@@ -22,6 +23,7 @@ export default {
     if (event.cron === CRON_SAMPLE) {
       ctx.waitUntil(sweepJobs(env));
       ctx.waitUntil(sweepTrash(env));
+      ctx.waitUntil(sweepUnencrypted(env));
       ctx.waitUntil(scheduledAi(env));
     }
   },

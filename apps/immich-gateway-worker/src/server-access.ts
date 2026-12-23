@@ -1,4 +1,4 @@
-import { controlScope, ensureLibrary, newId, viewerOf, type ControlScope, type TenantContext } from "@saas/photos-db";
+import { controlScope, encryptedOf, ensureLibrary, newId, viewerOf, type ControlScope, type TenantContext } from "@saas/photos-db";
 import { standingOf } from "./access.js";
 import type { Env } from "./env.js";
 
@@ -39,7 +39,13 @@ export async function giveLibrary(env: Env, ctx: TenantContext, c: ControlScope,
   const viewer = await viewerOf(env, ctx, userId);
   const on = new Set((await c.select<{ library_id: string }>("immich_server_library", { server_id: serverId }, { columns: ["library_id"] })).map((r) => r.library_id));
   if ([...viewer.libraries.keys()].some((id) => on.has(id))) return;
-  const own = (["owner", "editor"] as const).map((r) => [...viewer.libraries].find(([, role]) => role === r)?.[0]).find(Boolean);
+  // One its apps can read: made, if all of theirs are encrypted.
+  const sealed = await encryptedOf(env, ctx, [...viewer.libraries.keys()]);
+  let own = (["owner", "editor"] as const).map((r) => [...viewer.libraries].find(([id, role]) => role === r && !sealed.has(id))?.[0]).find(Boolean);
+  if (!own && sealed.size > 0) {
+    own = newId("lib", now);
+    await c.atomically([c.insertStatement("photos_library", { id: own, name: "Photos", created_at: now }), c.insertStatement("photos_library_member", { library_id: own, user_id: userId, role: "owner" })]);
+  }
   if (own) await c.atomically([c.insertManyStatement("immich_server_library", [{ server_id: serverId, library_id: own, as_default: 0 }], { skip: true })]);
 }
 

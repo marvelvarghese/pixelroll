@@ -1,18 +1,20 @@
 import type { UploadedAsset } from "@saas/contracts/photos";
 import { isRawType, isVideoType, typeOf } from "@saas/media";
-import { editableAssets, newId, replicaChecksumKind } from "@saas/photos-db";
+import { aiResults, editableAssets, heldBack, newId, replicaChecksumKind } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { change } from "./changes.js";
+import { editsOf, placing, withEdits } from "./edits.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { startPipeline } from "./jobs.js";
+import { mediaOf } from "./media.js";
 import { open } from "./open.js";
 import { originalKey } from "./original-key.js";
 import { PIPELINE } from "./pipeline.js";
 import { askKeeper, short } from "./placement.js";
 import { sha } from "./store-asset.js";
 import { StorageCallError, storeOriginal, type StoreResult } from "./storage-client.js";
-import { fileDeletes, mayErase, type Wait } from "./trash.js";
+import { deleteFiles, fileDeletes, mayErase, type Wait } from "./trash.js";
 import { filenameOf, readUpload } from "./upload.js";
 
 // A new file for a photo (PXA-12): one edited elsewhere takes the place of its
@@ -22,6 +24,11 @@ import { filenameOf, readUpload } from "./upload.js";
 //
 // The new copies are written beside the old ones, then the rows change in one
 // batch, then the old files go. At no moment is there no original.
+//
+// What was known only from the old file goes in the same batch: its pictures
+// are shown to nobody from then on, and its place, camera and what models read
+// in it are dropped. It may have been replaced for just that. What a person
+// said about the photo stays.
 
 export const REPLACE_RE = /^\/v1\/organizations\/([^/]+)\/photos\/assets\/(ast_[0-9A-HJKMNP-TV-Z]{26})\/original$/;
 
@@ -49,30 +56,38 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
 
   const now = Date.now();
   // A name of its own: the old file stays whole until the new one counts.
-  const key = originalKey(assetId, row.taken_at, mime).replace(assetId, `${assetId}-${now.toString(36)}`);
-  const kind = isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : row.kind === "live" ? "live" : "image";
+  const key = originalKey(assetId, row.taken_at, mime).replace(assetId, `${assetId}-${now.toString(36)}${crypto.randomUUID().slice(0, 8)}`);
+  // For the rules that say where it goes; whether it is still a live photo is looked at again below.
+  const rough = isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : row.kind === "live" ? "live" : "image";
   const albums = await s.select<{ album_id: string }>("photos_album_asset", { asset_id: assetId }, { columns: ["album_id"] });
   let stored: StoreResult;
   try {
-    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, { libraryId: row.library_id, kind, mime, ownerId: row.owner_id, takenAt: row.taken_at, favourite: row.favourite === 1, albumIds: albums.map((a) => a.album_id) }, requestId);
+    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, { libraryId: row.library_id, kind: rough, mime, ownerId: row.owner_id, takenAt: row.taken_at, favourite: row.favourite === 1, albumIds: albums.map((a) => a.album_id) }, requestId);
   } catch (err) {
     if (err instanceof StorageCallError) return errorResponse(err.code, "Storage did not take the file", err.status, requestId);
     throw err;
   }
   if (stored.copies.length === 0) return errorResponse("under_replicated", "No copy could be written", 502, requestId);
+  const [edits, media] = await Promise.all([editsOf(s, [assetId]).then((e) => e.get(assetId) ?? {}), mediaOf(s, [assetId]).then((m) => m.get(assetId))]);
   const verified = stored.copies.length;
   const written = stored.copies.map((c) => ({ connection_id: c.connectionId, path: c.path, size_bytes: bytes.byteLength }));
   try {
     await s.atomically([
+      // Still the photo that was read: not given another file, trashed or taken up by the pipeline meanwhile.
+      s.onlyIfStatement("photos_asset", { id: assetId, checksum_sha1: row.checksum_sha1, trashed_at: null, pipeline_state: { not: "running" } }),
       // Before the photo's name changes, too: the trash knows the file by its own.
       s.trashOriginals([assetId], now),
       s.deleteStatement("photos_replica", { asset_id: assetId }),
       s.deleteStatement("photos_shard", { asset_id: assetId }),
       s.deleteStatement("photos_erasure", { asset_id: assetId }),
       s.updateStatement("photos_asset", { id: assetId }, {
-        checksum_sha1: sha1, mime, kind, size_bytes: bytes.byteLength, original_name: name,
+        checksum_sha1: sha1, mime, kind: isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : media?.motion_asset_id ? "live" : "image", size_bytes: bytes.byteLength, original_name: name,
         width: null, height: null, duration_ms: null, replica_state: verified >= stored.wanted ? "ok" : verified === 1 ? "last_copy" : "under", pipeline_state: "pending", updated_at: now,
+        exif: JSON.stringify(withEdits({}, edits)), tz: edits.tz ?? null, geo_lat: edits.place?.lat ?? null, geo_lon: edits.place?.lon ?? null,
       }),
+      s.upsertStatement("photos_asset_media", ["asset_id"], { asset_id: assetId, library_id: row.library_id, still: null, playback: null, reason: null, content_id: null, motion_offset: null, motion_length: null }),
+      await placing(s, assetId, row.library_id, edits.place),
+      ...aiResults(env, ctx).forgetStatements([assetId]),
       ...stored.copies.map((c) =>
         s.insertStatement("photos_replica", {
           id: newId("rep", now), asset_id: assetId, connection_id: c.connectionId, path: c.path, provider_checksum: c.providerChecksum, checksum_kind: replicaChecksumKind(c.checksumKind),
@@ -89,6 +104,8 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
     // Not kept, so its files are not either. Where the batch did go through and
     // only its answer was lost, `deleteFiles` sees that the photo names them.
     await s.atomically(fileDeletes(s, written, now));
+    wait(deleteFiles(env, ctx, s, 10, requestId));
+    if (heldBack(err)) return errorResponse("conflict", "This photo was changed at the same moment; look at it again before replacing its file", 409, requestId);
     if (/UNIQUE/i.test(String(err))) return taken();
     throw err;
   }

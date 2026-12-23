@@ -15,7 +15,7 @@ const CHECK_RISK = 25;
  */
 export async function recheck(env: Env, ctx: TenantContext, s: IndexScope, assets: { id: string; library_id: string }[], now: number): Promise<D1PreparedStatement[]> {
   if (assets.length === 0 || (await controlScope(env, ctx).count("storage_policy")) === 0) return [];
-  return [s.insertManyStatement("photos_repair", assets.map((a) => ({ asset_id: a.id, library_id: a.library_id, risk: CHECK_RISK, reason: "check", updated_at: now })), { skip: true }), s.updateStatement("photos_repair", { asset_id: { in: assets.map((a) => a.id) } }, { not_before: 0 })];
+  return [s.insertManyStatement("photos_repair", assets.map((a) => ({ asset_id: a.id, library_id: a.library_id, risk: CHECK_RISK, reason: "check", updated_at: now })), { skip: true }), s.updateStatement("photos_repair", { asset_id: { in: assets.map((a) => a.id) } }, { not_before: 0, updated_at: now })];
 }
 
 /** Photos put in an album, or taken out of it, where a policy names the album. */

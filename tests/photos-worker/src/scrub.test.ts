@@ -323,3 +323,47 @@ describe("a scrub somebody asks for", () => {
     expect((await w.vouched()).get(w.id)).toBe(2);
   });
 });
+
+describe("scrubbing large files", () => {
+  const GIB = 1024 ** 3;
+  const setup = async (size: number) => {
+    const w = await placementWorld();
+    await w.bucket("r2", "primary");
+    const ids = [await w.photo(), await w.photo(), await w.photo()];
+    await w.rows("UPDATE photos_replica SET size_bytes = ? WHERE asset_id IS NOT NULL RETURNING id", size);
+    const ctx = (await contextForTenant(w.env as never, w.tenantId, "test"))!;
+    await (w.env.DB_CONTROL as D1Database).prepare("DELETE FROM storage_scrub_run").run();
+    const page = (after = "", kind: "full" | "sample" = "full") => scrubPage(w.env as never, ctx, { runId: "scr_00000000000000000000000001", kind, after, counts: NO_COUNTS, read: kind === "full" }, { random: () => 0 });
+    return { ...w, ids, page };
+  };
+
+  it("reads no more in one page than there is time for, and goes on from there", async () => {
+    const w = await setup(3 * GIB);
+    let after: string | null = "";
+    const pages: number[] = [];
+    while (after !== null && pages.length < 9) {
+      const p = await w.page(after);
+      pages.push(p.counts.checked);
+      after = p.after;
+    }
+    expect([after, pages]).toEqual([null, [1, 1, 1]]);
+    expect((await w.page("", "sample")).counts.checked).toBe(1);
+  });
+
+  it("takes the provider's word for one that is too large to read, and does not call it damaged when that changed", async () => {
+    const w = await setup(5 * GIB);
+    let etag = "";
+    const asked: string[] = [];
+    w.hook.before = (_h, method, key) => {
+      if (key.includes(".pixelroll/")) return;
+      asked.push(method);
+      const own = w.buckets.get("r2.test")!.objects.get(key.replace(/^photos\//, ""));
+      return new Response(null, { headers: { "content-length": String(5 * GIB), etag: `"${etag || own?.etag}"` } });
+    };
+    expect(await w.page()).toMatchObject({ counts: { checked: 3, ok: 3 } });
+    etag = "0".repeat(32);
+    expect(await w.page()).toMatchObject({ counts: { checked: 3, ok: 0, mismatch: 0, errors: 3 } });
+    expect(new Set(asked)).toEqual(new Set(["HEAD"]));
+    for (const id of w.ids) expect((await w.copies(id)).map((c) => c.state)).toEqual(["ok"]);
+  });
+});

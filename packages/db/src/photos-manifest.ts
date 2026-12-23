@@ -236,7 +236,7 @@ export const photosIndexManifest: MigrationManifest = {
       id: "photos_index_014_shards",
       context: "storage",
       path: "photos-index/014_shards/up.sql",
-      checksum: "7dcb245b6023a5e44e8606a3d0dfe829144ee005bfb9f641becd84b989dc02b6",
+      checksum: "11e9db7d5629707b6d8525030007a3026b0d302b3fc8ceb5cd054745729ec9e9",
       description: "Photos kept as shards: how each was cut, and where its shards are",
     },
     {

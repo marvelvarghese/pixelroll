@@ -144,12 +144,14 @@ export function fail(err: unknown, requestId: string): Response {
 /**
  * The connection that sees a file just written through a new one: they are one
  * folder, whatever their addresses say (a bucket can have several names). Copies
- * on both would be one copy. One that does not answer now is passed over.
+ * on both would be one copy. `silent`: one that could not be asked, and may be it.
  */
-async function sharing(env: Env, ctx: TenantContext, mark: string, requestId: string): Promise<string | null> {
-  const rows = await controlScope(env, ctx).select<ConnectionRow>("storage_connection", { state: { not: "removed" }, breaker: { not: "open" } });
-  const seen = await Promise.all(rows.map(async (r) => ((await (await connectionAdapter(env, ctx, r.id, requestId)).adapter.find(mark).catch(() => null)) ? r.label : null)).map((p) => p.catch(() => null)));
-  return seen.find((l) => l !== null) ?? null;
+async function sharing(env: Env, ctx: TenantContext, provider: string, mark: string, requestId: string): Promise<{ same: string | null; silent: string | null }> {
+  const rows = await controlScope(env, ctx).select<ConnectionRow>("storage_connection", { state: { not: "removed" } });
+  const asked = await Promise.all(rows.map((r) => connectionAdapter(env, ctx, r.id, requestId).then((c) => c.adapter.find(mark)).then((f) => ({ r, seen: f !== null }), () => ({ r, seen: null }))));
+  // A bucket can be had through several services' names and through WebDAV; a drive only through its own sign-in.
+  const alike = (r: ConnectionRow) => r.provider === provider || (manifest(r.provider)?.connect === "keys" && manifest(provider)?.connect === "keys");
+  return { same: asked.find((a) => a.seen)?.r.label ?? null, silent: asked.find((a) => a.seen === null && alike(a.r))?.r.label ?? null };
 }
 
 export async function handleConnections(request: Request, env: Env, org: string, actor: Actor, requestId: string): Promise<Response> {
@@ -215,9 +217,10 @@ export async function handleConnections(request: Request, env: Env, org: string,
     const adapter = adapterForRow(minted, { id: label, provider: m.id, root_path: rootPath });
     const mark = `${CHECK_KEY}-${crypto.randomUUID()}`;
     const probe = await adapter.put(mark, new TextEncoder().encode(`pixelroll ${new Date().toISOString()}`), "text/plain");
-    const same = await sharing(env, ctx, mark, requestId);
+    const { same, silent } = await sharing(env, ctx, m.id, mark, requestId);
     await adapter.delete(probe.path);
     if (same) throw new CustodyError(409, "same_place", `That is the folder "${same}" already uses. Two connections to one folder keep one copy, not two`);
+    if (silent && b.separate !== true) throw new CustodyError(409, "place_unknown", `"${silent}" does not answer, so PixelRoll cannot tell whether this is the same storage. Try again when it does, or confirm that this is another place`);
   } catch (err) {
     // A credential stored for a connection that never came to be is revoked,
     // not left in custody. (A Drive grant is revoked too: the user reconnects.)

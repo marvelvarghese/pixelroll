@@ -1,10 +1,10 @@
 import type { SharedAsset, SharedView } from "@saas/contracts/photos";
-import { Albums, contextForTenant, controlScope, editableAssets, indexScope, sharedLinkByKey, takeLinkTry, takeLinkUpload, viewerOf, type AlbumRow, type IndexScope, type SharedLinkRow, type TenantContext } from "@saas/photos-db";
+import { encryptedOf, Albums, contextForTenant, controlScope, editableAssets, indexScope, sharedLinkByKey, takeLinkTry, takeLinkUpload, viewerOf, type AlbumRow, type IndexScope, type SharedLinkRow, type TenantContext } from "@saas/photos-db";
 import { isMember } from "./access.js";
 import { assetViews, type AssetPart, type AssetRow } from "./assets.js";
 import { albumAssetId, change } from "./changes.js";
 import { albumPhotos, archive, bundles, planOf, split } from "./downloads.js";
-import { encryptedAssets, encryptedLibraries } from "./encryption.js";
+import { encryptedAssets } from "./encryption.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { assetFile } from "./library.js";
@@ -130,10 +130,19 @@ async function wire(v: Visit, rows: AssetRow[]): Promise<SharedAsset[]> {
   }));
 }
 
+/** How many photos a visitor finds in the album, and the one on its cover: of those they can see. */
+async function albumFace(v: Visit, album: NonNullable<Visit["album"]>): Promise<{ n: number; cover: string | null }> {
+  if ((await controlScope(v.env, v.ctx).count("photos_library_encryption")) === 0) return { n: album.n, cover: album.chosen ?? album.newest };
+  const rows = await readable(v, await albumPhotos(v.env, v.ctx, album));
+  const newest = [...rows].sort((a, b) => b.taken_at - a.taken_at)[0];
+  return { n: rows.length, cover: rows.some((r) => r.id === album.chosen) ? album.chosen : (newest?.id ?? null) };
+}
+
 async function view(v: Visit): Promise<Response> {
+  const face = v.album && (await albumFace(v, v.album));
   const data: SharedView = {
-    kind: v.link.kind, title: v.album?.name ?? null, description: v.link.description ?? (v.album?.description || null), assetCount: v.album ? v.album.n : (await shared(v)).length,
-    coverAssetId: v.album ? (v.album.chosen ?? v.album.newest) : null, allowUpload: v.link.allow_upload === 1, allowDownload: downloads(v), showMetadata: details(v),
+    kind: v.link.kind, title: v.album?.name ?? null, description: v.link.description ?? (v.album?.description || null), assetCount: face ? face.n : (await shared(v)).length,
+    coverAssetId: face ? face.cover : null, allowUpload: v.link.allow_upload === 1, allowDownload: downloads(v), showMetadata: details(v),
     expiresAt: v.link.expires_at === null ? null : iso(v.link.expires_at),
   };
   return successResponse(data, v.requestId);
@@ -176,7 +185,7 @@ async function upload(request: Request, v: Visit): Promise<Response> {
   const viewer = await viewerOf(env, ctx);
   const own = [...viewer.libraries].filter(([, role]) => role === "owner").map(([id]) => id);
   // A visitor's browser has no key to encrypt with.
-  const sealed = await encryptedLibraries(env, ctx, own);
+  const sealed = await encryptedOf(env, ctx, own);
   const library = own.find((id) => !sealed.has(id));
   if (!library) return errorResponse("share_forbidden", "This link does not take photos", 403, requestId);
   if (!(await takeLinkUpload(env, ctx, link.id, LINK_UPLOADS))) return errorResponse("quota_exceeded", "This link has taken all the photos it can", 409, requestId);

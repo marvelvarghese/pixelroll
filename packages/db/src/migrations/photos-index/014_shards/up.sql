@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS photos_shard (
   checksum_kind      TEXT NOT NULL,
   sha256             TEXT NOT NULL,
   size_bytes         INTEGER NOT NULL,
-  state              TEXT NOT NULL DEFAULT 'ok' CHECK (state IN ('ok', 'suspect', 'missing', 'draining')),
+  state              TEXT NOT NULL DEFAULT 'ok' CHECK (state IN ('ok', 'suspect', 'missing', 'draining', 'trashed')),
   verified_at        INTEGER,
   created_at         INTEGER NOT NULL
 );

@@ -188,6 +188,36 @@ describe("a large upload that is to be kept as shards", () => {
   });
 });
 
+it("sees damage in a copy nobody had read, and writes its SHA-256 down when there is none", async () => {
+  const w = await world();
+  const r2 = await w.bucket("r2", "primary");
+  await w.bucket("b2", "backup");
+  const u = await w.start();
+  await w.send(u);
+  const id = (await w.complete(u)).asset!.id;
+  await w.run();
+  await w.work();
+  await w.unread(id);
+  const scrub = async () => {
+    expect((await w.call("/storage/scrubs", "POST", { read: true })).status).toBe(202);
+    await w.work();
+  };
+  await scrub();
+  expect((await w.sha256s(id)).map((c) => [c.state, c.sha256])).toEqual([["ok", hash("sha256", body)], ["ok", hash("sha256", body)]]);
+  await w.unread(id);
+  const [key] = w.originals("r2");
+  const o = w.buckets.get("r2.test")!.objects.get(key!)!;
+  const bad = new Uint8Array(o.body);
+  bad[5] = (bad[5]! + 1) % 256;
+  w.buckets.get("r2.test")!.objects.set(key!, { ...o, body: bad });
+  await scrub();
+  // Found, and made good from the other.
+  const now = await w.copies(id);
+  expect(now.map((c) => c.state)).toEqual(["ok", "ok"]);
+  const mended = now.find((c) => c.connection_id === r2.id)!;
+  expect([mended.path === key, hash("sha256", w.buckets.get("r2.test")!.objects.get(mended.path)!.body)]).toEqual([false, hash("sha256", body)]);
+});
+
 describe("an encrypted library", () => {
   const seal = (w: { env: Record<string, unknown>; libraryId: string; tenantId: string }) =>
     (w.env.DB_CONTROL as D1Database).prepare("INSERT INTO photos_library_encryption (library_id, tenant_id, key_id, key_check, kdf, wrapped_key, created_by, created_at, updated_at) VALUES (?, ?, '0123456789abcdef', '00112233445566778899aabbccddeeff', '{}', 'x', 'usr_owner', 1, 1)").bind(w.libraryId, w.tenantId).run();

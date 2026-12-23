@@ -146,14 +146,25 @@ async function passphraseKey(passphrase: string, salt: Bytes, iterations: number
 
 export const newLibraryKey = (): Promise<LibraryKey> => LibraryKey.of(random(32));
 
-/** Opens a library with its passphrase. */
-export async function openWithPassphrase(kept: LibraryEncryption, passphrase: string): Promise<LibraryKey> {
+/** More than this is not a safer library but a server that wants to keep the app busy. */
+const MAX_ITERATIONS = 10_000_000;
+
+/**
+ * Opens a library with its passphrase. `keyId` is the one this device knows the
+ * library by, from the first time: with it, another library's key that the
+ * server gives out in its place is refused.
+ */
+export async function openWithPassphrase(kept: LibraryEncryption, passphrase: string, opts: { keyId?: string } = {}): Promise<LibraryKey> {
+  if (opts.keyId !== undefined && opts.keyId !== kept.keyId) throw new PhotoEncryptionError("wrong_key", "The server gave another key than this library's");
+  if (!(kept.kdf.iterations >= 1 && kept.kdf.iterations <= MAX_ITERATIONS)) throw new PhotoEncryptionError("damaged", "The server's record of this library's key is not right");
   const sealed = unbase64(kept.wrappedKey);
   const kek = await passphraseKey(passphrase, unbase64(kept.kdf.salt), kept.kdf.iterations);
   const raw = await crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.slice(0, 12), additionalData: utf8(`pixelroll library key ${kept.keyId}`) }, kek, sealed.slice(12)).catch(() => {
     throw new PhotoEncryptionError("wrong_key", "That is not this library's passphrase");
   });
-  return LibraryKey.of(new Uint8Array(raw));
+  const key = await LibraryKey.of(new Uint8Array(raw));
+  if (key.keyId !== kept.keyId) throw new PhotoEncryptionError("wrong_key", "The server gave another key than this library's");
+  return key;
 }
 
 /** Opens a library with its recovery key as a person typed it. With `kept`, also makes sure that it is this library's. */
@@ -328,13 +339,23 @@ export function decryptStream(key: LibraryKey, sealed: ReadableStream<Uint8Array
 
 /**
  * Reads part of an encrypted file, a video's middle, by asking `read` for no more
- * of it than is needed. `sizeBytes` is the encrypted file's.
+ * of it than is needed. `sizeBytes` is the encrypted file's, as the server says;
+ * what reaches the end that follows from it is given out only when that is the
+ * file's true end.
  */
 export async function decryptRange(key: LibraryKey, sizeBytes: number, read: (offset: number, length: number) => Promise<Uint8Array>, range: { offset: number; length: number }, want: { fileId?: string; part?: PhotoPart } = {}): Promise<Uint8Array> {
   const segments = Math.max(1, Math.ceil((sizeBytes - PXENC_HEADER) / SEGMENT));
   const plain = sizeBytes - PXENC_HEADER - STREAM_HEADER - TAG * segments;
+  const lastAt = segments === 1 ? PXENC_HEADER + STREAM_HEADER : PXENC_HEADER + (segments - 1) * SEGMENT;
+  if (plain < 0 || sizeBytes - lastAt < TAG) throw damaged();
   const end = Math.min(plain, range.offset + range.length);
   const { k, prefix } = await begin(key, await read(0, PXENC_HEADER + STREAM_HEADER), want);
+  if (range.offset + range.length >= plain) {
+    // Is this the end? Only the last segment says so.
+    const tail = await read(lastAt, sizeBytes - lastAt);
+    if (tail.byteLength !== sizeBytes - lastAt) throw damaged();
+    await openSegment(k, prefix, segments - 1, true, tail as Bytes);
+  }
   if (range.offset >= end) return new Uint8Array(0);
   const segmentOf = (at: number) => (at < FIRST ? 0 : 1 + Math.floor((at - FIRST) / REST));
   const startOf = (i: number) => (i === 0 ? 0 : FIRST + (i - 1) * REST);

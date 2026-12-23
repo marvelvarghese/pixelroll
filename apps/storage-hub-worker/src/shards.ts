@@ -1,6 +1,5 @@
 import { fileIndex, indexScope, newId, type IndexScope, type TenantContext } from "@saas/photos-db";
-import { AdapterError, shardPiece, verifyCopy, wholePieces, type Coding, type Piece, type StorageAdapter } from "@saas/storage-adapters";
-import { CustodyError } from "./custody.js";
+import { shardPiece, verifyCopy, wholePieces, type Coding, type Piece, type StorageAdapter } from "@saas/storage-adapters";
 import type { Env } from "./env.js";
 import { connectionAdapter } from "./objects.js";
 import { placeKey, type HeldShard, type Layout } from "./placement.js";
@@ -25,7 +24,7 @@ export interface ShardRow {
   provider_checksum: string | null;
   sha256: string;
   size_bytes: number;
-  state: "ok" | "suspect" | "missing" | "draining";
+  state: "ok" | "suspect" | "missing" | "draining" | "trashed";
 }
 export const SHARD_COLUMNS = ["id", "asset_id", "shard_index", "connection_id", "path", "provider_checksum", "sha256", "size_bytes", "state"];
 
@@ -40,10 +39,11 @@ export interface ErasureRow {
 }
 export const codingOf = (e: ErasureRow): Coding => ({ k: e.k, m: e.m, sizeBytes: e.size_bytes, sha256: e.sha256 });
 export const sumsOf = (e: ErasureRow): string[] => JSON.parse(e.sums) as string[];
-export const heldShards = (rows: ShardRow[]): HeldShard[] => rows.flatMap((r) => (r.state === "draining" ? [] : [{ id: r.id, index: r.shard_index, connectionId: r.connection_id, state: r.state === "ok" ? ("ok" as const) : ("bad" as const) }]));
+/** Its removal was begun; `trashed` when what stays was found where it should be, so that its connection may go. */
+export const goingShard = (r: ShardRow): boolean => r.state === "draining" || r.state === "trashed";
+export const heldShards = (rows: ShardRow[]): HeldShard[] => rows.flatMap((r) => (goingShard(r) ? [] : [{ id: r.id, index: r.shard_index, connectionId: r.connection_id, state: r.state === "ok" ? ("ok" as const) : ("bad" as const) }]));
 
 type Open = (connectionId: string) => Promise<StorageAdapter>;
-const notAnswering = (err: unknown) => err instanceof CustodyError || (err instanceof AdapterError && ["auth", "scope", "throttled", "unavailable"].includes(err.code)) || !(err instanceof AdapterError);
 
 /** Everything a photo's bytes can be read from: its shards, and its whole copies seen as shards. Connections that cannot be opened are left out. */
 export async function piecesOf(coding: Coding, shards: Pick<ShardRow, "id" | "connection_id" | "path" | "shard_index">[], whole: { id: string; connection_id: string; path: string }[], open: Open): Promise<Piece[]> {
@@ -62,7 +62,9 @@ export async function shardsStand(env: Env, ctx: TenantContext, layout: Layout, 
   const s = indexScope(env, ctx);
   const e = await s.first<ErasureRow>("photos_erasure", { asset_id: assetId });
   // Cut from another file than the copy in question: then they are no reason for it to go.
-  if (!e || sha256 === null || e.sha256 !== sha256) return { complete: false, silent: false };
+  // A copy without a SHA-256 is of the photo's file, and so are shards that were cut from a file with the photo's SHA-1.
+  const same = e && (sha256 === null ? (await s.count("photos_asset", { id: assetId, checksum_sha1: e.checksum_sha1 })) > 0 : e.sha256 === sha256);
+  if (!same) return { complete: false, silent: false };
   const sums = sumsOf(e);
   const at = new Map(layout.conns.map((c) => [c.id, c]));
   const places = new Set<string>();
@@ -77,8 +79,7 @@ export async function shardsStand(env: Env, ctx: TenantContext, layout: Layout, 
         found.add(r.shard_index);
         places.add(placeKey(c));
       } else await s.update("photos_shard", { id: r.id, state: "ok", path: r.path }, { state: v.state === "missing" ? "missing" : "suspect" });
-    } catch (err) {
-      if (!notAnswering(err)) throw err;
+    } catch {
       silent = true;
     }
   }
@@ -110,8 +111,7 @@ export async function removeShard(env: Env, ctx: TenantContext, layout: Layout, 
       const v = await verifyCopy(await open(r.connection_id), { path: r.path, providerChecksum: r.provider_checksum, sizeBytes: r.size_bytes, sha256: r.sha256 }, { read: false });
       if (v.state === "ok") stays = true;
       else await s.update("photos_shard", { id: r.id, state: "ok", path: r.path }, { state: v.state === "missing" ? "missing" : "suspect" });
-    } catch (err) {
-      if (!notAnswering(err)) throw err;
+    } catch {
       silent = true;
     }
   }
@@ -121,12 +121,12 @@ export async function removeShard(env: Env, ctx: TenantContext, layout: Layout, 
     try {
       const v = await verifyCopy(await open(row.connection_id), { path: row.path, providerChecksum: row.provider_checksum, sizeBytes: row.size_bytes, sha256: row.sha256 }, { read: false });
       await s.update("photos_shard", { id: row.id, state: "draining" }, { state: v.state === "ok" ? "ok" : v.state === "missing" ? "missing" : "suspect" });
-    } catch (err) {
-      if (!notAnswering(err)) throw err;
-      if (row.state !== "draining") await s.update("photos_shard", { id: row.id, state: "draining" }, { state: row.state });
+    } catch {
+      if (!goingShard(row)) await s.update("photos_shard", { id: row.id, state: "draining" }, { state: row.state });
     }
     return { done: false, why: silent ? "unreachable" : "copies_missing" };
   }
+  await s.update("photos_shard", { id: row.id, state: "draining" }, { state: "trashed" });
   try {
     const { adapter, row: connection } = await connectionAdapter(env, ctx, row.connection_id, requestId, { priority: 8 });
     // Its name was ours alone, so whatever is there is what is left of the shard.
@@ -135,12 +135,11 @@ export async function removeShard(env: Env, ctx: TenantContext, layout: Layout, 
       await giveBack(env, ctx, row.connection_id, row.size_bytes);
     }
     await fileIndex(env, ctx, row.connection_id).forget([{ path: row.path }]);
-  } catch (err) {
-    if (!notAnswering(err)) throw err;
+  } catch {
     return { done: false, why: "unreachable" };
   }
   await forget();
   return { done: true };
 }
 
-const forgetShard = (s: IndexScope, row: ShardRow, now: number): D1PreparedStatement[] => [s.deleteStatement("photos_shard", { id: row.id, state: "draining" }), s.insertStatement("photos_change", { id: newId("chg", now), entity: "replica", entity_id: row.id, op: "delete", at: now })];
+const forgetShard = (s: IndexScope, row: ShardRow, now: number): D1PreparedStatement[] => [s.deleteStatement("photos_shard", { id: row.id, state: { in: ["draining", "trashed"] } }), s.insertStatement("photos_change", { id: newId("chg", now), entity: "replica", entity_id: row.id, op: "delete", at: now })];

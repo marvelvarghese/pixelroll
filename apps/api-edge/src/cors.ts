@@ -39,6 +39,7 @@ const ALLOWED_HEADERS = [
   "upload-length",
   "upload-draft-interop-version",
   "repr-digest",
+  "x-pixelroll-encryption",
   "x-share-pass",
 ].join(", ");
 

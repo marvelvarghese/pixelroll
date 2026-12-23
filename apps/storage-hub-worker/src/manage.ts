@@ -47,7 +47,7 @@ async function find(env: Env, org: string, connectionId: string, actor: Actor, r
 /** Copies of photos there, and shards of them: what the photos would lose with it. */
 async function copiesOn(env: Env, ctx: TenantContext, connectionId: string): Promise<number> {
   const s = indexScope(env, ctx);
-  const [copies, shards] = await Promise.all([s.count("photos_replica", { connection_id: connectionId, state: { in: ["ok", "suspect", "pending"] } }), s.count("photos_shard", { connection_id: connectionId, state: { in: ["ok", "suspect"] } })]);
+  const [copies, shards] = await Promise.all([s.count("photos_replica", { connection_id: connectionId, state: { in: ["ok", "suspect", "pending", "draining"] } }), s.count("photos_shard", { connection_id: connectionId, state: { in: ["ok", "suspect", "draining"] } })]);
   return copies + shards;
 }
 

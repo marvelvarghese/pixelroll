@@ -1,9 +1,9 @@
 import type { EncryptedUpload, UploadedAsset } from "@saas/contracts/photos";
 import { isRawType, isVideoType, typeOf } from "@saas/media";
-import { bucketOf, newId, replicaChecksumKind, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { bucketOf, encryptedOf, newId, replicaChecksumKind, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { change } from "./changes.js";
-import { ENCRYPTED_TYPE, encryptedLibraries, readEncryptedUpload } from "./encryption.js";
+import { ENCRYPTED_TYPE, readEncryptedUpload } from "./encryption.js";
 import type { Env } from "./env.js";
 import { emit } from "./events.js";
 import { errorResponse } from "./http.js";
@@ -162,10 +162,9 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
     if (other) return other;
     throw err;
   }
-  if (!encrypted && (await encryptedLibraries(env, ctx, [libraryId])).has(libraryId)) {
+  if (!encrypted && (await encryptedOf(env, ctx, [libraryId])).has(libraryId)) {
     // The library became encrypted while this was on its way (encryption.ts): it is not kept.
-    await s.update("photos_asset", { id: a.id, trashed_at: null }, { trashed_at: now });
-    await erase(env, ctx, s, [a.id], requestId, Number.MAX_SAFE_INTEGER, now, "leave");
+    await erase(env, ctx, s, [a.id], requestId, undefined, undefined, { unwanted: true, files: "caller" });
     return "sealed";
   }
   if (a.clip) await joinLivePhoto(s, { id: a.id, library_id: libraryId, owner_id: ownerId, kind, mime: about.mime, taken_at: about.takenAt }, a.clip, now);
@@ -178,7 +177,7 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
 
 /** Stores the request's body as an asset of `ownerId` in a library the caller has checked. */
 export async function storeAsset(request: Request, env: Env, ctx: TenantContext, s: IndexScope, libraryId: string, ownerId: string, requestId: string): Promise<UploadedAsset | Response> {
-  const keyId = (await encryptedLibraries(env, ctx, [libraryId])).get(libraryId) ?? null;
+  const keyId = (await encryptedOf(env, ctx, [libraryId])).get(libraryId) ?? null;
   const sealed = request.headers.get("x-pixelroll-encryption");
   if (sealed !== null && keyId === null) return errorResponse("validation_failed", "This library is not encrypted", 400, requestId);
   const about = aboutOf(request.headers, requestId, Date.now(), keyId !== null);

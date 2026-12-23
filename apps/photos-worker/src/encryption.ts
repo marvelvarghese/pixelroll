@@ -1,5 +1,5 @@
 import type { EncryptedUpload, LibraryEncryption } from "@saas/contracts/photos";
-import { controlScope, editableAssets, newId, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { contextForTenant, controlScope, editableAssets, indexScope, listTenantIds, newId, parseAiOptin, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { sourcesOf, type AssetRow } from "./assets.js";
 import { access, change } from "./changes.js";
 import type { Env } from "./env.js";
@@ -7,6 +7,7 @@ import { errorResponse, successResponse } from "./http.js";
 import { bodyOf, open, openLibrary } from "./open.js";
 import { derivativeRows, writeMade } from "./pipeline.js";
 import { StorageCallError } from "./storage-client.js";
+import { deleteFiles, erase } from "./trash.js";
 import { readUpload } from "./upload.js";
 
 // Libraries that are encrypted in people's own apps (placement design §4;
@@ -46,6 +47,10 @@ function bytesOf(v: unknown): Uint8Array | null {
 }
 const only = (o: Record<string, unknown>, keys: string[]): boolean => Object.keys(o).every((k) => keys.includes(k));
 
+/** A library is encrypted only after its owner said that they know what is lost with the key, and have it somewhere. Held to here, so that no app can leave it out. */
+const notSaved = (requestId: string) =>
+  errorResponse("consent_required", "If the passphrase and the recovery key are both lost, the photos in this library are lost, and PixelRoll cannot help. Have the person save the recovery key and say so, then send recoveryKeySaved: true", 409, requestId);
+
 /** What a client sends of its library's key, or what is wrong with it. Never says what was in it. */
 export function readEncryption(v: unknown): LibraryEncryption | string {
   const b = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
@@ -73,12 +78,6 @@ const wire = (r: EncryptionRow): LibraryEncryption => ({ keyId: r.key_id, keyChe
 export const encryptionStatement = (env: Env, ctx: TenantContext, libraryId: string, e: LibraryEncryption, by: string, now: number): D1PreparedStatement =>
   controlScope(env, ctx).insertStatement("photos_library_encryption", { library_id: libraryId, key_id: e.keyId, key_check: e.keyCheck, kdf: JSON.stringify(e.kdf), wrapped_key: e.wrappedKey, created_by: by, created_at: now, updated_at: now });
 
-/** Of these libraries, those that are encrypted, and with which key. */
-export async function encryptedLibraries(env: Env, ctx: TenantContext, ids: string[]): Promise<Map<string, string>> {
-  if (ids.length === 0) return new Map();
-  return new Map((await controlScope(env, ctx).select<EncryptionRow>("photos_library_encryption", { library_id: { in: ids } }, { columns: ["library_id", "key_id"] })).map((r) => [r.library_id, r.key_id]));
-}
-
 /** Of these photos, those that are encrypted. */
 export async function encryptedAssets(s: IndexScope, ids: string[]): Promise<Set<string>> {
   return new Set(ids.length ? (await s.select<{ asset_id: string }>("photos_asset_encryption", { asset_id: { in: ids } }, { columns: ["asset_id"] })).map((r) => r.asset_id) : []);
@@ -92,7 +91,8 @@ export async function handleEncryption(request: Request, env: Env, org: string, 
   // Everyone in the library may have it: they need it to open the library, and it is worth nothing without the passphrase.
   if (request.method === "GET") return row ? successResponse(wire(row), requestId) : errorResponse("not_found", "This library is not encrypted", 404, requestId);
   if (o.viewer.libraries.get(lib) !== "owner") return errorResponse("library_forbidden", "Only the library's owner can change this", 403, requestId);
-  const given = readEncryption(await bodyOf(request));
+  const { recoveryKeySaved, ...sent } = await bodyOf(request);
+  const given = readEncryption(sent);
   if (typeof given === "string") return errorResponse("validation_failed", given, 400, requestId);
   const now = Date.now();
   if (row) {
@@ -104,7 +104,10 @@ export async function handleEncryption(request: Request, env: Env, org: string, 
   const photos = () => o.s.count("photos_asset", { library_id: lib });
   const notEmpty = () => errorResponse("library_not_empty", "Only a library without photos can become encrypted: what is on your storage already would stay readable. Make a new library for them", 409, requestId);
   if ((await photos()) > 0) return notEmpty();
+  const ai = await c.first<{ ai_optin: string }>("photos_library", { id: lib }, { columns: ["ai_optin"] });
+  if (parseAiOptin(ai?.ai_optin).optedIn) return errorResponse("conflict", "AI is on for this library, and could not read encrypted photos; turn it off first", 409, requestId);
   if ((await c.count("immich_server_library", { library_id: lib })) > 0) return errorResponse("encrypted", "This library is on an Immich server, which could not show encrypted photos", 409, requestId);
+  if (recoveryKeySaved !== true) return notSaved(requestId);
   await encryptionStatement(env, o.ctx, lib, given, actorId, now).run();
   // A photo that was on its way got in before this was written, or finds it written (store-asset.ts).
   if ((await photos()) > 0) {
@@ -113,6 +116,31 @@ export async function handleEncryption(request: Request, env: Env, org: string, 
   }
   await o.s.atomically([access(o.s, actorId, "library", lib, "upsert", now)]);
   return successResponse(given, requestId, 201);
+}
+
+/**
+ * Once a day: a photo that is not encrypted, in a library that is. Both were
+ * under way at one time, and whoever was to take it back stopped before that.
+ */
+export async function sweepUnencrypted(env: Env): Promise<number> {
+  let n = 0;
+  for (const tenantId of await listTenantIds(env)) {
+    const ctx = await contextForTenant(env, tenantId, "cron:encryption");
+    if (!ctx) continue;
+    const libs = await controlScope(env, ctx).select<{ library_id: string; created_at: number }>("photos_library_encryption", {}, { columns: ["library_id", "created_at"] });
+    if (libs.length === 0) continue;
+    const s = indexScope(env, ctx);
+    for (const lib of libs) {
+      // A library is empty when it becomes encrypted, so only what was added around that moment can be plain.
+      const rows = await s.select<{ id: string }>("photos_asset", { library_id: lib.library_id, created_at: { lt: lib.created_at + 24 * 60 * 60_000 } }, { columns: ["id"], limit: 1000 });
+      const sealed = await encryptedAssets(s, rows.map((r) => r.id));
+      const plain = rows.map((r) => r.id).filter((id) => !sealed.has(id)).slice(0, 100);
+      const requestId = `plain_${tenantId}`;
+      n += (await erase(env, ctx, s, plain, requestId, undefined, undefined, { unwanted: true })).length;
+      if (plain.length) await deleteFiles(env, ctx, s, 300, requestId);
+    }
+  }
+  return n;
 }
 
 const MAGIC = "PXENC001";
@@ -200,6 +228,7 @@ export async function createLibrary(request: Request, env: Env, org: string, act
   if (!name || name.length > 200) return errorResponse("validation_failed", "name: 1 to 200 characters", 400, requestId);
   const encryption = b.encryption === undefined || b.encryption === null ? null : readEncryption(b.encryption);
   if (typeof encryption === "string") return errorResponse("validation_failed", `encryption.${encryption}`, 400, requestId);
+  if (encryption && b.recoveryKeySaved !== true) return notSaved(requestId);
   if ([...o.viewer.libraries.values()].filter((r) => r === "owner").length >= MAX_LIBRARIES) return errorResponse("quota_exceeded", `A person has up to ${MAX_LIBRARIES} libraries`, 409, requestId);
   const now = Date.now();
   const id = newId("lib", now);

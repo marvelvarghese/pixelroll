@@ -231,12 +231,19 @@ export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: M
   return { takenAt, derivatives: files.length };
 }
 
-/** The rows of made files. Made again, they take the place of the old ones of these kinds. */
+/**
+ * The rows of made files. Made again, they take the place of the old ones of
+ * these kinds; those that no new one was written over (a picture could be made
+ * before, and now cannot) go too.
+ */
 export async function derivativeRows(s: IndexScope, assetId: string, kinds: string[], files: WrittenFile[], now: number): Promise<D1PreparedStatement[]> {
   const stmts: D1PreparedStatement[] = [];
   const old = await s.select<{ id: string }>("photos_derivative", { asset_id: assetId, kind: { in: kinds } }, { columns: ["id"] });
   if (old.length) {
     const ids = { in: old.map((d) => d.id) };
+    const rewritten = new Set(files.flatMap((f) => f.copies.map((c) => `${c.connectionId} ${c.path}`)));
+    const copies = await s.select<{ connection_id: string; path: string; size_bytes: number }>("photos_replica", { derivative_id: ids }, { columns: ["connection_id", "path", "size_bytes"] });
+    stmts.push(...fileDeletes(s, copies.filter((c) => !rewritten.has(`${c.connection_id} ${c.path}`)), now));
     stmts.push(s.deleteStatement("photos_replica", { derivative_id: ids }), s.deleteStatement("photos_derivative", { id: ids }));
   }
   for (const f of files) {
@@ -264,7 +271,11 @@ function reasonOf(err: unknown): string {
   return STORAGE_CODE_RE.exec(String(err))?.[1] ?? "internal_error";
 }
 
-/** Gives up on a file's pictures, not on what it says: a photo keeps its date and place while the media service is down. */
+/**
+ * Gives up on a file's pictures, not on what it says: a photo keeps its date and
+ * place while the media service is down. Pictures there was no room for are
+ * tried again every day for as long as it takes: the file is not at fault.
+ */
 export async function failStep(env: Env, p: PipelineParams, l: Loaded, err: unknown, meta: MediaMetadata | null = null, now = Date.now()): Promise<void> {
   const s = await scopeFor(env, p.tenantId);
   const asset = await s.first<AssetRow>("photos_asset", { id: p.assetId });
@@ -272,11 +283,12 @@ export async function failStep(env: Env, p: PipelineParams, l: Loaded, err: unkn
   if (asset?.checksum_sha1 !== l.asset.checksum_sha1) return;
   const { columns, takenAt, gps } = await described(s, asset, meta);
   const months = new Set([bucketOf(asset.taken_at), bucketOf(takenAt)]);
+  const reason = reasonOf(err);
   await s.atomically([
     s.updateStatement("photos_asset", { id: p.assetId, pipeline_state: { not: "done" } }, { ...columns, pipeline_state: "failed", updated_at: now }),
     ...[...months].map((m) => s.bucketRecount(asset.library_id, m)),
     ...(gps === undefined ? [] : [await placing(s, p.assetId, asset.library_id, gps)]),
-    s.updateStatement("photos_job", { asset_id: p.assetId, kind: PIPELINE }, { state: "failed", reason: reasonOf(err), updated_at: now }),
+    s.updateStatement("photos_job", { asset_id: p.assetId, kind: PIPELINE }, { state: "failed", reason, updated_at: now, ...(reason === "quota_exceeded" ? { attempts: 0 } : {}) }),
     s.insertStatement("photos_change", { id: newId("chg", now), library_id: l.asset.library_id, entity: "asset", entity_id: p.assetId, op: "upsert", at: now }),
   ]);
 }

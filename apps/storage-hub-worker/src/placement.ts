@@ -1,5 +1,5 @@
 import { controlScope, type TenantContext } from "@saas/photos-db";
-import { groupsFor, type CopyGroup, type PlacementConnection, type PolicyRules, type Pool, type Strategy } from "@saas/placement";
+import { groupsFor, WHOLE_COPIES, type CopyGroup, type PlacementConnection, type PolicyRules, type Pool, type Strategy } from "@saas/placement";
 import type { Env } from "./env.js";
 import { usageOf } from "./connections.js";
 
@@ -76,7 +76,7 @@ export async function poolsOf(env: Env, ctx: TenantContext): Promise<Map<string,
  * copies, on connections that will have shards of it.
  */
 export const wholeGroups = (by: ReturnType<typeof groupsFor>, pools: ReadonlyMap<string, Pool>): CopyGroup[] =>
-  by.erasure && by.groups.length === 0 ? [{ from: pools.get(by.erasure.pool)?.members ?? [], count: 2, pool: by.erasure.pool }] : by.groups;
+  by.erasure && by.groups.length === 0 ? [{ from: pools.get(by.erasure.pool)?.members ?? [], count: WHOLE_COPIES, pool: by.erasure.pool }] : by.groups;
 
 export async function layoutOf(env: Env, ctx: TenantContext): Promise<Layout> {
   const scope = controlScope(env, ctx);
