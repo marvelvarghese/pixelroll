@@ -48,7 +48,7 @@ describe("sharing", () => {
     ]);
   });
 
-  it("a visitor's pass goes in a header, and in an address only for a picture", async () => {
+  it("a visitor's pass goes in a header, and in an address there is only a ticket for one file", async () => {
     const { pr, calls, sent } = client();
     await pr.sharedLinks.create("org_1", { albumId: "alb_1", password: "tiger" });
     await pr.sharedLinks.renew("org_1", "shl_1");
@@ -56,11 +56,14 @@ describe("sharing", () => {
     await pr.sharedLinks.open("KEY", "p1");
     await pr.sharedLinks.openAssets("KEY", { cursor: "1.ast_1", pass: "p1" });
     await pr.sharedLinks.contribute("KEY", new Blob(["x"], { type: "image/jpeg" }), { filename: "é.jpg", pass: "p1" });
+    await pr.sharedLinks.tickets("KEY", { files: [{ assetId: "ast_1", part: "playback" }], archives: [1] }, "p1");
     expect(sent()).toEqual([
       `POST ${P}/shared-links {"albumId":"alb_1","password":"tiger"}`, `POST ${P}/shared-links/shl_1:renew`, `POST /v1/public/photos/shares/KEY:unlock {"password":"tiger"}`,
       "GET /v1/public/photos/shares/KEY", "GET /v1/public/photos/shares/KEY/assets?cursor=1.ast_1", "POST /v1/public/photos/shares/KEY/assets",
+      `POST /v1/public/photos/shares/KEY:tickets {"files":[{"assetId":"ast_1","part":"playback"}],"archives":[1]}`,
     ]);
-    expect(calls.slice(3).map((c) => new Headers(c.init.headers).get("x-share-pass"))).toEqual(["p1", "p1", "p1"]);
-    expect(pr.sharedLinks.filePath("KEY", "ast_1", "thumbnail", "p1")).toBe("/v1/public/photos/shares/KEY/assets/ast_1/thumbnail?pass=p1");
+    expect(calls.slice(3).map((c) => new Headers(c.init.headers).get("x-share-pass"))).toEqual(["p1", "p1", "p1", "p1"]);
+    expect(pr.sharedLinks.filePath("KEY", "ast_1", "playback", "t1")).toBe("/v1/public/photos/shares/KEY/assets/ast_1/playback?ticket=t1");
+    expect(pr.sharedLinks.filePath("KEY", "ast_1", "playback", null)).toBe("/v1/public/photos/shares/KEY/assets/ast_1/playback");
   });
 });

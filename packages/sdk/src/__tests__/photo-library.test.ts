@@ -60,6 +60,6 @@ describe("a person's library", () => {
     await Promise.all(cases.map(([p]) => p));
     expect([...sent].sort()).toEqual(cases.map(([, s]) => s).sort());
     expect(headers.map((h) => h.get("x-pixelroll-folder")).filter(Boolean)).toEqual(["%C3%89t%C3%A9%2F2023"]);
-    expect(pr.sharedLinks.archivePath("KEY", 2, "p")).toBe("/v1/public/photos/shares/KEY/archives/2?pass=p");
+    expect(pr.sharedLinks.archivePath("KEY", 2, "p")).toBe("/v1/public/photos/shares/KEY/archives/2?ticket=p");
   });
 });
