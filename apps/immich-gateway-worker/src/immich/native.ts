@@ -31,6 +31,16 @@ export async function nativeJson<T>(r: ServerRequest, u: AppUser, path: string, 
   return body.data;
 }
 
+/** As nativeJson; null where there is nothing for this person, such as a library they are not in. */
+export async function nativeOrNull<T>(r: ServerRequest, u: AppUser, path: string): Promise<T | null> {
+  try {
+    return await nativeJson<T>(r, u, path);
+  } catch (err) {
+    if (err instanceof NativeError && err.status === 404) return null;
+    throw err;
+  }
+}
+
 /** Every library on the server, whoever asks. Only for what says nothing about any one of them. */
 export async function librariesOn(r: ServerRequest): Promise<string[]> {
   return (await controlScope(r.env, r.ctx).select<{ library_id: string }>("immich_server_library", { server_id: r.server.id }, { columns: ["library_id"] })).map((x) => x.library_id);

@@ -1,6 +1,6 @@
 import type { UploadedAsset } from "@saas/contracts/photos";
 import { isRawType, isVideoType, typeOf } from "@saas/media";
-import { aiResults, editableAssets, heldBack, newId, noteOriginalsStatement, replicaChecksumKind } from "@saas/photos-db";
+import { aiPeople, aiResults, editableAssets, heldBack, newId, noteOriginalsStatement, replicaChecksumKind } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { change } from "./changes.js";
 import { editsOf, placing, withEdits } from "./edits.js";
@@ -78,7 +78,9 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
       }),
       s.upsertStatement("photos_asset_media", ["asset_id"], { asset_id: assetId, library_id: row.library_id, still: null, playback: null, reason: null, content_id: null, motion_offset: null, motion_length: null }),
       await placing(s, assetId, row.library_id, edits.place),
+      // What models said about the old picture, and who was in it, is not true of the new one.
       ...aiResults(env, ctx).forgetStatements([assetId]),
+      ...aiPeople(env, ctx).forgetStatements([{ id: assetId, library_id: row.library_id }], now),
       ...stored.copies.map((c) =>
         s.insertStatement("photos_replica", {
           id: newId("rep", now), asset_id: assetId, connection_id: c.connectionId, path: c.path, provider_checksum: c.providerChecksum, checksum_kind: replicaChecksumKind(c.checksumKind),

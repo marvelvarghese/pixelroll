@@ -6,6 +6,8 @@ import { handleSurface, SURFACE_RE } from "./immich/surface.js";
 import "./immich/groups.js";
 import "./immich/assets.js";
 import "./immich/sync.js";
+import "./immich/search.js";
+import "./immich/people.js";
 import { APP_PASSWORDS_RE, handleAppPasswords, handleOAuthCode, OAUTH_CODES_RE } from "./app-auth.js";
 
 /**

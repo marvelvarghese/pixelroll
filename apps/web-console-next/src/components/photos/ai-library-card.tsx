@@ -15,8 +15,6 @@ import { TASK_HELP, TASK_LABEL, aiErrorMessage, consentText, newPlaces, progress
 
 const OFF = "off";
 const NONE = "none";
-/** Tasks with somewhere to keep what they find. */
-const TASKS: AiTask[] = AI_TASKS.filter((t) => t !== "faces");
 
 /** What one library uses AI for: a model per task with one to fall back on, and the consent to send previews there. */
 export function AiLibraryCard({ orgId, library, connections, onSay }: { orgId: string; library: PhotosLibrary; connections: AiConnection[]; onSay: (v: { error?: string; notice?: string }) => void }) {
@@ -48,7 +46,7 @@ export function AiLibraryCard({ orgId, library, connections, onSay }: { orgId: s
   if (!saved) return <Skeleton className="h-40 w-full" />;
 
   const kept = saved.optedIn ? saved.routes : {};
-  const changed = JSON.stringify(TASKS.map((t) => routes[t] ?? [])) !== JSON.stringify(TASKS.map((t) => kept[t] ?? []));
+  const changed = JSON.stringify(AI_TASKS.map((t) => routes[t] ?? [])) !== JSON.stringify(AI_TASKS.map((t) => kept[t] ?? []));
   const places = newPlaces(routes, saved.consents, connections);
   const choose = (t: AiTask, at: 0 | 1, id: string) => {
     const now = [...(routes[t] ?? [])];
@@ -83,7 +81,7 @@ export function AiLibraryCard({ orgId, library, connections, onSay }: { orgId: s
         <CardDescription>Everything is off until you choose a model for it.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        {TASKS.map((t) => {
+        {AI_TASKS.map((t) => {
           const able = connections.filter((c) => worksFor(c).includes(t) || (routes[t] ?? []).includes(c.id));
           const [first, second] = routes[t] ?? [];
           return (

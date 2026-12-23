@@ -14,6 +14,8 @@ export interface Provider {
   tokenParam?: Target["tokenParam"];
   /** Ways of asking, the best first; the probe keeps the first that is accepted. */
   variants: ChatVariant[];
+  /** For an address typed in: whether the host is this provider's. */
+  hosts?: (host: string) => boolean;
   /** Where it is called: fixed, or from what was typed in. */
   endpoint(f: Record<string, string>): string;
   headers(secrets: Record<string, string>): Record<string, string>;
@@ -65,6 +67,27 @@ function authHeaders(s: Record<string, string>): Record<string, string> {
 
 const bearer = (s: Record<string, string>) => ({ authorization: `Bearer ${s.apiKey!}` });
 const KEY_FIELD = (placeholder: string, help?: string): AiProviderField => ({ key: "apiKey", label: "API key", secret: true, required: true, placeholder, ...(help ? { help } : {}) });
+
+/** A company's API at one address, with a key: the same shape for all of them. */
+function hosted(
+  m: Pick<AiProviderManifest, "id" | "displayName" | "models" | "notes"> & { key: AiProviderField },
+  at: string,
+  rest: Pick<Provider, "variants"> & Partial<Pick<Provider, "protocol" | "tokenParam" | "headers">>,
+): Provider {
+  const { key, ...manifest } = m;
+  return { manifest: { ...manifest, kind: "hosted", tasks: VISION, fields: [key], coldStart: false }, protocol: "openai", endpoint: () => at, headers: bearer, ...rest };
+}
+
+/**
+ * A server on a rented GPU: an OpenAI-compatible one such as vLLM for captions
+ * and text, at an address the renter knows. Starting one takes minutes, and it
+ * answers with an error until then, so it is waited for.
+ */
+const RENTED: Pick<Provider, "protocol" | "tokenParam" | "variants"> = { protocol: "openai", tokenParam: "max_tokens", variants: [{ schema: true }, {}] };
+const RENTED_MODELS = both("Qwen/Qwen3-VL-8B-Instruct", ["Qwen/Qwen3-VL-8B-Instruct", "google/gemma-4-26B-A4B-it"]);
+
+/** The names a provider gives its machines; anything else is some other host and belongs under "OpenAI-compatible server". */
+const under = (...zones: string[]) => (host: string) => zones.some((z) => host.endsWith(`.${z}`));
 
 const ALL: Provider[] = [
   {
@@ -123,13 +146,78 @@ const ALL: Provider[] = [
     endpoint: (f) => `https://api.cloudflare.com/client/v4/accounts/${(f.accountId ?? "").toLowerCase()}/ai/v1`,
     headers: bearer,
   },
+  hosted(
+    { id: "openai", displayName: "OpenAI", key: KEY_FIELD("sk-…"), models: both("gpt-6-luna"), notes: "Billed by OpenAI to your own account." },
+    "https://api.openai.com/v1",
+    // Reasoning is on by default there, and describing a photo does not need it. Older models refuse the setting.
+    { tokenParam: "max_completion_tokens", variants: [{ schema: true, reasoning_effort: "none" }, { schema: true }, {}] },
+  ),
+  hosted(
+    { id: "anthropic", displayName: "Anthropic", key: KEY_FIELD("sk-ant-…"), models: both("claude-haiku-5-5", ["claude-haiku-5-5", "claude-sonnet-5-6"]), notes: "Billed by Anthropic to your own account." },
+    "https://api.anthropic.com/v1",
+    { protocol: "anthropic", variants: [{ schema: true, effort: "low" }, { schema: true }, {}], headers: (s) => ({ "x-api-key": s.apiKey! }) },
+  ),
+  hosted(
+    {
+      id: "openrouter", displayName: "OpenRouter", key: KEY_FIELD("sk-or-…"), models: both("google/gemma-4-26b-a4b-it", ["google/gemma-4-26b-a4b-it", "openai/gpt-6-luna"]),
+      notes: "Passes previews on to whichever company runs the model. Which ones may keep them is set in your OpenRouter privacy settings.",
+    },
+    "https://openrouter.ai/api/v1",
+    { tokenParam: "max_tokens", variants: [{ schema: true }, {}] },
+  ),
+  hosted(
+    {
+      id: "huggingface", displayName: "Hugging Face", key: { ...KEY_FIELD("hf_…", "A fine-grained token with permission to make calls to Inference Providers."), label: "Access token" },
+      models: both("Qwen/Qwen4-35B-A3B", ["Qwen/Qwen4-35B-A3B", "google/gemma-4-26B-A4B-it"]), notes: "Passes previews on to one of its inference providers. Add :provider after a model's name to choose which.",
+    },
+    "https://router.huggingface.co/v1",
+    { tokenParam: "max_tokens", variants: [{ schema: true, reasoning_effort: "none" }, { schema: true }, {}] },
+  ),
+  {
+    ...RENTED,
+    manifest: {
+      id: "runpod", displayName: "Runpod Serverless", kind: "rented_gpu", tasks: VISION, coldStart: true, models: RENTED_MODELS,
+      fields: [{ key: "endpointId", label: "Endpoint ID", secret: false, required: true, placeholder: "abc123def456", help: "Of a serverless endpoint that runs the vLLM worker with a model that takes images." }, KEY_FIELD("rpa_…")],
+      notes: "Wakes when there are photos and stops when there are none. The first call after a rest can fail while it loads the model; PixelRoll tries again.",
+    },
+    endpoint: (f) => `https://api.runpod.ai/v2/${(f.endpointId ?? "").toLowerCase()}/openai/v1`,
+    headers: bearer,
+  },
+  {
+    ...RENTED,
+    manifest: {
+      id: "modal", displayName: "Modal", kind: "rented_gpu", tasks: VISION, coldStart: true, models: RENTED_MODELS,
+      fields: [
+        URL_FIELD("Base address", "https://you--vllm-serve.us-east.modal.direct/v1", "Of your deployed vLLM server, up to and including /v1. It ends in modal.run or modal.direct."),
+        { key: "modalKey", label: "Proxy token ID", secret: true, required: true, placeholder: "wk-…" },
+        { key: "modalSecret", label: "Proxy token secret", secret: true, required: true, placeholder: "ws-…" },
+      ],
+      notes: "Runs a server you deployed on Modal, protected by a proxy token. Do not deploy it as unauthenticated.",
+    },
+    hosts: under("modal.run", "modal.direct"),
+    endpoint: (f) => f.url ?? "",
+    headers: (s) => ({ "modal-key": s.modalKey!, "modal-secret": s.modalSecret! }),
+  },
+  {
+    ...RENTED,
+    manifest: {
+      id: "vast-ai", displayName: "Vast.ai", kind: "rented_gpu", tasks: VISION, coldStart: true, models: RENTED_MODELS,
+      fields: [
+        URL_FIELD("Base address", "https://four-random-words-here.trycloudflare.com/v1", "The Cloudflare tunnel of your instance's vLLM server, with /v1 at the end. An address with a port and a number cannot be used: it has no valid certificate."),
+        KEY_FIELD("", "The password or token the instance was started with (WEB_PASSWORD or OPEN_BUTTON_TOKEN)."),
+      ],
+      notes: "Runs a server on a machine you rent. A quick tunnel's address changes with each instance; a named tunnel on your own domain keeps it.",
+    },
+    endpoint: (f) => f.url ?? "",
+    headers: bearer,
+  },
 ];
 
 const BY_ID = new Map(ALL.map((p) => [p.manifest.id, p]));
 export const AI_MANIFESTS: AiProviderManifest[] = ALL.map((p) => p.manifest);
 export const aiProvider = (id: string): Provider | null => BY_ID.get(id) ?? null;
 
-const SHAPES: Record<string, RegExp> = { accountId: /^[0-9a-f]{32}$/i };
+const SHAPES: Record<string, RegExp> = { accountId: /^[0-9a-f]{32}$/i, endpointId: /^[a-z0-9]{6,40}$/i };
 
 /** Checks what was typed in; gives the address to call and the secrets to keep, or the problems by field. */
 export function readFields(p: Provider, raw: unknown): { endpoint: string; host: string; secrets: Record<string, string> } | { problems: Record<string, string[]> } {
@@ -154,6 +242,7 @@ export function readFields(p: Provider, raw: unknown): { endpoint: string; host:
   if (Object.keys(problems).length) return { problems };
   const safe = safeEndpoint(p.endpoint(values));
   if (!safe.ok) return { problems: { [p.manifest.fields[0]!.key]: [safe.problem] } };
+  if (p.hosts && !p.hosts(safe.host)) return { problems: { [p.manifest.fields[0]!.key]: [`Is not one of ${p.manifest.displayName}'s addresses`] } };
   return { endpoint: safe.url, host: safe.host, secrets };
 }
 
