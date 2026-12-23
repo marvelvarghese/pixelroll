@@ -5,10 +5,16 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXU0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXU1 — Direct uploads | ⚠️ Built; the checks on real accounts are the owner's (below) | PXU1 to PXU4 share one PR, on top of placement |
-| PXU2 — Chunked through the Worker | ⚠️ Built; the check on a real Dropbox is the owner's (below) | the same PR |
-| PXU3 — RUFH and upstream | ⚠️ Built; the run against stage and the message to Immich are the owner's (below) | the same PR |
-| PXU4 — Side door and large video processing | ⚠️ Built; needs a real cloud account, and a home agent, to be seen whole (below) | the same PR |
+| PXU1 — Direct uploads | ⚠️ Live since 2026-12-23, never used with a real storage account: those checks are the owner's (below) | [#67](https://github.com/marvelvarghese/pixelroll/pull/67), for PXU1 to PXU4 |
+| PXU2 — Chunked through the Worker | ⚠️ Live; the check on a real Dropbox is the owner's (below) | [#67](https://github.com/marvelvarghese/pixelroll/pull/67) |
+| PXU3 — RUFH and upstream | ⚠️ Live; an upload by the draft on stage needs a storage there, and the message to Immich is the owner's to send (below) | [#67](https://github.com/marvelvarghese/pixelroll/pull/67) |
+| PXU4 — Side door and large video processing | ⚠️ Live; needs a real cloud account, and a home agent, to be seen whole (below) | [#67](https://github.com/marvelvarghese/pixelroll/pull/67) |
+
+## Seen on stage and prod, 2026-12-23
+- **Seen on stage** after the deploy of #67 (e512c5d), with `tests/photos-worker/stage/uploads.mjs`, which failed on every new route before it: the routes for large uploads, the resumable-upload draft and camera folders are there and refuse what they should, nobody gets in without a session, and an upload is refused with `no_connections` because no storage is connected. The checks of the photos API's groups and of placement still pass.
+- **Seen on stage and prod:** the internal routes (what ends when someone leaves the workspace, and the home agents' video jobs) cannot be reached from outside, by their path or a way round it. On stage that was tried signed in too.
+- **Seen on stage, PXA-4:** a fragmented MP4 gets an icon with the reason `refused_9412`, and an ordinary one its thumbnail.
+- **Not seen:** a byte of a large file stored, a copy or a move, and so **the fix that nothing is written over**. Stage has no storage. That fix is shown on real MinIO, WsgiDAV and Azurite servers and on fakes of the others. On prod nobody can sign in for a check, so there only health and the closed routes were looked at.
 
 ## As built
 - **PXU-1, the upload.** `photos/uploads` in photos-worker, an UploadSession Durable Object in storage-hub-worker, `sdk.photoUploads`, and `packages/upload-client` for browsers and the CLI. `pixelroll photos upload` uses it for files over 50 MB. The same file started twice is one upload, and a file the library has already is not sent. Fifty unfinished uploads per person.
@@ -37,6 +43,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **Measured** on one machine, in Cloudflare's runtime (workerd) with Chromium in front and MinIO behind: a 2 GB file from a web page straight to the bucket in 46 seconds, reading back included, and identical byte for byte. 1 GB through PixelRoll to the bucket took 50 seconds, and 1 GB to a WebDAV server 62 seconds, both identical too.
 
 ## Open for the owner
+- **Before anything you care about is connected:** connect an empty folder or bucket first, with files you have elsewhere too. Copy a file onto a name that is taken there, and see that the file that was there stays.
 - **PXU-2: a real R2 bucket.** Add one on stage, give it a CORS rule (`packages/upload-client/docs/runbook.md`), and send a 2 GB video from a browser. Cloudflare's documentation does not say that presigned addresses work for a part of a multipart upload; S3's does.
 - **PXU-3: 1 GB to a real OneDrive and a real Drive.** Needs the OAuth apps of PXH-4 and PXH-6. Look at `via` in the client's progress: `direct` means that the address takes a web page's bytes, `pixelroll` that it does not and the upload went the other way.
 - **PXU-5: 1 GB to a real Dropbox.** Needs the app of PXH-5. The same for Box, Nextcloud, Azure and pCloud, whose large uploads were tested on fakes or emulators only.
