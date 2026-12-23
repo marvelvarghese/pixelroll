@@ -40,7 +40,9 @@ export function KeysFormCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Add a {manifest.displayName}</CardTitle>
+        <CardTitle>
+          Add {/^[aeiou]/i.test(manifest.displayName) ? "an" : "a"} {manifest.displayName}
+        </CardTitle>
         <CardDescription>{manifest.notes}</CardDescription>
       </CardHeader>
       <CardContent>
