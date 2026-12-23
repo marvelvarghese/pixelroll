@@ -184,13 +184,14 @@ export function evaluate(assetId: string, sizeBytes: number, copies: HeldCopy[],
   const good = new Map<string, HeldCopy>();
   const leaving: HeldCopy[] = [];
   // On a connection that has been away for too long: another copy is made, and
-  // these are there again when it is back.
+  // these are there again when it is back. One that is being emptied is given up.
   let away = 0;
   for (const c of copies) {
     const conn = byId.get(c.connectionId);
     if (c.state !== "ok" || !conn || conn.state === "removed") continue;
     if (conn.away) away++;
-    else if (conn.state === "draining") leaving.push(c);
+    if (conn.state === "draining") leaving.push(c);
+    else if (conn.away) continue;
     else if (!good.has(placeKey(conn))) good.set(placeKey(conn), c);
   }
   const free = new Set([...good.values()].sort((a, b) => Number(a.going ?? false) - Number(b.going ?? false)));
@@ -250,7 +251,7 @@ export function evaluate(assetId: string, sizeBytes: number, copies: HeldCopy[],
   }
   // What is on a connection being emptied is still a copy until it is gone. What
   // is on one that is away is too, but is not enough to call the photo safe.
-  const seen = good.size + leaving.length;
+  const seen = good.size + leaving.filter((c) => !byId.get(c.connectionId)!.away).length;
   const state = replicaState(seen + away, wanted);
   return { wanted, held: good.size, missing, extra, state: state === "ok" && seen < wanted ? (seen + away === 1 ? "last_copy" : "under") : state };
 }

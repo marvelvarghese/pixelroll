@@ -156,6 +156,30 @@ describe("a machine that is away for days", () => {
     expect((await w.events()).map((e) => e.type)).not.toContain("photos.replica.lost");
   });
 
+  it("can be emptied and removed when it will never be back", async () => {
+    const w = await agentWorld(await placementWorld());
+    await w.bucket("r2", "primary");
+    const a = await w.atHome();
+    const home = await added(w, a.agentId, { role: "backup" });
+    await w.bucket("b2", "backup");
+    await w.photo();
+    await w.run();
+    await w.settle();
+    await a.end.leaves();
+    for (let h = 0; h < 10 * 24; h += 6) {
+      pass(6 * HOUR);
+      await w.governors.ring();
+      await w.settle();
+    }
+    expect((await w.call(`/storage/connections/${home.id}/drain`, "POST")).status).toBeLessThan(300);
+    for (let h = 0; h < 48; h += 6) {
+      pass(6 * HOUR);
+      await w.governors.ring();
+      await w.settle();
+    }
+    expect((await w.call(`/storage/connections/${home.id}`, "DELETE")).status).toBeLessThan(300);
+  });
+
   it("puts a photo that is only there at risk, and does not give it up", async () => {
     const w = await agentWorld(await placementWorld());
     const a = await w.atHome();

@@ -44,6 +44,11 @@ describe("what a photo is missing", () => {
     expect(look([ok("google-1")], [{ ...away, role: "primary" }]).state).toBe("last_copy");
     // It got its other copy: safe without the one that is away, which stays.
     expect(look([ok("r2-1"), ok("google-1"), ok("b2-1")], [two[0]!, away, b2], either)).toMatchObject({ held: 2, state: "ok", missing: [], extra: [] });
+    // Unless it is emptied, because it will never be back; and then only once the photo is safe without it.
+    const gone = { ...away, state: "draining" as const };
+    expect(look([ok("r2-1"), ok("google-1"), ok("b2-1")], [two[0]!, gone, b2], either)).toMatchObject({ state: "ok", extra: [{ connectionId: "google-1", why: "draining" }] });
+    expect(look([ok("r2-1"), ok("google-1")], [two[0]!, gone, b2], either)).toMatchObject({ state: "under", extra: [], missing: [{ target: "b2-1" }] });
+    expect(look([ok("google-1")], [gone])).toMatchObject({ state: "last_copy", extra: [] });
     // Nothing is taken from elsewhere for its sake.
     expect(look([ok("r2-1", { state: "ok" }), ok("google-1")], [{ ...two[0]!, state: "draining" }, away])).toMatchObject({ held: 0, extra: [] });
   });
