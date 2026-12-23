@@ -128,6 +128,16 @@ describe("photos facade: forwarding", () => {
     expect(gw.calls[0]!.url).toBe(`https://immich-gateway.internal${path}`);
   });
 
+  it("does not pass on what only the Immich gateway may say", async () => {
+    const photos = createFakeFetcher();
+    const env = createEnv({ PHOTOS_WORKER: photos.fetcher });
+    const path = "/v1/organizations/org_1/photos/albums";
+    const r = req(path);
+    const from = new Request(r.url, { headers: { ...Object.fromEntries(new Headers(r.headers)), "x-photos-libraries": "lib_01JFQ8Y0Z2K5N7R9T1V3X5Z7B9" } });
+    await handlePhotosRoute(from, env as never, "req_1", path);
+    expect(new Headers(photos.calls[0]!.init.headers).has("x-photos-libraries")).toBe(false);
+  });
+
   it("answers 503 when the worker is not bound", async () => {
     const env = createEnv({ PHOTOS_WORKER: undefined });
     const path = "/v1/organizations/org_1/photos/health";
@@ -184,6 +194,31 @@ describe("the storage hub's internal routes", () => {
     await handlePhotosRoute(r, createEnv({ STORAGE_HUB_WORKER: fetcher }) as never, "req_1", new URL(r.url).pathname);
     expect(calls).toHaveLength(1);
     expect(new Headers(calls[0]!.init.headers).get("x-internal-actor")).toBeNull();
+  });
+});
+
+describe("the Immich gateway's internal routes", () => {
+  const ENDED = "internal/organizations/org_1/members/usr_1:ended";
+  it("are not reached from outside, by their path, a way round it, or a header", async () => {
+    const from = "/v1/organizations/org_1/immich-servers";
+    const env = (fetcher: Fetcher) => createEnv({ IMMICH_GATEWAY_WORKER: fetcher, PHOTOS_WORKER: fetcher, STORAGE_HUB_WORKER: fetcher }) as never;
+    // As the edge sees them once the URL is read: these lead there, and are no route of the facade.
+    for (const p of [`/v1/${ENDED}`, `${from}/../../../${ENDED}`, `${from}/%2e%2e/%2e%2e/%2E%2e/${ENDED}`, `${from}\\..\\..\\..\\${ENDED}`]) {
+      const { pathname } = new URL(p, "https://edge.test");
+      expect([p, pathname, isPhotosRoute(pathname), isShareRoute(pathname)]).toEqual([p, `/v1/${ENDED}`, false, false]);
+    }
+    // These stay under the servers, and are passed on as they are: never as the internal path.
+    for (const p of [`${from}/..%2f..%2f..%2f${ENDED}`, `${from}//v1/${ENDED}`, `${from}/%252e%252e/%252e%252e/${ENDED}`]) {
+      const { fetcher, calls } = createFakeFetcher();
+      const r = new Request(new URL(p, "https://edge.test"), { method: "POST", headers: { authorization: "Bearer sps_ses_test", "x-internal-actor": "membership-worker" } });
+      const { pathname } = new URL(r.url);
+      expect([p, isPhotosRoute(pathname)]).toEqual([p, true]);
+      await handlePhotosRoute(r, env(fetcher), "req_1", pathname);
+      expect([p, calls.length, new URL(calls[0]!.url).hostname, new URL(calls[0]!.url).pathname.startsWith("/v1/internal")]).toEqual([p, 1, "immich-gateway.internal", false]);
+      // The gateway answers it only to membership-worker, and never where someone is acting.
+      const got = new Headers(calls[0]!.init.headers);
+      expect([got.get("x-internal-actor"), got.get("x-actor-subject-id")]).toEqual([null, "usr_abc123"]);
+    }
   });
 });
 

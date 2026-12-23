@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-4
+  title: "The console's Immich servers, list and detail"
+spec:
+  goal: "The console shows every server of the workspace and everything that can be changed about each."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+    - "docs/self-host/**"
+  doneWhen:
+    - "The list shows name, address, state, libraries, people and devices."
+    - "Creating a server picks libraries and people; its page has the address, a QR code, the app's steps, the supported version, devices with sign-out, and pause, resume and delete."
+    - "Someone who may not change servers sees only how to connect the app."
+  gates: []

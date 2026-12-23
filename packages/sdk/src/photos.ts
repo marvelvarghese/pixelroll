@@ -292,8 +292,58 @@ export interface ImmichServer {
   url: string;
   state: "active" | "paused";
   appVersion: string;
+  /** Who may sign in: everyone in the workspace, or the server's `members`. */
+  access: "everyone" | "members";
   libraryIds: string[];
+  /** The same libraries; a name only for those the asker is in. */
+  libraries: { id: string; name: string | null }[];
+  /** The asker is one of its people, so may sign the app in. */
+  canSignIn: boolean;
+  /** The asker may change this server: an owner or admin of the workspace. */
+  canManage: boolean;
   createdAt: string;
+  /** For those who may change it: the people chosen for it, and whoever else has signed in. */
+  members?: ImmichServerMember[];
+  /** For those who may change it: how many devices are signed in. */
+  devices?: number;
+  /** Whether a domain of one's own can be added here at all. */
+  customHostnames: boolean;
+  /** For those who may change it. */
+  customHostname?: ImmichHostname | null;
+}
+
+/** A server at its owner's own domain. */
+export interface ImmichHostname {
+  hostname: string;
+  /** Served once `active`: proven to be its owner's, and with a certificate. */
+  state: "pending" | "active";
+  /** What to add at the domain's DNS provider. */
+  records: { type: "CNAME" | "TXT"; name: string; value: string }[];
+  problem: string | null;
+}
+
+/** For Immich's command line and other tools; one person's, for one server. */
+export interface ImmichApiKey {
+  id: string;
+  name: string;
+  permissions: string[];
+  createdAt: string;
+}
+
+export interface ImmichServerMember {
+  userId: string;
+  /** `admin` is what the Immich app shows as an administrator. */
+  role: "admin" | "user";
+  chosen: boolean;
+  email: string | null;
+}
+
+/** What can be chosen about a server. `libraryIds` and `members` replace what was there. */
+export interface ImmichServerChoices {
+  name?: string;
+  libraryIds?: string[];
+  access?: "everyone" | "members";
+  members?: { userId: string; role?: "admin" | "user" }[];
 }
 
 export interface ImmichAppPassword {
@@ -307,7 +357,10 @@ export interface ImmichAppPassword {
 export interface ImmichSession {
   id: string;
   userId: string;
+  email: string | null;
   deviceType: string | null;
+  deviceOs: string | null;
+  appVersion: string | null;
   lastSeenAt: string;
   createdAt: string;
 }
@@ -324,12 +377,21 @@ export class ImmichServersClient {
     return this.transport.request({ method: "GET", path: this.base(orgId) }, opts);
   }
 
-  create(orgId: string, input: { name: string; slug?: string; libraryIds?: string[] }, opts: RequestOptions = {}): Promise<ImmichServer> {
+  create(orgId: string, input: ImmichServerChoices & { name: string; slug?: string }, opts: RequestOptions = {}): Promise<ImmichServer> {
     return this.transport.request({ method: "POST", path: this.base(orgId), body: input }, opts);
   }
 
   rename(orgId: string, id: string, name: string, opts: RequestOptions = {}): Promise<ImmichServer> {
     return this.transport.request({ method: "PATCH", path: `${this.base(orgId)}/${encodeURIComponent(id)}`, body: { name } }, opts);
+  }
+
+  get(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichServer> {
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/${encodeURIComponent(id)}` }, opts);
+  }
+
+  /** Whoever is no longer let in is signed out, and their app passwords there end. */
+  update(orgId: string, id: string, input: ImmichServerChoices, opts: RequestOptions = {}): Promise<ImmichServer> {
+    return this.transport.request({ method: "PATCH", path: `${this.base(orgId)}/${encodeURIComponent(id)}`, body: input }, opts);
   }
 
   pause(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichServer> {
@@ -370,5 +432,32 @@ export class ImmichServersClient {
 
   revokeSession(orgId: string, id: string, sessionId: string, opts: RequestOptions = {}): Promise<{ id: string; revoked: true }> {
     return this.transport.request({ method: "DELETE", path: `${this.base(orgId)}/${encodeURIComponent(id)}/sessions/${encodeURIComponent(sessionId)}` }, opts);
+  }
+
+  /** The signed-in user's API keys for this server. */
+  apiKeys(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichApiKey[]> {
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/${encodeURIComponent(id)}/api-keys` }, opts);
+  }
+
+  /** Creates an API key, for everything when `permissions` is left out; the response is the only time it is shown. */
+  createApiKey(orgId: string, id: string, input: { name?: string; permissions?: string[] }, opts: RequestOptions = {}): Promise<ImmichApiKey & { secret: string }> {
+    return this.transport.request({ method: "POST", path: `${this.base(orgId)}/${encodeURIComponent(id)}/api-keys`, body: input }, opts);
+  }
+
+  deleteApiKey(orgId: string, id: string, keyId: string, opts: RequestOptions = {}): Promise<{ id: string; deleted: true }> {
+    return this.transport.request({ method: "DELETE", path: `${this.base(orgId)}/${encodeURIComponent(id)}/api-keys/${encodeURIComponent(keyId)}` }, opts);
+  }
+
+  /** The server's own domain, as Cloudflare has it now; null for none. */
+  hostname(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichHostname | null> {
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/${encodeURIComponent(id)}/custom-hostname` }, opts);
+  }
+
+  setHostname(orgId: string, id: string, hostname: string, opts: RequestOptions = {}): Promise<ImmichHostname> {
+    return this.transport.request({ method: "PUT", path: `${this.base(orgId)}/${encodeURIComponent(id)}/custom-hostname`, body: { hostname } }, opts);
+  }
+
+  removeHostname(orgId: string, id: string, opts: RequestOptions = {}): Promise<{ hostname: string; removed: true }> {
+    return this.transport.request({ method: "DELETE", path: `${this.base(orgId)}/${encodeURIComponent(id)}/custom-hostname` }, opts);
   }
 }

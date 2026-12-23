@@ -65,7 +65,19 @@ function waiter(ctx: ExecutionContext | undefined): Wait {
   };
 }
 
-export async function route(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+/**
+ * The Immich gateway says which libraries its virtual server shows; the answer
+ * then leaves out everything else (`LIBRARY_SCOPE` in photos-db). It only
+ * narrows what the actor sees, and api-edge does not pass it on.
+ */
+const SCOPE_HEADER = "x-photos-libraries";
+function scoped(env: Env, request: Request): Env {
+  const given = request.headers.get(SCOPE_HEADER);
+  return given === null ? env : { ...env, LIBRARY_SCOPE: given.split(",").filter((id) => /^lib_[0-9A-HJKMNP-TV-Z]{26}$/.test(id)) };
+}
+
+export async function route(request: Request, bindings: Env, ctx?: ExecutionContext): Promise<Response> {
+  const env = scoped(bindings, request);
   const wait = waiter(ctx);
   const url = new URL(request.url);
   const requestId = requestIdOf(request);
