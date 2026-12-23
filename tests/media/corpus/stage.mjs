@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const API = (process.env.API_URL ?? "").replace(/\/+$/, "");
 const DIR = process.env.CORPUS_DIR ?? "";
-const EMAIL = process.env.TEST_EMAIL ?? "ci-media-corpus@pixelroll.test";
+const EMAIL = process.env.TEST_EMAIL ?? "ci-immich-conformance@pixelroll.test";
 if (!API || !DIR) {
   console.error("API_URL and CORPUS_DIR are required");
   process.exit(2);
