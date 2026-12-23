@@ -175,7 +175,7 @@ the owner". Each provider's developer terms apply to your instance.
 **S3-compatible storage (R2, B2, MinIO, AWS), Azure Blob and WebDAV.** No
 client to register: a user adds the address and keys on the console's Storage
 page, and
-the keys are stored encrypted (`SECRET_ENCRYPTION_KEY`).
+the keys are stored encrypted (`STORAGE_CREDENTIALS_KEY`).
 
 ## 5. Deploy
 
