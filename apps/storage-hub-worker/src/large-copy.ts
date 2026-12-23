@@ -132,12 +132,16 @@ export async function handOver(env: Env, copies: LargeCopies, transferId: string
   await copies.put(transferId, { ...mine, copied });
 }
 
-/** The transfer has ended. A copy that was not handed over is not wanted. */
-export async function endLargeCopy(env: Env, copies: LargeCopies, transferId: string): Promise<void> {
+/**
+ * The transfer has ended. A copy that was not handed over is not wanted. True
+ * when a file was left at the destination that may not be ours.
+ */
+export async function endLargeCopy(env: Env, copies: LargeCopies, transferId: string): Promise<boolean> {
   const mine = await copies.get(transferId);
-  if (!mine) return;
-  if (!mine.copied) await ask(env, mine.session, { op: "drop" });
+  if (!mine) return false;
+  const said = mine.copied ? null : await ask(env, mine.session, { op: "drop" });
   await copies.delete(transferId);
+  return said !== null && "data" in said && said.data?.left === true;
 }
 
 /** Longer than a session lives: something is wrong that waiting will not mend. */

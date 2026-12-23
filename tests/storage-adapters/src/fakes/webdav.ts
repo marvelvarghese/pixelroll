@@ -14,6 +14,8 @@ export interface DavOptions {
   ignoreRange?: boolean;
   noQuota?: boolean;
   noPutEtag?: boolean;
+  /** No ETag anywhere, so nothing but its size says which file it is. */
+  noEtag?: boolean;
   /** Absolute hrefs, `D:` prefix, weak ETags. */
   odd?: boolean;
   /** Uploads in chunks next to the person's files, as Nextcloud's developer manual has them; `refuse`: a server that has the address and not the feature. */
@@ -72,7 +74,7 @@ export function fakeWebDav(o: DavOptions) {
   const entry = (path: string): string => {
     const f = files.get(path);
     const href = `${o.odd ? "https://dav.test" : ""}${base}/${enc(path)}${f || !path ? "" : "/"}`;
-    const props = f ? `<${p}:resourcetype/><${p}:getcontentlength>${f.body.byteLength}</${p}:getcontentlength><${p}:getetag>${etag(path).replace(/"/g, "&quot;")}</${p}:getetag>` : `<${p}:resourcetype><${p}:collection/></${p}:resourcetype>`;
+    const props = f ? `<${p}:resourcetype/><${p}:getcontentlength>${f.body.byteLength}</${p}:getcontentlength>${o.noEtag ? "" : `<${p}:getetag>${etag(path).replace(/"/g, "&quot;")}</${p}:getetag>`}` : `<${p}:resourcetype><${p}:collection/></${p}:resourcetype>`;
     return `<${p}:response><${p}:href>${href}</${p}:href><${p}:propstat><${p}:prop>${props}</${p}:prop><${p}:status>HTTP/1.1 200 OK</${p}:status></${p}:propstat>${f ? "" : `<${p}:propstat><${p}:prop><${p}:getcontentlength/><${p}:getetag/></${p}:prop><${p}:status>HTTP/1.1 404 Not Found</${p}:status></${p}:propstat>`}</${p}:response>`;
   };
   const multi = (body: string) => new Response(`<?xml version="1.0"?>\n<${p}:multistatus xmlns:${p}="DAV:">${body}</${p}:multistatus>`, { status: 207 });
@@ -99,7 +101,7 @@ export function fakeWebDav(o: DavOptions) {
         if (!folders.has(parent(path))) return new Response(null, { status: 409 });
         if (f && !o.deaf && h.get("if-none-match") === "*") return new Response(null, { status: 412 });
         files.set(path, { body, rev: ++rev });
-        const headers: Record<string, string> = o.noPutEtag ? {} : { etag: etag(path) };
+        const headers: Record<string, string> = o.noPutEtag || o.noEtag ? {} : { etag: etag(path) };
         if (o.hashes && h.get("x-hash") === "sha256") headers["x-hash-sha256"] = createHash("sha256").update(body).digest("hex");
         return new Response(null, { status: f ? 204 : 201, headers });
       }

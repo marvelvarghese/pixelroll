@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { contextForTenant, indexScope, type TenantContext } from "@saas/photos-db";
 import {
-  AdapterError, hasherFor, partCount, provesContent, restoreHasher, savableHasher,
+  AdapterError, hasherFor, isOurs, LEFT_THERE, partCount, provesContent, restoreHasher, savableHasher,
   type ChecksumKind, type DirectLinks, type OpenUpload, type ResumableUploads, type SavableHasher, type SavableKind, type StorageAdapter, type StoredObject,
 } from "@saas/storage-adapters";
 import { CustodyError } from "./custody.js";
@@ -67,6 +67,8 @@ export interface UploadStatus {
   expiresAt: number;
   error: { code: string; message: string } | null;
   file: ProvenFile | null;
+  /** It was given up, and a file stays under its name that may be somebody else's. */
+  left?: boolean;
 }
 
 export type UploadOp =
@@ -135,6 +137,7 @@ interface Saved {
   error: UploadStatus["error"];
   /** A proven file under a name that is not ours alone, to be taken away if it is still that file. */
   remove: StoredObject | null;
+  left?: boolean;
   /** The provider still has something to take away. */
   untidy: boolean;
   attempts: number;
@@ -269,7 +272,7 @@ export class UploadSession extends DurableObject<Env> {
       case "drop": {
         const s = await this.load();
         if (s) await this.drop(s);
-        return null;
+        return this.memory && this.view(this.memory, null);
       }
       case "forget": {
         // The photo is recorded: the file is its own now.
@@ -328,7 +331,7 @@ export class UploadSession extends DurableObject<Env> {
   private view(s: Saved, parts: number[] | null): UploadStatus {
     return {
       phase: s.phase, sizeBytes: s.upload.sizeBytes, partBytes: s.upload.partBytes, receivedBytes: s.phase === "open" ? s.offset + s.tail : s.phase === "failed" ? 0 : s.upload.sizeBytes,
-      parts, direct: s.direct, sendBytes: Math.max(1, Math.floor(SEND_BYTES / s.upload.partBytes)) * s.upload.partBytes, expiresAt: s.expiresAt, error: s.error, file: s.file,
+      parts, direct: s.direct, sendBytes: Math.max(1, Math.floor(SEND_BYTES / s.upload.partBytes)) * s.upload.partBytes, expiresAt: s.expiresAt, error: s.error, file: s.file, ...(s.left ? { left: true } : {}),
     };
   }
 
@@ -707,14 +710,22 @@ export class UploadSession extends DurableObject<Env> {
 
   /** Ends the upload and takes away what the provider holds of it. */
   private async giveUp(s: Saved, code: string, message: string): Promise<void> {
-    if (s.phase === "stored" && s.upload.exclusive && !s.unsure) s.remove = s.stored;
+    const was = s.phase;
+    if (was === "stored" && s.upload.exclusive && !s.unsure) s.remove = s.stored;
     s.phase = "failed";
     s.error = { code, message };
+    if (was === "stored" && s.upload.exclusive && s.unsure) this.leave(s);
     s.hashes = null;
     await this.dropTail(s);
     s.attempts = 0;
     await this.save();
     await this.tidy(s);
+  }
+
+  /** A file stays under its name, and whoever asks is told. */
+  private leave(s: Saved): void {
+    s.left = true;
+    if (s.error) s.error = { ...s.error, message: `${s.error.message}; ${LEFT_THERE}` };
   }
 
   /** The space is given back at once; the provider is asked until it has cleaned up. */
@@ -727,7 +738,8 @@ export class UploadSession extends DurableObject<Env> {
       await uploads.cancel(s.upload);
       if (s.remove) {
         const now = await adapter.head(s.remove.path);
-        if (now && now.sizeBytes === s.remove.sizeBytes && now.providerChecksum === s.remove.providerChecksum) await adapter.delete(s.remove.path);
+        if (now && isOurs(now, s.remove)) await adapter.delete(s.remove.path);
+        else if (now) this.leave(s);
         s.remove = null;
       }
       s.untidy = false;

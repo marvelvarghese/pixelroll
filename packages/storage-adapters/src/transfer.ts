@@ -61,7 +61,7 @@ export async function removeOurs(a: StorageAdapter, ours: StoredObject): Promise
   try {
     const now = await a.head(ours.path);
     if (!now) return true;
-    if (now.providerChecksum === null || now.providerChecksum !== ours.providerChecksum || now.sizeBytes !== ours.sizeBytes) return false;
+    if (!isOurs(now, ours)) return false;
     await a.delete(ours.path);
     return true;
   } catch {
@@ -69,8 +69,12 @@ export async function removeOurs(a: StorageAdapter, ours: StoredObject): Promise
   }
 }
 
+/** Is what is there now certainly the file we wrote? Without a checksum nothing says so: another file can have the same size. */
+export const isOurs = (now: StoredObject, ours: StoredObject): boolean => now.providerChecksum !== null && now.providerChecksum === ours.providerChecksum && now.sizeBytes === ours.sizeBytes;
+
 /** Said when a copy that came to nothing could not be taken away again. */
-export const left = (err: TransferError): TransferError => new TransferError(err.code, `${err.message}; the file at the destination was left there, because it may not be ours`);
+export const LEFT_THERE = "the file at the destination was left there, because it may not be ours";
+export const left = (err: TransferError): TransferError => new TransferError(err.code, `${err.message}; ${LEFT_THERE}`);
 
 const empty = () => new ReadableStream<Uint8Array>({ start: (c) => c.close() });
 
