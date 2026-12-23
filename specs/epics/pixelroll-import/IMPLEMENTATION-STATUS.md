@@ -25,7 +25,11 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **A request about some libraries only** (an Immich server's, PXK-1) sees and changes only the imports into those.
 - **PXM-1, not in the way.** Reads go at background pace, and an import waits while 200 photos of the library are still to be processed.
 
+- **The console's pages.** Import, under Manage: what can be imported from, the form each source needs, how an import stands, and every file that was left out with why. Encrypted libraries are not offered; what was chosen in Google for a library that takes no photos any more is not put in another.
+
 ## How it was tested
+The pages were used in a real browser against the real Workers' code: a folder, a Takeout, an Immich server and a Google Photos selection, the last two with stand-ins for the other side (`tests/web-console-next/browser/import.test.mjs`).
+
 On SQLite with both real Workers, their Durable Objects and the Workflow's steps, against S3 servers in memory. Each protection of the person's file was switched off in turn to see a test fail.
 
 The Immich import was also run against a real Immich 4.0.1 with 49 generated photos and videos (albums, a shared album, a live photo, archive, a favourite, tags, a named person, edited dates and places, a 59 MB video, a locked and a trashed photo): every one that should come came, each with two copies, and a second run added nothing. The suite uses a stand-in that answers as that server did.

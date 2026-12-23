@@ -1,5 +1,6 @@
 // Imports in words (PXM). No React, so tests/web-console-next can hold them to it.
 
+import type { PhotosLibrary } from "@saas/contracts/photos";
 import type { ImportItem, ImportItemReason, ImportItemState, ImportKind, ImportProblem, PhotoImport } from "@saas/contracts/photos-imports";
 import { plural } from "./storage";
 
@@ -135,6 +136,16 @@ export function importActs(i: Pick<PhotoImport, "state" | "kind" | "counts" | "p
 /** What undoing does, before it is done. */
 export const undoText = (i: Pick<PhotoImport, "kind" | "counts">): string =>
   `${plural(i.counts.added, "photo goes", "photos go")} to the trash, where you can take them back for 30 days. ${i.kind === "folder" ? "The files stay in their folder, unchanged." : "Nothing changes where they came from."} Albums and tags it made stay, without these photos.`;
+
+/**
+ * The libraries an import can go into: those the person may add to, but for
+ * encrypted ones, whose photos are encrypted in an app before they are sent.
+ */
+export const importable = <L extends Pick<PhotosLibrary, "role" | "encryption">>(all: L[]): L[] => all.filter((l) => l.role !== "viewer" && !l.encryption);
+
+/** Where what was chosen in Google goes: never into another library than the one the person said. */
+export const libraryFor = (libraries: Pick<PhotosLibrary, "id">[], asked: string | null): string | null =>
+  (asked === null ? libraries[0] : libraries.find((l) => l.id === asked))?.id ?? null;
 
 /** What Google sent the browser back with, for the import page. */
 export function readGoogleReturn(search: string): { credential: string; library: string | null } | { error: string } | null {

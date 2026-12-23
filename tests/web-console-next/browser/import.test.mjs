@@ -109,3 +109,22 @@ test("somebody who does not run the workspace is told what they can import", asy
   await page.getByRole("radio", { name: /^Another Immich server/ }).check();
   assert.equal(await page.getByRole("button", { name: "Check the server" }).isDisabled(), false);
 });
+
+test("an encrypted library is not offered, and what was chosen for it goes nowhere else", async () => {
+  const page = await open(browser);
+  let sealed = null;
+  await page.route("**/photos/tenants**", async (r) => {
+    const res = await r.fetch();
+    const j = await res.json();
+    sealed ??= j.data.libraries[0].id;
+    return r.fulfill({ response: res, json: { ...j, data: { ...j.data, libraries: j.data.libraries.map((l) => (l.id === sealed ? { ...l, encryption: { keyId: "0123456789abcdef" } } : { ...l, encryption: null })) } } });
+  });
+  const posts = [];
+  page.on("request", (r) => r.method() === "POST" && /\/imports$/.test(r.url()) && posts.push(r.url()));
+  await page.goto(`${AT}/import`);
+  await page.getByText(/^Encrypted libraries are not offered here|^Your libraries are encrypted/).waitFor();
+  await page.goto(`${AT}/import?library=${sealed}&provider=google-photos&storageCredential=isc_${"a".repeat(32)}`);
+  await page.getByText("photos cannot be added to the library you chose any more").waitFor();
+  assert.deepEqual(posts, []);
+  assert.deepEqual(page.problems, []);
+});

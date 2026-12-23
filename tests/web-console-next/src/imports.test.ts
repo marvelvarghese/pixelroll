@@ -1,5 +1,5 @@
 import type { PhotoImport } from "@saas/contracts/photos-imports";
-import { IMPORT_PROBLEM, IMPORT_REASON, importActs, importCounts, importName, importShare, importStatus, itemFilters, readGoogleReturn, undoText } from "@web-console-next/components/photos/imports";
+import { importable, libraryFor, IMPORT_PROBLEM, IMPORT_REASON, importActs, importCounts, importName, importShare, importStatus, itemFilters, readGoogleReturn, undoText } from "@web-console-next/components/photos/imports";
 
 const counts = { found: 0, waiting: 0, added: 0, duplicate: 0, skipped: 0, failed: 0, undone: 0, otherFiles: 0 };
 const one = (over: Partial<PhotoImport> = {}): PhotoImport => ({ id: "imp_1", libraryId: "lib_1", kind: "folder", source: {}, state: "running", phase: "find", counts, problem: null, createdAt: "", updatedAt: "", finishedAt: null, ...over });
@@ -60,5 +60,13 @@ describe("an import in words", () => {
     expect(readGoogleReturn(`?storageCredential=${ref}&provider=google-drive`)).toBeNull();
     expect(readGoogleReturn("?provider=google-photos&storageCredential=<x>")).toEqual({ error: expect.any(String) });
     expect(readGoogleReturn("")).toBeNull();
+  });
+
+  it("goes only into a library that the person may add to and that is not encrypted, and never into another than they said", () => {
+    const key = { keyId: "0123456789abcdef" };
+    const all = [{ id: "a", role: "viewer", encryption: null }, { id: "b", role: "owner", encryption: key }, { id: "c", role: "editor", encryption: null }, { id: "d", role: "owner", encryption: null }] as const;
+    const may = importable([...all]);
+    expect(may.map((l) => l.id)).toEqual(["c", "d"]);
+    expect([libraryFor(may, "d"), libraryFor(may, "b"), libraryFor(may, "gone"), libraryFor(may, null), libraryFor([], null)]).toEqual(["d", null, null, "c", null]);
   });
 });

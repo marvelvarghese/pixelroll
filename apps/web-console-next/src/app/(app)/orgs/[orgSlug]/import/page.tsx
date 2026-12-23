@@ -7,7 +7,7 @@ import { OrgScope } from "@/components/shell/org-scope";
 import { Badge } from "@/components/ui/badge";
 import { SkeletonTable } from "@/components/ui/skeleton";
 import { ImportForm } from "@/components/photos/import-form";
-import { importCounts, importName, importStatus, isGoing, readGoogleReturn } from "@/components/photos/imports";
+import { importable, libraryFor, importCounts, importName, importStatus, isGoing, readGoogleReturn } from "@/components/photos/imports";
 import { LoadError, Notice, PageHeader } from "@/components/photos/page-parts";
 import { canManage } from "@/components/photos/problems";
 import { useConnections, usePhotosQuery, useStorageAction, useTenant } from "@/components/photos/storage-data";
@@ -26,23 +26,24 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
   const imports = usePhotosQuery(orgId, ["imports"], () => client.photoImports.list(orgId), { poll: (all) => (all?.some(isGoing) ? 4000 : false) });
   const { problem, run } = useStorageAction(orgId);
   const [refused, setRefused] = React.useState<string | null>(null);
-  const editable = tenant.data?.libraries.filter((l) => l.role !== "viewer");
+  const editable = tenant.data && importable(tenant.data.libraries);
+  const encrypted = tenant.data?.libraries.some((l) => l.role !== "viewer" && l.encryption) ?? false;
   const label = (id: string) => connections.data?.find((c) => c.id === id)?.label ?? (connections.data ? "removed storage" : "…");
   const goTo = React.useCallback((id: string) => router.push(`/orgs/${slug}/import/${id}`), [router, slug]);
 
   // Back from Google: the sign-in is used once, and is not left in the address bar.
   const returned = React.useRef(false);
-  const own = editable?.[0]?.id;
   React.useEffect(() => {
-    if (returned.current || !own) return;
+    if (returned.current || !editable) return;
     const back = readGoogleReturn(window.location.search);
     if (!back) return;
     returned.current = true;
     window.history.replaceState(null, "", window.location.pathname);
     if ("error" in back) return setRefused(back.error);
-    const library = editable?.some((l) => l.id === back.library) ? back.library! : own;
+    const library = libraryFor(editable, back.library);
+    if (!library) return setRefused("Nothing was imported: photos cannot be added to the library you chose any more. Choose another one and sign in to Google again.");
     void run(() => client.photoImports.start(orgId, library, { kind: "picker", credential: back.credential })).then((r) => r.ok && goTo(r.data.id));
-  }, [client, editable, goTo, orgId, own, run]);
+  }, [client, editable, goTo, orgId, run]);
 
   const list = imports.data;
   return (
@@ -52,9 +53,12 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
       {(tenant.error ?? connections.error) && <LoadError what="your libraries and storage" error={(tenant.error ?? connections.error)!} onRetry={tenant.error ? tenant.reload : connections.reload} stale={editable !== undefined && connections.data !== null} />}
       {editable && connections.data ? (
         editable.length ? (
-          <ImportForm orgId={orgId} slug={slug} manage={manage} libraries={editable} connections={connections.data} onStarted={(i) => goTo(i.id)} />
+          <>
+            {encrypted && <Notice>Encrypted libraries are not offered here: photos are added to them on their own page, where they are encrypted first.</Notice>}
+            <ImportForm orgId={orgId} slug={slug} manage={manage} libraries={editable} connections={connections.data} onStarted={(i) => goTo(i.id)} />
+          </>
         ) : (
-          <Notice tone="warning">You can only look at the libraries you are in. Ask the owner of one to let you add photos.</Notice>
+          <Notice tone="warning">{encrypted ? "Your libraries are encrypted, and an import cannot encrypt what it brings. Make a library that is not encrypted to import into." : "You can only look at the libraries you are in. Ask the owner of one to let you add photos."}</Notice>
         )
       ) : (
         (tenant.loading || connections.loading) && <SkeletonTable rows={4} />
