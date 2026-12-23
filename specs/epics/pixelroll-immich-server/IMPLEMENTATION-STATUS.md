@@ -83,17 +83,6 @@ Each group is translated onto the native API; nothing keeps a second copy of any
 - **Months in the timeline** are UTC's, as in the native API.
 - **No quotas, external libraries, JPEG XL**, or changes to PixelRoll's queues.
 
-## PXK1 as built
-- **Several servers.** A workspace has up to 20. Its owners and admins make and change them; anyone else sees only the servers they may sign in to, and is told there is no other.
-- **Libraries.** A manager puts on a server only libraries they are in. The gateway names the server's libraries on every call to the native API (`x-photos-libraries`), and photos-worker leaves everything else out: timelines, albums and their counts, comments, search, the map, the trash, the feed and files. So the scope is one rule in `packages/photos-db`, not a filter in each handler.
-- **People.** A server is for everyone in the workspace, or for chosen people. This, and being in the workspace, is asked at sign-in and again on every request. Someone taken off a server loses their devices, app passwords and API keys there. If membership does not answer, the app gets 503, not 401, which would sign it out.
-- **Someone who leaves the workspace** is refused at their next request. When membership-worker says so (`POST /v1/internal/organizations/{org}/members/{usr}:ended`), their devices, app passwords, keys and places on servers go too, so that a new invitation brings none of it back. membership-worker's call is the console epic's (PXC-12).
-- **Pause, resume, delete, sign out** take effect at the next request, and are in the audit log (`immich.server.*`, `immich.session.*`, `immich.api_key.*`).
-- **API keys** for each server, with Immich's permissions, through Immich's own `/api-keys` and the platform API. What each operation needs comes from the pinned spec (`packages/contracts/src/immich-operations.ts`) and is asked in one place.
-- **Custom domains** through Cloudflare for SaaS, and `<slug>.<domain>` once servers have a domain. Both are off until configured.
-- **The console:** Immich servers, a list and a page for each.
-- **Schema:** `photos_control_060` to `062`.
-
 ## Departures from the design
 - **Everyone or chosen people.** The design has a list of members only. Servers from PX4 let everyone in, and go on doing so.
 - **Someone in none of a server's libraries gets their own put on it**, for themselves alone, when they make an app password or sign in. Otherwise they could sign in and have nowhere to back up to.
