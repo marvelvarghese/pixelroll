@@ -114,7 +114,9 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   // Looking at or taking an invitation: a person does it once, not in a loop.
   invite: {
     identity: { limit: 10, windowSec: 60 },
-    org: { limit: 60, windowSec: 60 },
+    // Counted before anybody is known to be signed in, so a low one would let a
+    // stranger keep everybody from joining. The secret is too long to guess.
+    org: { limit: 300, windowSec: 60 },
   },
   project: {
     identity: { limit: 60, windowSec: 60 },

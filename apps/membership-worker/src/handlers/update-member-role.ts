@@ -8,7 +8,7 @@ import { createEventsRepository } from "@saas/db/events";
 import { ORGANIZATION_ROLES } from "@saas/contracts/membership";
 import { authorizeViaPolicy } from "../policy-client.js";
 import { successResponse, errorResponse, validationError } from "../http.js";
-import { mayChange, mayGive } from "../roles.js";
+import { CHANGED_MEANWHILE, mayChange, mayGive } from "../roles.js";
 import { parseOrgPublicId, parseMemberPublicId, memberPublicId } from "../ids.js";
 
 export interface UpdateMemberRoleDeps {
@@ -141,25 +141,11 @@ export async function handleUpdateMemberRole(
           }
         }
 
-        for (const orgRole of orgRoles) {
-          const revokeResult = await txRepo.revokeRoleAssignment(orgUuid, orgRole.id, now);
-          if (!revokeResult.ok) {
-            throw new Error("role_revocation_failed");
-          }
-        }
-
-        const newAssignment = await txRepo.createRoleAssignment({
-          id: crypto.randomUUID(),
-          orgId: orgUuid,
-          subjectId: member.subjectId,
-          subjectType: member.subjectType,
-          role,
-          scopeKind: "organization",
-          createdAt: now,
-        });
-
+        // Asked again where it is written: they may have been removed, or either
+        // of the two given another role, since it was asked above.
+        const newAssignment = await txRepo.changeMemberRole({ id: crypto.randomUUID(), orgId: orgUuid, memberId: memberUuid, role, by: actor.subjectId, at: now });
         if (!newAssignment.ok) {
-          throw new Error("role_assignment_failed");
+          return { error: newAssignment.error.kind === "conflict" ? "changed" as const : "internal" as const };
         }
 
         const previousRoles = orgRoles.map((r) => r.role);
@@ -199,6 +185,9 @@ export async function handleUpdateMemberRole(
         }
         if (result.error === "last_owner") {
           return errorResponse("precondition_failed", "Cannot change role of the last active owner", 422, requestId);
+        }
+        if (result.error === "changed") {
+          return errorResponse("conflict", CHANGED_MEANWHILE, 409, requestId);
         }
         return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
       }

@@ -98,6 +98,19 @@ export interface CreateInvitationInput {
   invitedBy: string;
   expiresAt: Date;
   createdAt: Date;
+  /** Seats there are: with none left, counted in the same statement, it is a conflict. */
+  limit?: number;
+}
+
+export interface ChangeMemberRoleInput {
+  /** Of the new role. */
+  id: string;
+  orgId: Uuid;
+  memberId: string;
+  role: string;
+  /** Who changes it: they must still stand high enough at that moment. */
+  by: string;
+  at: Date;
 }
 
 export interface CreateRoleAssignmentInput {
@@ -170,7 +183,11 @@ export interface MembershipRepository {
   memberStatus(orgId: Uuid, subjectId: string): Promise<MembershipResult<"active" | "removed" | "never">>;
   listMembers(orgId: Uuid): Promise<MembershipResult<OrganizationMember[]>>;
   listMembersPaged(orgId: Uuid, params: PageQueryParams): Promise<MembershipResult<PagedResult<OrganizationMember>>>;
-  removeMember(orgId: Uuid, memberId: string, updatedAt: Date): Promise<MembershipResult<OrganizationMember>>;
+  /** With `by`, only while that person may still remove this one; not_found otherwise. */
+  removeMember(orgId: Uuid, memberId: string, updatedAt: Date, by?: string): Promise<MembershipResult<OrganizationMember>>;
+
+  /** The one role somebody has in the organization; a conflict when that is not, or no longer, allowed. */
+  changeMemberRole(input: ChangeMemberRoleInput): Promise<MembershipResult<RoleAssignment>>;
 
   createInvitation(input: CreateInvitationInput): Promise<MembershipResult<OrganizationInvitation>>;
   getInvitationById(orgId: Uuid, invitationId: string): Promise<MembershipResult<OrganizationInvitation>>;

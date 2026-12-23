@@ -1,6 +1,8 @@
 import { route } from "@membership-worker/router";
 import type { Env } from "@membership-worker/env";
+import { createSqlExecutor } from "@saas/db/d1";
 import { manifest } from "@saas/db/manifest";
+import { createMembershipRepository } from "@saas/db/membership";
 import { route as policy } from "../../../apps/policy-worker/src/router";
 import { d1 } from "../../photos-worker/src/d1-sqlite";
 
@@ -258,5 +260,80 @@ describe("going", () => {
     const { id } = await w.memberOf(w.home, CHLOE);
     for (const who of [ANNA, CHLOE]) expect((await w.call(who, "GET", `/${w.home}/members/${id}/sharing`)).data).toMatchObject({ links: 1, ownAlbums: 2 });
     for (const who of [DEV, BEN]) expect((await w.call(who, "GET", `/${w.home}/members/${id}/sharing`)).status).toBe(404);
+  });
+});
+
+describe("two things at the same moment", () => {
+  const repoOf = (w: { db: D1Database }) => createMembershipRepository(createSqlExecutor(w.db as never));
+  const org = (w: { home: string }) => uuid(w.home.slice(4)) as never;
+  const memberId = async (w: Awaited<ReturnType<typeof world>>, who: Who) => uuid((await w.memberOf(w.home, who)).id.slice(4));
+
+  test("many people with one link, in the same millisecond: one gets in, and only they have a role", async () => {
+    const w = await world();
+    const { token } = (await w.invite(ANNA, w.home, { role: "admin" })).data;
+    const tokenHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const acceptedAt = new Date();
+    const all = await Promise.all([BEN, CHLOE, DEV, EVE].map((p) => repoOf(w).acceptInvitation({ tokenHash, orgId: org(w), emailLower: p.email, memberId: crypto.randomUUID(), roleAssignmentId: crypto.randomUUID(), subjectId: p.id, subjectType: "user", acceptedAt })));
+    expect(all.filter((r) => r.ok)).toHaveLength(1);
+    const roles = await w.db.prepare("SELECT subject_id FROM membership_role_assignments WHERE org_id = ? AND revoked_at IS NULL").bind(org(w)).all();
+    expect(roles.results).toHaveLength(2);
+    expect(await w.members(ANNA, w.home)).toHaveLength(2);
+  });
+
+  test("a role given to somebody who was removed a moment before gives them nothing", async () => {
+    const w = await world();
+    await w.letIn(CHLOE, "builder");
+    const id = await memberId(w, CHLOE);
+    const repo = repoOf(w);
+    await repo.removeMember(org(w), id, new Date(), ANNA.id);
+    expect(await repo.changeMemberRole({ id: crypto.randomUUID(), orgId: org(w), memberId: id, role: "admin", by: ANNA.id, at: new Date() })).toMatchObject({ ok: false, error: { kind: "conflict" } });
+    // Nor would one that had got there by any other way.
+    await repo.createRoleAssignment({ id: crypto.randomUUID(), orgId: org(w), subjectId: CHLOE.id, subjectType: "user", role: "admin", scopeKind: "organization", createdAt: new Date() });
+    expect(await repo.listRoleAssignments(org(w), CHLOE.id)).toEqual({ ok: true, value: [] });
+    expect((await w.call(CHLOE, "GET", `/${w.home}/members`)).status).toBe(404);
+  });
+
+  test("what somebody may do is asked again where it is written", async () => {
+    const w = await world();
+    await w.letIn(CHLOE, "admin");
+    await w.letIn(DEV, "builder");
+    const repo = repoOf(w);
+    const [anna, chloe, dev] = [await memberId(w, ANNA), await memberId(w, CHLOE), await memberId(w, DEV)];
+    const give = (to: string, role: string, by: Who) => repo.changeMemberRole({ id: crypto.randomUUID(), orgId: org(w), memberId: to, role, by: by.id, at: new Date() });
+    // An admin, about somebody who has just become an owner.
+    expect((await give(dev, "owner", ANNA)).ok).toBe(true);
+    expect((await give(dev, "viewer", CHLOE)).ok).toBe(false);
+    expect((await repo.removeMember(org(w), dev, new Date(), CHLOE.id)).ok).toBe(false);
+    // An admin who has just been made a builder.
+    expect((await give(chloe, "builder", ANNA)).ok).toBe(true);
+    expect((await give(chloe, "admin", CHLOE)).ok).toBe(false);
+    expect((await repo.removeMember(org(w), anna, new Date(), CHLOE.id)).ok).toBe(false);
+    // Two owners who make each other less: one stays.
+    await Promise.all([give(anna, "admin", DEV), give(dev, "admin", ANNA)]);
+    const roles = (await w.members(CHLOE, w.home)).map((m) => m.roles.map((r) => r.role));
+    expect(roles.flat().sort()).toEqual(["admin", "builder", "owner"]);
+    expect(roles.every((r) => r.length === 1)).toBe(true);
+  });
+
+  test("invitations made at once do not go past the plan's number of people", async () => {
+    const w = await world(3);
+    const all = await Promise.all(Array.from({ length: 8 }, () => w.invite(ANNA, w.home)));
+    expect(all.map((r) => r.status).sort()).toEqual([201, 201, 412, 412, 412, 412, 412, 412]);
+  });
+
+  test("somebody who comes back is not let in while it cannot be read what ended", async () => {
+    const w = await world();
+    const { token } = (await w.invite(ANNA, w.home)).data;
+    const prepare = w.db.prepare.bind(w.db);
+    w.photos.asked = [];
+    (w.db as { prepare: unknown }).prepare = (sql: string) => {
+      if (sql.includes("AS member")) throw new Error("D1_ERROR: try again");
+      return prepare(sql);
+    };
+    expect((await w.join(CHLOE, w.home, token)).status).toBe(503);
+    (w.db as { prepare: unknown }).prepare = prepare;
+    expect(await w.orgs(CHLOE)).toEqual([]);
+    expect((await w.join(CHLOE, w.home, token)).status).toBe(200);
+    expect(w.photos.asked).toHaveLength(1);
   });
 });

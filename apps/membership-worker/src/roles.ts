@@ -11,5 +11,7 @@ const UNKNOWN = 99;
 export function rankOf(assignments: Pick<RoleAssignment, "role" | "scopeKind">[]): number {
   return Math.max(-1, ...assignments.filter((r) => r.scopeKind === "organization").map((r) => RANK[r.role] ?? -1));
 }
+/** The rules are asked before a change and again inside it; between the two somebody else changed something. */
+export const CHANGED_MEANWHILE = "Somebody changed this at the same moment. Look at it again, then try once more.";
 export const mayGive = (mine: Pick<RoleAssignment, "role" | "scopeKind">[], role: string): boolean => (RANK[role] ?? UNKNOWN) <= rankOf(mine);
 export const mayChange = (mine: Pick<RoleAssignment, "role" | "scopeKind">[], theirs: Pick<RoleAssignment, "role" | "scopeKind">[]): boolean => rankOf(theirs) <= rankOf(mine);

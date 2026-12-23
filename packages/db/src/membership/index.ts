@@ -5,6 +5,7 @@ export type {
   RoleAssignment,
   CreateOrganizationInput,
   CreateOrganizationMemberInput,
+  ChangeMemberRoleInput,
   CreateInvitationInput,
   CreateRoleAssignmentInput,
   AcceptInvitationInput,

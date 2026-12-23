@@ -26,6 +26,7 @@ function createFakeRepo(roleAssignments: RoleAssignment[] = []): MembershipRepos
     async getMemberById() { return { ok: false, error: { kind: "not_found" as const } }; },
     async listMembers() { return { ok: true, value: [] }; },
     async listMembersPaged() { return { ok: true, value: { items: [], nextCursor: null } }; },
+    async changeMemberRole() { return { ok: false as const, error: { kind: "internal" as const, message: "not implemented" } }; },
     async removeMember() { return { ok: false, error: { kind: "not_found" as const } }; },
     async createInvitation() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async getInvitationById() { return { ok: false, error: { kind: "not_found" as const } }; },

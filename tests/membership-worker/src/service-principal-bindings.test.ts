@@ -82,6 +82,7 @@ function createFakeRepo(opts: {
     async getMemberById() { return { ok: false as const, error: { kind: "not_found" as const } }; },
     async listMembers() { return { ok: true as const, value: [] }; },
     async listMembersPaged() { return { ok: true as const, value: { items: [], nextCursor: null } }; },
+    async changeMemberRole() { return { ok: false as const, error: { kind: "internal" as const, message: "not implemented" } }; },
     async removeMember() { return { ok: false as const, error: { kind: "not_found" as const } }; },
     async createInvitation() { return { ok: false as const, error: { kind: "internal" as const, message: "stub" } }; },
     async getInvitationById() { return { ok: false as const, error: { kind: "not_found" as const } }; },

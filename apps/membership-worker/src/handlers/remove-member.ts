@@ -9,7 +9,7 @@ import { createEventsRepository } from "@saas/db/events";
 import { authorizeViaPolicy } from "../policy-client.js";
 import { successResponse, errorResponse } from "../http.js";
 import { endSharing } from "../photos-client.js";
-import { mayChange } from "../roles.js";
+import { CHANGED_MEANWHILE, mayChange } from "../roles.js";
 import { parseOrgPublicId, parseMemberPublicId, memberPublicId, orgPublicId } from "../ids.js";
 
 export interface RemoveMemberDeps {
@@ -126,17 +126,13 @@ export async function handleRemoveMember(
           }
         }
 
-        const removeResult = await txRepo.removeMember(orgUuid, memberUuid, now);
+        // Asked again where it is written; their roles end with it.
+        const removeResult = await txRepo.removeMember(orgUuid, memberUuid, now, actor.subjectId);
         if (!removeResult.ok) {
-          return { error: "not_found" as const };
+          if (removeResult.error.kind !== "not_found") return { error: "internal" as const };
+          return { error: (await txRepo.getMemberById(orgUuid, memberUuid)).ok ? "changed" as const : "not_found" as const };
         }
-
-        const revokedRoles = await txRepo.revokeAllRoleAssignments(orgUuid, member.subjectId, now);
-        if (!revokedRoles.ok) {
-          throw new Error("role_revocation_failed");
-        }
-        // The repository ends them together with the membership.
-        const revokedCount = Math.max(revokedRoles.value.length, targetRoles.value.length);
+        const revokedCount = targetRoles.value.length;
         const previousRoles = targetRoles.value.filter((r) => r.scopeKind === "organization").map((r) => r.role);
 
         const eventResult = await txEventsRepo.appendEventWithAudit({
@@ -175,11 +171,21 @@ export async function handleRemoveMember(
         if (result.error === "last_owner") {
           return errorResponse("precondition_failed", "Cannot remove the last active owner", 422, requestId);
         }
+        if (result.error === "changed") {
+          return errorResponse("conflict", CHANGED_MEANWHILE, 409, requestId);
+        }
         return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
       }
 
-      // They are out whether or not this works.
-      await endSharing(env, orgPublicId(orgUuid), result.member.subjectId, requestId);
+      // They are out whether or not this works. Let in again meanwhile, what
+      // they share from then on is not to end with it.
+      const { subjectId } = result.member;
+      const liveRepo = createMembershipRepository(executor);
+      const stillOut = async () => {
+        const is = await liveRepo.memberStatus(orgUuid, subjectId);
+        return !is.ok || is.value !== "active";
+      };
+      await endSharing(env, orgPublicId(orgUuid), subjectId, requestId, { while: stillOut });
 
       const publicMember = {
         id: memberPublicId(result.member.id),

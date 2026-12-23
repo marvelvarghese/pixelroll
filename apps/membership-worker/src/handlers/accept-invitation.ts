@@ -112,7 +112,10 @@ export async function handleAcceptInvitation(
       // not with what was. Asked only for an invitation that will let them in,
       // so that nobody can end anybody's sharing with a made-up one.
       const good = await createMembershipRepository(executor).previewInvitation({ tokenHash, orgId: orgUuid, emailLower: actor.email.toLowerCase(), subjectId: actor.subjectId, now });
-      if (good.ok && !good.value.member && !(await endSharing(env, orgPublicId(orgUuid), actor.subjectId, requestId))) {
+      if (!good.ok) {
+        return good.error.kind === "not_found" ? errorResponse("not_found", "Invitation not found", 404, requestId) : errorResponse("internal_error", "Could not let you in just now. Try again in a moment.", 503, requestId);
+      }
+      if (!good.value.member && !(await endSharing(env, orgPublicId(orgUuid), actor.subjectId, requestId))) {
         return errorResponse("internal_error", "Could not let you in just now. Try again in a moment.", 503, requestId);
       }
 

@@ -161,6 +161,7 @@ export async function handleCreateInvitation(
     // tests that predate the gate. Production code path always passes
     // through `checkBillingEntitlement` against `env.BILLING_WORKER`, which
     // is asserted by the dedicated billing-gate test suite below.
+    let limit: number | null = null;
     const skipBillingGate = deps !== undefined && !deps.checkEntitlement;
     if (!skipBillingGate) {
       const entitlementFn = deps?.checkEntitlement ?? checkBillingEntitlement;
@@ -197,6 +198,7 @@ export async function handleCreateInvitation(
           { reason: gate.reason },
         );
       }
+      limit = entitlementResult.decision.allowed ? entitlementResult.decision.limitValue : null;
     }
 
     const now = deps?.now ? deps.now() : new Date();
@@ -221,6 +223,7 @@ export async function handleCreateInvitation(
           invitedBy: actor.subjectId,
           expiresAt,
           createdAt: now,
+          ...(limit === null ? {} : { limit }),
         });
 
         if (!createResult.ok) {
@@ -256,6 +259,10 @@ export async function handleCreateInvitation(
         return { createResult };
       });
 
+      // Its id and secret are new, so the one thing in its way is the last seat, taken a moment ago.
+      if (!result.createResult.ok && result.createResult.error.kind === "conflict" && limit !== null) {
+        return errorResponse("precondition_failed", "Your plan's member limit has been reached", 412, requestId, { reason: "limit_reached" });
+      }
       if (!result.createResult.ok) {
         return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
       }

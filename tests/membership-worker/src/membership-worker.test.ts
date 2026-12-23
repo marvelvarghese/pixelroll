@@ -156,6 +156,7 @@ function createFakeRepository(): MembershipRepository & { _orgs: Map<string, Org
     async listMembers() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async listMembersPaged() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async listOrganizationsForSubjectPaged() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
+    async changeMemberRole() { return { ok: false as const, error: { kind: "internal" as const, message: "not implemented" } }; },
     async removeMember() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async createInvitation() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async getInvitationById() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
