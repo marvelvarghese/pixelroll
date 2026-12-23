@@ -1,0 +1,231 @@
+#!/usr/bin/env node
+// The app on a phone or an emulator, against this repository's own server and a
+// real S3 server (docs/runbook.md). What it shows:
+//
+//   instant   a photo taken with the app closed is in the library, and after how long
+//   video     a large video arrives whole although the network is cut and the
+//             phone restarted while it is sent, with the app closed throughout
+//   wall      how smooth a wall of 50,000 photos scrolls
+//
+//   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [wall] [--size-mb 1024] [--keep]
+//
+// It needs adb with one device, and node_modules at the repository's root.
+
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const args = process.argv.slice(2);
+const sizeAt = args.indexOf("--size-mb");
+const SIZE = Number(sizeAt >= 0 ? args[sizeAt + 1] : 1024) * 1024 * 1024;
+const chosen = args.filter((a) => ["instant", "video", "wall"].includes(a));
+const wants = (n) => chosen.length === 0 || chosen.includes(n);
+const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
+const APK = process.env.APK ?? fileURLToPath(new URL("../app/build/outputs/apk/debug/app-debug.apk", import.meta.url));
+const ADB = process.env.ADB ?? "adb";
+const MINIO = process.env.MINIO ?? "minio";
+const APP = "app.pixelroll.android.debug";
+const work = mkdtempSync(join(tmpdir(), "device-"));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const adb = (...a) => execFileSync(ADB, a, { encoding: "utf8", maxBuffer: 1 << 28 }).trim();
+const sh = (c) => adb("shell", c);
+const quiet = (f) => { try { return f(); } catch { return ""; } };
+const children = [];
+const say = (...a) => console.warn(new Date().toISOString().slice(11, 19), ...a);
+
+async function until(what, f, seconds, every = 1000) {
+  const end = Date.now() + seconds * 1000;
+  for (;;) {
+    const v = await Promise.resolve().then(f).catch(() => null);
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`Waited ${seconds} s for ${what}`);
+    await sleep(every);
+  }
+}
+
+function start(cmd, a, env = {}) {
+  const log = openSync(join(work, `${children.length}.log`), "w");
+  const c = spawn(cmd, a, { cwd: ROOT, env: { ...process.env, ...env }, stdio: ["ignore", log, log] });
+  closeSync(log);
+  children.push(c);
+  return c;
+}
+
+const S3 = "http://127.0.0.1:9000";
+const API = "http://127.0.0.1:8790";
+const call = async (path, body, method = body ? "POST" : "GET") => {
+  const r = await fetch(API + path, { method, headers: { authorization: "Bearer usr_owner", "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(`${path}: ${JSON.stringify(j.error)}`);
+  return j.data;
+};
+
+const data = join(work, "s3");
+async function s3() {
+  mkdirSync(join(data, "conformance"), { recursive: true });
+  const c = start(MINIO, ["server", data, "--address", "127.0.0.1:9000"], { MINIO_ROOT_USER: "conformance", MINIO_ROOT_PASSWORD: "conformance-secret" });
+  await until("MinIO", async () => (await fetch(`${S3}/minio/health/live`)).ok, 30);
+  return c;
+}
+async function server(scene) {
+  const c = start("node", ["tests/photos-worker/console-stack.mjs"], { SCENE: scene, PORT: "8790", ...(scene === "empty" ? { S3_URL: S3 } : {}) });
+  await until("PixelRoll", async () => (await fetch(`${API}/__test/state`)).ok, 120);
+  const org = (await call("/v1/organizations")).organizations[0].id;
+  const library = (await call(`/v1/organizations/${org}/photos/tenants`, {})).libraries[0].id;
+  if (scene === "empty") await call(`/v1/organizations/${org}/storage/connections`, { provider: "s3-compatible", label: "Bucket", role: "primary", credentials: { endpoint: "https://minio.test", bucket: "conformance", region: "us-east-1", accessKeyId: "conformance", secretAccessKey: "conformance-secret" } });
+  return { c, org, library };
+}
+/** Everything in the library, by name. */
+const listed = async (s) => (await fetch(`${API}/v1/organizations/${s.org}/photos/search`, { method: "POST", headers: { authorization: "Bearer usr_owner", "content-type": "application/json" }, body: JSON.stringify({ libraryId: s.library, limit: 500 }) }).then((r) => r.json())).data;
+
+const ask = (action, extras = "") => /data="([^"]*)"/.exec(sh(`am broadcast --receiver-foreground -a ${action} -n ${APP}/app.pixelroll.android.DebugSetup ${extras}`))?.[1] ?? "";
+const reach = () => { adb("reverse", "tcp:8790", "tcp:8790"); adb("reverse", "tcp:9000", "tcp:9000"); };
+const booted = () => until("the phone", () => quiet(() => sh("getprop sys.boot_completed")) === "1" && quiet(() => sh("ls -d /sdcard/DCIM")) !== "", 1500, 3000);
+/** As when somebody swipes it away: no page, no process. Not a force-stop, after which Android runs nothing of an app. */
+const close = async () => { sh("input keyevent HOME"); await sleep(1500); sh(`am kill ${APP}`); };
+const running = () => quiet(() => sh(`pidof ${APP}`)) !== "";
+/** On Android nothing starts by itself in an app that was never opened. */
+async function setup(s, backup) {
+  sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
+  return ask("setup", `--es server ${API} --es session usr_owner --es org ${s.org} --es library ${s.library} --ez backup ${backup}`);
+}
+const put = (file, name) => {
+  sh("mkdir -p /sdcard/DCIM/Camera");
+  adb("push", file, `/data/local/tmp/${name}`);
+  sh(`mv /data/local/tmp/${name} /sdcard/DCIM/Camera/${name}`);
+  sh(`content call --uri content://media --method scan_file --arg /sdcard/DCIM/Camera/${name}`);
+};
+const sum = (stream) => new Promise((ok, no) => { const h = createHash("sha1"); stream.on("data", (b) => h.update(b)).on("end", () => ok(h.digest("hex"))).on("error", no); });
+
+function picture(name, n) {
+  const file = join(work, name);
+  // A real picture, another each time: one pixel's colour in a small PNG would do, but photos are JPEG.
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=s=1600x1200:d=1,hue=h=${n * 37}`, "-frames:v", "1", "-q:v", "3", file]);
+  return file;
+}
+/** Bytes that are a video to MediaStore (its head says so) and like nothing else after that. */
+function video(name) {
+  const file = join(work, name);
+  const head = join(work, "head.mp4");
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:d=2:r=10", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", head]);
+  const fd = openSync(file, "w");
+  let at = writeSync(fd, execFileSync("cat", [head], { maxBuffer: 1 << 26 }));
+  // One box that players pass over holds the rest.
+  const box = Buffer.alloc(16);
+  box.writeUInt32BE(1, 0); box.write("free", 4); box.writeBigUInt64BE(BigInt(SIZE - at), 8);
+  at += writeSync(fd, box);
+  let block = createHash("sha512").update(String(Date.now())).digest();
+  const chunk = Buffer.alloc(1 << 20);
+  while (at < SIZE) {
+    for (let i = 0; i < chunk.length; i += 64) { if (i % 4096 === 0) block = createHash("sha512").update(block).digest(); block.copy(chunk, i); }
+    at += writeSync(fd, chunk, 0, Math.min(chunk.length, SIZE - at));
+  }
+  closeSync(fd);
+  return file;
+}
+
+const out = {};
+try {
+  await booted();
+  adb("install", "-r", "-g", APK);
+  sh(`pm clear ${APP}`);
+  for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS", "READ_EXTERNAL_STORAGE"]) quiet(() => sh(`pm grant ${APP} android.permission.${p}`));
+  reach();
+
+  if (wants("instant") || wants("video")) {
+    let store = await s3();
+    const s = await server("empty");
+    put(picture("first.jpg", 1), "first.jpg");
+    say("set up:", await setup(s, true));
+    await until("the first photo", async () => (await listed(s)).some((a) => a.originalName === "first.jpg"), 300);
+
+    if (wants("instant")) {
+      out.instantSeconds = [];
+      for (let i = 2; i <= 6; i++) {
+        await close();
+        await sleep(5000);
+        const name = `shot-${i}.jpg`;
+        const file = picture(name, i);
+        const open = running();
+        put(file, name);
+        const from = Date.now();
+        await until(name, async () => (await listed(s)).some((a) => a.originalName === name), 300, 250);
+        out.instantSeconds.push(Number(((Date.now() - from) / 1000).toFixed(1)));
+        say(`${name}: ${out.instantSeconds.at(-1)} s, the app was ${open ? "still in memory" : "not running"}`);
+      }
+    }
+
+    if (wants("video")) {
+      const file = video("Beach.mp4");
+      const want = await sum(createReadStream(file));
+      say(`a video of ${SIZE} bytes`);
+      const pending = async () => (await call(`/v1/organizations/${s.org}/photos/uploads`)).find((u) => u.sizeBytes === SIZE);
+      const held = async (share) => until(`${share * 100}% of it`, async () => { const u = await pending(); return u && u.receivedBytes >= SIZE * share && u; }, 3000, 1000);
+      put(file, "Beach.mp4");
+      await close();
+      const from = Date.now();
+      const first = await held(0.15);
+      say("cut: the storage goes away at", first.receivedBytes);
+      store.kill("SIGKILL");
+      await sleep(20_000);
+      store = await s3();
+      await held(0.3);
+      say("cut: the phone has no way to the server");
+      adb("reverse", "--remove-all");
+      await sleep(30_000);
+      reach();
+      const before = await held(0.45);
+      say("restart, at", before.receivedBytes);
+      adb("reboot");
+      await sleep(15_000);
+      await booted();
+      reach();
+      say("it is up again; nobody opens the app");
+      const done = await until("the video", async () => (await listed(s)).find((a) => a.originalName === "Beach.mp4"), 3600, 2000);
+      const after = await call(`/v1/organizations/${s.org}/photos/uploads`);
+      const r = await fetch(`${API}/v1/organizations/${s.org}/photos/assets/${done.id}/original`, { headers: { authorization: "Bearer usr_owner" } });
+      const { Readable } = await import("node:stream");
+      const got = await sum(Readable.fromWeb(r.body));
+      out.video = { bytes: SIZE, seconds: Math.round((Date.now() - from) / 1000), same: got === want, sameUpload: first.id === before.id, leftOver: after.length, copies: done.copies };
+      say("video:", JSON.stringify(out.video));
+      if (got !== want) throw new Error("The video is not what was sent");
+    }
+    s.c.kill();
+    await sleep(1000);
+  }
+
+  if (wants("wall")) {
+    const s = await server("large");
+    sh(`pm clear ${APP}`);
+    say("set up:", await setup(s, false));
+    const from = Date.now();
+    const n = await until("50,000 photos", () => { const c = Number(/library (\d+)/.exec(ask("state"))?.[1]); return c >= 50_000 && c; }, 1500, 5000);
+    out.wall = { photos: n, readSeconds: Math.round((Date.now() - from) / 1000) };
+    sh(`am force-stop ${APP}`);
+    const launch = sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
+    out.wall.startMs = Number(/TotalTime: (\d+)/.exec(launch)?.[1]);
+    await sleep(8000);
+    const [w, h] = /(\d+)x(\d+)/.exec(sh("wm size").split("\n").at(-1)).slice(1).map(Number);
+    const fling = (k) => { for (let i = 0; i < k; i++) sh(`input swipe ${w / 2} ${Math.round(h * 0.8)} ${w / 2} ${Math.round(h * 0.2)} 120`); };
+    fling(10); // warm
+    sh(`dumpsys gfxinfo ${APP} reset`);
+    fling(40);
+    const g = sh(`dumpsys gfxinfo ${APP}`);
+    const num = (re) => Number(re.exec(g)?.[1]);
+    Object.assign(out.wall, { frames: num(/Total frames rendered: (\d+)/), jankyPercent: num(/Janky frames: \d+ \(([\d.]+)%\)/), p50ms: num(/50th percentile: (\d+)ms/), p90ms: num(/90th percentile: (\d+)ms/), p99ms: num(/99th percentile: (\d+)ms/), memoryMb: Math.round(Number(/TOTAL PSS:\s+(\d+)/.exec(sh(`dumpsys meminfo ${APP}`))?.[1]) / 1024) });
+    say("wall:", JSON.stringify(out.wall));
+    s.c.kill();
+  }
+  console.log(JSON.stringify({ device: sh("getprop ro.build.version.release") + " " + sh("getprop ro.product.cpu.abi"), ...out }));
+} catch (e) {
+  console.error(e);
+  console.error(quiet(() => adb("logcat", "-d", "-t", "200", "AndroidRuntime:E", "WM-WorkerWrapper:*", "*:S")));
+  process.exitCode = 1;
+} finally {
+  for (const c of children) c.kill("SIGKILL");
+  if (args.includes("--keep") || process.exitCode) say("kept:", work); else rmSync(work, { recursive: true, force: true });
+}
+if (!existsSync(work)) process.exit(process.exitCode ?? 0);

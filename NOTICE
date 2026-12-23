@@ -76,3 +76,12 @@ Built on
 
 PixelRoll was bootstrapped from Sourceplane's cirrus baseline. Its
 third-party dependencies (pnpm-lock.yaml) are under their own licences.
+
+
+Fonts
+=====
+
+  Mona Sans (https://github.com/github/mona-sans), Copyright 2022 The Mona
+  Sans Project Authors, with Reserved Font Name "Mona". SIL Open Font License
+  1.1, in apps/android/OFL.txt. apps/android/app/src/main/res/font/mona_sans.ttf
+  is the variable font of github.com/google/fonts (ofl/monasans), unchanged.

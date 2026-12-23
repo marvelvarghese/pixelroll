@@ -19,7 +19,7 @@ import { fakeS3 } from "../../../storage-adapters/src/fakes/s3";
 // providers, and Google's consent page. `tests/web-console-next/browser` runs
 // it; the pictures are drawn here, so there are no real people's photos in it.
 //
-//   PORT=8790 SCENE=demo|empty|large [PHOTOS=50000] node dist/console-stack.mjs
+//   PORT=8790 SCENE=demo|empty|large [PHOTOS=50000] [S3_URL=http://127.0.0.1:9000] node dist/console-stack.mjs
 
 const PORT = Number(process.env.PORT ?? 8790);
 const CONSOLE = process.env.CONSOLE_URL ?? "http://localhost:3001";
@@ -45,6 +45,8 @@ const PEOPLE = [
   { id: "usr_viewer", email: "lin@example.com", name: "Lin Wei", role: "viewer" },
 ];
 
+/** Past the storage in memory, to a real server. */
+const outside = globalThis.fetch;
 const w = await placementWorld();
 const env = w.env;
 const platform = env.PLATFORM_DB as D1Database;
@@ -68,7 +70,16 @@ const BILLING_WORKER = { fetch: async () => Response.json({ data: { orgId: ORG, 
 env.MEMBERSHIP_WORKER = worker(membership, { ENVIRONMENT: "local", PLATFORM_DB: platform, POLICY_WORKER, BILLING_WORKER, SOLO_MODE,
   PHOTOS_WORKER: { fetch: (u: string, i?: RequestInit) => photosRoute(new Request(u, i), env as never, waiting) } as unknown as Fetcher,
 });
-env.INTEGRATIONS_WORKER = worker(custody, {
+/**
+ * With S3_URL (http://127.0.0.1:9000), a connection to https://minio.test is one to
+ * that server: custody takes https only, and a phone sends to it directly.
+ */
+const S3_URL = process.env.S3_URL;
+const local = async (r: Request, e: never) => {
+  const res = await custody(r, e);
+  return S3_URL ? new Response((await res.text()).replaceAll("https://minio.test", S3_URL), res) : res;
+};
+env.INTEGRATIONS_WORKER = worker(local, {
   ENVIRONMENT: "local", PLATFORM_DB: platform, STORAGE_CREDENTIALS_KEY: "a".repeat(64), PUBLIC_API_URL: `http://localhost:${PORT}`, CONSOLE_URL: CONSOLE,
   GOOGLE_DRIVE_CLIENT_ID: "local", GOOGLE_DRIVE_CLIENT_SECRET: "local",
 });
@@ -81,6 +92,7 @@ const slow = { ms: 0 };
 globalThis.fetch = (async (u: string, i?: RequestInit) => {
   const url = new URL(String(u));
   if (slow.ms) await new Promise((r) => setTimeout(r, slow.ms));
+  if (S3_URL && url.origin === S3_URL) return outside(String(u), { ...i, ...(i?.body ? { duplex: "half" } : {}) } as RequestInit);
   if (url.host === "oauth2.googleapis.com") return Response.json({ access_token: "ya29", refresh_token: "1//x", expires_in: 3600, scope: "https://www.googleapis.com/auth/drive.file openid email", id_token: `x.${Buffer.from(JSON.stringify({ email: "asha@example.com" })).toString("base64url")}.x` });
   if (url.host.endsWith("googleapis.com")) {
     if (i?.method === "POST" && url.pathname === "/drive/v3/files") {

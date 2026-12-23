@@ -1,0 +1,12 @@
+{
+  "name": "@saas/android",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/check.mjs",
+    "typecheck": "node scripts/check.mjs",
+    "lint": "node scripts/check.mjs",
+    "test": "node --test scripts/check.test.mjs"
+  }
+}

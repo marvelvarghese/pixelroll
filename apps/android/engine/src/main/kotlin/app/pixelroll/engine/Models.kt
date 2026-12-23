@@ -1,0 +1,112 @@
+package app.pixelroll.engine
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+
+// The shapes of packages/contracts (auth.ts, photos.ts, membership.ts) that the
+// app reads. Only what it uses; a field it does not know is passed over.
+
+@Serializable data class User(val id: String, val email: String, val displayName: String? = null, val lastOrgSlug: String? = null)
+@Serializable data class LoginStarted(val challengeId: String, val expiresAt: String? = null)
+@Serializable data class SignedIn(val token: String, val expiresAt: String, val user: User)
+@Serializable data class Provider(val id: String, val displayName: String)
+@Serializable data class Providers(val providers: List<Provider>)
+@Serializable data class Org(val id: String, val name: String, val slug: String)
+@Serializable data class Orgs(val organizations: List<Org> = emptyList())
+
+@Serializable data class Library(val id: String, val name: String, val role: String, val homeConnectionId: String? = null, val encryption: JsonElement? = null)
+@Serializable data class Setup(val libraries: List<Library>)
+
+@Serializable data class Copies(val verified: Int, val wanted: Int, val reason: String? = null)
+
+@Serializable
+data class Asset(
+    val id: String,
+    val libraryId: String,
+    val ownerId: String,
+    val kind: String,
+    val mime: String,
+    val sizeBytes: Long,
+    val originalName: String? = null,
+    val takenAt: String,
+    val width: Int? = null,
+    val height: Int? = null,
+    val durationMs: Long? = null,
+    val favourite: Boolean = false,
+    val visibility: String = "timeline",
+    val trashedAt: String? = null,
+    val replicaState: String,
+    val copies: Copies,
+    val thumbnail: String = "pending",
+    val playback: String? = null,
+    val motion: Boolean = false,
+)
+
+@Serializable data class UploadedAsset(val asset: Asset, val duplicate: Boolean = false)
+
+@Serializable
+data class NewUpload(
+    val filename: String,
+    val type: String?,
+    val sizeBytes: Long,
+    val checksum: String,
+    val takenAt: String,
+    val folder: String? = null,
+    val deviceId: String? = null,
+    val deviceAssetId: String? = null,
+)
+
+@Serializable data class UploadError(val code: String, val message: String)
+
+@Serializable
+data class Upload(
+    val id: String,
+    val state: String,
+    val sizeBytes: Long,
+    val partBytes: Long,
+    val receivedBytes: Long,
+    val parts: List<Int>? = null,
+    val direct: Boolean = false,
+    val sendBytes: Long = 0,
+    val error: UploadError? = null,
+    val asset: Asset? = null,
+    val duplicate: Boolean = false,
+) {
+    val partCount: Int get() = ((sizeBytes + partBytes - 1) / partBytes).toInt()
+    fun partEnd(n: Int): Long = minOf(sizeBytes, n * partBytes)
+    /** Bytes the storage has, in whichever order they came. */
+    val held: Long get() = parts?.sumOf { partEnd(it) - (it - 1) * partBytes } ?: receivedBytes
+}
+
+@Serializable data class Started(val duplicate: Boolean, val upload: Upload? = null, val asset: Asset? = null)
+@Serializable data class PartLink(val n: Int, val url: String)
+@Serializable data class Links(val kind: String, val parts: List<PartLink> = emptyList(), val url: String? = null, val sendBytes: Long = 0)
+
+@Serializable data class Replicas(val underReplicated: Int, val lastCopy: Int, val lost: Int)
+@Serializable data class Health(val status: String, val replicas: Replicas? = null)
+
+@Serializable
+data class Connection(
+    val id: String,
+    val provider: String,
+    val label: String,
+    val account: String? = null,
+    val role: String,
+    val state: String,
+    val breakerReason: String? = null,
+    val usedBytes: Long? = null,
+    val quotaUsed: Long? = null,
+    val quotaTotal: Long? = null,
+    val capBytes: Long? = null,
+    val nearlyFull: Boolean = false,
+)
+
+@Serializable data class NewConnection(val provider: String, val label: String, val role: String, val credentials: Map<String, String>)
+
+@Serializable data class AssetList(val data: List<Asset>, val meta: Meta = Meta()) { @Serializable data class Meta(val cursor: String? = null) }
+@Serializable data class Change(val kind: String, val id: String? = null, val op: String? = null, val asset: Asset? = null)
+@Serializable data class Changes(val changes: List<Change>, val cursor: String, val more: Boolean = false, val reset: Boolean = false)
+
+@Serializable internal data class Envelope<T>(val data: T)
+@Serializable internal data class Failure(@SerialName("error") val error: Body? = null) { @Serializable data class Body(val code: String = "unknown", val message: String = "") }

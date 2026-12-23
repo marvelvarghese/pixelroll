@@ -1,0 +1,206 @@
+package app.pixelroll.android.ui
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import app.pixelroll.android.App
+import app.pixelroll.android.R
+import app.pixelroll.android.backup.Backup
+import app.pixelroll.android.data.Access
+import app.pixelroll.android.data.Folder
+import app.pixelroll.android.data.LocalThumb
+import app.pixelroll.android.data.Phone
+import app.pixelroll.engine.Api
+import app.pixelroll.engine.ApiError
+import coil3.compose.AsyncImage
+import java.text.NumberFormat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** What is said when a request failed; the server's own words are for logs. */
+fun wordsFor(e: Exception): Int = when {
+    e is CancellationException -> throw e
+    e is ApiError && e.status < 500 -> R.string.went_wrong
+    e is ApiError -> R.string.went_wrong
+    else -> R.string.no_network
+}
+
+@Composable
+fun SignIn(app: App) {
+    var step by rememberSaveable { mutableStateOf("welcome") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var challenge by rememberSaveable { mutableStateOf("") }
+    var server by rememberSaveable { mutableStateOf(app.prefs.server) }
+    var wrong by remember { mutableStateOf<Int?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun go(what: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        wrong = null
+        scope.launch {
+            try { what() } catch (e: Exception) { wrong = if (e is ApiError && step == "code") R.string.wrong_code else wordsFor(e) } finally { busy = false }
+        }
+    }
+    fun start() = go {
+        challenge = app.api.loginStart(email.trim()).challengeId
+        code = ""
+        step = "code"
+    }
+    fun finish() = go {
+        val s = app.api.loginComplete(challenge, code.trim())
+        val p = app.prefs
+        // The first requests need the session, and nothing is shown until they are answered.
+        p.session = s.token
+        try {
+            val orgs = app.api.organizations()
+            val org = orgs.find { it.slug == s.user.lastOrgSlug } ?: orgs.first()
+            val setup = app.api.setup(org.id)
+            p.org = org.id
+            p.library = (setup.libraries.firstOrNull { it.role == "owner" && it.encryption == null } ?: setup.libraries.firstOrNull { it.role != "viewer" && it.encryption == null })?.id
+            p.hasStorage = app.api.connections(org.id).any { it.state != "removed" }
+            p.name = s.user.displayName
+            p.email = s.user.email
+        } catch (e: Exception) {
+            p.signOut()
+            throw e
+        }
+    }
+
+    Page(
+        "", if (step == "welcome") null else ({ step = "welcome"; wrong = null }),
+        bottom = {
+            wrong?.let { Text(stringResource(it), Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.error) }
+            when (step) {
+                "welcome" -> {
+                    Main(stringResource(R.string.continue_email)) { step = "email" }
+                    Quiet(stringResource(R.string.own_server)) { step = "server" }
+                }
+                "server" -> Main(stringResource(R.string.done)) {
+                    val at = server.trim().trimEnd('/')
+                    if (runCatching { Api(at, app.http) { null } }.isFailure) wrong = R.string.bad_server else { app.prefs.server = at; step = "email" }
+                }
+                "email" -> Main(stringResource(R.string.send_code), !busy && email.contains('@')) { start() }
+                else -> {
+                    Main(stringResource(R.string.sign_in), !busy && code.isNotBlank()) { finish() }
+                    Quiet(stringResource(R.string.other_email)) { step = "email"; wrong = null }
+                }
+            }
+        },
+    ) {
+        Row(Modifier.padding(horizontal = EDGE, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.ic_note), null, Modifier.size(34.dp), colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary))
+            Text(stringResource(R.string.app_name), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+        }
+        val field = Modifier.fillMaxWidth().padding(horizontal = EDGE).imePadding()
+        when (step) {
+            "welcome" -> Title(stringResource(R.string.welcome))
+            "server" -> OutlinedTextField(server, { server = it }, field, label = { Text(stringResource(R.string.server)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            "email" -> OutlinedTextField(
+                email, { email = it }, field.semantics { contentType = ContentType.EmailAddress }, label = { Text(stringResource(R.string.email)) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { start() }),
+            )
+            else -> {
+                Text(stringResource(R.string.code_sent, email.trim()), Modifier.padding(horizontal = EDGE, vertical = 8.dp))
+                OutlinedTextField(
+                    code, { code = it }, field.semantics { contentType = ContentType.SmsOtpCode }, label = { Text(stringResource(R.string.code)) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { finish() }),
+                )
+            }
+        }
+    }
+}
+
+/** What to ask for: the photos, their place, and that a backup may show itself. */
+val PHOTO_PERMISSIONS: Array<String> = when {
+    Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED, Manifest.permission.ACCESS_MEDIA_LOCATION)
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.ACCESS_MEDIA_LOCATION)
+    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.ACCESS_MEDIA_LOCATION)
+}
+
+@Composable
+fun FirstBackup(app: App, done: () -> Unit) {
+    val phone = remember { Phone(app) }
+    var access by remember { mutableStateOf(phone.access()) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { access = phone.access() }
+    Page(
+        "", null,
+        bottom = {
+            if (access == Access.NONE) Main(stringResource(R.string.allow)) { ask.launch(PHOTO_PERMISSIONS) }
+            else Main(stringResource(R.string.start), app.prefs.folders.isNotEmpty()) {
+                app.prefs.backup = true
+                Backup.plan(app)
+                Backup.soon(app)
+                done()
+            }
+            Quiet(stringResource(R.string.not_now)) { done() }
+        },
+    ) {
+        Title(stringResource(R.string.back_up_phone), if (access == Access.NONE) stringResource(R.string.needs_photos) else null)
+        if (access != Access.NONE) {
+            if (access == Access.SOME) Line(stringResource(R.string.some_photos), stringResource(R.string.allow_all), Icons.Picture, onClick = { ask.launch(PHOTO_PERMISSIONS) })
+            FolderChoices(app, access)
+            Rule()
+            Choice(stringResource(R.string.only_wifi), app.prefs.wifiOnly) { app.prefs.wifiOnly = it }
+        }
+    }
+}
+
+@Composable
+fun FolderChoices(app: App, access: Access) {
+    val folders by produceState<List<Folder>?>(null, access) {
+        value = withContext(Dispatchers.IO) { Phone(app).folders() }.also { all ->
+            // The camera's is on to begin with.
+            if (app.prefs.folders.isEmpty()) all.firstOrNull { it.name.equals("camera", true) }?.let { app.prefs.folders = setOf(it.id) }
+        }
+    }
+    LaunchedEffect(access) { withContext(Dispatchers.IO) { Backup.look(app) } }
+    folders?.forEach { f ->
+        Choice(
+            f.name.ifEmpty { "/" }, f.id in app.prefs.folders, pluralStringResource(R.plurals.items, f.count, number(f.count)),
+            lead = { AsyncImage(LocalThumb(f.cover, f.coverVideo), null, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) },
+        ) { on -> app.prefs.folders = if (on) app.prefs.folders + f.id else app.prefs.folders - f.id }
+    }
+}
+
+fun number(n: Int): String = NumberFormat.getIntegerInstance().format(n)

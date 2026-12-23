@@ -1,0 +1,151 @@
+package app.pixelroll.engine
+
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.serializer
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+
+/** What PixelRoll refused, by its own code. */
+class ApiError(val status: Int, val code: String, message: String) : IOException(message) {
+    /** Trying again can help. What is refused for good is for the person to hear. */
+    val passing: Boolean
+        get() = status == 429 || status == 408 || status >= 500 ||
+            code in setOf("upload_incomplete", "upload_offset_mismatch", "upload_superseded", "provider_rate_limited", "connection_tripped")
+    val signedOut: Boolean get() = status == 401
+}
+
+val json = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+}
+
+fun httpClient(): OkHttpClient = OkHttpClient.Builder()
+    .connectTimeout(20, TimeUnit.SECONDS)
+    .readTimeout(120, TimeUnit.SECONDS)
+    .writeTimeout(120, TimeUnit.SECONDS)
+    .build()
+
+/** Runs a call that ends with the coroutine it is in. */
+suspend fun Call.await(): Response = suspendCancellableCoroutine { c: CancellableContinuation<Response> ->
+    c.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) = c.resumeWithException(e)
+        override fun onResponse(call: Call, response: Response) = c.resume(response) { _, r, _ -> r.close() }
+    })
+}
+
+/**
+ * PixelRoll's API, as far as the app needs it. The session goes to this server
+ * and nowhere else: the requests to a person's own storage are made elsewhere,
+ * without it.
+ */
+class Api(server: String, val http: OkHttpClient, private val session: () -> String?) {
+    val base = server.trimEnd('/').toHttpUrl()
+
+    init {
+        require(base.isHttps || base.host in LOCAL) { "Only https" }
+    }
+
+    fun url(path: String): String = base.newBuilder().encodedPath("/").build().toString().trimEnd('/') + path
+
+    suspend fun <T> call(method: String, path: String, type: KSerializer<T>, body: RequestBody? = null, headers: Map<String, String> = emptyMap()): T =
+        raw(method, path, body, headers) { json.decodeFromString(type, it) }
+
+    suspend fun <T> raw(method: String, path: String, body: RequestBody? = null, headers: Map<String, String> = emptyMap(), read: (String) -> T): T {
+        val request = Request.Builder().url(url(path)).method(method, body ?: if (method in NEEDS_BODY) EMPTY else null)
+        session()?.let { request.header("authorization", "Bearer $it") }
+        headers.forEach { (k, v) -> request.header(k, v) }
+        http.newCall(request.build()).await().use { res ->
+            val text = res.body.string()
+            if (res.isSuccessful) return read(text)
+            val error = runCatching { json.decodeFromString(Failure.serializer(), text).error }.getOrNull()
+            throw ApiError(res.code, error?.code ?: "http_${res.code}", error?.message ?: "The server answered ${res.code}")
+        }
+    }
+
+    private suspend inline fun <reified T> get(path: String): T = call("GET", path, Envelope.serializer(serializer<T>())).data
+    private suspend inline fun <reified T> send(method: String, path: String, body: RequestBody? = null, headers: Map<String, String> = emptyMap()): T =
+        call(method, path, Envelope.serializer(serializer<T>()), body, headers).data
+
+    // Signing in
+
+    suspend fun loginStart(email: String): LoginStarted = send("POST", "/v1/auth/login/start", fields("email" to email))
+    suspend fun loginComplete(challengeId: String, code: String): SignedIn = send("POST", "/v1/auth/login/complete", fields("challengeId" to challengeId, "code" to code))
+    suspend fun logout() { raw("POST", "/v1/auth/logout") { } }
+    suspend fun providers(): List<Provider> = get<Providers>("/v1/auth/oauth/providers").providers
+    suspend fun organizations(): List<Org> = get<Orgs>("/v1/organizations").organizations
+
+    // Libraries and storage
+
+    /** Makes the photo service's own record of the workspace, or finds it. */
+    suspend fun setup(org: String): Setup = send("POST", "${at(org)}/photos/tenants")
+    suspend fun connections(org: String): List<Connection> = get("${at(org)}/storage/connections")
+    suspend fun health(org: String): Health = get("${at(org)}/storage/health")
+    suspend fun connect(org: String, input: NewConnection): Connection =
+        send("POST", "${at(org)}/storage/connections", json.encodeToString(NewConnection.serializer(), input).toRequestBody(JSON))
+
+    // Photos
+
+    suspend fun changes(org: String, since: String): Changes = get("${at(org)}/photos/changes?since=${enc(since)}")
+    suspend fun search(org: String, libraryId: String, filter: JsonObject, cursor: String?): AssetList {
+        val body = buildJsonObject {
+            put("libraryId", libraryId)
+            put("limit", 500)
+            filter.forEach { (k, v) -> put(k, v) }
+            cursor?.let { put("cursor", it) }
+        }
+        return call("POST", "${at(org)}/photos/search", AssetList.serializer(), body.toString().toRequestBody(JSON))
+    }
+    suspend fun trash(org: String, ids: List<String>) { raw("POST", "${at(org)}/photos/assets:trash", ids(ids)) { } }
+    suspend fun favourite(org: String, ids: List<String>, on: Boolean) {
+        val body = buildJsonObject { put("assetIds", json.encodeToJsonElement(ListSerializer(serializer<String>()), ids)); put("favourite", on) }
+        raw("POST", "${at(org)}/photos/assets:update", body.toString().toRequestBody(JSON)) { }
+    }
+    fun file(org: String, assetId: String, part: String): String = url("${at(org)}/photos/assets/${enc(assetId)}/$part")
+
+    // Uploads
+
+    suspend fun uploadWhole(org: String, library: String, body: RequestBody, headers: Map<String, String>): UploadedAsset =
+        send("POST", "${at(org)}/photos/libraries/${enc(library)}/assets", body, headers)
+    suspend fun uploadStart(org: String, library: String, file: NewUpload): Started =
+        send("POST", "${at(org)}/photos/libraries/${enc(library)}/uploads", json.encodeToString(NewUpload.serializer(), file).toRequestBody(JSON))
+    suspend fun upload(org: String, id: String): Upload = get("${at(org)}/photos/uploads/${enc(id)}")
+    suspend fun uploadLinks(org: String, id: String, parts: List<Int>): Links =
+        send("POST", "${at(org)}/photos/uploads/${enc(id)}/links", """{"parts":$parts}""".toRequestBody(JSON))
+    suspend fun uploadSend(org: String, id: String, offset: Long, bytes: RequestBody): Upload =
+        send("PUT", "${at(org)}/photos/uploads/${enc(id)}/content?offset=$offset", bytes)
+    suspend fun uploadComplete(org: String, id: String, checksum: String): Upload =
+        send("POST", "${at(org)}/photos/uploads/${enc(id)}:complete", fields("checksum" to checksum))
+
+    companion object {
+        /** A PixelRoll on this machine, for tests; an emulator's name for it too. */
+        private val LOCAL = setOf("localhost", "127.0.0.1", "10.0.2.2")
+        private val NEEDS_BODY = setOf("POST", "PUT", "PATCH")
+        private val EMPTY = ByteArray(0).toRequestBody()
+        val JSON = "application/json".toMediaType()
+        fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+        private fun at(org: String) = "/v1/organizations/${enc(org)}"
+        private fun fields(vararg f: Pair<String, String>): RequestBody = JsonObject(f.associate { it.first to JsonPrimitive(it.second) }).toString().toRequestBody(JSON)
+        private fun ids(ids: List<String>): RequestBody = buildJsonObject { put("assetIds", json.encodeToJsonElement(ListSerializer(serializer<String>()), ids)) }.toString().toRequestBody(JSON)
+    }
+}
