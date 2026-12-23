@@ -17,7 +17,9 @@ export type StorageEvent =
   | "storage.connection.reconnected"
   | "storage.connection.drained"
   | "storage.connection.removed"
-  | "storage.transfer.requested";
+  | "storage.transfer.requested"
+  | "storage.agent.paired"
+  | "storage.agent.revoked";
 
 const id = (): string => crypto.randomUUID().replace(/-/g, "");
 
@@ -26,6 +28,7 @@ export async function audit(
   env: Env,
   ctx: TenantContext,
   type: StorageEvent,
+  /** What it is about: a connection, or a home agent. */
   connection: { id: string; label: string; provider: string },
   description: string,
   opts: { actor?: { type: string; id: string }; requestId?: string; payload?: Record<string, unknown> } = {},
@@ -43,7 +46,7 @@ export async function audit(
         actorType: opts.actor?.type ?? "system",
         actorId: opts.actor?.id ?? "storage-hub-worker",
         orgId: org,
-        subjectKind: "storage_connection",
+        subjectKind: connection.id.startsWith("agt_") ? "home_agent" : "storage_connection",
         subjectId: connection.id,
         requestId: opts.requestId ?? `hub_${id()}`,
         payload: { label: connection.label, provider: connection.provider, ...opts.payload },
