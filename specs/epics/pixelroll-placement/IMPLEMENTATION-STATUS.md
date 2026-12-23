@@ -5,8 +5,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXP0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXP1 — Policy engine and strategies | Built; not yet on stage | |
-| PXP2 — PoolLedger at full breadth | Built; not yet on stage | |
+| PXP1 — Policy engine and strategies | Shipped 2026-12-23; never run with a real storage connection | [#64](https://github.com/marvelvarghese/pixelroll/pull/64) |
+| PXP2 — PoolLedger at full breadth | Shipped 2026-12-23; never run with a real storage connection | [#64](https://github.com/marvelvarghese/pixelroll/pull/64) |
 | PXP3 — Scrub and repair | Built; not yet on stage | |
 | PXP4 — Drain, rebalance and trash | Built; not yet on stage | |
 | PXP5 — Protection: Object Lock, erasure coding, encryption | Built; not yet on stage | |
@@ -39,6 +39,11 @@ The arithmetic of the shards was tried with every choice of k shards for six cod
 The encryption was tried against Google's Tink for Go in both directions, for files up to 3.5 MB and at each edge of a piece; three files Tink made are kept as test vectors. A second implementation (`packages/sdk/decrypt-photos.mjs`) restores photos from the recovery key alone. The SDK also ran in Chromium: keys, 50 MB there and back, thumbnails. A test looks for the photo, its name, its place, the passphrase and the key in every request, file and row, and finds none.
 
 Moving a file inside a service ran against MinIO, WsgiDAV and Azurite (with the account's key and with a container's token), on this machine and in the storage conformance workflow. Object Lock ran against MinIO, in both modes. For moving a file, Google Drive, Dropbox, OneDrive, Box and pCloud were tried only as our own fakes.
+
+**On stage and prod (2026-12-23), PXP1 and PXP2:**
+- Seen: the deploy and its migration lanes passed for both, and both answer as healthy. On stage, `tests/photos-worker/stage/placement.mjs` signed in as the test user: the routes for pools, policies, dry runs, repairs, storage health and a library's policy answer from the new tables, and the planner keeps copies apart. The same script failed on them before the deploy.
+- **Not looked at:** the tables on prod, and the keeper's own logs on either. On prod nobody signed in, so its new routes were only seen to refuse a request without a session. That the keeper runs without errors there is not shown.
+- Not possible yet: anything with a photo that is stored, for want of a storage connection.
 
 ## Open for the owner
 - **Real accounts.** Stage has no storage connection, so none of this has run against a real provider. With two connections there: add photos, mark a third connection as backup, and see storage health count no photo short and each photo show one more copy.
