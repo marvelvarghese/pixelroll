@@ -10,6 +10,8 @@
 
 `API_URL=https://… node tests/photos-worker/stage/uploads.mjs [group]` does it for large uploads, the resumable-upload draft and camera folders, and checks that the internal routes are closed to the outside. It changes nothing. On prod, where the test user cannot sign in, `OUTSIDE_ONLY=1` asks only the last.
 
+`API_URL=https://… node tests/photos-worker/stage/imports.mjs [group]` does it for imports: what can be imported from, and every refusal that needs no storage. With `OUTSIDE_ONLY=1` it signs nobody in and asks only that nobody gets in, so it runs on prod too.
+
 ## Large uploads in Cloudflare's runtime
 
 `node tests/photos-worker/e2e/uploads.mjs [--size-mb 200] [--case direct|closed|killed|worker|dav|draft|tus|camera]` runs photos-worker and storage-hub-worker in workerd, with Chromium in front and real servers behind: a file sent straight to a bucket, to a bucket closed to web pages, after the browser was killed, through PixelRoll, to WebDAV, and by two clients of the resumable-upload draft that are not ours. It checks that what is stored is the same byte for byte. It needs:
