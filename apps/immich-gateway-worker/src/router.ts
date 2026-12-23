@@ -2,7 +2,8 @@ import { requireMember } from "./access.js";
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 import { handleServer, handleServers, handleSessions, SERVER_RE, SERVERS_RE, SESSIONS_RE, type Asker } from "./servers.js";
-import { handleSurface, SURFACE_RE } from "./immich/surface.js";
+import { CUSTOM_HOSTNAME_RE, handleCustomHostname } from "./hostnames.js";
+import { handleHost, handleSurface, SURFACE_RE } from "./immich/surface.js";
 import "./immich/groups.js";
 import "./immich/assets.js";
 import "./immich/sync.js";
@@ -14,7 +15,8 @@ import { API_KEYS_RE, APP_PASSWORDS_RE, handleApiKeys, handleAppPasswords, handl
  * The hostname api-edge uses on its service binding (photos-facade.ts). This
  * Worker also has a public address, where anyone can send any header, so the
  * `x-actor-*` headers count only on a request that came over the binding. A
- * public request cannot carry this hostname: Cloudflare routes by it.
+ * public request cannot carry this hostname: Cloudflare routes by it, and no
+ * server can be given it (`hostnameOf` in hostnames.ts).
  */
 const EDGE_HOSTNAME = "immich-gateway.internal";
 
@@ -32,6 +34,8 @@ export async function route(request: Request, env: Env): Promise<Response> {
 
   // Platform routes: only through api-edge, which sets the actor.
   if (url.hostname !== EDGE_HOSTNAME) {
+    // A server at a hostname of its own.
+    if (url.pathname.startsWith("/api/") || url.pathname === "/.well-known/immich") return handleHost(request, env, url);
     return errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);
   }
   const actorId = request.headers.get("x-actor-subject-id");
@@ -44,6 +48,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
     [SERVER_RE, (m, asker) => handleServer(request, env, m[1]!, m[2]!, m[3], asker, requestId)],
     [SESSIONS_RE, (m, asker) => handleSessions(request, env, m[1]!, m[2]!, m[3], asker, requestId)],
     [APP_PASSWORDS_RE, (m, asker) => handleAppPasswords(request, env, m[1]!, m[2]!, m[3], { ...asker, email }, requestId)],
+    [CUSTOM_HOSTNAME_RE, (m, asker) => handleCustomHostname(request, env, m[1]!, m[2]!, asker, requestId)],
     [API_KEYS_RE, (m, asker) => handleApiKeys(request, env, m[1]!, m[2]!, m[3], { ...asker, email }, requestId)],
     [OAUTH_CODES_RE, (m, asker) => handleOAuthCode(request, env, m[1]!, m[2]!, { ...asker, email }, requestId)],
   ];

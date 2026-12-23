@@ -28,6 +28,7 @@ export const CONTROL_TABLES = {
   immich_server_member: ["tenant_id", "server_id", "user_id", "role"],
   immich_server_access: ["server_id", "tenant_id", "everyone", "updated_at"],
   immich_session_device: ["session_id", "tenant_id", "server_id", "user_id", "os", "app_version", "parent_id", "expires_at", "resync"],
+  immich_hostname: ["server_id", "tenant_id", "hostname", "provider_id", "state", "record", "problem", "created_at", "checked_at"],
   immich_session: ["id", "tenant_id", "server_id", "user_id", "token_hash", "device_id", "device_type", "last_seen_at", "created_at"],
   immich_app_password: ["id", "tenant_id", "server_id", "user_id", "email", "label", "password_hash", "created_at", "last_used_at"],
   immich_oauth_code: ["code_hash", "tenant_id", "server_id", "user_id", "email", "redirect_uri", "code_challenge", "expires_at"],

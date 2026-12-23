@@ -68,6 +68,13 @@ spec:
     WIRING_CLOUDFLARE_D1_STAGE: "secret://ws_1VR83ZKC/pixelroll/stage/WIRING_CLOUDFLARE_D1"
     WIRING_CLOUDFLARE_D1_PROD: "secret://ws_1VR83ZKC/pixelroll/prod/WIRING_CLOUDFLARE_D1"
 
+  # Custom hostnames (PXK-3) are off until the owner turns on Cloudflare for
+  # SaaS and seeds all three; an unseeded key is skipped.
+  optionalSecretEnv:
+    IMMICH_HOSTNAMES_ZONE_ID: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/IMMICH_HOSTNAMES_ZONE_ID"
+    IMMICH_HOSTNAMES_TOKEN: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/IMMICH_HOSTNAMES_TOKEN"
+    IMMICH_HOSTNAMES_TARGET: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/IMMICH_HOSTNAMES_TARGET"
+
   subscribe:
     environments:
       - name: dev
@@ -112,6 +119,8 @@ spec:
     wiringComponents: "cloudflare-d1"
     wiringEnvs: "stage,prod"
     wiringFixture: wiring.fixture.json
+    # Pushed to the Worker by the secrets-live step, those that are seeded.
+    runtimeSecrets: "IMMICH_HOSTNAMES_ZONE_ID,IMMICH_HOSTNAMES_TOKEN,IMMICH_HOSTNAMES_TARGET"
     installCommand: pnpm install --frozen-lockfile
     buildCommand: pnpm exec turbo run build --filter=@saas/immich-gateway-worker
     typecheckCommand: pnpm exec turbo run typecheck --filter=@saas/immich-gateway-worker

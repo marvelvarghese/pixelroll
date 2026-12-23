@@ -93,6 +93,13 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "5e020390dc6d20b236d4a8b3b60bb3b65580458a501ce817ba4050e2021b056d",
       description: "Devices signed in to a virtual Immich server: system, app version, expiry, and whether to sync again",
     },
+    {
+      id: "photos_control_062_immich_hostnames",
+      context: "photos",
+      path: "photos-control/062_immich_hostnames/up.sql",
+      checksum: "1ec4dac10164240d10b5b81758d091dfc349605a49300ef5517bbdea2de8095e",
+      description: "A hostname of its owner's for a virtual Immich server",
+    },
   ],
 };
 

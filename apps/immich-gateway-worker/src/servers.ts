@@ -2,6 +2,7 @@ import { controlScope, ensureLibrary, newId, resolveTenant, viewerOf, type Contr
 import { standingOf } from "./access.js";
 import type { Env } from "./env.js";
 import { audit } from "./events.js";
+import { dropHostname, hostnameFor, hostnamesConfig, type HostnameWire } from "./hostnames.js";
 import { errorResponse, successResponse } from "./http.js";
 import { endSessions } from "./immich/auth.js";
 import { forEveryone, signOut } from "./server-access.js";
@@ -41,6 +42,10 @@ export interface ImmichServerWire {
   libraryIds: string[];
   /** The same libraries; a name only for those the asker is in. */
   libraries: { id: string; name: string | null }[];
+  /** A domain of its owner's, where there is one; for those who may change it. */
+  customHostname?: HostnameWire | null;
+  /** Whether one can be added here at all. */
+  customHostnames: boolean;
   /** The asker may change this server. */
   canManage: boolean;
   createdAt: string;
@@ -75,7 +80,10 @@ export interface Asker {
   manager: boolean;
 }
 
-export function serverUrl(env: Env, slug: string): string {
+/** Where the app finds a server: at its owner's domain, else under ours, else by a path. */
+export function serverUrl(env: Env, slug: string, own?: HostnameWire | null): string {
+  if (own?.state === "active") return `https://${own.hostname}`;
+  if (env.SERVERS_DOMAIN) return `https://${slug}.${env.SERVERS_DOMAIN}`;
   return `${(env.PUBLIC_GATEWAY_URL ?? "").replace(/\/+$/, "")}/s/${slug}`;
 }
 
@@ -86,13 +94,14 @@ export function slugFrom(name: string): string {
 async function wire(env: Env, ctx: TenantContext, r: Row, asker: Asker): Promise<ImmichServerWire> {
   const c = controlScope(env, ctx);
   const at = { server_id: r.id };
-  const [libs, everyone, viewer, chosen, known, devices] = await Promise.all([
+  const [libs, everyone, viewer, chosen, known, devices, own] = await Promise.all([
     c.select<{ library_id: string }>("immich_server_library", at, { columns: ["library_id"], orderBy: [["as_default", "desc"], ["library_id", "asc"]] }),
     forEveryone(c, r.id),
     viewerOf(env, ctx),
     asker.manager ? c.select<{ user_id: string; role: "admin" | "user" }>("immich_server_member", at, { orderBy: [["user_id", "asc"]] }) : [],
     asker.manager ? c.select<{ user_id: string; email: string }>("immich_user", at, { columns: ["user_id", "email"], orderBy: [["user_id", "asc"]] }) : [],
     asker.manager ? c.count("immich_session", at) : 0,
+    hostnameFor(env, c, r.id),
   ]);
   const ids = libs.map((l) => l.library_id);
   const names = new Map((await c.select<{ id: string; name: string }>("photos_library", { id: { in: ids.filter((id) => viewer.libraries.has(id)) } }, { columns: ["id", "name"] })).map((l) => [l.id, l.name]));
@@ -105,15 +114,16 @@ async function wire(env: Env, ctx: TenantContext, r: Row, asker: Asker): Promise
     id: r.id,
     name: r.name,
     slug: r.slug,
-    url: serverUrl(env, r.slug),
+    url: serverUrl(env, r.slug, own),
     state: r.state === "paused" ? "paused" : "active",
     appVersion: r.app_major_pinned,
     access: everyone ? "everyone" : "members",
     libraryIds: ids,
     libraries: ids.map((id) => ({ id, name: names.get(id) ?? null })),
+    customHostnames: hostnamesConfig(env) !== null,
     canManage: asker.manager,
     createdAt: new Date(r.created_at).toISOString(),
-    ...(asker.manager ? { members, devices } : {}),
+    ...(asker.manager ? { members, devices, customHostname: own } : {}),
   };
 }
 
@@ -279,6 +289,7 @@ export async function handleServer(request: Request, env: Env, org: string, id: 
   if (!asker.manager) return forbidden(requestId);
   const now = Date.now();
   if (request.method === "DELETE") {
+    await dropHostname(env, ctx, id);
     // Rows and the name only; assets, albums, replicas and libraries stay.
     await c.atomically([
       ...signOut(c, id),

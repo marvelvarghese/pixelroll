@@ -1,5 +1,5 @@
 import { IMMICH_OPERATIONS, type ImmichOperation } from "@saas/contracts/immich-operations";
-import { immichServerBySlug, type ImmichServerRow, type TenantContext } from "@saas/photos-db";
+import { immichServerByHostname, immichServerBySlug, type ImmichServerRow, type TenantContext } from "@saas/photos-db";
 import type { Env } from "../env.js";
 import { ImmichError, immichError } from "./http.js";
 import { nativeFailure, NativeError } from "./native.js";
@@ -70,13 +70,26 @@ function find(method: string, path: string): { route: Route; params: Record<stri
 // The liveness probe: the app calls it to check an address.
 on("GET", "/server/ping", () => ({ res: "pong" }));
 
+type Found = Awaited<ReturnType<typeof immichServerBySlug>>;
+
 export async function handleSurface(request: Request, env: Env, slug: string, rest: string): Promise<Response> {
-  const url = new URL(request.url);
   if (!rest.startsWith("/api/")) return immichError(404, "Not found");
-  const found = await immichServerBySlug(env, slug, "immich:anonymous");
+  return serve(request, env, await immichServerBySlug(env, slug, "immich:anonymous"), rest.slice(4));
+}
+
+/** The same, for a server at a hostname of its own: `<slug>.<domain>`, or its owner's. */
+export async function handleHost(request: Request, env: Env, url: URL): Promise<Response> {
+  const host = url.hostname.toLowerCase();
+  const domain = env.SERVERS_DOMAIN && `.${env.SERVERS_DOMAIN.toLowerCase()}`;
+  const found = domain && host.endsWith(domain) ? await immichServerBySlug(env, host.slice(0, -domain.length), "immich:anonymous") : await immichServerByHostname(env, host, "immich:anonymous");
+  if (url.pathname === "/.well-known/immich") return found && request.method === "GET" ? Response.json({ api: { endpoint: "/api" } }) : immichError(404, "Not found");
+  return serve(request, env, found, url.pathname.slice(4));
+}
+
+async function serve(request: Request, env: Env, found: Found, path: string): Promise<Response> {
+  const url = new URL(request.url);
   if (!found) return immichError(404, "No such server");
   if (found.server.state === "paused") return immichError(503, "This server is paused. Ask its owner to resume it.", { "retry-after": "3600" });
-  const path = rest.slice(4);
   const hit = find(request.method, path);
   if (!hit) return immichError(404, `Cannot ${request.method} /api${path}`);
   const { op, handler } = hit.route;

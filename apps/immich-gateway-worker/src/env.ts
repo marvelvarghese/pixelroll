@@ -15,5 +15,15 @@ export interface Env extends ShardEnv {
   PUBLIC_GATEWAY_URL?: string;
   /** The source of this deployment, named by `/api/server/about` (AGPL-3.0 §13, PXO-1). */
   SOURCE_URL?: string;
+  /** The domain servers are under, as `<slug>.<domain>`, once there is one with a route to this Worker. */
+  SERVERS_DOMAIN?: string;
+  /**
+   * Cloudflare for SaaS (PXK-3): the zone custom hostnames are added to, a token
+   * that may only edit them there (SSL and Certificates: Edit), and the name
+   * their owners point a CNAME at. Without all three, custom hostnames are off.
+   */
+  IMMICH_HOSTNAMES_ZONE_ID?: string;
+  IMMICH_HOSTNAMES_TOKEN?: string;
+  IMMICH_HOSTNAMES_TARGET?: string;
   ENVIRONMENT: string;
 }

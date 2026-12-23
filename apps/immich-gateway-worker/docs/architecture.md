@@ -6,6 +6,7 @@
 - `src/immich/surface.ts`: finds the server, then the operation in the pinned API. `packages/contracts/src/immich-operations.ts` (written by `tooling/immich/operations.mjs`) says what each needs, and `signedIn` in `groups.ts` asks it for all of them: a session, an admin, or an API key with the permission.
 - `src/immich/auth.ts`, `sessions.ts`, `keys.ts`: devices and API keys. Tokens and keys are kept as hashes, belong to one server, and are looked up again on every request.
 - `src/events.ts`: the audit trail (`immich.server.*`, `immich.session.*`, `immich.api_key.*`).
-- A server is reached at `PUBLIC_GATEWAY_URL/s/<slug>` until the product has a domain (then `<slug>.<domain>`).
+- A server is reached at `PUBLIC_GATEWAY_URL/s/<slug>` until the product has a domain (`SERVERS_DOMAIN`, then `<slug>.<domain>`), or at a hostname of its owner's.
+- `src/hostnames.ts`: those hostnames, through Cloudflare for SaaS. Off until `IMMICH_HOSTNAMES_ZONE_ID`, `_TOKEN` and `_TARGET` are all set; the self-host guide says how.
 
 Data goes through `@saas/photos-db`; raw D1 calls are a lint error.

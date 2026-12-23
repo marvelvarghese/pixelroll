@@ -153,3 +153,28 @@ export async function immichServerBySlug(env: ShardEnv, slug: string, actorId: s
   const ctx = await contextForTenant(env, server.tenant_id, actorId);
   return ctx ? { server, ctx } : null;
 }
+
+/** A virtual Immich server by the hostname its owner gave it, once Cloudflare says the hostname is proven theirs. */
+export async function immichServerByHostname(env: ShardEnv, hostname: string, actorId: string): Promise<{ server: ImmichServerRow; ctx: TenantContext } | null> {
+  const server = await controlDb(env)
+    .prepare("SELECT s.* FROM immich_hostname h JOIN immich_server s ON s.id = h.server_id AND s.tenant_id = h.tenant_id WHERE h.hostname = ? AND h.state = 'active' AND s.state <> 'deleted'")
+    .bind(hostname)
+    .first<ImmichServerRow>();
+  if (!server) return null;
+  const ctx = await contextForTenant(env, server.tenant_id, actorId);
+  return ctx ? { server, ctx } : null;
+}
+
+/**
+ * Frees a hostname that nobody has a right to keep: its server is deleted, or it
+ * was claimed before `before` and never proven, which would otherwise keep its
+ * real owner out. Whichever workspace had it is not said. Answers what to give
+ * back to Cloudflare, or null when there was nothing to free.
+ */
+export async function freeImmichHostname(env: ShardEnv, hostname: string, before: number): Promise<{ providerId: string | null } | null> {
+  const row = await controlDb(env)
+    .prepare("DELETE FROM immich_hostname WHERE hostname = ?1 AND ((state = 'pending' AND created_at < ?2) OR server_id IN (SELECT id FROM immich_server WHERE state = 'deleted')) RETURNING provider_id")
+    .bind(hostname, before)
+    .first<{ provider_id: string | null }>();
+  return row && { providerId: row.provider_id };
+}
