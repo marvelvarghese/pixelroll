@@ -156,6 +156,24 @@ test("the line about storage says how it is, and never safe where that is not kn
   }
 });
 
+test("until the check has answered, neither the menu nor the settings say safe", async () => {
+  for (const at of ["home", "settings"]) {
+    const page = await open(browser);
+    let answer;
+    await page.route(HEALTH, (r) => (r.request().method() === "OPTIONS" ? r.continue() : void (answer = () => r.continue())));
+    await page.goto(`${AT}/${at}`);
+    await page.getByRole("heading", { level: 1 }).waitFor();
+    for (let i = 0; i < 50 && !answer; i++) await page.waitForTimeout(100);
+    assert.ok(answer, "it was asked");
+    await page.waitForTimeout(500);
+    assert.equal(await page.getByTestId("storage-line").innerText(), "Storage", at);
+    assert.equal(await page.getByText(/safe/i).count(), 0, at);
+    await answer();
+    await page.getByTestId("storage-line").filter({ hasText: /All safe/ }).waitFor();
+    await page.context().close();
+  }
+});
+
 test("where there is no storage, photos lead to it", async () => {
   const page = await open(browser);
   await change(page, CONNECTIONS, () => []);
