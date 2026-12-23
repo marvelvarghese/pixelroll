@@ -1,8 +1,9 @@
-import type { UploadedAsset } from "@saas/contracts/photos";
+import type { EncryptedUpload, UploadedAsset } from "@saas/contracts/photos";
 import { isRawType, isVideoType, typeOf } from "@saas/media";
 import { bucketOf, newId, replicaChecksumKind, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { change } from "./changes.js";
+import { ENCRYPTED_TYPE, encryptedLibraries, readEncryptedUpload } from "./encryption.js";
 import type { Env } from "./env.js";
 import { emit } from "./events.js";
 import { errorResponse } from "./http.js";
@@ -14,7 +15,7 @@ import { monthFolder, originalKey } from "./original-key.js";
 import { PIPELINE } from "./pipeline.js";
 import { askKeeper, short } from "./placement.js";
 import { StorageCallError, storeOriginal, type StoreResult } from "./storage-client.js";
-import { fileDeletes } from "./trash.js";
+import { deleteFiles, erase, fileDeletes } from "./trash.js";
 import { filenameOf, readUpload } from "./upload.js";
 
 // Taking a file in: its copies on the user's storage, its rows, its job. Used
@@ -49,10 +50,11 @@ export interface About {
 }
 
 /** What the request says about its file, or why it cannot be taken. */
-export function aboutOf(headers: Headers, requestId: string, now = Date.now()): About | Response {
+export function aboutOf(headers: Headers, requestId: string, now = Date.now(), encrypted = false): About | Response {
   const declared = headers.get("content-type") ?? "";
-  const name = filenameOf(headers);
-  const mime = typeOf(declared, name);
+  // What an encrypted photo is called, and what type it is, is in its metadata, which only its people can read.
+  const name = encrypted ? null : filenameOf(headers);
+  const mime = encrypted ? ENCRYPTED_TYPE : typeOf(declared, name);
   if (!mime) return errorResponse("unsupported_media_type", `Unsupported type ${declared.split(";")[0]!.slice(0, 100) || "(none)"}`, 415, requestId);
   const taken = Date.parse(headers.get("x-pixelroll-taken-at") ?? "");
   const visibility = headers.get("x-pixelroll-visibility");
@@ -60,10 +62,10 @@ export function aboutOf(headers: Headers, requestId: string, now = Date.now()): 
     mime,
     name,
     takenAt: Number.isFinite(taken) ? taken : now,
-    folder: folderPath(headers.get("x-pixelroll-folder")),
+    folder: encrypted ? null : folderPath(headers.get("x-pixelroll-folder")),
     favourite: headers.get("x-pixelroll-favourite") === "true",
     deviceId: (headers.get("x-pixelroll-device-id") ?? "").slice(0, 128) || null,
-    deviceAssetId: (headers.get("x-pixelroll-device-asset-id") ?? "").slice(0, 256) || null,
+    deviceAssetId: encrypted ? null : (headers.get("x-pixelroll-device-asset-id") ?? "").slice(0, 256) || null,
     ...(visibility === "archive" || visibility === "locked" ? { visibility } : {}),
   };
 }
@@ -81,6 +83,7 @@ export async function sameFile(s: IndexScope, libraryId: string, sha1: string, p
 
 export const isHidden = (a: Pick<AssetRow, "visibility" | "owner_id">, personId: string): boolean => a.visibility === "locked" && a.owner_id !== personId;
 export const HIDDEN = { code: "conflict", message: "This file could not be added to the library" };
+export const SEALED = { code: "encryption_required", message: "This library takes only files that were encrypted with its key" };
 export const hiddenFile = (requestId: string): Response => errorResponse(HIDDEN.code, HIDDEN.message, 409, requestId);
 
 /** The video named for a still by `x-pixelroll-live-video`; null when none is; or a refusal. */
@@ -102,6 +105,11 @@ export interface NewAsset {
   wanted: number;
   /** Why there are fewer copies than wanted, where storage said. */
   reasons?: StoreResult["reasons"];
+  /** Its policy wants one copy locked, or shards: the keeper's work. */
+  lock?: true;
+  shards?: true;
+  /** What came with a file that was encrypted in its owner's app. */
+  encrypted?: EncryptedUpload | null;
   clip: AssetRow | null;
   /** After this moment the file may have been taken away, so no photo is written. */
   until?: number;
@@ -110,24 +118,32 @@ export interface NewAsset {
 /**
  * Writes the rows of a photo whose copies are on storage and proven, and
  * starts its pipeline. When the same file got there first, answers that one;
- * the copies are then the caller's to take away.
+ * the copies are then the caller's to take away, as they are when the library
+ * became encrypted meanwhile and this file is not (`sealed`).
  */
-export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a: NewAsset, requestId: string): Promise<UploadedAsset | "hidden"> {
+export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a: NewAsset, requestId: string): Promise<UploadedAsset | "hidden" | "sealed"> {
   const { about, libraryId, ownerId } = a;
+  const encrypted = a.encrypted ?? null;
   const now = Date.now();
   const verified = a.copies.length;
   const state = verified >= a.wanted ? "ok" : verified === 1 ? "last_copy" : "under";
-  const kind = kindOf(about.mime);
+  const kind = encrypted?.kind ?? kindOf(about.mime);
   if (a.until !== undefined && Date.now() > a.until) throw new Error("too late to record this file");
   try {
     await s.atomically([
       s.insertStatement("photos_asset", {
         id: a.id, library_id: libraryId, owner_id: ownerId, checksum_sha1: a.sha1, kind, mime: about.mime, size_bytes: a.sizeBytes, original_name: about.name,
-        taken_at: about.takenAt, replica_state: state, pipeline_state: "pending", created_at: now, updated_at: now,
+        taken_at: about.takenAt, replica_state: state, pipeline_state: encrypted ? "done" : "pending", created_at: now, updated_at: now,
         device_id: about.deviceId, device_asset_id: about.deviceAssetId, favourite: about.favourite ? 1 : 0,
+        ...(encrypted ? { width: encrypted.width ?? null, height: encrypted.height ?? null, duration_ms: encrypted.durationMs ?? null } : {}),
         ...(about.visibility ? { visibility: about.visibility, archived: about.visibility === "archive" ? 1 : 0 } : {}),
       }),
-      s.insertStatement("photos_job", { asset_id: a.id, kind: PIPELINE, library_id: libraryId, state: "pending", updated_at: now }),
+      ...(encrypted
+        ? [
+            s.insertStatement("photos_asset_encryption", { asset_id: a.id, library_id: libraryId, key_id: encrypted.keyId, file_id: encrypted.fileId, plain_bytes: encrypted.plainBytes, metadata: encrypted.metadata ?? null }),
+            s.insertStatement("photos_asset_media", { asset_id: a.id, library_id: libraryId, still: "icon", reason: "encrypted", processed_at: now }),
+          ]
+        : [s.insertStatement("photos_job", { asset_id: a.id, kind: PIPELINE, library_id: libraryId, state: "pending", updated_at: now })]),
       ...a.copies.map((c) =>
         s.insertStatement("photos_replica", {
           id: newId("rep", now), asset_id: a.id, connection_id: c.connectionId, path: c.path, provider_checksum: c.providerChecksum,
@@ -135,7 +151,7 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
         }),
       ),
       s.insertStatement("photos_asset_folder", { asset_id: a.id, library_id: libraryId, folder: about.folder ?? monthFolder(about.takenAt) }),
-      ...short(s, { id: a.id, library_id: libraryId }, { copies: a.copies, wanted: a.wanted, failed: [], ...(a.reasons ? { reasons: a.reasons } : {}) }, now),
+      ...short(s, { id: a.id, library_id: libraryId }, { copies: a.copies, wanted: a.wanted, failed: [], ...(a.reasons ? { reasons: a.reasons } : {}), ...(a.lock ? { lock: a.lock } : {}), ...(a.shards ? { shards: a.shards } : {}) }, now),
       // A month counts what its timeline shows.
       s.bucketDelta(libraryId, bucketOf(about.takenAt), about.visibility ? 0 : 1),
       change(s, "asset", a.id, "upsert", now, libraryId),
@@ -146,9 +162,15 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
     if (other) return other;
     throw err;
   }
+  if (!encrypted && (await encryptedLibraries(env, ctx, [libraryId])).has(libraryId)) {
+    // The library became encrypted while this was on its way (encryption.ts): it is not kept.
+    await s.update("photos_asset", { id: a.id, trashed_at: null }, { trashed_at: now });
+    await erase(env, ctx, s, [a.id], requestId, Number.MAX_SAFE_INTEGER, now, "leave");
+    return "sealed";
+  }
   if (a.clip) await joinLivePhoto(s, { id: a.id, library_id: libraryId, owner_id: ownerId, kind, mime: about.mime, taken_at: about.takenAt }, a.clip, now);
-  await startPipeline(env, ctx.tenantId, a.id);
-  if (verified < a.wanted) await askKeeper(env, ctx, requestId);
+  if (!encrypted) await startPipeline(env, ctx.tenantId, a.id);
+  if (verified < a.wanted || a.lock || a.shards) await askKeeper(env, ctx, requestId);
   await emit(env, ctx, "photos.asset.created", { kind: "photos_asset", id: a.id }, { assetId: a.id, libraryId, kind }, requestId);
   const [asset] = await assetViews(s, [(await s.first<AssetRow>("photos_asset", { id: a.id }))!]);
   return { asset: asset!, duplicate: false };
@@ -156,11 +178,17 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
 
 /** Stores the request's body as an asset of `ownerId` in a library the caller has checked. */
 export async function storeAsset(request: Request, env: Env, ctx: TenantContext, s: IndexScope, libraryId: string, ownerId: string, requestId: string): Promise<UploadedAsset | Response> {
-  const about = aboutOf(request.headers, requestId);
+  const keyId = (await encryptedLibraries(env, ctx, [libraryId])).get(libraryId) ?? null;
+  const sealed = request.headers.get("x-pixelroll-encryption");
+  if (sealed !== null && keyId === null) return errorResponse("validation_failed", "This library is not encrypted", 400, requestId);
+  const about = aboutOf(request.headers, requestId, Date.now(), keyId !== null);
   if (about instanceof Response) return about;
   const bytes = await readUpload(request, requestId);
   if (bytes instanceof Response) return bytes;
-  const [sha1, sha256] = await Promise.all([sha("SHA-1", bytes), sha("SHA-256", bytes)]);
+  const encrypted = keyId ? readEncryptedUpload(sealed, bytes, keyId) : null;
+  if (typeof encrypted === "string") return errorResponse("encryption_required", encrypted, 400, requestId);
+  // Encrypted twice, one photo is two files: that it is the same is known by its tag.
+  const [sha1, sha256] = await Promise.all([encrypted ? encrypted.duplicateTag : sha("SHA-1", bytes), sha("SHA-256", bytes)]);
   const known = await sameFile(s, libraryId, sha1, ownerId);
   if (known === "hidden") return hiddenFile(requestId);
   if (known) return known;
@@ -168,18 +196,23 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   if (clip instanceof Response) return clip;
 
   const id = newId("ast");
-  const facts = { libraryId, kind: kindOf(about.mime), mime: about.mime, ownerId, takenAt: about.takenAt, favourite: about.favourite };
+  const facts = { libraryId, kind: encrypted?.kind ?? kindOf(about.mime), mime: about.mime, ownerId, takenAt: about.takenAt, favourite: about.favourite };
   let stored;
   try {
-    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, id, originalKey(id, about.takenAt, about.mime), bytes, about.mime, facts, requestId);
+    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, id, `${originalKey(id, about.takenAt, about.mime)}${encrypted ? ".pxe" : ""}`, bytes, about.mime, facts, requestId);
   } catch (err) {
     if (err instanceof StorageCallError) return errorResponse(err.code, err.code === "no_connections" ? "Add a storage connection before uploading" : "Storage did not take the file", err.status, requestId);
     throw err;
   }
   if (stored.copies.length === 0) return errorResponse("under_replicated", "No copy could be written", 502, requestId);
-  const done = await recordAsset(env, ctx, s, { id, libraryId, ownerId, about, sha1, sha256, sizeBytes: bytes.byteLength, copies: stored.copies, wanted: stored.wanted, reasons: stored.reasons, clip }, requestId);
-  if (done !== "hidden" && !done.duplicate) return { ...done, failed: stored.failed };
-  // The same file came twice at once, and the other one is kept.
+  const { lock, shards } = stored;
+  const done = await recordAsset(env, ctx, s, { id, libraryId, ownerId, about, sha1, sha256, sizeBytes: bytes.byteLength, copies: stored.copies, wanted: stored.wanted, reasons: stored.reasons, ...(lock ? { lock } : {}), ...(shards ? { shards } : {}), clip, encrypted }, requestId);
+  if (typeof done !== "string" && !done.duplicate) return { ...done, failed: stored.failed };
+  // The same file came twice at once, and the other one is kept; or the library became encrypted, and this one was not.
   await s.atomically(fileDeletes(s, stored.copies.map((c) => ({ connection_id: c.connectionId, path: c.path, size_bytes: c.sizeBytes })), Date.now()));
+  if (done === "sealed") {
+    await deleteFiles(env, ctx, s, 20, requestId);
+    return errorResponse(SEALED.code, SEALED.message, 409, requestId);
+  }
   return done === "hidden" ? hiddenFile(requestId) : done;
 }

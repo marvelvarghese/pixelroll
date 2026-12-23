@@ -68,7 +68,7 @@ const options = {
     {
       ...worker, name: "hub", modules: [{ type: "ESModule", path: hub }], modulesRoot: dirname(hub), bindings: { ENVIRONMENT: "stage" }, d1Databases: databases,
       serviceBindings: { INTEGRATIONS_WORKER: "edge", MEMBERSHIP_WORKER: "edge" },
-      durableObjects: Object.fromEntries([["POOL_LEDGER", "PoolLedger"], ["CONNECTION_GOVERNOR", "ConnectionGovernor"], ["FILE_INDEXER", "FileIndexer"], ["TRANSFER_QUEUE", "TransferQueue"], ["UPLOAD_SESSION", "UploadSession"]].map(([b, className]) => [b, { className, useSQLite: true }])),
+      durableObjects: Object.fromEntries([["POOL_LEDGER", "PoolLedger"], ["CONNECTION_GOVERNOR", "ConnectionGovernor"], ["FILE_INDEXER", "FileIndexer"], ["TRANSFER_QUEUE", "TransferQueue"], ["PLACEMENT_KEEPER", "PlacementKeeper"], ["UPLOAD_SESSION", "UploadSession"]].map(([b, className]) => [b, { className, useSQLite: true }])),
     },
   ],
 };

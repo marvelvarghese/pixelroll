@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import type { PhotoUpload, StartedUpload, StorageConnection, UploadLinks } from "@saas/contracts/photos";
 import type { StoragePool } from "@saas/contracts/placement";
 import { sampleBytes } from "@saas/storage-adapters/conformance";
+import { groupsFor, MAX_ERASURE_BYTES, place } from "@storage-hub-worker/placement";
 import { TransferQueue } from "@storage-hub-worker/transfer-queue";
-import { data, pass, restoreGlobals } from "./hub-world";
+import { data, errorCode, pass, restoreGlobals } from "./hub-world";
 import { placementWorld } from "./placement-world";
 
 // Large files and placement together: the upload goes where the library's policy
@@ -48,7 +49,9 @@ async function world() {
     for (let i = 0; i < 12; i++) (await w.settle(), pass(5 * 60_000));
   };
   const sha256s = (id: string) => w.rows<{ connection_id: string; sha256: string | null; state: string }>("SELECT connection_id, sha256, state FROM photos_replica WHERE asset_id = ? ORDER BY connection_id", id);
-  return { ...w, start, send, complete, ledger, work, sha256s };
+  /** As where the provider says a SHA-1 of its own (Drive, OneDrive): that proved the file, and nobody read it. */
+  const unread = (id: string) => w.rows("UPDATE photos_replica SET sha256 = NULL WHERE asset_id = ? RETURNING id", id);
+  return { ...w, start, send, complete, ledger, work, sha256s, unread };
 }
 
 it.each([["in one alarm", usual], ["over many", MIB]])("puts a large upload where the policy says, and the keeper makes the other copy, %s", async (_n, from) => {
@@ -66,6 +69,7 @@ it.each([["in one alarm", usual], ["over many", MIB]])("puts a large upload wher
   const done = await w.complete(u);
   expect(done).toMatchObject({ state: "done", asset: { replicaState: "last_copy", copies: { verified: 1, wanted: 2 } } });
   const id = done.asset!.id;
+  await w.unread(id);
   expect([w.ledger().used(nas), w.ledger().used(gd), w.ledger().reserved]).toEqual([body.byteLength, 0, 0]);
   expect(await w.waiting()).toMatchObject([{ asset_id: id, held: 1, missing: 1 }]);
 
@@ -97,6 +101,7 @@ it.each([["in one alarm", usual], ["over many", MIB]])("makes no copy from a fil
   const u = await w.start();
   await w.send(u);
   const { asset } = await w.complete(u);
+  await w.unread(asset!.id);
   // The provider goes on saying the same of it.
   const [key] = w.originals("r2");
   const o = w.buckets.get("r2.test")!.objects.get(key!)!;
@@ -135,4 +140,92 @@ it("gives the space back when an upload is given up, and passes over a storage w
   await w.send(u);
   expect((await w.photos(`/uploads/${u.id}`, { method: "DELETE" })).status).toBe(200);
   expect([w.ledger().used(small), w.ledger().used(nas), w.ledger().reserved, w.originals("nas")]).toEqual([0, 0, 0, []]);
+});
+
+describe("a large upload that is to be kept as shards", () => {
+  const sharded = async () => {
+    const w = await world();
+    const cons = [];
+    for (const name of ["a", "b", "c", "d"]) cons.push(await w.bucket(name, "primary"));
+    const pool = await data<StoragePool>(await w.call("/storage/pools", "POST", { name: "All", connectionIds: cons.map((c) => c.id) }));
+    expect((await w.call("/storage/policies", "POST", { name: "P", isDefault: true, rules: [{ match: { any: true }, copies: [], erasure: { pool: pool.id, k: 2, m: 1 } }] })).status).toBe(201);
+    return { ...w, cons };
+  };
+
+  it("is whole in one place first, then in two, then cut, and reads as it was sent", async () => {
+    const w = await sharded();
+    const u = await w.start();
+    await w.send(u);
+    const { asset } = await w.complete(u);
+    await w.unread(asset!.id);
+    expect(await w.waiting()).toMatchObject([{ held: 1, missing: 1 }]);
+    await w.run();
+    await w.work();
+    expect(await w.copies(asset!.id)).toEqual([]);
+    const shards = await w.rows<{ shard_index: number; state: string }>("SELECT shard_index, state FROM photos_shard WHERE asset_id = ? ORDER BY shard_index", asset!.id);
+    expect(shards).toEqual([0, 1, 2].map((i) => ({ shard_index: i, state: "ok" })));
+    expect(await w.rows("SELECT sha256, checksum_sha1 FROM photos_erasure")).toEqual([{ sha256: hash("sha256", body), checksum_sha1: hash("sha1", body) }]);
+    const res = await w.photos(`/assets/${asset!.id}/original`);
+    expect(hash("sha256", new Uint8Array(await res.arrayBuffer()))).toBe(hash("sha256", body));
+    for (const c of w.cons) expect(w.ledger().used(c)).toBe((await w.rows<{ n: number }>("SELECT (SELECT coalesce(sum(size_bytes), 0) FROM photos_shard WHERE connection_id = ?1) + (SELECT coalesce(sum(size_bytes), 0) FROM photos_replica WHERE connection_id = ?1) AS n", c.id))[0]!.n);
+    expect(w.ledger().reserved).toBe(0);
+  });
+
+  it("is not cut from a copy that is no longer what was uploaded", async () => {
+    const w = await sharded();
+    const u = await w.start();
+    await w.send(u);
+    const { asset } = await w.complete(u);
+    await w.unread(asset!.id);
+    for (const b of w.buckets.values()) for (const [k, o] of b.objects) {
+      const bad = new Uint8Array(o.body);
+      bad[9] = (bad[9]! + 1) % 256;
+      b.objects.set(k, { ...o, body: bad });
+    }
+    await w.work();
+    expect(await w.rows("SELECT asset_id FROM photos_erasure")).toEqual([]);
+    expect(await w.copies(asset!.id)).toMatchObject([{ state: "suspect" }]);
+  });
+});
+
+describe("an encrypted library", () => {
+  const seal = (w: { env: Record<string, unknown>; libraryId: string; tenantId: string }) =>
+    (w.env.DB_CONTROL as D1Database).prepare("INSERT INTO photos_library_encryption (library_id, tenant_id, key_id, key_check, kdf, wrapped_key, created_by, created_at, updated_at) VALUES (?, ?, '0123456789abcdef', '00112233445566778899aabbccddeeff', '{}', 'x', 'usr_owner', 1, 1)").bind(w.libraryId, w.tenantId).run();
+
+  it("takes no large file as it is: not from a client, not by the resumable draft, not from a camera folder", async () => {
+    const w = await world();
+    const r2 = await w.bucket("r2", "primary");
+    await seal(w);
+    const start = await w.photos(`/libraries/${w.libraryId}/uploads`, { method: "POST", body: JSON.stringify({ filename: "a.mov", sizeBytes: 5 }) });
+    expect(await errorCode(start)).toEqual([409, "encryption_required"]);
+    const draft = await w.photos(`/libraries/${w.libraryId}/assets`, { method: "POST", headers: { "upload-complete": "?0", "upload-length": "5", "content-length": "0", "content-type": "video/quicktime", "x-pixelroll-filename": "a.mov" } });
+    expect(await errorCode(draft)).toEqual([409, "encryption_required"]);
+    const folder = await w.photos("/camera-folders", { method: "POST", body: JSON.stringify({ connectionId: r2.id, folder: "Camera", libraryId: w.libraryId }) });
+    expect(await errorCode(folder)).toEqual([409, "encryption_required"]);
+    expect([w.ledger().reserved, w.uploads.all.size]).toEqual([0, 0]);
+  });
+
+  it("keeps nothing of one that was on its way when it became encrypted, and its space is given back", async () => {
+    const w = await world();
+    const r2 = await w.bucket("r2", "primary");
+    const u = await w.start();
+    await w.send(u);
+    await seal(w);
+    expect((await w.photos(`/uploads/${u.id}:complete`, { method: "POST", body: JSON.stringify({ checksum: hash("sha1", body) }), headers: { "content-type": "application/json" } })).status).toBe(422);
+    expect(await w.json<PhotoUpload>(`/uploads/${u.id}`)).toMatchObject({ state: "failed", error: { code: "encryption_required" } });
+    await w.settle();
+    expect(await w.rows("SELECT id FROM photos_asset UNION ALL SELECT id FROM photos_replica UNION ALL SELECT id FROM photos_trash_file UNION ALL SELECT id FROM photos_file_delete")).toEqual([]);
+    expect([w.on("r2"), w.ledger().used(r2), w.ledger().reserved]).toEqual([[], 0, 0]);
+  });
+});
+
+it("keeps a file too large to be cut whole, twice where its rule asks for shards alone", async () => {
+  const conns = ["a", "b", "c"].map((id) => ({ id, role: "primary" as const, state: "active" as const, mode: "rw" as const, breaker: "closed" as const, priority: 0, capBytes: null, usedBytes: 0, failureDomain: { provider: id } }));
+  const pools = new Map([["p", { id: "p", strategy: "rendezvous" as const, members: ["a", "b", "c"] }], ["q", { id: "q", strategy: "rendezvous" as const, members: ["a"] }]]);
+  const facts = (sizeBytes: number) => ({ kind: "video" as const, mime: "video/mp4", sizeBytes, takenAt: 0, ownerId: "usr_owner", favourite: false, albumIds: [] });
+  const by = (copies: { pool: string; count: number }[], sizeBytes: number) => groupsFor({ rules: [{ match: { any: true }, copies, erasure: { pool: "p", k: 2, m: 1 } }] }, facts(sizeBytes), pools, conns, 0);
+  expect(by([], MAX_ERASURE_BYTES)).toMatchObject({ groups: [], erasure: { k: 2 } });
+  const whole = by([], MAX_ERASURE_BYTES + 1);
+  expect([whole.erasure, place("ast_1", MAX_ERASURE_BYTES + 1, conns, whole.groups, whole.spread)]).toMatchObject([undefined, { wanted: 2, targets: [expect.any(String), expect.any(String)] }]);
+  expect(by([{ pool: "q", count: 1 }], MAX_ERASURE_BYTES + 1)).toMatchObject({ groups: [{ pool: "q", count: 1 }] });
 });

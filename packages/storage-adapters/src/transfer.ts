@@ -80,7 +80,7 @@ async function open(a: StorageAdapter, path: string): Promise<{ body: ReadableSt
 }
 
 /** Reads a file to its end; its size and the hashes asked for. */
-async function hashes(a: StorageAdapter, path: string, kinds: StoredObject["checksumKind"][]): Promise<{ size: number; of: string[] } | null> {
+export async function readHashes(a: StorageAdapter, path: string, kinds: StoredObject["checksumKind"][]): Promise<{ size: number; of: string[] } | null> {
   const file = await open(a, path);
   if (!file) return null;
   const hashers = kinds.map((k) => hasherFor(k));
@@ -107,12 +107,12 @@ export async function copyFile(from: StorageAdapter, path: string, to: StorageAd
   if (there) {
     const taken = new TransferError("name_taken", "another file has that name there");
     if (opts.same === "refuse" || there.sizeBytes !== source.sizeBytes) throw taken;
-    const read = await hashes(from, path, [source.checksumKind, there.checksumKind, "sha256", "sha1"]);
+    const read = await readHashes(from, path, [source.checksumKind, there.checksumKind, "sha256", "sha1"]);
     if (!read) throw gone();
     if (provesContent(source, { providerHash: read.of[0]! }) === false || (opts.sha1 && opts.sha1 !== read.of[3])) throw damaged();
     const proven = provesContent(there, { providerHash: read.of[1]! });
     if (proven === false) throw taken;
-    if (proven === null && (await hashes(to, there.path, ["sha256"]))?.of[0] !== read.of[2]) throw taken;
+    if (proven === null && (await readHashes(to, there.path, ["sha256"]))?.of[0] !== read.of[2]) throw taken;
     return { source, stored: there, sha256: read.of[2]!, verifiedBy: proven ? "provider" : "reading", already: true };
   }
 
@@ -138,7 +138,7 @@ export async function copyFile(from: StorageAdapter, path: string, to: StorageAd
     throw (await removeOurs(to, stored)) ? err : left(err);
   };
   if (provesContent(source, { providerHash: own.digest() }) === false || (sha1 && sha1.digest() !== opts.sha1)) return undo(damaged());
-  if (proven === false || (proven === null && (await hashes(to, stored.path, ["sha256"]))?.of[0] !== sha256)) return undo(new TransferError("copy_damaged", "the copy does not hold the bytes that were sent"));
+  if (proven === false || (proven === null && (await readHashes(to, stored.path, ["sha256"]))?.of[0] !== sha256)) return undo(new TransferError("copy_damaged", "the copy does not hold the bytes that were sent"));
   return { source, stored, sha256, verifiedBy: proven ? "provider" : "reading", already: false };
 }
 

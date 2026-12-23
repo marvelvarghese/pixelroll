@@ -3,7 +3,7 @@ import type { CopyGroup, PlacementConnection, Spread, Strategy } from "./types.j
 // Policies (grand design §1.4): ordered rules, the first that matches a photo
 // says where its copies go. The JSON is the same in the API and the console.
 // A photo no rule matches, and a library without a policy, follow the
-// connections' roles. No rule can ask for less than one whole copy.
+// connections' roles. No rule can ask for less than one whole copy, or its shards.
 
 export const MATCH_KINDS = ["image", "video", "raw", "live", "thumbnail"] as const;
 export const SPREADS: Spread[] = ["account", "provider", "location"];
@@ -28,7 +28,30 @@ export interface PolicyRule {
   match: RuleMatch;
   copies: { pool: string; count: number }[];
   spread?: Spread;
+  /**
+   * Object Lock: the copy in this pool is held by its provider for so many days
+   * from when it was made there. `compliance` cannot be taken back by anybody.
+   */
+  lock?: LockRule;
+  /**
+   * Erasure coding: the photo as k+m shards, each on a connection of its own in
+   * this pool; any k give it back. `copies` may then be empty, and the whole
+   * copy it was uploaded as goes once all shards are there.
+   */
+  erasure?: ErasureRule;
 }
+export interface ErasureRule {
+  pool: string;
+  k: number;
+  m: number;
+}
+export const MAX_SHARDS = 30;
+export interface LockRule {
+  pool: string;
+  days: number;
+  mode: "governance" | "compliance";
+}
+export const MAX_LOCK_DAYS = 3650;
 
 export interface PolicyRules {
   rules: PolicyRule[];
@@ -103,7 +126,8 @@ export function parsePolicy(input: unknown, pools: ReadonlyMap<string, Pool>): {
     if (rule.match.kind === "thumbnail") for (const k of NOT_FOR_THUMBNAILS) if (k in match) bad(`${at}.match.${k}`, "does not go with thumbnails");
 
     const copies = Array.isArray(r.copies) ? (r.copies as unknown[]) : [];
-    if (copies.length === 0) bad(`${at}.copies`, "at least one copy");
+    const sharded = r.erasure !== undefined && r.erasure !== null;
+    if (copies.length === 0 && !(sharded && Array.isArray(r.copies))) bad(`${at}.copies`, "at least one copy");
     copies.forEach((c, j) => {
       const here = `${at}.copies[${j}]`;
       if (!isObject(c)) return bad(here, "{pool, count}");
@@ -119,8 +143,28 @@ export function parsePolicy(input: unknown, pools: ReadonlyMap<string, Pool>): {
       else bad(`${at}.spread`, `one of ${SPREADS.join(", ")}`);
     }
     // Written out in the design's example as "off", so they are read as that.
-    if (r.lock !== undefined && r.lock !== null) bad(`${at}.lock`, "not available yet");
-    if (r.erasure !== undefined && r.erasure !== null) bad(`${at}.erasure`, "not available yet");
+    if (r.lock !== undefined && r.lock !== null) {
+      const l = isObject(r.lock) ? r.lock : {};
+      const known = ["pool", "days", "mode"];
+      if (!isObject(r.lock)) bad(`${at}.lock`, "{pool, days, mode}");
+      for (const k of Object.keys(l)) if (!known.includes(k)) bad(`${at}.lock.${k}`, "not known");
+      if (!rule.copies.some((c) => c.pool === l.pool)) bad(`${at}.lock.pool`, "a pool this rule puts a copy in");
+      if (!whole(l.days, 1, MAX_LOCK_DAYS)) bad(`${at}.lock.days`, `1 to ${MAX_LOCK_DAYS} days`);
+      if (l.mode !== "governance" && l.mode !== "compliance") bad(`${at}.lock.mode`, '"governance" or "compliance"');
+      if (rule.match.kind === "thumbnail") bad(`${at}.lock`, "does not go with thumbnails");
+      rule.lock = { pool: l.pool as string, days: l.days as number, mode: l.mode as LockRule["mode"] };
+    }
+    if (sharded) {
+      const e = isObject(r.erasure) ? r.erasure : {};
+      if (!isObject(r.erasure)) bad(`${at}.erasure`, "{pool, k, m}");
+      for (const k of Object.keys(e)) if (!["pool", "k", "m"].includes(k)) bad(`${at}.erasure.${k}`, "not known");
+      if (typeof e.pool !== "string" || !pools.has(e.pool)) bad(`${at}.erasure.pool`, "a pool of this workspace");
+      if (!whole(e.k, 2, MAX_SHARDS)) bad(`${at}.erasure.k`, "2 or more: how many shards give the photo back");
+      if (!whole(e.m, 1, MAX_SHARDS)) bad(`${at}.erasure.m`, "1 or more: how many can be lost");
+      if (whole(e.k, 2, MAX_SHARDS) && whole(e.m, 1, MAX_SHARDS) && e.k + e.m > MAX_SHARDS) bad(`${at}.erasure`, `at most ${MAX_SHARDS} shards in all`);
+      if (rule.match.kind === "thumbnail") bad(`${at}.erasure`, "does not go with thumbnails");
+      rule.erasure = { pool: e.pool as string, k: e.k as number, m: e.m as number };
+    }
     if (r.encrypt !== undefined && r.encrypt !== false) bad(`${at}.encrypt`, "not available yet");
     return rule;
   });
@@ -140,7 +184,23 @@ export function warnings(policy: PolicyRules, pools: ReadonlyMap<string, Pool>, 
       if (n < c.count) out.push({ at: `rules[${i}].copies[${j}]`, problem: `the pool has ${n} usable ${n === 1 ? "connection" : "connections"} for ${c.count} ${c.count === 1 ? "copy" : "copies"}` });
     }
     const wanted = r.copies.reduce((n, c) => n + c.count, 0);
-    if (r.match.kind !== "thumbnail" && wanted === 1) out.push({ at: `rules[${i}].copies`, problem: "one copy is not a backup" });
+    if (r.erasure) {
+      const at = `rules[${i}].erasure`;
+      const total = r.erasure.k + r.erasure.m;
+      const usable = (pools.get(r.erasure.pool)?.members ?? []).filter((id) => live.has(id)).map((id) => live.get(id)!);
+      if (usable.length < total) out.push({ at, problem: `the pool has ${usable.length} usable ${usable.length === 1 ? "connection" : "connections"} for ${total} shards, so photos stay whole` });
+      const share = new Map<string, number>();
+      for (const c of usable) share.set(domainKey(c, r.spread ?? "provider"), (share.get(domainKey(c, r.spread ?? "provider")) ?? 0) + 1);
+      // Spread as evenly as can be, how many are with the one that has most?
+      let most = 0;
+      for (let left = total, round = 1; left > 0 && round <= usable.length; round++) {
+        const n = [...share.values()].filter((x) => x >= round).length;
+        if (n > 0) most = round;
+        left -= n;
+      }
+      if (usable.length >= total && most > r.erasure.m) out.push({ at, problem: `${most} shards would be with one ${r.spread ?? "provider"}, and only ${r.erasure.m} may be lost` });
+    }
+    if (r.match.kind !== "thumbnail" && wanted === 1 && !r.erasure) out.push({ at: `rules[${i}].copies`, problem: "one copy is not a backup" });
     const domains = new Set(members.map((id) => domainKey(live.get(id)!, r.spread ?? "provider")));
     if (wanted > 1 && domains.size === 1 && members.length > 1) out.push({ at: `rules[${i}]`, problem: `every copy would be with one ${r.spread ?? "provider"}` });
   });
@@ -183,15 +243,23 @@ export function roleGroups(conns: PlacementConnection[]): CopyGroup[] {
   return groups;
 }
 
+/** Cutting a file into shards reads all of it, a few times, in one go. A larger one is kept whole: twice, where its rule asks for shards alone. */
+export const MAX_ERASURE_BYTES = 2 * 1024 ** 3;
+
 /** Where a photo's copies belong: by its rule, or by role. */
-export function groupsFor(policy: PolicyRules | null, facts: AssetFacts, pools: ReadonlyMap<string, Pool>, conns: PlacementConnection[], now: number): { groups: CopyGroup[]; spread: Spread; rule: number | null } {
+export function groupsFor(policy: PolicyRules | null, facts: AssetFacts, pools: ReadonlyMap<string, Pool>, conns: PlacementConnection[], now: number): { groups: CopyGroup[]; spread: Spread; rule: number | null; lock?: LockRule; erasure?: ErasureRule } {
   const found = ruleFor(policy, facts, now);
   if (!found) return { groups: roleGroups(conns), spread: "provider", rule: null };
   const { rule, index } = found;
+  const erasure = facts.sizeBytes > MAX_ERASURE_BYTES ? undefined : rule.erasure;
+  const groups: CopyGroup[] = rule.copies.map((c) => ({ from: pools.get(c.pool)?.members ?? [], count: c.count, pool: c.pool, strategy: pools.get(c.pool)?.strategy ?? "rendezvous" }));
+  if (rule.erasure && !erasure && groups.length === 0) groups.push({ from: pools.get(rule.erasure.pool)?.members ?? [], count: 2, pool: rule.erasure.pool });
   return {
-    groups: rule.copies.map((c) => ({ from: pools.get(c.pool)?.members ?? [], count: c.count, pool: c.pool, strategy: pools.get(c.pool)?.strategy ?? "rendezvous" })),
+    groups,
     spread: rule.spread ?? "provider",
     rule: index,
+    ...(rule.lock ? { lock: rule.lock } : {}),
+    ...(erasure ? { erasure } : {}),
   };
 }
 

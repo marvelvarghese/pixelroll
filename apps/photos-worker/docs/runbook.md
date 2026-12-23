@@ -46,3 +46,7 @@ An icon is not a failure: `details.iconReason` on the asset says why there is no
 ## Redeploy
 
 Merge a change under `apps/photos-worker/`; or the CI workflow's manual run with `component=photos-worker`.
+
+## Somebody cannot open their encrypted library
+
+With the recovery key they can, and set a new passphrase. Without the passphrase and the recovery key nobody can, and there is nothing in the database that would help. Say so.

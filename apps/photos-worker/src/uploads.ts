@@ -2,12 +2,13 @@ import type { PhotoUpload, StartedUpload, UploadLinks, UploadState } from "@saas
 import { contextForTenant, controlScope, idleUploads, indexScope, newId, viewerOf, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { requireMember } from "./access.js";
+import { encryptedLibraries } from "./encryption.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { bodyOf, iso, open, openLibrary, type Opened } from "./open.js";
 import { folderPath } from "./folders.js";
 import { originalKey } from "./original-key.js";
-import { aboutOf, clipFor, HIDDEN, hiddenFile, isHidden, kindOf, recordAsset, sameFile, type About } from "./store-asset.js";
+import { aboutOf, clipFor, HIDDEN, hiddenFile, isHidden, kindOf, recordAsset, sameFile, SEALED, type About, type NewAsset } from "./store-asset.js";
 import { MAX_UPLOAD } from "./upload.js";
 import { uploadContent, uploadSession, type SessionAnswer, type SessionStatus } from "./storage-client.js";
 
@@ -63,7 +64,7 @@ export interface UploadRow {
   updated_at: number;
 }
 
-export type KeptAbout = About & { liveVideoId: string | null };
+export type KeptAbout = About & { liveVideoId: string | null; /** What its policy asks of the keeper besides copies. */ keeper?: Pick<NewAsset, "lock" | "shards"> };
 const aboutIn = (row: UploadRow): KeptAbout => JSON.parse(row.about) as KeptAbout;
 
 async function view(o: Pick<Opened, "s" | "viewer">, row: UploadRow, at: SessionStatus | null): Promise<PhotoUpload> {
@@ -139,6 +140,8 @@ export async function startUpload(env: Env, o: Opened, lib: string, file: { abou
   const hub = env.STORAGE_HUB_WORKER;
   if (!hub) return errorResponse("internal_error", "Storage service unavailable", 503, requestId);
   const { about, sizeBytes, checksum } = file;
+  // Its files come encrypted, and a file that comes in parts is not looked into until it is whole.
+  if ((await encryptedLibraries(env, ctx, [lib])).size > 0) return errorResponse(SEALED.code, "An encrypted library takes files of up to 95 MB, encrypted with its key and sent in one request", 409, requestId);
   if (checksum) {
     const known = await sameFile(s, lib, checksum, ctx.actorId);
     if (known === "hidden") return hiddenFile(requestId);
@@ -161,14 +164,15 @@ export async function startUpload(env: Env, o: Opened, lib: string, file: { abou
   const now = Date.now();
   const id = newId("ups", now);
   const assetId = newId("ast", now);
-  const made = await uploadSession<SessionStatus & { connectionId: string; wanted: number }>(hub, ctx.tenantId, id, "open", requestId, {
+  const made = await uploadSession<SessionStatus & { connectionId: string; wanted: number; lock?: true; shards?: true }>(hub, ctx.tenantId, id, "open", requestId, {
     assetId, key: originalKey(assetId, about.takenAt, about.mime), sizeBytes, contentType: about.mime,
     facts: { libraryId: lib, kind: kindOf(about.mime), mime: about.mime, ownerId: ctx.actorId, takenAt: about.takenAt, favourite: about.favourite },
     ...(origin ? { origin } : {}), ...(source ? { source } : {}),
   });
   if (!made.ok) return refusal(made, requestId);
+  const { lock, shards } = made.data;
   const row: UploadRow = {
-    id, user_id: ctx.actorId, library_id: lib, asset_id: assetId, connection_id: made.data.connectionId, size_bytes: sizeBytes, checksum_sha1: checksum, about: JSON.stringify(about),
+    id, user_id: ctx.actorId, library_id: lib, asset_id: assetId, connection_id: made.data.connectionId, size_bytes: sizeBytes, checksum_sha1: checksum, about: JSON.stringify({ ...about, ...(lock || shards ? { keeper: { ...(lock ? { lock } : {}), ...(shards ? { shards } : {}) } } : {}) } satisfies KeptAbout),
     wanted: made.data.wanted, state: source ? "checking" : "open", error: null, result_id: null, expires_at: made.data.expiresAt, created_at: now, updated_at: now,
   };
   try {
@@ -322,17 +326,17 @@ export async function bring(env: Env, o: Opened, row: UploadRow, known?: Session
   if ((await c.update("photos_upload", { id: row.id, state: { in: ["open", "checking"] } }, { state: "checking", result_id: row.asset_id, updated_at: claimed })) === 0) {
     return { row: (await c.first<UploadRow>("photos_upload", { id: row.id })) ?? row, at: null };
   }
-  const { liveVideoId, ...about } = aboutIn(row);
+  const { liveVideoId, keeper, ...about } = aboutIn(row);
   const clip = await clipFor(s, liveVideoId, about.mime, row.library_id, row.user_id, requestId);
   const { file } = at;
   const made = await recordAsset(env, ctx, s, {
-    id: row.asset_id, libraryId: row.library_id, ownerId: row.user_id, about, sha1: file.sha1, sha256: file.sha256, sizeBytes: file.sizeBytes, wanted: row.wanted, until: claimed + RECORD_MS,
+    id: row.asset_id, libraryId: row.library_id, ownerId: row.user_id, about, sha1: file.sha1, sha256: file.sha256, sizeBytes: file.sizeBytes, wanted: row.wanted, ...keeper, until: claimed + RECORD_MS,
     copies: [{ connectionId: row.connection_id, path: file.path, providerChecksum: file.providerChecksum, checksumKind: file.checksumKind, sizeBytes: file.sizeBytes }],
     // The video may have gone meanwhile; the photo is worth keeping without it.
     clip: clip instanceof Response ? null : clip,
   }, requestId);
-  if (made === "hidden") {
-    const failed = await end("failed", { error: HIDDEN });
+  if (made === "hidden" || made === "sealed") {
+    const failed = await end("failed", { error: made === "hidden" ? HIDDEN : SEALED });
     await drop();
     return failed;
   }

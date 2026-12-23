@@ -1,5 +1,5 @@
 import type { ScrubRun } from "@saas/contracts/placement";
-import { contextForTenant, controlScope, indexScope, newId, type TenantContext } from "@saas/photos-db";
+import { contextForTenant, controlScope, indexScope, newId, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { verifyCopy, type StorageAdapter } from "@saas/storage-adapters";
 import { audit, sayDamaged } from "./alerts.js";
 import { tenant, type Actor, type ConnectionRow } from "./connections.js";
@@ -77,6 +77,8 @@ export async function scrubPage(env: Env, ctx: TenantContext, job: ScrubJob, opt
   if (job.after === "") await c.atomically([c.insertManyStatement("storage_scrub_run", [{ id: job.runId, kind: job.kind, started_at: now }], { skip: true })]);
   const size = job.kind === "sample" ? SAMPLE_PAGE : job.read ? READ_PAGE : FULL_PAGE;
   const rows = await s.select<CopyRow>("photos_replica", { id: { gt: job.after }, state: { in: ["ok", "suspect", "missing"] }, ...(job.connectionId ? { connection_id: job.connectionId } : {}) }, { columns: COPY_COLUMNS, orderBy: [["id", "asc"]], limit: size });
+  // Then the shards: their ids come after every copy's.
+  if (rows.length < size) rows.push(...(await shardRows(s, job, size - rows.length)));
   // Made files have no checksum of ours to read them against.
   const todo = job.kind === "sample" ? rows.filter((r) => r.asset_id && random() < SAMPLE_RATE) : rows;
 
@@ -111,13 +113,23 @@ export async function scrubPage(env: Env, ctx: TenantContext, job: ScrubJob, opt
   };
   await Promise.all(Array.from({ length: AT_ONCE }, work));
 
-  if (fine.length) await s.update("photos_replica", { id: { in: fine }, state: "ok" }, { verified_at: now });
+  for (const table of ["photos_replica", "photos_shard"] as const) {
+    const ids = fine.filter((id) => tableOf(id) === table);
+    if (ids.length) await s.update(table, { id: { in: ids }, state: "ok" }, { verified_at: now });
+  }
   if (changed.length) await settle(env, ctx, job, changed, now);
   const last = rows.length === size ? rows.at(-1)!.id : null;
   await c.update("storage_scrub_run", { id: job.runId }, { ...counts, ...(last === null ? { finished_at: now } : {}) });
   if (last === null) await close(env, ctx, job.runId, counts, now);
   return { after: last, counts };
 }
+
+/** Shards as copies are looked at: each is a file with a checksum of its own. */
+async function shardRows(s: IndexScope, job: ScrubJob, limit: number): Promise<CopyRow[]> {
+  const rows = await s.select<Omit<CopyRow, "derivative_id" | "locked_until">>("photos_shard", { id: { gt: job.after }, state: { in: ["ok", "suspect", "missing"] }, ...(job.connectionId ? { connection_id: job.connectionId } : {}) }, { columns: ["id", "asset_id", "connection_id", "path", "provider_checksum", "sha256", "size_bytes", "state"], orderBy: [["id", "asc"]], limit });
+  return rows.map((r) => ({ ...r, derivative_id: null, locked_until: null }));
+}
+const tableOf = (id: string) => (id.startsWith("shd_") ? "photos_shard" : "photos_replica");
 
 /** Writes down what changed, and puts the photos it changed for in the queue. */
 async function settle(env: Env, ctx: TenantContext, job: ScrubJob, changed: { r: CopyRow; to: "ok" | "missing" | "suspect"; checksum?: string | null }[], now: number): Promise<void> {
@@ -131,7 +143,7 @@ async function settle(env: Env, ctx: TenantContext, job: ScrubJob, changed: { r:
   }
   // After what was found is written down: done again, it would not look new.
   // Only if the row is as it was: a copy that was moved or repaired meanwhile is another copy.
-  await s.atomically(changed.map(({ r, to, checksum }) => s.updateStatement("photos_replica", { id: r.id, path: r.path, state: r.state }, { state: to, ...(to === "ok" ? { verified_at: now } : {}), ...(checksum === undefined ? {} : { provider_checksum: checksum }) })));
+  await s.atomically(changed.map(({ r, to, checksum }) => s.updateStatement(tableOf(r.id), { id: r.id, path: r.path, state: r.state }, { state: to, ...(to === "ok" ? { verified_at: now } : {}), ...(checksum === undefined ? {} : { provider_checksum: checksum }) })));
   const others = changed.filter((x) => x.r.derivative_id && !owners.has(x.r.derivative_id)).map((x) => x.r.derivative_id!);
   const more = others.length ? await s.select<{ asset_id: string }>("photos_derivative", { id: { in: others } }, { columns: ["asset_id"] }) : [];
   const ids = [...new Set([...changed.flatMap((x) => (x.r.asset_id ? [x.r.asset_id] : [])), ...owners.values(), ...more.map((m) => m.asset_id)])];

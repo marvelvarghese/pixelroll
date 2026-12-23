@@ -2,6 +2,7 @@ import type { CameraFolder } from "@saas/contracts/photos";
 import { contextForTenant, controlScope, dueCameraFolders, fileIndex, indexScope, newId, viewerOf } from "@saas/photos-db";
 import { typeOf } from "@saas/media";
 import { orgRole, type OrgRole } from "./access.js";
+import { encryptedLibraries } from "./encryption.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { bodyOf, iso, open, openLibrary, type Opened } from "./open.js";
@@ -95,6 +96,7 @@ export async function handleCameraFolders(request: Request, env: Env, org: strin
   if (typeof b.connectionId !== "string" || !CONNECTION_RE.test(b.connectionId) || typeof b.libraryId !== "string" || !LIBRARY_RE.test(b.libraryId)) return errorResponse("validation_failed", "connectionId and libraryId are needed", 400, requestId);
   const library = await openLibrary(env, org, b.libraryId, actor.id, requestId, "write");
   if (library instanceof Response) return library;
+  if ((await encryptedLibraries(env, library.ctx, [b.libraryId])).size > 0) return errorResponse("encryption_required", "An encrypted library takes only files encrypted in its people's own apps, which a cloud's folder has none of", 409, requestId);
   if ((await c.count("storage_connection", { id: b.connectionId, state: { not: "removed" } })) === 0) return errorResponse("not_found", "No such connection", 404, requestId);
   const same = { connection_id: b.connectionId, folder, library_id: b.libraryId };
   if ((await c.count("photos_camera_folder", same)) > 0) return errorResponse("conflict", "This folder is a camera folder of that library already", 409, requestId);
@@ -144,6 +146,7 @@ async function lookThrough(env: Env, tenantId: string, id: string, now: number):
   const stop = async (reason: NonNullable<CameraFolder["reason"]>) => (await c.update("photos_camera_folder", { id }, { state: "stopped", reason }), 0);
   if (!manages(role)) return stop("not_a_manager");
   if (!["owner", "editor"].includes(o.viewer.libraries.get(row.library_id) ?? "")) return stop("library_forbidden");
+  if ((await encryptedLibraries(env, ctx, [row.library_id])).size > 0) return stop("library_encrypted");
   const [connection] = await c.select<{ state: string }>("storage_connection", { id: row.connection_id }, { columns: ["state"], limit: 1 });
   if (!connection || connection.state === "removed") return stop("connection_removed");
   if (connection.state === "paused") return 0;

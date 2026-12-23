@@ -18,11 +18,37 @@ export interface FakeS3 {
   requests: { method: string; url: URL }[];
   /** Multipart uploads neither completed nor aborted. */
   uploads: Map<string, { key: string; meta: Record<string, string>; parts: Map<number, Uint8Array> }>;
+  /** With `lock`: every version of each file, newest first. */
+  versions: Map<string, Version[]>;
   fetchFn: FetchFn;
 }
+export interface Version {
+  id: string;
+  object: { body: Uint8Array; etag: string; meta: Record<string, string>; at: number } | null;
+  lock?: { until: number; mode: string };
+}
 
-export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccessKey?: string; now?: () => number; partsPerPage?: number; /** Takes no notice of If-None-Match, as some services do. */ deaf?: boolean }): FakeS3 {
-  const objects: FakeS3["objects"] = new Map();
+export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccessKey?: string; now?: () => number; partsPerPage?: number; lock?: boolean; /** Takes no notice of If-None-Match, as some services do. */ deaf?: boolean }): FakeS3 {
+  const versions: FakeS3["versions"] = new Map();
+  let nextVersion = 1;
+  /** A bucket with Object Lock keeps every version. What a test puts in by hand is a write like any other. */
+  class Versioned extends Map<string, NonNullable<Version["object"]>> {
+    override set(key: string, object: NonNullable<Version["object"]>): this {
+      versions.set(key, [{ id: `v${nextVersion++}`, object }, ...(versions.get(key) ?? [])]);
+      return super.set(key, object);
+    }
+    override delete(key: string): boolean {
+      versions.set(key, [{ id: `v${nextVersion++}`, object: null }, ...(versions.get(key) ?? [])]);
+      return super.delete(key);
+    }
+    /** What is on top now. */
+    settle(key: string): void {
+      const top = versions.get(key)?.[0]?.object;
+      if (top) super.set(key, top);
+      else super.delete(key);
+    }
+  }
+  const objects: FakeS3["objects"] = opts.lock ? new Versioned() : new Map();
   const requests: FakeS3["requests"] = [];
   const uploads: FakeS3["uploads"] = new Map();
   let nextUpload = 1;
@@ -71,7 +97,31 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
     const [, bucket, ...rest] = url.pathname.split("/");
     if (decodeURIComponent(bucket!) !== opts.bucket) return xmlError(404, "NoSuchBucket");
     const key = decodeURIComponent(rest.join("/"));
+    const q = url.searchParams;
+    if (!key && q.has("object-lock")) return opts.lock ? new Response("<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>") : xmlError(404, "ObjectLockConfigurationNotFoundError");
+    if (!key && q.has("versions")) {
+      const all = [...versions].filter(([k]) => k.startsWith(q.get("prefix") ?? ""));
+      return new Response(`<ListVersionsResult>${all.map(([k, vs]) => vs.map((v, i) => `<${v.object ? "Version" : "DeleteMarker"}><Key>${esc(k)}</Key><VersionId>${v.id}</VersionId><IsLatest>${i === 0}</IsLatest>${v.object ? `<ETag>&quot;${v.object.etag}&quot;</ETag>` : ""}</${v.object ? "Version" : "DeleteMarker"}>`).join("")).join("")}</ListVersionsResult>`);
+    }
     if (!key) return method === "GET" ? list(url) : xmlError(405, "MethodNotAllowed");
+    const top = versions.get(key)?.[0];
+    if (q.has("retention")) {
+      if (!top?.object) return xmlError(404, "NoSuchKey");
+      if (method === "GET") return top.lock ? new Response(`<Retention><Mode>${top.lock.mode}</Mode><RetainUntilDate>${new Date(top.lock.until).toISOString()}</RetainUntilDate></Retention>`) : xmlError(404, "NoSuchObjectLockConfiguration");
+      const xml = new TextDecoder().decode(init!.body as Uint8Array);
+      if (h.get("content-md5") !== createHash("md5").update(init!.body as Uint8Array).digest("base64")) return xmlError(400, "InvalidRequest");
+      const lock = { mode: /<Mode>(\w+)</.exec(xml)![1]!, until: Date.parse(/<RetainUntilDate>([^<]+)</.exec(xml)![1]!) };
+      if (top.lock && lock.until < top.lock.until) return xmlError(403, "AccessDenied");
+      top.lock = lock;
+      return new Response(null);
+    }
+    if (method === "DELETE" && q.has("versionId")) {
+      const v = versions.get(key)?.find((x) => x.id === q.get("versionId"));
+      if (v?.lock && v.lock.until > Date.now()) return xmlError(403, "AccessDenied");
+      versions.set(key, (versions.get(key) ?? []).filter((x) => x !== v));
+      (objects as Versioned).settle(key);
+      return new Response(null, { status: 204 });
+    }
     const o = objects.get(key);
     const taken = () => !opts.deaf && Boolean(o) && new Headers(init?.headers).get("if-none-match") === "*";
     const meta: Record<string, string> = {};
@@ -117,7 +167,9 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
     }
     const source = h.get("x-amz-copy-source");
     if (method === "PUT" && source) {
-      const from = objects.get(decodeURIComponent(source).replace(`/${opts.bucket}/`, ""));
+      const [name, version] = source.split("?versionId=");
+      const path = decodeURIComponent(name!).replace(`/${opts.bucket}/`, "");
+      const from = version ? versions.get(path)?.find((v) => v.id === version)?.object : objects.get(path);
       if (!from) return xmlError(404, "NoSuchKey");
       // A copy is one object however its source was sent, so its ETag can be another.
       objects.set(key, { ...from, etag: md5(from.body), at: now() });
@@ -139,5 +191,5 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
     if (from >= o.body.byteLength) return xmlError(416, "InvalidRange");
     return new Response(o.body.slice(from, r[2] ? Number(r[2]) + 1 : undefined), { status: 206, headers });
   };
-  return { objects, requests, uploads, fetchFn };
+  return { objects, requests, uploads, versions, fetchFn };
 }

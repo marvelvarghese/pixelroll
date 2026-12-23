@@ -99,9 +99,10 @@ export function fileDeletes(s: IndexScope, files: File[], now: number): D1Prepar
  * Deletes photos for good: every row about them, in one batch, and a note of
  * each file to delete. The files go next; a photo is never left half there.
  * Only photos in the trash since before `before` are taken, whatever the
- * caller read earlier. Answers the ids of the photos deleted.
+ * caller read earlier. Answers the ids of the photos deleted. `originals`: into
+ * the trash of the storage they are on, or left for the caller to see to.
  */
-export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetIds: string[], requestId: string, before = Number.MAX_SAFE_INTEGER, now = Date.now()): Promise<string[]> {
+export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetIds: string[], requestId: string, before = Number.MAX_SAFE_INTEGER, now = Date.now(), originals: "trash" | "leave" = "trash"): Promise<string[]> {
   if (assetIds.length === 0) return [];
   const claim = 1 + (crypto.getRandomValues(new Uint32Array(1))[0]! % CLAIMS);
   const mine = { trashed_at: claim, updated_at: now };
@@ -115,20 +116,23 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
   const ids = { in: all.map((r) => r.id) };
   const made = { in: (await s.select<{ id: string }>("photos_derivative", { asset_id: ids }, { columns: ["id"] })).map((d) => d.id) };
   // The photo's own files go to the trash of the storage they are on; what was made from them goes at once.
-  const previews = await s.select<File>("photos_replica", { derivative_id: made }, { columns: ["connection_id", "path", "size_bytes"] });
+  const columns = ["connection_id", "path", "size_bytes"];
+  const previews = await s.select<File>("photos_replica", { derivative_id: made }, { columns });
   // People who saw it only in an album hear that the album has it no more.
   const placed = await s.select<{ album_id: string; asset_id: string }>("photos_album_asset", { asset_id: ids }, { columns: ["album_id", "asset_id"] });
   // In the control shard, so not in the same batch: first, because a link must not outlive its photo.
   await controlScope(env, ctx).delete("photos_shared_link_asset", { asset_id: ids });
   await s.atomically([
-    s.trashOriginals(ids.in, now),
+    ...(originals === "trash" ? [s.trashOriginals(ids.in, now)] : []),
     ...fileDeletes(s, previews, now),
     s.deleteStatement("photos_replica", { derivative_id: made }),
     s.deleteStatement("photos_derivative", { id: made }),
     s.deleteStatement("photos_replica", { asset_id: ids }),
+    s.deleteStatement("photos_shard", { asset_id: ids }),
+    s.deleteStatement("photos_erasure", { asset_id: ids }),
     ...(await leaving(s, ids.in, now)),
     s.updateStatement("photos_asset_media", { motion_asset_id: ids }, { motion_asset_id: null }),
-    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_media", "photos_job", "photos_media_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
+    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_encryption", "photos_asset_media", "photos_job", "photos_media_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
     ...aiResults(env, ctx).forgetStatements(ids.in),
     s.deleteStatement("photos_asset", { id: ids }),
     ...recounts(s, all),

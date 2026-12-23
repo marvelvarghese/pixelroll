@@ -14,6 +14,7 @@ import {
   handleBuckets,
   handleCurrentTenant,
   handleEnsureTenant,
+  handleLibraries,
   handleLibrary,
   handleLibraryMember,
   handleLibraryMembers,
@@ -24,6 +25,7 @@ import {
   TENANT_CURRENT_RE,
   TENANTS_RE,
 } from "./library.js";
+import { ENCRYPTED_STILL_RE, ENCRYPTION_RE, handleEncryptedStill, handleEncryption, LIBRARIES_RE } from "./encryption.js";
 import { ACTIVITIES_RE, ACTIVITY_COUNT_RE, ACTIVITY_RE, handleActivities, handleActivity, handleActivityCount } from "./activities.js";
 import {
   ALBUM_ASSETS_RE,
@@ -157,6 +159,9 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
     // Before the asset itself, whose files are only read there.
     ...(request.method === "PUT" ? ([[REPLACE_RE, ["PUT"], (m) => handleReplace(request, env, wait, m[1]!, m[2]!, actor.id, requestId)]] as [RegExp, string[], (m: RegExpExecArray) => Promise<Response>][]) : []),
     [ASSET_RE, ["GET"], (m) => handleAsset(request, env, m[1]!, m[2]!, m[3], actor.id, requestId)],
+    [LIBRARIES_RE, ["POST"], (m) => handleLibraries(request, env, m[1]!, actor.id, requestId)],
+    [ENCRYPTION_RE, ["GET", "PUT"], (m) => handleEncryption(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [ENCRYPTED_STILL_RE, ["PUT"], (m) => handleEncryptedStill(request, env, m[1]!, m[2]!, m[3] as "thumbnail" | "preview", actor.id, requestId)],
     [LIBRARY_RE, ["PATCH"], (m) => handleLibrary(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [LIBRARY_MEMBERS_RE, ["GET"], (m) => handleLibraryMembers(env, m[1]!, m[2]!, actor.id, requestId)],
     [LIBRARY_MEMBER_RE, ["PUT", "DELETE"], (m) => handleLibraryMember(request, env, m[1]!, m[2]!, m[3]!, actor.id, requestId)],

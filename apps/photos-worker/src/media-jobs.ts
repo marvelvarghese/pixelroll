@@ -1,15 +1,17 @@
 import type { MediaJob } from "@saas/contracts/photos";
 import { readMetadata, sniff } from "@saas/media";
 import { contextForTenant, indexScope, type IndexScope } from "@saas/photos-db";
+import { sourcesOf } from "./assets.js";
 import { change } from "./changes.js";
 import { makeStills } from "./derive.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { bodyOf } from "./open.js";
 import { heldOriginal } from "./original.js";
-import { replacing, store, type Loaded } from "./pipeline.js";
+import { derivativeRows, writeMade, type Loaded } from "./pipeline.js";
 import { makePlain } from "./plain-mp4.js";
 import { serve } from "./serve.js";
+import type { Sources } from "./storage-client.js";
 import { fileDeletes } from "./trash.js";
 import { MAX_UPLOAD } from "./upload.js";
 
@@ -90,16 +92,16 @@ async function claim(request: Request, s: IndexScope, requestId: string, now: nu
 const lost = (requestId: string): Response => errorResponse("lease_lost", "This job is no longer yours", 409, requestId);
 
 /** The asset, for whoever holds its job; a file that was replaced or thrown away meanwhile is nobody's job. */
-async function held(s: IndexScope, assetId: string, lease: unknown, requestId: string, now: number): Promise<Loaded | Response> {
+async function held(s: IndexScope, assetId: string, lease: unknown, requestId: string, now: number): Promise<(Loaded & { from: Sources }) | Response> {
   const gone = () => lost(requestId);
   if (typeof lease !== "string" || !LEASE_RE.test(lease)) return gone();
   const job = await s.first<JobRow>("photos_media_job", { ...key(assetId), state: "running", lease });
   if (!job || (job.lease_until ?? 0) < now) return gone();
   const asset = await s.first<Asset>("photos_asset", { id: assetId, trashed_at: null, pipeline_state: "done" });
   if (!asset) return gone();
-  const reps = await s.select<{ connection_id: string; path: string }>("photos_replica", { asset_id: assetId, state: "ok" }, { columns: ["connection_id", "path"] });
-  if (reps.length === 0) return errorResponse("not_found", "No copy of this video can be read now", 404, requestId);
-  return { asset, replicas: reps.map((r) => ({ connectionId: r.connection_id, path: r.path })) };
+  const from = (await sourcesOf(s, [assetId])).get(assetId)!;
+  if (from.replicas.length === 0 && !from.shards) return errorResponse("not_found", "No copy of this video can be read now", 404, requestId);
+  return { asset, from, beside: [...new Set((from.replicas.length ? from.replicas : from.shards!.pieces.slice(0, 2)).map((r) => r.connectionId))] };
 }
 
 export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecArray, requestId: string, now = Date.now()): Promise<Response> {
@@ -136,7 +138,7 @@ export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecA
   const l = await held(s, assetId, lease, requestId, now);
   if (l instanceof Response) return l;
   if (part === "original") {
-    const res = await serve(request, env, tenantId, { replicas: l.replicas, size: l.asset.size_bytes, type: l.asset.mime }, requestId);
+    const res = await serve(request, env, tenantId, { ...l.from, size: l.asset.size_bytes, type: l.asset.mime }, requestId);
     res.headers.set("cache-control", "no-store");
     return res;
   }
@@ -156,7 +158,7 @@ export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecA
     if (kind !== "jpeg" && kind !== "png" && kind !== "webp") return wrong("A still is a JPEG, PNG or WebP");
     const made = await makeStills(env, heldOriginal(bytes, `image/${kind}`), null);
     if (made.still === "icon") return made.reason === "unavailable" ? errorResponse("internal_error", "Images is not available", 503, requestId) : wrong("This is not a picture that can be opened");
-    const files = await store(env, { tenantId, assetId }, again, made.files, requestId);
+    const files = await writeMade(env, { tenantId, assetId }, again.beside, made.files, requestId);
     if (!(await commit(s, again, lease!, files, { still: "ready", reason: null }))) return lost(requestId);
     return successResponse({ still: "ready" }, requestId);
   }
@@ -165,7 +167,7 @@ export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecA
   // What it says it is, and not what it was said to be: a browser will be given it.
   const meta = await readMetadata(heldOriginal(bytes, "video/mp4").source, "video/mp4").catch(() => null);
   if (!meta?.width || !meta.height || !/^avc[1-4]$/.test(meta.videoCodec ?? "")) return wrong("Playback is H.264 in an MP4");
-  const files = await store(env, { tenantId, assetId }, again, [{ kind: "video_preview", mime: "video/mp4", width: meta.width, height: meta.height, bytes }], requestId);
+  const files = await writeMade(env, { tenantId, assetId }, again.beside, [{ kind: "video_preview", mime: "video/mp4", width: meta.width, height: meta.height, bytes }], requestId);
   if (!(await commit(s, again, lease!, files, { playback: "preview" }))) return lost(requestId);
   return successResponse({ playback: "preview" }, requestId);
 }
@@ -175,7 +177,7 @@ export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecA
  * False when the job was lost while they were written: of a video that was
  * deleted meanwhile, they are deleted too.
  */
-async function commit(s: IndexScope, l: Loaded, lease: string, files: Awaited<ReturnType<typeof store>>, media: Record<string, string | null>): Promise<boolean> {
+async function commit(s: IndexScope, l: Loaded, lease: string, files: Awaited<ReturnType<typeof writeMade>>, media: Record<string, string | null>): Promise<boolean> {
   const now = Date.now();
   const mine = await s.count("photos_media_job", { ...key(l.asset.id), state: "running", lease });
   const same = await s.count("photos_asset", { id: l.asset.id, checksum_sha1: l.asset.checksum_sha1 });
@@ -186,7 +188,7 @@ async function commit(s: IndexScope, l: Loaded, lease: string, files: Awaited<Re
   if (!mine || !same) return undo();
   try {
     await s.atomically([
-      ...(await replacing(s, l.asset.id, files, now)),
+      ...(await derivativeRows(s, l.asset.id, files.map((f) => f.kind), files, now)),
       s.updateStatement("photos_asset_media", { asset_id: l.asset.id }, media),
       s.updateStatement("photos_asset", { id: l.asset.id }, { updated_at: now }),
       change(s, "asset", l.asset.id, "upsert", now, l.asset.library_id),

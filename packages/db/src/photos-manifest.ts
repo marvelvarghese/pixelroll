@@ -101,6 +101,27 @@ export const photosControlManifest: MigrationManifest = {
       description: "What the owner of a connection set for it: how long its trash is kept",
     },
     {
+      id: "photos_control_014_object_lock",
+      context: "storage",
+      path: "photos-control/014_object_lock/up.sql",
+      checksum: "06fe60e654c15a73e6d991e617e93b9234fc53f9593196f2cf3efb351085bb98",
+      description: "Whether a connection's bucket has Object Lock",
+    },
+    {
+      id: "photos_control_015_shard_transfers",
+      context: "storage",
+      path: "photos-control/015_shard_transfers/up.sql",
+      checksum: "a7c638e74a4d6edf5bed62445cac4be06a7c6fd380131dbdee1f4f78170e6b61",
+      description: "Transfers that make a photo's shards, or a copy from them",
+    },
+    {
+      id: "photos_control_016_library_encryption",
+      context: "photos",
+      path: "photos-control/016_library_encryption/up.sql",
+      checksum: "297b9afa48a7304d1b9fbeb49f30ec2ace1e531e799e99e2972c45b64246e2a5",
+      description: "Libraries encrypted in people's own apps: their wrapped keys",
+    },
+    {
       id: "photos_control_020_shared_links",
       context: "photos",
       path: "photos-control/020_shared_links/up.sql",
@@ -210,6 +231,20 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/013_trash_files/up.sql",
       checksum: "37f579bcf48604796c67184fa34ae52988f07c3f9c239780977b3de0766c9a42",
       description: "Files of deleted photos, in the trash folder of the connection they are on",
+    },
+    {
+      id: "photos_index_014_shards",
+      context: "storage",
+      path: "photos-index/014_shards/up.sql",
+      checksum: "7dcb245b6023a5e44e8606a3d0dfe829144ee005bfb9f641becd84b989dc02b6",
+      description: "Photos kept as shards: how each was cut, and where its shards are",
+    },
+    {
+      id: "photos_index_015_asset_encryption",
+      context: "photos",
+      path: "photos-index/015_asset_encryption/up.sql",
+      checksum: "77a23c6a4f41c0634fab7b79c17a808945297720225e94f318ea3439ffbe0139",
+      description: "Photos whose files are encrypted, and their sealed metadata",
     },
     {
       id: "photos_index_020_asset_media",

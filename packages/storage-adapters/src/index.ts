@@ -10,12 +10,14 @@ export { DropboxAdapter, DROPBOX_CAPABILITIES, headerJson, type DropboxConfig } 
 export { OneDriveAdapter, ONEDRIVE_CAPABILITIES, type OneDriveConfig } from "./onedrive.js";
 export { WebDavAdapter, WEBDAV_CAPABILITIES, type WebDavConfig } from "./webdav.js";
 export { WEBDAV_PRESETS, type WebDavPreset } from "./webdav-presets.js";
-export { readFirst, writeCopies, type RaceWinner, type ReplicaResult } from "./copies.js";
+export { readHedged, writeCopies, type HedgedRead, type HedgeOptions, type ReadSource, type ReplicaResult } from "./copies.js";
 export { scrubAll, scrubReplica, type ExpectedReplica, type ScrubResult, type ScrubState } from "./scrub.js";
 export { presignV4, sha256Hex, signV4 } from "./sigv4.js";
-export { copyFile, left, removeOurs, removeSource, TransferError, type Copied, type CopyOptions, type TransferProblem } from "./transfer.js";
+export { copyFile, left, readHashes, removeOurs, removeSource, TransferError, type Copied, type CopyOptions, type TransferProblem } from "./transfer.js";
 export { digestOf, verifyCopy, type CopyVerdict, type RecordedCopy } from "./verify.js";
 export { BoxAdapter, BOX_CAPABILITIES, createBoxFolder, type BoxConfig } from "./box.js";
 export { PCloudAdapter, PCLOUD_CAPABILITIES, PCLOUD_HOSTS, createPCloudFolder, pcloudHost, type PCloudConfig } from "./pcloud.js";
 export { AzureBlobAdapter, AZURE_CAPABILITIES, isSas, type AzureConfig } from "./azure.js";
 export { AZURE_PRESETS } from "./azure-presets.js";
+export { combine, factorsFor, gfInv, gfMul } from "./reed-solomon.js";
+export { fileFromShards, payloadBytes, readShardHeader, SHARD_HEADER, shardBytes, shardFile, shardHeader, shardPayload, shardPiece, shardSums, ShardsLost, streamOf, wholePieces, type Coding, type Piece } from "./shards.js";

@@ -4,7 +4,7 @@ import { errorResponse, successResponse } from "./http.js";
 import { LedgerError } from "./ledger.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { readFacts } from "./facts.js";
-import { DEFAULT_POOL, groupsFor, layoutOf, place, roleGroups } from "./placement.js";
+import { DEFAULT_POOL, groupsFor, layoutOf, place, roleGroups, wholeGroups } from "./placement.js";
 import { RESERVED_MS, type UploadOp, type UploadStatus } from "./upload-session.js";
 
 // Large uploads, for photos-worker (large-uploads design §2): it knows whose
@@ -28,6 +28,9 @@ export interface OpenedUpload extends UploadStatus {
   connectionId: string;
   /** Copies the photo is owed in all, this one included. */
   wanted: number;
+  /** What else its policy asks of the keeper, once it is recorded. */
+  lock?: true;
+  shards?: true;
 }
 
 function session(env: Env, tenantId: string, uploadId: string) {
@@ -64,8 +67,9 @@ async function open(request: Request, env: Env, tenantId: string, uploadId: stri
   if (conns.length === 0) return errorResponse("no_connections", "Add a storage connection before uploading", 409, requestId);
   // As for a small file (store.ts); the keeper sees to the copies after the first.
   const about = readFacts(b.facts ? JSON.stringify(b.facts) : null, bytes);
-  const by = about ? groupsFor(layout.policyOf(about.libraryId), about.facts, layout.pools, conns, Date.now()) : { groups: roleGroups(conns), spread: "provider" as const };
-  const placed = (n: number) => place(assetId, n, conns, by.groups, by.spread);
+  const by = about ? groupsFor(layout.policyOf(about.libraryId), about.facts, layout.pools, conns, Date.now()) : { groups: roleGroups(conns), spread: "provider" as const, rule: null };
+  const groups = wholeGroups(by, layout.pools);
+  const placed = (n: number) => place(assetId, n, conns, groups, by.spread);
   const { wanted } = placed(bytes);
   const ledger = env.POOL_LEDGER ? ledgerFor(env.POOL_LEDGER, tenantId, DEFAULT_POOL) : null;
   const full = () => errorResponse("quota_exceeded", "No connection has room for this file", 409, requestId);
@@ -86,7 +90,7 @@ async function open(request: Request, env: Env, tenantId: string, uploadId: stri
       continue;
     }
     const out = await ask(env, tenantId, uploadId, { op: "open", who: { tenantId, connectionId }, key, sizeBytes: bytes, contentType, reservationId, ...(typeof origin === "string" ? { origin } : {}), ...(source ? { source: { connectionId: source.connectionId as string, ref: source.ref as string } } : {}) }, requestId);
-    if (!(out instanceof Response)) return successResponse({ ...out.data, connectionId, wanted } satisfies OpenedUpload, requestId, 201);
+    if (!(out instanceof Response)) return successResponse({ ...out.data, connectionId, wanted, ...(by.lock ? { lock: true as const } : {}), ...(by.erasure ? { shards: true as const } : {}) } satisfies OpenedUpload, requestId, 201);
     if (ledger && reservationId) await ledger.call({ op: "release", reservationId }).catch(() => undefined);
     refused = out;
   }

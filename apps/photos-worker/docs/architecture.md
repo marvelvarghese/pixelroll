@@ -22,6 +22,7 @@
 - `src/events.ts`: events for webhooks.
 - `src/device-feed.ts`: the change feed a person's devices follow (PXA4). `src/feed.ts` is the one per library, which the Immich gateway reads.
 - `src/share-visit.ts`: a shared link's visitor. The only routes without an actor; every request checks the link from the start.
+- `src/encryption.ts`: libraries that are encrypted in people's own apps. It keeps a wrapped key it cannot open, takes only files that are encrypted, and keeps everything that would have to read a photo away from them. The encryption is in `packages/sdk/src/photo-encryption.ts`; what is lost with the key is in `packages/sdk/docs/encrypted-libraries.md`.
 - `src/thumbs.ts`: thumbnail rendering through the Cache API, kept from the PX1 spike; not routed.
 - `src/ai/`: photo AI (ai-integrations epic). No model is built in. `providers.ts` lists what can be connected; `probe.ts` finds out what a connection can do; `library-settings.ts` keeps a library's opt-in, routes and consents; `enqueue.ts` is where the pipeline hands over; `ai-runner.ts` is the `AiRunner` Durable Object (one per tenant), which runs jobs from the index shard (`runner.ts`) and counts calls against each connection's monthly cap (`governor.ts`); `preview.ts` is the only source of pictures sent to a model, and reads previews only; `safe-endpoint.ts` decides where a model may be; `model-calls.ts` speaks the three protocols.
 

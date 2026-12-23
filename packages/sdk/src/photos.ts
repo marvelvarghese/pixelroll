@@ -1,7 +1,10 @@
 import type {
   ConnectionProbe,
   ConnectionProbeReport,
+  CreateLibraryInput,
+  EncryptedUpload,
   InspectedFile,
+  LibraryEncryption,
   LibraryMember,
   PhotoAsset,
   PhotoAssetDetail,
@@ -22,6 +25,7 @@ import type {
   TimelineBucket,
 } from "@saas/contracts/photos";
 
+import { decryptFile, encryptFile, newFileId, sealMetadata, type LibraryKey } from "./photo-encryption.js";
 import type { Transport, RequestOptions } from "./transport.js";
 
 export type { StorageManifestField, StorageProviderManifest, StorageProviderPreset, UpdateConnectionInput } from "@saas/contracts/photos";
@@ -53,6 +57,26 @@ export interface UploadMeta {
   liveVideoId?: string;
   /** The folder it is in on the person's own disk, "Camera/2023", for the folder view. */
   folder?: string;
+}
+
+/** A smaller picture of a photo, made in the app: PixelRoll cannot make one of a photo it cannot read. */
+export interface PhotoStill {
+  part: "thumbnail" | "preview";
+  image: Blob;
+  width: number;
+  height: number;
+}
+
+export interface EncryptedUploadMeta {
+  filename?: string;
+  takenAt?: string;
+  kind?: "image" | "video" | "raw";
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  /** Camera, place, words: whatever the app read from the file. Sent encrypted. */
+  details?: Record<string, unknown>;
+  stills?: PhotoStill[];
 }
 
 /** Whose photos, and which: this person's libraries unless it says otherwise. */
@@ -116,6 +140,58 @@ export class PhotosClient {
   /** PATCH …/photos/libraries/:lib, by its owner: its name, and which storage policy its photos follow (null: the workspace's default). */
   updateLibrary(orgId: string, libraryId: string, patch: { name?: string; policyId?: string | null }, opts: RequestOptions = {}): Promise<PhotosLibrary> {
     return this.transport.request({ method: "PATCH", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}`, body: patch }, opts);
+  }
+
+  /** POST …/photos/libraries: another library of this person's. With `encryption` (from `LibraryKey.wrap`) it is encrypted from the start. */
+  createLibrary(orgId: string, input: CreateLibraryInput, opts: RequestOptions = {}): Promise<PhotosLibrary> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/photos/libraries`, body: input }, opts);
+  }
+
+  /** GET …/photos/libraries/:lib/encryption: what `openWithPassphrase` needs. */
+  libraryEncryption(orgId: string, libraryId: string, opts: RequestOptions = {}): Promise<LibraryEncryption> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/encryption` }, opts);
+  }
+
+  /** PUT …/photos/libraries/:lib/encryption: encrypts a library that has no photos yet, or gives its key another passphrase. */
+  setLibraryEncryption(orgId: string, libraryId: string, input: LibraryEncryption, opts: RequestOptions = {}): Promise<LibraryEncryption> {
+    return this.transport.request({ method: "PUT", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/encryption`, body: input }, opts);
+  }
+
+  /**
+   * Encrypts a photo here and uploads it, with a thumbnail and a preview when they
+   * are given (`browserStills` makes them in a browser). What it is called, its
+   * type and `details` go along encrypted; when it was taken, its kind and its
+   * size in pixels do not, for the timeline.
+   */
+  async uploadEncrypted(orgId: string, libraryId: string, key: LibraryKey, file: Blob, meta: EncryptedUploadMeta = {}): Promise<UploadResult> {
+    const fileId = newFileId();
+    const sealed = await encryptFile(key, fileId, "original", file);
+    const kind = meta.kind ?? (file.type.startsWith("video/") ? "video" : "image");
+    const details = { ...meta.details, ...(meta.filename ? { name: meta.filename } : {}), ...(file.type ? { mime: file.type } : {}) };
+    const about: EncryptedUpload = {
+      keyId: key.keyId, fileId, plainBytes: file.size, kind, duplicateTag: await key.duplicateTag(file), metadata: await sealMetadata(key, fileId, details),
+      ...(meta.width ? { width: meta.width } : {}), ...(meta.height ? { height: meta.height } : {}), ...(meta.durationMs ? { durationMs: meta.durationMs } : {}),
+    };
+    const headers: Record<string, string> = { "content-type": "application/octet-stream", "x-pixelroll-encryption": btoa(JSON.stringify(about)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") };
+    if (meta.takenAt) headers["x-pixelroll-taken-at"] = meta.takenAt;
+    const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/assets`, { body: new Blob([sealed]), headers });
+    const out = ((await res.json()) as { data: UploadResult }).data;
+    // A photo that was there before has its own, made with its own file id.
+    if (!out.duplicate) for (const still of meta.stills ?? []) await this.uploadEncryptedStill(orgId, key, out.asset, still);
+    return out;
+  }
+
+  /** PUT …/photos/assets/:ast/encrypted/thumbnail | preview, encrypted here. Also to make one again that was lost. */
+  async uploadEncryptedStill(orgId: string, key: LibraryKey, asset: Pick<PhotoAsset, "id" | "encrypted">, still: PhotoStill): Promise<void> {
+    if (!asset.encrypted) throw new TypeError("this photo is not encrypted");
+    const sealed = await encryptFile(key, asset.encrypted.fileId, still.part, still.image);
+    await this.transport.raw("PUT", `${this.org(orgId)}/photos/assets/${encodeURIComponent(asset.id)}/encrypted/${still.part}?width=${still.width}&height=${still.height}`, { body: new Blob([sealed]), headers: { "content-type": "application/octet-stream" } });
+  }
+
+  /** One of an encrypted photo's files, decrypted here. */
+  async encryptedFile(orgId: string, key: LibraryKey, asset: Pick<PhotoAsset, "id" | "encrypted">, part: "thumbnail" | "preview" | "original"): Promise<Uint8Array> {
+    if (!asset.encrypted) throw new TypeError("this photo is not encrypted");
+    return decryptFile(key, await this.file(orgId, asset.id, part), { fileId: asset.encrypted.fileId, part });
   }
 
   /** POST …/photos/libraries/:lib/assets, the file as the body. */
