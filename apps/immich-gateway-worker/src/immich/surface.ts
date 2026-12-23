@@ -4,6 +4,7 @@ import type { Env } from "../env.js";
 import { ImmichError, immichError } from "./http.js";
 import { SHARE_PAGE_RE, sharePage } from "./share-page.js";
 import { nativeFailure, NativeError } from "./native.js";
+import { askForVersion } from "./versions.js";
 
 // The Immich-compatible surface (immich-server design §2), on a virtual
 // server's address: `/s/<slug>/api/…` until the product has a domain, then
@@ -33,6 +34,8 @@ export type Handler = (r: ServerRequest) => unknown;
 interface Route {
   op: ImmichOperation;
   handler: Handler;
+  /** `GET /albums/{id}` */
+  name: string;
 }
 
 const exact = new Map<string, Route>();
@@ -42,7 +45,7 @@ const withParams: { method: string; parts: string[]; route: Route }[] = [];
 export function on(method: string, path: string, handler: Handler): void {
   const op = IMMICH_OPERATIONS[`${method} ${path}`];
   if (!op) throw new Error(`the pinned Immich API has no ${method} ${path}`);
-  const route = { op, handler };
+  const route = { op, handler, name: `${method} ${path}` };
   if (path.includes("{")) withParams.push({ method, parts: path.split("/"), route });
   else exact.set(`${method} ${path}`, route);
 }
@@ -99,8 +102,9 @@ async function serve(request: Request, env: Env, found: Found, path: string): Pr
   // A slash at the end names the same thing.
   const hit = find(request.method, path.replace(/(?<=.)\/$/, ""));
   if (!hit) return immichError(404, `Cannot ${request.method} /api${path}`);
-  const { op, handler } = hit.route;
+  const { op, handler, name } = hit.route;
   try {
+    askForVersion(request, env, name);
     const out = await handler({ request, env, server: found.server, ctx: found.ctx, path, params: hit.params, op, url });
     if (out instanceof Response) return out;
     return out === undefined ? new Response(null, { status: op.status === 200 ? 204 : op.status }) : Response.json(out, { status: op.status });

@@ -17,6 +17,8 @@ export interface Env extends ShardEnv {
   SOURCE_URL?: string;
   /** The domain servers are under, as `<slug>.<domain>`, once there is one with a route to this Worker. */
   SERVERS_DOMAIN?: string;
+  /** Majors of the Immich app let in besides the pinned one, with commas between: once each has been tried. */
+  ALSO_APP_MAJORS?: string;
   /** The map's styles (MapLibre style JSON). Unset: no map, as Immich's own tile service is not ours to use. */
   MAP_LIGHT_STYLE_URL?: string;
   MAP_DARK_STYLE_URL?: string;

@@ -4,6 +4,7 @@ import { authenticate, deviceOf, endSessions, isGranted, requireUse, sha256Hex, 
 import type { Env } from "../env.js";
 import { ImmichError, immichError, immichJson } from "./http.js";
 import { librariesOn, serverLibraries } from "./native.js";
+import { PINNED, versionFor } from "./versions.js";
 import { visitorOf, type Visitor } from "./visitor.js";
 import { on, type Handler, type ServerRequest } from "./surface.js";
 
@@ -11,7 +12,6 @@ import { on, type Handler, type ServerRequest } from "./surface.js";
 // server design §2.3, USED-ENDPOINTS.md): server, public config, auth, OAuth,
 // users/me. Shapes are Immich v4.0.1's.
 
-export const PINNED = { major: 4, minor: 0, patch: 1, featureLevel: 5 };
 
 /**
  * Wraps a handler for someone signed in. What the pinned API asks of the
@@ -65,7 +65,7 @@ function loginResponse(token: string, u: { userId: string; email: string; name: 
 
 // ── server ──────────────────────────────────────────────────────────────────
 
-on("GET", "/server/version", () => immichJson({ major: PINNED.major, minor: PINNED.minor, patch: PINNED.patch, prerelease: null, featureLevel: PINNED.featureLevel }));
+on("GET", "/server/version", (r) => versionFor(r.request, r.env));
 
 // PXO-1: AGPL-3.0 §13. The app's "About" page reads this; it names the source
 // of what this server runs. Immich asks for a session here; the gateway answers
