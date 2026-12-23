@@ -16,8 +16,9 @@ export interface Changed {
 
 /**
  * The photo's own files stay for some days in the trash folder of each storage
- * they are on. With `deleteFilesNow` they are deleted there as soon as each
- * storage answers, and nobody can bring them back.
+ * they are on. With `deleteFilesNow` PixelRoll deletes them there as soon as
+ * each storage answers. A service's own bin, or a bucket's old versions, are its
+ * owner's to empty (`DeletePhotosInput` in the contracts).
  */
 export interface DeleteFilesOptions {
   deleteFilesNow?: boolean;

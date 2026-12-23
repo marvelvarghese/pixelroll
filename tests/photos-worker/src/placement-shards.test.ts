@@ -376,3 +376,19 @@ describe("shards that cannot all be placed", () => {
     for (const c of w.cons) expect((await w.connection(c.id)).usedBytes).toBe(w.on(c.label).reduce((n, k) => n + w.buckets.get(`${c.label}.test`)!.objects.get(k)!.body.byteLength, 0));
   });
 });
+
+it("a photo kept as shards that somebody wants rid of leaves none, on any service", async () => {
+  const w = await sharding(4, 2, 1);
+  const [id, stays] = [await w.photo(), await w.photo()];
+  await w.settle();
+  expect((await w.shards(id)).length).toBe(3);
+  // One was thought to be missing; its file is there.
+  await w.rows("UPDATE photos_shard SET state = 'missing' WHERE id = ? RETURNING id", (await w.shards(id))[0]!.id);
+  await w.post("/assets:trash", { assetIds: [id] });
+  expect(await w.post("/assets:delete", { assetIds: [id], deleteFilesNow: true })).toEqual({ changed: [id], refused: [] });
+  await w.settled();
+  await w.settle();
+  expect(w.cons.flatMap((c) => w.on(c.label)).filter((k) => k.includes(id) || k.includes("trash"))).toEqual([]);
+  expect(await w.rows("SELECT * FROM photos_trash_file")).toEqual([]);
+  expect((await w.shards(stays)).map((r) => r.state)).toEqual(["ok", "ok", "ok"]);
+});
