@@ -35,6 +35,11 @@ Moving a file inside a service ran against MinIO, WsgiDAV and Azurite (with the 
 - **PXP3 on stage.** Damage or delete one file on a stage connection by hand, `POST …/storage/scrubs`, and see it found, repaired from the other copy, and counted.
 - **PXP4 on stage.** Drain a connection with photos on it, see the drain reach its end and only then remove it. Delete a photo for good, find it in `.photos/trash` in the service's own app, and see it gone after the days that were set. Run the conformance suite on a real account of Google Drive, Dropbox, OneDrive, Box and pCloud (`tests/storage-adapters/docs/runbook.md`): moving a file is new there.
 
+- **What each service keeps after a delete.** On a real account of each: delete a photo with `deleteFilesNow`, and look in the service's own bin, and in a bucket at its old versions. What PixelRoll says about each service is from their documentation as we know it, not from a try.
+
+## Later work
+- Removing a file's old versions from a bucket that keeps them, and emptying what a delete left in a service's own bin (Box first), for people who asked for the files to go at once. Neither has been looked into.
+
 ## Open for the console (PXC)
 - Pools, the policy editor with its warnings and dry run, choosing a library's policy, the repair queue and the scrub history have no pages yet, nor have draining's progress, rebalancing, and a connection's trash (its days, its size, emptying it). Before a connection with files in its trash is removed, people should be told that those stay in their account. The API and SDK are complete.
 - "Pool above high-water mark" is an event (and so a webhook), and `nearlyFull` on the connection. There is no email for it.

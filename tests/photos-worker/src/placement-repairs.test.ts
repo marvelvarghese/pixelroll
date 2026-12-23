@@ -1,6 +1,7 @@
 import type { PhotoAsset, StorageHealth } from "@saas/contracts/photos";
 import type { RepairQueue } from "@saas/contracts/placement";
-import { data, restoreGlobals } from "./hub-world";
+import { route } from "@storage-hub-worker/router";
+import { data, ORG, OTHER_ORG, restoreGlobals } from "./hub-world";
 import { placementWorld } from "./placement-world";
 
 const realWarn = console.warn;
@@ -66,4 +67,21 @@ describe("a photo that cannot have its copies", () => {
     expect((await w.call("/storage/repairs", "GET", undefined, "usr_stranger")).status).toBe(404);
     expect((await w.call("/storage/repairs", "POST")).status).toBe(405);
   });
+});
+
+it("storage health that cannot be counted says so, and never that no photo is at risk", async () => {
+  const w = await placementWorld();
+  await w.bucket("a", "primary");
+  await w.photo();
+  const health = async () => data<StorageHealth>(await w.call("/storage/health"));
+  expect(await health()).toMatchObject({ status: "ok", connections: { total: 1 }, replicas: { lastCopy: 0 } });
+  // photos-worker asks for its own health check, with nobody signed in.
+  const internal = await route(new Request(`https://h/v1/organizations/${ORG}/storage/health`, { headers: { "x-internal-actor": "photos-worker" } }), w.env as never);
+  expect(await data<StorageHealth>(internal)).toMatchObject({ status: "ok", connections: { total: 1 } });
+  const db = w.env.DB_IDX_00 as D1Database;
+  w.env.DB_IDX_00 = { prepare: () => { throw new Error("D1 is not there"); } } as unknown as D1Database;
+  expect(await health()).toMatchObject({ status: "degraded", controlShard: { ok: true }, poolLedger: { ok: true }, connections: null, replicas: null, repairs: null, lastScrub: null });
+  w.env.DB_IDX_00 = db;
+  // None is an answer too, where there is nothing.
+  expect(await data<StorageHealth>(await w.call("/storage/health", "GET", undefined, "usr_owner", OTHER_ORG))).toMatchObject({ status: "ok", connections: { total: 0 }, replicas: { lost: 0 } });
 });
