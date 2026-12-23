@@ -72,3 +72,22 @@ export interface Work {
 
 /** Makes a source ready for one step, or says why this person cannot use it (any more). `unknown`: nobody could say. */
 export type Source = (j: Job) => Promise<Work | ImportProblem | "unknown">;
+
+export type SourceCode =
+  /** It does not answer, or says it cannot now. */
+  | "unavailable"
+  /** The key is not taken, or may not do this. */
+  | "refused"
+  | "not_found"
+  /** Whatever answers there is not what it should be, or not one this can read. */
+  | "unsupported";
+
+/** A source that did not give what was asked of it, in our words and never its own. */
+export class SourceError extends Error {
+  constructor(
+    readonly code: SourceCode,
+    readonly status: number | null = null,
+  ) {
+    super(`source: ${code}${status ? ` (${status})` : ""}`);
+  }
+}
