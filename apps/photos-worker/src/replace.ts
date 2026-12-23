@@ -32,6 +32,8 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   const [row] = await editableAssets<AssetRow>(env, ctx, o.viewer, [assetId]);
   if (!row || row.trashed_at !== null) return errorResponse("asset_not_found", "No such asset", 404, requestId);
   if (!mayErase(o, row)) return errorResponse("library_forbidden", "Only whoever added a photo, or its library's owner, can replace its file", 403, requestId);
+  // Its thumbnails and its sealed metadata would be of the old file: add the new one as a photo of its own.
+  if (await s.first("photos_asset_encryption", { asset_id: assetId }, { columns: ["asset_id"] })) return errorResponse("encrypted", "An encrypted photo's file cannot be replaced; add the new one and delete this", 409, requestId);
   const name = filenameOf(request.headers) ?? row.original_name;
   const mime = typeOf(request.headers.get("content-type") ?? "", name);
   if (!mime || isVideoType(mime) !== isVideoType(row.mime)) return errorResponse("unsupported_media_type", "A photo is replaced by a photo, and a video by a video", 415, requestId);

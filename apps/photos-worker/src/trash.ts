@@ -83,20 +83,22 @@ export function fileDeletes(s: IndexScope, files: File[], now: number): D1Prepar
  * Deletes photos for good: every row about them, in one batch, and a note of
  * each file to delete. The files go next; a photo is never left half there.
  */
-export async function erase(env: Env, ctx: TenantContext, s: IndexScope, rows: Slim[], requestId: string): Promise<number> {
+export async function erase(env: Env, ctx: TenantContext, s: IndexScope, rows: Slim[], requestId: string, opts: { /** Into the trash of the storage they are on; false: at once. */ keep: boolean } = { keep: true }): Promise<number> {
   const all = await withClips(s, rows);
   if (all.length === 0) return 0;
   const now = Date.now();
   const ids = { in: all.map((r) => r.id) };
   const made = { in: (await s.select<{ id: string }>("photos_derivative", { asset_id: ids }, { columns: ["id"] })).map((d) => d.id) };
   // The photo's own files go to the trash of the storage they are on; what was made from them goes at once.
-  const previews = await s.select<File>("photos_replica", { derivative_id: made }, { columns: ["connection_id", "path", "size_bytes"] });
+  const columns = ["connection_id", "path", "size_bytes"];
+  const previews = await s.select<File>("photos_replica", { derivative_id: made }, { columns });
+  if (!opts.keep) previews.push(...(await s.select<File>("photos_replica", { asset_id: ids }, { columns })));
   // People who saw it only in an album hear that the album has it no more.
   const placed = await s.select<{ album_id: string; asset_id: string }>("photos_album_asset", { asset_id: ids }, { columns: ["album_id", "asset_id"] });
   // In the control shard, so not in the same batch: first, because a link must not outlive its photo.
   await controlScope(env, ctx).delete("photos_shared_link_asset", { asset_id: ids });
   await s.atomically([
-    s.trashOriginals(ids.in, now),
+    ...(opts.keep ? [s.trashOriginals(ids.in, now)] : []),
     ...fileDeletes(s, previews, now),
     s.deleteStatement("photos_replica", { derivative_id: made }),
     s.deleteStatement("photos_derivative", { id: made }),
@@ -105,7 +107,7 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, rows: S
     s.deleteStatement("photos_erasure", { asset_id: ids }),
     ...(await leaving(s, ids.in, now)),
     s.updateStatement("photos_asset_media", { motion_asset_id: ids }, { motion_asset_id: null }),
-    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_media", "photos_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
+    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_encryption", "photos_asset_media", "photos_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
     s.deleteStatement("photos_asset", { id: ids }),
     ...recounts(s, all),
     ...assetChanges(s, all, now, "delete"),

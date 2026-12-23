@@ -290,7 +290,7 @@ export class PlacementKeeper extends DurableObject<Env> {
       });
     };
     const d = new Date(asset.taken_at);
-    const name = `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${asset.id}${extensionOf(asset.mime)}`;
+    const name = `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${asset.id}${extensionOf(asset.mime) || ".pxe"}`;
     if (makeable(original).length || l.shards?.plan.missing.some((m) => m.target)) {
       // Without a whole copy left to copy from, it is put together from its shards; and those are made from whatever there is.
       const pieces = this.pieces(layout, l, name, hurt);
@@ -300,7 +300,7 @@ export class PlacementKeeper extends DurableObject<Env> {
     const moves = unmade(l);
     // The next copy, before the one it is instead of goes.
     if (moves.length) return of({ ...original, e: { ...original.e, missing: moves.map((m) => ({ target: m.to, replaces: null, spilled: false, reason: null })) } }, name, 9).map((t) => ({ ...t, kind: "rebalance" as const }));
-    return l.made.flatMap((m) => of(m, `.photos/${asset.id}/${m.derivative!.kind}${m.derivative!.mime === "video/mp4" ? ".mp4" : ".webp"}`, 9));
+    return l.made.flatMap((m) => of(m, `.photos/${asset.id}/${m.derivative!.kind}${m.derivative!.mime === "video/mp4" ? ".mp4" : m.derivative!.mime === "image/webp" ? ".webp" : ".pxe"}`, 9));
   }
 
   /** What is to be made of a photo's shards, or from them. */

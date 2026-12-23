@@ -4,6 +4,7 @@
 
 export const CONTROL_TABLES = {
   photos_library: ["id", "tenant_id", "name", "policy_id", "home_connection_id", "ai_optin", "created_at"],
+  photos_library_encryption: ["library_id", "tenant_id", "key_id", "key_check", "kdf", "wrapped_key", "created_by", "created_at", "updated_at"],
   photos_library_member: ["tenant_id", "library_id", "user_id", "role"],
   photos_shared_link: [
     "id", "tenant_id", "owner_id", "kind", "album_id", "key_hash", "password_hash", "description", "allow_upload", "allow_download",
@@ -58,6 +59,7 @@ export const INDEX_TABLES = {
     "trashed_at", "visibility", "replica_state", "pipeline_state", "device_asset_id", "device_id", "created_at",
     "updated_at",
   ],
+  photos_asset_encryption: ["asset_id", "tenant_id", "library_id", "key_id", "file_id", "plain_bytes", "metadata"],
   photos_asset_media: [
     "asset_id", "tenant_id", "library_id", "still", "playback", "content_id", "motion_asset_id", "motion_offset",
     "motion_length", "reason", "processed_at",

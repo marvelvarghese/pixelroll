@@ -4,6 +4,7 @@ import { isMember } from "./access.js";
 import { assetViews, type AssetPart, type AssetRow } from "./assets.js";
 import { albumAssetId, change } from "./changes.js";
 import { albumPhotos, archive, bundles, planOf, split } from "./downloads.js";
+import { encryptedAssets, encryptedLibraries } from "./encryption.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { assetFile } from "./library.js";
@@ -90,12 +91,18 @@ async function enter(request: Request, env: Env, key: string, requestId: string)
   return (await validPass(pass, v.link.id, v.link.password_hash, now)) ? v : errorResponse("share_password_required", "This link has a password", 401, requestId);
 }
 
+/** A visitor has no key: an encrypted photo is not shared by any link, also when its album is. */
+async function readable(v: Visit, rows: AssetRow[]): Promise<AssetRow[]> {
+  const sealed = await encryptedAssets(v.s, rows.map((r) => r.id));
+  return rows.filter((r) => !sealed.has(r.id));
+}
+
 /** Of these photos, the ones the link shares now; all of them, for a link to single photos. */
 async function shared(v: Visit, ids?: string[]): Promise<AssetRow[]> {
-  if (v.album) return new Albums(v.env, v.ctx).shown<AssetRow>(v.album.id, ids ?? []);
+  if (v.album) return readable(v, await new Albums(v.env, v.ctx).shown<AssetRow>(v.album.id, ids ?? []));
   const listed = (await controlScope(v.env, v.ctx).select<{ asset_id: string }>("photos_shared_link_asset", { link_id: v.link.id, ...(ids ? { asset_id: { in: ids } } : {}) }, { columns: ["asset_id"] })).map((r) => r.asset_id);
   const rows = await editableAssets<AssetRow>(v.env, v.ctx, await viewerOf(v.env, v.ctx), listed);
-  return rows.filter((r) => r.trashed_at === null && r.visibility !== "locked").sort((a, b) => b.taken_at - a.taken_at || (a.id < b.id ? 1 : -1));
+  return (await readable(v, rows)).filter((r) => r.trashed_at === null && r.visibility !== "locked").sort((a, b) => b.taken_at - a.taken_at || (a.id < b.id ? 1 : -1));
 }
 
 async function wire(v: Visit, rows: AssetRow[]): Promise<SharedAsset[]> {
@@ -138,7 +145,7 @@ async function unlock(request: Request, env: Env, key: string, requestId: string
 /** Everything the link shares, as ZIP files: which there are, or one of them. */
 async function archives(v: Visit, n: number | null): Promise<Response> {
   if (v.link.allow_download !== 1) return errorResponse("share_forbidden", "This link does not allow downloads", 403, v.requestId);
-  const parts = split(await bundles(v.s, v.album ? await albumPhotos(v.env, v.ctx, v.album) : await shared(v)));
+  const parts = split(await bundles(v.s, v.album ? await readable(v, await albumPhotos(v.env, v.ctx, v.album)) : await shared(v)));
   if (n === null) return successResponse(planOf(parts), v.requestId);
   const part = parts[n - 1];
   if (!part) return errorResponse("not_found", "There is no such archive", 404, v.requestId);
@@ -151,7 +158,10 @@ async function upload(request: Request, v: Visit): Promise<Response> {
   const { env, ctx, s, link, album, requestId } = v;
   if (link.allow_upload !== 1 || !album) return errorResponse("share_forbidden", "This link does not take photos", 403, requestId);
   const viewer = await viewerOf(env, ctx);
-  const library = [...viewer.libraries].find(([, role]) => role === "owner")?.[0];
+  const own = [...viewer.libraries].filter(([, role]) => role === "owner").map(([id]) => id);
+  // A visitor's browser has no key to encrypt with.
+  const sealed = await encryptedLibraries(env, ctx, own);
+  const library = own.find((id) => !sealed.has(id));
   if (!library) return errorResponse("share_forbidden", "This link does not take photos", 403, requestId);
   if (!(await takeLinkUpload(env, ctx, link.id, LINK_UPLOADS))) return errorResponse("quota_exceeded", "This link has taken all the photos it can", 409, requestId);
   // Only what a file is, not what an owner's own app may say about it.
@@ -212,7 +222,7 @@ async function answer(request: Request, env: Env, pathname: string, requestId: s
     const after = readCursor(new URL(request.url).searchParams.get("cursor"));
     if (after === "bad") return badCursor(requestId);
     const rows = await new Albums(env, v.ctx).assets<AssetRow>(v.album.id, { limit: PAGE, order: v.album.sort, after });
-    return pageResponse(await wire(v, rows), cursorAfter(rows, PAGE), requestId);
+    return pageResponse(await wire(v, await readable(v, rows)), cursorAfter(rows, PAGE), requestId);
   }
   const zip = VISIT_ARCHIVES_RE.exec(pathname);
   if (zip) {

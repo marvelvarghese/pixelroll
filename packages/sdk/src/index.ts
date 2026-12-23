@@ -340,3 +340,26 @@ export type {
   UpdateProfileRequest,
   AuthUser,
 } from "@saas/contracts/auth";
+
+// Encrypted libraries: all of it happens in the app that uses this (photo-encryption.ts).
+export {
+  decryptFile,
+  decryptRange,
+  decryptStream,
+  encryptedSize,
+  encryptFile,
+  encryptStream,
+  LibraryKey,
+  MIN_PASSPHRASE,
+  newFileId,
+  newLibraryKey,
+  openMetadata,
+  openWithPassphrase,
+  openWithRecoveryKey,
+  PhotoEncryptionError,
+  readEncryptedHeader,
+  sealMetadata,
+} from "./photo-encryption.js";
+export type { PhotoEncryptionProblem, PhotoPart, SealedMetadata } from "./photo-encryption.js";
+export { browserStills } from "./photo-stills.js";
+export type { EncryptedUploadMeta, PhotoStill } from "./photos.js";

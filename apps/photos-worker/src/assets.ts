@@ -101,6 +101,11 @@ export async function copiesOf(s: IndexScope, assetIds: string[]): Promise<Map<s
   return new Map([...out].map(([id, { ok, bad, locked }]) => [id, { ...(why.has(id) ? { verified: ok, wanted: ok + why.get(id)!.missing, reason: why.get(id)!.reason } : { verified: ok, wanted: ok + bad }), ...(locked > now ? { lockedUntil: new Date(locked).toISOString() } : {}), ...(cut.get(id)?.held ? { shards: cut.get(id)! } : {}) }]));
 }
 
+async function sealedOf(s: IndexScope, assetIds: string[]): Promise<Map<string, NonNullable<PhotoAsset["encrypted"]>>> {
+  const rows = assetIds.length ? await s.select<{ asset_id: string; key_id: string; file_id: string; plain_bytes: number; metadata: string | null }>("photos_asset_encryption", { asset_id: { in: assetIds } }) : [];
+  return new Map(rows.map((r) => [r.asset_id, { keyId: r.key_id, fileId: r.file_id, plainBytes: r.plain_bytes, metadata: r.metadata }]));
+}
+
 async function stacksOf(s: IndexScope, assetIds: string[]): Promise<Map<string, NonNullable<PhotoAsset["stack"]>>> {
   const mine = assetIds.length ? await s.select<{ asset_id: string; stack_id: string }>("photos_stack_asset", { asset_id: { in: assetIds } }) : [];
   if (mine.length === 0) return new Map();
@@ -117,9 +122,9 @@ async function stacksOf(s: IndexScope, assetIds: string[]): Promise<Map<string, 
  */
 export async function assetViews(s: IndexScope, rows: AssetRow[], viewer?: Viewer): Promise<PhotoAsset[]> {
   const ids = rows.map((r) => r.id);
-  const [copies, media, stacks] = await Promise.all([copiesOf(s, ids), mediaOf(s, ids), stacksOf(s, ids)]);
+  const [copies, media, stacks, sealed] = await Promise.all([copiesOf(s, ids), mediaOf(s, ids), stacksOf(s, ids), sealedOf(s, ids)]);
   const theirs = (r: AssetRow) => !viewer || r.owner_id === viewer.userId || viewer.libraries.has(r.library_id);
-  return rows.map((r) => ({ ...assetWire(r, copies.get(r.id)!, media.get(r.id)), ...(theirs(r) ? { stack: stacks.get(r.id) ?? null } : { favourite: false }) }));
+  return rows.map((r) => ({ ...assetWire(r, copies.get(r.id)!, media.get(r.id)), ...(sealed.has(r.id) ? { encrypted: sealed.get(r.id)! } : {}), ...(theirs(r) ? { stack: stacks.get(r.id) ?? null } : { favourite: false }) }));
 }
 
 export type AssetPart = "thumbnail" | "preview" | "original" | "playback" | "motion";

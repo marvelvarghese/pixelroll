@@ -115,6 +115,13 @@ export const photosControlManifest: MigrationManifest = {
       description: "Transfers that make a photo's shards, or a copy from them",
     },
     {
+      id: "photos_control_016_library_encryption",
+      context: "photos",
+      path: "photos-control/016_library_encryption/up.sql",
+      checksum: "297b9afa48a7304d1b9fbeb49f30ec2ace1e531e799e99e2972c45b64246e2a5",
+      description: "Libraries encrypted in people's own apps: their wrapped keys",
+    },
+    {
       id: "photos_control_020_shared_links",
       context: "photos",
       path: "photos-control/020_shared_links/up.sql",
@@ -189,6 +196,13 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/014_shards/up.sql",
       checksum: "7dcb245b6023a5e44e8606a3d0dfe829144ee005bfb9f641becd84b989dc02b6",
       description: "Photos kept as shards: how each was cut, and where its shards are",
+    },
+    {
+      id: "photos_index_015_asset_encryption",
+      context: "photos",
+      path: "photos-index/015_asset_encryption/up.sql",
+      checksum: "77a23c6a4f41c0634fab7b79c17a808945297720225e94f318ea3439ffbe0139",
+      description: "Photos whose files are encrypted, and their sealed metadata",
     },
     {
       id: "photos_index_020_asset_media",

@@ -85,7 +85,11 @@ export async function handleServers(request: Request, env: Env, org: string, act
     return errorResponse("conflict", "This workspace already has an Immich server", 409, requestId);
   }
   // A person puts on a server only libraries they are in.
-  const libs = [...(await viewerOf(env, ctx)).libraries.keys()].map((id) => ({ id }));
+  // Not one that is encrypted: the Immich apps have no key for it.
+  const mine = [...(await viewerOf(env, ctx)).libraries.keys()];
+  const sealed = new Set((await c.select<{ library_id: string }>("photos_library_encryption", { library_id: { in: mine } }, { columns: ["library_id"] })).map((r) => r.library_id));
+  if (Array.isArray(b.libraryIds) && b.libraryIds.some((id) => sealed.has(String(id)))) return errorResponse("encrypted", "An encrypted library cannot be on an Immich server: its apps could not show the photos", 409, requestId);
+  const libs = mine.filter((id) => !sealed.has(id)).map((id) => ({ id }));
   const wanted = Array.isArray(b.libraryIds) && b.libraryIds.length ? (b.libraryIds as unknown[]).map(String) : libs.map((l) => l.id);
   if (wanted.length === 0 || wanted.some((id) => !libs.some((l) => l.id === id))) {
     return errorResponse("library_not_in_workspace", "Pick libraries from this workspace", 400, requestId);

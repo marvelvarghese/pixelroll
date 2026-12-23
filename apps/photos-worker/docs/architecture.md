@@ -17,6 +17,7 @@
 - `src/events.ts`: events for webhooks.
 - `src/device-feed.ts`: the change feed a person's devices follow (PXA4). `src/feed.ts` is the one per library, which the Immich gateway reads.
 - `src/share-visit.ts`: a shared link's visitor. The only routes without an actor; every request checks the link from the start.
+- `src/encryption.ts`: libraries that are encrypted in people's own apps. It keeps a wrapped key it cannot open, takes only files that are encrypted, and keeps everything that would have to read a photo away from them. The encryption is in `packages/sdk/src/photo-encryption.ts`; what is lost with the key is in `packages/sdk/docs/encrypted-libraries.md`.
 - `src/thumbs.ts`: thumbnail rendering through the Cache API, kept from the PX1 spike; not routed.
 
 Who sees which photo is one SQL condition in `@saas/photos-db` (`library-access.ts`); no route decides it for itself.

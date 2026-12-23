@@ -64,7 +64,7 @@ export async function archive(env: Env, ctx: TenantContext, s: IndexScope, items
   const files = items.flatMap(({ row, clip }, i) => {
     const plain = `photo-${String(i + 1).padStart(3, "0")}`;
     const own = named ? row.original_name : null;
-    const still = own ?? `${named ? row.id : plain}${extensionOf(row.mime)}`;
+    const still = own ?? `${named ? row.id : plain}${extensionOf(row.mime) || ".pxe"}`;
     const stem = still.replace(/\.[^.]*$/, "");
     return [{ row, name: still }, ...(clip ? [{ row: clip, name: `${stem}${extensionOf(clip.mime)}` }] : [])];
   });

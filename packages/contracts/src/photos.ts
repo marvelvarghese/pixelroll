@@ -64,7 +64,47 @@ export interface PhotosLibrary {
   homeConnectionId: string | null;
   /** What the person asking may do in it. */
   role: "owner" | "editor" | "viewer";
+  /** Its photos are encrypted in people's own apps, with this key; null: they are not. */
+  encryption: { keyId: string } | null;
   createdAt: string;
+}
+
+/**
+ * GET|PUT …/photos/libraries/{lib}/encryption: what the server keeps of a
+ * library's key. None of it opens a photo without the passphrase, which is never
+ * sent. `@saas/sdk` (photo-encryption.ts) makes and opens it.
+ */
+export interface LibraryEncryption {
+  /** 16 hex digits, made from the key; every encrypted file says them. */
+  keyId: string;
+  /** 32 hex digits: proves that a typed recovery key is this library's. */
+  keyCheck: string;
+  kdf: { name: "PBKDF2"; hash: "SHA-256"; iterations: number; /** base64 */ salt: string };
+  /** base64: the library key under AES-256-GCM, its nonce first. */
+  wrappedKey: string;
+}
+
+/** POST …/photos/libraries: another library of one's own; with `encryption`, an encrypted one from the start. */
+export interface CreateLibraryInput {
+  name: string;
+  encryption?: LibraryEncryption;
+}
+
+/** Header `x-pixelroll-encryption` on an upload to an encrypted library: this as JSON, in base64url. */
+export interface EncryptedUpload {
+  keyId: string;
+  /** 32 hex digits: in the header of each of the photo's files. */
+  fileId: string;
+  /** The file's size before it was encrypted. */
+  plainBytes: number;
+  kind: "image" | "video" | "raw";
+  /** 40 hex digits: the same for the same photo in the same library. */
+  duplicateTag: string;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  /** base64: its name, type, camera and place, encrypted. */
+  metadata?: string;
 }
 
 /** Someone who sees all of a library; an editor also adds to it and changes it. */
@@ -298,6 +338,8 @@ export interface PhotoAsset {
   playback: "preview" | "original" | null;
   /** A live or motion photo: its video is at …/motion. */
   motion: boolean;
+  /** Its files are encrypted: they and `metadata` are for the app that has the library's key. */
+  encrypted?: { keyId: string; fileId: string; plainBytes: number; metadata: string | null };
   /** Photos shown as one, and the one that stands for them. */
   stack: { id: string; primaryAssetId: string; count: number } | null;
 }
@@ -641,6 +683,13 @@ export interface TimelineBucket {
 
 export type PhotosErrorCode =
   | "not_drained"
+  /** This library takes only files that were encrypted with its key. */
+  | "encryption_required"
+  /** Not for photos that are encrypted: it needs to read them. */
+  | "encrypted"
+  | "library_not_empty"
+  | "locked"
+  | "confirmation_required"
   | "quota_exceeded"
   | "connection_tripped"
   | "policy_invalid"
