@@ -132,6 +132,39 @@ describe("sync", () => {
     expect([...owner.phone.trashedLocally]).toEqual([]);
   });
 
+  it("what is in the trash of a library is not on the phone of someone who may only look at it", async () => {
+    const { w, server, ann, owner } = await home();
+    await w.letIn(OWNER, ANN, "viewer");
+    const [his, other] = [await owner.add(), await owner.add()];
+    const find = async (body: object) => (await ann.app<{ assets: { items: { id: string }[] } }>("/search/metadata", post(body))).body.assets.items.map((x) => x.id);
+    // Her server shows his library to her too.
+    await ann.phone.sync();
+    expect([...ann.phone.assets.keys()].sort()).toEqual([his, other].sort());
+    await owner.app("/assets", del({ ids: [his] }));
+    for (const p of [ann.phone, phone(w, "home", await w.signIn(ANN, server, "home"))]) {
+      await p.sync();
+      expect([...p.assets.keys()]).toEqual([other]);
+      expect([...p.trashedLocally]).toEqual([]);
+    }
+    expect([await find({ withDeleted: true }), await find({ trashedAfter: "2000-01-01T00:00:00.000Z" })]).toEqual([[other], []]);
+    expect((await ann.app(`/assets/${his}`)).status).toBe(400);
+    await owner.phone.sync();
+    expect(owner.phone.assets.get(his)?.deletedAt).toBeTruthy();
+    await owner.app("/trash/restore/assets", post({ ids: [his] }));
+    await ann.phone.sync();
+    expect([...ann.phone.assets.keys()].sort()).toEqual([his, other].sort());
+    // An editor does see it: they may bring it back.
+    await w.letIn(OWNER, ANN, "editor");
+    await owner.app("/assets", del({ ids: [his] }));
+    expect(await find({ withDeleted: true })).toHaveLength(2);
+    await ann.phone.sync();
+    expect(ann.phone.assets.get(his)?.deletedAt).toBeTruthy();
+    // And not any more, once they may only look again.
+    await w.letIn(OWNER, ANN, "viewer");
+    await ann.phone.sync();
+    expect([...ann.phone.assets.keys()]).toEqual([other]);
+  });
+
   it("keeps the photos of someone who has left a shared library", async () => {
     const { w, server, owner, ann } = await home();
     const lib = await w.libraryOf(ANN);

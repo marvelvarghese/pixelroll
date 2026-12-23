@@ -23,8 +23,13 @@ export interface AssetFilter {
   visibility?: "timeline" | "archive" | "hidden" | "locked" | "unlocked";
   /** Not the moving half of a live photo; always so for `locked`, where it is locked with its still. */
   shown?: boolean;
-  /** In the trash, or not (the default), or either. */
-  trashed?: boolean | "any";
+  /**
+   * In the trash, and not elsewhere: of these libraries, which are those the
+   * person may change, and their own photos in any. Left out: not in the trash.
+   */
+  trashed?: string[];
+  /** With `trashed`: those not in the trash too. */
+  live?: boolean;
   trashedFrom?: number;
   trashedBefore?: number;
   updatedFrom?: number;
@@ -138,7 +143,8 @@ export class AssetQuery {
     if (f.visibility) parts.push(f.visibility === "unlocked" ? "a.visibility <> 'locked'" : `a.visibility = ${p(f.visibility)}`);
     if (f.shown) parts.push("a.visibility <> 'hidden'");
     if (f.shown || f.visibility === "locked") parts.push(`(a.visibility <> 'locked' OR NOT EXISTS (SELECT 1 FROM photos_asset_media m WHERE m.tenant_id = ${p(this.ctx.tenantId)} AND m.motion_asset_id = a.id))`);
-    if (f.trashed !== "any") parts.push(f.trashed ? "a.trashed_at IS NOT NULL" : "a.trashed_at IS NULL");
+    if (f.trashed) parts.push(`(${f.live ? "a.trashed_at IS NULL OR " : ""}(a.trashed_at IS NOT NULL AND (a.owner_id = ${p(f.userId)} OR a.library_id IN ${list(f.trashed)})))`);
+    else parts.push("a.trashed_at IS NULL");
     for (const [from, before, column] of [[f.trashedFrom, f.trashedBefore, "a.trashed_at"], [f.updatedFrom, f.updatedBefore, "a.updated_at"]] as const) {
       if (from !== undefined) parts.push(`${column} >= ${p(from)}`);
       if (before !== undefined) parts.push(`${column} < ${p(before)}`);

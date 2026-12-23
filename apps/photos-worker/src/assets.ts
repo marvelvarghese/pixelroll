@@ -1,7 +1,7 @@
-import type { PhotoAsset, PhotoAssetDetail } from "@saas/contracts/photos";
+import type { PhotoAsset, PhotoAssetDetail, PhotoReplica } from "@saas/contracts/photos";
 import { isVideoType, offsetMinutes } from "@saas/media";
 import type { IndexScope, Viewer } from "@saas/photos-db";
-import { mediaOf, type MediaRow } from "./media.js";
+import { mediaOf, ofOldFile, type MediaRow } from "./media.js";
 import { iso } from "./open.js";
 import type { Served } from "./serve.js";
 
@@ -26,16 +26,19 @@ export function assetWire(r: AssetRow, copies: { verified: number; wanted: numbe
   };
 }
 
-/** An asset's camera, words and place. Its tags, folder and edits are for the people whose library it is in. */
+/** An asset's camera, words and place. Its tags, folder, edits and copies are for the people whose library it is in. */
 export async function detailOf(s: IndexScope, r: AssetRow, media: MediaRow | undefined, viewer: Viewer): Promise<PhotoAssetDetail["details"]> {
   const { gps, dateTimeOriginal, offsetTimeOriginal, ...exif } = (r.exif ? JSON.parse(r.exif) : {}) as Record<string, unknown> & { gps?: { alt?: number }; dateTimeOriginal?: string; offsetTimeOriginal?: string };
   const theirs = r.owner_id === viewer.userId || viewer.libraries.has(r.library_id);
   const at = { asset_id: r.id };
-  const [town, on, folder, edit] = await Promise.all([
+  const [town, on, folder, edit, copies] = await Promise.all([
     s.first<{ city: string; state: string | null; country: string }>("photos_asset_place", at),
     s.select<{ tag_id: string }>("photos_asset_tag", at, { columns: ["tag_id"] }),
     theirs ? s.first<{ folder: string }>("photos_asset_folder", at) : null,
     theirs ? s.first<{ edits: string }>("photos_asset_edit", at) : null,
+    theirs
+      ? s.select<{ connection_id: string; state: PhotoReplica["state"]; verified_at: number | null; size_bytes: number }>("photos_replica", { ...at, state: { not: "trashed" } }, { columns: ["connection_id", "state", "verified_at", "size_bytes"], orderBy: [["created_at", "asc"], ["id", "asc"]] })
+      : null,
   ]);
   const tags = on.length ? await s.select<{ id: string; name: string }>("photos_tag", { id: { in: on.map((t) => t.tag_id) }, owner_id: viewer.userId }, { columns: ["id", "name"], orderBy: [["name", "asc"]] }) : [];
   const edited = edit ? (JSON.parse(edit.edits) as Record<string, unknown>) : {};
@@ -50,6 +53,7 @@ export async function detailOf(s: IndexScope, r: AssetRow, media: MediaRow | und
     edited: Object.keys(edited).filter((k) => k !== "tz"),
     motionAssetId: media?.motion_asset_id ?? null,
     iconReason: media?.still === "icon" ? media.reason : null,
+    replicas: copies && copies.map((c) => ({ connectionId: c.connection_id, state: c.state, verifiedAt: c.verified_at === null ? null : iso(c.verified_at), sizeBytes: c.size_bytes })),
   };
 }
 
@@ -107,21 +111,22 @@ export type AssetPart = "thumbnail" | "preview" | "original" | "playback" | "mot
 export async function partOf(s: IndexScope, row: AssetRow, media: MediaRow | undefined, part: AssetPart, madeOnly = false): Promise<Served | "icon" | "not_ready" | "not_found"> {
   const at = async (where: Record<string, string>) => (await s.select<{ connection_id: string; path: string }>("photos_replica", { ...where, state: "ok" }, { columns: ["connection_id", "path"] })).map((r) => ({ connectionId: r.connection_id, path: r.path }));
   const original = async (r: AssetRow): Promise<Served> => ({ replicas: await at({ asset_id: r.id }), type: r.mime, size: r.size_bytes, filename: r.original_name });
-  const made = async (id: string, kind: string): Promise<Served | null> => {
-    const d = await s.first<{ id: string; mime: string; size_bytes: number }>("photos_derivative", { asset_id: id, kind });
+  const made = async (r: AssetRow, about: MediaRow | undefined, kind: string): Promise<Served | null> => {
+    if (ofOldFile(r.pipeline_state, about)) return null;
+    const d = await s.first<{ id: string; mime: string; size_bytes: number }>("photos_derivative", { asset_id: r.id, kind });
     return d && { replicas: await at({ derivative_id: d.id }), type: d.mime, size: d.size_bytes };
   };
   if (part === "original") return madeOnly ? "not_found" : original(row);
-  if (part === "playback") return isVideoType(row.mime) ? ((await made(row.id, "video_preview")) ?? (madeOnly ? "not_found" : original(row))) : "not_found";
+  if (part === "playback") return isVideoType(row.mime) ? ((await made(row, media, "video_preview")) ?? (madeOnly ? "not_found" : original(row))) : "not_found";
   if (part === "motion") {
     if (media?.motion_asset_id) {
       const clip = await s.first<AssetRow>("photos_asset", { id: media.motion_asset_id });
-      return clip ? ((await made(clip.id, "video_preview")) ?? (madeOnly ? "not_found" : original(clip))) : "not_found";
+      return clip ? ((await made(clip, (await mediaOf(s, [clip.id])).get(clip.id), "video_preview")) ?? (madeOnly ? "not_found" : original(clip))) : "not_found";
     }
     if (madeOnly) return "not_found";
     if (!media?.motion_length) return "not_found";
     return { replicas: await at({ asset_id: row.id }), type: "video/mp4", size: media.motion_length, offset: media.motion_offset! };
   }
-  const still = await made(row.id, part === "thumbnail" ? "thumb" : "preview");
+  const still = await made(row, media, part === "thumbnail" ? "thumb" : "preview");
   return still ?? (media?.still === "icon" || row.pipeline_state === "failed" ? "icon" : "not_ready");
 }

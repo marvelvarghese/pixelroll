@@ -463,7 +463,8 @@ on(
     // starts again. What is not theirs to see any more has to leave it; and it may
     // still have photos of someone new, from an album that was taken away, which
     // nobody has told it about since.
-    const key = `${[...roles.keys()].sort().join(",")};${partners.sharedBy.map((x) => x.userId).sort().join(",")}`;
+    // Someone who may only look at a library does not see its trash, so that counts too.
+    const key = `${[...roles].map(([id, role]) => (role === "viewer" ? `${id}-` : id)).sort().join(",")};${partners.sharedBy.map((x) => x.userId).sort().join(",")}`;
     const had = has.get("Sources")?.key;
     if (device?.resync || (had !== undefined && had !== key) || [...has].some(([k, p]) => !k.startsWith("Feed.") && p.seq > top)) return reset();
     if (had === undefined) await c.atomically([c.upsertStatement("immich_sync_ack", ["session_id", "type"], { ...whose(r, u), type: "Sources", user_id: u.userId, ack: `Sources|0|${key}`, updated_at: Date.now() })]);

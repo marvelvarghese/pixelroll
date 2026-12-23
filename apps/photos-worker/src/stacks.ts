@@ -98,6 +98,12 @@ export async function handleStack(request: Request, env: Env, org: string, stack
   const now = Date.now();
   const members = request.method === "GET" ? [] : (await o.s.select<{ asset_id: string }>("photos_stack_asset", { stack_id: stackId }, { columns: ["asset_id"] })).map((r) => r.asset_id);
   if (request.method === "DELETE") {
+    // Through a server that shows only some of its photos, only those leave it.
+    const here = await inRequest(o, members);
+    if (here.size < members.length) {
+      await o.s.atomically(await leaving(o.s, [...here], now));
+      return successResponse({ id: stackId, deleted: true }, requestId);
+    }
     await o.s.atomically([o.s.deleteStatement("photos_stack_asset", { stack_id: stackId }), o.s.deleteStatement("photos_stack", { id: stackId }), change(o.s, "stack", `${actorId}/${stackId}`, "delete", now), ...(await touched(o.s, members, now))]);
     return successResponse({ id: stackId, deleted: true }, requestId);
   }

@@ -254,6 +254,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
       return asset.id;
     };
     const [a, b, c, d] = [await put(own, "Hither", { lat: 41.15, lon: -8.61 }), await put(anns, "Yonder", { lat: 27.7, lon: 85.32 }), await put(anns, "Yonder", { lat: 27.7, lon: 85.32 }), await put(own, "Hither", { lat: 41.15, lon: -8.61 })];
+    const e = await put(anns, "Yonder", { lat: 27.7, lon: 85.32 });
     const gone = await put(anns, "Yonder", { lat: 27.7, lon: 85.32 });
     await w.native(OWNER, "/assets:trash", send({ assetIds: [gone] }));
     await w.run();
@@ -276,7 +277,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     const tag = await make("/tags", { name: "Trip" });
     await w.native(OWNER, "/tags:assign", send({ tagIds: [tag], assetIds: [a, b] }));
     const [mixed, far] = [await make("/albums", { name: "Mixed", assetIds: [a, b] }), await make("/albums", { name: "Far", assetIds: [b] })];
-    const [half, farStack] = [await make("/stacks", { assetIds: [d, c], primaryAssetId: c }), await make("/stacks", { assetIds: [b, await put(anns, "Yonder", { lat: 27.7, lon: 85.32 })] })];
+    const [half, farStack] = [await make("/stacks", { assetIds: [d, c, e], primaryAssetId: c }), await make("/stacks", { assetIds: [b, await put(anns, "Yonder", { lat: 27.7, lon: 85.32 })] })];
     const link = await make("/shared-links", { assetIds: [a, b] });
     await make("/shared-links", { assetIds: [b] });
     const remark = await make(`/albums/${mixed}/activities`, { kind: "comment", assetId: b, text: "Yonder remark" });
@@ -295,7 +296,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
       ACTIVITIES_RE: [[`/albums/${mixed}/activities`]], ACTIVITY_COUNT_RE: [[`/albums/${mixed}/activities:count?asset=${b}`]], ACTIVITY_RE: "changes; refused below",
       PARTNERS_RE: "people, no photos", PARTNER_RE: "people, no photos",
       LINKS_RE: [["/shared-links?assets=true"]], LINK_RE: [[`/shared-links/${link}`]], LINK_ASSETS_RE: "changes a link; refused below", LINK_RENEW_RE: "a new key, no photos",
-      SEARCH_RE: [{}, { query: "Yonder" }, { query: "Trip" }, { make: "YonderCam 2" }, { tagIds: [tag] }, { personIds: [P.person] }, { textInPhoto: "sign" }, { albumIds: [mixed] }, { country: "NP" }, { assetIds: [b] }, { full: true }, { trashed: true }, { leftBehind: false, visibility: "unlocked" }, { whose: "mine", by: "size" }, { rating: 4 }, { description: "Yonder" }, { filename: "Yonder" }, { box: "85,27,86,28" }].map((x) => ["/search", send(x)]),
+      SEARCH_RE: [{}, { query: "Yonder" }, { query: "Trip" }, { make: "YonderCam 2" }, { tagIds: [tag] }, { personIds: [P.person] }, { textInPhoto: "sign" }, { albumIds: [mixed] }, { country: "NP" }, { assetIds: [b] }, { full: true }, { trashed: true }, { trashed: "any" }, { whose: "mine", trashed: "any" }, { leftBehind: false, visibility: "unlocked" }, { whose: "mine", by: "size" }, { rating: 4 }, { description: "Yonder" }, { filename: "Yonder" }, { box: "85,27,86,28" }].map((x) => ["/search", send(x)]),
       SEARCH_AS_RE: [["/search:count", send({})], ["/search:count", send({ personIds: [P.person] })], ["/search:months", send({ trashed: "any" })], ["/search:markers", send({})], ...["make", "model", "city", "country"].map((field): [string, RequestInit] => ["/search:values", send({ field })])],
       REVERSE_RE: "a town by its place, no photos", FOLDER_PATHS_RE: [["/folders:paths"]], USAGE_RE: "is for the scope itself; checked below",
       UPDATE_RE: "changes photos; refused below", TAGS_RE: "a person's own words, no photos", TAG_RE: "a person's own words, no photos", TAGS_ASSIGN_RE: "changes photos; refused below",
@@ -320,7 +321,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     expect(new Set([...routes, ...ai])).toEqual(new Set(Object.keys(asks)));
 
     /** What an answer says of the other library's photos: their ids and words, or counts that only they explain. */
-    const secret = new RegExp(`Yonder|Kathmandu|"NP"|${[b, c, gone, P.person, P.face].join("|")}`);
+    const secret = new RegExp(`Yonder|Kathmandu|"NP"|${[b, c, e, gone, P.person, P.face].join("|")}`);
     const ask = async (path: string, init: RequestInit = {}, scope?: string) => {
       const res = await w.photos(path, { ...init, actor: OWNER, ...(scope === undefined ? {} : { headers: { "x-photos-libraries": scope } }) });
       return { status: res.status, text: Buffer.from(await res.arrayBuffer()).toString("latin1") };
@@ -348,6 +349,9 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     ] as [string, RequestInit][]) expect([p, init.method, (await ask(p, init, own)).status >= 400]).toEqual([p, init.method, true]);
     for (const [p, body] of [["/tags:assign", { tagIds: [tag], assetIds: [c] }], ["/tags:unassign", { tagIds: [tag], assetIds: [b] }], ["/assets:update", { assetIds: [b], favourite: true }], ["/assets:trash", { assetIds: [b] }], ["/assets:restore", { assetIds: [gone] }], ["/assets:delete", { assetIds: [gone] }], ["/stacks:remove", { assetIds: [b] }], [`/albums/${mixed}/assets:remove`, { assetIds: [b] }], [`/shared-links/${link}/assets:remove`, { assetIds: [b] }], ["/trash:empty", {}], ["/trash:restore", {}], ["/jobs:retry", {}]] as const) await ask(p, send(body), own);
     expect(await s.select("photos_asset", { library_id: anns })).toEqual(before);
+    // A stack over both: taken apart here, it stays together there.
+    expect((await ask(`/stacks/${half}`, { method: "DELETE" }, own)).status).toBe(200);
+    expect(await Promise.all([d, c, e].map((x) => s.count("photos_stack_asset", { asset_id: x })))).toEqual([0, 1, 1]);
     expect([await s.count("photos_asset_tag", { asset_id: c }), await s.count("photos_asset_tag", { asset_id: b }), await s.count("photos_stack_asset", { asset_id: b }), await s.count("photos_album_asset", { asset_id: b }), await s.count("photos_job", { asset_id: b, state: "failed" })]).toEqual([0, 1, 1, 2, 1]);
     expect((await w.native<{ assetIds?: string[] }[]>(OWNER, "/shared-links?assets=true")).map((l) => l.assetIds?.includes(b))).toEqual([true, true]);
     expect((await ask("/server-usage", {}, own)).text).toContain(`"photos":2`);

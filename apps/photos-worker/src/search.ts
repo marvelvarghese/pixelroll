@@ -1,5 +1,5 @@
 import type { MapCluster, MapMarker, PhotoPlace, PhotosStats } from "@saas/contracts/photos";
-import { Albums, AssetQuery, SUGGEST, type AssetFilter, type SuggestField } from "@saas/photos-db";
+import { Albums, AssetQuery, editingOf, SUGGEST, type AssetFilter, type SuggestField } from "@saas/photos-db";
 import { countryCode, countryName, nearestPlace } from "@saas/places";
 import { assetViews, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
@@ -65,9 +65,11 @@ export function readFilter(o: Opened, b: Record<string, unknown>): AssetFilter |
   if (f.country && !/^[A-Z]{2}$/.test(f.country)) f.country = countryCode(f.country) ?? f.country;
   if (b.trashed !== undefined) {
     if (typeof b.trashed !== "boolean" && b.trashed !== "any") return "trashed: true, false or any";
-    f.trashed = b.trashed;
+    // Someone who only looks at a library does not go through its bin.
+    if (b.trashed) f.trashed = editingOf(o.viewer);
+    if (b.trashed === "any") f.live = true;
   }
-  if (f.trashedFrom !== undefined || f.trashedBefore !== undefined) f.trashed ??= true;
+  if (f.trashedFrom !== undefined || f.trashedBefore !== undefined) f.trashed ??= editingOf(o.viewer);
   if (b.assetIds !== undefined) {
     const ids = assetIdsOf(b.assetIds);
     if (!ids) return "assetIds: up to 500 asset ids";
@@ -258,7 +260,7 @@ export async function handleStats(env: Env, org: string, actorId: string, reques
   const query = new AssetQuery(env, o.ctx);
   const mine = libraries(o);
   const [timeline, archive, trash, favourites, albums] = await Promise.all([
-    query.stats({ ...mine, visibility: "timeline" }), query.stats({ ...mine, visibility: "archive" }), query.stats({ ...mine, trashed: true }), query.stats({ ...mine, favourite: true }), new Albums(env, o.ctx).list(actorId),
+    query.stats({ ...mine, visibility: "timeline" }), query.stats({ ...mine, visibility: "archive" }), query.stats({ ...mine, trashed: editingOf(o.viewer) }), query.stats({ ...mine, favourite: true }), new Albums(env, o.ctx).list(actorId),
   ]);
   const data: PhotosStats = { timeline, archive, trash, favourites: favourites.total, albums: { owned: albums.filter((a) => a.role === "owner").length, sharedWithMe: albums.filter((a) => a.role !== "owner").length } };
   return successResponse(data, requestId);

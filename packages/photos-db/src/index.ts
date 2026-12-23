@@ -1,6 +1,6 @@
 export { CONTROL_TABLES, INDEX_TABLES, replicaChecksumKind, TenancyError } from "./schema.js";
 export type { ControlTable, IndexTable, Table } from "./schema.js";
-export { TenantScope } from "./scope.js";
+export { heldBack, TenantScope } from "./scope.js";
 export type { TenantContext, Where, Condition, Scalar, SelectOptions, ControlScope, IndexScope } from "./scope.js";
 export { SHARD_COUNT, controlDb, indexDb, resolveTenant, pickShard, createTenant, controlScope, indexScope, pingDb, contextForTenant, listTenantIds, countConnectionsOf, freeImmichHostname, immichServerByHostname, immichServerBySlug } from "./resolve.js";
 export type { ShardBinding, ShardEnv, TenantRow, ImmichServerRow } from "./resolve.js";
@@ -14,7 +14,7 @@ export { AiResults, aiResults, plain as plainText, searchWords } from "./ai-resu
 export type { AiHit, AiModelCount } from "./ai-results.js";
 export { FileIndex, fileIndex } from "./file-index.js";
 export type { FolderLine, IndexedFile } from "./file-index.js";
-export { editableAssets, ensureLibrary, leaveLibrary, readableAssets, viewerOf } from "./library-access.js";
+export { editableAssets, editingOf, ensureLibrary, leaveLibrary, readableAssets, viewerOf } from "./library-access.js";
 export type { LibraryRole, Viewer } from "./library-access.js";
 export { Albums, sharedLinkByKey, takeLinkTry, takeLinkUpload } from "./albums.js";
 export type { AlbumRole, AlbumRow, SharedLinkRow } from "./albums.js";
@@ -25,3 +25,4 @@ export type { QueuedTransfer, TransferKind } from "./transfers.js";
 export { AiPeople, aiPeople } from "./ai-people.js";
 export type { FaceRow, NewFace, PersonRow, WaitingFace } from "./ai-people.js";
 export { outdatedAssets } from "./outdated.js";
+export { noteOriginalsStatement } from "./file-deletes.js";
