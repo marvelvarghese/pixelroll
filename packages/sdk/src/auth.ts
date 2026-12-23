@@ -7,6 +7,7 @@ import type {
   OAuthProvidersResponse,
   ProfileResponse,
   SessionResponse,
+  SignedInDevice,
   UpdateProfileRequest,
 } from "@saas/contracts/auth";
 
@@ -140,5 +141,15 @@ export class AuthClient {
       },
       opts,
     );
+  }
+
+  /** Phones that are signed in. */
+  devices(opts: RequestOptions = {}): Promise<SignedInDevice[]> {
+    return this.transport.request<SignedInDevice[]>({ method: "GET", path: "/v1/auth/devices" }, opts);
+  }
+
+  /** Signs a phone out, wherever it is. */
+  endDevice(deviceId: string, opts: RequestOptions = {}): Promise<{ id: string; ended: true }> {
+    return this.transport.request<{ id: string; ended: true }>({ method: "DELETE", path: `/v1/auth/devices/${encodeURIComponent(deviceId)}` }, opts);
   }
 }

@@ -1,19 +1,21 @@
 import type { Env } from "../env.js";
-import type { IdentityRepository } from "@saas/db/identity";
+import type { DeviceRepository, IdentityRepository } from "@saas/db/identity";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createIdentityRepository } from "@saas/db/identity";
-import { createAuthService } from "../services/auth.js";
+import { createDeviceRepository, createIdentityRepository } from "@saas/db/identity";
+import { createAuthService, type LoginWithOAuthError, type LoginWithOAuthResult, type OpenedSession } from "../services/auth.js";
+import { createDeviceService } from "../services/devices.js";
 import { errorResponse } from "../http.js";
 import { extractRequestContext } from "../request-context.js";
 import { clearStateCookie, readStateCookie } from "../oauth/cookies.js";
 import {
+  appReturn,
   buildProviderRedirectUri,
   getStateSecret,
   isAllowedReturnTo,
   isLocalEnv,
 } from "../oauth/config.js";
 import { getConfiguredProvider, type OAuthProvider } from "../oauth/providers.js";
-import { verifyState } from "../oauth/state.js";
+import { verifyState, type OAuthStatePayload } from "../oauth/state.js";
 import { ensurePersonalOrg } from "../solo-mode.js";
 
 const CALLBACK_RE = /^\/v1\/auth\/oauth\/([^/]+)\/callback$/;
@@ -21,6 +23,8 @@ const CALLBACK_RE = /^\/v1\/auth\/oauth\/([^/]+)\/callback$/;
 export interface HandleOAuthCallbackDeps {
   /** Injectable repository for unit tests (production path builds from the D1 binding). */
   repo?: IdentityRepository;
+  /** The same for an app's codes. */
+  devices?: DeviceRepository;
   /** Injectable provider override for unit tests (avoids real provider HTTP). */
   provider?: OAuthProvider;
 }
@@ -43,11 +47,12 @@ export async function handleOAuthCallback(
   const providerId = CALLBACK_RE.exec(url.pathname)?.[1];
   const secure = !isLocalEnv(env);
 
-  // Redirect to the (already-validated) console target with a result fragment,
-  // always clearing the one-time state cookie.
+  let app: OAuthStatePayload["a"];
+  // Redirect to the (already-validated) target with the result, always clearing
+  // the one-time state cookie: a page reads it from the fragment, an app from the query.
   function redirectToConsole(returnTo: string, fragment: string): Response {
     const headers = new Headers();
-    headers.set("location", `${returnTo}#${fragment}`);
+    headers.set("location", app ? `${returnTo}?${fragment}&state=${encodeURIComponent(app.s)}` : `${returnTo}#${fragment}`);
     headers.set("cache-control", "no-store");
     headers.append("set-cookie", clearStateCookie(secure));
     return new Response(null, { status: 302, headers });
@@ -71,7 +76,8 @@ export async function handleOAuthCallback(
   }
 
   // Defense in depth: re-validate the return target before trusting it.
-  if (!isAllowedReturnTo(state.r, env)) {
+  app = state.a;
+  if (app ? appReturn(env, app.c) !== state.r : !isAllowedReturnTo(state.r, env)) {
     return errorResponse("bad_request", "Invalid OAuth return target", 400, requestId);
   }
 
@@ -118,13 +124,19 @@ export async function handleOAuthCallback(
     const repo = deps?.repo ?? createIdentityRepository(executor!);
     const ctx = extractRequestContext(request, requestId);
     const auth = createAuthService({ repo, now: () => new Date(), ctx });
-    const result = await auth.loginWithOAuth({
+    const person = {
       provider: providerId,
       subject: identity.subject,
       email: identity.email,
       emailVerified: identity.emailVerified,
       displayName: identity.displayName,
-    });
+    };
+    const devices = app && executor ? createDeviceRepository(executor) : deps?.devices;
+    if (app && !devices) return redirectToConsole(state.r, "error=server_error");
+    const result: ({ code: string } | OpenedSession) & Pick<LoginWithOAuthResult, "user"> | LoginWithOAuthError =
+      app && devices
+        ? await auth.loginWithOAuth(person, createDeviceService({ devices, repo, now: () => new Date(), ctx }).openCode(app.c, app.h))
+        : await auth.loginWithOAuth(person);
 
     if ("error" in result) {
       const reason =
@@ -137,6 +149,9 @@ export async function handleOAuthCallback(
     // M0 / Solo profile: provision the user's invisible personal workspace
     // before handing the token back to the console. No-op off the profile.
     await ensurePersonalOrg(env, requestId, result.user);
+
+    // The session itself is in no address: the app exchanges this for one.
+    if ("code" in result) return redirectToConsole(state.r, `code=${result.code}`);
 
     const fragment =
       `token=${encodeURIComponent(result.token)}` +

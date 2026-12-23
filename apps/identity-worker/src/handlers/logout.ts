@@ -1,7 +1,9 @@
 import type { Env } from "../env.js";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createIdentityRepository } from "@saas/db/identity";
+import { createDeviceRepository, createIdentityRepository } from "@saas/db/identity";
+import { parseSessionToken, parseUserPublicId } from "../ids.js";
 import { createAuthService } from "../services/auth.js";
+import { createDeviceService } from "../services/devices.js";
 import { successResponse, errorResponse, extractBearerToken } from "../http.js";
 import { extractRequestContext } from "../request-context.js";
 
@@ -20,11 +22,20 @@ export async function handleLogout(request: Request, env: Env, requestId: string
     const repo = createIdentityRepository(executor);
     const ctx = extractRequestContext(request, requestId);
     const auth = createAuthService({ repo, now: () => new Date(), ctx });
+    // A phone that signs out is gone as a whole: its renewal token too.
+    const who = await auth.getSession(token);
     const result = await auth.logout(token);
 
     if ("error" in result) {
       const status = result.error === "internal_error" ? 500 : 401;
       return errorResponse(result.error, result.message, status, requestId);
+    }
+
+    const session = parseSessionToken(token);
+    if (session && !("error" in who)) {
+      const devices = createDeviceService({ devices: createDeviceRepository(executor), repo, now: () => new Date(), ctx });
+      const id = await devices.ofSession(session.sessionId);
+      if (id) await devices.end(id, parseUserPublicId(who.user.id)!, "signed_out");
     }
 
     return successResponse({ success: true }, requestId, 200);

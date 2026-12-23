@@ -80,6 +80,19 @@ export function buildSessionToken(sessionUuid: string, secret: string): string {
   return `sps_ses_${uuidToHex(sessionUuid)}.${secret}`;
 }
 
+/** `spr_dev_<device>.<family>.<secret>`: the family is the same in every token of one phone. */
+export function buildRenewalToken(deviceUuid: string, family: string, secret: string): string {
+  return `spr_dev_${uuidToHex(deviceUuid)}.${family}.${secret}`;
+}
+export function parseRenewalToken(token: string): { deviceId: string; family: string; secret: string } | null {
+  const m = /^spr_dev_([0-9a-f]{32})\.([0-9a-f]{32})\.([0-9a-f]{64})$/.exec(token);
+  const deviceId = m && hexToUuid(m[1]!);
+  return m && deviceId ? { deviceId, family: m[2]!, secret: m[3]! } : null;
+}
+export const generateFamily = (): string => randomHex(16);
+export const devicePublicId = (uuid: string): string => `dev_${uuidToHex(uuid)}`;
+export const parseDevicePublicId = (id: string): string | null => (id.startsWith("dev_") ? hexToUuid(id.slice(4)) : null);
+
 export function parseUserPublicId(publicId: string): string | null {
   if (!publicId.startsWith("usr_")) return null;
   return hexToUuid(publicId.slice(4));

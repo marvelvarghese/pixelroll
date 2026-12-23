@@ -12,6 +12,10 @@ const AUTH_ROUTES: Record<string, string> = {
   "/v1/auth/resolve": "GET",
   "/v1/auth/logout": "POST",
   "/v1/auth/security-events": "GET",
+  // Phones (PXN-3). Answers with a token are `no-store`, so none is kept for a replay.
+  "/v1/auth/devices": "GET",
+  "/v1/auth/devices:renew": "POST",
+  "/v1/auth/app:exchange": "POST",
 };
 
 const AUTH_MULTI_METHOD_ROUTES: Record<string, Set<string>> = {
@@ -24,6 +28,8 @@ const AUTH_MULTI_METHOD_ROUTES: Record<string, Set<string>> = {
 const OAUTH_PROVIDERS_PATH = "/v1/auth/oauth/providers";
 const OAUTH_START_RE = /^\/v1\/auth\/oauth\/[^/]+\/start$/;
 const OAUTH_CALLBACK_RE = /^\/v1\/auth\/oauth\/[^/]+\/callback$/;
+
+const DEVICE_RE = /^\/v1\/auth\/devices\/[^/]+$/;
 
 function isOAuthRoute(pathname: string): boolean {
   return (
@@ -45,7 +51,7 @@ const FORWARDED_HEADERS = [
 ];
 
 export function isAuthRoute(pathname: string): boolean {
-  return pathname in AUTH_ROUTES || pathname in AUTH_MULTI_METHOD_ROUTES || isOAuthRoute(pathname);
+  return pathname in AUTH_ROUTES || pathname in AUTH_MULTI_METHOD_ROUTES || DEVICE_RE.test(pathname) || isOAuthRoute(pathname);
 }
 
 export async function handleAuthRoute(
@@ -54,7 +60,7 @@ export async function handleAuthRoute(
   requestId: string,
   pathname: string,
 ): Promise<Response> {
-  const expectedMethod = AUTH_ROUTES[pathname];
+  const expectedMethod = AUTH_ROUTES[pathname] ?? (DEVICE_RE.test(pathname) ? "DELETE" : undefined);
   const allowedMethods = AUTH_MULTI_METHOD_ROUTES[pathname];
   const oauth = isOAuthRoute(pathname);
 
