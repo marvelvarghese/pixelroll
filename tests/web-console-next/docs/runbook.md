@@ -40,3 +40,7 @@ node tests/web-console-next/browser/run.mjs photos a11y  # some of them
 Stop `next dev` first: it writes over the same `.next`. The pictures they use
 are generated. `browser/timeline-speed.mjs` measures scrolling through 50,000
 photos.
+
+## On stage
+
+`API_URL=https://… node tests/web-console-next/stage/people.mjs [logout|people]` checks that Logout ends a session on the server. With `GUEST_EMAIL` it also lets a second person into the test user's workspace by a link and takes them out again. Run it after a deploy of identity-worker, membership-worker or api-edge.
