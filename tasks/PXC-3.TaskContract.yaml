@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXC-3
+  title: "Health and transfers pages"
+spec:
+  goal: "What is at risk, why, and what PixelRoll is doing about it can be read in one place."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-console/**"
+    - "tasks/**"
+    - "packages/sdk/**"
+  doneWhen:
+    - "Health leads with the last-copy count and shows those short of copies; the numbers are the API's."
+    - "Photos that wait for a copy are listed by reason, with what to do, and shown only to people who may see them."
+    - "The history of checks is shown, and a check can be started."
+    - "Transfers are followed, filtered, cancelled and tried again."
+  gates: []
