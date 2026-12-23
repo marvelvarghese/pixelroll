@@ -22,6 +22,7 @@ import { MeteringClient } from "./metering.js";
 import { NotificationsClient } from "./notifications.js";
 import { OrganizationsClient } from "./organizations.js";
 import { ImmichServersClient, PhotosClient } from "./photos.js";
+import { PhotosAiClient } from "./photosAi.js";
 import { ProjectsClient } from "./projects.js";
 import { SecurityEventsClient } from "./securityEvents.js";
 import { WebhooksClient } from "./webhooks.js";
@@ -43,6 +44,7 @@ export class PixelRoll {
   readonly auth: AuthClient;
   readonly integrations: IntegrationsClient;
   readonly photos: PhotosClient;
+  readonly photosAi: PhotosAiClient;
   readonly immichServers: ImmichServersClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
@@ -64,6 +66,7 @@ export class PixelRoll {
     this.auth = new AuthClient(this.transport);
     this.integrations = new IntegrationsClient(this.transport);
     this.photos = new PhotosClient(this.transport);
+    this.photosAi = new PhotosAiClient(this.transport);
     this.immichServers = new ImmichServersClient(this.transport);
   }
 }
@@ -72,6 +75,7 @@ export class PixelRoll {
 export { OrganizationsClient } from "./organizations.js";
 export { ProjectsClient } from "./projects.js";
 export { ImmichServersClient, PhotosClient } from "./photos.js";
+export { PhotosAiClient } from "./photosAi.js";
 export type { ImmichAppPassword, ImmichServer, ImmichSession, StorageProviderManifest, CreateConnectionInput, UploadResult } from "./photos.js";
 export { EnvironmentsClient } from "./environments.js";
 export { MembershipsClient } from "./memberships.js";

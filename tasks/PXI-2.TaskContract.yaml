@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXI-2
+  title: "Per-library routing and opt-in"
+spec:
+  goal: "Each library chooses which connected models do which tasks, in order, after someone agreed to previews being sent there."
+  affects:
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "apps/integrations-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/immich-gateway-worker/**"
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-ai-integrations/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+  doneWhen:
+    - "A library is off until it opts in; no row is queued and no call is made before that."
+    - "Opting in is refused until every connection used is acknowledged, and the answer names where previews go; who agreed and when is kept."
+    - "Only a new JPEG made from a photo's preview is sent; no code path reads an original, and hidden, locked and trashed photos are never sent."
+    - "Only an owner or admin can connect a model or change a library's AI."
+  gates: []

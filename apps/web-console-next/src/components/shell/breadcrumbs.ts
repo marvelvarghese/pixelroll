@@ -31,6 +31,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   config: "Config",
   audit: "Audit log",
   notifications: "Notifications",
+  ai: "AI",
 };
 
 /**
