@@ -6,7 +6,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 |---|---|---|
 | PXA0: the spec | ✅ Shipped 2026-12-21, with the grand epic's PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXA1: pipeline at full breadth | ✅ Shipped 2026-12-23; the corpus ran on stage (below) | [#56](https://github.com/marvelvarghese/pixelroll/pull/56) |
-| PXA2: albums, sharing and partners | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
+| PXA2: albums, sharing and partners | ✅ The API shipped 2026-12-23 and was checked on stage (below); its pages in the web app are PXC's | [#59](https://github.com/marvelvarghese/pixelroll/pull/59) |
 | PXA3: library features | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
 | PXA4: change feed and multi-device | ⏳ Built; the web app that uses it is PXC's | this PR |
 
@@ -43,6 +43,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **Timeline** across a person's libraries: `…/photos/timeline/buckets`.
 - **The Immich gateway** shows each person the libraries they are in; someone new on a server gets their own.
 - **Schema:** `photos_index_021` and `photos_control_020`.
+- **On stage (2026-12-23):** both migrations are on stage and prod; the routes for libraries, timeline, albums, links and partners passed, and so did the Immich conformance run. Of the 204 sample files, 201 got a thumbnail, 2 the icon they should, and the fragmented MP4 is still refused. All 402 pictures and 5 videos made of them, from 71 files with a place among others, say nothing of place, time or camera. No photo was stored there: no storage is connected.
 
 ## PXA3 as built
 - **Tags** are one person's, named by their whole path ("Places/Nepal"). A file's own keywords become its owner's tags the first time it is read.
@@ -86,7 +87,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 
 ## Known limits
 - **A shared link does not fully hide when a photo was taken.** A photo's id is a ULID, which holds the time of its upload to the millisecond, and a phone that backs up by itself uploads soon after the photo is taken. Hiding details hides the stated date, the place and the camera, so the app and the docs must not promise that it hides "when". Ids without a time would be a change to every table, and are not planned.
-- **Video previews made before PXA2** were not checked for a place or a date of their own. `assets:inspect` on stage tells whether Media Transformations leaves any in; if so, they have to be made again.
+- **Video previews made before PXA2** were not checked for a place or a date of their own. On stage Media Transformations left none in, so they are not made again.
+- **A fragmented MP4 gets a failed job in place of an icon.** Media Transformations refuses it with 9412 in the text of its error and not as a code, so it is taken for a service that is down. It plays from the original.
 
 ## Open and unverified
 - **For the console (PXC):** the pages for albums, partners and links, and the public share page. PXA2's "in PixelRoll's web app" is proven through the API and the SDK until then. The page's address should carry the key after a `#`, so that it reaches no server log but ours.
