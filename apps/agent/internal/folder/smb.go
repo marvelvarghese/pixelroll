@@ -133,7 +133,12 @@ func mkdirs(sh *smb2.Share, dir string) error {
 }
 
 func (s *smbShare) Rename(ctx context.Context, from, to string, replace bool) error {
-	_, err := with(ctx, s, to, func(sh *smb2.Share, full string) (struct{}, error) {
+	ctx, cancel, err := toTheEnd(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	_, err = with(ctx, s, to, func(sh *smb2.Share, full string) (struct{}, error) {
 		none := struct{}{}
 		if err := mkdirs(sh, path.Dir(full)); err != nil {
 			return none, err
@@ -166,7 +171,12 @@ func (s *smbShare) Rename(ctx context.Context, from, to string, replace bool) er
 }
 
 func (s *smbShare) Remove(ctx context.Context, name string) error {
-	_, err := with(ctx, s, name, func(sh *smb2.Share, full string) (struct{}, error) { return struct{}{}, sh.Remove(full) })
+	ctx, cancel, err := toTheEnd(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	_, err = with(ctx, s, name, func(sh *smb2.Share, full string) (struct{}, error) { return struct{}{}, sh.Remove(full) })
 	return err
 }
 

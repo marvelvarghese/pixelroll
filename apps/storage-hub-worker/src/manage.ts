@@ -8,7 +8,7 @@ import { adapterForRow, CustodyError, mintCredential, revokeCredential, storeCre
 import type { Env } from "./env.js";
 import { breakerChanged, saveHealth } from "./health.js";
 import { indexer } from "./file-indexer.js";
-import { chooseFolder, HOME_AGENT } from "./home-agent.js";
+import { chooseFolder, folderMoved, HOME_AGENT } from "./home-agent.js";
 import { errorResponse, successResponse } from "./http.js";
 import { wakeKeeper } from "./keeper.js";
 import { manifest, type StorageManifest } from "./manifests.js";
@@ -311,6 +311,7 @@ export async function handleReauth(request: Request, env: Env, org: string, conn
     const domain: Domain = m.connect === "agent" ? { ...was, ...is } : { ...was, ...(known(is.account) ? { account: is.account } : {}) };
     const swapped = await scope.update("storage_connection", { id: connectionId, integration_ref: row.integration_ref, state: { not: "removed" } }, { integration_ref: ref, ...place, failure_domain: JSON.stringify(domain), updated_at: Date.now() });
     if (swapped === 0) throw new CustodyError(409, "conflict", "This connection was changed at the same time; look at it again");
+    if (m.connect === "agent") await folderMoved(env, ctx, connectionId, domain);
   } catch (err) {
     if (ref && m.connect !== "agent") await revokeCredential(env.INTEGRATIONS_WORKER, org, ref, requestId).catch(() => undefined);
     return fail(err, requestId);

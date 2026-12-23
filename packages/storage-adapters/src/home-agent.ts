@@ -268,6 +268,15 @@ export class HomeAgentAdapter implements StorageAdapter {
     return { entries, cursor };
   }
 
+  /**
+   * Which folder it is, and which others of PixelRoll's it lies in: from a file
+   * the agent keeps there, so they are the same through any machine or protocol.
+   */
+  async folderIds(): Promise<string[]> {
+    const v = (await this.ask("folder.quota", {})).value as { ids?: unknown } | null;
+    return Array.isArray(v?.ids) ? v.ids.filter((x): x is string => typeof x === "string" && /^[0-9a-f]{32}$/.test(x)).slice(0, 10) : [];
+  }
+
   /** Of the whole disk, whoever fills it. */
   async quota(): Promise<Quota | null> {
     const v = (await this.ask("folder.quota", {})).value as { usedBytes?: unknown; totalBytes?: unknown } | null;

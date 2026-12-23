@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -38,6 +39,8 @@ type Folder struct {
 
 	// One change to the names in a folder at a time.
 	names sync.Mutex
+	// The marker that was last read and right: it is read again when it is another file.
+	marker Entry
 
 	mu       sync.Mutex
 	parts    map[string]*part
@@ -107,12 +110,30 @@ func (f *Folder) look(ctx context.Context) error {
 			return gone
 		}
 		return shut(err)
-	} else if _, err := f.b.Stat(ctx, Marker); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return gone
-		}
+	}
+	e, err := f.b.Stat(ctx, Marker)
+	if errors.Is(err, fs.ErrNotExist) {
+		return gone
+	}
+	if err != nil {
 		return shut(err)
 	}
+	f.mu.Lock()
+	known := f.marker.Size == e.Size && f.marker.Modified.Equal(e.Modified)
+	f.mu.Unlock()
+	if known || f.ID == "" {
+		return nil
+	}
+	id, err := markerID(ctx, f.b)
+	if err != nil {
+		return shut(err)
+	}
+	if id != f.ID {
+		return channel.Fail(channel.Unavailable, "another disk or share is in the place of this folder")
+	}
+	f.mu.Lock()
+	f.marker = e
+	f.mu.Unlock()
 	return nil
 }
 
@@ -124,22 +145,93 @@ func shut(err error) error {
 	return err
 }
 
-// Mark puts the marker in a folder that is being added.
-func (f *Folder) Mark(ctx context.Context) error {
-	if f.ReadOnly {
-		return nil
+const (
+	markerText = "PixelRoll looks for this file to know that the right disk is connected. Leave it here.\n"
+	markerWord = "id: "
+)
+
+// markerID reads which folder this is. Empty: the marker does not say.
+func markerID(ctx context.Context, b Backend) (string, error) {
+	r, err := b.Open(ctx, Marker)
+	if err != nil {
+		return "", err
 	}
-	if _, err := f.b.Stat(ctx, Marker); err == nil {
-		return nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
+	defer r.Close()
+	buf := make([]byte, 1000)
+	n, err := r.ReadAt(buf, 0)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
 	}
+	for _, line := range strings.Split(string(buf[:n]), "\n") {
+		if id, ok := strings.CutPrefix(line, markerWord); ok && isID(id) {
+			return id, nil
+		}
+	}
+	return "", nil
+}
+
+// Mark puts the marker in a folder that is being added, and returns the id in
+// it. A folder that was added before, on this machine or another, keeps its own.
+func (f *Folder) Mark(ctx context.Context) (string, error) {
+	id, err := markerID(ctx, f.b)
+	if f.ReadOnly && errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err == nil && (id != "" || f.ReadOnly) {
+		return id, nil
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	id = newID()
 	w, err := f.b.OpenPart(ctx, Marker)
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = w.WriteAt([]byte("PixelRoll looks for this file to know that the right disk is connected. Leave it here.\n"), 0)
-	return errors.Join(err, w.Close())
+	_, err = w.WriteAt([]byte(markerText+markerWord+id+"\n"), 0)
+	return id, errors.Join(err, w.Close())
+}
+
+// Above looks for folders of PixelRoll's that this one is in, when it is added:
+// what is in both is one file. Those that cannot be looked at are left out.
+func Above(ctx context.Context, c config.Folder) (ids []string) {
+	for at := c.Path; ; {
+		up := parentPath(c.Kind, at)
+		if up == at || len(ids) == 8 {
+			return ids
+		}
+		at = up
+		c.Path = at
+		b, err := Open(c)
+		if err != nil {
+			return ids
+		}
+		if id, err := markerID(ctx, b); err == nil && id != "" {
+			ids = append(ids, id)
+		}
+		b.Close()
+	}
+}
+
+func parentPath(kind, at string) string {
+	if kind == config.Local {
+		return filepath.Dir(at)
+	}
+	if up := path.Dir(at); up != "." {
+		return up
+	}
+	return ""
+}
+
+// change takes the lock on the names. Work that was called off while it waited
+// must not begin: somebody may have written to the same name since.
+func (f *Folder) change(ctx context.Context) (func(), error) {
+	f.names.Lock()
+	if err := ctx.Err(); err != nil {
+		f.names.Unlock()
+		return nil, err
+	}
+	return f.names.Unlock, nil
 }
 
 // missing turns "no such file" into "unavailable" when it is the whole folder that is missing.
@@ -170,8 +262,11 @@ func (f *Folder) find(ctx context.Context, name string) (Entry, error) {
 	if old, err2 := f.b.Stat(ctx, name+oldSuffix); err2 != nil || old.Dir {
 		return e, err
 	}
-	f.names.Lock()
-	defer f.names.Unlock()
+	done, err := f.change(ctx)
+	if err != nil {
+		return Entry{}, err
+	}
+	defer done()
 	return f.bringBack(ctx, name)
 }
 
@@ -379,8 +474,11 @@ func first(errs ...error) error {
 }
 
 func (f *Folder) publish(ctx context.Context, temp, name string, size int64, sha string, exclusive bool) (*Facts, error) {
-	f.names.Lock()
-	defer f.names.Unlock()
+	done, err := f.change(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	// The disk may have gone since the first byte, and these be in the empty directory.
 	if err := f.here(ctx); err != nil {
 		return nil, err
@@ -587,8 +685,11 @@ func (f *Folder) Delete(ctx context.Context, name string) error {
 	if err := first(f.writable(), f.here(ctx)); err != nil {
 		return err
 	}
-	f.names.Lock()
-	defer f.names.Unlock()
+	done, err := f.change(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
 	if err := f.forgetOld(ctx, name); err != nil {
 		return err
 	}
@@ -618,8 +719,11 @@ func (f *Folder) Move(ctx context.Context, from, to string) (*Facts, error) {
 	if _, err := f.stat(ctx, from); err != nil {
 		return nil, err
 	}
-	f.names.Lock()
-	defer f.names.Unlock()
+	done, err := f.change(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	e, err := f.b.Stat(ctx, from)
 	if err != nil {
 		return nil, err
@@ -817,6 +921,14 @@ func passed(dir, cursor string) bool {
 	return cursor != "" && !strings.HasPrefix(cursor, dir+"/") && !after(dir, cursor)
 }
 
+// IDs says which folder this is, and which of PixelRoll's it is in.
+func (f *Folder) IDs() []string {
+	if f.ID == "" {
+		return append([]string{}, f.Above...)
+	}
+	return append([]string{f.ID}, f.Above...)
+}
+
 // Quota is the disk's size and what is used of it, by anyone; nil when the storage does not say.
 func (f *Folder) Quota(ctx context.Context) (map[string]int64, error) {
 	if err := f.here(ctx); err != nil {
@@ -881,11 +993,12 @@ func (f *Folder) sweep(ctx context.Context, dir string) {
 		} else if strings.HasPrefix(e.Name, ".") && strings.HasSuffix(e.Name, partSuffix) && isID(e.Name[1:len(e.Name)-len(partSuffix)]) && time.Since(e.Modified) > partsFor {
 			_ = f.b.Remove(ctx, name)
 		} else if real, aside := strings.CutSuffix(name, oldSuffix); aside && f.Kind != config.Local {
-			f.names.Lock()
-			if _, err := f.bringBack(ctx, real); err == nil {
-				_ = f.forgetOld(ctx, real)
+			if done, err := f.change(ctx); err == nil {
+				if _, err := f.bringBack(ctx, real); err == nil {
+					_ = f.forgetOld(ctx, real)
+				}
+				done()
 			}
-			f.names.Unlock()
 		}
 	}
 }

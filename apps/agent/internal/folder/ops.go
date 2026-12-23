@@ -186,9 +186,13 @@ func (s *Set) Register(c *channel.Client) {
 	})
 	handle("folder.quota", false, func(ctx context.Context, f *Folder, _ *args, _ *channel.Work) (any, error) {
 		q, err := f.Quota(ctx)
-		if q == nil {
-			return empty{}, err
+		if err != nil {
+			return nil, err
 		}
-		return q, err
+		said := map[string]any{"ids": f.IDs()}
+		for k, v := range q {
+			said[k] = v
+		}
+		return said, nil
 	})
 }

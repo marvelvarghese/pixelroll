@@ -27,3 +27,9 @@ An error that goes to PixelRoll is a code and words that name nothing on the mac
 ## What the agent does not trust
 
 The server is not trusted with the machine. It can only ask for the few things the agent knows (there is no "run this"), in the folders, at the one machine-learning address and with the ffmpeg jobs that the user switched on here. A folder is named by the name its user gave it; its real path is never sent.
+
+## Which folder is which
+
+`folder add` puts `.pixelroll-folder` in a folder PixelRoll may write to, with an id in it, and keeps the id in `config.json`. Before a write, and before a file is called missing, the agent looks at it: without it the disk is not there, and with another id it is another disk. A folder that has one keeps it, so the same folder has the same id through another machine or protocol, and PixelRoll refuses to count it as a second place. Ids of folders above it are looked for once, when it is added.
+
+A change of names (rename, remove) that was called off before it began never begins. One that has begun is seen through, up to two minutes, before another change in that folder may start: a late one could undo a newer write.

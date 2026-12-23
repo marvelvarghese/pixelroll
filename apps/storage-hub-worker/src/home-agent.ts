@@ -2,7 +2,7 @@ import { contextForTenant, controlScope, type TenantContext } from "@saas/photos
 import { HomeAgentAdapter, type StorageAdapter } from "@saas/storage-adapters";
 import { agentLink } from "./agent-link.js";
 import { agentOf } from "./agents.js";
-import type { ConnectionRow, Domain } from "./connections.js";
+import { domainOfRow, type ConnectionRow, type Domain } from "./connections.js";
 import { CustodyError } from "./custody.js";
 import type { Env } from "./env.js";
 import { breakerChanged } from "./health.js";
@@ -17,7 +17,7 @@ import { governorOf } from "./objects.js";
 export const HOME_AGENT = "home-agent";
 const FOLDER_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 
-export async function homeAdapter(env: Env, ctx: TenantContext, row: Pick<ConnectionRow, "id" | "integration_ref" | "root_path">): Promise<StorageAdapter> {
+export async function homeAdapter(env: Env, ctx: TenantContext, row: Pick<ConnectionRow, "id" | "integration_ref" | "root_path">): Promise<HomeAgentAdapter> {
   if (!env.AGENT_SESSION) throw new CustodyError(503, "internal_error", "Agents are not available");
   if (!(await agentOf(env, ctx, row.integration_ref))) throw new CustodyError(409, "connection_tripped", "This agent was revoked; choose another for this connection");
   const [folder, ...rest] = row.root_path.split("/");
@@ -49,6 +49,21 @@ export interface HomeChoice {
   adapter: StorageAdapter;
 }
 
+/**
+ * A connection moved to another agent. Others in the same folder are lost
+ * together with it, wherever they are reached from, so they go by its provider.
+ */
+export async function folderMoved(env: Env, ctx: TenantContext, movedId: string, to: Domain): Promise<void> {
+  const scope = controlScope(env, ctx);
+  for (const o of await scope.select<ConnectionRow>("storage_connection", { provider: HOME_AGENT, id: { not: movedId }, state: { not: "removed" } })) {
+    const was = domainOfRow(o);
+    if (was.provider === to.provider || !was.folders?.some((x) => to.folders?.includes(x))) continue;
+    // Where it is may have been written by a person.
+    const next: Domain = { ...was, ...(to.provider ? { provider: to.provider } : {}), ...(was.location === was.provider && to.location ? { location: to.location } : {}) };
+    await scope.update("storage_connection", { id: o.id, failure_domain: o.failure_domain }, { failure_domain: JSON.stringify(next), updated_at: Date.now() });
+  }
+}
+
 const inside = (a: string, b: string) => a === b || a.startsWith(`${b}/`);
 
 /**
@@ -65,15 +80,22 @@ export async function chooseFolder(env: Env, ctx: TenantContext, b: Record<strin
   if (!folder) throw new CustodyError(400, "validation_failed", `folder: one that ${agent.name} offers`);
   const under = (typeof b.rootPath === "string" ? b.rootPath : fallbackRoot).replace(/^\/+|\/+$/g, "").slice(0, 200);
   const rootPath = under ? `${folder.name}/${under}` : folder.name;
-  const others = await controlScope(env, ctx).select<ConnectionRow>("storage_connection", { provider: HOME_AGENT, integration_ref: agent.id, state: { not: "removed" } });
+  const others = await controlScope(env, ctx).select<ConnectionRow>("storage_connection", { provider: HOME_AGENT, state: { not: "removed" } });
   // One file must not be two connections' copy: it would count as two and be lost as one.
-  if (others.some((o) => o.id !== except && (inside(o.root_path, rootPath) || inside(rootPath, o.root_path)))) throw new CustodyError(409, "same_place", "Another connection uses this folder already");
+  if (others.some((o) => o.id !== except && o.integration_ref === agent.id && (inside(o.root_path, rootPath) || inside(rootPath, o.root_path)))) throw new CustodyError(409, "same_place", "Another connection uses this folder already");
+  const adapter = await homeAdapter(env, ctx, { id: folder.name, integration_ref: agent.id, root_path: rootPath });
+  // The same folder by another way: another computer that offers the same NAS, or the
+  // NAS by SMB and by SFTP. It is one place, whatever the two are called. Two places
+  // in one folder of one agent are its user's to choose, and count as one provider.
+  const ids = await adapter.folderIds();
+  const twin = others.find((o) => o.id !== except && !(o.integration_ref === agent.id && o.root_path.split("/")[0] === folder.name) && domainOfRow(o).folders?.some((x) => ids.includes(x)));
+  if (twin && !except) throw new CustodyError(409, "same_place", `That is the folder "${twin.label}" already uses, reached another way. Two connections to one folder keep one copy, not two`);
   return {
     ref: agent.id,
     rootPath,
     // All folders of one machine are lost together.
-    domain: { provider: `home:${agent.id}`, account: folder.name, location: `home:${agent.id}` },
+    domain: { provider: `home:${agent.id}`, account: folder.name, location: `home:${agent.id}`, ...(ids.length ? { folders: ids } : {}) },
     readOnly: folder.readOnly,
-    adapter: await homeAdapter(env, ctx, { id: folder.name, integration_ref: agent.id, root_path: rootPath }),
+    adapter,
   };
 }

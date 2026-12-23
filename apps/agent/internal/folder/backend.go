@@ -54,6 +54,10 @@ type Backend interface {
 	OpenPart(ctx context.Context, name string) (File, error)
 	// Rename gives a file another name. With replace it may take the place of a
 	// file; without, a file of that name makes it fail with fs.ErrExist.
+	//
+	// Rename and Remove do not begin once ctx has ended, but when they have begun they
+	// return only after it is known what came of them: called off half way, one could
+	// still take effect after somebody wrote to the same name again.
 	Rename(ctx context.Context, from, to string, replace bool) error
 	Remove(ctx context.Context, name string) error
 	Space(ctx context.Context) (*Space, error)
