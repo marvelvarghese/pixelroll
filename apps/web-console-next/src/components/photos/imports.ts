@@ -1,7 +1,7 @@
 // Imports in words (PXM). No React, so tests/web-console-next can hold them to it.
 
 import type { PhotosLibrary } from "@saas/contracts/photos";
-import type { ImportItem, ImportItemReason, ImportItemState, ImportKind, ImportProblem, PhotoImport } from "@saas/contracts/photos-imports";
+import type { ImportSourceManifest, ImportItem, ImportItemReason, ImportItemState, ImportKind, ImportProblem, PhotoImport } from "@saas/contracts/photos-imports";
 import { plural } from "./storage";
 
 /** What to choose from, the most common first. */
@@ -11,6 +11,12 @@ export const IMPORT_KINDS: { value: ImportKind; label: string; help: string }[] 
   { value: "immich", label: "Another Immich server", help: "Nothing on that server is changed." },
   { value: "folder", label: "A folder on your storage", help: "Shown from there. Nothing is moved or changed." },
 ];
+
+/** The same with what the server says cannot be used here yet, below the rest. Knowing nothing takes nothing away. */
+export function importChoices(sources: Pick<ImportSourceManifest, "kind" | "available">[] | null): { value: ImportKind; label: string; help: string; disabled?: boolean }[] {
+  const off = new Set(sources?.filter((s) => s.available === false).map((s) => s.kind));
+  return [...IMPORT_KINDS.filter((k) => !off.has(k.value)), ...IMPORT_KINDS.filter((k) => off.has(k.value)).map((k) => ({ ...k, help: "Not available yet", disabled: true }))];
+}
 
 /** Where an import takes its photos from, as a title. */
 export function importName(i: Pick<PhotoImport, "kind" | "source">, connection: (id: string) => string): string {

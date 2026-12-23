@@ -13,8 +13,8 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 | Cluster | **PXD** (PXD0–PXD5) |
 | Owner(s) | `apps/web-console-next` · `tests/web-console-next` |
 | Builds on | The console (PXC), the photos API (PXA), placement (PXP), the auth flows of `identity-worker` as they are |
-| Changes | Pages, tokens and shared components of the console. No API, no migration. |
-| Decisions locked | (1) The owner sees two or three directions and chooses before the look is built. (2) No new backend: every page reads routes that exist. (3) A count that could not be made is shown as "could not be checked", never as 0 or as "all is well". (4) Nothing on the landing page that is not true. (5) Fonts and pictures are served by us, and no page calls a third party. (6) Names and props of shared components stay. |
+| Changes | Pages, tokens and shared components of the console. One optional field on two lists of the API (PXD-11). No migration. |
+| Decisions locked | (1) The owner sees two or three directions and chooses before the look is built. (2) No new backend: every page reads routes that exist. The one addition is PXD-11, agreed on 2026-12-23. (3) A count that could not be made is shown as "could not be checked", never as 0 or as "all is well". (4) Nothing on the landing page that is not true. (5) Fonts and pictures are served by us, and no page calls a third party. (6) Names and props of shared components stay. |
 | Gate | Merges after the console. The look (PXD1) lands first. |
 | Shipped as | |
 

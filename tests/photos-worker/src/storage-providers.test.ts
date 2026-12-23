@@ -1,7 +1,8 @@
 import { photosControlManifest } from "@saas/db/photos-manifest";
 import { d1 } from "./d1-sqlite";
 import { route as hubRoute } from "@storage-hub-worker/router";
-import { adapterFrom, CustodyError, mintCredential } from "@storage-hub-worker/custody";
+import { adapterFrom, AVAILABLE_WAIT, CustodyError, mintCredential } from "@storage-hub-worker/custody";
+import type { StorageProviderManifest } from "@saas/contracts/photos";
 import { MANIFESTS, manifest } from "@storage-hub-worker/manifests";
 import { DriveAdapter, S3Adapter, s3PresetForEndpoint } from "@saas/storage-adapters";
 
@@ -133,5 +134,44 @@ describe("internal object routes", () => {
       { ENVIRONMENT: "t", DB_CONTROL: db },
     );
     expect(res.status).toBe(404);
+  });
+});
+
+describe("which providers can be signed in to here", () => {
+  const both = ["app", "full"];
+  const OAUTH = ["google-drive", "dropbox", "onedrive", "box", "pcloud"];
+  const list = async (INTEGRATIONS_WORKER?: Fetcher) => {
+    const res = await hubRoute(edge(`/v1/organizations/${ORG}/storage/providers`), { ENVIRONMENT: "t", MEMBERSHIP_WORKER: membership, ...(INTEGRATIONS_WORKER ? { INTEGRATIONS_WORKER } : {}) });
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { data: StorageProviderManifest[] }).data;
+  };
+  const answering = (can: unknown) => integrations(() => Response.json({ data: can }));
+  const wait = AVAILABLE_WAIT.ms;
+  afterEach(() => void (AVAILABLE_WAIT.ms = wait));
+
+  it("says so for each that needs an app, and nothing for the others", async () => {
+    const i = answering(Object.fromEntries(OAUTH.map((p) => [p, both])));
+    const all = await list(i);
+    expect(i.calls).toEqual(["/v1/internal/storage-oauth/available"]);
+    expect(all.filter((m) => m.available === true).map((m) => m.id)).toEqual(OAUTH);
+    expect(all.filter((m) => !OAUTH.includes(m.id)).every((m) => !("available" in m))).toBe(true);
+    const off = await list(answering(Object.fromEntries(OAUTH.map((p) => [p, []]))));
+    expect(off.filter((m) => m.available === false).map((m) => m.id)).toEqual(OAUTH);
+  });
+
+  it("says it for each access level", async () => {
+    const dropbox = (await list(answering({ dropbox: ["app"] }))).find((m) => m.id === "dropbox")!;
+    expect([dropbox.available, dropbox.access.map((a) => [a.id, a.available])]).toEqual([true, [["app", true], ["full", false]]]);
+  });
+
+  it("leaves it out when it cannot be found out, and the list is what it was", async () => {
+    const before = JSON.parse(JSON.stringify(MANIFESTS)) as unknown;
+    expect(await list()).toEqual(before);
+    expect(await list(integrations(() => Response.json({ error: { code: "not_found" } }, { status: 404 })))).toEqual(before);
+    expect(await list(integrations(() => new Response("oops", { status: 500 })))).toEqual(before);
+    expect(await list({ fetch: () => Promise.reject(new Error("down")) } as unknown as Fetcher)).toEqual(before);
+    expect(await list(answering({ dropbox: "yes" }))).toEqual(before);
+    AVAILABLE_WAIT.ms = 20;
+    expect(await list({ fetch: () => new Promise(() => undefined) } as unknown as Fetcher)).toEqual(before);
   });
 });

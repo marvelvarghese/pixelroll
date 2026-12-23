@@ -191,6 +191,8 @@ export function storageOptions(providers: StorageProviderManifest[]): StorageOpt
     }));
   });
 }
+/** The server says when a service cannot be signed in to here. When it says nothing, it can be tried. */
+export const canChoose = (o: Pick<StorageOption, "provider">): boolean => o.provider.available !== false;
 export const findOptions = (all: StorageOption[], typed: string): StorageOption[] => {
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
   return all.filter((o) => words.every((w) => `${o.name} ${o.provider.displayName}`.toLowerCase().includes(w)));

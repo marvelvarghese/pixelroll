@@ -12,15 +12,16 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useSession } from "@/lib/session";
 import { FolderPicker } from "./folder-picker";
-import { IMPORT_KINDS } from "./imports";
+import { importChoices } from "./imports";
 import { ChoiceCards, Field, Notice } from "./page-parts";
 import { plural } from "./storage";
-import { useStorageAction } from "./storage-data";
+import { usePhotosQuery, useStorageAction } from "./storage-data";
 
 /** From where, into which library, and what that source asks for. */
 export function ImportForm({ orgId, slug, manage, libraries, connections, onStarted }: { orgId: string; slug: string; manage: boolean; libraries: PhotosLibrary[]; connections: StorageConnection[]; onStarted: (i: PhotoImport) => void }) {
   const { client } = useSession();
   const { busy, problem, setProblem, run } = useStorageAction(orgId);
+  const sources = usePhotosQuery(orgId, ["imports", "sources"], () => client.photoImports.sources(orgId), { staleTime: 60 * 60_000 });
   const [kind, setKind] = React.useState<ImportKind>("takeout");
   const [library, setLibrary] = React.useState(libraries[0]!.id);
   const readable = connections.filter((c) => c.state === "active");
@@ -66,7 +67,7 @@ export function ImportForm({ orgId, slug, manage, libraries, connections, onStar
             legend="Where are they now?"
             name="import-kind"
             value={kind}
-            choices={IMPORT_KINDS}
+            choices={importChoices(sources.data)}
             onChange={(k) => {
               setKind(k);
               setProblem(null);

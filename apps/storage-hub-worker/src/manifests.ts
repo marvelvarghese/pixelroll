@@ -2,7 +2,7 @@
 // manifests"). What a provider is, how it connects, what it guarantees. The
 // console builds its "Add connection" form from these; storage-hub builds an
 // adapter from a manifest plus a credential minted from custody.
-import type { StorageProviderManifest } from "@saas/contracts/photos";
+import type { OAuthAvailability, StorageProviderManifest } from "@saas/contracts/photos";
 import { AZURE_CAPABILITIES, AZURE_PRESETS, BOX_CAPABILITIES, DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, HOME_AGENT_CAPABILITIES, ONEDRIVE_CAPABILITIES, PCLOUD_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS, WEBDAV_CAPABILITIES, WEBDAV_PRESETS } from "@saas/storage-adapters";
 
 export interface StorageManifest extends StorageProviderManifest {
@@ -134,4 +134,13 @@ export const MANIFESTS: StorageManifest[] = [
 
 export function manifest(id: string): StorageManifest | null {
   return MANIFESTS.find((m) => m.id === id) ?? null;
+}
+
+/** The providers with whether each can be signed in to; as they are where nothing is known about one. */
+export function withAvailability(all: StorageManifest[], can: OAuthAvailability | null): StorageManifest[] {
+  return all.map((m) => {
+    const levels = m.connect === "oauth" && can && Object.hasOwn(can, m.id) ? can[m.id] : undefined;
+    if (!Array.isArray(levels)) return m;
+    return { ...m, available: m.access.some((a) => levels.includes(a.id)), access: m.access.map((a) => ({ ...a, available: levels.includes(a.id) })) };
+  });
 }

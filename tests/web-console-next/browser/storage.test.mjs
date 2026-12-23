@@ -2,7 +2,7 @@
 // providers in memory. Each test leaves the stack as the next one can use it.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { API, AT, act, chromium, open, settle } from "./lib.mjs";
+import { API, AT, PHONE, act, chromium, faults, open, settle } from "./lib.mjs";
 
 const ORG = "org_588df0a755204f96a6bf0da326e9daa0";
 const api = async (path, who = "usr_owner") => (await (await fetch(`${API}/v1/organizations/${ORG}${path}`, { headers: { authorization: `Bearer ${who}` } })).json()).data;
@@ -40,7 +40,6 @@ test("a person signs in to Google Drive, makes it a backup, and sees its space a
 test("a service nobody has set up says so, and offers others", async () => {
   const page = await open(browser);
   await page.goto(`${AT}/storage/new?with=dropbox`);
-  await page.getByRole("button", { name: "Sign in to Dropbox" }).click();
   await page.getByText("Dropbox is not set up on this PixelRoll yet").waitFor();
   await page.getByRole("link", { name: "Cloudflare R2" }).click();
   await page.getByRole("heading", { name: "Connect Cloudflare R2" }).waitFor();
@@ -153,7 +152,7 @@ test("a folder the phone fills is added, and removed with a yes", async () => {
   const headers = { authorization: "Bearer usr_owner" };
   const O = `${API}/v1/organizations/org_588df0a755204f96a6bf0da326e9daa0`;
   const get = async (path) => (await (await fetch(`${O}${path}`, { headers })).json()).data;
-  const c = (await get("/storage/connections")).find((x) => x.access !== "app");
+  const c = (await api("/storage/connections")).find((x) => x.access !== "app");
   const page = await open(browser);
   await page.goto(`${AT}/storage/${c.id}`);
   await page.getByLabel("Folder", { exact: true }).fill("Pictures/Camera Roll/");
@@ -185,4 +184,73 @@ test("when it cannot be counted how many copies there are, no page says that all
   }
   await page.getByText("Could not count them.").waitFor();
   assert.deepEqual(page.problems, []);
+});
+
+test("a service that nobody registered yet is shown as such, and is no link; what works comes first", async () => {
+  // The local stack has an app for Google Drive and for none of the others.
+  for (const viewport of [undefined, PHONE]) {
+    const page = await open(browser, viewport ? { viewport, theme: "dark" } : {});
+    await page.goto(`${AT}/storage/new`);
+    const later = page.getByRole("region", { name: "Not available yet" });
+    await later.waitFor();
+    assert.deepEqual(await later.getByRole("listitem").allInnerTexts(), ["Dropbox", "OneDrive", "Box", "pCloud"]);
+    assert.equal(await later.getByRole("link").count(), 0);
+    assert.equal(await page.getByRole("region", { name: "Cloud drives" }).getByRole("link").count(), 1);
+    assert.equal(await page.locator("main section h2").last().innerText(), "Not available yet");
+    assert.deepEqual([...(await faults(page)), ...page.problems], []);
+    await page.getByLabel("Find a service").fill("drop");
+    assert.deepEqual(await later.getByRole("listitem").allInnerTexts(), ["Dropbox"]);
+    // By its address all the same: what to do instead, and no sign-in to press.
+    await page.goto(`${AT}/storage/new?with=dropbox`);
+    await page.getByText("Dropbox is not set up on this PixelRoll yet").waitFor();
+    assert.equal(await page.getByRole("button", { name: /^Sign in/ }).count(), 0);
+    await page.context().close();
+  }
+});
+
+/** The list of services, with these answers about signing in; `undefined` takes them away. */
+const saying = (page, about) => page.route(`${API}/**/storage/providers`, async (r) => {
+  if (r.request().method() === "OPTIONS") return r.continue();
+  const res = await r.fetch();
+  const j = await res.json();
+  return r.fulfill({ response: res, json: { ...j, data: j.data.map(({ available, ...m }) => {
+    const levels = about?.[m.id];
+    const access = m.access.map(({ available: _, ...a }) => (levels ? { ...a, available: levels.includes(a.id) } : a));
+    return { ...m, access, ...(levels ? { available: levels.length > 0 } : {}) };
+  }) } });
+});
+
+test("one level of access without an app of its own cannot be chosen, and the other is", async () => {
+  const page = await open(browser);
+  await saying(page, { dropbox: ["full"] });
+  await page.goto(`${AT}/storage/new?with=dropbox`);
+  const app = page.getByRole("radio", { name: /^Only PixelRoll's folder/ });
+  await app.waitFor();
+  assert.deepEqual([await app.isDisabled(), await page.getByRole("radio", { name: /^Read the whole Dropbox/ }).isChecked()], [true, true]);
+  await page.getByText("Not available yet").waitFor();
+  assert.deepEqual([...(await faults(page)), ...page.problems], []);
+});
+
+test("where the server does not say, everything can be tried, and the sign-in tells", async () => {
+  const page = await open(browser);
+  await saying(page, undefined);
+  await page.goto(`${AT}/storage/new`);
+  await page.getByRole("link", { name: "OneDrive" }).click();
+  assert.equal(await page.getByText("Not available yet").count(), 0);
+  await page.getByRole("button", { name: "Sign in to OneDrive" }).click();
+  await page.getByText("OneDrive is not set up on this PixelRoll yet").waitFor();
+});
+
+test("a drive that is connected already stays, and opens, when its app is gone", async () => {
+  const page = await open(browser);
+  const drive = (await api("/storage/connections")).find((c) => c.provider === "google-drive");
+  assert.ok(drive, "an earlier test connected one");
+  await saying(page, { "google-drive": [] });
+  await page.goto(`${AT}/storage`);
+  await page.getByRole("link", { name: drive.label }).click();
+  await page.getByRole("heading", { level: 1, name: drive.label }).waitFor();
+  await page.getByRole("link", { name: "Browse files" }).waitFor();
+  assert.ok(await page.getByRole("button", { name: "Pause" }).isEnabled());
+  await page.goto(`${AT}/storage/new`);
+  await page.getByRole("region", { name: "Not available yet" }).getByText("Google Drive").waitFor();
 });

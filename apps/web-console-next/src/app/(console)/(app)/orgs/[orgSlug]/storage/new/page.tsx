@@ -18,7 +18,7 @@ import { readFolder } from "@/components/photos/agents";
 import { RoleChoice } from "@/components/photos/role-choice";
 import { useAddConnection } from "@/components/photos/same-place-dialog";
 import { useAgents, useConnections, useProviders, useStorageAction } from "@/components/photos/storage-data";
-import { OPTION_GROUPS, findOptions, storageOptions, type StorageOption } from "@/components/photos/storage";
+import { canChoose, OPTION_GROUPS, findOptions, storageOptions, type StorageOption } from "@/components/photos/storage";
 import { useSession } from "@/lib/session";
 
 type Role = StorageConnection["role"];
@@ -100,6 +100,7 @@ const GROUP_ICON: Record<StorageOption["group"], LucideIcon> = { drive: Cloud, c
 function Picker({ options, here }: { options: StorageOption[]; here: string }) {
   const [typed, setTyped] = React.useState("");
   const found = findOptions(options, typed);
+  const later = found.filter((o) => !canChoose(o));
   return (
     <div className="space-y-8">
       <div className="relative max-w-sm">
@@ -111,7 +112,7 @@ function Picker({ options, here }: { options: StorageOption[]; here: string }) {
       </p>
       {found.length === 0 && <p className="text-sm text-muted-foreground">Not found. Try “Another S3-compatible service” or “Another WebDAV server”.</p>}
       {(Object.keys(OPTION_GROUPS) as StorageOption["group"][]).map((g) => {
-        const some = found.filter((o) => o.group === g);
+        const some = found.filter((o) => o.group === g && canChoose(o));
         if (some.length === 0) return null;
         const Icon = GROUP_ICON[g];
         return (
@@ -136,6 +137,24 @@ function Picker({ options, here }: { options: StorageOption[]; here: string }) {
           </section>
         );
       })}
+      {later.length > 0 && (
+        <section aria-labelledby="group-later" className="space-y-3">
+          <h2 id="group-later" className="font-semibold">
+            Not available yet
+          </h2>
+          <ul className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-3">
+            {later.map((o) => {
+              const Icon = GROUP_ICON[o.group];
+              return (
+                <li key={o.id} className="flex min-h-12 items-center gap-3 rounded-md bg-muted px-4 py-3">
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden />
+                  {o.name}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
@@ -145,9 +164,10 @@ function SignIn({ orgId, slug, option, options }: { orgId: string; slug: string;
   const { client } = useSession();
   const { busy, problem, run } = useStorageAction(orgId);
   const { provider } = option;
-  const [access, setAccess] = React.useState(provider.access[0]?.id ?? "");
+  const [access, setAccess] = React.useState((provider.access.find((a) => a.available !== false) ?? provider.access[0])?.id ?? "");
   const [leaving, setLeaving] = React.useState(false);
-  const notSetUp = problem?.code === "provider_not_configured";
+  // Said by the list of services, or else by the sign-in itself.
+  const notSetUp = !canChoose(option) || problem?.code === "provider_not_configured";
 
   const go = async () => {
     const r = await run(() => client.photos.connectStorage(orgId, provider.id, { returnTo: `/orgs/${slug}/storage/new`, ...(access ? { access } : {}) }));
@@ -187,7 +207,7 @@ function SignIn({ orgId, slug, option, options }: { orgId: string; slug: string;
       <CardContent className="space-y-5 p-6">
         {problem && <Notice tone="error">{problem.text}</Notice>}
         {provider.access.length > 1 ? (
-          <ChoiceCards legend={`What may PixelRoll see in your ${option.name}?`} name="access" value={access} onChange={setAccess} choices={provider.access.map((a) => ({ value: a.id, label: a.label, help: a.notes }))} />
+          <ChoiceCards legend={`What may PixelRoll see in your ${option.name}?`} name="access" value={access} onChange={setAccess} choices={provider.access.map((a) => ({ value: a.id, label: a.label, help: a.available === false ? "Not available yet" : a.notes, disabled: a.available === false }))} />
         ) : (
           provider.access[0] && <p className="text-sm text-muted-foreground">{provider.access[0].notes}</p>
         )}

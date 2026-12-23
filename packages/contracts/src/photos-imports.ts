@@ -120,6 +120,8 @@ export interface ImportSourceManifest {
   /** What the key must be allowed to do, and what it may be allowed for more to come along. */
   permissions: { required: string[]; optional: string[] };
   notes: string;
+  /** False until this deployment's owner has registered an app for it; left out when that is not known or not needed. */
+  available?: boolean;
 }
 
 /** POST …/photos/libraries/{lib}/imports:check {kind: "immich", url, apiKey}: what an import would find. */

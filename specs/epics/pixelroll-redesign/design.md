@@ -3,7 +3,7 @@
 Refines the grand design (`../pixelroll-photos-hub/design.md`) §3 and the console's design. Checked against the code of `orun/PXC-console` at 660d13b, and again at its frozen head, 5efc97a on `orun/PXC-13-on-main`.
 
 ## 1. The resource
-None. No table, no migration, no new route. What a page remembers about first steps that were skipped is in the browser (§5.3).
+No table and no migration. One internal route and one optional field (§6.1). What a page remembers about first steps that were skipped is in the browser (§5.3).
 
 ## 2. The look
 
@@ -124,6 +124,13 @@ First steps that were put away are remembered per workspace in the browser. On a
 
 ## 6. The rest
 Settings, billing, account and security, `/share`, `/join`, the Immich authorize page, error and not-found pages. Their behaviour stays. An invitation, and a shared link that asks for a password or no longer works, stand in the same wall as signing in; shared photos themselves do not, so that nobody takes ours for theirs. Baseline words that do not fit a family ("Organization", "control plane") are replaced where the Solo profile shows them. Billing keeps its plans and prices as they are.
+
+### 6.1 Services that cannot be signed in to yet
+Google Drive, Dropbox, OneDrive, Box, pCloud and Google Photos need an app that the deployment's owner registers. Without it the sign-in answered `provider_not_configured`, one step too late.
+
+- `integrations-worker` answers `POST /v1/internal/storage-oauth/available`: for each provider the access levels that can be signed in to. Only when everything a sign-in needs is set, and never what is missing.
+- `storage-hub-worker` (`GET storage/providers`) and `photos-worker` (`GET photos/imports/sources`) put it into the optional field `available`, for each access level too. They wait 1.5 s at most; without an answer the field is left out and the list is what it was.
+- The console shows what is not available below the rest, as text. It keeps no list of its own. The refusal at the sign-in stays for when the field is missing. Connections that exist do not look at it.
 
 ## 7. States, access, size
 - Every page: loading, empty, failing, partly failing, without permission.
