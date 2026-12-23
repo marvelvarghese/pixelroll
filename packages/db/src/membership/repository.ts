@@ -1,7 +1,9 @@
 import { executeBatch, type SqlExecutor } from "../d1/executor.js";
 import type {
   AcceptInvitationInput,
+  PreviewInvitationInput,
   BootstrapOrganizationInput,
+  ChangeMemberRoleInput,
   CreateInvitationInput,
   CreateOrganizationInput,
   CreateOrganizationMemberInput,
@@ -28,8 +30,14 @@ function mapOrganization(row: Record<string, unknown>): Organization {
     parentOrgId: (row.parent_org_id as string | null) ?? null,
     createdAt: new Date(row.created_at as string),
     updatedAt: new Date(row.updated_at as string),
+    ...(typeof row.subject_role === "string" ? { subjectRole: row.subject_role } : {}),
   };
 }
+
+/** The strongest role a subject ($1) has over the whole organization. */
+const SUBJECT_ROLE = `(SELECT ra.role FROM membership_role_assignments ra
+             WHERE ra.org_id = o.id AND ra.subject_id = $1 AND ra.scope_kind = 'organization' AND ra.revoked_at IS NULL
+             ORDER BY CASE ra.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'builder' THEN 2 ELSE 3 END LIMIT 1) AS subject_role`;
 
 function mapMember(row: Record<string, unknown>): OrganizationMember {
   return {
@@ -89,6 +97,39 @@ function safeError(message: string, cause?: unknown): MembershipResult<never> {
   return { ok: false, error: { kind: "internal", message } };
 }
 
+
+const IS_OWNER = "r.role = 'owner' AND r.scope_kind = 'organization' AND r.revoked_at IS NULL";
+/** Somebody else owns the organization too. */
+const otherOwner = (org: string, subject: string): string =>
+  `EXISTS (SELECT 1 FROM membership_role_assignments r INNER JOIN membership_organization_members n ON n.org_id = r.org_id AND n.subject_id = r.subject_id AND n.status = 'active'
+           WHERE r.org_id = ${org} AND r.subject_id <> ${subject} AND ${IS_OWNER})`;
+/** Seats taken: active members, and open invitations. */
+const billable = (org: string, now: string): string => `(
+             (SELECT COUNT(*) FROM membership_organization_members
+                WHERE org_id = ${org} AND status = 'active')
+             +
+             (SELECT COUNT(*) FROM membership_organization_invitations
+                WHERE org_id = ${org}
+                  AND status = 'pending'
+                  AND revoked_at IS NULL
+                  AND accepted_at IS NULL
+                  AND expires_at > ${now}))`;
+/** Whoever made an invitation could still make it today: they have not been removed, nor lost the role it takes. */
+const INVITER_MAY = `EXISTS (SELECT 1 FROM membership_role_assignments r WHERE r.org_id = membership_organization_invitations.org_id AND r.subject_id = membership_organization_invitations.invited_by
+  AND r.scope_kind = 'organization' AND r.revoked_at IS NULL AND (r.role = 'owner' OR (r.role = 'admin' AND membership_organization_invitations.role <> 'owner')))`;
+
+/**
+ * How high somebody stands in the organization: 3 for an owner, -1 for nobody.
+ * The same order as membership-worker's roles.ts, asked again inside the write,
+ * because a role can change between asking and writing.
+ */
+const RANK_OF_ROLE = (role: string): string => `CASE ${role} WHEN 'owner' THEN 3 WHEN 'admin' THEN 2 WHEN 'viewer' THEN 0 ELSE 1 END`;
+const rank = (org: string, subject: string): string =>
+  `(SELECT COALESCE(MAX(${RANK_OF_ROLE("r.role")}), -1) FROM membership_role_assignments r WHERE r.org_id = ${org} AND r.subject_id = ${subject} AND r.scope_kind = 'organization' AND r.revoked_at IS NULL AND ${HOLDS})`;
+/** A person's role counts only while they are a member; a service principal has no membership. */
+const HOLDS = `(r.subject_type <> 'user' OR EXISTS (SELECT 1 FROM membership_organization_members h WHERE h.org_id = r.org_id AND h.subject_id = r.subject_id AND h.status = 'active'))`;
+/** They may still manage people, and whoever it is about is not above them. */
+const mayManage = (org: string, by: string, subject: string): string => `(${rank(org, by)} >= 2 AND ${rank(org, by)} >= ${rank(org, subject)})`;
 
 export function createMembershipRepository(executor: SqlExecutor): MembershipRepository {
   return {
@@ -190,7 +231,7 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
         let sql: string;
         let values: unknown[];
         if (params.cursor) {
-          sql = `SELECT o.* FROM membership_organizations o
+          sql = `SELECT o.*, ${SUBJECT_ROLE} FROM membership_organizations o
            INNER JOIN membership_organization_members m ON m.org_id = o.id
            WHERE m.subject_id = $1 AND m.status = 'active'
              AND (o.created_at, o.id) < ($3, $4)
@@ -198,7 +239,7 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
            LIMIT $2`;
           values = [subjectId, fetchLimit, params.cursor.createdAt, params.cursor.id];
         } else {
-          sql = `SELECT o.* FROM membership_organizations o
+          sql = `SELECT o.*, ${SUBJECT_ROLE} FROM membership_organizations o
            INNER JOIN membership_organization_members m ON m.org_id = o.id
            WHERE m.subject_id = $1 AND m.status = 'active'
            ORDER BY o.created_at DESC, o.id DESC
@@ -315,6 +356,16 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
       }
     },
 
+    async memberStatus(orgId: string, subjectId: string): Promise<MembershipResult<"active" | "removed" | "never">> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(`SELECT status FROM membership_organization_members WHERE org_id = $1 AND subject_id = $2`, [orgId, subjectId]);
+        const row = result.rows[0];
+        return { ok: true, value: row ? (row.status === "active" ? "active" : "removed") : "never" };
+      } catch (err) {
+        return safeError("Failed to read a membership", err);
+      }
+    },
+
     async listMembers(orgId: string): Promise<MembershipResult<OrganizationMember[]>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
@@ -360,21 +411,71 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
       }
     },
 
-    async removeMember(orgId: string, memberId: string, updatedAt: Date): Promise<MembershipResult<OrganizationMember>> {
+    async removeMember(orgId: string, memberId: string, updatedAt: Date, by?: string): Promise<MembershipResult<OrganizationMember>> {
       try {
-        const result = await executor.execute<Record<string, unknown>>(
-          `UPDATE membership_organization_members
-           SET status = 'removed', updated_at = $3
-           WHERE org_id = $1 AND id = $2 AND status = 'active'
-           RETURNING *`,
-          [orgId, memberId, updatedAt.toISOString()],
-        );
-        if (result.rowCount === 0) {
+        // One batch: whoever is removed has no role left, whatever else fails.
+        // The last owner stays, also when two owners leave at the same moment.
+        const at = updatedAt.toISOString();
+        const [result] = await executeBatch(executor, [
+          {
+            text: `UPDATE membership_organization_members
+                   SET status = 'removed', updated_at = $3
+                   WHERE org_id = $1 AND id = $2 AND status = 'active'
+                     AND (NOT EXISTS (SELECT 1 FROM membership_role_assignments r WHERE r.org_id = $1 AND r.subject_id = membership_organization_members.subject_id AND ${IS_OWNER})
+                          OR ${otherOwner("$1", "membership_organization_members.subject_id")})
+                     ${by === undefined ? "" : `AND (subject_id = $4 OR ${mayManage("$1", "$4", "membership_organization_members.subject_id")})`}
+                   RETURNING *`,
+            params: by === undefined ? [orgId, memberId, at] : [orgId, memberId, at, by],
+          },
+          {
+            text: `UPDATE membership_role_assignments
+                   SET revoked_at = $3
+                   WHERE org_id = $1 AND revoked_at IS NULL
+                     AND subject_id = (SELECT subject_id FROM membership_organization_members WHERE org_id = $1 AND id = $2 AND status = 'removed')
+                   RETURNING *`,
+            params: [orgId, memberId, at],
+          },
+        ]);
+        if (!result?.rows[0]) {
           return { ok: false, error: { kind: "not_found" } };
         }
-        return { ok: true, value: mapMember(result.rows[0]!) };
+        return { ok: true, value: mapMember(result.rows[0]) };
       } catch (err) {
         return safeError("Failed to remove member", err);
+      }
+    },
+
+    async changeMemberRole(input: ChangeMemberRoleInput): Promise<MembershipResult<RoleAssignment>> {
+      try {
+        // One batch. The new role goes in as one that has ended, if all of it is
+        // still allowed at this moment; the others end; then it begins. A person
+        // removed meanwhile gets no role, and nobody is left with two or none.
+        const at = input.at.toISOString();
+        const [, , result] = await executeBatch(executor, [
+          {
+            text: `INSERT INTO membership_role_assignments (id, org_id, subject_id, subject_type, role, scope_kind, scope_ref, created_at, revoked_at)
+                   SELECT $1, m.org_id, m.subject_id, m.subject_type, $4, 'organization', NULL, $5, $5
+                   FROM membership_organization_members m
+                   WHERE m.org_id = $2 AND m.id = $3 AND m.status = 'active'
+                     AND ${mayManage("$2", "$6", "m.subject_id")} AND ${rank("$2", "$6")} >= ${RANK_OF_ROLE("$4")}
+                     AND ($4 = 'owner' OR ${otherOwner("$2", "m.subject_id")})
+                   RETURNING *`,
+            params: [input.id, input.orgId, input.memberId, input.role, at, input.by],
+          },
+          {
+            text: `UPDATE membership_role_assignments
+                   SET revoked_at = $3
+                   WHERE org_id = $2 AND scope_kind = 'organization' AND revoked_at IS NULL
+                     AND subject_id = (SELECT r.subject_id FROM membership_role_assignments r WHERE r.id = $1)
+                   RETURNING *`,
+            params: [input.id, input.orgId, at],
+          },
+          { text: `UPDATE membership_role_assignments SET revoked_at = NULL WHERE id = $1 RETURNING *`, params: [input.id] },
+        ]);
+        const row = result?.rows[0];
+        return row ? { ok: true, value: mapRoleAssignment(row) } : { ok: false, error: { kind: "conflict", entity: "role_assignment" } };
+      } catch (err) {
+        return safeError("Failed to change a role", err);
       }
     },
 
@@ -382,10 +483,11 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
       try {
         const result = await executor.execute<Record<string, unknown>>(
           `INSERT INTO membership_organization_invitations (id, org_id, email, email_lower, role, token_hash, invited_by, expires_at, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9
+           WHERE ${input.limit === undefined ? "1 = 1" : `${billable("$2", "$9")} < $10`}
            ON CONFLICT (id) DO NOTHING
            RETURNING id, org_id, email, email_lower, role, status, invited_by, expires_at, accepted_at, revoked_at, created_at`,
-          [input.id, input.orgId, input.email, input.emailLower, input.role, input.tokenHash, input.invitedBy, input.expiresAt.toISOString(), input.createdAt.toISOString()],
+          [input.id, input.orgId, input.email, input.emailLower, input.role, input.tokenHash, input.invitedBy, input.expiresAt.toISOString(), input.createdAt.toISOString(), ...(input.limit === undefined ? [] : [input.limit])],
         );
         if (result.rowCount === 0) {
           return { ok: false, error: { kind: "conflict", entity: "invitation" } };
@@ -517,6 +619,25 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
       }
     },
 
+    async previewInvitation(input: PreviewInvitationInput): Promise<MembershipResult<{ organization: { id: string; name: string; slug: string }; role: string; expiresAt: Date; member: boolean }>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT o.id, o.name, o.slug, membership_organization_invitations.role, membership_organization_invitations.expires_at,
+                  EXISTS (SELECT 1 FROM membership_organization_members m WHERE m.org_id = $2 AND m.subject_id = $4 AND m.status = 'active') AS member
+           FROM membership_organization_invitations
+           INNER JOIN membership_organizations o ON o.id = membership_organization_invitations.org_id
+           WHERE token_hash = $1 AND org_id = $2 AND email_lower IN ('', $3) AND membership_organization_invitations.status = 'pending'
+             AND revoked_at IS NULL AND accepted_at IS NULL AND expires_at > $5 AND ${INVITER_MAY}`,
+          [input.tokenHash, input.orgId, input.emailLower, input.subjectId, input.now.toISOString()],
+        );
+        const row = result.rows[0];
+        if (!row) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: { organization: { id: row.id as string, name: row.name as string, slug: row.slug as string }, role: row.role as string, expiresAt: new Date(row.expires_at as string), member: Number(row.member) === 1 } };
+      } catch (err) {
+        return safeError("Failed to read an invitation", err);
+      }
+    },
+
     async acceptInvitation(input: AcceptInvitationInput): Promise<MembershipResult<{ invitation: OrganizationInvitation; member: OrganizationMember; roleAssignment: RoleAssignment }>> {
       try {
         const checkResult = await executor.execute<Record<string, unknown>>(
@@ -531,7 +652,8 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
         if (inv.orgId !== input.orgId) {
           return { ok: false, error: { kind: "not_found" } };
         }
-        if (inv.emailLower !== input.emailLower) {
+        // An invitation without an address is for whoever has the link.
+        if (inv.emailLower !== "" && inv.emailLower !== input.emailLower) {
           return { ok: false, error: { kind: "not_found" } };
         }
         if (inv.revokedAt !== null) {
@@ -544,42 +666,45 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
           return { ok: false, error: { kind: "expired" } };
         }
 
-        // ONE ATOMIC BATCH, for the reason bootstrapOrganization gives: this
-        // was a Postgres data-modifying CTE that SQLite cannot parse. The
-        // member and role inserts select from the invitation row the UPDATE
-        // just accepted (status 'accepted' at exactly this acceptedAt), so
-        // when the UPDATE matches nothing they insert nothing — the same
-        // dependency the CTE chain expressed.
+        // One atomic batch. The role goes in first, if the invitation is still
+        // open, and its id, made for this request alone, is what the other two
+        // go by: of many who try at the same moment one gets in.
         const acceptedAt = input.acceptedAt.toISOString();
-        const [invResult, memberResult, roleResult] = await executeBatch(executor, [
-          {
-            text: `UPDATE membership_organization_invitations
-                   SET status = 'accepted', accepted_at = $2
-                   WHERE token_hash = $1 AND org_id = $3 AND email_lower = $4 AND status = 'pending' AND revoked_at IS NULL AND accepted_at IS NULL AND expires_at > $2
-                   RETURNING id, org_id, email, email_lower, role, status, invited_by, expires_at, accepted_at, revoked_at, created_at`,
-            params: [input.tokenHash, acceptedAt, input.orgId, input.emailLower],
-          },
-          {
-            text: `INSERT INTO membership_organization_members (id, org_id, subject_id, subject_type, created_at, updated_at)
-                   SELECT $1, org_id, $2, $3, $4, $4
-                   FROM membership_organization_invitations
-                   WHERE token_hash = $5 AND org_id = $6 AND status = 'accepted' AND accepted_at = $4
-                   RETURNING *`,
-            params: [input.memberId, input.subjectId, input.subjectType, acceptedAt, input.tokenHash, input.orgId],
-          },
+        const [roleResult, memberResult, invResult] = await executeBatch(executor, [
           {
             text: `INSERT INTO membership_role_assignments (id, org_id, subject_id, subject_type, role, scope_kind, scope_ref, created_at)
                    SELECT $1, org_id, $2, $3, role, 'organization', NULL, $4
                    FROM membership_organization_invitations
-                   WHERE token_hash = $5 AND org_id = $6 AND status = 'accepted' AND accepted_at = $4
+                   WHERE token_hash = $5 AND org_id = $6 AND email_lower IN ('', $7) AND status = 'pending' AND revoked_at IS NULL AND accepted_at IS NULL AND expires_at > $4
+                     AND ${INVITER_MAY}
+                     AND NOT EXISTS (SELECT 1 FROM membership_organization_members m WHERE m.org_id = $6 AND m.subject_id = $2 AND m.status = 'active')
                    RETURNING *`,
-            params: [input.roleAssignmentId, input.subjectId, input.subjectType, acceptedAt, input.tokenHash, input.orgId],
+            params: [input.roleAssignmentId, input.subjectId, input.subjectType, acceptedAt, input.tokenHash, input.orgId, input.emailLower],
+          },
+          {
+            text: `INSERT INTO membership_organization_members (id, org_id, subject_id, subject_type, created_at, updated_at)
+                   SELECT $1, org_id, subject_id, subject_type, $2, $2
+                   FROM membership_role_assignments
+                   WHERE id = $3
+                   ON CONFLICT (org_id, subject_id) DO UPDATE SET status = 'active', updated_at = excluded.updated_at
+                   RETURNING *`,
+            params: [input.memberId, acceptedAt, input.roleAssignmentId],
+          },
+          {
+            text: `UPDATE membership_organization_invitations
+                   SET status = 'accepted', accepted_at = $2
+                   WHERE token_hash = $1 AND EXISTS (SELECT 1 FROM membership_role_assignments r WHERE r.id = $3)
+                   RETURNING id, org_id, email, email_lower, role, status, invited_by, expires_at, accepted_at, revoked_at, created_at`,
+            params: [input.tokenHash, acceptedAt, input.roleAssignmentId],
           },
         ]);
         const invRow = invResult?.rows[0];
         const memberRow = memberResult?.rows[0];
         const roleRow = roleResult?.rows[0];
         if (!invRow || !memberRow || !roleRow) {
+          // The invitation is still open. Is this person here already?
+          const here = await executor.execute(`SELECT 1 AS yes FROM membership_organization_members WHERE org_id = $1 AND subject_id = $2 AND status = 'active'`, [input.orgId, input.subjectId]);
+          if (here.rows.length > 0) return { ok: false, error: { kind: "conflict", entity: "organization_member" } };
           return { ok: false, error: { kind: "not_found" } };
         }
         return {
@@ -622,7 +747,7 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
     async listRoleAssignments(orgId: string, subjectId: string): Promise<MembershipResult<RoleAssignment[]>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
-          `SELECT * FROM membership_role_assignments WHERE org_id = $1 AND subject_id = $2 AND revoked_at IS NULL`,
+          `SELECT * FROM membership_role_assignments r WHERE org_id = $1 AND subject_id = $2 AND revoked_at IS NULL AND ${HOLDS}`,
           [orgId, subjectId],
         );
         return { ok: true, value: result.rows.map(mapRoleAssignment) };
@@ -670,6 +795,7 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
           `UPDATE membership_role_assignments
            SET revoked_at = $3
            WHERE org_id = $1 AND id = $2 AND revoked_at IS NULL
+             AND (role <> 'owner' OR scope_kind <> 'organization' OR ${otherOwner("$1", "membership_role_assignments.subject_id")})
            RETURNING *`,
           [orgId, assignmentId, revokedAt.toISOString()],
         );
@@ -730,17 +856,7 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
       // helper cheap enough to call on the create-invitation hot path.
       try {
         const result = await executor.execute<Record<string, unknown>>(
-          `SELECT
-             (SELECT COUNT(*) FROM membership_organization_members
-                WHERE org_id = $1 AND status = 'active')
-             +
-             (SELECT COUNT(*) FROM membership_organization_invitations
-                WHERE org_id = $1
-                  AND status = 'pending'
-                  AND revoked_at IS NULL
-                  AND accepted_at IS NULL
-                  AND expires_at > $2)
-             AS cnt`,
+          `SELECT ${billable("$1", "$2")} AS cnt`,
           [orgId, now.toISOString()],
         );
         const cnt = Number(result.rows[0]?.cnt ?? 0);

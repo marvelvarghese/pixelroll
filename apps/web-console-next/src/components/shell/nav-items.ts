@@ -14,6 +14,8 @@ export interface NavLink {
   icon: string;
   /** When true the link opens a nested sidebar panel (renderer shows a ›). */
   subPanel?: boolean;
+  /** Other places that belong to it, though their address is elsewhere. */
+  also?: string[];
 }
 
 export interface NavSection {
@@ -59,9 +61,21 @@ export function buildNavSections(scope: NavScope, soloMode: boolean = SOLO_MODE)
       label: "Photos",
       links: [
         { href: `${orgBase}/photos`, label: "Photos", icon: "Images" },
+        { href: `${orgBase}/albums`, label: "Albums", icon: "FolderHeart" },
+        { href: `${orgBase}/search`, label: "Search", icon: "Search" },
+        { href: `${orgBase}/sharing`, label: "Sharing", icon: "Share2" },
+      ],
+    });
+    // What keeps them, and what works with them.
+    sections.push({
+      id: "manage",
+      label: "Manage",
+      links: [
+        { href: `${orgBase}/people`, label: "People", icon: "Users" },
+        { href: `${orgBase}/libraries`, label: "Libraries", icon: "Library" },
         { href: `${orgBase}/storage`, label: "Storage", icon: "HardDrive" },
         { href: `${orgBase}/ai`, label: "AI", icon: "Sparkles" },
-        { href: `${orgBase}/immich`, label: "Immich servers", icon: "Smartphone" },
+        { href: `${orgBase}/apps`, label: "Apps", icon: "Blocks", also: [`${orgBase}/immich`] },
       ],
     });
 

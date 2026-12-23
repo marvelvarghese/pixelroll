@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXC-12
+  title: "People, invitations and going between workspaces"
+spec:
+  goal: "Families and groups use one workspace together, each with their own photos."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/membership-worker/**"
+    - "apps/billing-worker/**"
+    - "apps/api-edge/**"
+    - "packages/db/**"
+    - "packages/contracts/**"
+    - "packages/policy-engine/**"
+    - "apps/policy-worker/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "specs/profiles/solo-m0.md"
+    - "specs/epics/pixelroll-console/**"
+    - "tasks/**"
+  doneWhen:
+    - "An owner or admin makes a link that lets in one person, once, for 7 days; its secret is kept nowhere but in the link."
+    - "Somebody without an account opens it, signs up, says yes, and lands in the workspace; whoever is in two goes between them."
+    - "Nobody gives a role above their own, the last owner stays, and a refused invitation gets one answer whatever the reason."
+    - "Removing somebody, or their leaving, says what ends first, ends it at once, and deletes no photo; let in again they start with only what is shared anew."
+    - "The Free plan has room for six people, also in a workspace that had the plan before."
+  gates:
+    - "The Immich gateway asks membership on every request (PXK1) before this is live."

@@ -30,6 +30,8 @@ export interface Organization {
   parentOrgId: string | null;
   createdAt: Date;
   updatedAt: Date;
+  /** The asker's strongest role over it, where organizations are listed for a subject. */
+  subjectRole?: string;
 }
 
 export interface OrganizationMember {
@@ -96,6 +98,19 @@ export interface CreateInvitationInput {
   invitedBy: string;
   expiresAt: Date;
   createdAt: Date;
+  /** Seats there are: with none left, counted in the same statement, it is a conflict. */
+  limit?: number;
+}
+
+export interface ChangeMemberRoleInput {
+  /** Of the new role. */
+  id: string;
+  orgId: Uuid;
+  memberId: string;
+  role: string;
+  /** Who changes it: they must still stand high enough at that moment. */
+  by: string;
+  at: Date;
 }
 
 export interface CreateRoleAssignmentInput {
@@ -130,6 +145,14 @@ export interface PagedResult<T> {
   nextCursor: CursorPosition | null;
 }
 
+export interface PreviewInvitationInput {
+  tokenHash: string;
+  orgId: string;
+  emailLower: string;
+  subjectId: string;
+  now: Date;
+}
+
 export interface AcceptInvitationInput {
   tokenHash: string;
   orgId: Uuid;
@@ -156,9 +179,15 @@ export interface MembershipRepository {
 
   createMember(input: CreateOrganizationMemberInput): Promise<MembershipResult<OrganizationMember>>;
   getMemberById(orgId: Uuid, memberId: string): Promise<MembershipResult<OrganizationMember>>;
+  /** Whether somebody is a member, whatever their role: having none for a moment is not having left. */
+  memberStatus(orgId: Uuid, subjectId: string): Promise<MembershipResult<"active" | "removed" | "never">>;
   listMembers(orgId: Uuid): Promise<MembershipResult<OrganizationMember[]>>;
   listMembersPaged(orgId: Uuid, params: PageQueryParams): Promise<MembershipResult<PagedResult<OrganizationMember>>>;
-  removeMember(orgId: Uuid, memberId: string, updatedAt: Date): Promise<MembershipResult<OrganizationMember>>;
+  /** With `by`, only while that person may still remove this one; not_found otherwise. */
+  removeMember(orgId: Uuid, memberId: string, updatedAt: Date, by?: string): Promise<MembershipResult<OrganizationMember>>;
+
+  /** The one role somebody has in the organization; a conflict when that is not, or no longer, allowed. */
+  changeMemberRole(input: ChangeMemberRoleInput): Promise<MembershipResult<RoleAssignment>>;
 
   createInvitation(input: CreateInvitationInput): Promise<MembershipResult<OrganizationInvitation>>;
   getInvitationById(orgId: Uuid, invitationId: string): Promise<MembershipResult<OrganizationInvitation>>;
@@ -166,6 +195,8 @@ export interface MembershipRepository {
   listInvitations(orgId: Uuid): Promise<MembershipResult<OrganizationInvitation[]>>;
   listInvitationsPaged(orgId: Uuid, params: PageQueryParams): Promise<MembershipResult<PagedResult<OrganizationInvitation>>>;
   revokeInvitation(orgId: Uuid, invitationId: string, revokedAt: Date): Promise<MembershipResult<OrganizationInvitation>>;
+  /** What an invitation leads to, for a person it would let in; not_found for every other reason. */
+  previewInvitation(input: PreviewInvitationInput): Promise<MembershipResult<{ organization: { id: string; name: string; slug: string }; role: string; expiresAt: Date; member: boolean }>>;
   acceptInvitation(input: AcceptInvitationInput): Promise<MembershipResult<{ invitation: OrganizationInvitation; member: OrganizationMember; roleAssignment: RoleAssignment }>>;
 
   createRoleAssignment(input: CreateRoleAssignmentInput): Promise<MembershipResult<RoleAssignment>>;

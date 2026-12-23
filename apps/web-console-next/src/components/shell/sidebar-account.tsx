@@ -27,7 +27,7 @@ import { cn } from "@/lib/cn";
  */
 export function SidebarAccount() {
   const router = useRouter();
-  const { client, setToken } = useSession();
+  const { client, signOut } = useSession();
   const { theme, setTheme } = useTheme();
   const profile = useApiQuery(qk.profile(), () =>
     wrap(async () => (await client.auth.getProfile()).user),
@@ -89,7 +89,7 @@ export function SidebarAccount() {
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => {
-            setToken(null);
+            signOut();
             router.push("/login");
           }}
         >

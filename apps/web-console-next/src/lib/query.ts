@@ -35,7 +35,12 @@ export interface AsyncState<T> {
 export function useApiQuery<T>(
   key: QueryKey,
   fn: () => Promise<ApiResult<T>>,
-  opts?: { enabled?: boolean },
+  opts?: {
+    enabled?: boolean;
+    /** Ask again after so many ms, as long as this says so about what is there. */
+    poll?: (data: T | undefined) => number | false;
+    staleTime?: number;
+  },
 ): AsyncState<T> {
   const qc = useQueryClient();
   const enabled = opts?.enabled ?? true;
@@ -47,6 +52,8 @@ export function useApiQuery<T>(
       return r.data;
     },
     enabled,
+    ...(opts?.poll ? { refetchInterval: (query: { state: { data: T | undefined } }) => opts.poll!(query.state.data) } : {}),
+    ...(opts?.staleTime === undefined ? {} : { staleTime: opts.staleTime }),
   });
 
   return {

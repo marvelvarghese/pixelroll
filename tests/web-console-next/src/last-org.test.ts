@@ -12,8 +12,8 @@ describe("defaultOrgDestination", () => {
     expect(defaultOrgDestination(null)).toBe("/onboarding");
   });
 
-  it("Solo: lands on the Account (settings) surface, not projects", () => {
-    expect(defaultOrgDestination("acme", true)).toBe("/orgs/acme/settings");
+  it("Solo: lands on the photos, not projects", () => {
+    expect(defaultOrgDestination("acme", true)).toBe("/orgs/acme/photos");
     // No remembered org still routes to onboarding (which forwards to the
     // auto-provisioned personal org once it loads).
     expect(defaultOrgDestination(null, true)).toBe("/onboarding");

@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXC-2
+  title: "Pools page"
+spec:
+  goal: "Pools are made, changed and rebalanced in the console."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-console/**"
+    - "tasks/**"
+  doneWhen:
+    - "A pool shows its connections, how full they are, and how a photo picks one."
+    - "Making, editing, deleting and rebalancing a pool work, with what is wrong said where it is wrong."
+    - "Rebalancing shows how far it is and can be stopped."
+  gates: []

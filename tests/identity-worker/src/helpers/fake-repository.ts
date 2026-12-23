@@ -93,6 +93,9 @@ export function createFakeRepository(): IdentityRepository & {
       return { ok: true, value: user };
     },
 
+    async listDisplayNames(ids: string[]) {
+      return { ok: true as const, value: new Map(ids.flatMap((id) => (users.get(id)?.displayName ? [[id, users.get(id)!.displayName!] as const] : []))) };
+    },
     async getUserByEmail(emailLower: string): Promise<IdentityResult<User>> {
       for (const u of users.values()) {
         if (u.emailLower === emailLower) return { ok: true, value: u };

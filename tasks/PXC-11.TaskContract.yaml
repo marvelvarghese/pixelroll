@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXC-11
+  title: "States and copy"
+spec:
+  goal: "A page always says what is going on, in plain words."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-console/**"
+    - "tasks/**"
+  doneWhen:
+    - "Each list has an empty, loading, error and not-allowed state, and a partial one where it reads more than one thing, in the visual tests."
+    - "No page shows the API's own words, an internal term or a raw id where a name is known."
+  gates: []

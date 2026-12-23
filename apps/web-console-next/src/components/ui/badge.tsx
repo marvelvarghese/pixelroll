@@ -11,9 +11,9 @@ const badgeVariants = cva(
       variant: {
         default: "border-transparent bg-primary/15 text-primary",
         secondary: "border-transparent bg-secondary text-secondary-foreground",
-        destructive: "border-transparent bg-destructive/15 text-destructive",
-        warning: "border-transparent bg-warning/15 text-warning-foreground",
-        success: "border-transparent bg-success/15 text-success",
+        destructive: "border-transparent bg-destructive/15 text-destructive-text",
+        warning: "border-transparent bg-warning/15 text-warning-text",
+        success: "border-transparent bg-success/15 text-success-text",
         outline: "text-foreground",
       },
     },

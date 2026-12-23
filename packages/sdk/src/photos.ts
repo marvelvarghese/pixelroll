@@ -198,14 +198,14 @@ export class PhotosClient {
   }
 
   /** POST …/photos/libraries/:lib/assets, the file as the body. */
-  async upload(orgId: string, libraryId: string, file: Blob, meta: UploadMeta = {}): Promise<UploadResult> {
+  async upload(orgId: string, libraryId: string, file: Blob, meta: UploadMeta = {}, opts: Pick<RequestOptions, "signal"> = {}): Promise<UploadResult> {
     const headers: Record<string, string> = { "content-type": file.type || "application/octet-stream" };
     // A header holds only Latin-1; the server decodes this.
     if (meta.filename) headers["x-pixelroll-filename"] = encodeURIComponent(meta.filename);
     if (meta.takenAt) headers["x-pixelroll-taken-at"] = meta.takenAt;
     if (meta.folder) headers["x-pixelroll-folder"] = encodeURIComponent(meta.folder);
     if (meta.liveVideoId) headers["x-pixelroll-live-video"] = meta.liveVideoId;
-    const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/assets`, { body: file, headers });
+    const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/assets`, { body: file, headers, ...(opts.signal ? { signal: opts.signal } : {}) });
     return ((await res.json()) as { data: UploadResult }).data;
   }
 
@@ -270,8 +270,8 @@ export class PhotosClient {
   }
 
   /** An asset's thumbnail, preview or original; a video to play; or a live photo's video. */
-  async file(orgId: string, assetId: string, part: "thumbnail" | "preview" | "original" | "playback" | "motion"): Promise<Blob> {
-    const res = await this.transport.raw("GET", `${this.org(orgId)}/photos/assets/${encodeURIComponent(assetId)}/${part}`);
+  async file(orgId: string, assetId: string, part: "thumbnail" | "preview" | "original" | "playback" | "motion", { version, ...opts }: { signal?: AbortSignal; /** Anything that differs once the photo has another file: browsers keep a picture for a day under one address. */ version?: string } = {}): Promise<Blob> {
+    const res = await this.transport.raw("GET", `${this.org(orgId)}/photos/assets/${encodeURIComponent(assetId)}/${part}${version ? `?v=${encodeURIComponent(version)}` : ""}`, opts);
     return res.blob();
   }
 

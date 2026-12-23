@@ -80,8 +80,8 @@ describe("buildBreadcrumbs", () => {
 });
 
 describe("buildBreadcrumbs (Solo)", () => {
-  it("roots the org crumb at the Account surface, not the suppressed projects page", () => {
+  it("roots the org crumb at the photos, not the suppressed projects page", () => {
     const crumbs = buildBreadcrumbs({ orgSlug: "acme", orgName: "Acme Inc", pathname: "/orgs/acme/settings", soloMode: true });
-    expect(crumbs[0]).toEqual({ label: "Acme Inc", href: "/orgs/acme/settings" });
+    expect(crumbs[0]).toEqual({ label: "Acme Inc", href: "/orgs/acme/photos" });
   });
 });

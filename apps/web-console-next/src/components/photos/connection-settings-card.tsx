@@ -1,26 +1,36 @@
 "use client";
 
 import * as React from "react";
-import type { StorageConnection, UpdateConnectionInput } from "@saas/contracts/photos";
+import type { StorageConnectionDetail, UpdateConnectionInput } from "@saas/contracts/photos";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Notice } from "./page-parts";
+import { roleChange } from "./storage";
 import { MODE_LABEL, ROLE_HELP, ROLE_LABEL, TIER_LABEL, settingsOf, settingsPatch, type SettingsForm } from "./photos";
 
 const PRIORITIES = Object.fromEntries([9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => [String(n), n === 9 ? "9, used first" : n === 5 ? "5, normal" : n === 1 ? "1, used last" : String(n)]));
 
-export function ConnectionSettingsCard({ connection, busy, onProblems, onSave }: { connection: StorageConnection; busy: boolean; onProblems: (text: string) => void; onSave: (patch: UpdateConnectionInput) => Promise<void> }) {
+export function ConnectionSettingsCard({ connection, busy, onSave }: { connection: StorageConnectionDetail; busy: boolean; onSave: (patch: UpdateConnectionInput) => Promise<void> }) {
   const [form, setForm] = React.useState<SettingsForm>(() => settingsOf(connection));
-  // What was saved, or changed elsewhere, is what the form starts from.
-  React.useEffect(() => setForm(settingsOf(connection)), [connection]);
+  const [wrong, setWrong] = React.useState<string | null>(null);
+  const [asking, setAsking] = React.useState(false);
+  // What was saved, or changed elsewhere, is what the form starts from; a fresh
+  // reading that says the same leaves what is being typed alone.
+  const saved = JSON.stringify(settingsOf(connection));
+  React.useEffect(() => setForm(JSON.parse(saved) as SettingsForm), [saved]);
   const made = settingsPatch(connection, form);
   const unchanged = "patch" in made && Object.keys(made.patch).length === 0;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if ("problems" in made) return onProblems(made.problems.join(" "));
+    if ("problems" in made) return setWrong(made.problems.join(" "));
+    setWrong(null);
+    // Another role copies, or gives up, every photo here: that is asked first.
+    if (roleChange(connection, form.role)) return setAsking(true);
     await onSave(made.patch);
   };
 
@@ -47,7 +57,7 @@ export function ConnectionSettingsCard({ connection, busy, onProblems, onSave }:
     <Card>
       <CardHeader>
         <CardTitle>Settings</CardTitle>
-        <CardDescription>They apply to new photos. Photos already on this connection stay where they are.</CardDescription>
+        <CardDescription>What it is used for, and how much of it.</CardDescription>
       </CardHeader>
       <CardContent>
         <form className="space-y-4" onSubmit={(e) => void submit(e)}>
@@ -67,12 +77,23 @@ export function ConnectionSettingsCard({ connection, busy, onProblems, onSave }:
           <div className="space-y-1">
             <Label htmlFor="set-location">Where it is</Label>
             <Input id="set-location" autoComplete="off" maxLength={100} placeholder="Home, Frankfurt, …" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
-            <p className="text-xs text-muted-foreground">A note for telling places apart. For now copies are spread by provider, not by place.</p>
+            <p className="text-xs text-muted-foreground">For your own overview, and for policies that keep copies in different places.</p>
           </div>
+          {wrong && <Notice tone="error">{wrong}</Notice>}
           <Button type="submit" disabled={busy || unchanged}>
-            {busy ? "Saving…" : "Save"}
+            Save
           </Button>
         </form>
+        <ConfirmDialog
+          open={asking}
+          onOpenChange={setAsking}
+          title={`Use it as ${form.role === "primary" ? "a primary" : `a ${form.role}`}?`}
+          description={roleChange(connection, form.role)}
+          resourceName={connection.label}
+          confirmLabel="Change it"
+          destructive={form.role === "spare"}
+          onConfirm={async () => void ("patch" in made && (await onSave(made.patch)))}
+        />
       </CardContent>
     </Card>
   );

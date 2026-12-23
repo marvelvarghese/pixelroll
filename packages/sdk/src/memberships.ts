@@ -5,6 +5,8 @@ import type {
   CreateInvitationResponse,
   ListInvitationsResponse,
   ListMembersResponse,
+  MemberSharing,
+  PreviewInvitationResponse,
   RemoveMemberResponse,
   RevokeInvitationResponse,
   UpdateMemberRoleRequest,
@@ -142,5 +144,26 @@ export class MembershipsClient {
       },
       opts,
     );
+  }
+
+  /** POST …/invitations/preview: where an invitation leads, before taking it. */
+  previewInvitation(
+    orgId: string,
+    body: AcceptInvitationRequest,
+    opts: RequestOptions = {},
+  ): Promise<PreviewInvitationResponse> {
+    return this.transport.request<PreviewInvitationResponse>(
+      {
+        method: "POST",
+        path: `/v1/organizations/${encodeURIComponent(orgId)}/invitations/preview`,
+        body,
+      },
+      opts,
+    );
+  }
+
+  /** GET …/members/:memberId/sharing: what ends when they leave or are removed. */
+  memberSharing(orgId: string, memberId: string, opts: RequestOptions = {}): Promise<MemberSharing> {
+    return this.transport.request<MemberSharing>({ method: "GET", path: `/v1/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}/sharing` }, opts);
   }
 }

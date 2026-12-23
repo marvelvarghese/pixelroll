@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXC-7
+  title: "Timeline and asset viewer"
+spec:
+  goal: "People look through all their photos in the browser, and see where each one's copies are."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/sdk/**"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-console/**"
+    - "tasks/**"
+  doneWhen:
+    - "A timeline of 50,000 photos scrolls smoothly, with only the photos near the screen on the page; the measurement is in the epic's status."
+    - "The viewer lists each copy with its connection and when it was last verified, as the API has it."
+    - "Favourites, archive, locked photos, trash and search are lists of the same kind; deleting for good asks first."
+    - "All of it works by keyboard, and the focus goes back to the photo that was open."
+  gates: []

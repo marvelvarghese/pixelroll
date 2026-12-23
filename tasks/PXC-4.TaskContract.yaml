@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXC-4
+  title: "Libraries and members"
+spec:
+  goal: "A person sees their libraries, and the owner of one says how it is stored and who is in it."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-console/**"
+    - "tasks/**"
+  doneWhen:
+    - "The libraries a person is in are listed; nobody is shown another's, not even that it is there."
+    - "Its owner renames it, chooses its policy, lets people in and out, and sees whether AI is on; anyone else in it reads the same and can leave."
+    - "With nobody else in the workspace the page says so and names another way to share."
+  gates: []

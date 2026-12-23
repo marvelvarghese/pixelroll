@@ -19,6 +19,7 @@
 
 import { appConfig } from "./app-config";
 import { SOLO_MODE, orgHomePath } from "./solo-mode";
+import { JOIN, keptInvitation } from "./invitation-link";
 import { pickAccountBillingOrg } from "@/components/billing/account-org";
 
 // Built per call: the storage prefix is runtime config (saas-console-artifact CA1).
@@ -88,6 +89,8 @@ interface PostAuthClient {
  * session context's client may not have it yet on this tick.
  */
 export async function resolvePostAuthDestination(client: PostAuthClient): Promise<string> {
+  // They came with an invitation: back to it. A fixed address, never one from a link.
+  if (keptInvitation()) return JOIN;
   try {
     const { user } = await client.auth.getProfile();
     const serverSlug = user.lastOrgSlug ?? null;

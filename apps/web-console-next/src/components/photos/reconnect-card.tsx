@@ -22,6 +22,8 @@ export function ReconnectCard({
   /** Resolves true when it worked, and the form is emptied. */
   onKeys: (credentials: Record<string, string>) => Promise<boolean>;
 }) {
+  // Asked for only when it is wanted, unless the connection cannot do without.
+  const [open, setOpen] = React.useState(connection.breaker !== "closed");
   const [values, setValues] = React.useState<Record<string, string>>({});
 
   const submit = async (e: React.FormEvent) => {
@@ -44,6 +46,10 @@ export function ReconnectCard({
           <Button variant="outline" disabled={busy} onClick={onSignIn}>
             Sign in to {manifest.displayName}
           </Button>
+        ) : !open ? (
+          <Button variant="outline" onClick={() => setOpen(true)}>
+            Enter a new key or password
+          </Button>
         ) : (
           <form className="space-y-3" onSubmit={(e) => void submit(e)}>
             {manifest.fields.map((f) => (
@@ -52,7 +58,7 @@ export function ReconnectCard({
                 <Input
                   id={`re-${f.key}`}
                   type={f.secret ? "password" : "text"}
-                  autoComplete="off"
+                  autoComplete={f.secret ? "new-password" : "off"}
                   required={f.secret}
                   placeholder={f.secret ? "" : "Unchanged"}
                   value={values[f.key] ?? ""}

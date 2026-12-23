@@ -26,9 +26,9 @@ describe("Integrations Migration Verification", () => {
     );
   });
 
-  it("orders the integrations migrations at the manifest tail", () => {
+  it("orders the integrations migrations", () => {
     const ids = manifest.migrations.map((m) => m.id);
-    expect(ids.slice(-5)).toEqual([
+    expect(ids.filter((id) => id.includes("_integrations_"))).toEqual([
       "180_integrations_foundation",
       "190_integrations_delivery_attribution",
       "200_integrations_storage_credentials",
