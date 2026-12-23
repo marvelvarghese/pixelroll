@@ -12,6 +12,9 @@ import { readMetadata, type MediaMetadata } from "@saas/media";
 import { browserStills, decryptFile, encryptedSize, PhotoEncryptionError, readEncryptedHeader, type EncryptedUploadMeta, type LibraryKey, type PhotoPart } from "@saas/sdk";
 import type { PhotosLibrary } from "@saas/contracts/photos";
 
+/** Whether new encrypted libraries can be made here. The server says so; an answer without it means no. */
+export const offersEncryption = (tenant: object | null): boolean => (tenant as { encryptedLibraries?: unknown } | null)?.encryptedLibraries === true;
+
 const mark = (libraryId: string) => `pixelroll.encrypted.${libraryId}`;
 
 /** The key this browser knows a library by; null: it has never seen it encrypted. */

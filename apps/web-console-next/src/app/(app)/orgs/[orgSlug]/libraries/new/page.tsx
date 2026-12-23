@@ -16,7 +16,8 @@ import { WhatIsKnown } from "@/components/photos/encryption-card";
 import { ChoiceCards, Field, Notice, PageHeader } from "@/components/photos/page-parts";
 import { photosErrorMessage } from "@/components/photos/photos";
 import { saveBlob } from "@/components/photos/save-file";
-import { photosKeys } from "@/components/photos/storage-data";
+import { offersEncryption } from "@/components/photos/encryption";
+import { photosKeys, useTenant } from "@/components/photos/storage-data";
 import { encryptionProblem, usePassphrase } from "@/components/photos/unlock";
 import { useVault } from "@/components/photos/vault";
 import { wrap } from "@/lib/api";
@@ -46,6 +47,8 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
   const qc = useQueryClient();
   const vault = useVault();
   const passphrase = usePassphrase();
+  // Off until the server says that this PixelRoll offers it; it refuses otherwise too.
+  const offered = offersEncryption(useTenant(orgId).data);
   const [name, setName] = React.useState("");
   const [noName, setNoName] = React.useState(false);
   const [kind, setKind] = React.useState<Kind>("plain");
@@ -63,7 +66,7 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
     setProblem(null);
     const r = await wrap(() => client.photos.createLibrary(orgId, { name: name.trim(), ...(more ?? {}) }));
     if (!r.ok) {
-      setProblem(r.error.code === "quota_exceeded" ? "You have as many libraries as one person can have." : photosErrorMessage(r.error.code, "The library was not made. Try again in a moment."));
+      setProblem(r.error.code === "feature_off" ? "This PixelRoll does not offer encrypted libraries." : r.error.code === "quota_exceeded" ? "You have as many libraries as one person can have." : photosErrorMessage(r.error.code, "The library was not made. Try again in a moment."));
       return null;
     }
     return r.data;
@@ -163,11 +166,11 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
 
   return (
     <form noValidate className="mx-auto max-w-2xl space-y-6" onSubmit={(e) => void start(e)}>
-      <PageHeader title="New library" description="A library has its own people, its own policy, and can be encrypted." />
+      <PageHeader title="New library" description="A library has its own people, and its own policy." />
       <Field id="library-name" label="Name" error={noName ? "Enter a name." : undefined}>
         {(p) => <Input {...p} autoComplete="off" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
-      <ChoiceCards
+      {offered && <ChoiceCards
         legend="Who can read the photos"
         name="library-kind"
         value={kind}
@@ -176,7 +179,7 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
           { value: "plain", label: "PixelRoll can", help: "So that search, the map, shared links and the Immich app work. Choose this if you are not sure." },
           { value: "encrypted", label: "Only you, and those you give the passphrase", help: "Photos are encrypted in your browser. If you lose the passphrase and the recovery key, they are gone." },
         ]}
-      />
+      />}
       {kind === "encrypted" && (
         <>
           <Notice tone="warning" title="Decide this now">

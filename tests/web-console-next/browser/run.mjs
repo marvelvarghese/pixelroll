@@ -21,7 +21,7 @@ const SUITES = {
   sharing: { PHOTOS: "20", SOLO_MODE: "false" },
   people: { PHOTOS: "6" },
   uploads: { PHOTOS: "6" },
-  encryption: { PHOTOS: "6" },
+  encryption: { ENCRYPTED_LIBRARIES: "true", PHOTOS: "6" },
   states: { PHOTOS: "12" },
   a11y: { PHOTOS: "12" },
 };

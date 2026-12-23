@@ -96,6 +96,21 @@ test("a library is renamed and given a policy by its owner", async () => {
   assert.deepEqual((await page.getByRole("option").allInnerTexts()).sort(), ["Lin Wei", "Tomás Rey"]);
 });
 
+test("a new library is made, and encryption is not offered where the server does not offer it", async () => {
+  const page = await open(browser);
+  await page.goto(`${AT}/libraries`);
+  await page.getByRole("link", { name: "New library" }).click();
+  await page.getByLabel("Name").fill("Holidays");
+  await page.waitForLoadState("networkidle");
+  assert.equal(await page.getByRole("radio").count(), 0);
+  assert.equal(await page.getByText(/encrypt/i).count(), 0);
+  await settle(page);
+  assert.deepEqual(await faults(page), []);
+  await page.getByRole("button", { name: "Make the library" }).click();
+  await page.getByRole("heading", { level: 1, name: "Holidays" }).waitFor();
+  assert.deepEqual(page.problems, []);
+});
+
 test("the apps page leads to Immich servers", async () => {
   const page = await open(browser);
   await page.goto(`${AT}/apps`);

@@ -1,5 +1,5 @@
 import { encryptFile, newFileId, newLibraryKey, type LibraryKey } from "@saas/sdk";
-import { aboutFile, gateOf, LockedError, openFile, safeType, tooLargeToEncrypt } from "@web-console-next/components/photos/encryption";
+import { aboutFile, gateOf, LockedError, offersEncryption, openFile, safeType, tooLargeToEncrypt } from "@web-console-next/components/photos/encryption";
 import { sendWith } from "@web-console-next/components/photos/send-file";
 import type { Progress, Target } from "@web-console-next/components/photos/upload-queue";
 
@@ -19,6 +19,11 @@ describe("whether photos may go into a library", () => {
     expect(gateOf(lib(other!.keyId), key!.keyId, key!)).toEqual({ at: "changed" });
     expect(gateOf(lib(key!.keyId), key!.keyId, other!)).toEqual({ at: "locked" });
   });
+});
+
+test("new encrypted libraries are offered only where the server says so in as many words", () => {
+  expect(offersEncryption({ encryptedLibraries: true })).toBe(true);
+  for (const no of [null, {}, { encryptedLibraries: false }, { encryptedLibraries: "true" }]) expect(offersEncryption(no)).toBe(false);
 });
 
 describe("a photo's file", () => {
