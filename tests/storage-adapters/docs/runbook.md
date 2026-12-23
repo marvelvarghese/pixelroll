@@ -15,4 +15,4 @@ CONFORMANCE_SETTLE_MS=15000 pnpm --filter @saas/storage-adapters-tests test:live
 | provider | `CONFORMANCE_CONFIG` |
 |---|---|
 | `s3-compatible` | `{"endpoint","bucket","region","accessKeyId","secretAccessKey","rootPath"}` |
-| `google-drive` | `{"accessToken","folderId"}`, or `refresh: {"clientId","clientSecret","refreshToken"}` in place of the token |
+| `google-drive` | `{"accessToken","folderId","access":"app"}` (or `"full"`), or `refresh: {"clientId","clientSecret","refreshToken"}` in place of the token |

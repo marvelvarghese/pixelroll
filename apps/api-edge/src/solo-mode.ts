@@ -18,7 +18,7 @@ import type { Env } from "./env";
 import { isProjectRoute } from "./project-facade";
 import { isMeteringRoute } from "./metering-facade";
 import { isWebhooksRoute } from "./webhooks-facade";
-import { GOOGLE_DRIVE_CALLBACK_PATH, isIntegrationsRoute, isIntegrationsIngressRoute } from "./integrations-facade";
+import { isIntegrationsRoute, isIntegrationsIngressRoute, isStorageCallback } from "./integrations-facade";
 
 /**
  * Is this instance running the M0/Solo profile? Deploy-time wrangler var; an
@@ -79,7 +79,7 @@ export function isSoloSuppressed(pathname: string, _method: string): boolean {
   if (isProjectRoute(pathname)) return true;
   if (isMeteringRoute(pathname)) return true;
   if (isWebhooksRoute(pathname)) return true;
-  if (pathname === GOOGLE_DRIVE_CALLBACK_PATH) return false;
+  if (isStorageCallback(pathname)) return false;
   if (isIntegrationsRoute(pathname) || isIntegrationsIngressRoute(pathname)) return true;
 
   // Org collaboration + credential sub-resources.

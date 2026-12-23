@@ -232,6 +232,45 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
   assert(a.capabilities.uploadSession === Boolean(a.startUpload), "capabilities.uploadSession does not match startUpload");
   assert(a.capabilities.presign === Boolean(a.presign), "capabilities.presign does not match presign");
 
+  assert(a.capabilities.delta === Boolean(a.changes), "capabilities.delta does not match changes");
+  if (a.changes) {
+    checks.push(
+      check("changes since a cursor show what was written and removed", async (dir, put) => {
+        const start = await a.changes!(null);
+        assert(start.changed.length === 0 && start.removed.length === 0 && start.cursor, "a first call must return only a cursor");
+        /** Follows the cursor until `done`, keeping the newest word on each path. */
+        const follow = async (from: string, done: (now: Map<string, FileEntry>, gone: Set<string>) => boolean) => {
+          const now = new Map<string, FileEntry>();
+          const gone = new Set<string>();
+          let cursor = from;
+          const until = Date.now() + settleMs;
+          for (;;) {
+            const page = await a.changes!(cursor);
+            for (const e of page.changed) now.set(e.path, e);
+            for (const r of page.removed) {
+              if ("path" in r) now.delete(r.path);
+              else for (const [p, e] of now) if (e.name.startsWith(r.namePrefix)) now.delete(p);
+              gone.add("path" in r ? r.path : r.namePrefix);
+            }
+            cursor = page.cursor;
+            if (page.more) continue;
+            if (done(now, gone) || Date.now() >= until) return { now, gone, cursor };
+            await new Promise((r) => setTimeout(r, Math.min(1000, settleMs / 4)));
+          }
+        };
+        const kept = await put(`${dir}/kept.bin`, sampleBytes(100, 30));
+        const dropped = await put(`${dir}/dropped.bin`, sampleBytes(100, 31));
+        const first = await follow(start.cursor, (now) => now.has(kept.path) && now.has(dropped.path));
+        assert(first.now.get(kept.path)?.name === `${dir}/kept.bin`, "the written file is not among the changes");
+        assert(first.now.has(dropped.path), "the second written file is not among the changes");
+        await a.delete(dropped.path);
+        const second = await follow(first.cursor, (_now, gone) => gone.size > 0);
+        assert(second.gone.has(dropped.path) || [...second.gone].some((g) => `${dir}/dropped.bin`.startsWith(g)), "the deleted file is not among the removals");
+        assert(!second.gone.has(kept.path), "a file that is still there is among the removals");
+      }),
+    );
+  }
+
   if (a.startUpload) {
     const type = "application/octet-stream";
     checks.push(

@@ -5,7 +5,7 @@ import { DriveAdapter, S3Adapter, type StorageAdapter } from "@saas/storage-adap
 
 export type Minted =
   | { kind: "s3"; provider: "s3-compatible"; endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string }
-  | { kind: "oauth"; provider: "google-drive"; accessToken: string; expiresIn: number; facts: { accountEmail?: string } };
+  | { kind: "oauth"; provider: "google-drive"; accessToken: string; expiresIn: number; facts: { accountEmail?: string; access?: "app" | "full" } };
 
 export class CustodyError extends Error {
   constructor(
@@ -43,8 +43,8 @@ export function revokeCredential(integrations: Fetcher | undefined, orgId: strin
   return call<{ ref: string }>(integrations, `/v1/internal/storage-credentials/${encodeURIComponent(ref)}/revoke`, { orgId }, requestId);
 }
 
-export function startGoogleDrive(integrations: Fetcher | undefined, orgId: string, actorId: string, returnTo: string, requestId: string) {
-  return call<{ url: string }>(integrations, "/v1/internal/storage-oauth/google-drive/start", { orgId, actorId, returnTo }, requestId);
+export function startOAuth(integrations: Fetcher | undefined, provider: string, orgId: string, actorId: string, opts: { returnTo: string; access?: string }, requestId: string) {
+  return call<{ url: string }>(integrations, `/v1/internal/storage-oauth/${provider}/start`, { orgId, actorId, ...opts }, requestId);
 }
 
 /** The adapter for one connection, from a credential minted for this call. */
@@ -61,5 +61,5 @@ export function adapterFrom(minted: Minted, conn: { label: string; rootPath: str
     });
   }
   if (!conn.folderId) throw new CustodyError(409, "connection_tripped", "Google Drive connection has no folder yet");
-  return new DriveAdapter({ accessToken: minted.accessToken, folderId: conn.folderId, label: conn.label });
+  return new DriveAdapter({ accessToken: minted.accessToken, folderId: conn.folderId, access: minted.facts.access ?? "app", label: conn.label });
 }

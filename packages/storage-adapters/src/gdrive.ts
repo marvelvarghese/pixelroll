@@ -4,6 +4,7 @@ import {
   defaultFetch,
   type AdapterCapabilities,
   type AdapterErrorCode,
+  type ChangePage,
   type FetchFn,
   type FileEntry,
   type GetOptions,
@@ -12,12 +13,19 @@ import {
   type Quota,
   type StorageAdapter,
   type StoredObject,
+  type UploadOptions,
+  type UploadSession,
 } from "./types.js";
 
 // Google Drive v3 adapter. Files live under the connection's folder; the
 // adapter addresses them by Drive file id (Drive has no paths), and the
 // replica row stores that id as its `path`. The key a file was written under
 // is kept in its `appProperties`, which is its `name` here.
+//
+// Two kinds of access (risk PXH-A). `app` (the drive.file scope) sees the files
+// PixelRoll created and nothing else. `full` (drive.readonly beside drive.file)
+// also lists and reads everything else in My Drive, under its folder path, and
+// still writes only its own files.
 
 export interface DriveConfig {
   /** Short-lived access token, minted per call by integrations custody. */
@@ -26,6 +34,7 @@ export interface DriveConfig {
   refresh?: { clientId: string; clientSecret: string; refreshToken: string };
   /** Drive folder id the connection's root_path resolves to. */
   folderId: string;
+  access?: "app" | "full";
   label?: string;
 }
 
@@ -33,16 +42,23 @@ const API = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
 const TOKEN = "https://oauth2.googleapis.com/token";
 const FILE_ID_RE = /^[A-Za-z0-9_-]{10,200}$/;
-const FIELDS = "id,name,md5Checksum,size,modifiedTime,trashed,appProperties";
+const FIELDS = "id,name,mimeType,md5Checksum,size,modifiedTime,trashed,appProperties,parents";
+const FOLDER = "application/vnd.google-apps.folder";
+/** Google's own documents, folders and shortcuts hold no bytes to copy. */
+const isNative = (mime: string | undefined) => Boolean(mime?.startsWith("application/vnd.google-apps."));
+/** Drive takes a file with its metadata in one request up to 5 MB; above it, a resumable session. */
+const ONE_REQUEST = 5 * 1000 * 1000;
+/** Chunks are multiples of 256 KiB. */
+const CHUNK = 8 * 1024 * 1024;
 
 export const DRIVE_CAPABILITIES: AdapterCapabilities = {
   checksumKind: "md5",
   quotaApi: true,
   objectLock: false,
   presign: false,
-  uploadSession: false,
-  delta: false,
-  maxPartBytes: null,
+  uploadSession: true,
+  delta: true,
+  maxPartBytes: CHUNK,
   rateLimitHint: { requestsPerSecond: 10, concurrency: 4 },
 };
 
@@ -53,6 +69,8 @@ interface DriveFile {
   size?: string;
   modifiedTime?: string;
   trashed?: boolean;
+  mimeType?: string;
+  parents?: string[];
   appProperties?: Record<string, string>;
 }
 
@@ -109,6 +127,7 @@ export class DriveAdapter implements StorageAdapter {
   readonly label: string;
   readonly capabilities = DRIVE_CAPABILITIES;
   private token: string | undefined;
+  private folders: Map<string, { name: string; parent: string | null }> | null = null;
 
   constructor(
     private readonly cfg: DriveConfig,
@@ -152,6 +171,10 @@ export class DriveAdapter implements StorageAdapter {
 
   async put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
     checkKey(this.provider, key);
+    if (body.byteLength > ONE_REQUEST) {
+      const session = await this.startUpload(key, { sizeBytes: body.byteLength, contentType });
+      return this.sendAll(session, body);
+    }
     const boundary = `pixelroll${crypto.randomUUID().replace(/-/g, "")}`;
     const meta = JSON.stringify({ name: key.split("/").pop(), parents: [this.cfg.folderId], appProperties: keyProperties(key) });
     const enc = new TextEncoder();
@@ -172,7 +195,84 @@ export class DriveAdapter implements StorageAdapter {
     return toStored((await res.json()) as DriveFile, body.byteLength);
   }
 
+  private async sendAll(session: UploadSession, body: Uint8Array): Promise<StoredObject> {
+    try {
+      for (let at = 0; at < body.byteLength; at += session.partBytes) await session.write(body.subarray(at, at + session.partBytes));
+      return await session.complete();
+    } catch (err) {
+      await session.abort().catch(() => undefined);
+      throw err;
+    }
+  }
+
+  async startUpload(key: string, opts: UploadOptions): Promise<UploadSession> {
+    checkKey(this.provider, key);
+    return this.session(`${UPLOAD}/files`, "POST", { name: key.split("/").pop(), parents: [this.cfg.folderId], appProperties: keyProperties(key) }, opts);
+  }
+
+  /**
+   * A resumable upload. The session URI is itself the permission to write, so
+   * it is neither logged nor returned. Drive publishes the file with the last
+   * chunk; until then nothing shows.
+   */
+  private async session(url: string, method: "POST" | "PATCH", metadata: object, opts: UploadOptions): Promise<UploadSession> {
+    const started = await this.call(`${url}?uploadType=resumable&fields=${FIELDS}`, {
+      method,
+      headers: { "content-type": "application/json; charset=UTF-8", "x-upload-content-type": opts.contentType, "x-upload-content-length": String(opts.sizeBytes) },
+      body: JSON.stringify(metadata),
+    });
+    if (!started.ok) throw await failure(this.provider, "start upload", started, classify);
+    const target = started.headers.get("location");
+    await started.body?.cancel();
+    if (!target?.startsWith("https://www.googleapis.com/")) throw new AdapterError(this.provider, 502, "start upload returned no session");
+    let sent = 0;
+    let done: StoredObject | null = null;
+
+    const send = async (part: Uint8Array): Promise<void> => {
+      let at = 0;
+      // A chunk may be taken in part: Range says how far, and the rest is sent again.
+      for (let tries = 0; at < part.byteLength; tries++) {
+        const rest = part.subarray(at);
+        const from = sent + at;
+        const res = await this.fetchFn(target, {
+          method: "PUT",
+          headers: { "content-range": `bytes ${from}-${from + rest.byteLength - 1}/${opts.sizeBytes}` },
+          body: new Uint8Array(rest),
+          redirect: "manual",
+        });
+        if (res.ok) {
+          done = toStored((await res.json()) as DriveFile, opts.sizeBytes);
+          at = part.byteLength;
+          break;
+        }
+        if (res.status !== 308) throw await failure(this.provider, "upload", res, classify);
+        await res.body?.cancel();
+        const got = /^bytes=0-(\d+)$/.exec(res.headers.get("range") ?? "");
+        const next = (got ? Number(got[1]) + 1 : 0) - sent;
+        if (next < at || next > part.byteLength || (next === at && tries >= 3)) throw new AdapterError(this.provider, 502, "upload lost bytes it had taken", { code: "unavailable" });
+        at = next;
+      }
+      sent += part.byteLength;
+    };
+    return {
+      partBytes: CHUNK,
+      write: send,
+      complete: async () => {
+        if (!done) throw new AdapterError(this.provider, 502, `upload is not finished (${sent} of ${opts.sizeBytes} bytes)`, { code: "invalid" });
+        return done;
+      },
+      abort: async () => {
+        // The file is already there when only what came after the last chunk failed.
+        if (done && method === "POST") return this.delete(done.path);
+        // Drive answers a cancelled session with 499.
+        const res = await this.fetchFn(target, { method: "DELETE" });
+        await res.body?.cancel();
+      },
+    };
+  }
+
   async overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
+    if (body.byteLength > ONE_REQUEST) return this.sendAll(await this.session(`${UPLOAD}/files/${this.checkId(path)}`, "PATCH", {}, { sizeBytes: body.byteLength, contentType }), body);
     const res = await this.call(`${UPLOAD}/files/${this.checkId(path)}?uploadType=media&fields=${FIELDS}`, {
       method: "PATCH",
       headers: { "content-type": contentType },
@@ -209,10 +309,52 @@ export class DriveAdapter implements StorageAdapter {
     await res.body?.cancel();
   }
 
-  /** The files in the connection's folder. Drive cannot search by prefix on a property, so it is filtered here. */
+  /** Every folder in My Drive, once per adapter: names are built from it. */
+  private async folderMap(): Promise<NonNullable<DriveAdapter["folders"]>> {
+    if (this.folders) return this.folders;
+    const map: NonNullable<DriveAdapter["folders"]> = new Map();
+    let pageToken: string | undefined;
+    do {
+      const q = new URLSearchParams({ q: `mimeType = '${FOLDER}' and 'me' in owners`, pageSize: "1000", fields: "nextPageToken,files(id,name,parents)", spaces: "drive" });
+      if (pageToken) q.set("pageToken", pageToken);
+      const res = await this.call(`${API}/files?${q.toString()}`);
+      if (!res.ok) throw await failure(this.provider, "list folders", res, classify);
+      const page = (await res.json()) as { files?: DriveFile[]; nextPageToken?: string };
+      for (const f of page.files ?? []) map.set(f.id, { name: f.name ?? f.id, parent: f.parents?.[0] ?? null });
+      pageToken = page.nextPageToken;
+    } while (pageToken);
+    return (this.folders = map);
+  }
+
+  /** The key we wrote it under, or its folder path in My Drive. A `/` in a Drive name is not a folder. */
+  private async nameOf(f: DriveFile): Promise<string> {
+    const key = keyOf(f);
+    if (key) return key;
+    const parts = [f.name ?? f.id];
+    if (this.cfg.access === "full") {
+      const folders = await this.folderMap();
+      let at = f.parents?.[0] ?? null;
+      // The root folder is not in the map, which ends the walk; the bound is for a cycle.
+      for (let depth = 0; at && depth < 100; depth++) {
+        const folder = folders.get(at);
+        if (!folder) break;
+        parts.unshift(folder.name);
+        at = folder.parent;
+      }
+    }
+    return parts.map((p) => p.replace(/\//g, "_") || "_").join("/");
+  }
+
+  /** Is this one of the connection's files: in its folder, or anywhere with full access. */
+  private covers(f: DriveFile): boolean {
+    return !f.trashed && !isNative(f.mimeType) && (this.cfg.access === "full" || (f.parents ?? []).includes(this.cfg.folderId));
+  }
+
+  /** Drive cannot search a property by prefix, so `prefix` is filtered here and a page can come back short. */
   async list(opts: ListOptions = {}): Promise<ListPage> {
+    const scope = this.cfg.access === "full" ? "'me' in owners" : `'${this.cfg.folderId.replace(/['\\]/g, "\\$&")}' in parents`;
     const q = new URLSearchParams({
-      q: `'${this.cfg.folderId.replace(/['\\]/g, "\\$&")}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'`,
+      q: `${scope} and trashed = false and mimeType != '${FOLDER}'`,
       pageSize: String(Math.min(1000, Math.max(1, opts.limit ?? 1000))),
       fields: `nextPageToken,files(${FIELDS})`,
       spaces: "drive",
@@ -221,10 +363,41 @@ export class DriveAdapter implements StorageAdapter {
     const res = await this.call(`${API}/files?${q.toString()}`);
     if (!res.ok) throw await failure(this.provider, "list", res, classify);
     const page = (await res.json()) as { files?: DriveFile[]; nextPageToken?: string };
-    const entries: FileEntry[] = (page.files ?? [])
-      .map((f) => ({ ...toStored(f), name: keyOf(f) ?? f.name ?? f.id }))
-      .filter((e) => e.name.startsWith(opts.prefix ?? ""));
+    const entries: FileEntry[] = [];
+    for (const f of page.files ?? []) {
+      if (!this.covers(f)) continue;
+      const name = await this.nameOf(f);
+      if (name.startsWith(opts.prefix ?? "")) entries.push({ ...toStored(f), name });
+    }
     return { entries, cursor: page.nextPageToken ?? null };
+  }
+
+  /** The account's change list, kept to this connection's files. */
+  async changes(cursor: string | null): Promise<ChangePage> {
+    if (cursor === null) {
+      const res = await this.call(`${API}/changes/startPageToken`);
+      if (!res.ok) throw await failure(this.provider, "start of changes", res, classify);
+      return { changed: [], removed: [], cursor: ((await res.json()) as { startPageToken: string }).startPageToken, more: false };
+    }
+    const q = new URLSearchParams({
+      pageToken: cursor,
+      pageSize: "1000",
+      includeRemoved: "true",
+      restrictToMyDrive: "false",
+      spaces: "drive",
+      fields: `nextPageToken,newStartPageToken,changes(changeType,removed,fileId,file(${FIELDS}))`,
+    });
+    const res = await this.call(`${API}/changes?${q.toString()}`);
+    if (!res.ok) throw await failure(this.provider, "changes", res, classify);
+    const page = (await res.json()) as { nextPageToken?: string; newStartPageToken?: string; changes?: { changeType?: string; removed?: boolean; fileId?: string; file?: DriveFile }[] };
+    const out: ChangePage = { changed: [], removed: [], cursor: page.nextPageToken ?? page.newStartPageToken ?? cursor, more: Boolean(page.nextPageToken) };
+    for (const c of page.changes ?? []) {
+      if (!c.fileId || (c.changeType && c.changeType !== "file")) continue;
+      // A file that left the folder or went to the trash is gone for this connection.
+      if (c.removed || !c.file || !this.covers(c.file)) out.removed.push({ path: c.fileId });
+      else out.changed.push({ ...toStored(c.file), name: await this.nameOf(c.file) });
+    }
+    return out;
   }
 
   async quota(): Promise<Quota> {
@@ -240,7 +413,7 @@ export async function createDriveFolder(accessToken: string, name: string, fetch
   const res = await fetchFn(`${API}/files?fields=id`, {
     method: "POST",
     headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-    body: JSON.stringify({ name, mimeType: "application/vnd.google-apps.folder" }),
+    body: JSON.stringify({ name, mimeType: FOLDER }),
   });
   if (!res.ok) throw await failure("google-drive", "folder create", res, classify);
   return ((await res.json()) as { id: string }).id;

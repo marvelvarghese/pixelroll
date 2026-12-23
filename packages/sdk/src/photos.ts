@@ -15,12 +15,13 @@ import type { Transport, RequestOptions } from "./transport.js";
 export type { StorageManifestField, StorageProviderManifest, StorageProviderPreset } from "@saas/contracts/photos";
 
 export interface CreateConnectionInput {
-  provider: "s3-compatible" | "google-drive";
+  /** A provider id from `providers()`. */
+  provider: string;
   label?: string;
   role?: "primary" | "backup" | "spare";
   /** s3-compatible: endpoint, bucket, region?, accessKeyId, secretAccessKey */
   credentials?: Record<string, string>;
-  /** google-drive: the ref the OAuth callback returned to the console */
+  /** OAuth providers: the ref the OAuth callback returned to the console */
   integrationRef?: string;
   rootPath?: string;
   capBytes?: number | null;
@@ -124,9 +125,9 @@ export class PhotosClient {
     return this.transport.request({ method: "DELETE", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}` }, opts);
   }
 
-  /** POST …/storage/connections/google-drive:connect → the consent URL to send the browser to. */
-  connectGoogleDrive(orgId: string, returnTo: string, opts: RequestOptions = {}): Promise<{ url: string }> {
-    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/google-drive:connect`, body: { returnTo } }, opts);
+  /** POST …/storage/connections/:provider:connect → the consent URL to send the browser to. */
+  connectStorage(orgId: string, provider: string, input: { returnTo: string; access?: string }, opts: RequestOptions = {}): Promise<{ url: string }> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(provider)}:connect`, body: input }, opts);
   }
 }
 

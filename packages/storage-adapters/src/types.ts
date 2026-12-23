@@ -42,6 +42,18 @@ export interface ListOptions {
   limit?: number;
 }
 
+/** A file that is gone: by its `path`, or everything whose name starts with `namePrefix` (a removed folder). */
+export type Removed = { path: string } | { namePrefix: string };
+
+export interface ChangePage {
+  changed: FileEntry[];
+  removed: Removed[];
+  /** Where to go on from; safe to store and use much later. */
+  cursor: string;
+  /** More changes are waiting now. */
+  more: boolean;
+}
+
 export interface Quota {
   usedBytes: number | null;
   /** Null when the provider has no limit or does not say. */
@@ -118,6 +130,12 @@ export interface StorageAdapter {
   quota(): Promise<Quota | null>;
   /** With `capabilities.uploadSession`: files too big for one `put`. */
   startUpload?(key: string, opts: UploadOptions): Promise<UploadSession>;
+  /**
+   * With `capabilities.delta`: what changed since a cursor. Called with null it
+   * returns no changes, only the cursor for "from now on"; take it before a
+   * full listing, so nothing written meanwhile is missed.
+   */
+  changes?(cursor: string | null): Promise<ChangePage>;
   /** With `capabilities.presign`: a URL that needs no credential. `path` is as `put` returns it. */
   presign?(path: string, opts: PresignOptions): Promise<string>;
 }

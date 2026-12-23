@@ -1,8 +1,8 @@
 import type { StorageHealth } from "@saas/contracts/photos";
 import { controlScope, indexScope, pingDb, resolveTenant } from "@saas/photos-db";
 import { requireMember } from "./access.js";
-import { CustodyError, startGoogleDrive } from "./custody.js";
-import { MANIFESTS } from "./manifests.js";
+import { CustodyError, startOAuth } from "./custody.js";
+import { manifest, MANIFESTS } from "./manifests.js";
 import { handleDryRun } from "./dry-run.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { handleObject, handleReadFirst, OBJECT_RE, READ_FIRST_RE } from "./objects.js";
@@ -15,7 +15,7 @@ import { errorResponse, requestIdOf, successResponse } from "./http.js";
 const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/storage\/health$/;
 const DRY_RUN_RE = /^\/v1\/organizations\/([^/]+)\/storage\/placement:dry-run$/;
 const PROVIDERS_RE = /^\/v1\/organizations\/([^/]+)\/storage\/providers$/;
-const GDRIVE_CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/google-drive:connect$/;
+const CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/([a-z0-9-]{1,40}):connect$/;
 
 /** Per-tenant counts for storage health: connections, copies at risk, the last scrub. */
 async function tenantCounts(env: Env, org: string, actorId: string) {
@@ -153,16 +153,26 @@ export async function route(request: Request, env: Env): Promise<Response> {
     return handleProbe(env, probe[1]!, probe[2]!, actorId, requestId);
   }
 
-  const gdrive = GDRIVE_CONNECT_RE.exec(url.pathname);
-  if (gdrive && actorId) {
+  const connect = CONNECT_RE.exec(url.pathname);
+  if (connect && actorId) {
     if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
-    const org = gdrive[1]!;
+    const org = connect[1]!;
     const actor = { id: actorId, type: request.headers.get("x-actor-subject-type") ?? "user" };
     const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, org, requestId, "manage");
     if (denied) return denied;
-    const body = (await request.json().catch(() => ({}))) as { returnTo?: unknown };
+    const m = manifest(connect[2]!);
+    if (m?.connect !== "oauth") return errorResponse("validation_failed", "Not a provider that connects by sign-in", 400, requestId);
+    const body = ((await request.json().catch(() => null)) ?? {}) as { returnTo?: unknown; access?: unknown };
+    if (body.access !== undefined && !m.access.some((a) => a.id === body.access)) return errorResponse("validation_failed", `access is ${m.access.map((a) => a.id).join(" or ")}`, 400, requestId);
     try {
-      const out = await startGoogleDrive(env.INTEGRATIONS_WORKER, org, actorId, typeof body.returnTo === "string" ? body.returnTo : "/storage/connections", requestId);
+      const out = await startOAuth(
+        env.INTEGRATIONS_WORKER,
+        m.id,
+        org,
+        actorId,
+        { returnTo: typeof body.returnTo === "string" ? body.returnTo : "/storage/connections", ...(typeof body.access === "string" ? { access: body.access } : {}) },
+        requestId,
+      );
       return successResponse(out, requestId);
     } catch (err) {
       if (err instanceof CustodyError) return errorResponse(err.code, err.message, err.status, requestId);

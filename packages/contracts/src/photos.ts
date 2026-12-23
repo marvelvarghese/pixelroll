@@ -65,6 +65,10 @@ export interface StorageConnection {
   id: string;
   provider: string;
   label: string;
+  /** The connected account, where the provider names one. */
+  account: string | null;
+  /** `full` also reads files PixelRoll did not create; `app` (or null, for keys) does not. */
+  access: string | null;
   rootPath: string;
   mode: ConnectionMode;
   role: ConnectionRole;
@@ -145,6 +149,8 @@ export interface StorageProviderManifest {
   fields: StorageManifestField[];
   capabilities: StorageProviderCapabilities;
   presets: StorageProviderPreset[];
+  /** What an oauth connect can ask for; the first is the default. Empty for keys. */
+  access: { id: string; label: string; notes: string }[];
   notes: string;
 }
 
@@ -184,4 +190,6 @@ export type PhotosErrorCode =
   | "hostname_taken"
   | "tenant_not_found"
   | "scope_insufficient"
+  | "credential_in_use"
+  | "provider_unavailable"
   | "provider_rate_limited";

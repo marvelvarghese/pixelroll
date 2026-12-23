@@ -23,11 +23,12 @@ const GITHUB_SETUP_PATH = "/ingress/github/setup";
 // billing webhook). Allowlist-routed; rate-limited per source.
 const GITHUB_WEBHOOK_PATH = "/ingress/github/webhook";
 
-// Public OAuth callback for Google Drive storage connections (photos PX-12):
-// Google redirects the connecting user's browser here. Like the GitHub setup
-// callback, it authenticates by the single-use state integrations-worker
-// verifies; GET only, rate-limited.
-export const GOOGLE_DRIVE_CALLBACK_PATH = "/ingress/google-drive/callback";
+// Public OAuth callbacks for storage connections (photos PX-12, PXH-4): the
+// provider redirects the connecting user's browser here. Like the GitHub setup
+// callback, they authenticate by the single-use state integrations-worker
+// verifies; GET only, rate-limited, and only for the providers named here.
+const STORAGE_OAUTH_PROVIDERS = ["google-drive"];
+const STORAGE_CALLBACK_PATHS = new Set(STORAGE_OAUTH_PROVIDERS.map((p) => `/ingress/${p}/callback`));
 
 const FORWARDED_WEBHOOK_HEADERS = [
   "content-type",
@@ -48,7 +49,12 @@ export function isIntegrationsRoute(pathname: string): boolean {
 }
 
 export function isIntegrationsIngressRoute(pathname: string): boolean {
-  return pathname === GITHUB_SETUP_PATH || pathname === GITHUB_WEBHOOK_PATH || pathname === GOOGLE_DRIVE_CALLBACK_PATH;
+  return pathname === GITHUB_SETUP_PATH || pathname === GITHUB_WEBHOOK_PATH || isStorageCallback(pathname);
+}
+
+/** A provider sending the browser back after a storage consent. */
+export function isStorageCallback(pathname: string): boolean {
+  return STORAGE_CALLBACK_PATHS.has(pathname);
 }
 
 export async function handleIntegrationsIngressRoute(

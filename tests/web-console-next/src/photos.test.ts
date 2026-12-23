@@ -42,10 +42,12 @@ describe("photos page helpers", () => {
 
   it("reads the Google Drive return, and nothing else", () => {
     const ref = `isc_${"a".repeat(32)}`;
-    expect(readConnectReturn(`?storageCredential=${ref}&provider=google-drive`)).toEqual({ ref });
+    expect(readConnectReturn(`?storageCredential=${ref}&provider=google-drive`)).toEqual({ ref, provider: "google-drive" });
     expect(readConnectReturn(`?storageCredential=isc_bad&provider=google-drive`)).toBeNull();
     expect(readConnectReturn(`?storageCredential=${ref}&provider=other`)).toBeNull();
-    expect(readConnectReturn("?connectError=denied")).toEqual({ error: "Google Drive access was not granted." });
+    expect(readConnectReturn("?connectError=denied&provider=google-drive")).toEqual({ error: "Google Drive access was not granted." });
+    expect(readConnectReturn("?connectError=scope&provider=google-drive")).toEqual({ error: expect.stringContaining("leave every box ticked") });
+    expect(readConnectReturn("?connectError=x&provider=constructor")).toEqual({ error: "That storage could not be connected. Try again." });
     expect(readConnectReturn("")).toBeNull();
   });
 

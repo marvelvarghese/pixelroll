@@ -24,14 +24,37 @@ export function driveError(status: number, reason: string, headers: Record<strin
 
 export interface FakeDrive {
   files: Map<string, FakeDriveFile>;
+  /** Open resumable sessions. */
+  sessions: Map<string, { chunks: Uint8Array[]; received: number }>;
+  /** Puts a file or folder there as a person would, outside the app. */
+  add(f: Partial<FakeDriveFile> & { name: string }): FakeDriveFile;
+  /** Makes the next chunk of a resumable upload be taken only this far. */
+  takeOnly: number | null;
   fetchFn: FetchFn;
 }
 
-export function fakeDrive(opts: { token: string; limit?: number }): FakeDrive {
+export function fakeDrive(opts: { token: string; limit?: number; scope?: "app" | "full" }): FakeDrive {
   const files: FakeDrive["files"] = new Map();
   let n = 0;
   const newId = () => `drv${String(++n).padStart(12, "0")}`;
+  const sessions: FakeDrive["sessions"] = new Map();
+  const targets = new Map<string, { file: FakeDriveFile; create: boolean; size: number; fields: string | null }>();
+  const own = new Set<string>();
+  // The change list keeps one entry per file: its latest.
+  const log: { seq: number; fileId: string }[] = [];
+  let seq = 1;
+  const touch = (id: string) => {
+    const at = log.findIndex((c) => c.fileId === id);
+    if (at >= 0) log.splice(at, 1);
+    log.push({ seq: seq++, fileId: id });
+  };
+  /** drive.file hides what the app did not create. */
+  const visible = (f: FakeDriveFile | undefined): f is FakeDriveFile => Boolean(f && (opts.scope === "full" || own.has(f.id)));
   const usage = () => [...files.values()].reduce((t, f) => t + f.body.byteLength, 0);
+
+  const blank = (f: Partial<FakeDriveFile> & { name: string }): FakeDriveFile => ({
+    id: newId(), parents: ["root"], mimeType: "application/octet-stream", body: new Uint8Array(), trashed: false, appProperties: {}, modifiedTime: new Date().toISOString(), ...f,
+  });
 
   const pick = (f: FakeDriveFile, fields: string | null): Record<string, unknown> => {
     // Without `fields`, Drive returns kind, id, name and mimeType only.
@@ -46,9 +69,59 @@ export function fakeDrive(opts: { token: string; limit?: number }): FakeDrive {
     const u = new URL(input);
     const method = init?.method ?? "GET";
     const h = new Headers(init?.headers);
+    const upload = u.searchParams.get("upload_id");
+    if (upload) {
+      // The session URI is the permission; no token is asked for.
+      const sess = sessions.get(upload);
+      const t = targets.get(upload);
+      if (!sess || !t) return driveError(404, "notFound");
+      if (method === "DELETE") return sessions.delete(upload), new Response(null, { status: 499 });
+      const r = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(h.get("content-range") ?? "")!;
+      const chunk = new Uint8Array(init!.body as Uint8Array);
+      const end = Number(r[2]) + 1;
+      if (Number(r[1]) !== sess.received || Number(r[3]) !== t.size || end - sess.received !== chunk.byteLength) return driveError(400, "badContentRange");
+      if (end !== t.size && chunk.byteLength % (256 * 1024)) return driveError(400, "badChunkSize");
+      const taken = state.takeOnly ?? chunk.byteLength;
+      state.takeOnly = null;
+      sess.chunks.push(chunk.slice(0, taken));
+      sess.received += taken;
+      if (sess.received < t.size) return new Response(null, { status: 308, headers: sess.received ? { range: `bytes=0-${sess.received - 1}` } : {} });
+      t.file.body = new Uint8Array(Buffer.concat(sess.chunks));
+      t.file.modifiedTime = new Date().toISOString();
+      files.set(t.file.id, t.file);
+      own.add(t.file.id);
+      touch(t.file.id);
+      sessions.delete(upload);
+      return Response.json(pick(t.file, t.fields));
+    }
     if (h.get("authorization") !== `Bearer ${opts.token}`) return driveError(401, "authError");
     const fields = u.searchParams.get("fields");
 
+    const resumable = /^\/upload\/drive\/v3\/files(?:\/([^/]+))?$/.exec(u.pathname);
+    if (resumable && u.searchParams.get("uploadType") === "resumable") {
+      const meta = JSON.parse(String(init!.body)) as Partial<FakeDriveFile>;
+      const size = Number(h.get("x-upload-content-length"));
+      if (opts.limit !== undefined && usage() + size > opts.limit) return driveError(403, "storageQuotaExceeded");
+      const old = resumable[1] ? files.get(resumable[1]) : undefined;
+      if (resumable[1] && !old) return driveError(404, "notFound");
+      const file = old ?? blank({ ...meta, name: meta.name ?? "Untitled" });
+      const id = `sess${++n}`;
+      sessions.set(id, { chunks: [], received: 0 });
+      targets.set(id, { file, create: !old, size, fields });
+      return new Response(null, { headers: { location: `https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=${id}` } });
+    }
+    if (u.pathname === "/drive/v3/changes/startPageToken") return Response.json({ startPageToken: String(seq) });
+    if (u.pathname === "/drive/v3/changes") {
+      const from = Number(u.searchParams.get("pageToken"));
+      const size = Number(u.searchParams.get("pageSize") ?? 100);
+      const inner = /file\((.*?)\)\)/.exec(fields ?? "")?.[1] ?? null;
+      const all = log.filter((c) => c.seq >= from && (!files.has(c.fileId) ? own.has(c.fileId) || opts.scope === "full" : visible(files.get(c.fileId))));
+      const page = all.slice(0, size);
+      return Response.json({
+        changes: page.map((c) => ({ changeType: "file", fileId: c.fileId, removed: !files.has(c.fileId), ...(files.has(c.fileId) ? { file: pick(files.get(c.fileId)!, inner) } : {}) })),
+        ...(all.length > size ? { nextPageToken: String(page[page.length - 1]!.seq + 1) } : { newStartPageToken: String(seq) }),
+      });
+    }
     if (u.pathname === "/upload/drive/v3/files" && method === "POST" && u.searchParams.get("uploadType") === "multipart") {
       const boundary = /boundary=(\S+)/.exec(h.get("content-type") ?? "")![1]!;
       const raw = Buffer.from(init!.body as Uint8Array);
@@ -58,8 +131,11 @@ export function fakeDrive(opts: { token: string; limit?: number }): FakeDrive {
       const body = new Uint8Array(raw.subarray(second, raw.lastIndexOf(`\r\n--${boundary}--`)));
       for (const [k, v] of Object.entries(meta.appProperties ?? {})) if (Buffer.byteLength(k + v) > 124) return driveError(400, "propertyTooLong");
       if (opts.limit !== undefined && usage() + body.byteLength > opts.limit) return driveError(403, "storageQuotaExceeded");
-      const f: FakeDriveFile = { id: newId(), name: meta.name ?? "Untitled", parents: meta.parents ?? ["root"], mimeType: "application/octet-stream", body, trashed: false, appProperties: meta.appProperties ?? {}, modifiedTime: new Date().toISOString() };
+      if (body.byteLength > 5_000_000) return driveError(400, "uploadTooLarge");
+      const f = blank({ ...meta, name: meta.name ?? "Untitled", body });
       files.set(f.id, f);
+      own.add(f.id);
+      touch(f.id);
       return Response.json(pick(f, fields));
     }
     const up = /^\/upload\/drive\/v3\/files\/([^/]+)$/.exec(u.pathname);
@@ -68,14 +144,19 @@ export function fakeDrive(opts: { token: string; limit?: number }): FakeDrive {
       if (!f) return driveError(404, "notFound");
       f.body = new Uint8Array(init!.body as Uint8Array);
       f.modifiedTime = new Date().toISOString();
+      touch(f.id);
       return Response.json(pick(f, fields));
     }
     if (u.pathname === "/drive/v3/about") {
       return Response.json({ storageQuota: { ...(opts.limit === undefined ? {} : { limit: String(opts.limit) }), usage: String(usage()) } });
     }
     if (u.pathname === "/drive/v3/files" && method === "GET") {
-      const parent = /'([^']+)' in parents/.exec(u.searchParams.get("q") ?? "")?.[1];
-      const all = [...files.values()].filter((f) => !f.trashed && (!parent || f.parents.includes(parent)) && f.mimeType !== "application/vnd.google-apps.folder");
+      const q = u.searchParams.get("q") ?? "";
+      const parent = /'([^']+)' in parents/.exec(q)?.[1];
+      const mime = /mimeType (!?=) '([^']+)'/.exec(q);
+      const all = [...files.values()].filter(
+        (f) => visible(f) && !(q.includes("trashed = false") && f.trashed) && (!parent || f.parents.includes(parent)) && (!mime || (f.mimeType === mime[2]) === (mime[1] === "=")),
+      );
       const from = Number(u.searchParams.get("pageToken") ?? 0);
       const size = Number(u.searchParams.get("pageSize") ?? 100);
       const inner = /files\((.*)\)/.exec(fields ?? "")?.[1] ?? null;
@@ -83,11 +164,23 @@ export function fakeDrive(opts: { token: string; limit?: number }): FakeDrive {
     }
     const m = /^\/drive\/v3\/files\/([^/]+)$/.exec(u.pathname);
     const f = m ? files.get(m[1]!) : undefined;
-    if (!f) return driveError(404, "notFound");
-    if (method === "DELETE") return files.delete(f.id), new Response(null, { status: 204 });
+    if (!visible(f)) return driveError(404, "notFound");
+    if (method === "DELETE") return files.delete(f.id), touch(f.id), new Response(null, { status: 204 });
     if (u.searchParams.get("alt") !== "media") return Response.json(pick(f, fields));
     const r = /^bytes=(\d+)-(\d*)$/.exec(h.get("range") ?? "");
     return r ? new Response(f.body.slice(Number(r[1]), r[2] ? Number(r[2]) + 1 : undefined), { status: 206 }) : new Response(f.body);
   };
-  return { files, fetchFn };
+  const state: FakeDrive = {
+    files,
+    sessions,
+    fetchFn,
+    takeOnly: null,
+    add(f) {
+      const file = blank(f);
+      files.set(file.id, file);
+      touch(file.id);
+      return file;
+    },
+  };
+  return state;
 }

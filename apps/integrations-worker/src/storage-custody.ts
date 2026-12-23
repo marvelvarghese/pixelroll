@@ -1,24 +1,17 @@
 import { createEncryptionAdapter, type CiphertextEnvelope, type EncryptionAdapter } from "./encryption.js";
 import { errorResponse, successResponse } from "./http.js";
 import type { Env } from "./env.js";
+import { oauthProvider, type OAuthProvider, type TokenAnswer } from "./storage-oauth-providers.js";
 
 // Storage credential custody (photos design §4, PX-12). storage-hub-worker
 // stores a credential once, gets an opaque ref (isc_…), and mints a usable
 // credential per call; nothing outside this worker sees a stored secret. These
 // routes are internal: api-edge does not forward /v1/internal/…, so only a
-// service binding reaches them. The Google OAuth callback is the one public
-// path (/ingress/google-drive/callback), authenticated by its single-use state.
+// service binding reaches them. The OAuth callbacks are the only public paths
+// (/ingress/{provider}/callback), authenticated by a single-use state.
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-export const STORAGE_PROVIDERS = ["s3-compatible", "google-drive"] as const;
-export type StorageProvider = (typeof STORAGE_PROVIDERS)[number];
-
-const GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
-const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
-// drive.file: only files the app creates or the user opens with it; enough
-// for a PixelRoll folder, and the least-privileged Drive scope (risk PX-H).
-const GOOGLE_SCOPES = "https://www.googleapis.com/auth/drive.file openid email";
 const STATE_TTL_MS = 10 * 60 * 1000;
 const REF_RE = /^isc_[0-9a-f]{32}$/;
 const ORG_RE = /^org_[0-9a-f]{32}$/;
@@ -34,10 +27,13 @@ interface S3Secret {
 interface Row {
   id: string;
   org_id: string;
-  provider: StorageProvider;
+  provider: string;
   kind: "s3_keys" | "oauth_refresh";
   envelope: string;
   facts: string;
+  access_envelope: string | null;
+  access_expires_at: number | null;
+  version: number;
   status: string;
 }
 
@@ -70,13 +66,13 @@ export function validateS3(c: Record<string, unknown>): Record<string, string[]>
   return errs;
 }
 
-async function store(env: Env, v: { orgId: string; provider: StorageProvider; kind: Row["kind"]; secret: unknown; facts: Record<string, unknown>; actorId: string }): Promise<string> {
+async function store(env: Env, v: { orgId: string; provider: string; kind: Row["kind"]; secret: unknown; facts: Record<string, unknown>; actorId: string }): Promise<string> {
   const enc = await cipher(env);
   if (!enc) throw new Error("STORAGE_CREDENTIALS_KEY is not configured");
   const envelope = await enc.encrypt(JSON.stringify(v.secret));
   const ref = newRef();
   await env.PLATFORM_DB!.prepare(
-    "INSERT INTO integrations_storage_credentials (id, org_id, provider, kind, envelope, facts, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO integrations_storage_grants (id, org_id, provider, kind, envelope, facts, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
   )
     .bind(ref, v.orgId, v.provider, v.kind, JSON.stringify(envelope), JSON.stringify(v.facts), v.actorId)
     .run();
@@ -84,7 +80,7 @@ async function store(env: Env, v: { orgId: string; provider: StorageProvider; ki
 }
 
 async function load(env: Env, ref: string, orgId: string): Promise<Row | null> {
-  return env.PLATFORM_DB!.prepare("SELECT * FROM integrations_storage_credentials WHERE id = ? AND org_id = ? AND status = 'active'")
+  return env.PLATFORM_DB!.prepare("SELECT * FROM integrations_storage_grants WHERE id = ? AND org_id = ? AND status = 'active'")
     .bind(ref, orgId)
     .first<Row>();
 }
@@ -104,7 +100,7 @@ export async function handleStoreCredential(request: Request, env: Env, requestI
     return errorResponse("validation_failed", "orgId and actorId are required", 400, requestId);
   }
   if (body.provider !== "s3-compatible") {
-    return errorResponse("validation_failed", "Only s3-compatible credentials are stored directly; google-drive connects by OAuth", 400, requestId);
+    return errorResponse("validation_failed", "Only s3-compatible credentials are stored directly; the other providers connect by OAuth", 400, requestId);
   }
   const c = (body.credentials ?? {}) as Record<string, unknown>;
   const errs = validateS3(c);
@@ -134,23 +130,87 @@ export async function handleMintCredential(ref: string, request: Request, env: E
   if (row.kind === "s3_keys") {
     return successResponse({ kind: "s3", provider: row.provider, facts, ...secret }, requestId);
   }
-  if (!env.GOOGLE_DRIVE_CLIENT_ID || !env.GOOGLE_DRIVE_CLIENT_SECRET) {
-    return errorResponse("provider_not_configured", "Google Drive is not configured on this environment", 409, requestId);
+  const provider = oauthProvider(row.provider);
+  const client = provider?.client(env);
+  if (!provider || !client) return notConfigured(provider?.displayName ?? row.provider, requestId);
+  const token = await accessToken(env, provider, client, row, secret.refreshToken!, fetchFn);
+  if ("error" in token) {
+    return token.error === "refused"
+      ? errorResponse("connection_tripped", `${provider.displayName} refused the stored grant; reconnect it`, 409, requestId)
+      : errorResponse("provider_unavailable", `${provider.displayName} did not answer`, 503, requestId);
   }
-  const res = await fetchFn(GOOGLE_TOKEN, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "refresh_token",
-      client_id: env.GOOGLE_DRIVE_CLIENT_ID,
-      client_secret: env.GOOGLE_DRIVE_CLIENT_SECRET,
-      refresh_token: secret.refreshToken!,
-    }).toString(),
-  });
-  if (!res.ok) return errorResponse("connection_tripped", "Google refused the stored grant; reconnect Google Drive", 409, requestId);
-  const t = (await res.json()) as { access_token?: string; expires_in?: number };
-  if (!t.access_token) return errorResponse("connection_tripped", "Google returned no access token", 409, requestId);
-  return successResponse({ kind: "oauth", provider: row.provider, facts, accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }, requestId);
+  return successResponse({ kind: "oauth", provider: row.provider, facts, accessToken: token.accessToken, expiresIn: Math.max(1, Math.round((token.expiresAt - Date.now()) / 1000)) }, requestId);
+}
+
+function notConfigured(name: string, requestId: string): Response {
+  return errorResponse("provider_not_configured", `${name} is not configured on this environment`, 409, requestId);
+}
+
+type Access = { accessToken: string; expiresAt: number };
+
+/** A token is handed out only while it has this long to live, so one call can finish with it. */
+const MIN_LIFE_MS = 5 * 60 * 1000;
+const LOCK_MS = 20 * 1000;
+
+/**
+ * The grant's access token: the stored one while it lasts, or a new one.
+ *
+ * Some providers replace the refresh token each time it is used and refuse the
+ * old one, so two callers must never refresh at once: one takes a short lock,
+ * the others wait for its result. The new refresh token is stored before the
+ * access token is handed out.
+ */
+async function accessToken(env: Env, provider: OAuthProvider, client: { id: string; secret: string }, first: Row, refreshToken: string, fetchFn: FetchLike): Promise<Access | { error: "refused" | "unavailable" }> {
+  const db = env.PLATFORM_DB!;
+  const enc = (await cipher(env))!;
+  let row = first;
+  for (let wait = 0; ; wait++) {
+    if (row.access_envelope && (row.access_expires_at ?? 0) > Date.now() + MIN_LIFE_MS) {
+      return { accessToken: await enc.decrypt(JSON.parse(row.access_envelope) as CiphertextEnvelope), expiresAt: row.access_expires_at! };
+    }
+    const now = Date.now();
+    const lock = await db
+      .prepare("UPDATE integrations_storage_grants SET refresh_lock_until = ? WHERE id = ? AND version = ? AND status = 'active' AND refresh_lock_until < ?")
+      .bind(now + LOCK_MS, row.id, row.version, now)
+      .run();
+    if ((lock.meta.changes ?? 0) > 0) break;
+    if (wait >= 50) return { error: "unavailable" };
+    await new Promise((r) => setTimeout(r, 200));
+    const again = await load(env, row.id, row.org_id);
+    if (!again) return { error: "refused" };
+    row = again;
+  }
+  // The lock was taken on this version, so this is the current refresh token.
+  const current = row === first ? refreshToken : (JSON.parse(await enc.decrypt(JSON.parse(row.envelope) as CiphertextEnvelope)) as { refreshToken: string }).refreshToken;
+  const unlock = () => db.prepare("UPDATE integrations_storage_grants SET refresh_lock_until = 0 WHERE id = ? AND version = ?").bind(row.id, row.version).run();
+
+  let res: Response;
+  let t: TokenAnswer;
+  try {
+    res = await fetchFn(provider.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "refresh_token", client_id: client.id, client_secret: client.secret, refresh_token: current }).toString(),
+    });
+    t = (await res.json().catch(() => ({}))) as TokenAnswer;
+  } catch {
+    await unlock();
+    return { error: "unavailable" };
+  }
+  if (!res.ok || !t.access_token) {
+    await unlock();
+    // Only the provider saying so means the grant is gone; anything else may pass.
+    return { error: t.error === "invalid_grant" ? "refused" : "unavailable" };
+  }
+  const expiresAt = Date.now() + (t.expires_in ?? 3600) * 1000;
+  const envelope = t.refresh_token && t.refresh_token !== current ? JSON.stringify(await enc.encrypt(JSON.stringify({ refreshToken: t.refresh_token }))) : row.envelope;
+  await db
+    .prepare(
+      "UPDATE integrations_storage_grants SET envelope = ?, access_envelope = ?, access_expires_at = ?, version = version + 1, refresh_lock_until = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND version = ?",
+    )
+    .bind(envelope, JSON.stringify(await enc.encrypt(t.access_token)), expiresAt, row.id, row.version)
+    .run();
+  return { accessToken: t.access_token, expiresAt };
 }
 
 /** POST /v1/internal/storage-credentials/{ref}/revoke {orgId} */
@@ -159,40 +219,50 @@ export async function handleRevokeCredential(ref: string, request: Request, env:
   const body = (await request.json().catch(() => null)) as { orgId?: unknown } | null;
   if (!REF_RE.test(ref) || typeof body?.orgId !== "string") return errorResponse("validation_failed", "ref and orgId are required", 400, requestId);
   const r = await env.PLATFORM_DB.prepare(
-    "UPDATE integrations_storage_credentials SET status = 'revoked', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND org_id = ? AND status = 'active'",
+    "UPDATE integrations_storage_grants SET status = 'revoked', access_envelope = NULL, access_expires_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND org_id = ? AND status = 'active'",
   )
     .bind(ref, body.orgId)
     .run();
   return (r.meta.changes ?? 0) > 0 ? successResponse({ ref, status: "revoked" }, requestId) : errorResponse("not_found", "No such credential", 404, requestId);
 }
 
-/** POST /v1/internal/storage-oauth/google-drive/start {orgId, actorId, returnTo}: the consent URL. */
-export async function handleGoogleStart(request: Request, env: Env, requestId: string): Promise<Response> {
+const redirectUri = (env: Env, provider: OAuthProvider): string => `${env.PUBLIC_API_URL!.replace(/\/+$/, "")}/ingress/${provider.id}/callback`;
+
+const base64url = (b: Uint8Array): string => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/** POST /v1/internal/storage-oauth/{provider}/start {orgId, actorId, access?, returnTo}: the consent URL. */
+export async function handleOAuthStart(providerId: string, request: Request, env: Env, requestId: string): Promise<Response> {
   const notReady = ready(env, requestId);
   if (notReady) return notReady;
-  if (!env.GOOGLE_DRIVE_CLIENT_ID || !env.GOOGLE_DRIVE_CLIENT_SECRET || !env.PUBLIC_API_URL) {
-    return errorResponse("provider_not_configured", "Google Drive is not configured on this environment", 409, requestId);
-  }
+  const provider = oauthProvider(providerId);
+  if (!provider) return errorResponse("validation_failed", "Not a provider that connects by OAuth", 400, requestId);
+  const client = provider.client(env);
+  if (!client || !env.PUBLIC_API_URL) return notConfigured(provider.displayName, requestId);
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.orgId !== "string" || !ORG_RE.test(body.orgId) || typeof body.actorId !== "string") {
     return errorResponse("validation_failed", "orgId and actorId are required", 400, requestId);
   }
-  const returnTo = typeof body.returnTo === "string" && /^\/[A-Za-z0-9/_\-?=&.]*$/.test(body.returnTo) ? body.returnTo : "/storage/connections";
+  const access = body.access === undefined ? Object.keys(provider.access)[0]! : String(body.access);
+  const scopes = Object.hasOwn(provider.access, access) ? provider.access[access]! : null;
+  if (!scopes) return errorResponse("validation_failed", `access is ${Object.keys(provider.access).join(" or ")}`, 400, requestId);
+  const returnTo = typeof body.returnTo === "string" && /^\/(?!\/)[A-Za-z0-9/_\-?=&.]*$/.test(body.returnTo) ? body.returnTo : "/storage/connections";
   const state = `${crypto.randomUUID()}${crypto.randomUUID()}`.replace(/-/g, "");
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
   await env.PLATFORM_DB!.prepare(
-    "INSERT INTO integrations_storage_oauth_states (state_hash, org_id, provider, created_by, return_to, expires_at) VALUES (?, ?, 'google-drive', ?, ?, ?)",
+    "INSERT INTO integrations_storage_connects (state_hash, org_id, provider, access, code_verifier, created_by, return_to, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   )
-    .bind(await sha256Hex(state), body.orgId, body.actorId, returnTo, Date.now() + STATE_TTL_MS)
+    .bind(await sha256Hex(state), body.orgId, provider.id, access, verifier, body.actorId, returnTo, Date.now() + STATE_TTL_MS)
     .run();
-  const url = new URL(GOOGLE_AUTH);
+  const url = new URL(provider.authorizeUrl);
   url.search = new URLSearchParams({
-    client_id: env.GOOGLE_DRIVE_CLIENT_ID,
-    redirect_uri: `${env.PUBLIC_API_URL.replace(/\/+$/, "")}/ingress/google-drive/callback`,
+    client_id: client.id,
+    redirect_uri: redirectUri(env, provider),
     response_type: "code",
-    scope: GOOGLE_SCOPES,
-    access_type: "offline",
-    prompt: "consent",
-    include_granted_scopes: "true",
+    ...(scopes.length ? { scope: scopes.join(" ") } : {}),
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    ...provider.params,
     state,
   }).toString();
   return successResponse({ url: url.toString() }, requestId);
@@ -205,55 +275,60 @@ function consoleRedirect(env: Env, path: string, params: Record<string, string>)
   return Response.redirect(u.toString(), 302);
 }
 
-/** GET /ingress/google-drive/callback?code&state: the browser returns from Google. */
-export async function handleGoogleCallback(request: Request, env: Env, requestId: string, fetchFn: FetchLike = (i, init) => fetch(i, init)): Promise<Response> {
+/** GET /ingress/{provider}/callback?code&state: the browser returns from the provider. */
+export async function handleOAuthCallback(providerId: string, request: Request, env: Env, requestId: string, fetchFn: FetchLike = (i, init) => fetch(i, init)): Promise<Response> {
   const notReady = ready(env, requestId);
   if (notReady) return notReady;
   const url = new URL(request.url);
   const state = url.searchParams.get("state") ?? "";
   const code = url.searchParams.get("code");
   if (!/^[0-9a-f]{64}$/.test(state)) return errorResponse("validation_failed", "Invalid state", 400, requestId);
-  const hash = await sha256Hex(state);
-  const row = await env.PLATFORM_DB!.prepare("SELECT * FROM integrations_storage_oauth_states WHERE state_hash = ?").bind(hash).first<{
+  // Single use: taken out as it is read, whatever happens next.
+  const row = await env.PLATFORM_DB!.prepare("DELETE FROM integrations_storage_connects WHERE state_hash = ? RETURNING *").bind(await sha256Hex(state)).first<{
     org_id: string;
+    provider: string;
+    access: string;
+    code_verifier: string;
     created_by: string;
     return_to: string;
     expires_at: number;
   }>();
-  // Single use: burned whatever happens next.
-  await env.PLATFORM_DB!.prepare("DELETE FROM integrations_storage_oauth_states WHERE state_hash = ?").bind(hash).run();
-  if (!row || row.expires_at < Date.now()) return errorResponse("validation_failed", "This connect link has expired; start again", 400, requestId);
-  if (!code) return consoleRedirect(env, row.return_to, { connectError: url.searchParams.get("error") ?? "denied" });
-  if (!env.GOOGLE_DRIVE_CLIENT_ID || !env.GOOGLE_DRIVE_CLIENT_SECRET || !env.PUBLIC_API_URL) {
-    return errorResponse("provider_not_configured", "Google Drive is not configured on this environment", 409, requestId);
-  }
-  const res = await fetchFn(GOOGLE_TOKEN, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code,
-      client_id: env.GOOGLE_DRIVE_CLIENT_ID,
-      client_secret: env.GOOGLE_DRIVE_CLIENT_SECRET,
-      redirect_uri: `${env.PUBLIC_API_URL.replace(/\/+$/, "")}/ingress/google-drive/callback`,
-    }).toString(),
-  });
-  const t = (await res.json().catch(() => ({}))) as { refresh_token?: string; id_token?: string };
-  if (!res.ok || !t.refresh_token) return consoleRedirect(env, row.return_to, { connectError: "exchange_failed" });
-  let email: string | undefined;
+  if (!row || row.expires_at < Date.now() || row.provider !== providerId) return errorResponse("validation_failed", "This connect link has expired; start again", 400, requestId);
+  const provider = oauthProvider(providerId)!;
+  const back = (params: Record<string, string>) => consoleRedirect(env, row.return_to, { ...params, provider: provider.id });
+  if (!code) return back({ connectError: "denied" });
+  const client = provider.client(env);
+  if (!client || !env.PUBLIC_API_URL) return notConfigured(provider.displayName, requestId);
+  let res: Response;
+  let t: TokenAnswer;
   try {
-    const payload = JSON.parse(atob(t.id_token!.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as { email?: string };
-    email = payload.email;
+    res = await fetchFn(provider.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        client_id: client.id,
+        client_secret: client.secret,
+        redirect_uri: redirectUri(env, provider),
+        code_verifier: row.code_verifier,
+      }).toString(),
+    });
+    t = (await res.json().catch(() => ({}))) as TokenAnswer;
   } catch {
-    email = undefined;
+    return back({ connectError: "exchange_failed" });
   }
+  if (!res.ok || !t.refresh_token) return back({ connectError: "exchange_failed" });
+  // A person can untick what was asked for; a grant without it would only fail later.
+  const granted = typeof t.scope === "string" ? t.scope.split(/\s+/) : null;
+  if (granted && provider.required(row.access).some((s) => !granted.includes(s))) return back({ connectError: "scope" });
   const ref = await store(env, {
     orgId: row.org_id,
-    provider: "google-drive",
+    provider: provider.id,
     kind: "oauth_refresh",
     secret: { refreshToken: t.refresh_token },
-    facts: email ? { accountEmail: email } : {},
+    facts: { ...provider.identify(t), access: row.access },
     actorId: row.created_by,
   });
-  return consoleRedirect(env, row.return_to, { storageCredential: ref, provider: "google-drive" });
+  return back({ storageCredential: ref });
 }
