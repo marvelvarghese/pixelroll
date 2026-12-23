@@ -246,8 +246,8 @@ describe("uploading", () => {
   it("pages a burst taken in one second without losing any, past D1's 100 variables", async () => {
     const w = await photosWorld();
     await w.connect();
-    const ids: string[] = [];
-    for (let i = 0; i < 230; i++) ids.push(await w.add(photo(), "image/jpeg", { "x-pixelroll-taken-at": "2023-05-01T10:00:00Z" }));
+    const first = await w.add(photo(), "image/jpeg", { "x-pixelroll-taken-at": "2023-05-01T10:00:00Z" });
+    const ids = await w.copies(first, 230);
     const got: string[] = [];
     let cursor: string | null = "";
     let pages = 0;
