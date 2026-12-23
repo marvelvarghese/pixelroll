@@ -40,7 +40,8 @@ it("tells a missing container from a missing file", async () => {
   const { a } = world();
   expect(await a.head("pixelroll/none.jpg")).toBeNull();
   const { a: wrong } = world(KEY, { container: "other" });
-  for (const p of [wrong.head("x"), wrong.get("x"), wrong.list(), wrong.put("x", new Uint8Array(1), "x/y")]) expect(await codeOf(p)).toBe("invalid");
+  // One after the other: a call that fails while another is waited for would fail the test by itself.
+  for (const call of [() => wrong.head("x"), () => wrong.get("x"), () => wrong.list(), () => wrong.put("x", new Uint8Array(1), "x/y")]) expect(await codeOf(call())).toBe("invalid");
 });
 
 it("leaves out what is a folder in a hierarchical namespace, and reads names Azure had to encode", async () => {

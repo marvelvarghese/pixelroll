@@ -52,6 +52,19 @@ Moving a file inside a service ran against MinIO, WsgiDAV and Azurite (with the 
 - "Pool above high-water mark" is an event (and so a webhook), and `nearlyFull` on the connection. There is no email for it.
 - **Encrypted libraries have no pages.** The SDK has all of it (`newLibraryKey`, `openWithPassphrase`, `openWithRecoveryKey`, `photos.uploadEncrypted`, `browserStills`). What the page must do: show the recovery key, have it typed in again and check it before the first upload, and say in plain words that there is no reset. An asset with `encrypted` has to be decrypted before it is shown; its thumbnail route answers with ciphertext.
 
+## Found by review before it shipped
+Two reviews by readers who had not written it, one for ways to lose a photo and one for encryption and access. Each finding below was shown with a test first, and has one now (`placement-trouble.test.ts`).
+
+- **One bucket under two names.** If the first name did not answer when the second was connected, one file counted as two copies, and emptying one connection deleted it. Now such a connection is refused until a person says it is another place (`place_unknown`, `separate: true`), and before a copy is deleted, connections that hold a file of the same name are asked whether they are one folder.
+- **A connection removed in the middle of a removal.** A copy whose removal has begun still counts on its connection until the photo's other copies were found at their providers.
+- **One odd answer from a provider stopped all of a workspace's repairs.** It holds up only the photo it is about.
+- **One wrong reading marked a photo's only copy damaged.** It takes two.
+- **A connection that lost its files had no room for them**, and one that did not answer held up photos elsewhere. The count is taken again after every survey, and 20 places are kept for photos that lost a copy.
+- **Workspaces from before the ledger.** It starts from the count each connection had, which left out thumbnails, and is put right from the rows after the first survey, which the daily scrub starts at the latest. A connection without a limit takes uploads throughout. One whose thumbnails bring it over its owner's limit then takes no more, as it should.
+- **No room for a thumbnail.** The photo is kept and shown with its date and place; its pictures are tried again every day for as long as it takes. A video whose short preview had no room plays from the original, and gets none later.
+- **A copy that lands while its photo is deleted for good** is deleted again by whoever made it; if the provider refuses at that moment it is noted and tried for a month. One case is left: the copy was cut off before it was finished and its connection does not answer when that is cleaned up. The file then stays, under PixelRoll's folder.
+- **Someone's locked photo was named** in the repair queue to others in the library. No more.
+
 ## Departures from the design
 - **One planner, not a Workflow for each job.** The design has a Workflow each for repair, drain and rebalance. They are one comparison with different causes, and two of them planning for one photo at once could each count on a copy the other removes. A Durable Object's alarm gives one planner per tenant, and goes on where it stopped.
 - **One ledger per tenant, not per pool.** A connection can be in several pools, and two ledgers would each give out its last bytes.
