@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXM-5
+  title: "Google Photos Picker import"
+spec:
+  goal: "A person chooses photos in Google Photos, and those come into their library."
+  affects:
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "apps/integrations-worker/**"
+    - "apps/api-edge/**"
+    - "docs/self-host/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-import/**"
+    - "tasks/**"
+  doneWhen:
+    - "A Picker session imports the selected items, and only those."
+    - "The sign-in is encrypted, serves the person who made it for one import, and is erased when that ends."
+    - "Tokens and file addresses are in no row, log, event or answer, and go to Google's servers only."
+    - "Choosing a photo again adds nothing."
+    - "Without a Google client the API answers provider_not_configured."
+  gates: []

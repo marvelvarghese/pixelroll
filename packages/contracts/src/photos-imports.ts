@@ -32,6 +32,8 @@ export type ImportProblem =
   | "source_refused"
   /** The key was erased when the import ended: `:resume` with it again. */
   | "key_needed"
+  /** Nothing was chosen in time, or what was chosen cannot be read any more: start a new import. */
+  | "selection_expired"
   | "internal_error";
 
 /** Why one file was not added. */
@@ -92,7 +94,21 @@ export interface NewTakeoutImport {
   connectionId: string;
   folder: string;
 }
-export type NewPhotoImport = NewFolderImport | NewImmichImport | NewTakeoutImport;
+/**
+ * Photos chosen in Google Photos. First POST …/photos/imports:connect; the
+ * browser comes back from Google with `storageCredential`. The import then says
+ * in `source.pickerUrl` where to choose, and waits for it.
+ */
+export interface NewPickerImport {
+  kind: "picker";
+  credential: string;
+}
+export type NewPhotoImport = NewFolderImport | NewImmichImport | NewTakeoutImport | NewPickerImport;
+
+/** POST …/photos/imports:connect: where to sign in to Google. `returnTo` is a path in the console. */
+export interface ConnectPicker {
+  returnTo: string;
+}
 
 /** GET …/photos/imports/sources: what can be imported from, and what each asks for. */
 export interface ImportSourceManifest {
@@ -145,7 +161,7 @@ export interface PhotoImport {
   id: string;
   libraryId: string;
   kind: ImportKind;
-  source: { connectionId?: string; folder?: string; url?: string; sharedAlbums?: boolean };
+  source: { connectionId?: string; folder?: string; url?: string; sharedAlbums?: boolean; /** Whose Google Photos. */ account?: string; /** Open it in a new tab to choose; gone once that is done. */ pickerUrl?: string };
   state: ImportState;
   /** find: looking at what there is; take: adding it; sets: albums and tags. Null when it is not running. */
   phase: "find" | "take" | "sets" | null;

@@ -22,6 +22,11 @@ export class PhotoImportsClient {
     return this.transport.request({ method: "POST", path: `/v1/organizations/${enc(orgId)}/photos/libraries/${enc(libraryId)}/imports:check`, body: source }, opts);
   }
 
+  /** Where to sign in to Google before `start` with `kind: "picker"`; `provider_not_configured` when this server has no Google client. */
+  connectGoogle(orgId: string, returnTo: string, opts: RequestOptions = {}): Promise<{ url: string }> {
+    return this.transport.request({ method: "POST", path: `${this.at(orgId)}:connect`, body: { returnTo } }, opts);
+  }
+
   /** `kind: "folder"` takes in the photos of a folder on a connection where they are: nothing is moved, and the files stay the person's. `kind: "immich"` copies a server's photos, with their albums. */
   start(orgId: string, libraryId: string, source: NewPhotoImport, opts: RequestOptions = {}): Promise<PhotoImport> {
     return this.transport.request({ method: "POST", path: `/v1/organizations/${enc(orgId)}/photos/libraries/${enc(libraryId)}/imports`, body: source }, opts);

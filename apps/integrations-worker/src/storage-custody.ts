@@ -27,6 +27,7 @@ interface Row {
   access_expires_at: number | null;
   version: number;
   status: string;
+  created_by: string;
 }
 
 function newRef(): string {
@@ -196,7 +197,7 @@ export async function handleMintCredential(ref: string, request: Request, env: E
       ? errorResponse("connection_tripped", `${provider.displayName} refused the stored grant; reconnect it`, 409, requestId)
       : errorResponse("provider_unavailable", `${provider.displayName} did not answer`, 503, requestId);
   }
-  return successResponse({ kind: "oauth", provider: row.provider, facts, accessToken: token.accessToken, expiresIn: Math.max(1, Math.round((token.expiresAt - Date.now()) / 1000)) }, requestId);
+  return successResponse({ kind: "oauth", provider: row.provider, facts, accessToken: token.accessToken, createdBy: row.created_by, expiresIn: Math.max(1, Math.round((token.expiresAt - Date.now()) / 1000)) }, requestId);
 }
 
 function notConfigured(name: string, requestId: string): Response {
@@ -278,7 +279,8 @@ export async function handleRevokeCredential(ref: string, request: Request, env:
   const body = (await request.json().catch(() => null)) as { orgId?: unknown } | null;
   if (!REF_RE.test(ref) || typeof body?.orgId !== "string") return errorResponse("validation_failed", "ref and orgId are required", 400, requestId);
   const r = await env.PLATFORM_DB.prepare(
-    "UPDATE integrations_storage_grants SET status = 'revoked', access_envelope = NULL, access_expires_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND org_id = ? AND status = 'active'",
+    // A sign-in for an import is over with it, so nothing of it stays.
+    "UPDATE integrations_storage_grants SET status = 'revoked', envelope = CASE provider WHEN 'google-photos' THEN '{}' ELSE envelope END, access_envelope = NULL, access_expires_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND org_id = ? AND status = 'active'",
   )
     .bind(ref, body.orgId)
     .run();

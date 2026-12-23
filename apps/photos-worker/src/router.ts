@@ -57,7 +57,7 @@ import { handleTimeline, handleTimelineBucket, TIMELINE_BUCKET_RE, TIMELINE_RE }
 import { handleStart, handleUploadComplete, handleUploadContent, handleUploadLinks, handleUploads, handleUpload as handleLargeUpload, UPLOAD_COMPLETE_RE, UPLOAD_CONTENT_RE, UPLOAD_LINKS_RE, UPLOAD_RE, UPLOADS_RE, UPLOADS_START_RE } from "./uploads.js";
 import { CAMERA_FOLDER_RE, CAMERA_FOLDERS_RE, handleCameraFolder, handleCameraFolders } from "./camera-folders.js";
 import { draftRoutes, isResumable } from "./resumable-draft.js";
-import { handleImport, handleImportAct, handleImportCheck, handleImportItems, handleImports, handleImportSources, handleNewImport, IMPORT_ACT_RE, IMPORT_ITEMS_RE, IMPORT_RE, IMPORT_SOURCES_RE, IMPORTS_RE, LIBRARY_CHECK_RE, LIBRARY_IMPORTS_RE } from "./imports/routes.js";
+import { handleImport, handleImportAct, handleImportCheck, handleImportConnect, handleImportItems, handleImports, handleImportSources, handleNewImport, IMPORT_ACT_RE, IMPORT_CONNECT_RE, IMPORT_ITEMS_RE, IMPORT_RE, IMPORT_SOURCES_RE, IMPORTS_RE, LIBRARY_CHECK_RE, LIBRARY_IMPORTS_RE } from "./imports/routes.js";
 import { handleInspect, INSPECT_RE } from "./inspect.js";
 import { handleMediaJobs, MEDIA_JOBS_RE } from "./media-jobs.js";
 import { handleJobs, handleRetry, JOBS_RE, JOBS_RETRY_RE, handleServerUsage, USAGE_RE } from "./jobs.js";
@@ -216,6 +216,7 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
     [LIBRARY_IMPORTS_RE, ["POST"], (m) => handleNewImport(request, env, m[1]!, m[2]!, actor, requestId)],
     [LIBRARY_CHECK_RE, ["POST"], (m) => handleImportCheck(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [IMPORT_SOURCES_RE, ["GET"], (m) => handleImportSources(env, m[1]!, actor.id, requestId)],
+    [IMPORT_CONNECT_RE, ["POST"], (m) => handleImportConnect(request, env, m[1]!, actor.id, requestId)],
     [IMPORTS_RE, ["GET"], (m) => handleImports(env, m[1]!, actor.id, requestId)],
     [IMPORT_RE, ["GET"], (m) => handleImport(env, m[1]!, m[2]!, actor.id, requestId)],
     [IMPORT_ITEMS_RE, ["GET"], (m) => handleImportItems(request, env, m[1]!, m[2]!, actor.id, requestId)],

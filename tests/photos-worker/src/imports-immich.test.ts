@@ -164,7 +164,7 @@ describe("the server and its key", () => {
   it("is described for the form, and checked before anything is imported", async () => {
     const w = await world();
     w.server.add({ n: 11, name: "a.jpg", body: shot(1) });
-    expect((await w.json<ImportSourceManifest[]>("/imports/sources")).map((s) => [s.kind, s.fields.map((f) => [f.key, f.secret])])).toEqual([["folder", []], ["immich", [["url", false], ["apiKey", true]]]]);
+    expect((await w.json<ImportSourceManifest[]>("/imports/sources")).map((s) => [s.kind, s.fields.map((f) => [f.key, f.secret])])).toEqual([["folder", []], ["immich", [["url", false], ["apiKey", true]]], ["takeout", []], ["picker", []]]);
     const check = (body: Record<string, unknown>, actor?: string) => w.photos(`/libraries/${w.libraryId}/imports:check`, { method: "POST", body: JSON.stringify({ kind: "immich", url: "https://immich.test/", apiKey: KEY, ...body }), ...(actor ? { actor } : {}) });
     w.server.state.permissions = ["asset.read", "asset.download", "album.read", "user.read", "asset.statistics"];
     expect(((await (await check({ url: "https://immich.test/api" })).json()) as { data: ImmichCheck }).data).toEqual({ version: "4.0.1", user: "Ann", photos: 1, videos: 0, albums: 0, missing: ["tag.read", "person.read"] });
