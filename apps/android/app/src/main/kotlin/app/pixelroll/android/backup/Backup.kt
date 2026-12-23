@@ -118,6 +118,10 @@ object Backup {
             } catch (_: IOException) {
                 // No network, most likely: Android calls again when there is one.
                 return End.WAIT to wrong
+            } catch (_: RuntimeException) {
+                // Something nobody thought of, with this file: the others go all the same.
+                wrong = "unexpected"
+                app.db.failed(i, "unexpected", later(i.tries))
             } finally {
                 now.value = null
             }

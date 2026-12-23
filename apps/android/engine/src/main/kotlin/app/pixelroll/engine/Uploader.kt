@@ -86,8 +86,14 @@ class Uploader(
         var proven = false
         var refusals = 0
         var tries = 0
-        onProgress(up.held)
+        if (up.known) onProgress(up.held)
         while (up.state == "open" && up.held < up.sizeBytes) {
+            if (!up.known) {
+                if (++tries >= TRIES) throw IOException("The storage does not answer")
+                pause(wait(tries))
+                up = again { api.upload(org, up.id) }
+                continue
+            }
             val before = up.held
             var failed: IOException? = null
             try {
@@ -103,7 +109,7 @@ class Uploader(
                 if (direct && !proven && e !is ApiError && ++refusals >= 2) direct = false
             }
             up = again { api.upload(org, up.id) }
-            onProgress(up.held)
+            if (up.known) onProgress(up.held)
             tries = if (up.held > before) 0 else tries + 1
             if (tries >= TRIES) throw failed ?: IOException("The upload got no further")
             if (failed != null) pause(wait(tries))

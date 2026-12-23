@@ -73,6 +73,8 @@ data class Upload(
     val asset: Asset? = null,
     val duplicate: Boolean = false,
 ) {
+    /** False while its storage does not answer: then nothing here says how far it is. */
+    val known: Boolean get() = partBytes > 0
     val partCount: Int get() = ((sizeBytes + partBytes - 1) / partBytes).toInt()
     fun partEnd(n: Int): Long = minOf(sizeBytes, n * partBytes)
     /** Bytes the storage has, in whichever order they came. */

@@ -95,6 +95,8 @@ class FakePixelRoll(
                 }
                 ok(upload())
             }
+            // Its storage does not answer just now: how far it is cannot be said, and is not nothing.
+            path.endsWith("/uploads/ups_1") && state == "open" && random.nextInt(100) < cuts -> ok(upload().replace("\"partBytes\":$partBytes", "\"partBytes\":0").replace(Regex("\"receivedBytes\":\\d+"), "\"receivedBytes\":0").replace(Regex("\"parts\":\\[[^]]*]"), "\"parts\":null").replace("\"direct\":true", "\"direct\":false").replace(Regex("\"sendBytes\":\\d+"), "\"sendBytes\":0"))
             path.endsWith("/uploads/ups_1") -> ok(upload()).also { if (state == "checking") state = "done" }
             path.endsWith("/assets") -> { size = body.size.toLong(); stored = body; name = r.headers["x-pixelroll-filename"]!!; ok("""{"asset":${asset()},"duplicate":false}""") }
             else -> no(404, "not_found")

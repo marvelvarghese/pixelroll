@@ -127,8 +127,16 @@ jobs:
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > /tmp/emulator.log 2>&1 &
       - name: A backup with the app closed, cut off and restarted, and 50,000 photos
         run: |
+          set -o pipefail
           apk="$(find app/build/outputs/apk/debug -name app-debug.apk | head -1)"
-          ADB="$ANDROID_HOME/platform-tools/adb" APK="$PWD/$apk" MINIO="$HOME/minio/minio" node scripts/device.mjs | tee device.json
+          ADB="$ANDROID_HOME/platform-tools/adb" APK="$PWD/$apk" MINIO="$HOME/minio/minio" SHOTS="$PWD/shots" node scripts/device.mjs | tee device.json
           echo '```json' >> "$GITHUB_STEP_SUMMARY" && cat device.json >> "$GITHUB_STEP_SUMMARY" && echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-pages
+          path: apps/android/shots
+          if-no-files-found: ignore
+          retention-days: 14
       - if: always()
         run: tail -50 /tmp/emulator.log || true

@@ -6,8 +6,9 @@
 //   video     a large video arrives whole although the network is cut and the
 //             phone restarted while it is sent, with the app closed throughout
 //   wall      how smooth a wall of 50,000 photos scrolls
+//   pages     goes through every page, light and dark, with a picture of each in SHOTS
 //
-//   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [wall] [--size-mb 1024] [--keep]
+//   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [wall] [pages] [--size-mb 1024] [--keep]
 //
 // It needs adb with one device, and node_modules at the repository's root.
 
@@ -21,7 +22,7 @@ import { fileURLToPath } from "node:url";
 const args = process.argv.slice(2);
 const sizeAt = args.indexOf("--size-mb");
 const SIZE = Number(sizeAt >= 0 ? args[sizeAt + 1] : 1024) * 1024 * 1024;
-const chosen = args.filter((a) => ["instant", "video", "wall"].includes(a));
+const chosen = args.filter((a) => ["instant", "video", "wall", "pages"].includes(a));
 const wants = (n) => chosen.length === 0 || chosen.includes(n);
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const APK = process.env.APK ?? fileURLToPath(new URL("../app/build/outputs/apk/debug/app-debug.apk", import.meta.url));
@@ -127,6 +128,21 @@ function video(name) {
   return file;
 }
 
+/** What is on the screen, as Android tells it to a screen reader. */
+const screen = () => { quiet(() => sh("uiautomator dump /sdcard/ui.xml")); return quiet(() => sh("cat /sdcard/ui.xml")); };
+const place = (words) => {
+  for (const [node] of screen().matchAll(/<node [^>]*>/g)) {
+    const said = /text="([^"]*)"/.exec(node)[1] || /content-desc="([^"]*)"/.exec(node)[1];
+    const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
+    if (b && (words instanceof RegExp ? words.test(said) : said === words)) return [(+b[1] + +b[3]) / 2, (+b[2] + +b[4]) / 2].map(Math.round);
+  }
+  return null;
+};
+const see = (words) => until(`"${words}" on the screen`, () => place(words), 90, 700);
+const press = async (words) => { const [x, y] = await see(words); sh(`input tap ${x} ${y}`); await sleep(1200); };
+const SHOTS = process.env.SHOTS;
+const shot = async (name) => { await sleep(1500); if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); writeFileSync(join(SHOTS, `${name}.png`), execFileSync(ADB, ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 27 })); } };
+
 const out = {};
 try {
   await booted();
@@ -221,6 +237,61 @@ try {
     const num = (re) => Number(re.exec(g)?.[1]);
     Object.assign(out.wall, { frames: num(/Total frames rendered: (\d+)/), jankyPercent: num(/Janky frames: \d+ \(([\d.]+)%\)/), p50ms: num(/50th percentile: (\d+)ms/), p90ms: num(/90th percentile: (\d+)ms/), p99ms: num(/99th percentile: (\d+)ms/), memoryMb: Math.round(Number(/TOTAL PSS:\s+(\d+)/.exec(sh(`dumpsys meminfo ${APP}`))?.[1]) / 1024) });
     say("wall:", JSON.stringify(out.wall));
+    s.c.kill();
+  }
+  if (wants("pages")) {
+    const s = await server("demo");
+    out.pages = [];
+    for (const night of ["no", "yes"]) {
+      sh(`cmd uimode night ${night}`);
+      sh(`pm clear ${APP}`);
+      for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION"]) quiet(() => sh(`pm revoke ${APP} android.permission.${p}`));
+      const page = async (name, words) => { await see(words); await shot(`${name}-${night === "yes" ? "dark" : "light"}`); if (night === "no") out.pages.push(name); };
+      // A new person: another server, an email, a code.
+      sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
+      await page("welcome", "Continue with email");
+      await press("Use another server");
+      const typed = async (label, text) => { await press(label); sh("input keyevent MOVE_END"); sh(`input keyevent ${"67 ".repeat(80)}`); sh(`input text '${text}'`); sh("input keyevent 111"); await sleep(800); };
+      await typed("Server", API);
+      await press("Done");
+      await typed("Email", "asha@example.com");
+      await page("email", "Send code");
+      await press("Send code");
+      await typed("Code", "123456");
+      await press("Sign in");
+      await page("agree", "Agree");
+      for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION"]) sh(`pm grant ${APP} android.permission.${p}`);
+      await press("Agree");
+      await page("folders", "Start");
+      await press("Not now");
+      await see("Settings");
+      await until("the library", () => Number(/library (\d+)/.exec(ask("state"))?.[1]) > 60, 120);
+      await page("wall", /^Photo, /);
+      await press(/^Photo, /);
+      await page("photo", "Favourite");
+      await press("Favourite");
+      await see("In favourites");
+      await press("Back");
+      await press("Settings");
+      await page("settings", "Backup");
+      await press("Backup");
+      await page("backup", "Turn on");
+      await press("Back");
+      await press("Storage");
+      await page("storage", "Family R2");
+      await press("Add storage");
+      await page("bucket", "Make a bucket");
+      await press("Done");
+      await page("key", "Make a key");
+      await press("Done");
+      await see("Paste what it shows");
+      if (night === "no") out.pages.push("paste");
+      await press("Back"); await press("Back"); await press("Back"); await press("Back");
+      await press("Sign out");
+      await see("Continue with email");
+    }
+    sh("cmd uimode night no");
+    say("pages:", out.pages.join(", "));
     s.c.kill();
   }
   console.log(JSON.stringify({ device: sh("getprop ro.build.version.release") + " " + sh("getprop ro.product.cpu.abi"), ...out }));
