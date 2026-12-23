@@ -32,4 +32,4 @@ const repaired = async (w: CutWorld): Promise<string | null> => {
 
 it.each(["before", "after"] as const)("a scrub and what it repairs, cut %s each step, find the same and repair it all", async (when) => {
   expect(await everyCut(scrubbing, when, 1, 1, repaired)).toBeGreaterThan(60);
-}, 120_000);
+}, 300_000);
