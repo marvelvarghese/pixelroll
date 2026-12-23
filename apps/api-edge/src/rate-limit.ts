@@ -84,10 +84,11 @@ interface FamilyConfig {
  */
 const LIMITS: Record<RouteFamily, FamilyConfig> = {
   // A timeline scroll fetches many thumbnails a second: photos reads get a
-  // bigger bucket than the control-plane families.
+  // bigger bucket than the control-plane families. A screen of a large window
+  // is about 60 thumbnails, so this is 50 screens a minute (PXC-7).
   photos: {
-    identity: { limit: 600, windowSec: 60 },
-    org: { limit: 3000, windowSec: 60 },
+    identity: { limit: 3000, windowSec: 60 },
+    org: { limit: 9000, windowSec: 60 },
   },
   // A shared link's visitors, by address: a page is a screen of thumbnails.
   // Wrong passwords are counted per link as well, in photos-worker.
@@ -95,9 +96,11 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 300, windowSec: 60 },
     org: { limit: 300, windowSec: 60 },
   },
+  // The storage pages read five things each and follow what is under way every
+  // few seconds; going from page to page came to more than 60 (PXC-1).
   storage: {
-    identity: { limit: 60, windowSec: 60 },
-    org: { limit: 300, windowSec: 60 },
+    identity: { limit: 240, windowSec: 60 },
+    org: { limit: 1200, windowSec: 60 },
   },
   auth: {
     identity: { limit: 10, windowSec: 60 },

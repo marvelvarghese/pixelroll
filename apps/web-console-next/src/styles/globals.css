@@ -28,6 +28,10 @@
     --warning-foreground: 26 83% 14%;
     --success: 142 71% 45%;
     --success-foreground: 0 0% 100%;
+    /* The same three as words on the page or on their own tint (4.5:1). */
+    --destructive-text: 0 74% 42%;
+    --warning-text: 26 90% 30%;
+    --success-text: 142 76% 24%;
     --border: 240 6% 90%;
     --input: 240 6% 90%;
     --ring: 245 80% 60%;
@@ -56,6 +60,9 @@
     --warning-foreground: 26 83% 10%;
     --success: 142 65% 55%;
     --success-foreground: 0 0% 100%;
+    --destructive-text: 0 90% 75%;
+    --warning-text: 38 95% 65%;
+    --success-text: 142 65% 62%;
     --border: 240 6% 16%;
     --input: 240 6% 16%;
     --ring: 245 90% 68%;

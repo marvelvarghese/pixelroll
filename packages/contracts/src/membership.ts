@@ -9,6 +9,12 @@ export interface PublicOrganization {
    */
   status?: string;
   createdAt: string;
+  /**
+   * What the person asking is here: owner, admin, builder, viewer or
+   * billing_admin. In the organization list only, so the console can say who
+   * may change something instead of offering it; the API decides either way.
+   */
+  role?: string;
 }
 
 export interface CreateOrganizationRequest {

@@ -28,8 +28,14 @@ function mapOrganization(row: Record<string, unknown>): Organization {
     parentOrgId: (row.parent_org_id as string | null) ?? null,
     createdAt: new Date(row.created_at as string),
     updatedAt: new Date(row.updated_at as string),
+    ...(typeof row.subject_role === "string" ? { subjectRole: row.subject_role } : {}),
   };
 }
+
+/** The strongest role a subject ($1) has over the whole organization. */
+const SUBJECT_ROLE = `(SELECT ra.role FROM membership_role_assignments ra
+             WHERE ra.org_id = o.id AND ra.subject_id = $1 AND ra.scope_kind = 'organization' AND ra.revoked_at IS NULL
+             ORDER BY CASE ra.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'builder' THEN 2 ELSE 3 END LIMIT 1) AS subject_role`;
 
 function mapMember(row: Record<string, unknown>): OrganizationMember {
   return {
@@ -190,7 +196,7 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
         let sql: string;
         let values: unknown[];
         if (params.cursor) {
-          sql = `SELECT o.* FROM membership_organizations o
+          sql = `SELECT o.*, ${SUBJECT_ROLE} FROM membership_organizations o
            INNER JOIN membership_organization_members m ON m.org_id = o.id
            WHERE m.subject_id = $1 AND m.status = 'active'
              AND (o.created_at, o.id) < ($3, $4)
@@ -198,7 +204,7 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
            LIMIT $2`;
           values = [subjectId, fetchLimit, params.cursor.createdAt, params.cursor.id];
         } else {
-          sql = `SELECT o.* FROM membership_organizations o
+          sql = `SELECT o.*, ${SUBJECT_ROLE} FROM membership_organizations o
            INNER JOIN membership_organization_members m ON m.org_id = o.id
            WHERE m.subject_id = $1 AND m.status = 'active'
            ORDER BY o.created_at DESC, o.id DESC

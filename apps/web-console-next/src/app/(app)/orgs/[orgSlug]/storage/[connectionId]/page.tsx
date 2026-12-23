@@ -3,274 +3,243 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import type { ConnectionProbe, StorageConnectionDetail, StorageProviderManifest } from "@saas/contracts/photos";
+import { useQueryClient } from "@tanstack/react-query";
+import type { StorageConnection, StorageConnectionDetail } from "@saas/contracts/photos";
 import { OrgScope } from "@/components/shell/org-scope";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ConnectionEmptyCard } from "@/components/photos/connection-empty-card";
 import { ConnectionSettingsCard } from "@/components/photos/connection-settings-card";
+import { ConnectionTrashCard } from "@/components/photos/connection-trash-card";
+import { LoadError, Meter, Notice, PageHeader } from "@/components/photos/page-parts";
+import { PROVIDER_NAMES, ROLE_LABEL, checksOf, connectionStatus, probeSummary, readConnectReturn, spaceOf } from "@/components/photos/photos";
+import { canManage } from "@/components/photos/problems";
 import { ReconnectCard } from "@/components/photos/reconnect-card";
-import { PROVIDER_NAMES, checksOf, connectionStatus, photosErrorMessage, probeSummary, readConnectReturn, spaceOf } from "@/components/photos/photos";
-import { wrap, type ApiResult } from "@/lib/api";
+import { photosKeys, useConnections, usePhotosQuery, useProviders, useStorageAction } from "@/components/photos/storage-data";
+import { plural, removeText } from "@/components/photos/storage";
 import { useSession } from "@/lib/session";
 
 export default function ConnectionPage() {
   const params = useParams<{ orgSlug: string; connectionId: string }>();
   const slug = params?.orgSlug ?? "";
-  return <OrgScope slug={slug}>{(org) => <Inner orgId={org.id} slug={slug} id={params?.connectionId ?? ""} />}</OrgScope>;
+  return <OrgScope slug={slug}>{(org) => <Inner orgId={org.id} slug={slug} id={params?.connectionId ?? ""} manage={canManage(org.role)} />}</OrgScope>;
 }
 
-function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string }) {
+function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: string; manage: boolean }) {
   const { client } = useSession();
   const router = useRouter();
-  const [con, setCon] = React.useState<StorageConnectionDetail | null>(null);
-  const [probes, setProbes] = React.useState<ConnectionProbe[]>([]);
-  const [manifest, setManifest] = React.useState<StorageProviderManifest | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-  const [notice, setNotice] = React.useState<string | null>(null);
-  const [busy, setBusy] = React.useState(false);
-  const [asking, setAsking] = React.useState<"drain" | "remove" | null>(null);
-  const finishing = React.useRef(false);
+  const qc = useQueryClient();
   const list = `/orgs/${slug}/storage`;
+  const { busy, problem, setProblem, run } = useStorageAction(orgId);
+  const con = usePhotosQuery(orgId, ["storage", "connection", id], () => client.photos.connection(orgId, id), { poll: (c) => (c?.drain && c.drain.left > 0 ? 3000 : false) });
+  const probes = usePhotosQuery(orgId, ["storage", "probes", id], () => client.photos.connectionProbes(orgId, id));
+  const all = useConnections(orgId);
+  const providers = useProviders(orgId);
+  const [asking, setAsking] = React.useState<"drain" | "remove" | null>(null);
+  const [checked, setChecked] = React.useState<{ ok: boolean; text: string } | null>(null);
+  const finishing = React.useRef(false);
 
-  const load = React.useCallback(async () => {
-    const [c, p, m] = await Promise.all([wrap(() => client.photos.connection(orgId, id)), wrap(() => client.photos.connectionProbes(orgId, id)), wrap(() => client.photos.providers(orgId))]);
-    if (!c.ok) return setError(photosErrorMessage(c.error.code, c.error.message));
-    setCon(c.data);
-    if (p.ok) setProbes(p.data);
-    if (m.ok) setManifest(m.data.find((x) => x.id === c.data.provider) ?? null);
-  }, [client, orgId, id]);
-
-  /** One action at a time: what went wrong or what was done is said, and the page is read again. */
-  const act = React.useCallback(
-    async <T,>(work: () => Promise<ApiResult<T>>, done: string | ((d: T) => string | null)): Promise<boolean> => {
-      setBusy(true);
-      setError(null);
-      setNotice(null);
-      const r = await work();
-      setBusy(false);
-      if (r.ok) setNotice(typeof done === "string" ? done : done(r.data));
-      else setError(photosErrorMessage(r.error.code, r.error.message));
-      await load();
-      return r.ok;
-    },
-    [load],
-  );
-
+  // Back from the provider's sign-in, with the new credential's ref.
   React.useEffect(() => {
     if (finishing.current) return;
-    // Back from the provider's sign-in, with the new credential's ref.
     const back = readConnectReturn(window.location.search);
-    if (!back) return void load();
+    if (!back) return;
     finishing.current = true;
     window.history.replaceState(null, "", window.location.pathname);
-    if ("error" in back) {
-      setError(back.error);
-      void load();
-    } else void act(() => wrap(() => client.photos.reconnect(orgId, id, { integrationRef: back.ref })), (c) => `${c.label} is connected again.`);
-  }, [act, client, id, load, orgId]);
+    if ("error" in back) setProblem({ code: "", text: back.error });
+    else void run(() => client.photos.reconnect(orgId, id, { integrationRef: back.ref }), (c) => `${c.label} is connected again.`);
+  }, [client, id, orgId, run, setProblem]);
 
-  if (!con) {
+  const c = con.data;
+  if (!c) {
     return (
       <div className="space-y-4">
-        {error ? <Alert text={error} /> : <Skeleton className="h-48 w-full" />}
-        <Link className="text-sm underline" href={list}>
-          All storage
-        </Link>
+        {con.error ? <LoadError what="this connection" error={con.error} onRetry={con.reload} /> : <Loading />}
+        {con.error && (
+          <Link className="text-sm underline underline-offset-4" href={list}>
+            All storage
+          </Link>
+        )}
       </div>
     );
   }
 
-  const status = connectionStatus(con);
-  const space = spaceOf(con);
-  const checks = checksOf(probes);
-  const lost = con.breaker !== "closed" && con.breakerReason === "auth";
+  const manifest = providers.data?.find((m) => m.id === c.provider) ?? null;
+  const lost = c.breaker !== "closed" && c.breakerReason === "auth";
+  const change = (patch: Parameters<typeof client.photos.updateConnection>[2], done: string) => run(() => client.photos.updateConnection(orgId, id, patch), done);
 
+  const check = async () => {
+    setChecked(null);
+    const r = await run(() => client.photos.probeConnection(orgId, id));
+    if (r.ok) setChecked({ ok: r.data.ok, text: probeSummary(r.data) });
+  };
   const signIn = async () => {
-    setBusy(true);
-    setError(null);
-    const r = await wrap(() => client.photos.connectStorage(orgId, con.provider, { returnTo: `${list}/${id}`, reconnect: true, ...(con.access ? { access: con.access } : {}) }));
-    setBusy(false);
+    const r = await run(() => client.photos.connectStorage(orgId, c.provider, { returnTo: `${list}/${id}`, reconnect: true, ...(c.access ? { access: c.access } : {}) }));
     if (r.ok) window.location.assign(r.data.url);
-    else setError(photosErrorMessage(r.error.code, r.error.message));
+  };
+  const remove = async () => {
+    const r = await run(() => client.photos.removeConnection(orgId, id), `${c.label} was removed.`);
+    if (!r.ok) return;
+    router.push(list);
+    qc.removeQueries({ queryKey: [...photosKeys.storage(orgId), "connection", id] });
   };
 
-  const setState = (state: "active" | "paused", done: string) => act(() => wrap(() => client.photos.updateConnection(orgId, id, { state })), done);
-
-  const reconnect = manifest && (
+  const reconnect = manage && manifest && (
     <ReconnectCard
-      connection={con}
+      connection={c}
       manifest={manifest}
       busy={busy}
       onSignIn={() => void signIn()}
-      onKeys={(credentials) => act(() => wrap(() => client.photos.reconnect(orgId, id, { credentials })), (c) => `${c.label} is connected again.`)}
+      onKeys={async (credentials) => (await run(() => client.photos.reconnect(orgId, id, { credentials }), (x) => `${x.label} is connected again.`)).ok}
     />
   );
 
-  const remove = async () => {
-    const r = await wrap(() => client.photos.removeConnection(orgId, id));
-    if (r.ok) router.push(list);
-    else setError(photosErrorMessage(r.error.code, r.error.message));
-  };
-
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="break-words text-2xl font-semibold tracking-tight">{con.label}</h1>
-          <p className="break-words text-sm text-muted-foreground">{[PROVIDER_NAMES[con.provider] ?? con.provider, con.account].filter(Boolean).join(" · ")}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline">
-            <Link href={`${list}/${id}/files`}>Browse files</Link>
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() =>
-              void act(
-                async () => {
-                  const r = await wrap(() => client.photos.probeConnection(orgId, id));
-                  // A check that ran and failed is bad news, not a success.
-                  return r.ok && !r.data.ok ? { ok: false as const, status: 200, error: { code: "", message: probeSummary(r.data) } } : r;
-                },
-                (r) => probeSummary(r),
-              )
-            }
-          >
-            Check now
-          </Button>
-          {con.state === "active" && (
-            <Button variant="outline" disabled={busy} onClick={() => void setState("paused", `${con.label} is paused. Photos already on it can still be opened.`)}>
-              Pause
+      <PageHeader title={c.label} description={[PROVIDER_NAMES[c.provider] ?? c.provider, c.account, ROLE_LABEL[c.role]].filter(Boolean).join(" · ")}>
+        {manage && (
+          <>
+            <Button asChild variant="outline">
+              <Link href={`${list}/${id}/files`}>Browse files</Link>
             </Button>
-          )}
-          {con.state === "paused" && (
-            <Button disabled={busy} onClick={() => void setState("active", `${con.label} is in use again.`)}>
-              Resume
+            <Button variant="outline" disabled={busy} onClick={() => void check()}>
+              Check now
             </Button>
-          )}
-        </div>
-      </div>
+            {c.state === "active" && (
+              <Button variant="outline" disabled={busy} onClick={() => void change({ state: "paused" }, `${c.label} is paused. Photos already on it can still be opened.`)}>
+                Pause
+              </Button>
+            )}
+            {c.state === "paused" && (
+              <Button disabled={busy} onClick={() => void change({ state: "active" }, `${c.label} is in use again.`)}>
+                Resume
+              </Button>
+            )}
+          </>
+        )}
+      </PageHeader>
 
-      {error && <Alert text={error} />}
-      {notice && (
-        <div role="status" className="rounded-md border border-success/40 bg-success/10 px-4 py-3 text-sm">
-          {notice}
-        </div>
+      {problem && <Notice tone="error">{problem.code === "not_drained" && problem.details?.copies === 0 ? "Files were still being written here a moment ago. Try again in a minute." : problem.text}</Notice>}
+      {checked && !problem && <Notice tone={checked.ok ? "success" : "error"}>{checked.text}</Notice>}
+      {con.error && <LoadError what="this connection" error={con.error} onRetry={con.reload} stale />}
+      {lost && !problem && (
+        <Notice tone="error" live={false} title={`${c.label} no longer lets PixelRoll in`}>
+          {manage ? "Reconnect it below. Until then its photos are read from your other connections." : "An owner or admin has to reconnect it. Until then its photos are read from the other connections."}
+        </Notice>
       )}
-      {lost && !error && <Alert text={`${con.label} no longer accepts PixelRoll. Reconnect it below; until then its photos are read from your other connections.`} />}
+      {c.state === "paused" && <Notice>It is paused: nothing new is stored here. Photos already on it can still be opened.</Notice>}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className="space-y-6">
           {lost && reconnect}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex flex-wrap items-center gap-2">
-                Health <Badge variant={status.tone}>{status.label}</Badge>
-              </CardTitle>
-              <CardDescription>PixelRoll checks this connection every six hours.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-1">
-                <div className="flex justify-between gap-4 text-sm">
-                  <span>Space</span>
-                  <span>{space.text}</span>
-                </div>
-                {space.share !== null && (
-                  <div role="meter" aria-label="Space used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(space.share * 100)} className="h-2 overflow-hidden rounded-full bg-muted">
-                    <div className={space.share > 0.95 ? "h-full bg-destructive" : space.share > 0.8 ? "h-full bg-warning" : "h-full bg-primary"} style={{ width: `${space.share * 100}%` }} />
-                  </div>
-                )}
-              </div>
-              <div className="flex justify-between gap-4 text-sm">
-                <span>Photo copies on it</span>
-                <span>{con.copies.toLocaleString()}</span>
-              </div>
-              <div>
-                <h3 className="text-sm font-medium">Recent checks</h3>
-                {checks.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">None yet.</p>
-                ) : (
-                  <ul className="mt-1 divide-y text-sm">
-                    {checks.slice(0, 10).map((c) => (
-                      <li key={c.at} className="flex flex-wrap justify-between gap-x-4 py-1.5">
-                        <span className={c.ok ? "" : "font-medium text-destructive"}>{c.text}</span>
-                        <time className="text-muted-foreground" dateTime={c.at}>
-                          {new Date(c.at).toLocaleString()}
-                        </time>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-          {!lost && reconnect}
+          <HealthCard c={c} probes={probes} />
+          {manage && (
+            <ConnectionEmptyCard
+              connection={c}
+              all={all.data ?? []}
+              busy={busy}
+              onDrain={() => setAsking("drain")}
+              onKeep={() => void change({ state: "active" }, `${c.label} is in use again.`)}
+              onRemove={() => setAsking("remove")}
+            />
+          )}
+          <ConnectionTrashCard
+            connection={c}
+            manage={manage}
+            busy={busy}
+            onDays={async (trashDays) => void (await change({ trashDays }, "Saved."))}
+            onEmpty={async () => void (await run(() => client.photos.emptyConnectionTrash(orgId, id), "The trash is being emptied."))}
+          />
         </div>
-
         <div className="space-y-6">
-          <ConnectionSettingsCard connection={con} busy={busy} onProblems={setError} onSave={async (patch) => void (await act(() => wrap(() => client.photos.updateConnection(orgId, id, patch)), "Saved."))} />
-          <Card>
-            <CardHeader>
-              <CardTitle>Stop using it</CardTitle>
-              <CardDescription>
-                {con.copies === 0
-                  ? "It holds no photo copies, so it can be removed. Files on it are not deleted."
-                  : con.state === "draining"
-                    ? "New photos go elsewhere. It can be removed once it holds no copies; moving the ones it has is not available yet."
-                    : "First stop new photos from going to it. It can be removed once it holds no copies."}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-wrap gap-2">
-              {con.state === "draining" ? (
-                <Button variant="outline" disabled={busy} onClick={() => void setState("active", `${con.label} takes new photos again.`)}>
-                  Use it again
-                </Button>
-              ) : (
-                con.copies > 0 && (
-                  <Button variant="outline" disabled={busy} onClick={() => setAsking("drain")}>
-                    Stop adding photos
-                  </Button>
-                )
-              )}
-              <Button variant="destructive" disabled={busy || con.copies > 0} onClick={() => setAsking("remove")}>
-                Remove
-              </Button>
-            </CardContent>
-          </Card>
+          {manage && <ConnectionSettingsCard connection={c} busy={busy} onSave={async (patch) => void (await change(patch, "Saved."))} />}
+          {!lost && reconnect}
         </div>
       </div>
 
       <ConfirmDialog
         open={asking === "drain"}
         onOpenChange={(open) => setAsking(open ? "drain" : null)}
-        title="Stop adding photos here?"
-        description="New photos go to your other connections. The copies already here stay and can still be opened."
-        resourceName={con.label}
-        confirmLabel="Stop adding photos"
-        destructive={false}
-        onConfirm={async () => void (await act(() => wrap(() => client.photos.drainConnection(orgId, id)), `${con.label} takes no new photos.`))}
+        title="Empty this connection?"
+        description={`${plural(c.copies, "file")} of your photos move to your other storage, which needs room for them. Each is checked there before the file here is deleted. You can stop at any time.`}
+        resourceName={c.label}
+        confirmLabel="Empty it"
+        onConfirm={async () => void (await run(() => client.photos.drainConnection(orgId, id), `${c.label} is being emptied.`))}
       />
-      <ConfirmDialog
-        open={asking === "remove"}
-        onOpenChange={(open) => setAsking(open ? "remove" : null)}
-        title="Remove this connection?"
-        description="PixelRoll forgets its credentials and stops using it. Files on it stay where they are."
-        resourceName={con.label}
-        confirmLabel="Remove"
-        onConfirm={remove}
-      />
+      <ConfirmDialog open={asking === "remove"} onOpenChange={(open) => setAsking(open ? "remove" : null)} title="Remove this connection?" description={removeText(c)} resourceName={c.label} confirmLabel="Remove" onConfirm={remove} />
     </div>
   );
 }
 
-function Alert({ text }: { text: string }) {
+function HealthCard({ c, probes }: { c: StorageConnectionDetail; probes: { data: Parameters<typeof checksOf>[0] | null; loading: boolean; error: { code: string; message: string } | null; reload: () => void } }) {
+  const status = connectionStatus(c as StorageConnection);
+  const space = spaceOf(c);
+  const checks = checksOf(probes.data ?? []);
   return (
-    <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
-      {text}
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          Health <Badge variant={status.tone}>{status.label}</Badge>
+        </CardTitle>
+        <CardDescription>PixelRoll checks it every six hours{c.checkedAt ? `. Last time: ${new Date(c.checkedAt).toLocaleString()}` : ""}.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        <dl className="space-y-4 text-sm">
+          <div className="space-y-1.5">
+            <div className="flex justify-between gap-4">
+              <dt>Space</dt>
+              <dd className="font-medium">{space.text}</dd>
+            </div>
+            {space.share !== null && <Meter share={space.share} label="Space used" />}
+            {c.nearlyFull && <p className="text-warning-text">Nearly full. New photos go to your other storage while it has room.</p>}
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt>Files of your photos on it, with thumbnails</dt>
+            <dd className="font-medium tabular-nums">{c.copies.toLocaleString("en-US")}</dd>
+          </div>
+        </dl>
+        <div>
+          <h3 className="text-sm font-medium">Recent checks</h3>
+          {probes.error && !probes.data ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              They could not be loaded.{" "}
+              <button type="button" className="rounded underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={probes.reload}>
+                Try again
+              </button>
+            </p>
+          ) : probes.loading ? (
+            <Skeleton className="mt-2 h-16" />
+          ) : checks.length === 0 ? (
+            <p className="mt-1 text-sm text-muted-foreground">None yet.</p>
+          ) : (
+            <ul className="mt-1 divide-y text-sm">
+              {checks.slice(0, 6).map((x) => (
+                <li key={x.at} className="flex flex-wrap justify-between gap-x-4 py-2">
+                  <span className={x.ok ? "" : "font-medium text-destructive-text"}>{x.text}</span>
+                  <time className="text-muted-foreground" dateTime={x.at}>
+                    {new Date(x.at).toLocaleString()}
+                  </time>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="space-y-6" aria-hidden>
+      <Skeleton className="h-8 w-56" />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Skeleton className="h-72 rounded-xl" />
+        <Skeleton className="h-72 rounded-xl" />
+      </div>
     </div>
   );
 }

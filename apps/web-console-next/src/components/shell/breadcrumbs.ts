@@ -36,6 +36,9 @@ const SEGMENT_LABELS: Record<string, string> = {
   storage: "Storage",
   files: "Files",
   transfers: "Transfers",
+  new: "Add storage",
+  health: "Health",
+  pools: "Pools",
 };
 
 /**

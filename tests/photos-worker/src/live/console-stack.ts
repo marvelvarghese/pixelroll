@@ -1,0 +1,287 @@
+import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { StorageConnection } from "@saas/contracts/photos";
+import edge from "../../../../apps/api-edge/src/index";
+import { route as custody } from "@integrations-worker/router";
+import { route as membership } from "../../../../apps/membership-worker/src/router";
+import { route as policy } from "../../../../apps/policy-worker/src/router";
+import { fakeDrive } from "../../../storage-adapters/src/fakes/drive";
+import { orgUuid, ORG, pass } from "../hub-world";
+import { placementWorld, type Bucket } from "../placement-world";
+import { fakeS3 } from "../../../storage-adapters/src/fakes/s3";
+
+// The whole API for the console, on one port of this machine: the real edge,
+// photos, storage, membership, policy and credential Workers on SQLite, with
+// storage providers in memory. What is made up: who a token belongs to, the
+// providers, and Google's consent page. `tests/web-console-next/browser` runs
+// it; the pictures are drawn here, so there are no real people's photos in it.
+//
+//   PORT=8790 SCENE=demo|empty|large [PHOTOS=50000] node dist/console-stack.mjs
+
+const PORT = Number(process.env.PORT ?? 8790);
+const CONSOLE = process.env.CONSOLE_URL ?? "http://localhost:3001";
+const SCENE = process.env.SCENE ?? "demo";
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+
+interface Pixels {
+  metadata(): Promise<{ width?: number; height?: number; format?: string }>;
+  rotate(): Pixels;
+  resize(o: { width?: number; height?: number; fit?: string; withoutEnlargement?: boolean }): Pixels;
+  webp(o: { quality: number }): Pixels;
+  jpeg(o: { quality: number }): Pixels;
+  withExif(e: Record<string, Record<string, string>>): Pixels;
+  toBuffer(): Promise<Buffer>;
+}
+// The one wrangler's local Images binding uses.
+const viaWrangler = createRequire(createRequire(resolve(ROOT, "apps/web-console-next/package.json")).resolve("wrangler/package.json"));
+const sharp = createRequire(viaWrangler.resolve("miniflare"))("sharp") as (b: Buffer) => Pixels;
+
+const PEOPLE = [
+  { id: "usr_owner", email: "asha@example.com", name: "Asha Menon", role: "owner" },
+  { id: "usr_admin", email: "tomas@example.com", name: "Tomás Rey", role: "admin" },
+  { id: "usr_viewer", email: "lin@example.com", name: "Lin Wei", role: "viewer" },
+];
+
+const w = await placementWorld();
+const env = w.env;
+const platform = env.PLATFORM_DB as D1Database;
+for (const p of PEOPLE) {
+  await platform.batch([
+    platform.prepare("INSERT INTO identity_users (id, email, email_lower, display_name) VALUES (?, ?, ?, ?)").bind(p.id, p.email, p.email, p.name),
+    platform.prepare("INSERT INTO membership_organization_members (id, org_id, subject_id) VALUES (?, ?, ?)").bind(crypto.randomUUID(), orgUuid(ORG), p.id),
+    platform.prepare("INSERT INTO membership_role_assignments (id, org_id, subject_id, role) VALUES (?, ?, ?, ?)").bind(crypto.randomUUID(), orgUuid(ORG), p.id, p.role),
+  ]);
+}
+await platform.prepare("INSERT INTO membership_organizations (id, name, slug, slug_lower) VALUES (?, 'Menon family', 'home', 'home')").bind(orgUuid(ORG)).run();
+
+const worker = (route: (r: Request, e: never) => Promise<Response>, e: Record<string, unknown>) => ({
+    // Node wants to be told that a stream is sent; Workers do not.
+    fetch: (u: RequestInfo, i?: RequestInit) => route(new Request(u, { ...i, ...(i?.body ? { duplex: "half" } : {}) } as RequestInit), e as never).catch((err: unknown) => (console.error(u, err), Promise.reject(err))),
+  }) as unknown as Fetcher;
+const POLICY_WORKER = worker(policy, { ENVIRONMENT: "local" });
+env.MEMBERSHIP_WORKER = worker(membership, { ENVIRONMENT: "local", PLATFORM_DB: platform, POLICY_WORKER, DEBUG_DELIVERY: "true" });
+env.INTEGRATIONS_WORKER = worker(custody, {
+  ENVIRONMENT: "local", PLATFORM_DB: platform, STORAGE_CREDENTIALS_KEY: "a".repeat(64), PUBLIC_API_URL: `http://localhost:${PORT}`, CONSOLE_URL: CONSOLE,
+  GOOGLE_DRIVE_CLIENT_ID: "local", GOOGLE_DRIVE_CLIENT_SECRET: "local",
+});
+
+// ── providers ──────────────────────────────────────────────────────────────
+
+const drive = fakeDrive({ token: "ya29", limit: 15_000_000_000 });
+const toBuckets = globalThis.fetch;
+const slow = { ms: 0 };
+globalThis.fetch = (async (u: string, i?: RequestInit) => {
+  const url = new URL(String(u));
+  if (slow.ms) await new Promise((r) => setTimeout(r, slow.ms));
+  if (url.host === "oauth2.googleapis.com") return Response.json({ access_token: "ya29", refresh_token: "1//x", expires_in: 3600, scope: "https://www.googleapis.com/auth/drive.file openid email", id_token: `x.${Buffer.from(JSON.stringify({ email: "asha@example.com" })).toString("base64url")}.x` });
+  if (url.host.endsWith("googleapis.com")) {
+    if (i?.method === "POST" && url.pathname === "/drive/v3/files") {
+      const meta = JSON.parse(String(i.body)) as { name: string; mimeType: string };
+      return Response.json({ id: drive.add(meta).id });
+    }
+    return drive.fetchFn(String(u), i);
+  }
+  // Whoever types a server's name under .test into a form finds an empty bucket there.
+  if (url.host.endsWith(".test") && !w.buckets.has(url.host) && !url.host.startsWith("nowhere")) w.buckets.set(url.host, fakeS3({ bucket: "photos", accessKeyId: "AKIAGOOD" }) as Bucket);
+  return toBuckets(String(u), i);
+}) as typeof fetch;
+
+// ── pictures ───────────────────────────────────────────────────────────────
+
+const read = async (s: ReadableStream) => Buffer.from(await new Response(s).arrayBuffer());
+env.IMAGES = {
+  info: async (s: ReadableStream) => {
+    const m = await sharp(await read(s)).metadata();
+    return { format: `image/${m.format}`, fileSize: 1, width: m.width, height: m.height };
+  },
+  input: (stream: ReadableStream) => {
+    let size = 250;
+    const t = {
+      transform: (x: ImageTransform) => ((size = x.width ?? size), t),
+      output: async (o: { quality?: number }) => {
+        const out = await sharp(await read(stream)).rotate().resize({ width: size, height: size, fit: "inside", withoutEnlargement: true }).webp({ quality: o.quality ?? 75 }).toBuffer();
+        return { response: () => new Response(new Uint8Array(out)) };
+      },
+    };
+    return t;
+  },
+};
+
+let seed = 7;
+const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+const between = (a: number, b: number) => a + (b - a) * random();
+
+/** A landscape nobody has been to. */
+function landscape(width: number, height: number): string {
+  const hue = Math.floor(between(0, 360));
+  const hills = Array.from({ length: 4 }, (_, i) => {
+    const base = height * (0.45 + i * 0.13);
+    const points = Array.from({ length: 9 }, (_x, k) => `${(k * width) / 8},${Math.round(base - between(0, height * (0.2 - i * 0.03)))}`);
+    return `<polygon points="0,${height} ${points.join(" ")} ${width},${height}" fill="hsl(${(hue + 150 + i * 12) % 360} ${30 + i * 8}% ${58 - i * 13}%)"/>`;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue} 60% 45%)"/><stop offset="1" stop-color="hsl(${(hue + 40) % 360} 80% 82%)"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#s)"/><circle cx="${between(0.15, 0.85) * width}" cy="${between(0.12, 0.35) * height}" r="${between(0.04, 0.09) * width}" fill="hsl(${(hue + 60) % 360} 95% 90%)"/>${hills.join("")}</svg>`;
+}
+
+const CAMERAS = [["Fujifilm", "X-T5"], ["Apple", "iPhone 17 Pro"], ["SONY", "ILCE-7M4"]] as const;
+const PLACES: [number, number][] = [[27.7172, 85.324], [38.7223, -9.1393], [9.9312, 76.2673], [35.6762, 139.6503]];
+const dms = (v: number) => {
+  const a = Math.abs(v);
+  const [d, m] = [Math.floor(a), Math.floor((a % 1) * 60)];
+  return `${d}/1 ${m}/1 ${Math.round((((a % 1) * 60) % 1) * 6000)}/100`;
+};
+
+async function picture(at: Date, i: number): Promise<Buffer> {
+  const [width, height] = i % 5 === 3 ? [900, 1200] : i % 7 === 4 ? [1600, 700] : [1200, 800];
+  const [make, model] = CAMERAS[i % 3]!;
+  const place = i % 2 ? PLACES[Math.floor(i / 6) % PLACES.length] : undefined;
+  const when = at.toISOString().slice(0, 19).replace(/-/g, ":").replace("T", " ");
+  return sharp(Buffer.from(landscape(width, height)))
+    .jpeg({ quality: 80 })
+    .withExif({
+      IFD0: { Make: make, Model: model },
+      IFD2: { DateTimeOriginal: when, FNumber: "28/10", ExposureTime: "1/250", ISOSpeedRatings: "200", FocalLength: "35/1" },
+      ...(place ? { IFD3: { GPSLatitudeRef: place[0] < 0 ? "S" : "N", GPSLatitude: dms(place[0]), GPSLongitudeRef: place[1] < 0 ? "W" : "E", GPSLongitude: dms(place[1]) } } : {}),
+    })
+    .toBuffer();
+}
+
+const DAY = 86_400_000;
+async function addPhoto(i: number, at: Date, headers: Record<string, string> = {}, actor?: string): Promise<string> {
+  const words = ["Ridge", "Harbour", "Morning", "Valley", "Lake", "Coast", "Trail", "Dusk"];
+  return w.add(new Uint8Array(await picture(at, i)), "image/jpeg", { "x-pixelroll-filename": encodeURIComponent(`${words[i % 8]} ${1000 + i}.jpg`), "x-pixelroll-taken-at": at.toISOString(), ...headers }, actor);
+}
+
+/** Two seconds of moving colour in a format this browser plays. */
+function movie(): Uint8Array {
+  return new Uint8Array(execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "gradients=s=640x360:d=2:r=24", "-c:v", "libvpx-vp9", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "-"], { maxBuffer: 50_000_000 }));
+}
+env.MEDIA = { input: () => ({ transform: () => ({ output: () => ({ response: async () => new Response(new Uint8Array(await picture(new Date(), 1))) }) }) }) };
+
+// ── scenes ─────────────────────────────────────────────────────────────────
+
+const connections: Record<string, StorageConnection> = {};
+const ids: string[] = [];
+
+async function demo(photos: number): Promise<void> {
+  connections.r2 = await w.bucket("r2", "primary", { label: "Family R2" });
+  connections.b2 = await w.bucket("b2", "backup", { label: "Backblaze" });
+  connections.nas = await w.bucket("nas", "spare", { label: "NAS in the hall", capBytes: 40_000_000 });
+  const today = Date.now();
+  for (let i = 0; i < photos; i++) ids.push(await addPhoto(i, new Date(today - i * (i < 20 ? 0.4 : 9) * DAY - between(0, 0.3) * DAY)));
+  // This day, some years ago.
+  for (let y = 1; y <= 2; y++) for (let k = 0; k < 3; k++) ids.push(await addPhoto(200 + y * 10 + k, new Date(new Date().setFullYear(new Date().getFullYear() - y) - k * 600_000)));
+  ids.push(await w.add(movie(), "video/mp4", { "x-pixelroll-filename": "Waves.mp4", "x-pixelroll-taken-at": new Date(today - 3 * DAY).toISOString() }));
+  await w.run();
+  await w.settle();
+}
+
+/** So many photos as rows, one drawn thumbnail for every 40th of them. */
+const samples: Uint8Array[] = [];
+async function large(count: number): Promise<void> {
+  connections.r2 = await w.bucket("r2", "primary", { label: "Family R2" });
+  const first = await addPhoto(0, new Date());
+  await w.run();
+  for (let i = 0; i < 40; i++) samples.push(new Uint8Array(await sharp(Buffer.from(landscape(i % 5 === 3 ? 188 : 250, i % 5 === 3 ? 250 : 167))).webp({ quality: 70 }).toBuffer()));
+  const db = env.DB_IDX_00 as D1Database;
+  const same = "tenant_id, library_id, owner_id, kind, mime, size_bytes, original_name, taken_at, replica_state, pipeline_state, created_at, updated_at";
+  await db.prepare(`WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO photos_asset (id, checksum_sha1, ${same}) SELECT 'ast_' || printf('%026d', i), printf('%040x', i), ${same} FROM n, photos_asset WHERE id = ?`).bind(count - 1, first).run();
+  // Spread over fifteen years, with busy months and quiet ones.
+  await db.prepare("UPDATE photos_asset SET taken_at = ? - CAST(substr(id, -6) AS INTEGER) * ? - (abs(random()) % 86400000), width = CASE WHEN CAST(substr(id, -6) AS INTEGER) % 5 = 3 THEN 800 ELSE 1200 END, height = CASE WHEN CAST(substr(id, -6) AS INTEGER) % 5 = 3 THEN 1200 ELSE 800 END WHERE id != ?").bind(Date.now(), Math.floor((15 * 365 * DAY) / count), first).run();
+  await db.batch([
+    db.prepare("DELETE FROM photos_bucket_count"),
+    db.prepare("INSERT INTO photos_bucket_count (tenant_id, library_id, bucket, n) SELECT tenant_id, library_id, strftime('%Y-%m', taken_at / 1000, 'unixepoch') AS month, count(*) FROM photos_asset GROUP BY library_id, month"),
+  ]);
+  ids.push(first);
+}
+
+if (SCENE === "demo") await demo(Number(process.env.PHOTOS ?? 60));
+if (SCENE === "large") await large(Number(process.env.PHOTOS ?? 50_000));
+
+// ── what a test can do to it ───────────────────────────────────────────────
+
+const acts: Record<string, (b: Record<string, string>) => unknown> = {
+  /** The service behind a connection stops, or starts, answering. */
+  down: (b) => void (w.buckets.get(`${b.name}.test`)!.down = b.down !== "false"),
+  /** Its copies of the first `count` photos are gone, or spoilt, and a check has not found it yet. */
+  harm: async (b) => {
+    const objects = w.buckets.get(`${b.name}.test`)!.objects;
+    const rows = await w.rows<{ path: string }>("SELECT path FROM photos_replica WHERE connection_id = ? AND asset_id IS NOT NULL AND state = 'ok' ORDER BY asset_id LIMIT ?", connections[b.name!]!.id, Number(b.count ?? 1));
+    for (const r of rows) {
+      if (b.how === "spoil") objects.set(r.path, { ...objects.get(r.path)!, body: new Uint8Array([1, 2, 3]), etag: "spoilt" });
+      else objects.delete(r.path);
+    }
+    return rows.length;
+  },
+  /** What moves copies stops (`transfers`), or all that works by itself (`all`), so that what is under way can be looked at. */
+  hold: (b) => void (held = b.what === "all" || b.what === "transfers" ? b.what : null),
+  /** Time goes by at once. */
+  pass: (b) => pass(Number(b.ms)),
+  slow: (b) => void (slow.ms = Number(b.ms)),
+  state: async () => ({ connections, ids, libraryId: w.libraryId, orgId: ORG, drive: drive.files.size }),
+};
+let held: "all" | "transfers" | null = null;
+
+// ── serving ────────────────────────────────────────────────────────────────
+
+const waiting = { waitUntil: () => undefined } as unknown as ExecutionContext;
+const { route: photosRoute } = await import("@photos-worker/router");
+const { route: hubRoute } = await import("@storage-hub-worker/router");
+const identity = {
+  fetch: async (u: string, i?: RequestInit) => {
+    const token = (new Headers(i?.headers).get("authorization") ?? "").replace("Bearer ", "");
+    const p = PEOPLE.find((x) => x.id === token);
+    if (!p) return Response.json({ error: { code: "unauthenticated", message: "Sign in again" } }, { status: 401 });
+    const user = { id: p.id, email: p.email, displayName: p.name, lastOrgSlug: null };
+    return Response.json({ data: new URL(u).pathname.endsWith("/profile") ? { user } : { actor: { actorType: "user", actorId: p.id, email: p.email }, user }, meta: { requestId: "r", cursor: null } });
+  },
+} as unknown as Fetcher;
+const edgeEnv = {
+  ENVIRONMENT: "local", SOLO_MODE: process.env.SOLO_MODE ?? "true", IDENTITY_WORKER: identity, MEMBERSHIP_WORKER: env.MEMBERSHIP_WORKER, INTEGRATIONS_WORKER: env.INTEGRATIONS_WORKER,
+  PHOTOS_WORKER: worker((r, e) => photosRoute(r, e, waiting), env), STORAGE_HUB_WORKER: worker(hubRoute, env),
+};
+const THUMB = /\/photos\/assets\/ast_(\d{26})\/(?:thumbnail|preview)$/;
+
+createServer((req, res) => {
+  void (async () => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const url = `http://localhost:${PORT}${req.url}`;
+    const path = new URL(url).pathname;
+    const act = /^\/__test\/(\w+)$/.exec(path);
+    if (act) {
+      const out = await acts[act[1]!]!(Object.fromEntries(new URL(url).searchParams));
+      res.end(JSON.stringify(out ?? null));
+      return;
+    }
+    const sample = samples.length && req.method === "GET" ? THUMB.exec(path) : null;
+    let out: Response;
+    if (sample) {
+      const n = Number(sample[1]);
+      out = new Response(samples[(n % 5 === 3 ? 3 : 0) + (n % 5 === 3 ? (n % 8) * 5 : n % 40 % 5 === 3 ? 1 : n % 40)]! as never, { headers: { "content-type": "image/webp", "access-control-allow-origin": req.headers.origin ?? "*", "access-control-allow-credentials": "true" } });
+    } else {
+      const init: RequestInit & { duplex?: string } = { method: req.method!, headers: Object.entries(req.headers).flatMap(([k, v]) => (typeof v === "string" ? [[k, v] as [string, string]] : [])) };
+      if (chunks.length && req.method !== "GET") init.body = Buffer.concat(chunks) as never;
+      out = await edge.fetch(new Request(url, init) as never, edgeEnv as never);
+    }
+    res.writeHead(out.status, Object.fromEntries(out.headers));
+    if (out.body) for await (const c of out.body as unknown as AsyncIterable<Uint8Array>) if (!res.write(c)) await new Promise((r) => res.once("drain", r));
+    res.end();
+  })().catch((err: unknown) => {
+    console.error(req.method, req.url, err);
+    res.writeHead(500).end();
+  });
+}).listen(PORT, () => console.warn(`ready: ${SCENE} on ${PORT}`));
+
+// Time passes here as it does outside: alarms ring, and new photos get their thumbnails.
+for (;;) {
+  await new Promise((r) => setTimeout(r, 100));
+  await w.run();
+  const until = performance.now() + 200;
+  for (let rang = 1; rang > 0 && performance.now() < until; await new Promise((r) => setImmediate(r))) {
+    rang = 0;
+    for (const all of held === "all" ? [] : [w.keepers, ...(held ? [] : [w.transfers]), w.indexers, w.governors]) rang += await all.ring().catch((e: unknown) => (console.error("alarm", e), 0));
+  }
+}

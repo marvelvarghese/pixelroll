@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "lint": "eslint src",
-    "drain": "node --experimental-vm-modules node_modules/jest/bin/jest.js --testMatch \"<rootDir>/src/live/drain.live.ts\" --testTimeout 1800000"
+    "drain": "node --experimental-vm-modules node_modules/jest/bin/jest.js --testMatch \"<rootDir>/src/live/drain.live.ts\" --testTimeout 1800000",
+    "console": "node --experimental-sqlite console-stack.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250508.0",

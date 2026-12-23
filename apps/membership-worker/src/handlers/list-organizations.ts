@@ -41,6 +41,7 @@ export async function handleListOrganizations(
       slug: org.slug,
       status: org.status,
       createdAt: org.createdAt.toISOString(),
+      ...(org.subjectRole ? { role: org.subjectRole } : {}),
     }));
 
     const cursorToken = nextCursor ? encodeCursor(nextCursor.createdAt, nextCursor.id) : null;

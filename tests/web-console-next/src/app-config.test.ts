@@ -44,6 +44,12 @@ describe("resolveAppConfig", () => {
     expect(resolveAppConfig({ CONSOLE_SOURCE_URL: "https://git.example.org/me/photos/" }).sourceUrl).toBe("https://git.example.org/me/photos");
   });
 
+  it("can name an API of its own, for the environment it serves only", () => {
+    const own = resolveAppConfig({ CONSOLE_API_URL: "https://api.example.org/", CONSOLE_DEPLOY_ENV: "stage" });
+    expect(apiEdgeWorkersDevUrl("stage", own)).toBe("https://api.example.org");
+    expect(apiEdgeWorkersDevUrl("prod", own)).toMatch(/workers\.dev$/);
+  });
+
   it("ignores empty and blank vars", () => {
     expect(resolveAppConfig({ CONSOLE_PRODUCT_NAME: "", CONSOLE_STORAGE_PREFIX: "  " })).toEqual(DEFAULT_APP_CONFIG);
   });

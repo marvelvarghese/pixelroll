@@ -30,6 +30,8 @@ export interface Organization {
   parentOrgId: string | null;
   createdAt: Date;
   updatedAt: Date;
+  /** The asker's strongest role over it, where organizations are listed for a subject. */
+  subjectRole?: string;
 }
 
 export interface OrganizationMember {

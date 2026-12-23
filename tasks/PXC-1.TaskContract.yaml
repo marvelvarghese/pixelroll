@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXC-1
+  title: "Connections list, detail and add flow"
+spec:
+  goal: "An owner adds storage, sees how it is doing, and empties and removes it, all in the console."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-console/**"
+    - "tasks/**"
+    - "apps/api-edge/**"
+    - "apps/immich-gateway-worker/**"
+    - "apps/membership-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "tests/api-edge/**"
+  doneWhen:
+    - "The list leads with how many photos are down to their last copy, as the API counts them."
+    - "Every service is added from one page; one that is signed in to asks for its role after the sign-in, and one this PixelRoll is not set up for says so and offers others."
+    - "A connection shows its space, health, checks, settings and trash; emptying it shows how far it is, and it can be removed only once it is empty."
+    - "What moves or deletes files says what will happen and asks first."
+    - "A member who is neither owner nor admin sees how storage is doing and nothing to change it with."
+    - "A connection is added, checked, emptied and removed in a real browser against the Workers' code (browser/storage.test.mjs)."
+  gates: []
