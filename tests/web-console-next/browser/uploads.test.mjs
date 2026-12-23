@@ -90,6 +90,23 @@ test("what fails says why and is tried again; cancelling asks first", async () =
   await panel.getByText("Upload cancelled").waitFor();
 });
 
+test("a file its storage does not take is refused with the limit, and what to do", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "pixelroll-refused-"));
+  const film = join(folder, "Longer film.png");
+  writeFileSync(film, Buffer.concat([png(), randomBytes(96 * 1024 * 1024)]));
+  const page = await open(browser);
+  // As plain WebDAV answers for a file over its limit; what the server itself says is tested in photos-worker.
+  await page.route("**/photos/libraries/*/uploads", (r) => (r.request().method() === "POST" ? r.fulfill({ status: 409, headers: { "access-control-allow-origin": "*" }, json: { error: { code: "large_upload_unsupported", message: "no", details: { maxBytes: 2 * 1024 ** 3 }, requestId: "r" } } }) : r.continue()));
+  await page.goto(`${AT}/photos`);
+  await page.locator("[data-photo^=ast_]").first().waitFor();
+  await page.getByTestId("upload-input").setInputFiles(film);
+  const panel = page.getByRole("region", { name: "Uploads" });
+  await panel.getByText("Your storage takes files of up to 2 GB from PixelRoll. Add storage that takes larger ones, then try again.").first().waitFor({ timeout: 60_000 });
+  await settle(page);
+  assert.deepEqual(await faults(page), []);
+  rmSync(folder, { recursive: true });
+});
+
 test("a large file goes in pieces; cut off by a closed tab, it goes on when it is chosen again", async () => {
   // Too large for one request. A picture with more after its end is still that picture.
   const film = join(mkdtempSync(join(tmpdir(), "pixelroll-large-")), "Long film.png");

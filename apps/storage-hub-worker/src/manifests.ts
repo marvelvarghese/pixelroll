@@ -3,7 +3,7 @@
 // console builds its "Add connection" form from these; storage-hub builds an
 // adapter from a manifest plus a credential minted from custody.
 import type { OAuthAvailability, StorageProviderManifest } from "@saas/contracts/photos";
-import { AZURE_CAPABILITIES, AZURE_PRESETS, BOX_CAPABILITIES, DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, HOME_AGENT_CAPABILITIES, ONEDRIVE_CAPABILITIES, PCLOUD_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS, WEBDAV_CAPABILITIES, WEBDAV_PRESETS } from "@saas/storage-adapters";
+import { AZURE_CAPABILITIES, AZURE_PRESETS, BOX_CAPABILITIES, DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, HOME_AGENT_CAPABILITIES, ONEDRIVE_CAPABILITIES, PCLOUD_CAPABILITIES, PIECES_MAX_BYTES, S3_CAPABILITIES, S3_PRESETS, WEBDAV_CAPABILITIES, WEBDAV_PRESETS } from "@saas/storage-adapters";
 
 export interface StorageManifest extends StorageProviderManifest {
   id: "s3-compatible" | "google-drive" | "dropbox" | "onedrive" | "box" | "pcloud" | "azure-blob" | "webdav" | "home-agent";
@@ -90,6 +90,7 @@ export const MANIFESTS: StorageManifest[] = [
       { id: "full", label: "Read the whole pCloud", notes: "PixelRoll can also list and read the photos already in the pCloud. It writes only to its own folder, but the permission pCloud gives allows more." },
     ],
     notes: "Accounts in the United States and in Europe. New files go to a PixelRoll folder.",
+    maxFileBytes: PIECES_MAX_BYTES,
   },
   {
     id: "azure-blob",

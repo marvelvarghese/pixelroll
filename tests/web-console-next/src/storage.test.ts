@@ -1,6 +1,6 @@
 import type { StorageConnection, StorageConnectionDetail, StorageHealth, StorageProviderManifest } from "@saas/contracts/photos";
 import type { Rebalance, ScrubRun } from "@saas/contracts/placement";
-import { drainBlocker, drainOf, findOptions, inFilter, poolProblems, poolSpace, erasedText, rebalanceText, removedText, removeText, roleChange, safetyOf, scrubText, storageOptions, waitingBy } from "@web-console-next/components/photos/storage";
+import { drainBlocker, drainOf, fileLimit, findOptions, inFilter, poolProblems, poolSpace, erasedText, rebalanceText, removedText, removeText, roleChange, safetyOf, scrubText, storageOptions, waitingBy } from "@web-console-next/components/photos/storage";
 import { canManage, loadProblem } from "@web-console-next/components/photos/problems";
 
 const con = (over: Partial<StorageConnection> = {}) => ({ id: "a", label: "A", role: "primary", state: "active", mode: "rw", capBytes: null, quotaUsed: null, quotaTotal: null, usedBytes: null, ...over }) as StorageConnection;
@@ -121,4 +121,13 @@ it("offers a retry only where one may help", () => {
   // What the server says of itself is not for people.
   expect(loadProblem({ code: "internal_error", message: "D1_ERROR" }, "the pools").text).not.toMatch(/D1/);
   expect(["owner", "admin", undefined, "viewer", "builder", "billing_admin"].map(canManage)).toEqual([true, true, true, false, false, false]);
+});
+
+it("says the largest file a service takes only where the server gives one", () => {
+  const webdav = { presets: [{ id: "nextcloud" }, { id: "synology", maxFileBytes: 2 * 1024 ** 3 }] };
+  const limit = (provider: object, preset: string | null) => fileLimit({ provider: provider as StorageProviderManifest, preset });
+  expect(limit(webdav, "synology")).toBe("Takes files of up to 2 GB.");
+  expect(limit(webdav, "nextcloud")).toBeNull();
+  expect(limit({ presets: [], maxFileBytes: 2 * 1024 ** 3 }, null)).toBe("Takes files of up to 2 GB.");
+  expect(limit({ presets: [] }, null)).toBeNull();
 });

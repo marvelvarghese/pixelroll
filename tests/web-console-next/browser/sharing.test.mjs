@@ -2,6 +2,9 @@
 // people to share with, so without the single-person mode:
 //   SCENE=demo PHOTOS=20 SOLO_MODE=false, freshly started
 import assert from "node:assert/strict";
+import { mkdtempSync, truncateSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { API, AT, CONSOLE, PHONE, act, chromium, open } from "./lib.mjs";
 
@@ -115,6 +118,17 @@ test("a link with a password: shown once, opened by a visitor, and closed when i
   await guest.keyboard.press("Escape");
   await guest.getByTestId("contribute-input").setInputFiles({ name: "Gift.png", mimeType: "image/png", buffer: png });
   await guest.getByText("1 photo added. Thank you.").waitFor();
+  // Too large for a link: said at once, with what to do, and not sent to be refused.
+  const folder = mkdtempSync(join(tmpdir(), "pixelroll-link-"));
+  const film = join(folder, "Long film.mp4");
+  writeFileSync(film, "");
+  truncateSync(film, 96 * 1024 * 1024);
+  const posts = [];
+  guest.on("request", (r) => r.method() === "POST" && /\/assets$/.test(r.url()) && posts.push(r.url()));
+  await guest.getByTestId("contribute-input").setInputFiles(film);
+  await guest.getByText("Long film.mp4: Over 95 MB, the most a link takes. Give it to whoever sent you this link.").waitFor();
+  assert.deepEqual(posts, []);
+  rmSync(folder, { recursive: true });
   await guest.getByText("6 photos").first().waitFor();
   // The key goes to the API alone: not to the console's own server, and not as where the visitor came from.
   assert.deepEqual(asked.filter((a) => a.url.startsWith(CONSOLE) && a.url.includes(key)), []);

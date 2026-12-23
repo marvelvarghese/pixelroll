@@ -23,7 +23,7 @@ export function qrPath(modules: boolean[][]): string {
 export function appSteps(url: string, appVersion: string): string[] {
   return [
     `Install the Immich app (version ${appVersion.replace(/^v/, "")} or the same major) from the App Store or Google Play.`,
-    `Open it and enter this server address: ${url}. After signing out, enter all of it again: the app keeps only its first part.`,
+    `Open it and enter this server address: ${url}.`,
     "Sign in with “Sign in with PixelRoll”, or with your email and an app password from this page.",
     "Turn on backup to send your phone's photos to your PixelRoll library.",
   ];

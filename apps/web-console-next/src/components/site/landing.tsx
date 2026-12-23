@@ -93,7 +93,7 @@ export function Landing({ name, sourceUrl }: { name: string; sourceUrl: string }
           <div className="flex flex-col justify-center gap-6 bg-muted px-4 py-10 sm:px-8 lg:px-12">
             <h2 className={h2}>See where every photo is</h2>
             <ul aria-label="An example" className="divide-y border-y">
-              {["Your cloud drive", "The server at home"].map((where) => (
+              {["Your cloud storage", "The server at home"].map((where) => (
                 <li key={where} className="flex items-center gap-3 py-3.5">
                   <CircleCheck className="h-6 w-6 shrink-0 text-success-text" aria-hidden />
                   <p className="min-w-0 flex-1 font-semibold">{where}</p>

@@ -208,6 +208,16 @@ test("a service that nobody registered yet is shown as such, and is no link; wha
   }
 });
 
+test("a server that takes no file over 2 GB says so where it is connected, and one that does not is not said to", async () => {
+  const page = await open(browser, { viewport: PHONE });
+  await page.goto(`${AT}/storage/new?with=webdav.synology`);
+  await page.getByText("Takes files of up to 2 GB.").waitFor();
+  assert.deepEqual([...(await faults(page)), ...page.problems], []);
+  await page.goto(`${AT}/storage/new?with=webdav.nextcloud`);
+  await page.getByRole("button", { name: "Connect Nextcloud" }).waitFor();
+  assert.equal(await page.getByText(/Takes files of up to/).count(), 0);
+});
+
 /** The list of services, with these answers about signing in; `undefined` takes them away. */
 const saying = (page, about) => page.route(`${API}/**/storage/providers`, async (r) => {
   if (r.request().method() === "OPTIONS") return r.continue();

@@ -6,10 +6,10 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 |---|---|---|
 | PXD0: the spec | Written; the owner chose The wall on 2026-12-23 | |
 | PXD1: the look (PXD-1, PXD-2) | Built on `orun/PXD-redesign` | |
-| PXD2: the landing page (PXD-3, PXD-4) | Built; it names every storage service the picker offers | |
+| PXD2: the landing page (PXD-3, PXD-4) | Built; it names the storage services the picker offers, without the five that wait for an app registration | |
 | PXD3: arriving (PXD-5, PXD-6) | Built | |
 | PXD4: home (PXD-7) | Built | |
-| PXD5: the rest (PXD-8 to PXD-11) | Built, with the page of computers at home (PXG) | |
+| PXD5: the rest (PXD-8 to PXD-12) | Built, with the page of computers at home (PXG) | |
 
 ## Departures from the design
 - **The app's pages moved** into the route group `src/app/(console)`, whose layout holds the providers. Addresses did not change. The root layout is left with fonts, the theme and `noindex`.
@@ -18,6 +18,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **A failed load** on the pages from the baseline (members, API keys, webhooks, audit and others) is now said by `LoadError`, in words and with "Try again", where the API's own code and message were shown before.
 - **Choosing a plan** said "Free" when the plan could not be read. It says so now, and offers another try.
 - **Signing out from the account page** goes through `signOut()`, as everywhere else.
+- **A file over 2 GB for a plain WebDAV server** was refused as a fault of the storage (`upstream_error`), by an upload and by a copy, which tried again in vain. It is refused for its size now, before anything is sent.
 - **A link straight to one's account** had no menu in a browser that had not seen a workspace. The person's own workspace is taken then.
 
 ## How it is tested

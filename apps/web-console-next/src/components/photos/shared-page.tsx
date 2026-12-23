@@ -19,7 +19,7 @@ import { Field, Notice } from "./page-parts";
 import { PhotoGrid, useSource } from "./photo-grid";
 import { PhotoImage, PicturesFrom, pictureOf } from "./photo-image";
 import { ListSource } from "./photo-source";
-import { formatBytes, UPLOAD_TYPES } from "./photos";
+import { formatBytes, MOST_WHOLE, UPLOAD_TYPES } from "./photos";
 import { keyFrom } from "./sharing";
 import { plural } from "./storage";
 
@@ -406,7 +406,7 @@ function Original({ assetId, fileOf, hasPass, plain, name }: { assetId: string; 
 }
 
 const WHY: Record<string, string> = {
-  payload_too_large: "This file is too large.",
+  payload_too_large: "Over 95 MB, the most a link takes. Give it to whoever sent you this link.",
   unsupported_media_type: "This kind of file is not taken.",
   quota_exceeded: "This link has taken all the photos it can.",
   rate_limited: "Too many at once. Wait a moment.",
@@ -424,6 +424,11 @@ function Contribute({ linkKey, pass, onAdded }: { linkKey: string; pass: string 
     setOut(null);
     for (const [i, f] of files.entries()) {
       setAt(`Adding ${i + 1} of ${files.length}`);
+      // Not sent at all: it would be refused only once it had arrived.
+      if (f.size > MOST_WHOLE) {
+        now.failed.push({ name: f.name, why: WHY.payload_too_large! });
+        continue;
+      }
       const r = await wrap(() => api.sharedLinks.contribute(linkKey, f, { filename: f.name, takenAt: new Date(f.lastModified).toISOString(), ...(pass ? { pass } : {}) }));
       if (r.ok) now.added++;
       else {

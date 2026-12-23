@@ -1,4 +1,5 @@
 import {
+  uploadErrorMessage,
   destinations,
   transferDetail,
   fileName,
@@ -324,4 +325,13 @@ it("builds an Azure account's address from its name", () => {
   const f = { label: "", preset: "global", variables: {}, role: "backup" as const };
   expect(keysCredentials(m, { ...f, values: { account: " acc ", container: "photos", accountKey: "k" } })).toEqual({ credentials: { url: "https://acc.blob.core.windows.net", account: "acc", container: "photos", accountKey: "k" } });
   expect(keysCredentials(m, { ...f, values: {} })).toEqual({ problems: { account: "Enter the storage account.", container: "Enter the container.", accountKey: "Enter the SAS token or account key." } });
+});
+
+describe("a file refused for its size", () => {
+  it("is told the limit, and what to do instead", () => {
+    expect(uploadErrorMessage("large_upload_unsupported", 2 * 1024 ** 3)).toBe("Your storage takes files of up to 2 GB from PixelRoll. Add storage that takes larger ones, then try again.");
+    expect(uploadErrorMessage("large_upload_unsupported")).toMatch(/takes no file this large.*Add storage/);
+    expect(uploadErrorMessage("payload_too_large")).toMatch(/95 MB.*Load the page again/);
+    expect(photosErrorMessage("payload_too_large", "")).toMatch(/4 GB.*by itself/);
+  });
 });

@@ -135,7 +135,7 @@ function Inner({ orgId, slug, id }: { orgId: string; slug: string; id: string })
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="min-w-0 space-y-6">
-          <ImmichConnectCard server={server} />
+          <ImmichConnectCard server={server} slug={slug} />
           {mayUse && (
             <ImmichSecretsCard
               title="Your app passwords"

@@ -18,7 +18,7 @@ import { readFolder } from "@/components/photos/agents";
 import { RoleChoice } from "@/components/photos/role-choice";
 import { useAddConnection } from "@/components/photos/same-place-dialog";
 import { useAgents, useConnections, useProviders, useStorageAction } from "@/components/photos/storage-data";
-import { canChoose, OPTION_GROUPS, findOptions, storageOptions, type StorageOption } from "@/components/photos/storage";
+import { canChoose, OPTION_GROUPS, fileLimit, findOptions, storageOptions, type StorageOption } from "@/components/photos/storage";
 import { useSession } from "@/lib/session";
 
 type Role = StorageConnection["role"];
@@ -211,6 +211,7 @@ function SignIn({ orgId, slug, option, options }: { orgId: string; slug: string;
         ) : (
           provider.access[0] && <p className="text-sm text-muted-foreground">{provider.access[0].notes}</p>
         )}
+        {fileLimit(option) && <p className="text-sm">{fileLimit(option)}</p>}
         <Button loading={busy || leaving} onClick={() => void go()}>
           Sign in to {option.name}
         </Button>
@@ -339,6 +340,7 @@ function Keys({ orgId, slug, option, role: suggested }: { orgId: string; slug: s
       <CardHeader>
         <CardTitle>Its address and key</CardTitle>
         <CardDescription>{preset?.notes || provider.notes}</CardDescription>
+        {fileLimit(option) && <p className="text-sm">{fileLimit(option)}</p>}
       </CardHeader>
       <CardContent>
         <form ref={box} noValidate className="space-y-5" onSubmit={(e) => void submit(e)}>

@@ -3,7 +3,7 @@
 
 import type { StorageConnection, StorageConnectionDetail, StorageHealth, StorageProviderManifest, StorageTransfer } from "@saas/contracts/photos";
 import type { DrainProgress, PlacementStrategy, Rebalance, RepairReason, ScrubRun, StoragePool } from "@saas/contracts/placement";
-import { formatBytes } from "./photos";
+import { formatBytes, limitBytes } from "./photos";
 import type { SectionTab } from "./tabs";
 
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
@@ -190,6 +190,11 @@ export function storageOptions(providers: StorageProviderManifest[]): StorageOpt
       group: OWN.has(x.id) && p.id !== "azure-blob" ? ("own" as const) : ("cloud" as const),
     }));
   });
+}
+/** "Takes files of up to 2 GB.", where the server gives a limit low enough to matter. */
+export function fileLimit(o: Pick<StorageOption, "provider" | "preset">): string | null {
+  const most = o.provider.presets.find((p) => p.id === o.preset)?.maxFileBytes ?? o.provider.maxFileBytes;
+  return most ? `Takes files of up to ${limitBytes(most)}.` : null;
 }
 /** The server says when a service cannot be signed in to here. When it says nothing, it can be tried. */
 export const canChoose = (o: Pick<StorageOption, "provider">): boolean => o.provider.available !== false;

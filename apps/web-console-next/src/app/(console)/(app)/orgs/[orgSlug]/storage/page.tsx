@@ -52,7 +52,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
         <EmptyState
           icon={HardDrive}
           title="No storage yet"
-          description={manage ? "Connect a cloud drive, a bucket or your own server. The first one holds the main copy of your photos; add a second as a backup." : "Ask an owner or admin of this workspace to connect some. Photos can be added after that."}
+          description={manage ? "Connect cloud storage or your own server. The first one holds the main copy of your photos; add a second as a backup." : "Ask an owner or admin of this workspace to connect some. Photos can be added after that."}
           {...(manage ? { primaryAction: { label: "Add storage", href: add } } : {})}
         />
       ) : (

@@ -1,6 +1,6 @@
 # Large videos from your phone
 
-The Immich app sends each file in one piece. Cloudflare, where PixelRoll runs, refuses a piece over 100 MB, so the app cannot back up a long video. Photos and shorter videos are not affected. The web page and `pixelroll photos upload` take files of any size.
+The Immich app sends each file in one piece. Cloudflare, where PixelRoll runs, refuses a piece over 100 MB, so the app cannot back up a long video. Photos and shorter videos are not affected. The web page and `pixelroll photos upload` take files as large as your storage does: 2 GB on most WebDAV servers, far more on Nextcloud and elsewhere. An encrypted library takes files of up to 95 MB.
 
 Another app can bring the large ones:
 

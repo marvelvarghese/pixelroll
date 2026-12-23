@@ -110,7 +110,7 @@ export const IMPORT_REASON: Record<ImportItemReason, string> = {
   source_unavailable: "Could not be fetched",
   scope_insufficient: "PixelRoll may not read it",
   storage_unavailable: "Your storage did not take it",
-  too_large: "Too large for your storage",
+  too_large: "Too large for your storage. Add storage that takes larger files",
   internal_error: "Something went wrong on our side",
 };
 

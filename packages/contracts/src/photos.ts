@@ -347,6 +347,8 @@ export interface StorageProviderPreset {
   region: string;
   variables: { key: string; label: string; placeholder: string }[];
   notes: string;
+  /** The largest file it takes from PixelRoll. Only where that is low enough to matter to somebody with videos. */
+  maxFileBytes?: number;
 }
 
 /** GET …/storage/providers */
@@ -361,6 +363,8 @@ export interface StorageProviderManifest {
   /** What an oauth connect can ask for; the first is the default. Empty for keys. */
   access: { id: string; label: string; notes: string; available?: boolean }[];
   notes: string;
+  /** As in a preset, for a provider without any. */
+  maxFileBytes?: number;
   /**
    * Whether an oauth provider can be signed in to here: false until this
    * deployment's owner has registered an app with it. An `access` entry says it

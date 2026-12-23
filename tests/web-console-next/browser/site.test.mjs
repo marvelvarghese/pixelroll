@@ -25,7 +25,9 @@ test("a visitor reads the landing page without script, and every link on it lead
   assert.equal(answer.status(), 200);
   await page.getByRole("heading", { level: 1, name: "All your photos, on storage that is yours" }).waitFor();
   for (const text of ["See where every photo is", "For you, or the whole family", "Bring the storage you have"]) assert.ok(await page.getByRole("heading", { name: text }).isVisible());
-  assert.ok(await page.getByText("Google Drive", { exact: true }).isVisible());
+  assert.ok(await page.getByText("Cloudflare R2", { exact: true }).isVisible());
+  // Until their sign-in works here.
+  for (const later of ["Google Drive", "Dropbox", "OneDrive", "Box", "pCloud"]) assert.equal(await page.getByText(later, { exact: true }).count(), 0, later);
   for (const href of await page.locator("a[href^='#']").evaluateAll((all) => all.map((a) => a.getAttribute("href")))) assert.equal(await page.locator(href).count(), 1, href);
   await page.getByRole("link", { name: "Create an account" }).first().click();
   assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, "/login?new");

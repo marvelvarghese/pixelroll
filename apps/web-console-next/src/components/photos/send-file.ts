@@ -6,12 +6,11 @@ import type { LibraryKey } from "@saas/sdk";
 import type { PhotoAsset } from "@saas/contracts/photos";
 import { fileSource, uploadFile } from "@saas/upload-client";
 import { aboutFile, knownKey, LockedError, openFile, plainUnsaid, tooLargeToEncrypt } from "./encryption";
+import { MOST_WHOLE } from "./photos";
 import { CANCELLED, type Send } from "./upload-queue";
 
 /** Over this a file goes in pieces, so that a bad line costs a piece and not all of it. */
 export const WHOLE = 32 * 1024 * 1024;
-/** The most the API takes in one request. */
-export const MOST_WHOLE = 95 * 1024 * 1024;
 
 type Report = { bytes: number } | { sum: string } | { failed: true };
 

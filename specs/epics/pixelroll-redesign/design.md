@@ -3,7 +3,7 @@
 Refines the grand design (`../pixelroll-photos-hub/design.md`) §3 and the console's design. Checked against the code of `orun/PXC-console` at 660d13b, and again at its frozen head, 5efc97a on `orun/PXC-13-on-main`.
 
 ## 1. The resource
-No table and no migration. One internal route and one optional field (§6.1). What a page remembers about first steps that were skipped is in the browser (§5.3).
+No table and no migration. One internal route and two optional fields (§6.1, §6.2). What a page remembers about first steps that were skipped is in the browser (§5.3).
 
 ## 2. The look
 
@@ -70,7 +70,7 @@ A headline, one sentence, one button; then where a photo is, the family, and the
 | Connect two, and every photo is kept in both, checked and repaired | roles, grand design §1.4; PXP-6, PXP-7 |
 | See where every photo is, with an example of two copies | the photo's details |
 | A library each; shared albums; phone backup with the Immich app | PXC-8, PXC-12, PXK |
-| Names of storage services | what the console's picker offers (risk PXD-B); one list, `components/site/storage-names.ts` |
+| Names of storage services | what the console's picker offers, without the five drives nobody can sign in to yet (risk PXD-B); one list, `components/site/storage-names.ts` |
 | Not affiliated; GNU AGPL v3, source code; who took the photos | NOTICE |
 
 **Not said:** smart search (paused), end-to-end encryption (waits for an outside review), prices, numbers of users, ratings, certifications, "never lose a photo", the home agent before it can be downloaded. That one storage means one copy follows from "Connect two", and home says so to whoever has one.
@@ -131,6 +131,13 @@ Google Drive, Dropbox, OneDrive, Box, pCloud and Google Photos need an app that 
 - `integrations-worker` answers `POST /v1/internal/storage-oauth/available`: for each provider the access levels that can be signed in to. Only when everything a sign-in needs is set, and never what is missing.
 - `storage-hub-worker` (`GET storage/providers`) and `photos-worker` (`GET photos/imports/sources`) put it into the optional field `available`, for each access level too. They wait 1.5 s at most; without an answer the field is left out and the list is what it was.
 - The console shows what is not available below the rest, as text. It keeps no list of its own. The refusal at the sign-in stays for when the field is missing. Connections that exist do not look at it.
+
+### 6.2 How large a file may be
+Said in one line where it matters, and by whoever knows it:
+
+- **The Immich app** sends files of up to 95 MB. The page of an Immich server says so, with a link to Photos, where larger videos can be uploaded. It also says that the whole address is entered again after signing out.
+- **The storage.** A service's preset or manifest may carry `maxFileBytes`, only where the limit is low enough to matter: 2 GB on a plain WebDAV server (Synology, Koofr, others) and on pCloud. The page that connects it shows it. The console has no list.
+- **A refusal** gives the limit and what to do instead. `large_upload_unsupported` carries `maxBytes` in its details. A plain WebDAV server's limit is known before anything is sent: until PXD-12 it came back as a fault of the storage. A shared link does not send a file over 95 MB at all.
 
 ## 7. States, access, size
 - Every page: loading, empty, failing, partly failing, without permission.

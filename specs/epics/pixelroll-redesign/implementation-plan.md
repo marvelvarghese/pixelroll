@@ -50,6 +50,7 @@ This doc set and the directions for the owner.
 - PXD-9: Share, join, authorize and error pages
 - PXD-10: Accessibility, states and browser tests
 - PXD-11: Services that cannot be signed in to yet say so
+- PXD-12: Limits on file size are said, with what to do instead
 
 **Done when**
 - axe finds nothing on any page, light and dark, wide and at phone width
