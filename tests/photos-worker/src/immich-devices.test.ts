@@ -224,6 +224,8 @@ describe("someone who leaves the workspace", () => {
       (await w.app("home", null, "/auth/login", { method: "POST", body: { email: emailOf(ANN), password } })).status,
     ];
     expect(await works()).toEqual([200, 200, 200, 201]);
+    const left = async (t: string) => (await w.control.prepare(`SELECT count(*) AS n FROM ${t} WHERE user_id = ?`).bind(ANN).first<{ n: number }>())!.n;
+    for (const t of ["immich_session", "immich_session_device", "immich_sync_ack", "immich_api_key", "immich_app_password", "immich_server_member"]) expect([t, (await left(t)) > 0]).toEqual([t, true]);
     const role = w.roles.get(ANN)!;
     w.roles.delete(ANN);
     expect(await works()).toEqual([401, 401, 401, 401]);
@@ -233,7 +235,7 @@ describe("someone who leaves the workspace", () => {
     w.roles.set(ANN, role);
     expect(await works()).toEqual([401, 401, 401, 401]);
     for (const t of ["immich_session", "immich_session_device", "immich_sync_ack", "immich_api_key", "immich_app_password", "immich_oauth_code", "immich_server_member"]) {
-      expect([t, (await w.control.prepare(`SELECT count(*) AS n FROM ${t} WHERE user_id = ?`).bind(ANN).first<{ n: number }>())!.n]).toEqual([t, 0]);
+      expect([t, await left(t)]).toEqual([t, 0]);
     }
     // Again, it does no harm; nobody else lost anything, and she signs in anew to her own photos.
     expect((await call(w, ANN)).status).toBe(200);
