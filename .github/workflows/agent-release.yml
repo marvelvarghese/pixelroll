@@ -1,0 +1,88 @@
+name: Agent release
+
+# pixelroll-home-agent PXG-1. Builds the home agent for every system. Only the
+# repository's owner can start it, by hand; nothing else ever does. It publishes
+# only when "publish" is ticked: left alone it builds, checks and stops, and the
+# files can be looked at as this run's artifact.
+#
+# Updates: put an Ed25519 private key (PEM) in the secret AGENT_SIGNING_KEY of
+# the environment "agent-release" to have releases signed; see
+# apps/agent/docs/runbook.md. Without it the programs do not update themselves.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, X.Y.Z"
+        required: true
+        type: string
+      publish:
+        description: "Publish a GitHub release (otherwise only build)"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-release
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  build:
+    name: Build the agent
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: agent-release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/agent/go.mod
+          cache: false
+      - name: Tests
+        run: node apps/agent/scripts/go.mjs test
+      - name: Build, checksums, signature
+        env:
+          AGENT_SIGNING_KEY: ${{ secrets.AGENT_SIGNING_KEY }}
+          RELEASES: ${{ github.server_url }}/${{ github.repository }}/releases/download
+        run: |
+          node apps/agent/scripts/release.mjs --version "$VERSION" --out "$RUNNER_TEMP/release" \
+            --base-url "$RELEASES/agent-v$VERSION" --update-url "$RELEASES/agent-latest/latest.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agent-release
+          path: ${{ runner.temp }}/release
+          retention-days: 7
+
+  publish:
+    name: Publish the release
+    needs: build
+    if: inputs.publish && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: agent-release
+          path: release
+      # A version is published once and never changed.
+      - name: Release
+        run: |
+          gh release create "agent-v$VERSION" release/* --target "$GITHUB_SHA" --latest=false --title "Home agent $VERSION" --notes "Check a download with SHA256SUMS."
+          if [ -f release/latest.json.sig ]; then
+            gh release view agent-latest >/dev/null 2>&1 || gh release create agent-latest --target "$GITHUB_SHA" --latest=false --prerelease --title "Home agent: update list" --notes "Running agents read which version is the newest here."
+            gh release upload agent-latest release/latest.json release/latest.json.sig --clobber
+          fi
