@@ -7,6 +7,7 @@ import { errorResponse, successResponse } from "../http.js";
 import { refuseLibrary, type LibraryNeed } from "./library-access.js";
 import { hurry, tenantOf } from "./connections.js";
 import { modelId } from "./providers.js";
+import { sendsTo } from "./at-home.js";
 import type { AiRequest } from "./routes.js";
 
 // A library's AI settings (ai-integrations design §2, PXI-2): the opt-in, and
@@ -76,7 +77,7 @@ export async function librarySettings(r: AiRequest): Promise<Response> {
   const unread = used.filter((id) => !acknowledged.includes(id));
   if (b.optedIn && unread.length) {
     return errorResponse("consent_required", "Previews of this library's photos would be sent to these services. Confirm each one.", 409, r.requestId, {
-      connections: unread.map((id) => ({ id, label: l.connections.get(id)!.label, sendsTo: new URL(l.connections.get(id)!.endpoint).host })),
+      connections: unread.map((id) => ({ id, label: l.connections.get(id)!.label, sendsTo: sendsTo(l.connections.get(id)!) })),
     });
   }
   const at = new Date().toISOString();
