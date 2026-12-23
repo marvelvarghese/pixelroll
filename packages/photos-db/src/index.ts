@@ -1,4 +1,4 @@
-export { CONTROL_TABLES, INDEX_TABLES, TenancyError } from "./schema.js";
+export { CONTROL_TABLES, INDEX_TABLES, replicaChecksumKind, TenancyError } from "./schema.js";
 export type { ControlTable, IndexTable, Table } from "./schema.js";
 export { TenantScope } from "./scope.js";
 export type { TenantContext, Where, Condition, Scalar, SelectOptions, ControlScope, IndexScope } from "./scope.js";

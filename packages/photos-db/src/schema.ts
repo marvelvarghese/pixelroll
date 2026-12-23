@@ -72,6 +72,14 @@ export const INDEX_TABLES = {
   storage_file_entry: ["id", "tenant_id", "connection_id", "path", "size", "provider_checksum", "mtime", "seen_at"],
 } as const;
 
+/**
+ * How a copy's checksum is written in photos_replica. Its rule was made before
+ * there was a provider with SHA-1 (Box), and SQLite cannot change a rule in
+ * place. The kind is not needed to check a copy: what the provider says now is
+ * compared with what it said then, which is all an `etag` promises.
+ */
+export const replicaChecksumKind = (kind: string): string => (kind === "sha1" ? "etag" : kind);
+
 export type ControlTable = keyof typeof CONTROL_TABLES;
 export type IndexTable = keyof typeof INDEX_TABLES;
 export type Table = ControlTable | IndexTable;

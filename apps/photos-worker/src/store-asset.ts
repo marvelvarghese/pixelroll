@@ -1,6 +1,6 @@
 import type { UploadedAsset } from "@saas/contracts/photos";
 import { isRawType, isVideoType, typeOf } from "@saas/media";
-import { bucketOf, newId, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { bucketOf, newId, replicaChecksumKind, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { change } from "./changes.js";
 import type { Env } from "./env.js";
@@ -77,7 +77,7 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
       ...stored.copies.map((c) =>
         s.insertStatement("photos_replica", {
           id: newId("rep", now), asset_id: assetId, connection_id: c.connectionId, path: c.path, provider_checksum: c.providerChecksum,
-          checksum_kind: c.checksumKind, sha256, size_bytes: c.sizeBytes, state: "ok", verified_at: now, created_at: now,
+          checksum_kind: replicaChecksumKind(c.checksumKind), sha256, size_bytes: c.sizeBytes, state: "ok", verified_at: now, created_at: now,
         }),
       ),
       s.bucketDelta(libraryId, bucketOf(takenAt), 1),

@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-13
+  title: "Box adapter"
+spec:
+  goal: "A Box account can be connected as photo storage, with the same guarantees as the other providers."
+  affects:
+    - "apps/api-edge/**"
+    - "apps/integrations-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/photos-db/**"
+    - "packages/storage-adapters/**"
+    - "tests/**"
+    - "docs/self-host/**"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "The Box adapter passes the conformance suite, with PixelRoll's folder only and with the whole Box."
+    - "A file over 20 MB goes through an upload session, with a digest for each part and for the whole."
+    - "Connecting needs no scope, names the account, and keeps each new refresh token."
+    - "The access token is sent to box.com only."
+    - "A photo's copy on Box is recorded and scrubbed."
+    - "The conformance suite passes on stage with a test account (open for the owner)."
+  gates: []
