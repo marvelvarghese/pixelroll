@@ -6,6 +6,7 @@ import android.content.Intent
 import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.Sync
+import app.pixelroll.engine.Held
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 
@@ -20,7 +21,7 @@ class DebugSetup : BroadcastReceiver() {
                     "setup" -> {
                         val p = app.prefs
                         p.server = intent.getStringExtra("server")!!
-                        p.session = intent.getStringExtra("session")
+                        p.held = intent.getStringExtra("session")?.let { Held(it) }
                         p.org = intent.getStringExtra("org")
                         p.library = intent.getStringExtra("library")
                         p.email = "asha@example.com"

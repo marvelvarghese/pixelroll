@@ -49,6 +49,7 @@ import app.pixelroll.android.data.LocalThumb
 import app.pixelroll.android.data.Phone
 import app.pixelroll.engine.Api
 import app.pixelroll.engine.ApiError
+import app.pixelroll.engine.Session
 import coil3.compose.AsyncImage
 import java.text.NumberFormat
 import kotlinx.coroutines.CancellationException
@@ -92,10 +93,10 @@ fun SignIn(app: App) {
         step = "code"
     }
     fun finish() = go {
-        val s = app.api.loginComplete(challenge, code.trim())
+        val s = app.api.loginComplete(challenge, code.trim(), App.deviceName(app))
         val p = app.prefs
         // The first requests need the session, and nothing is shown until they are answered.
-        p.session = s.token
+        p.held = Session.held(s, System.currentTimeMillis())
         try {
             val orgs = app.api.organizations()
             val org = orgs.find { it.slug == s.user.lastOrgSlug } ?: orgs.first()

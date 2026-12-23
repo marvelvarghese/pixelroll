@@ -55,6 +55,7 @@ import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.Tile
 import app.pixelroll.engine.Asset
 import app.pixelroll.engine.Safety
+import java.io.IOException
 import coil3.compose.AsyncImage
 import java.time.Instant
 import java.time.ZoneId
@@ -174,11 +175,19 @@ private fun One(app: App, t: Tile, shown: Boolean, grew: (Boolean) -> Unit) {
 /** The phone's own player. It goes on while it loads, by asking for the parts it needs. */
 @Composable
 private fun Movie(app: App, t: Tile) = Box(Modifier.fillMaxSize(), Alignment.Center) {
+    val scope = rememberCoroutineScope()
     AndroidView({ c ->
         VideoView(c).apply {
             val id = t.assetId
-            if (id == null) setVideoURI(Phone.uri(t.localId, true))
-            else setVideoURI(app.api.file(app.prefs.org!!, id, "playback").toUri(), mapOf("Authorization" to "Bearer ${app.prefs.session}"))
+            var used: String? = null
+            fun load(id: String, at: Int) = scope.launch {
+                used = try { app.api.token() } catch (_: IOException) { app.prefs.session }
+                setVideoURI(app.api.file(app.prefs.org ?: return@launch, id, "playback").toUri(), mapOf("Authorization" to "Bearer $used"))
+                if (at > 0) seekTo(at)
+            }
+            if (id == null) setVideoURI(Phone.uri(t.localId, true)) else load(id, 0)
+            // A session lasts an hour and a film may last longer: it goes on with the next one, where it was.
+            setOnErrorListener { _, _, _ -> (id != null && used?.let(app.prefs::over) == true).also { if (it) load(id!!, currentPosition) } }
             setMediaController(MediaController(c).also { it.setAnchorView(this) })
             setOnPreparedListener { start() }
         }

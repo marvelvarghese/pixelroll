@@ -6,6 +6,9 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
 import app.pixelroll.android.BuildConfig
+import app.pixelroll.engine.Held
+import app.pixelroll.engine.Keep
+import app.pixelroll.engine.json
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -16,7 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Who is signed in, and what they chose. The session is sealed with a key that never leaves the phone's Keystore. */
-class Prefs(context: Context) {
+class Prefs(context: Context) : Keep {
     private val p = context.getSharedPreferences("app", Context.MODE_PRIVATE)
     private val changed = MutableStateFlow(0)
     val changes: StateFlow<Int> = changed
@@ -35,10 +38,16 @@ class Prefs(context: Context) {
     var server: String
         get() = p.getString("server", null) ?: BuildConfig.SERVER
         set(v) = put("server", v)
-    @Volatile private var open: String? = null
-    var session: String?
-        get() = open ?: p.getString("session", null)?.let(::unseal)?.also { open = it }
-        set(v) { open = v; put("session", v?.let(::seal)) }
+    @Volatile private var open: Held? = null
+    /** Before there were phones it was the token alone. */
+    var held: Held?
+        @Synchronized get() = open ?: p.getString("session", null)?.let(::unseal)?.let { if (it.startsWith("{")) json.decodeFromString(Held.serializer(), it) else Held(it) }?.also { open = it }
+        @Synchronized set(v) { open = v; put("session", v?.let { seal(json.encodeToString(Held.serializer(), it)) }) }
+    val session: String? get() = held?.token
+    override fun read() = held
+    /** The session it was is over, or about to be, and there is a next one. */
+    fun over(token: String): Boolean = held.let { it != null && (it.token != token || (it.renewal != null && System.currentTimeMillis() >= it.renewAt)) }
+    @Synchronized override fun swap(old: Held, new: Held) = (held == old).also { if (it) held = new }
     var name: String?
         get() = p.getString("name", null)
         set(v) = put("name", v)
@@ -72,6 +81,13 @@ class Prefs(context: Context) {
     var folders: Set<String>
         get() = p.getStringSet("folders", null)?.toSet() ?: emptySet()
         set(v) { p.edit(commit = true) { putStringSet("folders", v) }; changed.value++ }
+    /** A phone's sign-in was copied: the event to tell of, and the last one that was told. */
+    var copied: String?
+        get() = p.getString("copied", null)
+        set(v) { if (v != copied) put("copied", v) }
+    var told: String?
+        get() = p.getString("told", null)
+        set(v) = put("told", v)
     var lastRun: Long
         get() = p.getLong("lastRun", 0)
         set(v) = put("lastRun", v)
@@ -81,10 +97,10 @@ class Prefs(context: Context) {
         set(v) { if (v != trouble) put("trouble", v) }
     val device: String get() = p.getString("device", null) ?: UUID.randomUUID().toString().also { put("device", it) }
 
-    fun signOut() {
-        val keep = server
+    @Synchronized fun signOut() {
+        val keep = mapOf("server" to server, "told" to told)
         open = null
-        p.edit(commit = true) { clear(); putString("server", keep) }
+        p.edit(commit = true) { clear(); keep.forEach { (k, v) -> putString(k, v) } }
         changed.value++
     }
 

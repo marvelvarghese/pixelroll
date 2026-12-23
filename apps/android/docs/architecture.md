@@ -16,7 +16,7 @@ Videos over 200 MB wait for the charger unless "Back up now" was pressed or the 
 
 ## What is kept on the phone
 - One SQLite file: the phone's photos with their checksum and where each is in the library, and a copy of the library from the change feed. All of it can be found again.
-- The session, sealed with a key in Android's Keystore. The phone's own backup is off.
+- The session, sealed with a key in Android's Keystore. With it, from a server that knows phones, the token that renews it: the session is for an hour, `Session.kt` gets the next one, one at a time, and keeps it before it is used. The phone's own backup is off.
 - Keys for a storage are in memory while they are being connected, and nowhere else. The clipboard is emptied after a secret was pasted, and the page cannot be photographed.
 
 ## Rules

@@ -10,6 +10,7 @@ import app.pixelroll.android.data.Db
 import app.pixelroll.android.data.LocalThumb
 import app.pixelroll.android.data.Prefs
 import app.pixelroll.engine.Api
+import app.pixelroll.engine.Session
 import app.pixelroll.engine.httpClient
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -31,7 +32,7 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
     /** Another server means another client: a session is never sent to a server it is not from. */
     @Volatile private var made: Api? = null
     val api: Api
-        get() = made?.takeIf { it.base.toString().trimEnd('/') == prefs.server.trimEnd('/') } ?: Api(prefs.server, http) { prefs.session }.also { made = it }
+        @Synchronized get() = made?.takeIf { it.base.toString().trimEnd('/') == prefs.server.trimEnd('/') } ?: Api(prefs.server, http, Session(prefs.server, http, prefs)).also { made = it }
 
     override fun onCreate() {
         super.onCreate()
@@ -42,11 +43,7 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
 
     /** Pictures come from PixelRoll with the session, and from the phone. The session goes to PixelRoll's address only. */
     override fun newImageLoader(context: PlatformContext): ImageLoader {
-        val pictures = http.newBuilder().addInterceptor { chain ->
-            val r = chain.request()
-            val ours = r.url.host == api.base.host && r.url.port == api.base.port && r.url.scheme == api.base.scheme
-            chain.proceed(prefs.session?.takeIf { ours }?.let { r.newBuilder().header("authorization", "Bearer $it").build() } ?: r)
-        }.build()
+        val pictures = http.newBuilder().addInterceptor { api.signing().intercept(it) }.build()
         return ImageLoader.Builder(context)
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { pictures }))

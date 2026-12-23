@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
@@ -19,6 +20,7 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -59,7 +61,7 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { c: Cancellabl
  * and nowhere else: the requests to a person's own storage are made elsewhere,
  * without it.
  */
-class Api(server: String, val http: OkHttpClient, private val session: () -> String?) {
+class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     val base = server.trimEnd('/').toHttpUrl()
 
     init {
@@ -73,15 +75,41 @@ class Api(server: String, val http: OkHttpClient, private val session: () -> Str
 
     suspend fun <T> raw(method: String, path: String, body: RequestBody? = null, headers: Map<String, String> = emptyMap(), read: (String) -> T): T {
         val request = Request.Builder().url(url(path)).method(method, body ?: if (method in NEEDS_BODY) EMPTY else null)
-        session()?.let { request.header("authorization", "Bearer $it") }
         headers.forEach { (k, v) -> request.header(k, v) }
-        http.newCall(request.build()).await().use { res ->
+        val first = tokens.token(null)
+        var res = http.newCall(request.with(first)).await()
+        if (res.code == 401 && first != null && body?.isOneShot() != true) {
+            val other = try { tokens.token(first) } catch (e: Throwable) { res.close(); throw e }
+            if (other != null && other != first) {
+                res.close()
+                res = http.newCall(request.with(other)).await()
+            }
+        }
+        res.use {
             val text = res.body.string()
             if (res.isSuccessful) return read(text)
             val error = runCatching { json.decodeFromString(Failure.serializer(), text).error }.getOrNull()
             throw ApiError(res.code, error?.code ?: "http_${res.code}", error?.message ?: "The server answered ${res.code}")
         }
     }
+
+    private fun Request.Builder.with(token: String?): Request {
+        if (token != null) header("authorization", "Bearer $token")
+        return build()
+    }
+
+    /** For a client that loads pictures: the session goes with what is asked of this server, and with nothing else. */
+    fun signing() = Interceptor { chain ->
+        val r = chain.request()
+        if (r.url.host != base.host || r.url.port != base.port || r.url.scheme != base.scheme) return@Interceptor chain.proceed(r)
+        val first = runBlocking { tokens.token(null) }
+        val res = chain.proceed(r.newBuilder().with(first))
+        val other = if (res.code == 401 && first != null) runCatching { runBlocking { tokens.token(first) } }.getOrNull() else null
+        if (other == null || other == first) return@Interceptor res
+        res.close()
+        chain.proceed(r.newBuilder().with(other))
+    }
+    suspend fun token(refused: String? = null): String? = tokens.token(refused)
 
     private suspend inline fun <reified T> get(path: String): T = call("GET", path, Envelope.serializer(serializer<T>())).data
     private suspend inline fun <reified T> send(method: String, path: String, body: RequestBody? = null, headers: Map<String, String> = emptyMap()): T =
@@ -90,7 +118,18 @@ class Api(server: String, val http: OkHttpClient, private val session: () -> Str
     // Signing in
 
     suspend fun loginStart(email: String): LoginStarted = send("POST", "/v1/auth/login/start", fields("email" to email))
-    suspend fun loginComplete(challengeId: String, code: String): SignedIn = send("POST", "/v1/auth/login/complete", fields("challengeId" to challengeId, "code" to code))
+    suspend fun loginComplete(challengeId: String, code: String, phone: String): SignedIn {
+        val body = buildJsonObject {
+            put("challengeId", challengeId)
+            put("code", code)
+            put("device", buildJsonObject { put("name", phone); put("kind", "android") })
+        }
+        return send("POST", "/v1/auth/login/complete", body.toString().toRequestBody(JSON))
+    }
+    /** The last time a phone of this account was ended because its sign-in had been copied. No email says so, so the app does. */
+    suspend fun copied(): String? = get<SecurityEvents>("/v1/auth/security-events").securityEvents
+        .firstOrNull { it.eventType == "device.ended" && it.metadata["why"] == JsonPrimitive("copied") }?.id
+    suspend fun renew(token: String): Renewed = send("POST", "/v1/auth/devices:renew", fields("renewalToken" to token))
     suspend fun logout() { raw("POST", "/v1/auth/logout") { } }
     suspend fun providers(): List<Provider> = get<Providers>("/v1/auth/oauth/providers").providers
     suspend fun organizations(): List<Org> = get<Orgs>("/v1/organizations").organizations

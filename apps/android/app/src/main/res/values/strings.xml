@@ -87,6 +87,8 @@
     <string name="battery_settings">Battery settings</string>
     <string name="trouble_access">The app may not see your photos.</string>
     <string name="trouble_signin">Sign in again to go on.</string>
+    <string name="copied">A phone was signed out</string>
+    <string name="copied_more">Someone may have copied its sign-in. It cannot be used any more.</string>
     <string name="trouble_full">Your storage is full.</string>
     <string name="trouble_other">Some did not go. They are tried again.</string>
     <string name="places_missing">Photos go without their place.</string>

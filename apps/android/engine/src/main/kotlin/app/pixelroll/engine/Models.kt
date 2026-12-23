@@ -3,6 +3,7 @@ package app.pixelroll.engine
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 // The shapes of packages/contracts (auth.ts, photos.ts, membership.ts) that the
 // app reads. Only what it uses; a field it does not know is passed over.
@@ -13,7 +14,10 @@ data class LoginStarted(val challengeId: String, val delivery: Delivery? = null)
     /** Stage sends no email and gives the code here. Prod never does. */
     @Serializable data class Delivery(val code: String? = null)
 }
-@Serializable data class SignedIn(val token: String, val expiresAt: String, val user: User)
+@Serializable data class SignedIn(val token: String, val expiresAt: String, val user: User, val renewalToken: String? = null, val deviceId: String? = null)
+@Serializable data class SecurityEvent(val id: String, val eventType: String, val metadata: JsonObject = JsonObject(emptyMap()))
+@Serializable data class SecurityEvents(val securityEvents: List<SecurityEvent> = emptyList())
+@Serializable data class Renewed(val token: String, val renewalToken: String, val deviceId: String)
 @Serializable data class Provider(val id: String, val displayName: String)
 @Serializable data class Providers(val providers: List<Provider>)
 @Serializable data class Org(val id: String, val name: String, val slug: String)
