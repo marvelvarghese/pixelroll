@@ -8,10 +8,10 @@ import { cn } from "@/lib/cn";
 import { appConfig } from "@/lib/app-config";
 import type { Step, StepId } from "./home";
 
-const STEPS: Record<StepId, { icon: LucideIcon; title: string; text: string; action: string; path: string; wait: string }> = {
-  storage: { icon: HardDrive, title: "Connect your first storage", text: "Your photos are kept there. A cloud drive asks you to sign in; a bucket or your own server needs a key.", action: "Choose storage", path: "storage/new", wait: "" },
-  photos: { icon: ImagePlus, title: "Add your first photos", text: "Drop them in the browser, or choose them from a folder.", action: "Add photos", path: "photos", wait: "You can do this once storage is connected." },
-  phone: { icon: Smartphone, title: "Connect your phone", text: "The Immich app for iPhone and Android can back up your camera roll to PixelRoll.", action: "Show me how", path: "immich", wait: "You can do this once storage is connected." },
+const STEPS: Record<StepId, { icon: LucideIcon; title: string; action: string; path: string }> = {
+  storage: { icon: HardDrive, title: "Storage", action: "Choose storage", path: "storage/new" },
+  photos: { icon: ImagePlus, title: "Photos", action: "Add photos", path: "photos" },
+  phone: { icon: Smartphone, title: "Phone", action: "Show me how", path: "immich" },
 };
 
 /** Which steps somebody put away, in this browser (design §5.3). */
@@ -52,26 +52,25 @@ export function FirstSteps({ slug, steps, skipped, onSkip, manage, onAdd, level:
   return (
     <ol className="divide-y">
       {steps.map((s) => {
-        const { icon: Icon, title, text, action, path, wait } = STEPS[s.id];
+        const { icon: Icon, title, action, path } = STEPS[s.id];
         const off = skipped.has(s.id) && s.done !== true;
         // Storage and Immich servers are for whoever runs the workspace.
         const theirs = s.id !== "photos" && !manage;
         return (
-          <li key={s.id} className="flex gap-4 py-5">
-            <span aria-hidden className={cn("mt-0.5 grid h-7 w-7 shrink-0 place-items-center", s.done ? "rounded-full bg-primary text-primary-foreground" : "text-primary", off && "text-muted-foreground")}>
+          <li key={s.id} className="flex items-center gap-4 py-3">
+            <span aria-hidden className={cn("grid h-7 w-7 shrink-0 place-items-center", s.done ? "rounded-full bg-primary text-primary-foreground" : "text-primary", off && "text-muted-foreground")}>
               {s.done ? <Check className="h-4 w-4" strokeWidth={3} /> : <Icon className="h-6 w-6" />}
             </span>
-            <div className="min-w-0 flex-1">
+            <div className="flex min-h-10 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <Heading className="text-lg font-semibold leading-tight tracking-tight">
                 {title}
                 {s.done && <span className="sr-only">: done</span>}
               </Heading>
-              {!s.done && <p className="mt-1 max-w-prose text-sm text-muted-foreground">{text}</p>}
               {!s.done && (
-                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-                  {!off && (s.waits ? <p className="font-medium">{wait}</p> : theirs ? <p className="font-medium">Ask an owner or admin of this workspace to do this.</p> : s.id === "photos" && onAdd ? <Button variant={next === s.id ? "default" : "outline"} onClick={onAdd}>{action}</Button> : <Button asChild variant={next === s.id ? "default" : "outline"}><Link href={`/orgs/${slug}/${path}`}>{action}</Link></Button>)}
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                  {!off && (s.waits ? <p className="text-muted-foreground">After storage</p> : theirs ? <p className="font-medium">Ask an owner or admin</p> : s.id === "photos" && onAdd ? <Button variant={next === s.id ? "default" : "outline"} onClick={onAdd}>{action}</Button> : <Button asChild variant={next === s.id ? "default" : "outline"}><Link href={`/orgs/${slug}/${path}`}>{action}</Link></Button>)}
                   <button type="button" onClick={() => onSkip(s.id)} className="min-h-9 rounded font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    {off ? "Skipped. Put it back" : "Skip for now"}
+                    {off ? "Undo skip" : "Skip"}
                     <span className="sr-only">: {title.toLowerCase()}</span>
                   </button>
                 </div>

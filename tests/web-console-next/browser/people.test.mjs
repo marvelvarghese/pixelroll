@@ -54,14 +54,14 @@ test("somebody without an account opens the link, signs up, joins, and can go be
   await guest.getByRole("button", { name: "Join", exact: true }).click();
   await guest.waitForURL(`${AT}/home`);
   // Storage is there already; photos of their own are not.
-  await guest.getByRole("heading", { name: "Your photos will be here", exact: true }).waitFor();
+  await guest.getByRole("heading", { name: "Now add photos", exact: true }).waitFor();
   const secret = link.split(".").at(-1);
   assert.deepEqual(asked.filter((u) => u.includes(secret)), []);
 
   await guest.getByRole("button", { name: "Workspace: Menon family" }).click();
   await guest.getByRole("menuitem", { name: /mira Your own/ }).click();
   await guest.waitForURL(/\/orgs\/personal-usr-/);
-  await guest.getByRole("heading", { name: "Your photos will be here. Start with storage" }).waitFor();
+  await guest.getByRole("heading", { name: "Start with storage" }).waitFor();
 
   await page.reload();
   await page.getByText("Mira", { exact: true }).first().waitFor();

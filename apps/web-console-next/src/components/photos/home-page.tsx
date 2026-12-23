@@ -77,9 +77,8 @@ export function HomePage({ org, slug }: { org: PublicOrganization; slug: string 
       {fresh ? (
         <section aria-labelledby="start" className="max-w-2xl">
           <h2 id="start" className="text-xl font-semibold tracking-tight sm:text-2xl">
-            {lead.kind === "no_photos" ? "Your photos will be here" : "Your photos will be here. Start with storage"}
+            {lead.kind === "no_photos" ? "Now add photos" : "Start with storage"}
           </h2>
-          <p className="mt-2 text-muted-foreground">{lead.kind === "no_photos" ? "Storage is connected. Add photos from this browser, or let your phone send them." : "PixelRoll keeps your photos on storage that is yours, so it needs some before you can add photos."}</p>
           <div className="mt-3 border-y">
             <FirstSteps slug={slug} steps={steps} skipped={skipped} onSkip={toggle} manage={manage} onAdd={mine.length ? upload.open : undefined} level="h3" />
           </div>
@@ -101,7 +100,7 @@ export function HomePage({ org, slug }: { org: PublicOrganization; slug: string 
                   </Item>
                 ))}
               </ul>
-              {partly && <p className="pt-3 text-sm text-muted-foreground" role="status">There may be more: {partly} could not be read just now.</p>}
+              {partly && <p className="pt-3 text-sm text-muted-foreground" role="status">Could not check {partly}.</p>}
             </section>
           )}
 
@@ -114,7 +113,7 @@ export function HomePage({ org, slug }: { org: PublicOrganization; slug: string 
             ) : recent.error ? (
               <LoadError what="your photos" error={recent.error} onRetry={recent.reload} />
             ) : recent.data ? (
-              <p className="text-muted-foreground">No photos of yours yet. Those of other people show here once they share them with you.</p>
+              <p className="text-muted-foreground">No photos yet.</p>
             ) : (
               <Skeleton role="status" aria-label="Loading" className="aspect-square w-full rounded-none sm:aspect-[8/3]" />
             )}
@@ -130,7 +129,7 @@ export function HomePage({ org, slug }: { org: PublicOrganization; slug: string 
       )}
       {fresh && open.length > 0 && (
         <button type="button" onClick={all} className="min-h-9 rounded text-sm font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          Skip all of these
+          Skip all
         </button>
       )}
     </div>
@@ -138,9 +137,9 @@ export function HomePage({ org, slug }: { org: PublicOrganization; slug: string 
 }
 
 const LEFT = {
-  storage: { icon: HardDrive, title: "No storage is connected", text: "PixelRoll keeps your photos on storage that is yours.", action: "Choose storage", path: "storage/new" },
-  photos: { icon: ImagePlus, title: "You have not added photos yet", text: "Add them from this browser, or let your phone send them.", action: "Add photos", path: "photos" },
-  phone: { icon: Smartphone, title: "No phone is connected", text: "The Immich app can back up your camera roll to PixelRoll.", action: "Show me how", path: "immich" },
+  storage: { icon: HardDrive, title: "No storage is connected", action: "Choose storage", path: "storage/new" },
+  photos: { icon: ImagePlus, title: "No photos yet", action: "Add photos", path: "photos" },
+  phone: { icon: Smartphone, title: "No phone is connected", action: "Show me how", path: "immich" },
 } as const;
 
 function Head({ id, title, href, more }: { id: string; title: string; href: string; more: string }) {
@@ -152,13 +151,13 @@ function Head({ id, title, href, more }: { id: string; title: string; href: stri
   );
 }
 
-function Item({ icon: Icon, tone, title, text, action, href, children }: { icon: typeof HardDrive; tone?: string; title: string; text: string; action?: string; href: string; children?: React.ReactNode }) {
+function Item({ icon: Icon, tone, title, text, action, href, children }: { icon: typeof HardDrive; tone?: string; title: string; text?: string; action?: string; href: string; children?: React.ReactNode }) {
   return (
     <li className="flex gap-3.5 py-3.5 text-sm">
       <Icon className={cn("mt-0.5 h-5 w-5 shrink-0", tone)} aria-hidden />
       <div className="min-w-0">
         <p className="break-words font-semibold">{title}</p>
-        <p className="break-words text-muted-foreground">{text}</p>
+        {text && <p className="break-words text-muted-foreground">{text}</p>}
         {(action || children) && (
           <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
             {action && <Link href={href} className="min-h-6 rounded font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{action}</Link>}
@@ -171,31 +170,31 @@ function Item({ icon: Icon, tone, title, text, action, href, children }: { icon:
 }
 
 function NeedItem({ need, slug, manage }: { need: Need; slug: string; manage: boolean }) {
-  if (need.kind === "invitation") return <Item icon={UserPlus} title="An invitation is about to end" text={`Nobody has used it yet. It works until ${dayHere(need.invitation.expiresAt)}; after that, make a new link.`} action="See people" href={`/orgs/${slug}/people`} />;
+  if (need.kind === "invitation") return <Item icon={UserPlus} title="An invitation is about to end" text={`On ${dayHere(need.invitation.expiresAt)}`} action="See people" href={`/orgs/${slug}/people`} />;
   const { id, label } = need.connection;
-  if (need.kind === "reconnect") return <Item icon={KeyRound} tone="text-destructive-text" title={`${label} needs reconnecting`} text={manage ? "It no longer accepts what PixelRoll signs in with. Nothing new is copied there until then." : "Nothing new is copied there until an owner or admin does that."} {...(manage ? { action: "Reconnect" } : {})} href={`/orgs/${slug}/storage/${id}`} />;
-  return <Item icon={HardDrive} tone="text-warning-text" title={`${label} is nearly full`} text="New photos go to your other storage while that has room." action="See storage" href={`/orgs/${slug}/storage/${id}`} />;
+  if (need.kind === "reconnect") return <Item icon={KeyRound} tone="text-destructive-text" title={`${label} needs reconnecting`} {...(manage ? { action: "Reconnect" } : { text: "Ask an owner or admin." })} href={`/orgs/${slug}/storage/${id}`} />;
+  return <Item icon={HardDrive} tone="text-warning-text" title={`${label} is nearly full`} action="See storage" href={`/orgs/${slug}/storage/${id}`} />;
 }
 
-const scrubbed = (h: StorageHealth | null): string => (h?.lastScrub ? ` The last check began on ${dayHere(h.lastScrub.startedAt)}.` : "");
+const scrubbed = (h: StorageHealth | null): string => (h?.lastScrub ? `Last check: ${dayHere(h.lastScrub.startedAt)}.` : "");
 
 /** What the lead says. Every one of these names only what was counted. */
 function words(lead: Lead, h: StorageHealth | null, stopped: StorageConnection | undefined): { title: string; text: string; tone: "bad" | "warn" | "plain" | "good" } {
   const n = lead.count ?? 0;
-  const why = stopped ? ` ${stopped.label} needs reconnecting.` : "";
+  const why = stopped ? `${stopped.label} needs reconnecting.` : "";
   switch (lead.kind) {
     case "lost":
-      return { title: `${n === 1 ? "photo has" : "photos have"} no good copy`, text: `PixelRoll cannot reach a good copy of ${n === 1 ? "it" : "them"}.${why || " See which, and what can be done."}`, tone: "bad" };
+      return { title: `${n === 1 ? "photo has" : "photos have"} no good copy`, text: why, tone: "bad" };
     case "last_copy":
-      return { title: `${n === 1 ? "photo is down to its last copy" : "photos are down to their last copy"}`, text: `${n === 1 ? "It has" : "They have"} one good copy left, and should have more.${why || " PixelRoll copies them first."}`, tone: "bad" };
+      return { title: `${n === 1 ? "photo is down to its last copy" : "photos are down to their last copy"}`, text: why, tone: "bad" };
     case "missing":
-      return { title: `${n === 1 ? "photo should have another copy" : "photos should have another copy"}`, text: `${n === 1 ? "It has" : "Each has"} two or more.${why}`, tone: "warn" };
+      return { title: `${n === 1 ? "photo should have another copy" : "photos should have another copy"}`, text: why, tone: "warn" };
     case "one_copy":
-      return { title: "Every photo has one copy, on one storage", text: "If that storage fails, there is no other. Add a second one as a backup.", tone: "warn" };
+      return { title: "Every photo has only one copy", text: "", tone: "warn" };
     case "ok":
-      return { title: "Every photo has the copies it should have", text: `No photo is down to its last copy.${scrubbed(h)}`, tone: "good" };
+      return { title: "Every photo has the copies it should have", text: scrubbed(h), tone: "good" };
     default:
-      return { title: "We could not check your copies just now", text: `That does not mean that something is wrong, or that all is well. PixelRoll tries again by itself.${scrubbed(h)}`, tone: "plain" };
+      return { title: "We could not check your copies just now", text: scrubbed(h), tone: "plain" };
   }
 }
 
@@ -205,7 +204,7 @@ function LeadBanner({ lead, health, connections, slug, manage, busy, onAgain }: 
   const stopped = stoppedOf(connections);
   const { title, text, tone } = words(lead, health, stopped);
   const at = `/orgs/${slug}/storage`;
-  const act = lead.kind === "unknown" ? null : lead.kind === "one_copy" ? (manage ? { label: "Add a backup", href: `${at}/new` } : null) : lead.kind === "ok" ? { label: "See the details", href: `${at}/health` } : stopped && manage ? { label: `Reconnect ${stopped.label}`, href: `${at}/${stopped.id}` } : { label: "See the details", href: `${at}/health` };
+  const act = lead.kind === "unknown" ? null : lead.kind === "one_copy" ? (manage ? { label: "Add a backup", href: `${at}/new` } : null) : lead.kind === "ok" ? { label: "Details", href: `${at}/health` } : stopped && manage ? { label: `Reconnect ${stopped.label}`, href: `${at}/${stopped.id}` } : { label: "Details", href: `${at}/health` };
   const urgent = tone === "bad" || lead.kind === "one_copy";
   return (
     <section aria-labelledby="lead" data-testid="lead" data-kind={lead.kind} className={cn("-mx-4 flex flex-wrap items-start gap-x-5 gap-y-3 px-4 py-4 sm:mx-0 sm:items-center sm:rounded-xl sm:px-6", { bad: "bg-destructive/10", warn: "bg-warning/15", plain: "bg-muted", good: "bg-muted" }[tone])}>
@@ -221,7 +220,7 @@ function LeadBanner({ lead, health, connections, slug, manage, busy, onAgain }: 
           {lead.count !== null && lead.count > 0 && <span className="sr-only">{lead.count.toLocaleString("en-US")} </span>}
           {title}
         </h2>
-        <p className="mt-1 break-words text-sm">{text}</p>
+        {text && <p className="mt-1 break-words text-sm">{text}</p>}
       </div>
       {lead.kind === "unknown" ? (
         <Button variant="outline" loading={busy} onClick={onAgain} className="max-sm:w-full">Check again</Button>

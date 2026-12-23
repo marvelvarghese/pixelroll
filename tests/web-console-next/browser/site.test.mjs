@@ -24,7 +24,8 @@ test("a visitor reads the landing page without script, and every link on it lead
   const answer = await page.goto(CONSOLE);
   assert.equal(answer.status(), 200);
   await page.getByRole("heading", { level: 1, name: "All your photos, on storage that is yours" }).waitFor();
-  for (const text of ["Every photo can tell you where it is", "What happens when something goes wrong", "Bring the storage you have", "Open source"]) assert.ok(await page.getByRole("heading", { name: text }).isVisible());
+  for (const text of ["See where every photo is", "For you, or the whole family", "Bring the storage you have"]) assert.ok(await page.getByRole("heading", { name: text }).isVisible());
+  assert.ok(await page.getByText("Google Drive", { exact: true }).isVisible());
   for (const href of await page.locator("a[href^='#']").evaluateAll((all) => all.map((a) => a.getAttribute("href")))) assert.equal(await page.locator(href).count(), 1, href);
   await page.getByRole("link", { name: "Create an account" }).first().click();
   assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, "/login?new");
@@ -40,8 +41,8 @@ test("it says nothing it may not, and asks nobody else for anything", async () =
   assert.deepEqual(asked.filter((u) => !u.startsWith(CONSOLE) && !u.startsWith("data:")), []);
   const words = await page.locator("body").innerText();
   assert.doesNotMatch(words, /encrypt|smart search|home agent|\$|€|customers|trusted by|never lose|certified/i);
-  assert.match(words, /Not affiliated with or endorsed by the Immich project/);
-  assert.match(words, /One place means one copy/);
+  assert.match(words, /Not affiliated with or endorsed by Immich/);
+  assert.match(words, /Connect two, and every photo is kept in both/);
   assert.ok(await page.getByRole("link", { name: "Source code" }).isVisible());
 });
 
@@ -71,18 +72,18 @@ test("somebody new signs up, connects storage, and adds their first photo", asyn
   await page.goto(`${CONSOLE}/login?new`);
   await page.getByRole("heading", { level: 1, name: "Create your account" }).waitFor();
   await signUp(page, `new${Date.now()}@example.com`);
-  await page.getByRole("heading", { name: "Your photos will be here. Start with storage" }).waitFor();
+  await page.getByRole("heading", { name: "Start with storage" }).waitFor();
   // Photos wait for storage, and say so.
   assert.equal(await page.getByRole("button", { name: "Add photos" }).count(), 0);
-  assert.equal(await page.getByText("You can do this once storage is connected.").count(), 2);
+  assert.equal(await page.getByText("After storage").count(), 2);
   await page.getByRole("link", { name: "Choose storage" }).click();
   await page.getByRole("link", { name: "Google Drive", exact: true }).click();
   await page.getByRole("button", { name: "Sign in to Google Drive" }).click();
   await page.getByRole("button", { name: "Add Google Drive" }).click();
   await page.getByRole("heading", { level: 1, name: "Google Drive", exact: true }).waitFor();
   await page.getByRole("link", { name: "Home" }).first().click();
-  await page.getByRole("heading", { name: "Your photos will be here", exact: true }).waitFor();
-  await page.getByRole("heading", { name: /^Connect your first storage ?: done$/ }).waitFor();
+  await page.getByRole("heading", { name: "Now add photos", exact: true }).waitFor();
+  await page.getByRole("heading", { name: /^Storage ?: done$/ }).waitFor();
   const jpeg = await sharp({ create: { width: 800, height: 600, channels: 3, background: "#277" } }).jpeg().toBuffer();
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Add photos" }).click()]);
   await chooser.setFiles({ name: "First.jpg", mimeType: "image/jpeg", buffer: jpeg });
@@ -94,13 +95,13 @@ test("every first step can be skipped, one by one or all, and put back", async (
   const page = await open(browser, { who: null, viewport: PHONE });
   await page.goto(`${CONSOLE}/login?new`);
   await signUp(page, `skip${Date.now()}@example.com`);
-  const skip = page.getByRole("button", { name: /^Skip for now ?: connect your phone$/ });
+  const skip = page.getByRole("button", { name: /^Skip ?: phone$/ });
   await skip.click();
   await page.reload();
-  await page.getByRole("button", { name: /^Skipped\. Put it back ?: connect your phone$/ }).click();
+  await page.getByRole("button", { name: /^Undo skip ?: phone$/ }).click();
   await skip.waitFor();
-  await page.getByRole("button", { name: "Skip all of these" }).click();
-  assert.equal(await page.getByRole("button", { name: /^Skipped\. Put it back/ }).count(), 3);
+  await page.getByRole("button", { name: "Skip all" }).click();
+  assert.equal(await page.getByRole("button", { name: /^Undo skip/ }).count(), 3);
   assert.equal(await page.getByRole("link", { name: "Choose storage" }).count(), 0);
 });
 

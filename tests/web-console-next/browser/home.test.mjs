@@ -45,7 +45,7 @@ const CASES = {
   lost: [(p) => change(p, HEALTH, replicas({ lost: 1, lastCopy: 3 })), /photo has no good copy/, "1"],
   last_copy: [(p) => change(p, HEALTH, replicas({ lastCopy: 1212, underReplicated: 5 })), /photos are down to their last copy/, "1,212"],
   missing: [(p) => change(p, HEALTH, replicas({ underReplicated: 5 })), /photos should have another copy/, "5"],
-  one_copy: [(p) => change(p, CONNECTIONS, (all) => all.filter((c) => c.role === "primary")), /Every photo has one copy, on one storage/, null],
+  one_copy: [(p) => change(p, CONNECTIONS, (all) => all.filter((c) => c.role === "primary")), /Every photo has only one copy/, null],
   unknown: [(p) => change(p, HEALTH, (h) => ({ ...h, status: "degraded", connections: null, replicas: null, repairs: null })), /We could not check your copies just now/, null],
 };
 for (const [kind, [prepare, words, count]] of Object.entries(CASES)) {
@@ -85,7 +85,7 @@ test("each part fails by itself", async () => {
   });
   await page.getByText("Could not load your photos").waitFor();
   await page.getByText("Could not load this day in other years").waitFor();
-  await page.getByText("There may be more: invitations could not be read just now.").waitFor();
+  await page.getByText("Could not check invitations.").waitFor();
   assert.equal(await lead(page).getAttribute("data-kind"), "ok");
   assert.ok(await page.getByText("Family R2").isVisible());
   await check(page, "partly");
@@ -115,7 +115,7 @@ test("without storage it leads to storage; whoever may not add it is told who ca
   assert.equal(await lead(page).count(), 0);
   await check(page, "new");
   const viewer = await visit({ who: "usr_viewer" }, none);
-  await viewer.getByText("Ask an owner or admin of this workspace to do this.").first().waitFor();
+  await viewer.getByText("Ask an owner or admin").first().waitFor();
   assert.equal(await viewer.getByRole("link", { name: "Choose storage" }).count(), 0);
   await check(viewer, "new-viewer");
 });
@@ -125,7 +125,7 @@ test("with storage and no photos it leads to photos", async () => {
     await change(p, BUCKETS, () => []);
     await change(p, RECENT, () => []);
   });
-  await page.getByText("Storage is connected. Add photos from this browser, or let your phone send them.").waitFor();
+  await page.getByRole("heading", { name: "Now add photos" }).waitFor();
   assert.ok(await page.getByRole("button", { name: "Add photos" }).isVisible());
   await check(page, "no-photos");
 });

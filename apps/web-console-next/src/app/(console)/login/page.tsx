@@ -170,16 +170,14 @@ export default function LoginPage() {
           <p className="text-muted-foreground">
             {stage === "code" ? (
               <>
-                It went to <strong className="break-words font-semibold text-foreground">{email.trim()}</strong>. {isNew ? "If you already have an account, it signs you in." : "If you are new here, it makes your account."}
+                Sent to <strong className="break-words font-semibold text-foreground">{email.trim()}</strong>
               </>
-            ) : isNew ? (
-              "We send a code to your email. There is no password to remember."
             ) : (
-              "We send a code to the email you signed up with."
+              "We email you a code. No password."
             )}
           </p>
         </header>
-        {invited && <Notice title="An invitation is waiting for you">Once you are signed in you see who it is from, and can say yes or no.</Notice>}
+        {invited && <Notice title="An invitation is waiting for you" />}
 
         {stage === "email" && oauthProviders.length > 0 && (
           <div className="space-y-2.5">
@@ -189,7 +187,7 @@ export default function LoginPage() {
                 Continue with {p.displayName}
               </Button>
             ))}
-            <p className="flex items-center gap-4 pt-2 text-sm text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">or use your email</p>
+            <p className="flex items-center gap-4 pt-2 text-sm text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">or</p>
           </div>
         )}
 
