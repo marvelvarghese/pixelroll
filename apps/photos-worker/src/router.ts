@@ -1,4 +1,5 @@
 import type { PhotosHealth } from "@saas/contracts/photos";
+import { memberEnded } from "./member-ended.js";
 import { requireMember } from "./access.js";
 import { AI_ROUTES } from "./ai/routes.js";
 import type { Env } from "./env.js";
@@ -100,6 +101,10 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
   // From another Worker of ours; api-edge forwards nothing under this path.
   const media = MEDIA_JOBS_RE.exec(url.pathname);
   if (media) return request.headers.get("x-internal-actor") ? handleMediaJobs(request, bindings, media, requestId) : errorResponse("unauthenticated", "Missing actor", 401, requestId);
+  // From membership-worker, over its binding: nobody is acting here.
+  if (url.pathname.startsWith("/v1/internal/")) {
+    return (await memberEnded(request, env, url.pathname, requestId)) ?? errorResponse("not_found", "Route not found", 404, requestId);
+  }
 
   // Reached only through api-edge, which authenticates and sets the actor.
   const actorId = request.headers.get("x-actor-subject-id");
