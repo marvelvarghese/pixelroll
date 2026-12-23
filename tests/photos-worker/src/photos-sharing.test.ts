@@ -455,7 +455,7 @@ describe("two people on one Immich server", () => {
     const [hers, his] = [await upload(a), await upload(b)];
     expect((await a(`/assets/${hers}`)).status).toBe(200);
     expect(((await (await b(`/assets/${his}`)).json()) as { originalFileName: string }).originalFileName).toBe("\u5bcc\u58eb\u5c71.jpg");
-    expect([(await a(`/assets/${his}`)).status, (await b(`/assets/${hers}`)).status, (await b(`/assets/${hers}/original`)).status]).toEqual([404, 404, 404]);
+    expect([(await a(`/assets/${his}`)).status, (await b(`/assets/${hers}`)).status, (await b(`/assets/${hers}/original`)).status]).toEqual([400, 400, 400]);
     const months = async (app: typeof a) => (await app("/timeline/buckets")).json();
     expect([await months(a), await months(b)]).toEqual([[{ timeBucket: "2023-05-01", count: 1 }], [{ timeBucket: "2023-05-01", count: 1 }]]);
   });

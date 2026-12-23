@@ -4,7 +4,7 @@ import type { AppUser } from "./auth.js";
 import { userUuid } from "./auth.js";
 import { signedIn } from "./groups.js";
 import { bodyOf, ImmichError, immichError, immichJson } from "./http.js";
-import { NativeError, nativeFetch, nativeJson, sending, serverLibraries, uploadLibrary } from "./native.js";
+import { NativeError, nativeFetch, nativeJson, rolesOn, sending, serverLibraries, uploadLibrary } from "./native.js";
 import { on, type ServerRequest } from "./surface.js";
 import { visitFailure, visitFetch, visitorAssets, type Visitor } from "./visitor.js";
 
@@ -17,10 +17,12 @@ export interface FeedAsset {
   geo: { lat: number; lon: number } | null; favourite: boolean; visibility: string; trashedAt: number | null; createdAt: number; updatedAt: number;
   /** The video of a live photo, where it is a file of its own. */
   motionAssetId?: string | null;
+  /** A motion photo in one file: the app asks for its video as if it were a photo of its own (`insideOf`). */
+  motionInside?: boolean;
   /** With one photo or some, not in the feed. */
   tags?: PhotoTag[];
   stack?: { id: string; primaryAssetId: string; count: number } | null;
-  place?: { city: string; state: string | null; country: string } | null;
+  place?: { city: string; state: string | null; country: string; countryName: string } | null;
 }
 
 /** A tag as the app knows it: under another, if that is a tag too. */
@@ -30,7 +32,7 @@ export function tagWire(t: PhotoTag, all: PhotoTag[]) {
   return { id: toImmichId(t.id), ...(parent ? { parentId: toImmichId(parent.id) } : {}), name: parts.at(-1)!, value: t.name, createdAt: t.createdAt, updatedAt: t.createdAt, ...(t.color ? { color: t.color } : {}) };
 }
 
-const iso = (ms: number) => new Date(ms).toISOString();
+export const iso = (ms: number) => new Date(ms).toISOString();
 export const hexToBase64 = (h: string) => btoa(String.fromCharCode(...(h.match(/../g) ?? []).map((x) => parseInt(x, 16))));
 export function base64ToHex(b: string): string | null {
   if (/^[0-9a-f]{40}$/.test(b)) return b;
@@ -43,8 +45,7 @@ export function base64ToHex(b: string): string | null {
 }
 
 /** The camera's local time, as Immich's `localDateTime` (UTC-shaped, local wall clock). */
-const TZ_RE = /^([+-])(\d{2}):(\d{2})$/;
-const MONTH_RE = /^(\d{4}-\d{2})/;
+export const TZ_RE = /^([+-])(\d{2}):(\d{2})$/;
 
 export function localDateTime(takenAt: number, tz: string | null): string {
   const m = tz ? TZ_RE.exec(tz) : null;
@@ -52,12 +53,20 @@ export function localDateTime(takenAt: number, tz: string | null): string {
   return iso(takenAt + offset);
 }
 
+/**
+ * The video inside a motion photo, named as an asset: the photo's own id with
+ * its first bit set, which no id of ours has before the year 6429. Only its
+ * playback can be asked for.
+ */
+export const insideOf = (uuid: string) => `${(parseInt(uuid[0]!, 16) | 8).toString(16)}${uuid.slice(1)}`;
+const holderOf = (uuid: string) => (/^[89a-f]/i.test(uuid) ? `${(parseInt(uuid[0]!, 16) & 7).toString(16)}${uuid.slice(1)}` : null);
+
 export function syncAsset(a: FeedAsset) {
   return {
     id: toImmichId(a.id), ownerId: userUuid(a.ownerId), originalFileName: a.originalName ?? `${a.id}`, thumbhash: null,
     checksum: hexToBase64(a.checksumSha1), fileCreatedAt: iso(a.takenAt), fileModifiedAt: iso(a.takenAt), localDateTime: localDateTime(a.takenAt, a.tz),
     createdAt: iso(a.createdAt), type: a.kind === "video" ? "VIDEO" : "IMAGE", deletedAt: a.trashedAt ? iso(a.trashedAt) : null, isFavorite: a.favourite,
-    visibility: a.visibility, duration: a.durationMs, livePhotoVideoId: a.motionAssetId ? toImmichId(a.motionAssetId) : null, stackId: a.stack ? toImmichId(a.stack.id) : null, libraryId: null, width: a.width, height: a.height, isEdited: false,
+    visibility: a.visibility, duration: a.durationMs, livePhotoVideoId: a.motionAssetId ? toImmichId(a.motionAssetId) : a.motionInside ? insideOf(toImmichId(a.id)) : null, stackId: a.stack ? toImmichId(a.stack.id) : null, libraryId: null, width: a.width, height: a.height, isEdited: false,
   };
 }
 
@@ -69,8 +78,18 @@ export function syncExif(a: FeedAsset) {
     assetId: toImmichId(a.id), make: str("make"), model: str("model"), lensModel: str("lensModel"), exifImageWidth: a.width, exifImageHeight: a.height,
     fileSizeInByte: a.sizeBytes, orientation: x.orientation !== undefined ? String(x.orientation) : null, dateTimeOriginal: iso(a.takenAt), modifyDate: iso(a.takenAt),
     timeZone: a.tz, latitude: a.geo?.lat ?? null, longitude: a.geo?.lon ?? null, fNumber: n("fNumber"), exposureTime: str("exposureTime"), iso: n("iso"),
-    focalLength: n("focalLength"), city: a.place?.city ?? null, state: a.place?.state ?? null, country: a.place?.country ?? null, description: str("description") ?? "", projectionType: null, rating: n("rating"), profileDescription: null, fps: null,
+    focalLength: n("focalLength"), city: a.place?.city ?? null, state: a.place?.state ?? null, country: a.place?.countryName ?? null, description: str("description") ?? "", projectionType: null, rating: n("rating"), profileDescription: null, fps: null,
   };
+}
+
+/** "2023-11-20T01:11:00.5+00:00", as Immich answers a photo's own times. */
+const pgTime = (ms: number) => `${iso(ms).replace(/\.?0*Z$/, "")}+00:00`;
+/** "-07:00" → "UTC-7" */
+function zoneName(tz: string | null): string | null {
+  const m = tz ? TZ_RE.exec(tz) : null;
+  if (!m) return tz;
+  const [h, min] = [Number(m[2]), Number(m[3])];
+  return h || min ? `UTC${m[1]}${h}${min ? `:${m[3]}` : ""}` : "UTC";
 }
 
 export function assetResponse(a: FeedAsset) {
@@ -78,7 +97,7 @@ export function assetResponse(a: FeedAsset) {
   return {
     ...s, updatedAt: iso(a.updatedAt), originalPath: `/library/${s.id}`, originalMimeType: a.mime, isArchived: a.visibility === "archive", isTrashed: a.trashedAt !== null,
     isOffline: false, hasMetadata: true,
-    exifInfo: syncExif(a), tags: (a.tags ?? []).map((t) => tagWire(t, a.tags!)), stack: a.stack ? { id: toImmichId(a.stack.id), primaryAssetId: toImmichId(a.stack.primaryAssetId), assetCount: a.stack.count } : null, people: [], duplicateId: null, owner: undefined,
+    exifInfo: { ...syncExif(a), dateTimeOriginal: pgTime(a.takenAt), modifyDate: pgTime(a.takenAt), timeZone: zoneName(a.tz) }, tags: (a.tags ?? []).map((t) => tagWire(t, a.tags!)), stack: a.stack ? { id: toImmichId(a.stack.id), primaryAssetId: toImmichId(a.stack.primaryAssetId), assetCount: a.stack.count } : null, people: [], duplicateId: null, owner: undefined,
   };
 }
 
@@ -103,7 +122,8 @@ export async function viewAssets(r: ServerRequest, u: AppUser, ids: string[]): P
   const out = new Map<string, FeedAsset>();
   for (let i = 0; i < ids.length; i += 500) {
     const { assets } = await nativeJson<{ assets: Record<string, FeedAsset> }>(r, u, "/photos/assets:view", sending("POST", { assetIds: ids.slice(i, i + 500) }));
-    for (const [id, a] of Object.entries(assets)) out.set(id, a);
+    // The locked folder asks for a PIN, which this gateway has none of yet.
+    for (const [id, a] of Object.entries(assets)) if (a.visibility !== "locked") out.set(id, a);
   }
   return out;
 }
@@ -187,9 +207,18 @@ on(
       const v = form.get(field);
       if (typeof v === "string" && v) headers[header] = v;
     }
+    const visibility = form.get("visibility");
+    if (visibility === "locked") throw new ImmichError(400, "The locked folder is only in PixelRoll's web app");
+    const video = form.get("livePhotoVideoId");
+    if (typeof video === "string" && video) {
+      const id = fromImmichId(video, "ast");
+      if (!id) throw new ImmichError(400, "livePhotoVideoId: an asset id");
+      headers["x-pixelroll-live-video"] = id;
+    }
     const res = await nativeFetch(r, u, `/photos/libraries/${lib}/assets`, { method: "POST", body: file.stream(), headers, duplex: "half" } as RequestInit);
     const body = (await res.json().catch(() => null)) as { data?: { asset: { id: string }; duplicate: boolean }; error?: { code?: string; message?: string } } | null;
     if (!res.ok || !body?.data) throw new NativeError(res.status, body?.error?.code ?? "upstream_error", body?.error?.message);
+    if (visibility === "archive" && !body.data.duplicate) await nativeJson(r, u, "/photos/assets:update", sending("POST", { assetIds: [body.data.asset.id], visibility }));
     return uploadResponse(body.data);
   }, async (r, v) => {
     const { file, headers } = await uploaded(r);
@@ -236,18 +265,26 @@ async function visitorFile(r: ServerRequest, v: Visitor, part: "thumbnail" | "pr
   const res = await visitFetch(r, v, `/assets/${id}/${part}`, range ? { headers: { range } } : {});
   if (!res.ok) throw await visitFailure(res);
   const headers = new Headers({ "cache-control": "private, max-age=600", "x-robots-tag": "noindex, nofollow" });
-  for (const h of ["content-type", "content-length", "content-range", "accept-ranges", "content-disposition"]) if (res.headers.has(h)) headers.set(h, res.headers.get(h)!);
+  for (const h of FILE_HEADERS) if (res.headers.has(h)) headers.set(h, res.headers.get(h)!);
   return new Response(res.body, { status: res.status, headers });
 }
 
-async function assetFile(r: ServerRequest, u: AppUser, kind: Kind): Promise<Response> {
-  const a = await getAsset(r, u, r.params.id!);
-  if (!a) return immichError(404, "Asset not found");
-  const part = partOf(r, kind);
-  let res = await nativeFetch(r, u, `/photos/assets/${a.id}/${part}`);
-  if (res.status === 404 && part !== "original") res = await nativeFetch(r, u, `/photos/assets/${a.id}/original`);
+/** What a player or a download needs to know of a file. */
+const FILE_HEADERS = ["content-type", "content-length", "content-range", "accept-ranges", "content-disposition"];
+
+async function assetFile(r: ServerRequest, u: AppUser, part: "thumbnail" | "preview" | "original" | "playback"): Promise<Response> {
+  const holder = part === "playback" ? holderOf(r.params.id!) : null;
+  const a = await getAsset(r, u, holder ?? r.params.id!);
+  if (!a || (holder && !a.motionInside)) throw new ImmichError(400, `Not found or no asset.${part === "original" ? "download" : "view"} access`);
+  const range = r.request.headers.get("range");
+  const get = (p: string) => nativeFetch(r, u, `/photos/assets/${a.id}/${p}`, range ? { headers: { range } } : {});
+  let res = await get(holder ? "motion" : part);
+  if (res.status === 404 && part !== "original" && !holder) res = await get("original");
+  if (res.status === 416) return new Response(null, { status: 416, headers: { "content-range": res.headers.get("content-range") ?? "bytes */*" } });
   if (!res.ok) return immichError(res.status === 404 ? 404 : 502, "No copy of this photo is reachable right now");
-  return new Response(res.body, { headers: { "content-type": res.headers.get("content-type") ?? "application/octet-stream", "cache-control": "private, max-age=86400" } });
+  const headers = new Headers({ "cache-control": "private, max-age=86400", "content-type": "application/octet-stream" });
+  for (const h of FILE_HEADERS) if (res.headers.has(h)) headers.set(h, res.headers.get(h)!);
+  return new Response(res.body, { status: res.status, headers });
 }
 
 on(
@@ -255,95 +292,96 @@ on(
   "/assets/{id}",
   signedIn(async (r, u) => {
     const a = await getAsset(r, u, r.params.id!);
-    return a ? assetResponse(a) : immichError(404, "Asset not found");
+    if (!a) throw new ImmichError(400, "Not found or no asset.read access");
+    return assetResponse(a);
   }, async (r, v) => {
     const a = (await visitorAssets(r, v)).find((x) => toImmichId(x.id) === r.params.id);
     if (!a) throw new ImmichError(400, "Not found or no asset.read access");
     return visitorAsset(v, a);
   }),
 );
-on("GET", "/assets/{id}/thumbnail", signedIn((r, u) => assetFile(r, u, "thumbnail"), (r, v) => visitorFile(r, v, partOf(r, "thumbnail"))));
+on("GET", "/assets/{id}/thumbnail", signedIn((r, u) => assetFile(r, u, partOf(r, "thumbnail")), (r, v) => visitorFile(r, v, partOf(r, "thumbnail"))));
 on("GET", "/assets/{id}/original", signedIn((r, u) => assetFile(r, u, "original"), (r, v) => visitorFile(r, v, "original")));
-on("GET", "/assets/{id}/video/playback", signedIn((r, u) => assetFile(r, u, "original"), (r, v) => visitorFile(r, v, "playback")));
+on("GET", "/assets/{id}/video/playback", signedIn((r, u) => assetFile(r, u, "playback"), (r, v) => visitorFile(r, v, "playback")));
 
-// ── timeline ────────────────────────────────────────────────────────────────
+// ── changes ─────────────────────────────────────────────────────────────────
 
-/** The month a photo is under: the one it was where it was taken. */
-const monthOf = (a: FeedAsset) => localDateTime(a.takenAt, a.tz).slice(0, 7);
-const bucketsWire = (months: Map<string, number>) => [...months].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([b, count]) => ({ timeBucket: `${b}-01`, count }));
+/** "-07:00" of a time as given, or of a zone's name at that time. */
+function offsetOf(at: number, zone: string | undefined): string | null {
+  if (zone === undefined) return null;
+  const fixed = /^(?:UTC|GMT)?([+-])(\d{1,2})(?::?(\d{2}))?$/i.exec(zone);
+  if (fixed) return `${fixed[1]}${fixed[2]!.padStart(2, "0")}:${fixed[3] ?? "00"}`;
+  if (/^(utc|gmt|z)$/i.test(zone)) return "+00:00";
+  try {
+    const name = new Intl.DateTimeFormat("en", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(at).find((p) => p.type === "timeZoneName")!.value;
+    return name.slice(3) || "+00:00";
+  } catch {
+    throw new ImmichError(400, "timeZone: a time zone");
+  }
+}
+const withOffset = (at: number, offset: string) => localDateTime(at, offset).replace("Z", offset);
 
-function bucketWire(assets: FeedAsset[]): Response {
-  return immichJson({
-    id: assets.map((a) => toImmichId(a.id)),
-    ownerId: assets.map((a) => userUuid(a.ownerId)),
-    isImage: assets.map((a) => a.kind !== "video"),
-    isFavorite: assets.map((a) => a.favourite),
-    isTrashed: assets.map((a) => a.trashedAt !== null),
-    visibility: assets.map((a) => a.visibility),
-    fileCreatedAt: assets.map((a) => iso(a.takenAt)),
-    createdAt: assets.map((a) => iso(a.createdAt)),
-    localOffsetHours: assets.map((a) => {
-      const m = a.tz ? TZ_RE.exec(a.tz) : null;
-      return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) + Number(m[3]) / 60) : 0;
-    }),
-    duration: assets.map((a) => (a.durationMs ? String(a.durationMs) : null)),
-    ratio: assets.map((a) => (a.width && a.height ? a.width / a.height : 1)),
-    thumbhash: assets.map(() => null),
-    livePhotoVideoId: assets.map(() => null),
-    projectionType: assets.map(() => null),
-    latitude: assets.map((a) => a.geo?.lat ?? null),
-    longitude: assets.map((a) => a.geo?.lon ?? null),
-    city: assets.map(() => null),
-    country: assets.map(() => null),
-  });
+/** Immich's changes as the native API's. */
+function changesOf(b: Record<string, unknown>): Record<string, unknown> {
+  if (b.visibility === "locked") throw new ImmichError(400, "The locked folder is only in PixelRoll's web app");
+  if (b.rating === -1) throw new ImmichError(400, "rating: PixelRoll has 1 to 5 stars, or none");
+  if ((b.latitude === undefined) !== (b.longitude === undefined)) throw new ImmichError(400, "Latitude and longitude must be provided together");
+  const out: Record<string, unknown> = {};
+  if (b.isFavorite !== undefined) out.favourite = b.isFavorite;
+  if (b.visibility !== undefined && b.visibility !== "hidden") out.visibility = b.visibility;
+  if (b.description !== undefined) out.description = b.description || null;
+  if (b.rating !== undefined) out.rating = b.rating;
+  if (b.latitude !== undefined) out.place = b.latitude === null ? null : { lat: b.latitude, lon: b.longitude };
+  if (b.dateTimeOriginal !== undefined) {
+    const at = Date.parse(String(b.dateTimeOriginal));
+    if (!Number.isFinite(at)) throw new ImmichError(400, "dateTimeOriginal: a date and time");
+    const zone = /(Z|[+-]\d{2}:\d{2})$/.exec(String(b.dateTimeOriginal))?.[1];
+    out.takenAt = withOffset(at, offsetOf(at, (b.timeZone as string | undefined) ?? (zone === "Z" ? "UTC" : zone)) ?? "+00:00");
+  }
+  return out;
 }
 
-on(
-  "GET",
-  "/timeline/buckets",
-  signedIn(async (r, u) => {
-    const out = new Map<string, number>();
-    for (const lib of await serverLibraries(r, u)) {
-      for (const b of await nativeJson<{ bucket: string; count: number }[]>(r, u, `/photos/libraries/${lib}/buckets`)) out.set(b.bucket, (out.get(b.bucket) ?? 0) + b.count);
-    }
-    return bucketsWire(out);
-  }, async (r, v) => {
-    const out = new Map<string, number>();
-    for (const a of await visitorAssets(r, v)) out.set(monthOf(asFeed(v, a)), (out.get(monthOf(asFeed(v, a))) ?? 0) + 1);
-    return bucketsWire(out);
-  }),
-);
+/** Makes a change to these photos, all of which must be this person's to change. */
+async function change(r: ServerRequest, u: AppUser, ids: string[], patch: Record<string, unknown>): Promise<void> {
+  if (Object.keys(patch).length === 0) return;
+  const words = ["takenAt", "place", "description", "rating"].some((k) => patch[k] !== undefined);
+  for (const some of chunks(ids, words ? 100 : 500)) await nativeJson(r, u, "/photos/assets:update", sending("POST", { assetIds: some, ...patch }));
+}
 
-on(
-  "GET",
-  "/timeline/bucket",
-  signedIn(async (r, u) => {
-    const tb = r.url.searchParams.get("timeBucket") ?? "";
-    const month = MONTH_RE.exec(tb)?.[1];
-    if (!month) return immichError(400, "timeBucket is required");
-    const ids: string[] = [];
-    for (const lib of await serverLibraries(r, u)) {
-      let cursor: string | undefined;
-      do {
-        const res = await nativeFetch(r, u, `/photos/libraries/${lib}/buckets/${month}${cursor ? `?cursor=${cursor}` : ""}`);
-        const page = (await res.json()) as { data: { id: string }[]; meta: { cursor: string | null } };
-        ids.push(...page.data.map((a) => a.id));
-        cursor = page.meta.cursor ?? undefined;
-      } while (cursor && ids.length < 5000);
+/** The photos named, if this person may change every one. */
+async function changeable(r: ServerRequest, u: AppUser, ids: string[]): Promise<Map<string, FeedAsset>> {
+  const [seen, roles] = await Promise.all([viewAssets(r, u, ids), rolesOn(r, u)]);
+  const may = (a: FeedAsset | undefined) => a && (roles.get(a.libraryId) ?? "viewer") !== "viewer";
+  if (ids.some((id) => !may(seen.get(id)))) throw new ImmichError(400, "Not found or no asset.update access");
+  return seen;
+}
+
+on("PATCH", "/assets", signedIn(async (r, u) => {
+  const b = await bodyOf(r.request);
+  const ids = [...new Set(assetIdsOf(b.ids))];
+  const seen = await changeable(r, u, ids);
+  const patch = changesOf(b);
+  if (b.dateTimeRelative !== undefined || (b.timeZone !== undefined && b.dateTimeOriginal === undefined)) {
+    const by = Number(b.dateTimeRelative ?? 0);
+    if (!Number.isInteger(by)) throw new ImmichError(400, "dateTimeRelative: minutes");
+    if (ids.length > 200) throw new ImmichError(400, "Move the times of up to 200 photos at once");
+    // Each has a time of its own.
+    for (const id of ids) {
+      const a = seen.get(id)!;
+      const at = a.takenAt + by * 60_000;
+      await change(r, u, [id], { ...patch, takenAt: withOffset(at, offsetOf(at, b.timeZone as string | undefined) ?? a.tz ?? "+00:00") });
     }
-    const assets: FeedAsset[] = [];
-    const libs = await serverLibraries(r, u);
-    for (let i = 0; i < ids.length; i += 100) {
-      for (const lib of libs) {
-        const v = await nativeJson<{ assets: Record<string, FeedAsset> }>(r, u, `/photos/libraries/${lib}/assets:view?ids=${ids.slice(i, i + 100).join(",")}`);
-        assets.push(...Object.values(v.assets));
-      }
-    }
-    assets.sort((a, b) => b.takenAt - a.takenAt);
-    return bucketWire(assets);
-  }, async (r, v) => {
-    const month = MONTH_RE.exec(r.url.searchParams.get("timeBucket") ?? "")?.[1];
-    if (!month) throw new ImmichError(400, "timeBucket is required");
-    return bucketWire((await visitorAssets(r, v)).map((a) => asFeed(v, a)).filter((a) => monthOf(a) === month));
-  }),
-);
+    return;
+  }
+  await change(r, u, ids, patch);
+}));
+
+on("PATCH", "/assets/{id}", signedIn(async (r, u) => {
+  const id = fromImmichId(r.params.id!, "ast");
+  if (!id) throw new ImmichError(400, "Not found or no asset.update access");
+  const a = (await changeable(r, u, [id])).get(id)!;
+  const b = await bodyOf(r.request);
+  if (b.livePhotoVideoId !== undefined && b.livePhotoVideoId !== syncAsset(a).livePhotoVideoId) throw new ImmichError(400, "PixelRoll pairs live photos itself, when they are uploaded");
+  await change(r, u, [id], changesOf(b));
+  return assetResponse((await viewAssets(r, u, [id])).get(id)!);
+}));

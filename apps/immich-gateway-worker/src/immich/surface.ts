@@ -95,7 +95,8 @@ async function serve(request: Request, env: Env, found: Found, path: string): Pr
   const url = new URL(request.url);
   if (!found) return immichError(404, "No such server");
   if (found.server.state === "paused") return immichError(503, "This server is paused. Ask its owner to resume it.", { "retry-after": "3600" });
-  const hit = find(request.method, path);
+  // A slash at the end names the same thing.
+  const hit = find(request.method, path.replace(/(?<=.)\/$/, ""));
   if (!hit) return immichError(404, `Cannot ${request.method} /api${path}`);
   const { op, handler } = hit.route;
   try {

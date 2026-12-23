@@ -83,8 +83,8 @@ on("GET", "/server/about", (r) => {
 
 const features = (oauth: boolean) => ({
   configFile: false, duplicateDetection: false, email: false, facialRecognition: false, importFaces: false, map: false,
-  oauth, oauthAutoLaunch: false, ocr: false, passwordLogin: true, realtimeTranscoding: false, reverseGeocoding: false,
-  search: false, sidecar: false, smartSearch: false, trash: true,
+  oauth, oauthAutoLaunch: false, ocr: false, passwordLogin: true, realtimeTranscoding: false, reverseGeocoding: true,
+  search: true, sidecar: false, smartSearch: false, trash: true,
 });
 on("GET", "/server/features", () => immichJson(features(true)));
 
@@ -100,17 +100,6 @@ on("GET", "/server/media-types", () =>
     image: [".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".avif", ".gif", ".tif", ".tiff"],
     video: [".mp4", ".mov"],
     sidecar: [],
-  }),
-);
-
-on(
-  "GET",
-  "/server/storage",
-  signedIn(() => {
-    // The library's storage is the user's own connections; report a generous
-    // figure until per-connection quotas are read (placement epic).
-    const size = 1024 ** 4;
-    return immichJson({ diskAvailable: "1 TiB", diskAvailableRaw: size, diskSize: "1 TiB", diskSizeRaw: size, diskUsagePercentage: 0, diskUse: "0 B", diskUseRaw: 0 });
   }),
 );
 
@@ -227,14 +216,14 @@ on(
       cast: { gCastEnabled: false },
       download: { archiveSize: 4 * 1024 ** 3, includeEmbeddedVideos: false },
       emailNotifications: { albumInvite: false, albumUpdate: false, enabled: false },
-      folders: { enabled: false, sidebarWeb: false },
-      memories: { duration: 5, enabled: false, sidebarWeb: false },
+      folders: { enabled: true, sidebarWeb: false },
+      memories: { duration: 5, enabled: true, sidebarWeb: false },
       people: { enabled: false, sidebarWeb: false, updateStrategy: "self" },
       purchase: { hideBuyButtonUntil: "2100-01-01T00:00:00.000Z", showSupportBadge: false },
-      ratings: { enabled: false },
+      ratings: { enabled: true },
       recentlyAdded: { sidebarWeb: false },
-      sharedLinks: { enabled: false, sidebarWeb: false },
-      tags: { enabled: false, sidebarWeb: false },
+      sharedLinks: { enabled: true, sidebarWeb: false },
+      tags: { enabled: true, sidebarWeb: false },
     }),
   ),
 );

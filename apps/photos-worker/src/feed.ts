@@ -1,4 +1,5 @@
 import type { PhotoAsset, PhotoTag } from "@saas/contracts/photos";
+import { countryName } from "@saas/places";
 import { indexScope, readableAssets, resolveTenant } from "@saas/photos-db";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
@@ -50,6 +51,8 @@ export interface FeedAsset {
   deviceId: string | null;
   /** The video of a live photo, when it is an asset of its own (hidden from the timeline). */
   motionAssetId: string | null;
+  /** A motion photo in one file: its video is a part of it. */
+  motionInside: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -68,7 +71,7 @@ export function feedAsset(r: AssetRow, media?: MediaRow): FeedAsset {
     exif: r.exif ? (JSON.parse(r.exif) as Record<string, unknown>) : null,
     geo: r.geo_lat !== null && r.geo_lon !== null ? { lat: r.geo_lat, lon: r.geo_lon } : null,
     favourite: r.favourite === 1, visibility: r.visibility, trashedAt: r.trashed_at, deviceAssetId: r.device_asset_id, deviceId: r.device_id,
-    motionAssetId: media?.motion_asset_id ?? null,
+    motionAssetId: media?.motion_asset_id ?? null, motionInside: !media?.motion_asset_id && Boolean(media?.motion_length),
     createdAt: r.created_at, updatedAt: r.updated_at,
   };
 }
@@ -171,7 +174,7 @@ export interface FullAsset extends FeedAsset {
   /** The tags this person gave it. */
   tags: PhotoTag[];
   stack: PhotoAsset["stack"];
-  place: { city: string; state: string | null; country: string } | null;
+  place: { city: string; state: string | null; country: string; countryName: string } | null;
 }
 
 /**
@@ -190,7 +193,7 @@ export async function fullViews(o: Opened, rows: AssetRow[]): Promise<FullAsset[
     s.select<{ asset_id: string; tag_id: string }>("photos_asset_tag", { asset_id: { in: ids } }, { columns: ["asset_id", "tag_id"] }),
   ]);
   const tags = new Map(tagged.length ? (await s.select<TagRow>("photos_tag", { owner_id: viewer.userId, id: { in: [...new Set(tagged.map((t) => t.tag_id))] } })).map((t) => [t.id, tagWire(t)]) : []);
-  const place = new Map(places.map(({ asset_id, ...p }) => [asset_id, p]));
+  const place = new Map(places.map(({ asset_id, ...p }) => [asset_id, { ...p, countryName: countryName(p.country) }]));
   return rows.map((r) => ({
     ...feedAsset(r, media.get(r.id)),
     place: place.get(r.id) ?? null,

@@ -75,6 +75,8 @@ async function elsewhere(method: string, path: string, body: () => Promise<Recor
   if (method === "POST" && path === "/auth/admin-sign-up") return Response.json(adminWire(await join(await body(), true)), { status: 201 });
   if (method === "POST" && path === "/admin/users") return Response.json(adminWire(await join(await body(), false)), { status: 201 });
   if (method === "POST" && path === "/system-metadata/admin-onboarding") return new Response(null, { status: 204 });
+  // People come with the AI epic. The asset tests make one before anything else; here they get one that nothing shows.
+  if (method === "POST" && path === "/people") return Response.json({ id: crypto.randomUUID(), name: "", birthDate: null, thumbnailPath: "", isHidden: false }, { status: 201 });
   const one = /^\/admin\/users\/([0-9a-f-]{36})$/.exec(path);
   if (one && method === "DELETE") {
     const p = world.people.get(userOf(one[1]!));
@@ -90,12 +92,14 @@ const TABLES: Record<string, string[]> = { api_key: ["immich_api_key"], session:
 /** Those that are in the index. */
 const INDEX_TABLES: Record<string, string[]> = { tag: ["photos_asset_tag", "photos_tag"] };
 async function sql(text: string): Promise<Response> {
+  if (/^(INSERT INTO asset_face|UPDATE "person") /.test(text)) return Response.json({ ok: true });
   const tables = [...(/TRUNCATE (.+?) CASCADE/.exec(text)?.[1] ?? "").matchAll(/"(\w+)"/g)].map((m) => m[1]!);
   if (tables.length === 0) return Response.json({ message: "unknown SQL" }, { status: 400 });
   if (tables.includes("user")) {
     await pipeline;
     world = await make();
     events.length = 0;
+    heard = {};
     return Response.json({ ok: true });
   }
   if (tables.some((t) => !TABLES[t] && !INDEX_TABLES[t])) return Response.json({ message: "unknown table" }, { status: 400 });
@@ -117,11 +121,29 @@ function settle(): Promise<unknown> {
   return pipeline;
 }
 
+/** What the change feed says happened to photos since last asked, as Immich's own events. */
+let heard: Record<string, number> = {};
+async function listen(): Promise<void> {
+  const { toImmichId } = await import("@saas/contracts/immich-ids");
+  const env = world.env as unknown as Record<string, D1Database>;
+  for (const db of ["DB_IDX_00", "DB_IDX_01", "DB_IDX_02", "DB_IDX_03"]) {
+    const rows = await env[db]!.prepare("SELECT c.seq, c.entity_id AS id, c.op, a.visibility FROM photos_change c LEFT JOIN photos_asset a ON a.id = c.entity_id WHERE c.entity = 'asset' AND c.seq > ? ORDER BY c.seq").bind(heard[db] ?? 0).all<{ seq: number; id: string; op: string; visibility: string | null }>();
+    for (const x of rows.results) {
+      heard[db] = x.seq;
+      const id = toImmichId(x.id);
+      if (x.op === "delete") events.push({ event: "on_asset_delete", data: id, to: "*" });
+      else if (x.visibility === "hidden") events.push({ event: "on_asset_hidden", data: id, to: "*" });
+      else events.push({ event: "on_asset_update", data: { id }, to: "*" });
+    }
+  }
+}
+
 async function handle(request: Request): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/__test/sql") return sql(((await request.json()) as { sql: string }).sql);
   if (url.pathname === "/__test/events") {
     await settle();
+    await listen();
     const since = url.searchParams.get("since");
     const from = since === "now" ? events.length : Number(since);
     return Response.json({ events: events.slice(from), cursor: events.length });

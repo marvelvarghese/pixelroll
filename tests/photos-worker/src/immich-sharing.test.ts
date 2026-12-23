@@ -51,7 +51,7 @@ describe("albums", () => {
     // A viewer looks: the photo too, but not who likes it.
     expect((await ann<Album>(`/albums/${album.id}`)).body.assetCount).toBe(1);
     expect((await ann(`/assets/${mine}`)).body).toMatchObject({ id: mine, isFavorite: false, ownerId: uuidOf(OWNER) });
-    expect((await ben(`/assets/${mine}`)).status).toBe(404);
+    expect((await ben(`/assets/${mine}`)).status).toBe(400);
     expect((await ann<Msg>(`/albums/${album.id}/assets`, put({ ids: [hers] }))).body.message).toBe("Not found or no albumAsset.create access");
     expect((await ann<Msg>(`/albums/${album.id}/assets`, del({ ids: [mine] }))).body.message).toBe("Not found or no albumAsset.delete access");
     // She cannot make herself an editor.
@@ -66,7 +66,7 @@ describe("albums", () => {
     // Off the album, she sees neither it nor its photos, at once.
     expect((await owner(`/albums/${album.id}/user/${uuidOf(ANN)}`, del())).status).toBe(204);
     expect((await ann(`/albums/${album.id}`)).status).toBe(400);
-    expect((await ann(`/assets/${mine}`)).status).toBe(404);
+    expect((await ann(`/assets/${mine}`)).status).toBe(400);
   });
 
   it("shares only with people of the server", async () => {
@@ -89,7 +89,7 @@ describe("albums", () => {
     expect((await w.app("club", family, "/albums")).status).toBe(401);
     expect((await w.app("family", club, "/albums")).status).toBe(401);
     expect((await clb(`/assets/${there}`)).status).toBe(200);
-    expect((await fam(`/assets/${there}`)).status).toBe(404);
+    expect((await fam(`/assets/${there}`)).status).toBe(400);
     expect((await fam<Msg>("/shared-links", post({ type: "INDIVIDUAL", assetIds: [there] }))).body.message).toBe("Not found or no asset.share access");
     const album = (await fam<Album>("/albums", post({ albumName: "a", assetIds: [here] }))).body;
     expect((await fam(`/albums/${album.id}/assets`, put({ ids: [there] }))).body).toEqual([{ id: there, success: false, error: "no_permission" }]);
@@ -259,6 +259,6 @@ describe("deleting photos in the app", () => {
     expect((await ann("/assets", del({ ids: [hers] }))).status).toBe(204);
     expect((await ann(`/assets/${hers}`)).body).toMatchObject({ isTrashed: true });
     expect((await ann("/assets", del({ ids: [hers], force: true }))).status).toBe(204);
-    expect((await ann(`/assets/${hers}`)).status).toBe(404);
+    expect((await ann(`/assets/${hers}`)).status).toBe(400);
   });
 });

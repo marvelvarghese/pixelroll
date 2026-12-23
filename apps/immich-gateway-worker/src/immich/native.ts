@@ -90,6 +90,9 @@ export async function uploadLibrary(r: ServerRequest, u: AppUser): Promise<strin
   return (await rolesHere(r, u)).find(([, role]) => role !== "viewer")?.[0] ?? null;
 }
 
+/** The server's libraries this person is in, and as what. */
+export const rolesOn = async (r: ServerRequest, u: AppUser) => new Map(await rolesHere(r, u));
+
 async function rolesHere(r: ServerRequest, u: AppUser): Promise<[string, LibraryRole][]> {
   const [on, viewer] = await Promise.all([librariesOn(r), viewerOf(r.env, r.ctx, u.userId)]);
   const rank = { owner: 0, editor: 1, viewer: 2 };

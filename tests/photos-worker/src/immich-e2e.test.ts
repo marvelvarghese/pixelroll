@@ -195,7 +195,7 @@ describe("the Immich app, end to end through the gateway", () => {
     // No pipeline has run in this test, so the thumbnail falls back to the original's bytes.
     const thumb = await app(`/assets/${created.id}/thumbnail?size=thumbnail`, { headers: auth });
     expect(new Uint8Array(await thumb.arrayBuffer())).toEqual(photo);
-    expect((await app(`/assets/00000000-0000-0000-0000-000000000000`, { headers: auth })).status).toBe(404);
+    expect((await app(`/assets/00000000-0000-0000-0000-000000000000`, { headers: auth })).status).toBe(400);
 
     const buckets_ = await json<Record<string, unknown>[]>(await app("/timeline/buckets", { headers: auth }));
     expect(buckets_).toEqual([{ timeBucket: "2023-05-01", count: 1 }]);

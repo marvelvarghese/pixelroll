@@ -26,7 +26,7 @@ describe("several virtual servers in one workspace", () => {
     expect(await w.run()).toEqual([]);
     for (const [slug, token, here, there] of [["family", f, mine, hers], ["club", c, hers, mine]] as const) {
       expect((await w.app(slug, token, `/assets/${here}`)).status).toBe(200);
-      for (const part of ["", "/thumbnail", "/original"]) expect((await w.app(slug, token, `/assets/${there}${part}`)).status).toBe(404);
+      for (const part of ["", "/thumbnail", "/original"]) expect((await w.app(slug, token, `/assets/${there}${part}`)).status).toBe(400);
       const bucket = await w.app<{ id: string[] }>(slug, token, "/timeline/bucket?timeBucket=2023-05-01");
       expect(bucket.body.id).toEqual([here]);
       expect((await w.app<{ count: number }[]>(slug, token, "/timeline/buckets")).body.map((b) => b.count)).toEqual([1]);
@@ -64,7 +64,7 @@ describe("several virtual servers in one workspace", () => {
     const id = await w.backUp("family", token);
     const r = await w.platform<Server>(OWNER, `/${w.family.id}`, "PATCH", { libraryIds: [w.anns] });
     expect(r.body.data.libraryIds).toEqual([w.anns]);
-    expect((await w.app("family", token, `/assets/${id}`)).status).toBe(404);
+    expect((await w.app("family", token, `/assets/${id}`)).status).toBe(400);
   });
 
   it("takes only libraries the asker is in, or that are on it already", async () => {

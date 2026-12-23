@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-7
+  title: "The Immich surface: map, search, trash, download and folder view"
+spec:
+  goal: "The pinned Immich app can use map, search, trash, download and folder view on a virtual server, with PixelRoll's own data behind them."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "The map, search by what a photo says, the trash, downloads and folders work through the Immich API."
+    - "Smart search answers that it is off."
+    - "Immich's own e2e tests for these groups pass, but for the differences listed in IMPLEMENTATION-STATUS.md."
+  gates: []

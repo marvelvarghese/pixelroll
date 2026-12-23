@@ -2,8 +2,8 @@ import type { FolderView } from "@saas/contracts/photos";
 import { AssetQuery } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
-import { errorResponse } from "./http.js";
-import { badCursor, cursorAfter, openLibrary, pageResponse, readCursor } from "./open.js";
+import { errorResponse, successResponse } from "./http.js";
+import { badCursor, cursorAfter, open, openLibrary, pageResponse, readCursor } from "./open.js";
 
 // A library by folder (PXA-12): the folder a photo was in when it came
 // (`x-pixelroll-folder`, which an import and a folder's upload send), or else
@@ -12,7 +12,15 @@ import { badCursor, cursorAfter, openLibrary, pageResponse, readCursor } from ".
 //   GET …/photos/libraries/{lib}/folders   ?path=Camera/2023&cursor=
 
 export const FOLDERS_RE = /^\/v1\/organizations\/([^/]+)\/photos\/libraries\/(lib_[0-9A-HJKMNP-TV-Z]{26})\/folders$/;
+export const FOLDER_PATHS_RE = /^\/v1\/organizations\/([^/]+)\/photos\/folders:paths$/;
 const PAGE = 200;
+
+/** GET …/photos/folders:paths: every folder of this person's libraries with a photo in it. */
+export async function handleFolderPaths(env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
+  const o = await open(env, org, actorId, requestId);
+  if (o instanceof Response) return o;
+  return successResponse(await new AssetQuery(env, o.ctx).folderPaths({ userId: actorId, libraryIds: [...o.viewer.libraries.keys()], visibility: "timeline" }), requestId);
+}
 
 /** A path as we keep it: no slash at either end, no empty, "." or ".." parts. */
 export function folderPath(raw: string | null): string | null {
