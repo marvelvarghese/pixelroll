@@ -300,6 +300,16 @@ export interface UploadedAsset {
   failed?: { connectionId: string; error: string }[];
 }
 
+/** One copy of an original. */
+export interface PhotoReplica {
+  connectionId: string;
+  /** `suspect` and `missing`: the last check did not find it whole. `draining`: about to leave this connection. */
+  state: "pending" | "ok" | "suspect" | "missing" | "draining";
+  /** When it was last seen to be whole. */
+  verifiedAt: string | null;
+  sizeBytes: number;
+}
+
 /** GET …/photos/assets/{ast} */
 export interface PhotoAssetDetail extends PhotoAsset {
   details: {
@@ -335,6 +345,11 @@ export interface PhotoAssetDetail extends PhotoAsset {
     motionAssetId: string | null;
     /** Why there is an icon in place of a thumbnail. */
     iconReason: string | null;
+    /**
+     * Where the original is kept, oldest copy first. Null for someone who sees
+     * the photo only through an album or a partner: it is the library's business.
+     */
+    replicas: PhotoReplica[] | null;
   };
 }
 
