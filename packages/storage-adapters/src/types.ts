@@ -124,6 +124,8 @@ export interface AdapterCapabilities {
   delta: boolean;
   /** Largest single part of an upload session. */
   maxPartBytes: number | null;
+  /** It is somebody's own computer, which may be off: its copies are relied on for this many days without an answer. */
+  awayDays?: number;
   /** A starting value only: real limits are learned per connection (PXH-C). */
   rateLimitHint: { requestsPerSecond: number; concurrency: number };
 }

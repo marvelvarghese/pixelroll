@@ -13,12 +13,13 @@ import (
 
 // dialed keeps one connection to a server on the home network, and makes
 // another when it broke. A NAS that sleeps or restarts drops them.
-type dialed[T any] struct {
+type dialed[T comparable] struct {
 	dial  func(ctx context.Context) (T, error)
 	close func(T)
 
 	mu   sync.Mutex
-	conn *T
+	open bool
+	conn T
 }
 
 const dialTimeout = 20 * time.Second
@@ -26,32 +27,42 @@ const dialTimeout = 20 * time.Second
 func (d *dialed[T]) get(ctx context.Context) (c T, fresh bool, err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.conn != nil {
-		return *d.conn, false, nil
+	if d.open {
+		return d.conn, false, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
 	if c, err = d.dial(ctx); err != nil {
 		return c, false, err
 	}
-	d.conn = &c
+	d.conn, d.open = c, true
 	return c, true, nil
 }
 
-func (d *dialed[T]) drop() {
+// drop gives up a connection that failed. By now another may be in its place,
+// which is left alone.
+func (d *dialed[T]) drop(c T) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.conn != nil {
-		c := *d.conn
-		d.conn = nil
+	if d.open && d.conn == c {
+		d.open = false
 		// Saying goodbye to a server that is gone can take long.
 		go d.close(c)
 	}
 }
 
+func (d *dialed[T]) end() {
+	d.mu.Lock()
+	c, open := d.conn, d.open
+	d.mu.Unlock()
+	if open {
+		d.drop(c)
+	}
+}
+
 // use runs work with a connection. When one that was open already turns out
 // broken, the work is done again on a new one: every use of it can be repeated.
-func use[T, R any](ctx context.Context, d *dialed[T], work func(T) (R, error)) (R, error) {
+func use[T comparable, R any](ctx context.Context, d *dialed[T], work func(T) (R, error)) (R, error) {
 	for {
 		c, fresh, err := d.get(ctx)
 		if err != nil {
@@ -59,14 +70,27 @@ func use[T, R any](ctx context.Context, d *dialed[T], work func(T) (R, error)) (
 			return none, err
 		}
 		r, err := work(c)
-		if !broken(err) {
+		// Work that was called off says nothing about the connection, which others use.
+		if !broken(err) || errors.Is(ctx.Err(), context.Canceled) {
 			return r, err
 		}
-		d.drop()
+		d.drop(c)
 		if fresh || ctx.Err() != nil {
 			return r, err
 		}
 	}
+}
+
+// settled is how long a change that has begun is waited for once nobody asks for it any more.
+const settled = 2 * time.Minute
+
+// toTheEnd is a context for a change that must not be left half way. It fails if ctx has ended already.
+func toTheEnd(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), settled)
+	return c, cancel, nil
 }
 
 // tcp opens a connection that notices when the other end is gone.

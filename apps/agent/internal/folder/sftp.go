@@ -187,15 +187,33 @@ func HostKey(ctx context.Context, address string) (line, fingerprint string, err
 }
 
 func within[R any](ctx context.Context, s *sftpDir, work func(c *sftpConn) (R, error)) (R, error) {
+	type answer struct {
+		r   R
+		err error
+	}
 	return use(ctx, s.c, func(c *sftpConn) (R, error) {
-		// The library knows no context: closing the connection is what stops it.
-		stop := context.AfterFunc(ctx, func() { c.ssh.Close() })
-		defer stop()
-		r, err := work(c)
-		if ctx.Err() != nil {
-			s.c.drop()
+		// The library knows no context, and the connection is shared, so work that is
+		// called off is left to end by itself. keepAlive ends it if the server is gone.
+		// Changes to names are not called off (toTheEnd).
+		done := make(chan answer, 1)
+		go func() {
+			r, err := work(c)
+			done <- answer{r, err}
+		}()
+		select {
+		case a := <-done:
+			return a.r, a.err
+		case <-ctx.Done():
+			go func() {
+				if a := <-done; a.err == nil {
+					if f, ok := any(a.r).(File); ok {
+						f.Close()
+					}
+				}
+			}()
+			var none R
+			return none, ctx.Err()
 		}
-		return r, err
 	})
 }
 
@@ -328,8 +346,13 @@ func (s *sftpDir) OpenPart(ctx context.Context, name string) (File, error) {
 	})
 }
 
-func (s *sftpDir) Rename(ctx context.Context, from, to string) error {
-	_, err := within(ctx, s, func(c *sftpConn) (struct{}, error) {
+func (s *sftpDir) Rename(ctx context.Context, from, to string, replace bool) error {
+	ctx, cancel, err := toTheEnd(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	_, err = within(ctx, s, func(c *sftpConn) (struct{}, error) {
 		none := struct{}{}
 		if err := s.folders(c, path.Dir(to)); err != nil {
 			return none, err
@@ -342,8 +365,14 @@ func (s *sftpDir) Rename(ctx context.Context, from, to string) error {
 		if err != nil {
 			return none, err
 		}
-		if _, ok := c.sftp.HasExtension("posix-rename@openssh.com"); ok {
+		if _, ok := c.sftp.HasExtension("posix-rename@openssh.com"); ok && replace {
 			return none, c.sftp.PosixRename(a, b)
+		}
+		if !replace {
+			// The protocol says that this fails when the name is taken; not every server knows.
+			if _, err := c.sftp.Lstat(b); err == nil {
+				return none, fs.ErrExist
+			}
 		}
 		err = c.sftp.Rename(a, b)
 		if err == nil {
@@ -351,6 +380,9 @@ func (s *sftpDir) Rename(ctx context.Context, from, to string) error {
 		}
 		if _, there := c.sftp.Lstat(b); there != nil {
 			return none, err
+		}
+		if !replace {
+			return none, fs.ErrExist
 		}
 		// Plain SFTP does not rename over a file: the old one steps aside first.
 		aside := b + oldSuffix
@@ -369,7 +401,12 @@ func (s *sftpDir) Rename(ctx context.Context, from, to string) error {
 }
 
 func (s *sftpDir) Remove(ctx context.Context, name string) error {
-	_, err := within(ctx, s, func(c *sftpConn) (struct{}, error) {
+	ctx, cancel, err := toTheEnd(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	_, err = within(ctx, s, func(c *sftpConn) (struct{}, error) {
 		at, err := s.place(c, name)
 		if err != nil {
 			return struct{}{}, err
@@ -392,4 +429,4 @@ func (s *sftpDir) Space(ctx context.Context) (*Space, error) {
 	})
 }
 
-func (s *sftpDir) Close() error { s.c.drop(); return nil }
+func (s *sftpDir) Close() error { s.c.end(); return nil }

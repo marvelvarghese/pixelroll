@@ -71,6 +71,8 @@ type args struct {
 	Prefix string `json:"prefix"`
 	Cursor string `json:"cursor"`
 	Limit  int    `json:"limit"`
+	// Exclusive: only if nothing has the name.
+	Exclusive bool `json:"exclusive"`
 }
 
 type empty struct{}
@@ -86,7 +88,7 @@ func (s *Set) Register(c *channel.Client) {
 			}
 			f := s.folders[a.Folder]
 			if f == nil {
-				return nil, channel.Fail(channel.Refused, "the agent's user does not offer that folder any more")
+				return nil, channel.Fail(channel.Unavailable, "the agent's user does not offer that folder now")
 			}
 			if named {
 				if _, err := f.clean(a.Path); err != nil {
@@ -126,7 +128,7 @@ func (s *Set) Register(c *channel.Client) {
 			return nil, err
 		}
 		defer body.Close()
-		return f.Put(ctx, a.Path, body, n, a.SHA256)
+		return f.Put(ctx, a.Path, body, n, a.SHA256, a.Exclusive)
 	})
 	handle("file.delete", true, func(ctx context.Context, f *Folder, a *args, _ *channel.Work) (any, error) {
 		return empty{}, f.Delete(ctx, a.Path)
@@ -174,7 +176,7 @@ func (s *Set) Register(c *channel.Client) {
 		if err := part(a); err != nil {
 			return nil, err
 		}
-		return f.FinishPart(ctx, a.Path, a.Part, a.Size, a.SHA256)
+		return f.FinishPart(ctx, a.Path, a.Part, a.Size, a.SHA256, a.Exclusive)
 	})
 	handle("part.drop", true, func(ctx context.Context, f *Folder, a *args, _ *channel.Work) (any, error) {
 		if err := part(a); err != nil {
@@ -184,9 +186,13 @@ func (s *Set) Register(c *channel.Client) {
 	})
 	handle("folder.quota", false, func(ctx context.Context, f *Folder, _ *args, _ *channel.Work) (any, error) {
 		q, err := f.Quota(ctx)
-		if q == nil {
-			return empty{}, err
+		if err != nil {
+			return nil, err
 		}
-		return q, err
+		said := map[string]any{"ids": f.IDs()}
+		for k, v := range q {
+			said[k] = v
+		}
+		return said, nil
 	})
 }

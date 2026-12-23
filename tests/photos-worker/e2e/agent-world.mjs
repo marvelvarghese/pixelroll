@@ -31,9 +31,21 @@ export default { async fetch(req) {
 const D1 = ["DB_CONTROL", "DB_IDX_00", "DB_IDX_01", "DB_IDX_02", "DB_IDX_03"];
 const HUB_OBJECTS = [["POOL_LEDGER", "PoolLedger"], ["CONNECTION_GOVERNOR", "ConnectionGovernor"], ["FILE_INDEXER", "FileIndexer"], ["TRANSFER_QUEUE", "TransferQueue"], ["UPLOAD_SESSION", "UploadSession"], ["AGENT_SESSION", "AgentSession"]];
 
+const fromHub = createRequire(join(ROOT, "apps/storage-hub-worker/package.json"));
+const fromWrangler = createRequire(fromHub.resolve("wrangler/package.json"));
+
+/** Runs some of the repository's TypeScript in this process. */
+export async function load(contents) {
+  const file = join(mkdtempSync(join(tmpdir(), "agent-tools-")), "tools.mjs");
+  await fromWrangler("esbuild").build({
+    stdin: { contents, resolveDir: ROOT, loader: "ts" }, bundle: true, format: "esm", platform: "node", outfile: file, logLevel: "error",
+    plugins: [{ name: "workspace", setup: (b) => b.onResolve({ filter: /^@saas\// }, ({ path }) => { const [name, sub] = path.slice(6).split("/"); return { path: join(ROOT, "packages", name, "src", `${sub ?? "index"}.ts`) }; }) }],
+  });
+  return import(file);
+}
+
 export async function world({ photosVars = {} } = {}) {
-  const fromHub = createRequire(join(ROOT, "apps/storage-hub-worker/package.json"));
-  const { Miniflare, convertV4MiniflareOptions } = createRequire(fromHub.resolve("wrangler/package.json"))("miniflare");
+  const { Miniflare, convertV4MiniflareOptions } = fromWrangler("miniflare");
   const out = mkdtempSync(join(tmpdir(), "agent-e2e-"));
   const bundle = async (app) => {
     const dir = join(out, app);
