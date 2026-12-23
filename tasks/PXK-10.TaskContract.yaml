@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-10
+  title: "Sync end to end on two devices"
+spec:
+  goal: "Phones of the same person, and of people who share, have the same as the server after any order of changes."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/cli/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "Three simulated phones agree with the API after random changes, syncs and broken connections."
+    - "Two real phones on the pinned app do: the owner's to try."
+
+  gates: []
