@@ -1,4 +1,4 @@
-import type { PhotoActivity, PhotoAlbum, PhotoAsset, PhotoPartners, PhotosLibrary, SharedAsset, SharedLink, SharedView, TimelineBucket } from "@saas/contracts/photos";
+import type { PhotoActivity, PhotoAlbum, PhotoAsset, PhotoPartners, PhotosLibrary, SharedAsset, SharedLink, SharedTickets, SharedView, TimelineBucket } from "@saas/contracts/photos";
 import { bytes, box, exifSegment, jpeg, movie, sof, u16, u32, xmpSegment, type Tags } from "../../media/src/build";
 import { errorCode, ORG, OTHER_ORG, pass, restoreGlobals } from "./hub-world";
 import { photosWorld } from "./photos-world";
@@ -303,14 +303,16 @@ describe("shared links", () => {
     await w.run();
     const l = await link(w, { assetIds: [a], password: "tiger lily" });
     expect(l).toMatchObject({ hasPassword: true });
-    for (const rest of ["", "/assets", `/assets/${a}/thumbnail`, `/assets/${a}/thumbnail?pass=1999999999999.${"A".repeat(43)}`]) expect(await errorCode(await w.visit(l.key, rest))).toEqual([401, "share_password_required"]);
+    for (const rest of ["", "/assets", `/assets/${a}/thumbnail`, `/assets/${a}/thumbnail?ticket=1999999999999.${"A".repeat(43)}`]) expect(await errorCode(await w.visit(l.key, rest))).toEqual([401, "share_password_required"]);
     const unlock = (password: unknown) => w.visit(l.key, ":unlock", { method: "POST", body: JSON.stringify({ password }) });
     expect(await errorCode(await unlock("lion"))).toEqual([401, "share_password_wrong"]);
-    const { pass: ticket } = ((await (await unlock("tiger lily")).json()) as { data: { pass: string } }).data;
-    expect((await w.visit(l.key, `/assets/${a}/thumbnail?pass=${ticket}`)).status).toBe(200);
-    expect((await w.visit(l.key, "", { headers: { "x-share-pass": ticket } })).status).toBe(200);
-    const later = `${Number(ticket.slice(0, 13)) + 1}${ticket.slice(13)}`;
-    expect((await w.visit(l.key, `?pass=${later}`)).status).toBe(401);
+    const { pass: given } = ((await (await unlock("tiger lily")).json()) as { data: { pass: string } }).data;
+    const withPass = async (p: string, rest = "") => (await w.visit(l.key, rest, { headers: { "x-share-pass": p } })).status;
+    expect([await withPass(given), await withPass(given, `/assets/${a}/thumbnail`)]).toEqual([200, 200]);
+    // Never in an address, where a log would keep it.
+    for (const rest of ["", "/assets", `/assets/${a}/thumbnail`]) for (const name of ["pass", "ticket"]) expect((await w.visit(l.key, `${rest}?${name}=${given}`)).status).toBe(401);
+    const later = `${Number(given.slice(0, 13)) + 1}${given.slice(13)}`;
+    expect(await withPass(later)).toBe(401);
 
     // Forty guesses at once: ten are looked at, and then not even the right one.
     const answers = await Promise.all(Array.from({ length: 40 }, (_, i) => unlock(`guess ${i}`)));
@@ -320,15 +322,128 @@ describe("shared links", () => {
     pass(15 * 60_000 + 1);
     expect((await unlock("tiger lily")).status).toBe(200);
     pass(12 * 60 * 60_000);
-    expect((await w.visit(l.key, `?pass=${ticket}`)).status).toBe(401);
+    expect(await withPass(given)).toBe(401);
 
     const fresh = ((await (await unlock("tiger lily")).json()) as { data: { pass: string } }).data.pass;
     await w.ok(`/shared-links/${l.id}`, "PATCH", { password: "new words" });
-    expect((await w.visit(l.key, `?pass=${fresh}`)).status).toBe(401);
+    expect(await withPass(fresh)).toBe(401);
     await w.ok(`/shared-links/${l.id}`, "PATCH", { password: null });
     expect((await w.visit(l.key)).status).toBe(200);
     expect((await w.control.prepare("SELECT password_hash FROM photos_shared_link").first<{ password_hash: null }>())!.password_hash).toBeNull();
   }, 30_000);
+
+  describe("a ticket for one file", () => {
+    const PASSWORD = "tiger lily";
+    async function open(over: Record<string, unknown> = {}) {
+      const w = await world();
+      const [a, b] = [await w.add(photo(), "image/jpeg"), await w.add(photo(), "image/jpeg")];
+      const film = await w.add(movie({ seconds: 3 }), "video/mp4");
+      await w.run();
+      const trip = await w.album([a, b, film]);
+      const l = await link(w, { albumId: trip.id, password: PASSWORD, showMetadata: true, allowDownload: true, ...over });
+      const unlock = async (key = l.key) => ((await (await w.visit(key, ":unlock", { method: "POST", body: JSON.stringify({ password: PASSWORD }) })).json()) as { data: { pass: string } }).data.pass;
+      const given = await unlock();
+      const ask = (want: unknown, key = l.key, p: string | null = given) => w.visit(key, ":tickets", { method: "POST", body: JSON.stringify(want), ...(p ? { headers: { "x-share-pass": p } } : {}) });
+      const tickets = async (want: unknown) => ((await (await ask(want)).json()) as { data: SharedTickets }).data;
+      const one = async (assetId: string, part: string) => (await tickets({ files: [{ assetId, part }] })).files[0]!;
+      const fileAt = async (path: string, ticket: string | null, headers: Record<string, string> = {}) => w.visit(l.key, `/${path}${ticket ? `?ticket=${ticket}` : ""}`, { headers });
+      return { ...w, a, b, film, trip, l, given, unlock, ask, tickets, one, fileAt };
+    }
+
+    it("opens that part of that photo, and nothing else, and says nothing of the pass", async () => {
+      const w = await open();
+      const { ticket, expiresAt } = await w.one(w.a, "thumbnail");
+      expect(Date.parse(expiresAt!) - Date.now()).toBeLessThanOrEqual(600_000);
+      const res = await w.fileAt(`assets/${w.a}/thumbnail`, ticket);
+      expect([res.status, res.headers.get("cache-control"), res.headers.get("referrer-policy")]).toEqual([200, "private, max-age=600", "no-referrer"]);
+      for (const path of [`assets/${w.a}/preview`, `assets/${w.a}/original`, `assets/${w.b}/thumbnail`, "assets", "archives", "archives/1"]) expect([path, await errorCode(await w.fileAt(path, ticket))]).toEqual([path, [401, "share_password_required"]]);
+      expect((await w.visit(w.l.key, `?ticket=${ticket}`)).status).toBe(401);
+      expect((await w.visit(w.l.key, "", { headers: { "x-share-pass": ticket! } })).status).toBe(401);
+      expect(ticket).not.toContain(w.given.split(".")[1]);
+      // Nor can its end be moved.
+      expect((await w.fileAt(`assets/${w.a}/thumbnail`, `${Number(ticket!.slice(0, 13)) + 1}${ticket!.slice(13)}`)).status).toBe(401);
+      // It takes the pass to get one, and a ticket is not one.
+      for (const p of [null, ticket]) expect(await errorCode(await w.ask({ archives: [1] }, w.l.key, p))).toEqual([401, "share_password_required"]);
+      const zip = (await w.tickets({ archives: [1] })).archives[0]!;
+      expect((await w.fileAt("archives/1", zip.ticket)).status).toBe(200);
+      for (const path of ["archives", "archives/2", `assets/${w.a}/original`]) expect((await w.fileAt(path, zip.ticket)).status).toBe(401);
+    });
+
+    it("ends by itself, but not before a video is through or a large file is loaded, ranges included", async () => {
+      const w = await open();
+      const db = w.env.DB_IDX_00 as D1Database;
+      const size = (await db.prepare("SELECT size_bytes FROM photos_asset WHERE id = ?").bind(w.film).first<{ size_bytes: number }>())!.size_bytes;
+      await db.prepare("UPDATE photos_asset SET duration_ms = 7200000 WHERE id = ?").bind(w.film).run();
+      const [short, long] = [await w.one(w.a, "thumbnail"), await w.one(w.film, "playback")];
+      pass(600_001);
+      expect((await w.fileAt(`assets/${w.a}/thumbnail`, short.ticket)).status).toBe(401);
+      // Two hours of film, paused for a while: the player asks for its next piece by the same address.
+      pass(5 * 3_600_000);
+      const piece = await w.fileAt(`assets/${w.film}/playback`, long.ticket, { range: "bytes=10-19" });
+      expect([piece.status, piece.headers.get("content-range")]).toEqual([206, `bytes 10-19/${size}`]);
+      pass(3_600_000 + 600_000);
+      expect((await w.fileAt(`assets/${w.film}/playback`, long.ticket, { range: "bytes=10-19" })).status).toBe(401);
+      // A big original on a slow line; and never longer than the pass itself would last.
+      await db.prepare("UPDATE photos_asset SET size_bytes = 900000000 WHERE id = ?").bind(w.a).run();
+      await db.prepare("UPDATE photos_asset SET size_bytes = 90000000000 WHERE id = ?").bind(w.b).run();
+      const lasts = async (id: string) => Math.round((Date.parse((await w.one(id, "original")).expiresAt!) - Date.now()) / 60_000);
+      expect([await lasts(w.a), await lasts(w.b)]).toEqual([70, 720]);
+    });
+
+    it("opens nothing once the link, its password, the photo or the album says no", async () => {
+      const w = await open();
+      const path = `assets/${w.a}/original`;
+      const status = async (t: string | null) => (await w.fileAt(path, t)).status;
+      const first = (await w.one(w.a, "original")).ticket;
+      expect(await status(first)).toBe(200);
+      // Downloads turned off, and on again.
+      await w.ok(`/shared-links/${w.l.id}`, "PATCH", { allowDownload: false });
+      expect(await status(first)).toBe(403);
+      await w.ok(`/shared-links/${w.l.id}`, "PATCH", { allowDownload: true });
+      // The photo out of the album, in the trash, locked.
+      await w.post(`/albums/${w.trip.id}/assets:remove`, { assetIds: [w.a] });
+      expect(await status(first)).toBe(404);
+      await w.post(`/albums/${w.trip.id}/assets`, { assetIds: [w.a] });
+      await w.post("/assets:trash", { assetIds: [w.a] });
+      expect(await status(first)).toBe(404);
+      await w.post("/assets:restore", { assetIds: [w.a] });
+      expect(await status(first)).toBe(200);
+      // The same password again is a new one: what was given for the old ends.
+      await w.ok(`/shared-links/${w.l.id}`, "PATCH", { password: PASSWORD });
+      expect(await status(first)).toBe(401);
+      const fresh = ((await (await w.ask({ files: [{ assetId: w.a, part: "original" }] }, w.l.key, await w.unlock())).json()) as { data: SharedTickets }).data.files[0]!.ticket;
+      expect(await status(fresh)).toBe(200);
+      // A new key: neither the old address nor the old ticket under the new one.
+      const { key } = await w.post<{ key: string }>(`/shared-links/${w.l.id}:renew`, {});
+      expect(await status(fresh)).toBe(404);
+      expect((await w.visit(key, `/${path}?ticket=${fresh}`)).status).toBe(401);
+      await w.ok(`/albums/${w.trip.id}`, "DELETE");
+      expect((await w.visit(key, `/${path}?ticket=${fresh}`)).status).toBe(404);
+    });
+
+    it("ends with the link, and is of no use for another", async () => {
+      const w = await open({ expiresAt: new Date(Date.now() + 120_000).toISOString() });
+      const { ticket, expiresAt } = await w.one(w.a, "preview");
+      expect(expiresAt).toBe(w.l.expiresAt);
+      const other = await link(w, { albumId: w.trip.id, password: PASSWORD });
+      expect((await w.visit(other.key, `/assets/${w.a}/preview?ticket=${ticket}`)).status).toBe(401);
+      pass(120_001);
+      expect(await errorCode(await w.fileAt(`assets/${w.a}/preview`, ticket))).toEqual([410, "share_expired"]);
+    });
+
+    it("is not given for what the link does not share, nor needed without a password", async () => {
+      const w = await open({ allowDownload: false });
+      const hidden = await w.add(photo(), "image/jpeg");
+      const files = [{ assetId: w.a, part: "original" }, { assetId: hidden, part: "thumbnail" }, { assetId: w.a, part: "preview" }];
+      const got = await w.tickets({ files, archives: [1] });
+      expect([got.files.map((f) => f.part), got.archives, got.refused]).toEqual([["preview"], [], files.slice(0, 2)]);
+      for (const bad of [{}, { files: [{ assetId: "x", part: "preview" }] }, { files: [{ assetId: w.a, part: "secrets" }] }, { files: "all" }, { files: [null] }, { archives: [0] }, { archives: Array(201).fill(1) }]) expect(await errorCode(await w.ask(bad))).toEqual([400, "validation_failed"]);
+      expect((await w.visit(w.l.key, ":tickets")).status).toBe(405);
+      await w.ok(`/shared-links/${w.l.id}`, "PATCH", { password: null });
+      expect((await w.tickets({ files: [files[2]] })).files).toEqual([{ ...files[2], ticket: null, expiresAt: null }]);
+      expect((await w.fileAt(`assets/${w.a}/preview`, null)).status).toBe(200);
+    });
+  });
 
   it("tells a visitor nothing of where, when or with what, by any part of any file, unless its maker shows it", async () => {
     const w = await world();
