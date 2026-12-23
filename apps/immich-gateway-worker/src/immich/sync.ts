@@ -418,13 +418,14 @@ on(
   "POST",
   "/sync/stream",
   signedIn(async (r, u) => {
+    const session = sessionOf(u);
     const b = await bodyOf(r.request);
     const types = Array.isArray(b.types) ? b.types.filter((t): t is string => typeof t === "string") : [];
     if (types.length === 0) throw new ImmichError(400, "types is required");
     const c = controlScope(r.env, r.ctx);
     if (b.reset === true) await forget(r, u);
     const [has, device, roles, partners, now] = await Promise.all([
-      places(r, u), c.first<{ resync: number }>("immich_session_device", { session_id: sessionOf(u) }, { columns: ["resync"] }), rolesOn(r, u), nativeJson<PhotoPartners>(r, u, "/photos/partners"), nativeJson<PhotoChanges>(r, u, "/photos/changes?since=now"),
+      places(r, u), c.first<{ resync: number }>("immich_session_device", { session_id: session }, { columns: ["resync"] }), rolesOn(r, u), nativeJson<PhotoPartners>(r, u, "/photos/partners"), nativeJson<PhotoChanges>(r, u, "/photos/changes?since=now"),
     ]);
     const top = Number(now.cursor);
     // Whose photos there are to see. When that changes, which is seldom, the phone

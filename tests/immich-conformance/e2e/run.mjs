@@ -5,17 +5,14 @@
 //
 // The checkout is Immich at the pinned tag (packages/contracts/immich/PINNED.md);
 // nothing is copied from it into this repository.
-import { build } from "esbuild";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { boot } from "./boot.mjs";
 
 const here = import.meta.dirname;
-const root = path.resolve(here, "../../..");
 const port = process.env.PORT ?? "2285";
 const out = path.join(here, "../.out", port);
-// Not in `out`: the tests' SQLite finds the migrations from where it is.
-const bundle = path.join(here, `../.out/server-${port}.mjs`);
 const [checkout, only] = process.argv.slice(2);
 if (!checkout) {
   console.error("usage: run.mjs <immich checkout> [spec,spec,…]");
@@ -30,40 +27,11 @@ if (!fs.existsSync(path.join(assets, "albums"))) {
   process.exit(2);
 }
 
-const src = (p) => path.join(root, p);
-await build({
-  entryPoints: [path.join(here, "server.ts")],
-  outfile: bundle,
-  bundle: true, platform: "node", format: "esm", target: "node22", logLevel: "error",
-  banner: { js: 'import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);' },
-  plugins: [{
-    name: "workers",
-    setup(b) {
-      const to = (filter, dir) => b.onResolve({ filter }, (a) => b.resolve(`./${a.path.replace(filter, "")}`, { resolveDir: src(dir), kind: a.kind }));
-      to(/^@photos-worker\//, "apps/photos-worker/src");
-      to(/^@storage-hub-worker\//, "apps/storage-hub-worker/src");
-      to(/^@immich-gateway-worker\//, "apps/immich-gateway-worker/src");
-      b.onResolve({ filter: /^cloudflare:workers$/ }, () => ({ path: src("tests/photos-worker/src/stubs/cloudflare-workers.ts") }));
-      b.onResolve({ filter: /^@saas\// }, (a) => {
-        const [, pkg, sub] = /^@saas\/([^/]+)(?:\/(.+))?$/.exec(a.path);
-        return b.resolve(`./${pkg === "db" ? sub : (sub ?? "index")}`, { resolveDir: src(`packages/${pkg}/src`), kind: a.kind });
-      });
-    },
-  }],
-});
-
-const url = `http://127.0.0.1:${port}`;
-const log = fs.openSync(path.join(out, "server.log"), "w");
-const server = spawn(process.execPath, ["--no-warnings", bundle], { stdio: ["ignore", log, log], env: { ...process.env, PORT: port } });
+const { url, stop } = await boot(port);
 const report = path.join(out, "vitest.json");
 fs.rmSync(report, { force: true });
 let code = 1;
 try {
-  for (let i = 0; ; i++) {
-    if (await fetch(`${url}/api/server/ping`).then((r) => r.ok, () => false)) break;
-    if (i > 100 || server.exitCode !== null) throw new Error(`the local server did not start; see ${path.join(out, "server.log")}`);
-    await new Promise((r) => setTimeout(r, 100));
-  }
   const vitest = path.join(here, "../node_modules/vitest/vitest.mjs");
   await new Promise((done) =>
     spawn(process.execPath, [vitest, "run", "--config", path.join(here, "vitest.config.mjs")], {
@@ -79,6 +47,6 @@ try {
   }
   code = 0;
 } finally {
-  server.kill();
+  stop();
 }
 process.exit(code);

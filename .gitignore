@@ -44,3 +44,4 @@ apps/immich-gateway-worker/wrangler.jsonc
 
 # The local server and reports of the Immich conformance run
 tests/immich-conformance/.out/
+.immich/

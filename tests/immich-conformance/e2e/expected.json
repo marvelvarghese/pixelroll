@@ -1,0 +1,110 @@
+{
+  "$comment": "Tests of Immich v4.0.1's e2e API suite that fail against a virtual server, each with why it should. suite.mjs fails when one of these passes, so a line goes when its feature comes. Never add one to hide a failure in something that is built.",
+  "album": {
+    "/albums › GET /albums › should not return shared albums with a deleted owner": "An album stays for the people on it when its owner leaves the workspace",
+    "/albums › GET /albums › should return the album collection including owned and shared": "An album stays for the people on it when its owner leaves the workspace",
+    "/albums › GET /albums › should return the album collection filtered by isShared": "An album stays for the people on it when its owner leaves the workspace",
+    "/albums › GET /albums › should return only shared-with-me albums when filtered by isOwned=false": "An album stays for the people on it when its owner leaves the workspace",
+    "/albums › GET /albums/statistics › should return total count of albums the user has access to": "An album stays for the people on it when its owner leaves the workspace",
+    "/albums › PATCH /albums/:id › should be able to update as an editor": "In PixelRoll only an album's owner changes its name and settings"
+  },
+  "asset": {
+    "/asset › GET /assets/:id › should not send people data for shared links for un-authenticated users": "People and faces are the AI epic's (PXI)",
+    "/asset › PUT /assets/:id › should not allow linking two photos": "PixelRoll pairs live photos when they are uploaded; they cannot be paired or parted later",
+    "/asset › PUT /assets/:id › should not allow linking a video owned by another user": "PixelRoll pairs live photos when they are uploaded; they cannot be paired or parted later",
+    "/asset › PUT /assets/:id › should link a motion photo": "PixelRoll pairs live photos when they are uploaded; they cannot be paired or parted later",
+    "/asset › PUT /assets/:id › should geocode country from gps data in the middle of nowhere": "Skipped upstream",
+    "/asset › PUT /assets/:id › should set the negative rating": "PixelRoll has 1 to 5 stars, or none; there is no 'rejected'",
+    "/asset › PUT /assets/:id › should return tagged people": "People and faces are the AI epic's (PXI)",
+    "/asset › DELETE /assets › should not delete a shared motion asset": "A video is part of one photo only",
+    "/asset › GET /assets/:id/thumbnail › should not include gps data for webp thumbnails": "Reads the picture with ExifTool, which is not part of this run; the image service here makes no real pictures",
+    "/asset › GET /assets/:id/thumbnail › should not include gps data for jpeg previews": "PixelRoll's previews are WebP",
+    "/asset › POST /assets › should upload and generate a thumbnail for different file types (3)": "JPEG XL is not a type PixelRoll takes",
+    "/asset › POST /assets › should upload and generate a thumbnail for different file types (4)": "PixelRoll's metadata reader is not ExifTool: a time without its fraction of a second or its maker's time zone, a size without the sensor's margins, or another name for the lens",
+    "/asset › POST /assets › should upload and generate a thumbnail for different file types (7)": "PixelRoll's metadata reader is not ExifTool: a time without its fraction of a second or its maker's time zone, a size without the sensor's margins, or another name for the lens",
+    "/asset › POST /assets › should upload and generate a thumbnail for different file types (8)": "PixelRoll's metadata reader is not ExifTool: a time without its fraction of a second or its maker's time zone, a size without the sensor's margins, or another name for the lens",
+    "/asset › POST /assets › should upload and generate a thumbnail for different file types (9)": "PixelRoll's metadata reader is not ExifTool: a time without its fraction of a second or its maker's time zone, a size without the sensor's margins, or another name for the lens",
+    "/asset › POST /assets › should upload and generate a thumbnail for different file types (10)": "PixelRoll's metadata reader is not ExifTool: a time without its fraction of a second or its maker's time zone, a size without the sensor's margins, or another name for the lens",
+    "/asset › POST /assets › should upload and generate a thumbnail for different file types (11)": "PixelRoll's metadata reader is not ExifTool: a time without its fraction of a second or its maker's time zone, a size without the sensor's margins, or another name for the lens",
+    "/asset › POST /assets › should upload and generate a thumbnail for different file types (12)": "PixelRoll's metadata reader is not ExifTool: a time without its fraction of a second or its maker's time zone, a size without the sensor's margins, or another name for the lens",
+    "/asset › POST /assets › should upload and generate a thumbnail for different file types (13)": "PixelRoll's metadata reader is not ExifTool: a time without its fraction of a second or its maker's time zone, a size without the sensor's margins, or another name for the lens",
+    "/asset › POST /assets › should update the used quota": "There are no quotas for each person; storage is the owner's own",
+    "/asset › POST /assets › should not upload an asset if it would exceed the quota": "There are no quotas for each person; storage is the owner's own",
+    "/asset › POST /assets › should extract motionphoto video from 'formats/motionphoto/samsung-one-ui-5.…'": "The video inside a motion photo plays, but is no item of its own with a checksum",
+    "/asset › POST /assets › should extract motionphoto video from 'formats/motionphoto/samsung-one-ui-6.…'": "The video inside a motion photo plays, but is no item of its own with a checksum",
+    "/asset › POST /assets › should extract motionphoto video from 'formats/motionphoto/samsung-one-ui-6.…' (2)": "The video inside a motion photo plays, but is no item of its own with a checksum",
+    "/asset › POST /assets › should extract motionphoto video from 'formats/motionphoto/pixel-6-pro.jpg'": "The video inside a motion photo plays, but is no item of its own with a checksum",
+    "/asset › POST /assets › should extract motionphoto video from 'formats/motionphoto/pixel-8a.jpg'": "The video inside a motion photo plays, but is no item of its own with a checksum"
+  },
+  "asset-upload": {
+    "*": "Uploads that can be resumed are the large-uploads epic's (PXU)"
+  },
+  "download": {
+    "/download › POST /download/archive › should download an archive": "Two files of one name are \"example.png\" and \"example (2).png\" in an archive, not \"example+1.png\""
+  },
+  "integrity": {
+    "*": "Checking files on disk is Immich's own; PixelRoll scrubs its copies itself (PXH)"
+  },
+  "jobs": {
+    "/jobs › PUT /jobs › should queue metadata extraction for missing assets": "PixelRoll runs its queues itself: they cannot be paused or emptied, and there is no system configuration to change",
+    "/jobs › PUT /jobs › should not re-extract metadata for existing assets": "PixelRoll runs its queues itself: they cannot be paused or emptied, and there is no system configuration to change",
+    "/jobs › PUT /jobs › should queue thumbnail extraction for assets missing thumbs": "PixelRoll runs its queues itself: they cannot be paused or emptied, and there is no system configuration to change",
+    "/jobs › PUT /jobs › should not reload existing thumbnail when running thumb job for missing assets": "PixelRoll runs its queues itself: they cannot be paused or emptied, and there is no system configuration to change"
+  },
+  "library": {
+    "*": "External libraries are not in PixelRoll: its photos are on connected storage"
+  },
+  "map": {
+    "/map › GET /map/markers › should get map markers for all non-archived assets": "Towns come from a smaller list than Immich's, so a photo is in the city and not in its suburb",
+    "/map › GET /map/markers › should get all map markers": "Towns come from a smaller list than Immich's, so a photo is in the city and not in its suburb",
+    "/map › GET /map/reverse-geocode › should resolve to 'Vaucluse'": "Towns come from a smaller list than Immich's, so a photo is in the city and not in its suburb",
+    "/map › GET /map/reverse-geocode › should resolve to 'Ravenhall'": "Towns come from a smaller list than Immich's, so a photo is in the city and not in its suburb",
+    "/map › GET /map/reverse-geocode › should resolve to 'Scarborough'": "Towns come from a smaller list than Immich's, so a photo is in the city and not in its suburb"
+  },
+  "oauth": {
+    "*": "Signs in through Immich's own OAuth test server. Here OAuth is PixelRoll's sign-in, which has its own tests (tests/photos-worker/src/immich-auth.test.ts)"
+  },
+  "person": {
+    "*": "People and faces are the AI epic's (PXI)"
+  },
+  "search": {
+    "/search › POST /search/metadata › should search by type (video)": "The video inside a motion photo plays, but is no item of its own with a checksum",
+    "/search › GET /search/places › should get relevant places": "Finds only places that a person has photos in",
+    "/search › GET /search/suggestions › should get suggestions for state (including null)": "Towns come from a smaller list than Immich's, so a photo is in the city and not in its suburb",
+    "/search › GET /search/suggestions › should get suggestions for state": "Towns come from a smaller list than Immich's, so a photo is in the city and not in its suburb",
+    "/search › GET /search/suggestions › should get suggestions for city (including null)": "Towns come from a smaller list than Immich's, so a photo is in the city and not in its suburb",
+    "/search › GET /search/suggestions › should get suggestions for city": "Towns come from a smaller list than Immich's, so a photo is in the city and not in its suburb"
+  },
+  "server": {
+    "/server › form bodies › should not be accepted by a json endpoint": "Making users is PixelRoll's: what answers here is the test's own stand-in",
+    "/server › GET /server/about › should return about information": "Names PixelRoll's source and not an Immich build",
+    "/server › GET /server/features › should respond with the server features": "Says what this server has: PixelRoll's OAuth, and no map tiles or sidecar files yet",
+    "/server › GET /server/config › should respond with the server configuration": "PixelRoll's own words, and no address of Immich's map tiles",
+    "/server › GET /server/media-types › should return accepted media types": "Sidecar files are not kept",
+    "/server › GET /server/license › should return the server license": "Immich's own product licence is not sold or kept by PixelRoll",
+    "/server › PUT /server/license › should set the server license": "Immich's own product licence is not sold or kept by PixelRoll",
+    "/server › PUT /server/license › should reject license not starting with IMSV-": "Immich's own product licence is not sold or kept by PixelRoll",
+    "/server › PUT /server/license › should reject license with invalid activation key": "Immich's own product licence is not sold or kept by PixelRoll"
+  },
+  "shared-link": {
+    "/shared-links › GET /share/:key › should fall back to my.immich.app og:image meta tag for shared asset if Host header is not present": "A request without a Host header cannot reach a Worker"
+  },
+  "system-config": {
+    "*": "A server's settings are changed in PixelRoll's console"
+  },
+  "system-metadata": {
+    "*": "Onboarding and the state of its own geocoder are Immich's"
+  },
+  "tag": {
+    "/tags › DELETE /tags/:id/assets › should remove duplicate assets only once": "Skipped upstream"
+  },
+  "trash": {
+    "/trash › POST /trash/empty › should remove offline assets": "External libraries are not in PixelRoll: its photos are on connected storage",
+    "/trash › POST /trash/empty › should not delete offline assets from disk": "Skipped upstream",
+    "/trash › POST /trash/restore › should not restore offline assets": "External libraries are not in PixelRoll: its photos are on connected storage",
+    "/trash › POST /trash/restore/assets › should not restore an offline asset": "External libraries are not in PixelRoll: its photos are on connected storage"
+  },
+  "user-admin": {
+    "*": "Users are the workspace's, managed in PixelRoll"
+  }
+}
