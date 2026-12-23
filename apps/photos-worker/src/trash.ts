@@ -1,3 +1,4 @@
+import type { LockedFiles } from "@saas/contracts/photos";
 import { aiResults, AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, editingOf, indexScope, listTenantIds, newId, noteMadeStatement, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
@@ -5,7 +6,7 @@ import { albumAssetId, changes } from "./changes.js";
 import { emit } from "./events.js";
 import { errorResponse, successResponse } from "./http.js";
 import { mediaOf } from "./media.js";
-import { assetIdsOf, badCursor, bodyOf, cursorAfter, open, pageResponse, readCursor, type Opened } from "./open.js";
+import { assetIdsOf, badCursor, bodyOf, cursorAfter, iso, open, pageResponse, readCursor, type Opened } from "./open.js";
 import { leaving } from "./stacks.js";
 import { askKeeper } from "./placement.js";
 import { deleteObject, StorageCallError } from "./storage-client.js";
@@ -19,9 +20,9 @@ import { assetChanges } from "./tags.js";
 // moved to the trash folder of the storage they are on and stay there for some
 // days more (`photos_trash_file`; storage-hub-worker, src/trash.ts).
 //
-//   POST …/photos/assets:trash | :restore | :delete   {assetIds}
+//   POST …/photos/assets:trash | :restore | :delete   {assetIds}, and for :delete {deleteFilesNow?}
 //   GET  …/photos/trash                               ?cursor=
-//   POST …/photos/trash:empty | trash:restore
+//   POST …/photos/trash:empty | trash:restore        {deleteFilesNow?} for :empty
 //
 // Only what is in the trash can be deleted for good, and only by whoever
 // added it or the owner of its library: an editor can put it in the trash, where
@@ -101,7 +102,7 @@ export function fileDeletes(s: IndexScope, files: File[], now: number): D1Prepar
  * Only photos in the trash since before `before` are taken, whatever the
  * caller read earlier. Answers the ids of the photos deleted.
  */
-export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetIds: string[], requestId: string, before = Number.MAX_SAFE_INTEGER, now = Date.now(), opts: { /** Not from the trash, and into none: a file that should not have been taken. */ unwanted?: boolean } = {}): Promise<string[]> {
+export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetIds: string[], requestId: string, before = Number.MAX_SAFE_INTEGER, now = Date.now(), opts: { /** Not after some days in the trash of the storage they are on. */ filesNow?: boolean; /** Not from the trash, and into none: a file that should not have been taken. */ unwanted?: boolean } = {}): Promise<string[]> {
   if (assetIds.length === 0) return [];
   const claim = 1 + (crypto.getRandomValues(new Uint32Array(1))[0]! % CLAIMS);
   const mine = { trashed_at: claim, updated_at: now };
@@ -121,7 +122,7 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
   await controlScope(env, ctx).delete("photos_shared_link_asset", { asset_id: ids });
   await s.atomically([
     // The photo's own files go to the trash of the storage they are on; what was made from them goes at once.
-    ...(opts.unwanted ? [] : [s.trashOriginals(ids.in, now)]),
+    ...(opts.unwanted ? [] : [s.trashOriginals(ids.in, now, { due: opts.filesNow === true })]),
     noteMadeStatement(env, ctx, ids.in, now, { originals: opts.unwanted === true }),
     s.deleteStatement("photos_replica", { derivative_id: made }),
     s.deleteStatement("photos_derivative", { id: made }),
@@ -178,13 +179,36 @@ export async function handleTrashAct(request: Request, env: Env, wait: Wait, org
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
   const most = action === "delete" ? BATCH : 500;
-  const assetIds = assetIdsOf((await bodyOf(request)).assetIds, most);
+  const b = await bodyOf(request);
+  const assetIds = assetIdsOf(b.assetIds, most);
+  const now = filesNow(b.deleteFilesNow);
+  if (now === null) return badFilesNow(requestId);
   if (!assetIds?.length) return errorResponse("validation_failed", `assetIds: 1 to ${most} asset ids`, 400, requestId);
   const inTrash = action !== "trash";
   const rows = (await editableAssets<AssetRow>(env, o.ctx, o.viewer, assetIds)).filter((r) => (r.trashed_at !== null) === inTrash && (action !== "delete" || mayErase(o, r)));
-  const done = action === "delete" ? await erase(env, o.ctx, o.s, rows.map((r) => r.id), requestId) : await move(o, rows, action === "trash");
+  const { result: done, filesLocked } = action === "delete"
+    ? await sayingLocked(o.s, rows, () => erase(env, o.ctx, o.s, rows.map((r) => r.id), requestId, undefined, undefined, { filesNow: now }))
+    : { result: await move(o, rows, action === "trash") };
   if (action === "delete" && done.length) wait(Promise.all([askKeeper(env, o.ctx, requestId), deleteFiles(env, o.ctx, o.s, 100, requestId)]));
-  return successResponse({ changed: done, refused: assetIds.filter((id) => !done.includes(id)) }, requestId);
+  return successResponse({ changed: done, refused: assetIds.filter((id) => !done.includes(id)), ...(filesLocked ? { filesLocked } : {}) }, requestId);
+}
+
+/**
+ * Whether files are to go at once: `deleteFilesNow`, for someone who deletes a
+ * photo, or replaces its file, to be rid of what is in it. Null for anything but
+ * yes and no: a wish like that is not to be overheard.
+ */
+export const filesNow = (v: unknown): boolean | null => (v === undefined || v === false ? false : v === true ? true : null);
+export const badFilesNow = (requestId: string) => errorResponse("validation_failed", "deleteFilesNow: true or false", 400, requestId);
+
+/** Runs `work`, which puts these photos' files in the trash, and says which of them their provider holds, whoever asks, and until when. */
+export async function sayingLocked<T>(s: IndexScope, rows: Slim[], work: () => Promise<T>, now = Date.now()): Promise<{ result: T; filesLocked?: LockedFiles }> {
+  const ids = (await withClips(s, rows)).map((r) => r.id);
+  const locked = ids.length ? await s.select<{ id: string }>("photos_replica", { asset_id: { in: ids }, locked_until: { gt: now } }, { columns: ["id"] }) : [];
+  const result = await work();
+  if (locked.length === 0) return { result };
+  const kept = await s.select<{ locked_until: number }>("photos_trash_file", { id: { in: locked.map((r) => `bin_${r.id.slice(4)}`) } }, { columns: ["locked_until"] });
+  return { result, ...(kept.length ? { filesLocked: { files: kept.length, until: iso(Math.max(...kept.map((k) => k.locked_until))) } } : {}) };
 }
 
 /** For work a person need not wait for; what does not finish is done by the cron. */
@@ -201,20 +225,24 @@ export async function handleTrash(request: Request, env: Env, org: string, actor
   return pageResponse(await assetViews(o.s, rows, o.viewer), cursorAfter(rows, PAGE), requestId);
 }
 
-export async function handleTrashAll(env: Env, wait: Wait, org: string, action: string, actorId: string, requestId: string): Promise<Response> {
+export async function handleTrashAll(request: Request, env: Env, wait: Wait, org: string, action: string, actorId: string, requestId: string): Promise<Response> {
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
+  const now = filesNow((await bodyOf(request)).deleteFilesNow);
+  if (now === null) return badFilesNow(requestId);
   const size = action === "empty" ? BATCH : 500;
+  let locked: { filesLocked?: LockedFiles } = {};
   const all = [...o.viewer.libraries.keys()];
   const owned = all.filter((l) => o.viewer.libraries.get(l) === "owner");
   const which = action === "empty" ? { libraryIds: owned, trashed: owned } : { libraryIds: all, trashed: editingOf(o.viewer) };
   const rows = await new AssetQuery(env, o.ctx).page<AssetRow>({ userId: actorId, ...which, shown: true }, { order: "desc", limit: size });
   if (rows.length && action === "restore") await move(o, rows, false);
   if (rows.length && action === "empty") {
-    await erase(env, o.ctx, o.s, rows.map((r) => r.id), requestId);
+    const { filesLocked } = await sayingLocked(o.s, rows, () => erase(env, o.ctx, o.s, rows.map((r) => r.id), requestId, undefined, undefined, { filesNow: now }));
+    if (filesLocked) locked = { filesLocked };
     wait(Promise.all([askKeeper(env, o.ctx, requestId), deleteFiles(env, o.ctx, o.s, 100, requestId)]));
   }
-  return successResponse({ changed: rows.length, more: rows.length === size }, requestId);
+  return successResponse({ changed: rows.length, more: rows.length === size, ...locked }, requestId);
 }
 
 /** Once a day: photos 30 days in the trash are deleted, and files that could not be are tried again. */

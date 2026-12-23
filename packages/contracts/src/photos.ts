@@ -374,6 +374,27 @@ export interface UploadedAsset {
   asset: PhotoAsset;
   duplicate: boolean;
   failed?: { connectionId: string; error: string }[];
+  /** Of a photo whose file was replaced: old files that cannot be deleted yet. */
+  filesLocked?: LockedFiles;
+}
+
+/**
+ * POST …/photos/assets:delete {assetIds, deleteFilesNow?}; `trash:empty` takes
+ * `deleteFilesNow` too, and replacing a file has it in the query.
+ *
+ * Without it the photo's own files stay in `.photos/trash` on each storage for
+ * that connection's days. With it they are deleted from every storage as soon as
+ * it answers, and nobody can bring them back.
+ */
+export interface DeletePhotosInput {
+  assetIds: string[];
+  deleteFilesNow?: boolean;
+}
+
+/** Files under Object Lock: their provider deletes them for nobody before `until`, the last of them. They go then. */
+export interface LockedFiles {
+  files: number;
+  until: string;
 }
 
 /** One copy of an original. */
