@@ -60,7 +60,13 @@ async function picture(o: Original, meta: MediaMetadata | null): Promise<{ bytes
   if (meta?.kind !== "raw") {
     // A motion photo's video comes after the picture and is not needed.
     const length = meta?.motion ? meta.motion.offset : o.size;
-    if (length <= MAX_IMAGE_BYTES) return { bytes: await o.bytes(0, length) };
+    if (length <= MAX_IMAGE_BYTES) {
+      const bytes = await o.bytes(0, length);
+      // In a HEIC the video is in a box of its own: without its 8-byte head too,
+      // which would promise more than is there, and Images refuses such a file.
+      const boxed = meta?.motion && String.fromCharCode(...bytes.subarray(-4)) === "mpvd";
+      return { bytes: boxed ? bytes.subarray(0, -8) : bytes };
+    }
   }
   const p = bestPreview(meta?.previews);
   if (p) {

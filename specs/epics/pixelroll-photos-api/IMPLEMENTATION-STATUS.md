@@ -5,7 +5,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXA0: the spec | ✅ Shipped 2026-12-21, with the grand epic's PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXA1: pipeline at full breadth | ⏳ Built; the corpus on stage follows the deploy (below) | [#56](https://github.com/marvelvarghese/pixelroll/pull/56) |
+| PXA1: pipeline at full breadth | ✅ Shipped 2026-12-23; the corpus ran on stage (below) | [#56](https://github.com/marvelvarghese/pixelroll/pull/56) |
 | PXA2: albums, sharing and partners | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
 | PXA3: library features | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
 | PXA4: change feed and multi-device | | |
@@ -22,6 +22,12 @@ As-built ≠ intent. This file records what actually shipped, and every place th
   - A burst taken in one second could lose photos between two pages of a month.
   - A file name outside Latin-1 failed in the SDK and in the Immich gateway.
   - The same file sent twice at once answered 500.
+
+- **The corpus on stage (2026-12-23), with the real Images and Media Transformations:** 200 of 204 files got a thumbnail. Two more got the icon they should. It found what no fake had, fixed with PXA2:
+  - A HEIC motion photo was refused (9516): the picture was cut 8 bytes too late, with the head of the video's box still on it.
+  - Seven RAW files from older cameras (Fujifilm SuperCCD, Nikon D1X) stated half their height.
+  - A file whose picture could not be made lost its date, place and camera too. It now keeps them.
+  - A fragmented MP4 is refused every time, without a code. It plays from the original and is listed as a failed job; `assets:inspect` now says what the service said, to settle how it should be shown.
 
 ## PXA2 as built
 - **Whose photos are whose.** Until now everyone in a workspace saw every photo in it. Now each person has a library of their own, made on their first visit, and sees another's photos only as a member of that library (`PUT …/libraries/{lib}/members/{usr}`), through an album, or as a partner. One SQL condition says so (`packages/photos-db/src/library-access.ts`), and every read that names a photo uses it. Locked photos are their owner's alone.
