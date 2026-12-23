@@ -140,7 +140,7 @@ export async function clipStep(env: Env, p: PipelineParams, l: Loaded, meta: Med
 
 /** What is kept of a file's own words as `exif`; the rest has columns, or is only needed while the pipeline runs. */
 function exifOf(m: MediaMetadata): Record<string, unknown> {
-  const elsewhere = new Set<string>(["container", "kind", "width", "height", "durationMs", "takenAt", "contentId", "motion", "previews", "bitmap"] satisfies (keyof MediaMetadata)[]);
+  const elsewhere = new Set<string>(["container", "kind", "width", "height", "durationMs", "takenAt", "subSecond", "contentId", "motion", "previews", "bitmap"] satisfies (keyof MediaMetadata)[]);
   return Object.fromEntries(Object.entries(m).filter(([k]) => !elsewhere.has(k)));
 }
 

@@ -85,5 +85,6 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **For the Immich server (PXK):** `SharedLinkResponseDto.key` can be answered only when a link is made or renewed.
 - **The owner's:** the same corpus uploaded to a real connection, on stage and prod.
 - **Real iPhone files.** We may publish none, so HEIC, MOV and Live Photos are made with the same structures by `tests/media/corpus/generate.py`. A photo from a real iPhone, live and not, should be tried.
+- **Found by Immich's own tests (PXK):** a Sony that keeps its time zone only in its maker note is still read as UTC (Nikon's is read), and JPEG XL is not taken.
 - **RAW files with no preview** (some Android camera apps, some cinema cameras, Canon's HDR mode) get an icon: nothing here decodes sensor data (risk PXA-B).
 - **Photos over 20 MB** use a smaller copy the camera put in the file, if there is one; the Images binding takes no more.
