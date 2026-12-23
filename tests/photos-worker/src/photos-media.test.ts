@@ -23,7 +23,7 @@ describe("what the pipeline makes", () => {
     const id = await w.add(photo("2019:03:02 08:00:00"), "image/jpeg", { "x-pixelroll-filename": encodeURIComponent("Fête à Noël.jpg") });
     expect(await w.json<PhotoAsset>(`/assets/${id}`)).toMatchObject({ thumbnail: "pending", motion: false, playback: null, originalName: "Fête à Noël.jpg" });
     expect(await errorCode(await w.photos(`/assets/${id}/thumbnail`))).toEqual([404, "not_ready"]);
-    expect(await w.json<PhotosJobs>("/jobs")).toEqual({ pipeline: { pending: 1, running: 0, failed: 0 }, failures: [] });
+    expect(await w.json<PhotosJobs>("/jobs")).toEqual({ pipeline: { pending: 1, running: 0, failed: 0 }, largeVideos: { waiting: 0, running: 0, failed: 0 }, failures: [] });
     expect(await w.run()).toEqual([]);
     const a = await w.json<PhotoAssetDetail>(`/assets/${id}`);
     expect(a).toMatchObject({ thumbnail: "ready", width: 4000, height: 3000, takenAt: "2019-03-02T08:00:00.000Z", details: { localTime: "2019-03-02T08:00:00", timeZone: "+00:00", place: null, iconReason: null } });

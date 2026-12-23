@@ -48,6 +48,7 @@ export async function handleJobs(request: Request, env: Env, org: string, actorI
   if (library !== null && !LIBRARY_RE.test(library)) return errorResponse("validation_failed", "library: a library id", 400, requestId);
   const { s } = o;
   const where = { kind: PIPELINE, library_id: { in: [...o.viewer.libraries.keys()].filter((l) => library === null || l === library) } };
+  const [waiting, claimed, gaveUp] = await Promise.all((["pending", "running", "failed"] as const).map((state) => s.count("photos_media_job", { library_id: where.library_id, state })));
   const [pending, running, failed, rows] = await Promise.all([
     s.count("photos_job", { ...where, state: "pending" }),
     s.count("photos_job", { ...where, state: "running" }),
@@ -58,6 +59,7 @@ export async function handleJobs(request: Request, env: Env, org: string, actorI
   const nameOf = new Map(names.map((n) => [n.id, n.original_name]));
   const data: PhotosJobs = {
     pipeline: { pending, running, failed },
+    largeVideos: { waiting: waiting!, running: claimed!, failed: gaveUp! },
     failures: rows.map((r) => ({ assetId: r.asset_id, libraryId: r.library_id, originalName: nameOf.get(r.asset_id) ?? null, reason: r.reason ?? "internal_error", attempts: r.attempts, at: new Date(r.updated_at).toISOString() })),
   };
   return successResponse(data, requestId);
@@ -90,7 +92,8 @@ export async function handleRetry(request: Request, env: Env, org: string, actor
   const mine = [...o.viewer.libraries].filter(([l, role]) => role !== "viewer" && (b.libraryId === undefined || l === b.libraryId)).map(([l]) => l);
   const where = { kind: PIPELINE, library_id: { in: mine }, ...(b.assetIds ? { asset_id: { in: b.assetIds as string[] } } : {}) };
   const jobs = await dueJobs(s, where, now);
-  const started = await rerun(env, s, jobs, now);
+  const videos = await s.update("photos_media_job", { library_id: { in: mine }, ...(b.assetIds ? { asset_id: { in: b.assetIds as string[] } } : {}), state: "failed" }, { state: "pending", attempts: 0, reason: null, updated_at: now });
+  const started = (await rerun(env, s, jobs, now)) + videos;
   return successResponse({ started, more: jobs.length === PER_CALL }, requestId);
 }
 
