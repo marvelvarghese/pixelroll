@@ -44,6 +44,12 @@ try {
   const theirs = [await add(b, 4), await add(b, 5), await add(b, 6)];
   await fetch(`${url}/__test/events?since=now`); // the pipeline has run
   await call("PUT", "/assets", a.token, { ids: mine, dateTimeOriginal: back.toISOString(), latitude: 27.7172, longitude: 85.324, description: "Trek", rating: 4 });
+  // Someone in two photos, one of which is deleted below.
+  const person = await call("POST", "/people", a.token, { name: "p" });
+  for (const id of mine.slice(2)) {
+    const res = await fetch(`${url}/__test/sql`, { method: "POST", body: JSON.stringify({ sql: "INSERT INTO asset_face ", params: [id, person.id] }) });
+    if (!res.ok) throw new Error(`a face: ${res.status} ${await res.text()}`);
+  }
   const stack = await call("POST", "/stacks", a.token, { assetIds: mine.slice(0, 2) });
   const [album, gone] = [await call("POST", "/albums", b.token, { albumName: "t", assetIds: theirs, albumUsers: [{ userId: a.id, role: "editor" }] }), await call("POST", "/albums", a.token, { albumName: "g", assetIds: [mine[2]], albumUsers: [{ userId: b.id, role: "viewer" }] })];
   await call("POST", "/partners", a.token, { sharedWithId: b.id });

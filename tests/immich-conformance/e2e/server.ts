@@ -129,11 +129,10 @@ async function sql(text: string, params: string[] = []): Promise<Response> {
 function settle(): Promise<unknown> {
   const w = world;
   pipeline = pipeline.then(async () => {
-    const ids = w.queue.map((q) => q.params.assetId);
-    if (ids.length === 0) return;
-    for (const e of await w.run()) console.error("pipeline:", e.message);
+    if (w.queue.length === 0) return;
     const { toImmichId } = await import("@saas/contracts/immich-ids");
-    for (const id of ids) events.push({ event: "on_upload_success", data: { id: toImmichId(id) }, to: "*" });
+    // One that comes while others are run is run too, and is told of like them.
+    for (const e of await w.run((id) => events.push({ event: "on_upload_success", data: { id: toImmichId(id) }, to: "*" }))) console.error("pipeline:", e.message);
   });
   return pipeline;
 }
