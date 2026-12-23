@@ -523,7 +523,9 @@ describe("the trash", () => {
     expect(await w.post("/assets:delete", { assetIds: [a] })).toEqual({ changed: [], refused: [a] });
     await db.prepare("UPDATE photos_asset SET updated_at = 0 WHERE id = ?").bind(a).run();
     expect((await sweepTrash(w.env as never)).photos).toBe(1);
-    expect(w.s3.objects.size).toBe(0);
+    // The photo's own file is for its storage's trash to delete, later; nothing else is left.
+    const kept = (await db.prepare("SELECT path FROM photos_trash_file").all<{ path: string }>()).results.map((r) => r.path);
+    expect([...w.s3.objects.keys()].sort()).toEqual(kept.sort());
   });
 
   it("never deletes a file that a photo names, and deletes each file once", async () => {
@@ -541,7 +543,9 @@ describe("the trash", () => {
     await erase(w.env as never, ctx, s, [b], "r");
     w.s3.requests.length = 0;
     await Promise.all([1, 2, 3].map(() => deleteFiles(w.env as never, ctx, s, 100, "r")));
-    expect(w.s3.requests.filter((r) => r.method === "DELETE")).toHaveLength(3);
+    // Its thumbnail and preview; its own file goes by way of the trash.
+    expect(w.s3.requests.filter((r) => r.method === "DELETE")).toHaveLength(2);
+    expect(await w.rows("photos_trash_file")).toBe(1);
   });
 
   it("keeps a live photo's video for the photo that has it", async () => {
@@ -675,7 +679,8 @@ describe("another file for a photo", () => {
     await w.settled();
     expect(await w.detail(a)).toMatchObject({ details: { make: ["One", "Two"][won] } });
     expect(new Uint8Array(await (await w.photos(`/assets/${a}/original`)).arrayBuffer())).toEqual(files[won]);
-    expect([w.s3.objects.size, await w.rows("photos_file_delete")]).toEqual([count, 0]);
+    // The file it had is in the trash of its storage; the one that lost left nothing.
+    expect([w.s3.objects.size, await w.rows("photos_file_delete"), await w.rows("photos_trash_file")]).toEqual([count + 1, 0, 1]);
   });
 
   it("is refused, and leaves no file, when the photo is trashed or taken up by the pipeline while the file is on its way", async () => {
