@@ -3,12 +3,13 @@
 // through two Workers into a Durable Object, bytes joined between two requests,
 // and what happens when the agent is killed or its network goes.
 //
-//   node tests/photos-worker/e2e/agent.mjs [--case pairing|network|storage|large]
+//   node tests/photos-worker/e2e/agent.mjs [--case pairing|network|storage|large|ml]
 //
 // Needs Go. Not part of `pnpm test`: see docs/runbook.md.
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomFillSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createServer as http } from "node:http";
 import { createServer, connect as tcp } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,7 +35,7 @@ export const until = async (read, what, ms = 20_000) => {
     const v = await read();
     if (v) return v;
     if (Date.now() > end) throw new Error(`waited in vain: ${what}`);
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 400));
   }
 };
 
@@ -60,7 +61,8 @@ export function machine() {
   };
   return m;
 }
-export const agents = async (opts) => (await w.call("GET", "/storage/agents", undefined, opts))[1].data;
+// The edge lets one person ask sixty times a minute; until() asks again.
+export const agents = async (opts) => (await w.call("GET", "/storage/agents", undefined, opts))[1]?.data ?? [];
 export const online = (id, want = true) => until(async () => (await agents()).find((a) => a.id === id)?.online === want, `agent ${want ? "online" : "offline"}`);
 /** Pairs a new machine; `server` is the address it uses. */
 export async function paired(name, server = w.api) {
@@ -90,7 +92,7 @@ export async function road() {
 }
 
 /** storage-hub-worker's own link and the adapter, for this process. */
-const tools = () => load(`export { agentLink } from "./apps/storage-hub-worker/src/agent-link.ts"; export { HomeAgentAdapter, writeStream } from "./packages/storage-adapters/src/index.ts"; export { conformanceChecks } from "./packages/storage-adapters/src/conformance.ts";`);
+const tools = () => load(`export { agentLink } from "./apps/storage-hub-worker/src/agent-link.ts"; export { HomeAgentAdapter, writeStream } from "./packages/storage-adapters/src/index.ts"; export { conformanceChecks } from "./packages/storage-adapters/src/conformance.ts"; export { faceSample } from "./apps/photos-worker/src/ai/samples.ts";`);
 /** Every file in a folder but the agent's own mark. */
 const filesIn = (d) => readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name !== ".pixelroll-folder").map((e) => join(e.parentPath, e.name).slice(d.length + 1));
 
@@ -225,6 +227,72 @@ const cases = {
     ok((await w.call("DELETE", `/storage/agents/${m.id}`))[0] === 200 && (await m.exit) === 0 && (await original()).status !== 200, "revoked, it gives nothing any more");
     ok(names.every((n) => filesIn(places[n].files).length === 1), "and the files are still the user's");
     for (const p of Object.values(places)) p?.stop?.();
+  },
+
+  /** Faces, with an Immich machine-learning server that only the agent can reach: a real one at ML_URL, or else one that answers as a real one did. */
+  async ml() {
+    const [, { data: { libraries: [{ id: library }] } }] = await w.call("POST", "/photos/tenants");
+    let url = process.env.ML_URL;
+    let asked = 0;
+    let fake = null;
+    if (!url) {
+      const answers = Object.fromEntries(["faces", "ocr"].map((n) => [n, readFileSync(join(ROOT, `tests/photos-worker/src/fixtures/immich-ml-${n}.json`))]));
+      fake = http((req, res) => {
+        if (req.url === "/ping") return res.end("pong");
+        const parts = [];
+        req.on("data", (d) => parts.push(d));
+        req.on("end", () => (asked++, res.setHeader("content-type", "application/json"), res.end(answers[Buffer.concat(parts).includes("facial-recognition") ? "faces" : "ocr"])));
+      });
+      await new Promise((r) => fake.listen(0, "127.0.0.1", r));
+      url = `http://127.0.0.1:${fake.address().port}`;
+    }
+    console.log(`  --  the machine-learning server is ${fake ? "a stand-in with a real one's answers" : `real, at ${url}`}`);
+    const { faceSample } = await tools();
+    const local = join(dir, "ml-disk");
+    mkdirSync(local);
+    const m = await paired("GPU");
+    await m.run("folder", "add", "disk", local);
+    m.start();
+    await online(m.id);
+    ok((await w.call("POST", "/storage/connections", { provider: "home-agent", agentId: m.id, folder: "disk" }))[0] === 201, "a folder for the photos");
+    const connect = () => w.call("POST", "/photos/ai/connections", { provider: "immich-ml-home", label: "My GPU", fields: { agentId: m.id } });
+    const [no, why] = await connect();
+    ok(no === 400 && /ml set/.test(why.error.message), `without a server it says what to do: ${why.error.message}`);
+    // The running agent takes the new setting by itself.
+    await m.run("ml", "set", url);
+    await until(async () => (await agents()).some((a) => a.id === m.id && a.ml && a.online), "ml");
+    const [status, made] = await connect();
+    ok(status === 201 && made.data.tasks.faces.ok && made.data.tasks.ocr.ok, `the server passes the checks through the agent: ${JSON.stringify(made.data?.tasks ?? made)}`);
+    ok(!JSON.stringify(made).includes(url) && !JSON.stringify(made).includes("127.0.0.1"), "and PixelRoll does not learn its address");
+    const cid = made.data.id;
+    const [set, lib] = await w.call("PUT", `/photos/libraries/${library}/ai`, { optedIn: true, routes: { faces: [cid] }, acknowledged: [cid] });
+    ok(set === 200 && lib.data.features.faces, "faces are on for the library");
+    const add = async (name, photo) => (await (await fetch(`${w.api}/v1/organizations/${ORG}/photos/libraries/${library}/assets`, { method: "POST", headers: { authorization: "Bearer usr_owner", "content-type": "image/jpeg", "x-pixelroll-filename": name }, body: photo })).json()).data.asset.id;
+    const asset = await add("face.jpg", faceSample());
+    const faces = (id) => w.call("GET", `/photos/assets/${id}/faces`).then(([, b]) => (b.data?.faces ?? b.data ?? []));
+    const found = await until(async () => { const f = await faces(asset); return f.length ? f : null; }, "a face", 60_000);
+    ok(found.length >= 1, `a photo's face was found at home: ${found.length}`);
+    const progress = async () => (await w.call("GET", `/photos/libraries/${library}/ai`))[1].data.progress.faces;
+
+    // The machine goes: photos wait. A new one is stored elsewhere, so only the model is away.
+    await m.run("ml", "off");
+    await until(async () => { const a = (await agents()).find((x) => x.id === m.id); return a?.online && !a.ml; }, "ml off");
+    // The same picture with something behind its end is another file.
+    const second = await add("face2.jpg", Buffer.concat([faceSample(), Buffer.from("2")]));
+    await until(async () => (await w.call("GET", `/photos/assets/${second}`))[1].data.width, "its preview", 30_000);
+    await new Promise((r) => setTimeout(r, 3000));
+    const p = await progress();
+    ok(p.queued === 1 && p.failed === 0 && (await faces(second)).length === 0, `without the server the photo waits: ${JSON.stringify(p)}`);
+    await m.run("ml", "set", url);
+    await until(async () => { const a = (await agents()).find((x) => x.id === m.id); return a?.online && a.ml; }, "ml on");
+    await w.call("POST", `/photos/ai/connections/${cid}:probe`);
+    await until(async () => (await faces(second)).length > 0, "the second face", 60_000);
+    ok((await progress()).queued === 0, "and is done when it is back");
+    if (fake) ok(asked > 3, `the server was asked ${asked} times`);
+    ok((await w.call("DELETE", `/storage/agents/${m.id}`))[0] === 200 && (await m.exit) === 0, "revoked");
+    const after = (await w.call("POST", `/photos/ai/connections/${cid}:probe`))[1].data;
+    ok(!after.tasks.faces.ok && after.tripped === "auth", `then it can do nothing more: ${after.tasks.faces.error}`);
+    fake?.close();
   },
 
   /** 2 GB each way, and an agent that is killed in the middle. */

@@ -1,4 +1,5 @@
 import type { AiTask, AiTaskStatus } from "@saas/contracts/photos-ai";
+import { AT_HOME } from "./at-home.js";
 import { askModel, ModelError, type Answer, type FetchLike } from "./model-calls.js";
 import { targetOf, type Provider } from "./providers.js";
 import { faceSample, TEXT_IN_SAMPLE, textSample } from "./samples.js";
@@ -62,5 +63,5 @@ export async function probeTask(p: Provider, endpoint: string, secrets: Record<s
       if (!(err instanceof ModelError && (err.code === "bad_request" || err.code === "bad_answer"))) break;
     }
   }
-  return { status: { ok: false, model, latencyMs: null, error: explain(failure), at: at() }, error: failure };
+  return { status: { ok: false, model, latencyMs: null, error: p.manifest.id === AT_HOME && failure instanceof ModelError && failure.code === "auth" ? "The home agent was revoked; pair it again and add the connection anew" : explain(failure), at: at() }, error: failure };
 }

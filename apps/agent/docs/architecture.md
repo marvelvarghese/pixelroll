@@ -4,6 +4,7 @@
 - `internal/config`: `config.json` (what the user set up) and `identity.json` (the token). Both are readable by their owner only, and nothing the server sends can change them.
 - `internal/channel`: the connection to PixelRoll. The messages are in `packages/contracts/src/agents.ts`.
 - `internal/folder`: the user's folders. `local.go`, `smb.go` and `sftp.go` are the three kinds; `folder.go` is what is the same for all, `ops.go` what PixelRoll can ask for, `sums.go` the checksums that are known.
+- `internal/mlproxy`: passes questions to the one machine-learning server the user set, at `/predict` and nowhere else. No redirect is followed, and a failure is passed on as its number only.
 - `internal/update`: installs a newer release that is signed with the key built into the binary.
 - `internal/version`: set by the release build.
 - `scripts/go.mjs`: runs Go for turbo. `scripts/release.mjs`: builds a release.

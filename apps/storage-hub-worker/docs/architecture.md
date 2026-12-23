@@ -13,6 +13,7 @@
 - `src/large-copy.ts`: a copy or move of a file over 2 GB. The transfer queue hands it to an UploadSession, which fetches the file from the source over many alarms, and looks in every two minutes.
 - `src/agents.ts`, `src/agent-session.ts`, `src/agent-link.ts`: home agents (home-agent epic). An `AgentSession` Durable Object per agent holds our end of the WebSocket the agent opened, and hibernates while nothing is asked. Work goes down the channel as JSON; bytes travel in the agent's own HTTPS requests, which the object joins to the request that waits for them. The object checks the hash of the token on each of them, so a revoked agent is refused from that moment.
 - `src/home-agent.ts`: connections whose storage is a folder at home. They have no credential in custody: `integration_ref` is the agent's id, looked up among the tenant's own agents on every call. When an agent connects, the breakers of its connections close at once.
+- `src/agent-ml.ts`: passes photos-worker's questions to the machine-learning server that a tenant's agent can reach.
 - `src/access.ts`: any member may read storage; only an owner or admin of the workspace may add, change, check or remove a connection.
 
 Bindings per environment: `DB_CONTROL` (D1), `MEMBERSHIP_WORKER`, `INTEGRATIONS_WORKER`, `NOTIFICATIONS_WORKER` (services), `PLATFORM_DB` (D1, audit events only). Rendered from `wrangler.template.jsonc` at deploy time. Data goes through `@saas/photos-db`; raw D1 calls are a lint error.

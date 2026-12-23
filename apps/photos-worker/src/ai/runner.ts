@@ -5,6 +5,7 @@ import {
 } from "@saas/photos-db";
 import type { Env } from "../env.js";
 import { pack } from "./cluster.js";
+import { withHome } from "./at-home.js";
 import { AiCustodyError, mintAiSecrets } from "./custody.js";
 import { admit, report, restsUntil, type CallOutcome, type GovernorState } from "./governor.js";
 import { askModel, ModelError, type Answer, type FetchLike } from "./model-calls.js";
@@ -170,7 +171,7 @@ async function runJob(r: Round, j: AiJobRow): Promise<void> {
       continue;
     }
     try {
-      const answer = await askModel(targetOf(provider, c.endpoint, secrets, status.model, status.variant ?? 0), task, jpeg, r.deps.fetchFn);
+      const answer = await askModel(targetOf(provider, c.endpoint, secrets, status.model, status.variant ?? 0), task, jpeg, withHome(r.env, r.ctx.tenantId, r.deps.fetchFn));
       report(governor, "answered", now());
       return await keep(r, j, c, modelId(c.provider, status.model), answer, now());
     } catch (err) {
