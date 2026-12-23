@@ -75,8 +75,14 @@ on("GET", "/server/ping", () => ({ res: "pong" }));
 type Found = Awaited<ReturnType<typeof immichServerBySlug>>;
 
 export async function handleSurface(request: Request, env: Env, slug: string, rest: string): Promise<Response> {
-  if (!rest.startsWith("/api/")) return immichError(404, "Not found");
-  return serve(request, env, await immichServerBySlug(env, slug, "immich:anonymous"), rest.slice(4));
+  const wellKnown = rest === "/.well-known/immich" && request.method === "GET";
+  if (!wellKnown && !rest.startsWith("/api/")) return immichError(404, "Not found");
+  const found = await immichServerBySlug(env, slug, "immich:anonymous");
+  if (!wellKnown) return serve(request, env, found, rest.slice(4));
+  // The app asks this first, and with no answer calls the address as typed,
+  // without `/api`. The whole address: Immich's CLI would take a bare `/api`
+  // from the host's root.
+  return found ? Response.json({ api: { endpoint: `${new URL(request.url).origin}/s/${slug}/api` } }) : immichError(404, "Not found");
 }
 
 /** The same, for a server at a hostname of its own: `<slug>.<domain>`, or its owner's. */
