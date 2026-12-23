@@ -537,6 +537,7 @@ export interface PhotoSearch {
   notInAlbum?: boolean;
   /** Default: timeline. */
   visibility?: "timeline" | "archive" | "locked";
+  /** In the trash: of libraries this person may change, and their own photos in any. */
   trashed?: boolean;
   /** Only this person's own photos that are in a library they are no longer in. */
   leftBehind?: boolean;
