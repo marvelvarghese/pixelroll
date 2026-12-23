@@ -7,6 +7,7 @@ import { Ledger, LedgerError, type LedgerStorage } from "./ledger.js";
 
 type Op =
   | { op: "ping" }
+  | { op: "all" }
   | { op: "set"; connectionId: string; capBytes: number | null; usedBytes: number }
   | { op: "usage"; connectionId: string }
   | { op: "reserve"; connectionId: string; bytes: number; ttlMs?: number }
@@ -27,6 +28,8 @@ export class PoolLedger extends DurableObject {
       switch (body.op) {
         case "ping":
           return Response.json({ data: { ok: true } });
+        case "all":
+          return Response.json({ data: await l.all() });
         case "set":
           await l.setConnection(body.connectionId, body.capBytes, body.usedBytes);
           return Response.json({ data: await l.usage(body.connectionId) });

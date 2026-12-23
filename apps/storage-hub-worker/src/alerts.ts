@@ -17,7 +17,19 @@ export type StorageEvent =
   | "storage.connection.reconnected"
   | "storage.connection.drained"
   | "storage.connection.removed"
-  | "storage.transfer.requested";
+  | "storage.transfer.requested"
+  | "storage.pool.created"
+  | "storage.pool.updated"
+  | "storage.pool.removed"
+  | "storage.policy.updated";
+
+/** What an event is about: a connection, unless it says otherwise. */
+export interface Subject {
+  id: string;
+  label: string;
+  kind?: string;
+  provider?: string;
+}
 
 const id = (): string => crypto.randomUUID().replace(/-/g, "");
 
@@ -26,7 +38,7 @@ export async function audit(
   env: Env,
   ctx: TenantContext,
   type: StorageEvent,
-  connection: { id: string; label: string; provider: string },
+  connection: Subject,
   description: string,
   opts: { actor?: { type: string; id: string }; requestId?: string; payload?: Record<string, unknown> } = {},
 ): Promise<void> {
@@ -43,10 +55,10 @@ export async function audit(
         actorType: opts.actor?.type ?? "system",
         actorId: opts.actor?.id ?? "storage-hub-worker",
         orgId: org,
-        subjectKind: "storage_connection",
+        subjectKind: connection.kind ?? "storage_connection",
         subjectId: connection.id,
         requestId: opts.requestId ?? `hub_${id()}`,
-        payload: { label: connection.label, provider: connection.provider, ...opts.payload },
+        payload: { label: connection.label, ...(connection.provider ? { provider: connection.provider } : {}), ...opts.payload },
       },
       audit: { id: id(), category: "storage", description },
     });

@@ -12,7 +12,7 @@ import { indexer } from "./file-indexer.js";
 import { errorResponse, successResponse } from "./http.js";
 import { connectionAdapter, governorOf } from "./objects.js";
 import { ledgerFor } from "./pool-ledger.js";
-import { DEFAULT_POOL } from "./store.js";
+import { DEFAULT_POOL } from "./placement.js";
 
 // Probing a connection (storage-hub design §1, §2): does its credential still
 // work, what is its quota, how fast does it answer, does it take a write. Each

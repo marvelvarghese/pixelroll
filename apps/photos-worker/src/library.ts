@@ -10,6 +10,7 @@ import { iconResponse } from "./icons.js";
 import { mediaOf } from "./media.js";
 import { badCursor, bodyOf, cursorAfter, iso, open, openLibrary, pageResponse, readCursor } from "./open.js";
 import { serve } from "./serve.js";
+import { wakeKeeper } from "./storage-client.js";
 import { storeAsset } from "./store-asset.js";
 
 // The native photos API (design §2.1, PX-16): the workspace's tenant, a
@@ -22,6 +23,7 @@ export const TENANT_CURRENT_RE = /^\/v1\/organizations\/([^/]+)\/photos\/tenants
 export const ASSETS_RE = new RegExp(`^${LIBRARY}\\/assets$`);
 export const BUCKETS_RE = new RegExp(`^${LIBRARY}\\/buckets$`);
 export const BUCKET_RE = new RegExp(`^${LIBRARY}\\/buckets\\/(\\d{4}-(?:0[1-9]|1[0-2]))$`);
+export const LIBRARY_RE = new RegExp(`^${LIBRARY}$`);
 export const LIBRARY_MEMBERS_RE = new RegExp(`^${LIBRARY}\\/members$`);
 export const LIBRARY_MEMBER_RE = new RegExp(`^${LIBRARY}\\/members\\/([a-z]{2,4}_[0-9A-Za-z_-]{1,64})$`);
 export const ASSET_RE = /^\/v1\/organizations\/([^/]+)\/photos\/assets\/(ast_[0-9A-HJKMNP-TV-Z]{26})(?:\/(thumbnail|preview|original|playback|motion))?$/;
@@ -65,6 +67,33 @@ export async function handleCurrentTenant(env: Env, org: string, actorId: string
   const ctx = await resolveTenant(env, org, actorId);
   if (!ctx) return errorResponse("tenant_not_found", "Photos is not set up for this workspace", 404, requestId);
   return successResponse(await tenantView(env, ctx), requestId);
+}
+
+/**
+ * PATCH …/libraries/{lib} {name?, policyId?}: by its owner. Which of the
+ * workspace's storage policies its photos follow; null for the workspace's
+ * default. Photos already in it are looked at again.
+ */
+export async function handleLibrary(request: Request, env: Env, org: string, lib: string, actorId: string, requestId: string): Promise<Response> {
+  const o = await openLibrary(env, org, lib, actorId, requestId);
+  if (o instanceof Response) return o;
+  if (o.viewer.libraries.get(lib) !== "owner") return errorResponse("library_forbidden", "Only the library's owner can change it", 403, requestId);
+  const b = await bodyOf(request);
+  const c = controlScope(env, o.ctx);
+  const patch: Record<string, string | null> = {};
+  if (b.name !== undefined) {
+    const name = typeof b.name === "string" ? b.name.trim() : "";
+    if (!name || name.length > 200) return errorResponse("validation_failed", "name: 1 to 200 characters", 400, requestId);
+    patch.name = name;
+  }
+  if (b.policyId !== undefined) {
+    if (b.policyId !== null && !(typeof b.policyId === "string" && (await c.first("storage_policy", { id: b.policyId })))) return errorResponse("validation_failed", "policyId: a storage policy of this workspace, or null", 400, requestId);
+    patch.policy_id = b.policyId as string | null;
+  }
+  if (Object.keys(patch).length === 0) return errorResponse("validation_failed", "nothing to change", 400, requestId);
+  await c.update("photos_library", { id: lib }, patch);
+  if (patch.policy_id !== undefined) await wakeKeeper(env.STORAGE_HUB_WORKER, o.ctx.tenantId, requestId, "policy_changed");
+  return successResponse((await tenantView(env, o.ctx)).libraries.find((l) => l.id === lib)!, requestId);
 }
 
 /** GET …/libraries/{lib}/members: everyone who sees all of it. */

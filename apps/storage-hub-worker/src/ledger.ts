@@ -67,6 +67,16 @@ export class Ledger {
     return { connectionId, capBytes: c.capBytes, usedBytes: c.usedBytes, reservedBytes };
   }
 
+  /** Every connection that has a limit, bytes or a reservation. */
+  async all(): Promise<ConnectionUsage[]> {
+    const [cons, live] = await Promise.all([this.storage.list<{ capBytes: number | null; usedBytes: number }>({ prefix: "con:" }), this.reservations()]);
+    const ids = new Set([...[...cons.keys()].map((k) => k.slice(4)), ...live.map((r) => r.connectionId)]);
+    return [...ids].map((connectionId) => {
+      const c = cons.get(`con:${connectionId}`);
+      return { connectionId, capBytes: c?.capBytes ?? null, usedBytes: c?.usedBytes ?? 0, reservedBytes: live.filter((r) => r.connectionId === connectionId).reduce((n, r) => n + r.bytes, 0) };
+    });
+  }
+
   async reserve(connectionId: string, bytes: number, ttlMs = DEFAULT_TTL_MS): Promise<Reservation> {
     if (!Number.isInteger(bytes) || bytes <= 0) throw new LedgerError("invalid", "bytes must be a positive integer");
     const u = await this.usage(connectionId);

@@ -8,7 +8,7 @@ import { breakerChanged } from "./health.js";
 import { errorResponse, successResponse } from "./http.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { manifest } from "./manifests.js";
-import { DEFAULT_POOL } from "./store.js";
+import { DEFAULT_POOL } from "./placement.js";
 
 // Internal object routes (service binding only; api-edge never forwards
 // /v1/internal/…): photos-worker reads and writes a tenant's files on a

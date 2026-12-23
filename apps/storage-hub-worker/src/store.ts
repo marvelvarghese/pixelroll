@@ -1,48 +1,21 @@
-import { contextForTenant, controlScope, type TenantContext } from "@saas/photos-db";
+import { contextForTenant } from "@saas/photos-db";
 import { connectionAdapter } from "./objects.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { ledgerFor } from "./pool-ledger.js";
-import { place, type PlacementConnection } from "./placement.js";
+import { DEFAULT_POOL, groupsFor, layoutOf, place } from "./placement.js";
+import { readFacts } from "./facts.js";
 
-// Storing an asset's original copies (design §1.3, PX-16): placement by role
-// and rendezvous, capacity reserved in the PoolLedger, the copies written in
+// Storing an asset's original copies (design §1.3, PX-16): placement by its
+// library's policy, or by role, capacity reserved in the PoolLedger, the copies written in
 // parallel, reservations committed for copies that landed and released for
 // the rest. Internal: photos-worker calls it during an upload.
 //
-//   POST /v1/internal/tenants/{ten}/assets/{ast}:store?key=…   body: bytes
+//   POST /v1/internal/tenants/{ten}/assets/{ast}:store?key=…&facts=…   body: bytes
+//        facts: {libraryId, kind, mime, ownerId, takenAt, favourite}, for the policy's rules
 
 export const STORE_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/assets\/(ast_[0-9A-HJKMNP-TV-Z]{26}):store$/;
 const KEY_RE = /^[A-Za-z0-9._\-/]{1,512}$/;
-export const DEFAULT_POOL = "default";
-
-interface ConnRow {
-  id: string;
-  provider: string;
-  role: PlacementConnection["role"];
-  state: PlacementConnection["state"];
-  mode: PlacementConnection["mode"];
-  breaker: PlacementConnection["breaker"];
-  priority: number;
-  cap_bytes: number | null;
-  quota_used: number | null;
-  failure_domain: string;
-}
-
-export async function liveConnections(env: Env, ctx: TenantContext): Promise<PlacementConnection[]> {
-  const rows = await controlScope(env, ctx).select<ConnRow>("storage_connection", { state: { not: "removed" } });
-  return rows.map((r) => ({
-    id: r.id,
-    role: r.role,
-    state: r.state,
-    mode: r.mode,
-    breaker: r.breaker,
-    priority: r.priority,
-    capBytes: r.cap_bytes,
-    usedBytes: 0, // the ledger holds the live figure; reserve() is the real check
-    failureDomain: JSON.parse(r.failure_domain || "{}") as PlacementConnection["failureDomain"],
-  }));
-}
 
 export interface StoredCopy {
   connectionId: string;
@@ -56,14 +29,18 @@ export async function handleStore(request: Request, env: Env, tenantId: string, 
   if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
   const ctx = await contextForTenant(env, tenantId, "internal:photos-worker");
   if (!ctx) return errorResponse("tenant_not_found", "No such tenant", 404, requestId);
-  const key = new URL(request.url).searchParams.get("key") ?? "";
+  const q = new URL(request.url).searchParams;
+  const key = q.get("key") ?? "";
   if (!KEY_RE.test(key) || key.includes("..")) return errorResponse("validation_failed", "Invalid key", 400, requestId);
   const body = new Uint8Array(await request.arrayBuffer());
   const contentType = request.headers.get("content-type") ?? "application/octet-stream";
 
-  const conns = await liveConnections(env, ctx);
+  const layout = await layoutOf(env, ctx);
+  const { conns } = layout;
   if (conns.length === 0) return errorResponse("no_connections", "Add a storage connection before uploading", 409, requestId);
-  const plan = place(assetId, body.byteLength, conns);
+  const about = readFacts(q.get("facts"), body.byteLength);
+  const by = about && groupsFor(layout.policyOf(about.libraryId), about.facts, layout.pools, conns, Date.now());
+  const plan = by ? place(assetId, body.byteLength, conns, by.groups, by.spread) : place(assetId, body.byteLength, conns);
   if (plan.targets.length === 0) return errorResponse("under_replicated", "No connection can take this file", 409, requestId);
 
   const ledger = env.POOL_LEDGER ? ledgerFor(env.POOL_LEDGER, tenantId, DEFAULT_POOL) : null;
