@@ -26,6 +26,7 @@ const LISTS = {
   storage: { path: "/storage", list: at("storage/connections"), empty: /storage/i, part: [at("storage/health"), "Could not load", "Family R2"] },
   pools: { path: "/storage/pools", list: at("storage/pools"), empty: "No pools yet" },
   transfers: { path: "/storage/transfers", list: at("storage/transfers"), empty: "No transfers" },
+  agents: { path: "/storage/agents", list: at("storage/agents"), empty: "No computers paired yet" },
   policies: { path: "/storage/policies", list: at("storage/policies"), empty: "No policies yet" },
 };
 

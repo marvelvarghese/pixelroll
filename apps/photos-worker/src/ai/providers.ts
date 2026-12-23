@@ -1,4 +1,5 @@
 import type { AiProviderField, AiProviderManifest, AiTask } from "@saas/contracts/photos-ai";
+import { AGENT_RE, AT_HOME, homeEndpoint } from "./at-home.js";
 import type { ChatVariant, Target } from "./model-calls.js";
 import { safeEndpoint } from "./safe-endpoint.js";
 
@@ -89,6 +90,11 @@ const RENTED_MODELS = both("Qwen/Qwen3-VL-8B-Instruct", ["Qwen/Qwen3-VL-8B-Instr
 /** The names a provider gives its machines; anything else is some other host and belongs under "OpenAI-compatible server". */
 const under = (...zones: string[]) => (host: string) => zones.some((z) => host.endsWith(`.${z}`));
 
+const IMMICH_MODELS = {
+  faces: { default: "buffalo_l", suggestions: ["buffalo_l", "buffalo_m", "buffalo_s", "antelopev2"] },
+  ocr: { default: "PP-OCRv5_mobile", suggestions: ["PP-OCRv5_mobile", "PP-OCRv5_server", "LATIN__PP-OCRv5_mobile", "EN__PP-OCRv5_mobile", "PP-OCRv6_small"] },
+};
+
 const ALL: Provider[] = [
   {
     manifest: {
@@ -97,10 +103,7 @@ const ALL: Provider[] = [
       kind: "self_hosted",
       tasks: ["faces", "ocr"],
       fields: [URL_FIELD("Server address", "https://ml.example.com", "The address of Immich's machine-learning container, reachable over https, for example through a Cloudflare Tunnel."), ...authFields(["access", "bearer", "basic", "none"])],
-      models: {
-        faces: { default: "buffalo_l", suggestions: ["buffalo_l", "buffalo_m", "buffalo_s", "antelopev2"] },
-        ocr: { default: "PP-OCRv5_mobile", suggestions: ["PP-OCRv5_mobile", "PP-OCRv5_server", "LATIN__PP-OCRv5_mobile", "EN__PP-OCRv5_mobile", "PP-OCRv6_small"] },
-      },
+      models: IMMICH_MODELS,
       coldStart: true,
       notes: "Finds faces and reads text on a machine you run. The server has no sign-in of its own, so put one in front of it.",
     },
@@ -108,6 +111,22 @@ const ALL: Provider[] = [
     variants: [{}],
     endpoint: (f) => f.url ?? "",
     headers: authHeaders,
+  },
+  {
+    manifest: {
+      id: AT_HOME,
+      displayName: "Immich machine learning at home",
+      kind: "self_hosted",
+      tasks: ["faces", "ocr"],
+      fields: [{ key: "agentId", label: "Home agent", secret: false, required: true, placeholder: "", help: "The computer that runs the PixelRoll agent and can reach the machine-learning server. Nothing has to be opened to the internet." }],
+      models: IMMICH_MODELS,
+      coldStart: true,
+      notes: "Finds faces and reads text on a machine in your home network, through the PixelRoll agent. Photos wait while it is off.",
+    },
+    protocol: "immich-ml",
+    variants: [{}],
+    endpoint: (f) => homeEndpoint(f.agentId ?? ""),
+    headers: () => ({}),
   },
   {
     manifest: {
@@ -217,7 +236,7 @@ const BY_ID = new Map(ALL.map((p) => [p.manifest.id, p]));
 export const AI_MANIFESTS: AiProviderManifest[] = ALL.map((p) => p.manifest);
 export const aiProvider = (id: string): Provider | null => BY_ID.get(id) ?? null;
 
-const SHAPES: Record<string, RegExp> = { accountId: /^[0-9a-f]{32}$/i, endpointId: /^[a-z0-9]{6,40}$/i };
+const SHAPES: Record<string, RegExp> = { accountId: /^[0-9a-f]{32}$/i, endpointId: /^[a-z0-9]{6,40}$/i, agentId: AGENT_RE };
 
 /** Checks what was typed in; gives the address to call and the secrets to keep, or the problems by field. */
 export function readFields(p: Provider, raw: unknown): { endpoint: string; host: string; secrets: Record<string, string> } | { problems: Record<string, string[]> } {
@@ -270,4 +289,4 @@ export function targetOf(p: Provider, endpoint: string, secrets: Record<string, 
 }
 
 /** What results are filed under: the same model reached another way is still that model's work. */
-export const modelId = (provider: string, model: string): string => `${provider}:${model}`;
+export const modelId = (provider: string, model: string): string => `${provider === AT_HOME ? "immich-ml" : provider}:${model}`;

@@ -27,8 +27,10 @@ import type {
 } from "@saas/contracts/photos";
 
 import { decryptFile, encryptFile, newFileId, PhotoEncryptionError, sealMetadata, type LibraryKey } from "./photo-encryption.js";
+import type { AgentPairing, HomeAgent } from "@saas/contracts/agents";
 import type { Transport, RequestOptions } from "./transport.js";
 
+export type { AgentFolder, AgentPairing, HomeAgent } from "@saas/contracts/agents";
 export type { StorageManifestField, StorageProviderManifest, StorageProviderPreset, UpdateConnectionInput } from "@saas/contracts/photos";
 
 export interface CreateConnectionInput {
@@ -40,6 +42,9 @@ export interface CreateConnectionInput {
   credentials?: Record<string, string>;
   /** OAuth providers: the ref the OAuth callback returned to the console */
   integrationRef?: string;
+  /** home-agent: which agent, and which of the folders it offers. */
+  agentId?: string;
+  folder?: string;
   rootPath?: string;
   capBytes?: number | null;
   priority?: number;
@@ -286,6 +291,26 @@ export class PhotosClient {
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/providers` }, opts);
   }
 
+  /** GET …/storage/agents: the programs people run at home for this workspace. */
+  agents(orgId: string, opts: RequestOptions = {}): Promise<HomeAgent[]> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/agents` }, opts);
+  }
+
+  /** POST …/storage/agents:pair: a code to type in at home, shown this once. */
+  pairAgent(orgId: string, input: { name: string }, opts: RequestOptions = {}): Promise<AgentPairing> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/agents:pair`, body: input }, opts);
+  }
+
+  /** PATCH …/storage/agents/:agt */
+  renameAgent(orgId: string, agentId: string, input: { name: string }, opts: RequestOptions = {}): Promise<HomeAgent> {
+    return this.transport.request({ method: "PATCH", path: `${this.org(orgId)}/storage/agents/${encodeURIComponent(agentId)}`, body: input }, opts);
+  }
+
+  /** DELETE …/storage/agents/:agt: it can do nothing more from this moment. */
+  revokeAgent(orgId: string, agentId: string, opts: RequestOptions = {}): Promise<{ id: string; revoked: true }> {
+    return this.transport.request({ method: "DELETE", path: `${this.org(orgId)}/storage/agents/${encodeURIComponent(agentId)}` }, opts);
+  }
+
   /** GET …/storage/connections */
   connections(orgId: string, opts: RequestOptions = {}): Promise<StorageConnection[]> {
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/connections` }, opts);
@@ -310,7 +335,7 @@ export class PhotosClient {
    * POST …/storage/connections/:con:reauth: a new credential for the same
    * storage. For keys, fields left out that are not secret stay as they were.
    */
-  reconnect(orgId: string, connectionId: string, input: { credentials: Record<string, string> } | { integrationRef: string }, opts: RequestOptions = {}): Promise<StorageConnection> {
+  reconnect(orgId: string, connectionId: string, input: { credentials: Record<string, string> } | { integrationRef: string } | { agentId: string; folder: string; rootPath?: string; /** A person says that it is another place than the connection that does not answer. */ separate?: boolean }, opts: RequestOptions = {}): Promise<StorageConnection> {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}:reauth`, body: input }, opts);
   }
 

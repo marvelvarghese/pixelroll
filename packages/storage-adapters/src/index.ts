@@ -21,3 +21,4 @@ export { AzureBlobAdapter, AZURE_CAPABILITIES, isSas, type AzureConfig } from ".
 export { AZURE_PRESETS } from "./azure-presets.js";
 export { combine, factorsFor, gfInv, gfMul } from "./reed-solomon.js";
 export { fileFromShards, payloadBytes, readShardHeader, SHARD_HEADER, shardBytes, shardFile, shardHeader, shardPayload, shardPiece, shardSums, ShardsLost, streamOf, wholePieces, type Coding, type Piece } from "./shards.js";
+export { HomeAgentAdapter, HOME_AGENT_CAPABILITIES, type HomeAgentAnswer, type HomeAgentConfig, type HomeAgentLink } from "./home-agent.js";

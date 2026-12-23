@@ -55,6 +55,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   immich: "Immich servers",
   health: "Health",
   pools: "Pools",
+  agents: "Agents",
 };
 
 /** What a page about one thing is called, where its id says nothing to a person; the page has its name. */

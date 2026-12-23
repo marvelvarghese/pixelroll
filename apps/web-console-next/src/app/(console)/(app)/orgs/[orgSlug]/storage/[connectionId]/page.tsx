@@ -19,6 +19,7 @@ import { useMovedLocks } from "@/components/photos/hard-lock-dialog";
 import { LoadError, Meter, Notice, PageHeader } from "@/components/photos/page-parts";
 import { PROVIDER_NAMES, ROLE_LABEL, checksOf, connectionStatus, probeSummary, readConnectReturn, spaceOf } from "@/components/photos/photos";
 import { canManage } from "@/components/photos/problems";
+import { AnotherPlace, silentOne } from "@/components/photos/same-place-dialog";
 import { ReconnectCard } from "@/components/photos/reconnect-card";
 import { photosKeys, useConnections, usePhotosQuery, useProviders, useStorageAction } from "@/components/photos/storage-data";
 import { plural, removedText, removeText } from "@/components/photos/storage";
@@ -41,6 +42,7 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
   const probes = usePhotosQuery(orgId, ["storage", "probes", id], () => client.photos.connectionProbes(orgId, id));
   const all = useConnections(orgId);
   const providers = useProviders(orgId);
+  const [unsure, setUnsure] = React.useState<{ choice: { agentId: string; folder: string }; name: string } | null>(null);
   const [asking, setAsking] = React.useState<"drain" | "remove" | null>(null);
   const [checked, setChecked] = React.useState<{ ok: boolean; text: string } | null>(null);
   const finishing = React.useRef(false);
@@ -90,12 +92,23 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
     qc.removeQueries({ queryKey: [...photosKeys.storage(orgId), "connection", id] });
   };
 
+  /** To a folder at home. Where another one does not answer, only a person can say that this is another place. */
+  const toFolder = async (choice: { agentId: string; folder: string; separate?: boolean }): Promise<boolean> => {
+    setChecked(null);
+    const r = await run(() => client.photos.reconnect(orgId, id, choice), (x) => `${x.label} is connected again.`);
+    if (!r.ok && r.error.code === "place_unknown") setUnsure({ choice, name: silentOne(r.error.message) });
+    return r.ok;
+  };
+
   const reconnect = manage && manifest && (
     <ReconnectCard
       connection={c}
       manifest={manifest}
       busy={busy}
+      orgId={orgId}
+      slug={slug}
       onSignIn={() => void signIn()}
+      onFolder={toFolder}
       onKeys={async (credentials) => (await run(() => client.photos.reconnect(orgId, id, { credentials }), (x) => `${x.label} is connected again.`)).ok}
     />
   );
@@ -129,8 +142,13 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
       {checked && !problem && <Notice tone={checked.ok ? "success" : "error"}>{checked.text}</Notice>}
       {con.error && <LoadError what="this connection" error={con.error} onRetry={con.reload} stale />}
       {lost && !problem && (
-        <Notice tone="error" live={false} title={`${c.label} no longer lets PixelRoll in`}>
+        <Notice tone="error" live={false} title={c.agentId ? `The agent for ${c.label} was revoked` : `${c.label} no longer lets PixelRoll in`}>
           {manage ? "Reconnect it below. Until then its photos are read from your other connections." : "An owner or admin has to reconnect it. Until then its photos are read from the other connections."}
+        </Notice>
+      )}
+      {c.agentId && !lost && c.breaker !== "closed" && (
+        <Notice tone="warning" title="That computer is not connected">
+          It may be off or asleep. Its copies wait for it, and photos with another copy still open. If it stays away for a week, PixelRoll makes copies elsewhere.
         </Notice>
       )}
       {c.state === "paused" && <Notice>It is paused: nothing new is stored here. Photos already on it can still be opened.</Notice>}
@@ -164,6 +182,7 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
         </div>
       </div>
 
+      <AnotherPlace name={unsure?.name ?? null} onClose={() => setUnsure(null)} onConfirm={async () => void (await toFolder({ ...unsure!.choice, separate: true }))} />
       <ConfirmDialog
         open={asking === "drain"}
         onOpenChange={(open) => setAsking(open ? "drain" : null)}

@@ -63,6 +63,8 @@ const PAGES = {
   health: () => `${AT}/storage/health`,
   pools: () => `${AT}/storage/pools`,
   transfers: () => `${AT}/storage/transfers`,
+  agents: () => `${AT}/storage/agents`,
+  "folder at home": () => `${AT}/storage/new?with=home-agent`,
   policies: () => `${AT}/storage/policies`,
   policy: (m) => `${AT}/storage/policies/${m.policy?.id ?? "new"}`,
   apps: () => `${AT}/apps`,

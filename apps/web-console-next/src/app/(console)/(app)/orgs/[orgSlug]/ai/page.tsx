@@ -18,10 +18,10 @@ import { useSession } from "@/lib/session";
 export default function AiPage() {
   const params = useParams<{ orgSlug: string }>();
   const slug = params?.orgSlug ?? "";
-  return <OrgScope slug={slug}>{(org) => <Inner orgId={org.id} />}</OrgScope>;
+  return <OrgScope slug={slug}>{(org) => <Inner orgId={org.id} slug={slug} />}</OrgScope>;
 }
 
-function Inner({ orgId }: { orgId: string }) {
+function Inner({ orgId, slug }: { orgId: string; slug: string }) {
   const { client } = useSession();
   const [libraries, setLibraries] = React.useState<PhotosLibrary[]>([]);
   // No model can read an encrypted one.
@@ -67,7 +67,7 @@ function Inner({ orgId }: { orgId: string }) {
           {readable.map((l) => (
             <AiResultsCard key={l.id} orgId={orgId} library={l} onSay={say} />
           ))}
-          <AiConnectCard orgId={orgId} providers={providers} onSay={say} onConnected={load} />
+          <AiConnectCard orgId={orgId} slug={slug} providers={providers} onSay={say} onConnected={load} />
         </>
       )}
     </div>
