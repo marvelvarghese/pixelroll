@@ -58,7 +58,7 @@ pixelroll-agent folder add server sftp://me@server/srv/pixelroll --key ~/.ssh/id
 
 The first word after `add` is the name PixelRoll will see. For a NAS it asks for the password. For SFTP it shows the server's key once; compare it with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server.
 
-Use an empty folder: PixelRoll may change and delete files in it. To bring in photos you already have, offer their folder with `--read-only`: PixelRoll then sees all of it and changes nothing. Add it as storage, then choose it under **Import**. In any other folder it looks only at the folder `pixelroll` in it.
+Use an empty folder: PixelRoll may change and delete files in it. To bring in photos you already have, offer their folder with `--read-only`: PixelRoll then sees all of it and changes nothing. Add it as storage, then choose it under **Import**. If the computer goes off during an import, the import waits for it, for almost two days. After that, press **Go on** when it is back. In any other folder it looks only at the folder `pixelroll` in it.
 
 Then add the folder in PixelRoll, under **Storage → Add storage → Folder at home**. Leave the hidden file `.pixelroll-folder` where it is: it is how the agent knows that the right disk is connected.
 

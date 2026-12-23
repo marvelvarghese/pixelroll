@@ -127,6 +127,44 @@ describe("a person's own file at home stays as it was", () => {
   });
 });
 
+it("waits while the computer is off half way, and goes on when it is back, with no file blamed for it", async () => {
+  const w = await world();
+  await w.bucket("r2", "primary");
+  const one = await w.add(w.a.agentId, "One");
+  for (let i = 2; i < 40; i++) w.files.set(`Trips/IMG_${i + 1}.jpg`, { bytes: shot(i), modifiedAt: 1_600_000_000_000 });
+  const before = w.theirs();
+  // Gone while the seventh photo is read.
+  const link = w.a.home.link;
+  const work = link.work.bind(link);
+  let [reads, off] = [0, false];
+  link.work = async (...a: Parameters<typeof work>) => {
+    if (a[0] === "file.read" && ++reads === 7) {
+      off = true;
+      await w.a.end.leaves();
+    }
+    return work(...a);
+  };
+  const res = await w.begin(one.id, "Trips");
+  const { id } = await data<{ id: string }>(res);
+  const seen: string[] = [];
+  // Its waiting: the computer comes back after a while.
+  const ring = w.governors.ring;
+  let waits = 0;
+  w.governors.ring = async () => {
+    if (off) {
+      const now = await w.look(id);
+      seen.push(`${now.state} ${now.problem} failed ${now.counts.failed} skipped ${now.counts.skipped}`);
+      if (++waits >= 3) await w.a.comes();
+    }
+    return ring();
+  };
+  expect(await w.work()).toEqual([]);
+  expect(off).toBe(true);
+  expect(seen).toContain("running storage_unavailable failed 0 skipped 0");
+  expect(await w.look(id)).toMatchObject({ state: "done", problem: null, counts: { found: 40, added: 40, failed: 0, skipped: 0 } });
+  expect(w.theirs()).toEqual(before);
+}, 30_000);
+
 it("a folder that is only read is seen whole, taken in, and not written to", async () => {
   const w = await world();
   await w.bucket("r2", "primary");

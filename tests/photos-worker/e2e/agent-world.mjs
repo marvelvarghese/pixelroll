@@ -2,12 +2,19 @@
 // api-edge, storage-hub-worker and photos-worker as they are deployed, with
 // identity, membership and custody stood in for. For agent.mjs.
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+
+/** A folder that is gone with this process. */
+const scratch = (name) => {
+  const dir = mkdtempSync(join(tmpdir(), name));
+  process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 export const ORG = "org_588df0a755204f96a6bf0da326e9daa0";
@@ -38,7 +45,7 @@ const fromWrangler = createRequire(fromHub.resolve("wrangler/package.json"));
 
 /** Runs some of the repository's TypeScript in this process. */
 export async function load(contents) {
-  const file = join(mkdtempSync(join(tmpdir(), "agent-tools-")), "tools.mjs");
+  const file = join(scratch("agent-tools-"), "tools.mjs");
   await fromWrangler("esbuild").build({
     stdin: { contents, resolveDir: ROOT, loader: "ts" }, bundle: true, format: "esm", platform: "node", outfile: file, logLevel: "error",
     plugins: [{ name: "workspace", setup: (b) => b.onResolve({ filter: /^@saas\// }, ({ path }) => { const [name, sub] = path.slice(6).split("/"); return { path: join(ROOT, "packages", name, "src", `${sub ?? "index"}.ts`) }; }) }],
@@ -48,7 +55,7 @@ export async function load(contents) {
 
 export async function world({ photosVars = {} } = {}) {
   const { Miniflare, convertV4MiniflareOptions } = fromWrangler("miniflare");
-  const out = mkdtempSync(join(tmpdir(), "agent-e2e-"));
+  const out = scratch("agent-e2e-");
   const bundle = async (app) => {
     const dir = join(out, app);
     await exec("npx", ["wrangler", "deploy", "--dry-run", "--env", "stage", "--outdir", dir], { cwd: join(ROOT, "apps", app) });
