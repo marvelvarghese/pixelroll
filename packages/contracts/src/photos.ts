@@ -662,6 +662,23 @@ export interface SharedAsset {
   takenAt?: string;
 }
 
+/** What stands in a file's address in place of the pass (`?ticket=`). Both are null where the link has no password. */
+export interface SharedFileTicket {
+  ticket: string | null;
+  /** From then on the address needs a new one; what is loading by then goes on. */
+  expiresAt: string | null;
+}
+
+export type SharedPart = "thumbnail" | "preview" | "original" | "playback" | "motion";
+
+/** POST /v1/public/photos/shares/{key}:tickets */
+export interface SharedTickets {
+  files: ({ assetId: string; part: SharedPart } & SharedFileTicket)[];
+  archives: ({ n: number } & SharedFileTicket)[];
+  /** Not in the link, or not to be downloaded from it. */
+  refused: { assetId: string; part: SharedPart }[];
+}
+
 /** A person's tag; its name is its whole path, "Places/Nepal". */
 export interface PhotoTag {
   id: string;

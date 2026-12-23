@@ -7,8 +7,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXA0: the spec | ✅ Shipped 2026-12-21, with the grand epic's PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXA1: pipeline at full breadth | ✅ Shipped 2026-12-23; the corpus ran on stage (below) | [#56](https://github.com/marvelvarghese/pixelroll/pull/56) |
 | PXA2: albums, sharing and partners | ✅ The API shipped 2026-12-23 and was checked on stage (below); its pages in the web app are PXC's | [#59](https://github.com/marvelvarghese/pixelroll/pull/59) |
-| PXA3: library features | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
-| PXA4: change feed and multi-device | ⏳ Built; the web app that uses it is PXC's | this PR |
+| PXA3: library features | ✅ The API shipped 2026-12-23 and was checked on stage (below); its pages in the web app are PXC's | [#60](https://github.com/marvelvarghese/pixelroll/pull/60) |
+| PXA4: change feed and multi-device | ✅ The API shipped 2026-12-23 and was checked on stage (below); the web app that uses it is PXC's | [#60](https://github.com/marvelvarghese/pixelroll/pull/60) |
 
 ## PXA1 as built
 - **`packages/media`** reads what a file says about itself, from one to three ranged reads: EXIF, XMP, size and rotation, video tracks, Apple's and Android's metadata, and where a preview or a motion photo's video is. No dependencies. JPEG, PNG, WebP, GIF, TIFF, HEIC, HEIF, AVIF, DNG, CR2, CR3, NEF, NRW, ARW, RAF, ORF, RW2, PEF, SRW, MP4, MOV and 3GP.
@@ -38,6 +38,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
   - **Where details are not shown, no byte of an original leaves**, because a file says itself where, when and with what it was taken. So downloads need `showMetadata`: asking for one without the other is refused, and hiding details ends downloads. A visitor gets only the pictures and videos PixelRoll made. A video, live or not, plays there only if a preview was made of it; most H.264 videos have none, and show as a still.
   - Made pictures are stripped of EXIF and XMP by our own code, whatever Images leaves in, and a made video that says where or when is not kept. A visitor's page cursor is a photo's id, not its time.
   - Every request checks the link again from the start.
+  - **Where there is a password**, the pass a visitor gets for it goes in the `x-share-pass` header and is taken nowhere else. What a browser fetches by address alone, a video or a download, has a ticket there (`POST …/shares/{key}:tickets`): for that one part of that one photo, or that one archive. An address ends up in logs and histories, and with a pass in it would open the whole link for twelve hours. A ticket is good for ten minutes, and for a video or an original for as long as it takes to play or load, twelve hours at most. It opens nothing the link no longer shares.
 - **Partners**, one way each, and whether their photos are among one's own is the other person's choice.
 - **Someone who leaves the workspace** is out of everything shared: their links are deleted, partners end both ways, they leave other people's albums and libraries, and their own albums are no longer shared. A library they own stays shared, because others may have photos in it; so do photos they put in other people's albums. No photo is deleted, and coming back brings none of it back. membership-worker reports it (`POST /v1/internal/organizations/{org}/members/{usr}:ended`), and the 04:00 UTC cron looks for people it did not hear of, and acts only if membership says that their membership is over, not merely that they have no role (`member` in the authorization context, which membership-worker has yet to send: until then the cron ends nothing) (`apps/photos-worker/src/member-ended.ts`). `GET …/members/{usr}/sharing` says beforehand what would end.
 - **Timeline** across a person's libraries: `…/photos/timeline/buckets`.
@@ -68,6 +69,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **`PhotoMirror` in the SDK** keeps a copy of all a person sees, from the feed. It is meant for the web app (PXC), the mobile apps and the sync client (PXM).
 - **The CLI** has `photos upload | search | set | trash | restore | changes` and `albums list | create | add | remove`.
 - **Proven by** `tests/photos-worker/src/photos-devices.test.ts`: two mirrors and the real CLI through api-edge's photos facade, and random days of three people with two devices each, where every device must end with what a new one would read. CI runs three of them; 99 were run while building.
+- **PXA3 and PXA4 on stage (2026-12-23):** `photos_index_022` is on stage and prod; `tests/photos-worker/stage/groups.mjs` passed in full, 79 checks over every group, and so did the Immich conformance run. The storage hub's route that deletes a file is not reached from outside, on stage or prod. **Not checked there:** anything with a stored photo (deleting, restoring, replacing or downloading a real one), since no storage is connected, and several people or devices, since there is one test user. Both rest on the tests.
 - **No migration.** The Immich gateway keeps its own feed (`…/libraries/{lib}/changes`) and cursors.
 
 ## Departures from the design

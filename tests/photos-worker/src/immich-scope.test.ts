@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import { aiPeople, aiResults, contextForTenant, indexScope } from "@saas/photos-db";
 import { exifSegment, jpeg, sof } from "../../media/src/build";
 import { ADMIN, ANN, BEN, emailOf, immichWorld, OWNER, STRANGER, uuidOf } from "./immich-world";
-import { OTHER_ORG, restoreGlobals } from "./hub-world";
+import { route } from "@photos-worker/router";
+import { ORG, OTHER_ORG, restoreGlobals } from "./hub-world";
 
 // PXK-1: several servers in a workspace, each with its own libraries and people.
 
@@ -237,6 +238,34 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     expect((await w.native<{ libraries: unknown[] }>(OWNER, "/tenants/current")).libraries).toEqual(before.libraries);
   });
 
+  it("gives no ticket for another library's photo, and is not asked when someone leaves the workspace", async () => {
+    const w = await immichWorld();
+    await w.connect();
+    await w.letIn(ANN, OWNER, "editor");
+    const [own, anns] = [await w.libraryOf(OWNER), await w.libraryOf(ANN)];
+    let n = 0;
+    const put = async (lib: string) => (await w.native<{ asset: { id: string } }>(OWNER, `/libraries/${lib}/assets`, { method: "POST", body: jpeg(exifSegment({ 0x0131: { ascii: `t${++n}` } }), sof(4000, 3000)) as never, headers: { "content-type": "image/jpeg" } })).asset.id;
+    const [here, there] = [await put(own), await put(anns)];
+    await w.run();
+    const send = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+    const album = (await w.native<{ id: string }>(OWNER, "/albums", send({ name: "Both", assetIds: [here, there] }))).id;
+    const visitor = async (path: string, init: RequestInit = {}) => (await route(new Request(`https://p/v1/public/photos/shares/${path}`, init), w.env as never)).json() as Promise<{ data: { pass: string; files: { assetId: string; ticket: string }[]; refused: { assetId: string }[] } }>;
+    for (const what of [{ albumId: album }, { assetIds: [here, there] }]) {
+      const { key } = await w.native<{ key: string }>(OWNER, "/shared-links", send({ ...what, password: "tiger lily" }));
+      const { pass } = (await visitor(`${key}:unlock`, send({ password: "tiger lily" }))).data;
+      const tickets = async (scope?: string) => (await visitor(`${key}:tickets`, { ...send({ files: [here, there].map((assetId) => ({ assetId, part: "thumbnail" })) }), headers: { "x-share-pass": pass, ...(scope ? { "x-photos-libraries": scope } : {}) } })).data;
+      const [all, some] = [await tickets(), await tickets(own)];
+      expect([all.files.map((f) => f.assetId), all.refused]).toEqual([[here, there], []]);
+      expect([some.files.map((f) => f.assetId), some.refused.map((f) => f.assetId)]).toEqual([[here], [there]]);
+      // Nor does one got without the scope open it with the scope.
+      const file = await route(new Request(`https://p/v1/public/photos/shares/${key}/assets/${there}/thumbnail?ticket=${all.files[1]!.ticket}`, { headers: { "x-photos-libraries": own } }), w.env as never);
+      expect(file.status).toBe(404);
+    }
+    // Leaving is about the whole workspace, whatever libraries a request names.
+    const res = await route(new Request(`https://p/v1/internal/organizations/${ORG}/members/${OWNER}:ended`, { method: "POST", headers: { "x-internal-actor": "membership-worker", "x-photos-libraries": own } }), w.env as never);
+    expect(((await res.json()) as { data: unknown }).data).toEqual({ links: 2, partners: 0, albums: 0, libraries: 1, ownAlbums: 0 });
+  });
+
   it("leaves another library's photo out of every route there is", async () => {
     const w = await immichWorld();
     await w.connect();
@@ -356,7 +385,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     const bytes = { method: "PUT", body: w.photo() as never };
     for (const [p, init] of [
       [`/libraries/${anns}/uploads`, send({ filename: "x.mp4", sizeBytes: 200 * 1024 * 1024 })], [`/libraries/${anns}/assets`, { method: "POST", headers: { ...draft, "upload-length": "9999999", "content-type": "video/mp4" } }],
-      [`/uploads/${upload}/links`, send({ parts: [1] })], [`/uploads/${upload}/content?offset=0`, bytes], [`/uploads/${upload}/complete`, send({})], [`/uploads/${upload}`, { method: "DELETE" }],
+      [`/uploads/${upload}/links`, send({ parts: [1] })], [`/uploads/${upload}/content?offset=0`, bytes], [`/uploads/${upload}:complete`, send({})], [`/uploads/${upload}`, { method: "DELETE" }],
       [`/uploads/${upload}`, { method: "HEAD", headers: draft }], [`/uploads/${upload}`, { method: "PATCH", body: w.photo() as never, headers: { ...draft, "upload-offset": "0", "content-type": "application/partial-upload" } }], [`/uploads/${upload}`, { method: "DELETE", headers: draft }],
       ["/camera-folders", send({ connectionId: con, folder: "Another", libraryId: anns })], [`/camera-folders/${camera}`, { method: "DELETE" }],
     ] as [string, RequestInit][]) expect([p, init.method, (await ask(p, init, own)).status]).toEqual([p, init.method, 404]);

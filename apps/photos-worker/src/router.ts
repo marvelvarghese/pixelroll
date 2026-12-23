@@ -103,7 +103,7 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
   if (media) return request.headers.get("x-internal-actor") ? handleMediaJobs(request, bindings, media, requestId) : errorResponse("unauthenticated", "Missing actor", 401, requestId);
   // From membership-worker, over its binding: nobody is acting here.
   if (url.pathname.startsWith("/v1/internal/")) {
-    return (await memberEnded(request, env, url.pathname, requestId)) ?? errorResponse("not_found", "Route not found", 404, requestId);
+    return (await memberEnded(request, bindings, url.pathname, requestId)) ?? errorResponse("not_found", "Route not found", 404, requestId);
   }
 
   // Reached only through api-edge, which authenticates and sets the actor.
