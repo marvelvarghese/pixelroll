@@ -131,7 +131,7 @@ export async function handleMintCredential(ref: string, request: Request, env: E
     return successResponse({ kind: "s3", provider: row.provider, facts, ...secret }, requestId);
   }
   const provider = oauthProvider(row.provider);
-  const client = provider?.client(env);
+  const client = provider?.client(env, String(facts.access ?? "app"));
   if (!provider || !client) return notConfigured(provider?.displayName ?? row.provider, requestId);
   const token = await accessToken(env, provider, client, row, secret.refreshToken!, fetchFn);
   if ("error" in token) {
@@ -236,8 +236,6 @@ export async function handleOAuthStart(providerId: string, request: Request, env
   if (notReady) return notReady;
   const provider = oauthProvider(providerId);
   if (!provider) return errorResponse("validation_failed", "Not a provider that connects by OAuth", 400, requestId);
-  const client = provider.client(env);
-  if (!client || !env.PUBLIC_API_URL) return notConfigured(provider.displayName, requestId);
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.orgId !== "string" || !ORG_RE.test(body.orgId) || typeof body.actorId !== "string") {
     return errorResponse("validation_failed", "orgId and actorId are required", 400, requestId);
@@ -245,6 +243,8 @@ export async function handleOAuthStart(providerId: string, request: Request, env
   const access = body.access === undefined ? Object.keys(provider.access)[0]! : String(body.access);
   const scopes = Object.hasOwn(provider.access, access) ? provider.access[access]! : null;
   if (!scopes) return errorResponse("validation_failed", `access is ${Object.keys(provider.access).join(" or ")}`, 400, requestId);
+  const client = provider.client(env, access);
+  if (!client || !env.PUBLIC_API_URL) return notConfigured(provider.displayName, requestId);
   const returnTo = typeof body.returnTo === "string" && /^\/(?!\/)[A-Za-z0-9/_\-?=&.]*$/.test(body.returnTo) ? body.returnTo : "/storage/connections";
   const state = `${crypto.randomUUID()}${crypto.randomUUID()}`.replace(/-/g, "");
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -260,8 +260,7 @@ export async function handleOAuthStart(providerId: string, request: Request, env
     redirect_uri: redirectUri(env, provider),
     response_type: "code",
     ...(scopes.length ? { scope: scopes.join(" ") } : {}),
-    code_challenge: challenge,
-    code_challenge_method: "S256",
+    ...(provider.pkce ? { code_challenge: challenge, code_challenge_method: "S256" } : {}),
     ...provider.params,
     state,
   }).toString();
@@ -297,7 +296,7 @@ export async function handleOAuthCallback(providerId: string, request: Request, 
   const provider = oauthProvider(providerId)!;
   const back = (params: Record<string, string>) => consoleRedirect(env, row.return_to, { ...params, provider: provider.id });
   if (!code) return back({ connectError: "denied" });
-  const client = provider.client(env);
+  const client = provider.client(env, row.access);
   if (!client || !env.PUBLIC_API_URL) return notConfigured(provider.displayName, requestId);
   let res: Response;
   let t: TokenAnswer;
@@ -311,7 +310,7 @@ export async function handleOAuthCallback(providerId: string, request: Request, 
         client_id: client.id,
         client_secret: client.secret,
         redirect_uri: redirectUri(env, provider),
-        code_verifier: row.code_verifier,
+        ...(provider.pkce ? { code_verifier: row.code_verifier } : {}),
       }).toString(),
     });
     t = (await res.json().catch(() => ({}))) as TokenAnswer;
@@ -327,7 +326,7 @@ export async function handleOAuthCallback(providerId: string, request: Request, 
     provider: provider.id,
     kind: "oauth_refresh",
     secret: { refreshToken: t.refresh_token },
-    facts: { ...provider.identify(t), access: row.access },
+    facts: { ...(await provider.identify(t, fetchFn).catch(() => ({}))), access: row.access },
     actorId: row.created_by,
   });
   return back({ storageCredential: ref });

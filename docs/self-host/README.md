@@ -116,6 +116,8 @@ deploy; the Worker that needs it says so when it is missing.
 | `GOOGLE_OAUTH_CLIENT_SECRET` | identity | "Sign in with Google" (its client id is a var, below). |
 | `GITHUB_OAUTH_CLIENT_SECRET` | identity | "Sign in with GitHub". |
 | `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` | integrations | Connecting Google Drive as photo storage. |
+| `DROPBOX_CLIENT_ID`, `DROPBOX_CLIENT_SECRET` | integrations | Connecting Dropbox as photo storage: an app with App folder access. |
+| `DROPBOX_FULL_CLIENT_ID`, `DROPBOX_FULL_CLIENT_SECRET` | integrations | Optional: a second Dropbox app with Full Dropbox access, for reading photos already there. |
 | `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` | billing | Paid plans through Polar; leave unset for a free instance. |
 | `GITHUB_APP_*` | integrations | The GitHub App integration; not used by the photos product. |
 

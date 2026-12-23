@@ -62,6 +62,11 @@ spec:
     # client and seeds both values.
     GOOGLE_DRIVE_CLIENT_ID: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/GOOGLE_DRIVE_CLIENT_ID"
     GOOGLE_DRIVE_CLIENT_SECRET: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/GOOGLE_DRIVE_CLIENT_SECRET"
+    # Dropbox (PXH-5): an App folder app, and optionally a Full Dropbox app.
+    DROPBOX_CLIENT_ID: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/DROPBOX_CLIENT_ID"
+    DROPBOX_CLIENT_SECRET: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/DROPBOX_CLIENT_SECRET"
+    DROPBOX_FULL_CLIENT_ID: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/DROPBOX_FULL_CLIENT_ID"
+    DROPBOX_FULL_CLIENT_SECRET: "secret://ws_1VR83ZKC/pixelroll/{{ .environment }}/DROPBOX_FULL_CLIENT_SECRET"
 
   subscribe:
     environments:
@@ -103,7 +108,7 @@ spec:
 
     # Runtime worker secrets, pushed by the secrets-live step from the
     # values orun resolves for the optionalSecretEnv references below.
-    runtimeSecrets: "SECRET_ENCRYPTION_KEY,INTEGRATIONS_STATE_SECRET,GITHUB_APP_PRIVATE_KEY,GITHUB_APP_WEBHOOK_SECRET,GITHUB_APP_CLIENT_SECRET,GOOGLE_DRIVE_CLIENT_ID,GOOGLE_DRIVE_CLIENT_SECRET"
+    runtimeSecrets: "SECRET_ENCRYPTION_KEY,INTEGRATIONS_STATE_SECRET,GITHUB_APP_PRIVATE_KEY,GITHUB_APP_WEBHOOK_SECRET,GITHUB_APP_CLIENT_SECRET,GOOGLE_DRIVE_CLIENT_ID,GOOGLE_DRIVE_CLIENT_SECRET,DROPBOX_CLIENT_ID,DROPBOX_CLIENT_SECRET,DROPBOX_FULL_CLIENT_ID,DROPBOX_FULL_CLIENT_SECRET"
     turboFilter: "@saas/integrations-worker"
     wranglerConfig: wrangler.jsonc
     wranglerTemplate: wrangler.template.jsonc

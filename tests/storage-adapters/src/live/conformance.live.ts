@@ -1,4 +1,4 @@
-import { DriveAdapter, S3Adapter, type DriveConfig, type S3Config, type StorageAdapter } from "@saas/storage-adapters";
+import { DriveAdapter, DropboxAdapter, S3Adapter, type DriveConfig, type DropboxConfig, type S3Config, type StorageAdapter } from "@saas/storage-adapters";
 import { conformanceChecks } from "@saas/storage-adapters/conformance";
 
 // The conformance suite against a real server or account. The storage
@@ -23,6 +23,8 @@ function build(provider: string, config: unknown): StorageAdapter {
       return new S3Adapter(config as S3Config);
     case "google-drive":
       return new DriveAdapter(config as DriveConfig);
+    case "dropbox":
+      return new DropboxAdapter(config as DropboxConfig);
     default:
       throw new Error(`no adapter for ${provider}`);
   }

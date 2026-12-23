@@ -3,6 +3,7 @@ import { photosControlManifest, photosIndexManifest } from "@saas/db/photos-mani
 import { route as photos } from "@photos-worker/router";
 import { route as hub } from "@storage-hub-worker/router";
 import { fakeDrive } from "../../storage-adapters/src/fakes/drive";
+import { fakeDropbox } from "../../storage-adapters/src/fakes/dropbox";
 import { d1 } from "./d1-sqlite";
 
 // Connecting an OAuth provider through the real routers (PXH-4): the grant the
@@ -18,10 +19,12 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-async function world(opts: { limit?: number } = {}) {
+async function world(opts: { limit?: number; provider?: string; access?: string } = {}) {
+  const dropbox = fakeDropbox({ token: "ya29" });
   const drive = fakeDrive({ token: "ya29", limit: opts.limit ?? 15_000_000_000 });
   // Folder creation goes to files.create without an upload.
   globalThis.fetch = (async (u: string, i?: RequestInit) => {
+    if (new URL(u).host.endsWith("dropboxapi.com")) return dropbox.fetchFn(u, i);
     if (i?.method === "POST" && new URL(u).pathname === "/drive/v3/files") {
       const meta = JSON.parse(String(i.body)) as { name: string; mimeType: string };
       return Response.json({ id: drive.add(meta).id });
@@ -35,7 +38,7 @@ async function world(opts: { limit?: number } = {}) {
       const path = new URL(u).pathname;
       if (path.endsWith("/start")) return started.push({ path, body: JSON.parse(String(i?.body)) }), Response.json({ data: { url: "https://accounts.google.com/x" } });
       if (path.endsWith("/revoke")) return revoked.push(path.split("/")[4]!), Response.json({ data: {} });
-      return Response.json({ data: { kind: "oauth", provider: "google-drive", accessToken: "ya29", expiresIn: 3600, facts: { accountEmail: "me@example.com", access: "app" } } });
+      return Response.json({ data: { kind: "oauth", provider: opts.provider ?? "google-drive", accessToken: "ya29", expiresIn: 3600, facts: { accountEmail: "me@example.com", access: opts.access ?? "app" } } });
     },
   } as unknown as Fetcher;
   const env = { ENVIRONMENT: "t", MEMBERSHIP_WORKER: membership, INTEGRATIONS_WORKER: custody, DB_CONTROL: d1(photosControlManifest), DB_IDX_00: d1(photosIndexManifest), DB_IDX_01: d1(photosIndexManifest), DB_IDX_02: d1(photosIndexManifest), DB_IDX_03: d1(photosIndexManifest) };
@@ -44,7 +47,7 @@ async function world(opts: { limit?: number } = {}) {
     return path.startsWith("/photos") ? photos(req, env as never) : hub(req, env as never);
   };
   await call("/photos/tenants", "POST");
-  return { call, drive, revoked, started };
+  return { call, drive, dropbox, revoked, started };
 }
 const body = async <T>(r: Response) => (await r.json()) as { data: T; error: { code: string } };
 
@@ -80,4 +83,23 @@ it("asks only for access levels the provider has, and only providers that sign i
   for (const [p, b] of [["google-drive", { access: "everything" }], ["s3-compatible", {}], ["constructor", {}]] as const) {
     expect((await call(`/storage/connections/${p}:connect`, "POST", b)).status).toBe(400);
   }
+});
+
+it.each([
+  ["app", ""],
+  ["full", "PixelRoll"],
+])("connects Dropbox with %s access and reads its quota", async (access, rootPath) => {
+  const { call, dropbox } = await world({ provider: "dropbox", access });
+  const res = await call("/storage/connections", "POST", { provider: "dropbox", integrationRef: REF });
+  expect(res.status).toBe(201);
+  const con = (await body<StorageConnection>(res)).data;
+  expect(con).toMatchObject({ provider: "dropbox", label: "Dropbox", account: "me@example.com", access, rootPath });
+  const r = (await body<ConnectionProbeReport>(await call(`/storage/connections/${con.id}:probe`, "POST"))).data;
+  expect(r).toMatchObject({ ok: true, checksumKind: "content_hash", quota: { usedBytes: 0, totalBytes: 2_000_000_000, source: "provider" } });
+  expect(dropbox.files.size).toBe(0);
+});
+
+it("does not take one provider's sign-in for another", async () => {
+  const { call } = await world({ provider: "dropbox" });
+  expect((await call("/storage/connections", "POST", { provider: "google-drive", integrationRef: REF })).status).toBe(400);
 });

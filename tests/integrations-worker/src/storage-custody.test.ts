@@ -260,3 +260,44 @@ it("carries credentials stored before migration 210 over", async () => {
   db.exec(migration("210_integrations_storage_grants")); // a retried migration changes nothing
   expect(db.prepare("SELECT id, provider, version FROM integrations_storage_grants").all()).toEqual([{ id: `isc_${"0".repeat(32)}`, provider: "google-drive", version: 1 }]);
 });
+
+describe("Dropbox OAuth", () => {
+  const app = { DROPBOX_CLIENT_ID: "app-id", DROPBOX_CLIENT_SECRET: "app-secret", PUBLIC_API_URL: "https://api.test", CONSOLE_URL: "https://console.test" };
+  const scope = "account_info.read files.metadata.read files.content.read files.content.write";
+  const begin = (d1: D1Database, access: string, extra = {}) => handleOAuthStart("dropbox", post({ orgId: ORG, actorId: "u", access }), env(d1, { ...app, ...extra }), "r");
+
+  it("uses the app registered for the access asked for", async () => {
+    const { d1 } = platformDb();
+    const u = new URL(String((await data(await begin(d1, "app"))).url));
+    expect(u.origin + u.pathname).toBe("https://www.dropbox.com/oauth2/authorize");
+    expect(Object.fromEntries(u.searchParams)).toMatchObject({ client_id: "app-id", token_access_type: "offline", scope, redirect_uri: "https://api.test/ingress/dropbox/callback" });
+    expect((await begin(d1, "full")).status).toBe(409);
+    const full = await begin(d1, "full", { DROPBOX_FULL_CLIENT_ID: "full-id", DROPBOX_FULL_CLIENT_SECRET: "s" });
+    expect(new URL(String((await data(full)).url)).searchParams.get("client_id")).toBe("full-id");
+  });
+
+  it("stores the grant with the account's name, and connects even when the name cannot be read", async () => {
+    for (const named of [true, false]) {
+      const { d1 } = platformDb();
+      const state = new URL(String((await data(await begin(d1, "app"))).url)).searchParams.get("state")!;
+      const answers = async (u: string, init?: RequestInit) => {
+        if (u.endsWith("/oauth2/token")) {
+          expect(String(init?.body)).not.toContain("code_verifier");
+          return Response.json({ access_token: "sl.a", refresh_token: "r", scope, expires_in: 14400 });
+        }
+        return named ? Response.json({ email: "me@example.com" }) : new Response("no", { status: 500 });
+      };
+      const res = await handleOAuthCallback("dropbox", new Request(`https://api.test/x?code=c&state=${state}`), env(d1, app), "r", answers);
+      const ref = new URL(res.headers.get("location")!).searchParams.get("storageCredential")!;
+      const minted = await data(await handleMintCredential(ref, post({ orgId: ORG }), env(d1, app), "r", async () => Response.json({ access_token: "sl.b" })));
+      expect(minted).toMatchObject({ provider: "dropbox", facts: { access: "app", ...(named ? { accountEmail: "me@example.com" } : {}) } });
+    }
+  });
+
+  it("does not accept a state made for another provider", async () => {
+    const { d1 } = platformDb();
+    const state = new URL(String((await data(await begin(d1, "app"))).url)).searchParams.get("state")!;
+    const res = await handleOAuthCallback("google-drive", new Request(`https://api.test/x?code=c&state=${state}`), env(d1, app), "r", async () => Response.json({}));
+    expect(res.status).toBe(400);
+  });
+});

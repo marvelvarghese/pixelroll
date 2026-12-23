@@ -116,8 +116,10 @@ export async function handleConnections(request: Request, env: Env, org: string,
       ref = b.integrationRef;
       const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);
       if (minted.kind !== "oauth" || minted.provider !== m.id) return errorResponse("validation_failed", `Not a ${m.displayName} credential`, 400, requestId);
-      rootPath = await createDriveFolder(minted.accessToken, "PixelRoll");
-      failureDomain = { provider: "google", account: minted.facts.accountEmail ?? ref, access: minted.facts.access ?? "app" };
+      // Drive addresses its folder by id. An App folder app already is in its own folder.
+      if (m.id === "google-drive") rootPath = await createDriveFolder(minted.accessToken, "PixelRoll");
+      else rootPath = minted.facts.access === "full" ? "PixelRoll" : "";
+      failureDomain = { provider: m.id === "google-drive" ? "google" : m.id, account: minted.facts.accountEmail ?? ref, access: minted.facts.access ?? "app" };
     }
     // Prove it: write and delete a small file.
     const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);

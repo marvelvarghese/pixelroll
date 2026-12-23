@@ -48,7 +48,7 @@ export function totalPhotos(buckets: TimelineBucket[]): number {
 }
 
 /** Names for a provider id, where its manifest is not at hand. */
-export const PROVIDER_NAMES: Record<string, string> = { "s3-compatible": "S3-compatible", "google-drive": "Google Drive" };
+export const PROVIDER_NAMES: Record<string, string> = { "s3-compatible": "S3-compatible", "google-drive": "Google Drive", dropbox: "Dropbox" };
 
 /** The role a new connection gets by default: primary first, then backup. */
 export function defaultRole(existing: StorageConnection[]): StorageConnection["role"] {

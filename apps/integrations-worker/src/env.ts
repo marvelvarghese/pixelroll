@@ -32,6 +32,12 @@ export interface Env {
   /** Google OAuth client for Google Drive connections (per environment). */
   GOOGLE_DRIVE_CLIENT_ID?: string;
   GOOGLE_DRIVE_CLIENT_SECRET?: string;
+  /** Dropbox app registered with App folder access. */
+  DROPBOX_CLIENT_ID?: string;
+  DROPBOX_CLIENT_SECRET?: string;
+  /** Optional second Dropbox app, with Full Dropbox access, for "read everything". */
+  DROPBOX_FULL_CLIENT_ID?: string;
+  DROPBOX_FULL_CLIENT_SECRET?: string;
   /** Public API origin (the OAuth redirect URI's base) and the console origin. */
   PUBLIC_API_URL?: string;
   CONSOLE_URL?: string;

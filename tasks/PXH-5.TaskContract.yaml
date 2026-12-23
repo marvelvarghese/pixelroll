@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-5
+  title: "Dropbox adapter"
+spec:
+  goal: "A workspace can connect Dropbox as photo storage, with access to PixelRoll's own folder or, when the owner allows it, to read the whole Dropbox."
+  affects:
+    - "packages/storage-adapters/**"
+    - "apps/integrations-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/api-edge/**"
+    - "apps/web-console-next/**"
+    - "docs/self-host/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "The Dropbox adapter passes the conformance suite on a faithful fake with App folder and with full access: upload sessions, the change list, quota and content_hash."
+    - "A removed folder removes everything under it, a rewritten file is not lost, and an unknown cursor is reported as cursor_expired."
+    - "Each access level uses its own registered Dropbox app, and the callback accepts only a state made for Dropbox."
+    - "On stage GET …/storage/providers lists Dropbox, and its connect answers 409 provider_not_configured until the owner registers an app."
+    - "The suite passes on a real Dropbox account on stage (needs the owner's Dropbox app)."
+  gates: []
