@@ -107,6 +107,13 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "3942062105da2bb591eba77cf7378e0806e871e0282031643fb873539c31d917",
       description: "Keys and addresses of shared links made through a virtual Immich server",
     },
+    {
+      id: "photos_control_064_immich_sync",
+      context: "photos",
+      path: "photos-control/064_immich_sync/up.sql",
+      checksum: "4e2d87ae94ca0edc7196736e54b8134d9aab118032dcd64664f3c482d3c36c07",
+      description: "What each device of a virtual Immich server has kept of what sync sent it",
+    },
   ],
 };
 

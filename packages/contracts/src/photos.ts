@@ -564,9 +564,12 @@ export interface DownloadPlan {
 /** One thing that changed, as this person sees it now. A delete: gone, or no longer theirs to see. */
 export type PhotoChange = { at: string } & (
   | { kind: "asset"; id: string; op: "upsert"; asset: PhotoAsset }
-  | { kind: "asset"; id: string; op: "delete" }
+  /** With `detail`: the library it was in, and whether it is deleted for good or only no longer this person's to see. */
+  | { kind: "asset"; id: string; op: "delete"; libraryId?: string | null; gone?: boolean }
   /** An album new to a device: its photos are at …/albums/{id}/assets. */
-  | { kind: "album"; id: string; op: "upsert"; album: PhotoAlbum }
+  | { kind: "album"; id: string; op: "upsert"; album: PhotoAlbum; joined?: boolean }
+  /** With `detail`: someone else is no longer in the album. */
+  | { kind: "album_member"; albumId: string; userId: string; op: "delete" }
   | { kind: "album"; id: string; op: "delete" }
   /** The album shows this photo, or no longer does: taken out, trashed or locked. */
   | { kind: "album_asset"; albumId: string; assetId: string; op: "upsert"; asset: PhotoAsset }

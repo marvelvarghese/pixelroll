@@ -14,6 +14,8 @@ export interface AssetFilter {
   partnerIds?: string[];
   /** Who is asking: another person's locked photos are never in it. */
   userId: string;
+  /** Only their own, wherever they are; or only other people's in these libraries. */
+  whose?: "mine" | "others";
   /** Their own photos in libraries they are not in (any more), and nothing else. */
   elsewhere?: boolean;
   /** `unlocked` is any but the locked ones. */
@@ -120,11 +122,14 @@ export class AssetQuery {
     if (f.albumIds) parts.push(`a.visibility <> 'locked' AND EXISTS (SELECT 1 FROM photos_album_asset x WHERE x.asset_id = a.id AND x.tenant_id = ${p(this.ctx.tenantId)} AND x.album_id IN ${list(f.albumIds)})`);
     // Which of an album's photos are someone else's favourites, or in their trash, is not told.
     if (!f.albumIds || f.favourite !== undefined || f.trashed) {
-      const own = f.elsewhere
+      const own = f.whose === "mine"
+        ? `a.owner_id = ${p(f.userId)}`
+        : f.elsewhere
         ? `a.owner_id = ${p(f.userId)} AND a.library_id NOT IN ${list(f.libraryIds)}`
         : `a.library_id IN ${list(f.libraryIds)} AND (a.visibility <> 'locked' OR a.owner_id = ${p(f.userId)})`;
       parts.push(f.partnerIds?.length ? `((${own}) OR (a.owner_id IN ${list(f.partnerIds)} AND a.visibility = 'timeline' AND a.trashed_at IS NULL))` : own);
     }
+    if (f.whose === "others") parts.push(`a.owner_id <> ${p(f.userId)}`);
     if (this.env.LIBRARY_SCOPE) parts.push(`a.library_id IN ${list([...this.env.LIBRARY_SCOPE])}`);
     if (f.visibility) parts.push(f.visibility === "unlocked" ? "a.visibility <> 'locked'" : `a.visibility = ${p(f.visibility)}`);
     if (f.shown) parts.push("a.visibility <> 'hidden'");

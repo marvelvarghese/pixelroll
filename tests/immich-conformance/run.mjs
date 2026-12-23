@@ -153,7 +153,7 @@ async function main() {
     const shapeOf = { AuthUserV2: "SyncAuthUserV2", UserV1: "SyncUserV1", AssetV2: "SyncAssetV2", AssetExifV1: "SyncAssetExifV1", AssetDeleteV1: "SyncAssetDeleteV1" };
     for (const l of lines) {
       if (shapeOf[l.type]) conforms(`sync ${l.type}`, shapeOf[l.type], l.data);
-      check(`sync ${l.type} carries an ack`, typeof l.ack === "string" && l.ack.startsWith(`${l.type}|`));
+      check(`sync ${l.type} carries an ack`, typeof l.ack === "string" && l.ack !== "");
     }
     const ack = await app("POST", "/sync/ack", { token: t, body: { acks: lines.map((l) => l.ack) } });
     check("POST /sync/ack answers 204", ack.status === 204, String(ack.status));

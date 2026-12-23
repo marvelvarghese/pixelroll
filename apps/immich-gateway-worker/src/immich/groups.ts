@@ -206,24 +206,21 @@ on(
   }),
 );
 
-on(
-  "GET",
-  "/users/me/preferences",
-  signedIn(() =>
-    immichJson({
-      albums: { defaultAssetOrder: "desc" },
-      appriseNotifications: { albumInvite: false, albumUpdate: false, enabled: false, tag: "", urls: [], useServerConfig: true },
-      cast: { gCastEnabled: false },
-      download: { archiveSize: 4 * 1024 ** 3, includeEmbeddedVideos: false },
-      emailNotifications: { albumInvite: false, albumUpdate: false, enabled: false },
-      folders: { enabled: true, sidebarWeb: false },
-      memories: { duration: 5, enabled: true, sidebarWeb: false },
-      people: { enabled: false, sidebarWeb: false, updateStrategy: "self" },
-      purchase: { hideBuyButtonUntil: "2100-01-01T00:00:00.000Z", showSupportBadge: false },
-      ratings: { enabled: true },
-      recentlyAdded: { sidebarWeb: false },
-      sharedLinks: { enabled: true, sidebarWeb: false },
-      tags: { enabled: true, sidebarWeb: false },
-    }),
-  ),
-);
+/** What the app shows and hides. The same for everyone until they can be changed. */
+export const PREFERENCES = {
+  albums: { defaultAssetOrder: "desc" },
+  appriseNotifications: { albumInvite: false, albumUpdate: false, enabled: false, tag: "", urls: [], useServerConfig: true },
+  cast: { gCastEnabled: false },
+  download: { archiveSize: 4 * 1024 ** 3, includeEmbeddedVideos: false },
+  emailNotifications: { albumInvite: false, albumUpdate: false, enabled: false },
+  folders: { enabled: true, sidebarWeb: false },
+  memories: { duration: 5, enabled: true, sidebarWeb: false },
+  people: { enabled: false, sidebarWeb: false, updateStrategy: "self" },
+  purchase: { hideBuyButtonUntil: "2100-01-01T00:00:00.000Z", showSupportBadge: false },
+  ratings: { enabled: true },
+  recentlyAdded: { sidebarWeb: false },
+  sharedLinks: { enabled: true, sidebarWeb: false },
+  tags: { enabled: true, sidebarWeb: false },
+};
+on("GET", "/users/me/preferences", signedIn(() => PREFERENCES));
+

@@ -208,7 +208,8 @@ describe("the Immich app, end to end through the gateway", () => {
     const stream = (body: unknown) => app("/sync/stream", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) });
     const s1 = await stream({ types: ["AuthUsersV2", "UsersV1", "AssetsV2", "AssetExifsV1", "AlbumsV3", "PeopleV1"] });
     expect(s1.headers.get("content-type")).toBe("application/jsonlines+json");
-    const lines = (await s1.text()).trim().split("\n").map((l) => JSON.parse(l) as { type: string; data: Record<string, unknown>; ack: string });
+    const all = (await s1.text()).trim().split("\n").map((l) => JSON.parse(l) as { type: string; data: Record<string, unknown>; ack: string });
+    const lines = all.filter((l) => l.type !== "SyncAckV1");
     expect(lines.map((l) => l.type)).toEqual(["AuthUserV2", "UserV1", "AssetV2", "AssetExifV1", "SyncCompleteV1"]);
     expectShape("SyncAuthUserV2", lines[0]!.data);
     expectShape("SyncUserV1", lines[1]!.data);
@@ -217,13 +218,13 @@ describe("the Immich app, end to end through the gateway", () => {
     expect(lines[2]!.data.id).toBe(created.id);
     expect(lines[3]!.data.make).toBeNull(); // the pipeline writes EXIF; none has run here
 
-    const ack = await app("/sync/ack", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ acks: lines.slice(0, 4).map((l) => l.ack) }) });
+    const ack = await app("/sync/ack", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ acks: all.map((l) => l.ack) }) });
     expect(ack.status).toBe(204);
     const s2 = (await (await stream({ types: ["AuthUsersV2", "UsersV1", "AssetsV2", "AssetExifsV1"] })).text()).trim().split("\n").map((l) => JSON.parse(l).type);
     expect(s2).toEqual(["SyncCompleteV1"]);
 
     // reset: everything again.
-    const s3_ = (await (await stream({ types: ["AssetsV2"], reset: true })).text()).trim().split("\n").map((l) => JSON.parse(l).type);
+    const s3_ = (await (await stream({ types: ["AssetsV2"], reset: true })).text()).trim().split("\n").map((l) => JSON.parse(l).type).filter((t) => t !== "SyncAckV1");
     expect(s3_).toEqual(["AssetV2", "SyncCompleteV1"]);
   });
 

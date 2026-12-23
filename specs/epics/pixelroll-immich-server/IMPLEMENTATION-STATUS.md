@@ -7,7 +7,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXK0: the spec | ✅ Shipped 2026-12-21, with the grand epic's PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXK1: virtual servers at full breadth | ⏳ Built; not deployed yet | this PR |
 | PXK2: the Immich surface over the core | ⏳ Built; not deployed yet | |
-| PXK3: sync and multi-device | | |
+| PXK3: sync and multi-device | ⏳ Built; not deployed yet | |
 | PXK4: conformance, flags and version gate | | |
 | PXK5: major upgrade playbook | | |
 
@@ -47,6 +47,16 @@ Each group is translated onto the native API; nothing keeps a second copy of any
 | jobs | 0 of 4 | PixelRoll's queue cannot be paused or emptied |
 | server | 5 of 14 | Immich's product licence, its build facts and settings |
 
+## PXK3 as built
+- **What is sent:** people, one's own photos and their details, stacks, partners and their photos, albums with their people and photos, memories, and the app's settings. People and faces, text in photos, edits and per-photo app data are asked for by the app and answered with nothing.
+- **One place for a device, not one for each type.** The app acknowledges the last line of each run of one type. Data lines carry an acknowledgment that means nothing; after each piece comes a `SyncAckV1` with the new place in the native change feed. So a broken connection costs at most one piece.
+- **A stream the device has not had is sent whole**, in pieces of 2,000 photos, and then followed from where the feed was when that began.
+- **A phone starts again** (`SyncResetV1`) when its server's libraries change, or a partner comes or goes: what a person may not see any more leaves the phone.
+- **A phone's own pictures are safe.** Told `AssetDeleteV1`, an Android app that manages the gallery trashes the phone's copy. It is sent only for a photo from a library that nobody else adds to, deleted for good. Everything else that goes is a `PartnerAssetDeleteV1`, which only forgets it.
+- **A library shared by two people** is in the app's timeline as a partner's photos are, because the app shows one's own and partners' photos only. They are still their owner's, so the app offers no changes to them.
+- **Tested with simulated phones** that keep what they are sent as the app's own code does, and fail on a line about something they do not know. Two people and three phones made random changes, with syncs and broken connections in between; more than 100 such runs ended with each phone the same as the API. Six run with the tests.
+- **Schema:** `photos_control_064`.
+
 ## Different on purpose
 - **Who may do what follows PixelRoll:** only its owner renames an album; whoever cannot see a photo is told the same as if there were none.
 - **Someone who left:** their albums stay for the people on them. Their shared links stop.
@@ -62,12 +72,14 @@ Each group is translated onto the native API; nothing keeps a second copy of any
 - **Everyone or chosen people.** The design has a list of members only. Servers from PX4 let everyone in, and go on doing so.
 - **Someone in none of a server's libraries gets their own put on it**, for themselves alone, when they make an app password or sign in. Otherwise they could sign in and have nowhere to back up to.
 - **Changing servers is an owner's or admin's**, as designed; PX4 let any member do it.
+- **Sync places are in the control shard**, beside the session they end with; the design has them in the index shard.
 - **`server_paused`** is answered where the platform API is asked to sign someone in to a paused server; the app gets 503.
 - **Errors on the Immich surface are `{ message }`**, as the pinned release answers. PX4 answered an older shape.
 - **An API key's `updatedAt`** is when it was made.
 
 ## Open and unverified
 - **PXK2 has run only on this machine:** no stage server, no phone, and the local image service returns no real pictures. "A second user sees the shared album in the app and comments" is the owner's to try on two phones.
+- **PXK3's "two phones stay in sync"** is shown with simulated phones only. The owner's to try: the pinned app on two phones, and a first sync of a large library. A Worker can make about a thousand calls in one request, so a library of several hundred thousand photos takes more than one sync.
 - **For the photos API (PXA):** a capture time loses its fraction of a second, and the time zone in Nikon's and Sony's maker notes is not read, so those photos can be hours off. Both came out of Immich's asset tests.
 - **The owner's:** the app on a phone against two servers; Cloudflare for SaaS (a zone with nothing else on it, a token, the CNAME target; see `docs/self-host/`) and a first real domain. The code was tested against a fake made from Cloudflare's documentation.
 - **For the console (PXC):** people who have not signed in to a server are listed by their id. The workspace's member list has no names or addresses to show.

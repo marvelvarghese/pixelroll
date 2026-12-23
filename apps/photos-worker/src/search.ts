@@ -4,6 +4,7 @@ import { countryCode, countryName, nearestPlace } from "@saas/places";
 import { assetViews, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
+import { fullViews } from "./feed.js";
 import { timelinePartners } from "./partners.js";
 import { assetIdsOf, badCursor, bodyOf, open, pageResponse, readCursor, USER_ID_RE, type Opened } from "./open.js";
 
@@ -88,6 +89,10 @@ export function readFilter(o: Opened, b: Record<string, unknown>): AssetFilter |
     if (b[k] === undefined) continue;
     if (!Number.isInteger(b[k]) || (b[k] as number) < 0) return `${k}: a whole number`;
     f[field] = b[k] as number;
+  }
+  if (b.whose !== undefined) {
+    if (b.whose !== "mine" && b.whose !== "others") return "whose: mine or others";
+    f.whose = b.whose;
   }
   if (b.box !== undefined) {
     const box = boxOf(String(b.box));
@@ -174,6 +179,9 @@ export async function handleSearch(request: Request, env: Env, org: string, acto
   const after = readCursor(typeof b.cursor === "string" ? b.cursor : null);
   if (after === "bad") return badCursor(requestId);
   const rows = await new AssetQuery(env, o.ctx).page<AssetRow>(f, { order, by: by === "addedAt" ? "created_at" : by === "size" ? "size_bytes" : "taken_at", limit: limit as number, after, offset: offset as number, shuffled: b.shuffled === true });
+  const next = (r: AssetRow | undefined) => (r ? `${by === "addedAt" ? r.created_at : r.taken_at}.${r.id}` : null);
+  // For who keeps a copy: all there is to say of each at once.
+  if (b.full === true) return pageResponse(await fullViews(o, rows as never), rows.length === limit ? next(rows.at(-1)) : null, requestId);
   const last = rows.length === limit && b.shuffled !== true && by !== "size" ? rows.at(-1)! : null;
   return pageResponse(await assetViews(o.s, rows, o.viewer), last && `${by === "addedAt" ? last.created_at : last.taken_at}.${last.id}`, requestId);
 }
