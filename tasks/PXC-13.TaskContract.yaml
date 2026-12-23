@@ -7,6 +7,7 @@ spec:
   goal: "People lock copies, keep photos in pieces and encrypt a library in the browser, and know beforehand what cannot be undone."
   affects:
     - "apps/web-console-next/**"
+    - "packages/sdk/**"
     - "tests/web-console-next/**"
     - "tests/photos-worker/src/live/**"
     - "specs/epics/pixelroll-console/**"

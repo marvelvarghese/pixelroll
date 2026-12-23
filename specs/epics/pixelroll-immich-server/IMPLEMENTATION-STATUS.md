@@ -94,6 +94,12 @@ Each group is translated onto the native API; nothing keeps a second copy of any
 - **PXK2 to PXK5 are one pull request**, where the plan has one for each task: they share the sync, people and search code, and a part of them alone had never run.
 - **A new shared link with the placeholder for a password** (the dots a link's own password is shown as) is refused. Immich would take the dots as the password.
 
+### What a real phone showed
+The owner's iPhone (app v4.0.0) could not sign in to PXK1: nothing answered at `/s/<slug>/.well-known/immich`, so the app left `/api` out. Our checks had always added it. The app's code was then read for other addresses and headers that our checks supplied and the app does not:
+- **Links shared from the app** left out `/s/<slug>`, because the server's config named no address of its own. It does now (`externalDomain`).
+- **An address typed with http://** is answered with https, which the app then keeps.
+- The app is known by a cookie for the whole host, and its widgets by the session in the address. Both worked, and are tested now: `immich-address.test.ts` goes from the typed address to a shared link and adds nothing by itself, and `run.mjs` does so on stage.
+
 ## Open and unverified
 - **PXK2 has run only on this machine:** no stage server, no phone, and the local image service returns no real pictures. "A second user sees the shared album in the app and comments" is the owner's to try on two phones.
 - **PXK3's "two phones stay in sync"** is shown with simulated phones only. The owner's to try: the pinned app on two phones, and a first sync of a large library. A Worker can make about a thousand calls in one request, so a library of several hundred thousand photos takes more than one sync.
@@ -101,6 +107,8 @@ Each group is translated onto the native API; nothing keeps a second copy of any
 - **People by hand:** marking a face the models missed, and removing one (`POST` and `DELETE /faces`), are not built. The people in one photo are told only on its own page, not in lists (`withPeople`).
 - **The app shows a person's own photos only** on their page; photos of them that someone else added to a shared library are in PixelRoll's web app.
 - **The playbook with a real release candidate** of the next major: when there is one.
+- **"Open in browser"** in the app leads to a page the gateway does not have, `/s/<slug>/photos/<id>`: Immich's web app is not there. PixelRoll's console shows the photo.
+- **After signing out** the app keeps only the host of the address, so the whole of it has to be typed again, unless the server has a hostname of its own. The console says so.
 - **The version message** has been checked against the app's code, not on a phone with a newer app: there is none yet.
 - **The owner's:** the app on a phone against two servers; Cloudflare for SaaS (a zone with nothing else on it, a token, the CNAME target; see `docs/self-host/`) and a first real domain. The code was tested against a fake made from Cloudflare's documentation.
 - On stage the check has one person and no photos, so "over different libraries" is proven by the tests, with the real workers on SQLite.

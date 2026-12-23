@@ -78,10 +78,21 @@ on("GET", "/server/ping", () => ({ res: "pong" }));
 
 type Found = Awaited<ReturnType<typeof immichServerBySlug>>;
 
+/** What comes before `/api` in this request's path: `/s/<slug>`, or nothing at a hostname of the server's own. */
+export const baseOf = (r: Pick<ServerRequest, "url" | "path">): string => r.url.pathname.slice(0, r.url.pathname.length - r.path.length - 4);
+
+/** An address of this request's host. The app keeps what it is told, so whoever typed http:// is told https. */
+export const addressAt = (env: Env, url: URL, base: string): string => `${env.PUBLIC_GATEWAY_URL?.startsWith("https:") ? url.origin.replace(/^http:/, "https:") : url.origin}${base}`;
+
 export async function handleSurface(request: Request, env: Env, slug: string, rest: string): Promise<Response> {
   const page = SHARE_PAGE_RE.exec(rest);
-  if (!page && !rest.startsWith("/api/")) return immichError(404, "Not found");
+  const wellKnown = rest === "/.well-known/immich" && request.method === "GET";
+  if (!page && !wellKnown && !rest.startsWith("/api/")) return immichError(404, "Not found");
   const found = await immichServerBySlug(env, slug, "immich:anonymous");
+  // The app asks this first, and with no answer calls the address as typed,
+  // without `/api`. The whole address: Immich's CLI would take a bare `/api`
+  // from the host's root.
+  if (wellKnown) return found ? Response.json({ api: { endpoint: `${addressAt(env, new URL(request.url), `/s/${slug}`)}/api` } }) : immichError(404, "Not found");
   return page ? sharePage(request, env, found, page) : serve(request, env, found, rest.slice(4));
 }
 

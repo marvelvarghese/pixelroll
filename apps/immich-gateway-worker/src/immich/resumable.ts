@@ -4,7 +4,7 @@ import type { AppUser } from "./auth.js";
 import { signedIn } from "./groups.js";
 import { immichError, immichJson } from "./http.js";
 import { nativeFetch, uploadLibrary } from "./native.js";
-import { on, type ServerRequest } from "./surface.js";
+import { baseOf, on, type ServerRequest } from "./surface.js";
 
 // Immich's resumable uploads (its `/uploads` group, new in v4.0.0, its pull
 // request 22385), which are the IETF draft with Immich's own words for what a file is.
@@ -105,7 +105,7 @@ async function translated(r: ServerRequest, res: Response): Promise<Response> {
   }
   const at = LOCATION_RE.exec(res.headers.get("location") ?? "")?.[1];
   // Where this server is, which may be under `/s/<slug>`.
-  if (at) headers.location = `${r.url.pathname.slice(0, r.url.pathname.indexOf("/api/"))}/api/uploads/${toImmichId(at)}`;
+  if (at) headers.location = `${baseOf(r)}/api/uploads/${toImmichId(at)}`;
   if (res.status === 204 || !res.body) return new Response(null, { status: res.status, headers });
   // The draft's own problems are the same everywhere.
   if (res.headers.get("content-type")?.startsWith("application/problem+json")) return new Response(res.body, { status: res.status, headers: { ...headers, "content-type": "application/problem+json; charset=utf-8" } });

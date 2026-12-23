@@ -80,6 +80,11 @@ async function main() {
     servers = [made.json.data];
   }
   const server = servers[0];
+  // As the app finds it: without this answer it calls the address with no `/api`.
+  const wellKnown = await fetch(`${server.url}/.well-known/immich`);
+  const said = wellKnown.ok ? String((await wellKnown.json())?.api?.endpoint ?? "") : "";
+  const endpoint = said.startsWith("/") ? server.url + said : said || server.url;
+  check("the app finds the API at the server's address", endpoint === `${server.url}/api`, `${wellKnown.status} ${endpoint}`);
   const base = `${server.url}/api`;
   check("server address is served", (await fetch(`${base}/server/ping`)).ok, base);
 
@@ -215,6 +220,21 @@ async function main() {
     check("deleted, it opens nothing", (await byKey("/users/me")).status === 401);
 
     // 7. Out.
+    // As the app itself does: known by its cookie, and links at the address it builds from the server's config.
+    const mine = async (method, p, body) => app(method, p, { headers: { cookie: `immich_access_token=${t}` }, ...(body ? { body } : {}) });
+    check("the app's cookie is enough", (await mine("GET", "/users/me")).status === 200);
+    check("a widget's address is enough", (await app("GET", `/albums?sessionKey=${t}`)).status === 200);
+    const album = await mine("POST", "/albums", { albumName: "conformance" });
+    try {
+      const link = await mine("POST", "/shared-links", { type: "ALBUM", albumId: album.json?.id });
+      const { externalDomain } = (await app("GET", "/server/config")).json ?? {};
+      const at = `${externalDomain || new URL(server.url).origin}/share/${link.json?.key}`;
+      const page = await fetch(at);
+      check("a shared link opens at the address the app gives", link.status === 201 && page.status === 200 && (await page.text()).includes("conformance"), `${link.status} ${page.status}`);
+      if (link.json?.id) await mine("DELETE", `/shared-links/${link.json.id}`);
+    } finally {
+      if (album.json?.id) await mine("DELETE", `/albums/${album.json.id}`);
+    }
     const out = await app("POST", "/auth/logout", { token: t });
     conforms("POST /auth/logout", "LogoutResponseDto", out.json);
     check("the token is dead after logout", (await app("POST", "/auth/validateToken", { token: t })).status === 401);
