@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXI-11
+  title: "Model API providers"
+spec:
+  goal: "A workspace can use its own OpenAI, Anthropic, OpenRouter or Hugging Face account for captions and text in photos."
+  affects:
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "apps/integrations-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/immich-gateway-worker/**"
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-ai-integrations/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+    - "NOTICE"
+  doneWhen:
+    - "Each provider is called at the address, with the headers and in the shape its documentation gives, and passes its probe on a stand-in that refuses anything else."
+    - "Refusals are told apart: a bad key, no credit, an unknown model, too many requests, an outage."
+    - "A refusal or an answer cut short is never kept as a result."
+    - "Each provider passes its probe on stage with a real key (needs the owner's accounts)."
+  gates: []
