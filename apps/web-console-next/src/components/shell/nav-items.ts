@@ -61,7 +61,7 @@ export function buildNavSections(scope: NavScope, soloMode: boolean = SOLO_MODE)
         { href: `${orgBase}/photos`, label: "Photos", icon: "Images" },
         { href: `${orgBase}/storage`, label: "Storage", icon: "HardDrive" },
         { href: `${orgBase}/ai`, label: "AI", icon: "Sparkles" },
-        { href: `${orgBase}/immich`, label: "Immich app", icon: "Smartphone" },
+        { href: `${orgBase}/immich`, label: "Immich servers", icon: "Smartphone" },
       ],
     });
 

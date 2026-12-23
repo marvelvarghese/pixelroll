@@ -92,7 +92,7 @@ export type { MirrorSource } from "./photo-mirror.js";
 export { AlbumsClient, PartnersClient, SharedLinksClient } from "./photo-sharing.js";
 export type { AlbumInput, SharedLinkInput } from "./photo-sharing.js";
 export { PhotosAiClient } from "./photosAi.js";
-export type { ImmichAppPassword, ImmichServer, ImmichSession, StorageProviderManifest, CreateConnectionInput, UpdateConnectionInput, UploadResult } from "./photos.js";
+export type { ImmichApiKey, ImmichAppPassword, ImmichHostname, ImmichServer, ImmichServerChoices, ImmichServerMember, ImmichSession, StorageProviderManifest, CreateConnectionInput, UpdateConnectionInput, UploadResult } from "./photos.js";
 export { EnvironmentsClient } from "./environments.js";
 export { MembershipsClient } from "./memberships.js";
 export {

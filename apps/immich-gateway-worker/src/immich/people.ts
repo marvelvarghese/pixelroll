@@ -5,7 +5,7 @@ import { userUuid } from "./auth.js";
 import { signedIn } from "./groups.js";
 import { immichError, immichJson } from "./http.js";
 import { NativeError, nativeFetch, nativeJson, nativeOrNull, serverLibraries } from "./native.js";
-import { on, onMatch, type ServerRequest } from "./surface.js";
+import { on, type ServerRequest } from "./surface.js";
 
 // People and faces for the Immich app (ai-integrations PXI-10), over the
 // native API. The v4 app builds its People page from the sync stream (PeopleV1
@@ -15,7 +15,6 @@ import { on, onMatch, type ServerRequest } from "./surface.js";
 type Body = Record<string, unknown>;
 const UUID = "([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})";
 const PERSON_RE = new RegExp(`^/people/${UUID}(?:/(statistics|thumbnail|merge|reassign))?$`);
-const FACE_RE = new RegExp(`^/faces/${UUID}$`);
 const JSON_HEADERS = { "content-type": "application/json" };
 /** Immich deals people out 500 at a time unless told otherwise. */
 const PAGE = 500;
@@ -171,7 +170,9 @@ on(
 );
 
 async function onePerson(r: ServerRequest, u: AppUser): Promise<Response> {
-  const [, uuid, part] = PERSON_RE.exec(r.path)!;
+  const m = PERSON_RE.exec(r.path);
+  if (!m) return immichError(404, "Person not found");
+  const [, uuid, part] = m;
   const p = await find(r, u, person(uuid));
   if (!p) return immichError(404, "Person not found");
   switch (`${r.request.method} ${part ?? ""}`) {
@@ -214,7 +215,8 @@ async function onePerson(r: ServerRequest, u: AppUser): Promise<Response> {
       return immichError(404, `Cannot ${r.request.method} /api${r.path}`);
   }
 }
-for (const m of ["GET", "PATCH", "PUT", "POST", "DELETE"]) onMatch(m, (p) => PERSON_RE.test(p), guarded(onePerson));
+// By the names of the pinned API, so that a key needs the permission it says. PUT of a person is served as its PATCH.
+for (const [method, part] of [["GET", ""], ["PATCH", ""], ["DELETE", ""], ["GET", "/statistics"], ["GET", "/thumbnail"], ["POST", "/merge"], ["PUT", "/reassign"]] as const) on(method, `/people/{id}${part}`, guarded(onePerson));
 
 on(
   "GET",
@@ -228,11 +230,11 @@ on(
 );
 
 /** `PUT /faces/{person}` with the face's id in the body: whose it is. */
-onMatch(
+on(
   "PUT",
-  (p) => FACE_RE.test(p),
+  "/faces/{id}",
   guarded(async (r, u) => {
-    const p = await find(r, u, person(FACE_RE.exec(r.path)![1]));
+    const p = await find(r, u, person(r.params.id));
     const b = await bodyOf(r);
     const face = typeof b.id === "string" ? fromImmichId(b.id, "fac") : null;
     if (!p || !face) return immichError(404, "Not found");

@@ -4,7 +4,7 @@ import { openAlbum } from "./albums.js";
 import { change } from "./changes.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
-import { ASSET_ID_RE, bodyOf, iso, pageResponse } from "./open.js";
+import { ASSET_ID_RE, bodyOf, inRequest, iso, pageResponse } from "./open.js";
 
 // Likes and comments on a shared album, or on a photo in it (PXA-8). Everyone
 // who sees the album sees them and can add one, unless its owner turned them
@@ -44,7 +44,8 @@ export async function handleActivities(request: Request, env: Env, org: string, 
       { album_id: albumId, ...(asset ? { asset_id: asset } : {}), ...(kind ? { kind } : {}), ...(cursor ? { id: { gt: cursor } } : {}) },
       { orderBy: [["id", "asc"]], limit: PAGE },
     );
-    return pageResponse(rows.map(activityWire), rows.length === PAGE ? rows.at(-1)!.id : null, requestId);
+    const on = env.LIBRARY_SCOPE ? new Set((await albums.shown<{ id: string }>(albumId, rows.flatMap((r) => r.asset_id ?? []))).map((a) => a.id)) : null;
+    return pageResponse(rows.filter((r) => !on || r.asset_id === null || on.has(r.asset_id)).map(activityWire), rows.length === PAGE ? rows.at(-1)!.id : null, requestId);
   }
   if (o.album.activity !== 1) return errorResponse("album_forbidden", "The album's owner turned comments and likes off", 403, requestId);
   const b = await bodyOf(request);
@@ -73,7 +74,7 @@ export async function handleActivity(env: Env, org: string, albumId: string, act
   const o = await openAlbum(env, org, albumId, actorId, requestId);
   if (o instanceof Response) return o;
   const row = await o.s.first<ActivityRow>("photos_activity", { id: activityId, album_id: albumId });
-  if (!row) return errorResponse("not_found", "No such comment or like", 404, requestId);
+  if (!row || (row.asset_id !== null && !(await inRequest(o, [row.asset_id])).has(row.asset_id))) return errorResponse("not_found", "No such comment or like", 404, requestId);
   if (row.user_id !== actorId && o.album.role !== "owner") return errorResponse("album_forbidden", "Only its writer or the album's owner can delete that", 403, requestId);
   await o.s.atomically([o.s.deleteStatement("photos_activity", { id: activityId, album_id: albumId }), change(o.s, "activity", `${albumId}/${activityId}`, "delete", Date.now())]);
   return successResponse({ id: activityId, deleted: true }, requestId);
