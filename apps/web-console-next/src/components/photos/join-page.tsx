@@ -87,7 +87,7 @@ function SignInFirst() {
 }
 
 function Invited({ invitation }: { invitation: Invitation }) {
-  const { client, setToken } = useSession();
+  const { client, signOut } = useSession();
   const router = useRouter();
   const qc = useQueryClient();
   const me = useApiQuery(qk.profile(), () => wrap(async () => (await client.auth.getProfile()).user));
@@ -107,7 +107,7 @@ function Invited({ invitation }: { invitation: Invitation }) {
 
   const other = () => {
     // The invitation waits; somebody else signs in.
-    setToken(null);
+    signOut();
     qc.clear();
     router.push("/login");
   };
