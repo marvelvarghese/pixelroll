@@ -3,7 +3,7 @@
 // What Jest cannot show: streams through service bindings and Durable Objects,
 // CORS, presigned addresses, and what happens when the browser is killed.
 //
-//   node tests/photos-worker/e2e/uploads.mjs [--size-mb 200] [--case direct|closed|killed|worker|dav]
+//   node tests/photos-worker/e2e/uploads.mjs [--size-mb 200] [--case direct|closed|killed|worker|dav|draft|tus]
 //
 // Needs MinIO on S3_URL (docs/runbook.md) and Playwright's Chromium. Not part of
 // `pnpm test`: a CI lane has neither.
@@ -15,6 +15,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { dialects, interop } from "../interop/resumable.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const arg = (name, fallback) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : fallback);
@@ -50,8 +51,8 @@ export default { async fetch(req, env) {
   if (u.pathname.startsWith("/v1/internal/storage-credentials")) return Response.json({ data: { facts: {}, ...custody[/isc_(\\w+)/.exec(u.pathname)[1]] } });
   if (req.method === "OPTIONS") return cors(new Response(null, { status: 204 }), req.headers.get("origin"));
   const h = new Headers({ "x-actor-subject-id": "usr_owner", "x-actor-subject-type": "user" });
-  for (const n of ["content-type", "origin", "range"]) if (req.headers.get(n)) h.set(n, req.headers.get(n));
-  const res = await env.PHOTOS.fetch("https://photos.internal" + u.pathname + u.search, { method: req.method, headers: h, ...(req.method === "GET" || req.method === "DELETE" ? {} : { body: req.body }) });
+  for (const [n, v] of req.headers) if (/^(content-type|origin|range|repr-digest|upload-.*|x-pixelroll-.*)$/.test(n)) h.set(n, v);
+  const res = await env.PHOTOS.fetch("https://photos.internal" + u.pathname + u.search, { method: req.method, headers: h, ...(["GET", "HEAD", "DELETE"].includes(req.method) ? {} : { body: req.body }) });
   return cors(res, req.headers.get("origin"));
 } };`;
 
@@ -230,6 +231,48 @@ const CASES = {
     await proveSame(r.asset, 6);
     await browser.close();
     return r;
+  },
+  /** The resumable-upload draft, from a client that shares no code with us; the file goes to a bucket and to a folder. */
+  async draft() {
+    const all = {};
+    for (const kind of ["s3", "webdav"]) {
+      await connect(kind);
+      const { id, sha256 } = await interop(dialects.native({ api, org: ORG, library: libraryId }), SIZE);
+      const h = createHash("sha256");
+      for await (const b of (await call(`/assets/${id}/original`)).body) h.update(b);
+      must(h.digest("hex") === sha256, "the stored file is not the client's file");
+      all[kind] = id;
+    }
+    return all;
+  },
+  /** tus-js-client, another project's uploader, which speaks an earlier version of the draft (interop version 6). */
+  async tus() {
+    const { Upload } = await import("tus-js-client");
+    await connect("s3");
+    const { path } = fileOf(7);
+    // Not a stream of the file: from one, 4.3.1 never says which part is the last.
+    const bytes = readFileSync(path);
+    const sha1 = createHash("sha1").update(bytes).digest("base64");
+    let url = null;
+    const go = (stopAt) =>
+      new Promise((done, fail) => {
+        let body = "";
+        const u = new Upload(bytes, {
+          endpoint: `${api}/v1/organizations/${ORG}/photos/libraries/${libraryId}/assets`, uploadUrl: url, protocol: "ietf-draft-05", uploadSize: SIZE, chunkSize: 20_000_000, retryDelays: null,
+          headers: { "upload-length": String(SIZE), "x-pixelroll-filename": "tus.mov", "repr-digest": `sha=:${sha1}:` },
+          onUploadUrlAvailable: () => (url = u.url),
+          onAfterResponse: (_req, res) => void (body = res.getBody() || body),
+          onChunkComplete: (_n, at) => stopAt && at >= stopAt && u.abort().then(() => done(at), fail),
+          onError: fail,
+          onSuccess: () => done(JSON.parse(body).data),
+        });
+        u.start();
+      });
+    const stopped = await go(SIZE / 3);
+    const { asset, duplicate } = await go(null);
+    must(stopped < SIZE && !duplicate, "it was to be stopped and to go on");
+    await proveSame(asset, 7);
+    return { asset, stopped };
   },
 };
 

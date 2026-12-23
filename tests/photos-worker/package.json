@@ -17,6 +17,7 @@
     "@types/node": "^20.17.0",
     "jest": "^29.7.0",
     "ts-jest": "^29.3.4",
+    "tus-js-client": "^4.3.1",
     "typescript": "^5.8.3"
   },
   "dependencies": {

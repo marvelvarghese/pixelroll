@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXU-7
+  title: "Interop test and upstream contribution"
+spec:
+  goal: "Clients PixelRoll did not write can upload to it, and what they need to know is written down for their authors."
+  affects:
+    - "apps/photos-worker/**"
+    - "tests/photos-worker/**"
+    - "pnpm-lock.yaml"
+    - "specs/epics/pixelroll-large-uploads/**"
+    - "tasks/**"
+  doneWhen:
+    - "A client written from the draft alone, sharing no code with PixelRoll, cuts its own connection, goes on and finishes, in Cloudflare's runtime and through the Immich surface."
+    - "tus-js-client uploads in its draft mode, stops and goes on."
+    - "The same script can be pointed at stage; it needs a connected storage there, which is open for the owner."
+    - "What to tell Immich and tus-js-client is in upstream.md; sending it is open for the owner."
+  gates: []
