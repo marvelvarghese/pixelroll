@@ -51,6 +51,27 @@ data class Asset(
     val motion: Boolean = false,
 )
 
+@Serializable
+data class Album(
+    val id: String,
+    val ownerId: String,
+    val name: String,
+    /** owner, editor (adds and removes photos) or viewer. */
+    val role: String,
+    val shared: Boolean = false,
+    val assetCount: Int = 0,
+    val coverAssetId: String? = null,
+) {
+    val mayAdd: Boolean get() = role != "viewer"
+}
+/** What a change to many photos did. `refused`: not theirs to change, or gone. */
+data class Did(val done: List<String>, val refused: Int)
+@Serializable internal data class Added(val added: List<String>, val refused: List<String>)
+@Serializable internal data class Removed(val removed: List<String>)
+@Serializable internal data class Acted(val changed: List<String>, val refused: List<String>)
+@Serializable internal data class Emptied(val more: Boolean = false)
+@Serializable internal data class Updated(val assets: List<Asset>, val refused: List<String>)
+
 @Serializable data class UploadedAsset(val asset: Asset, val duplicate: Boolean = false)
 
 @Serializable

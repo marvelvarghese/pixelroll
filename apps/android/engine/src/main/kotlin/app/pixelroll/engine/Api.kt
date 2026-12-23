@@ -12,6 +12,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -146,19 +147,48 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     // Photos
 
     suspend fun changes(org: String, since: String): Changes = get("${at(org)}/photos/changes?since=${enc(since)}")
-    suspend fun search(org: String, libraryId: String, filter: JsonObject, cursor: String?): AssetList {
+    suspend fun search(org: String, libraryId: String?, filter: JsonObject, cursor: String?): AssetList {
         val body = buildJsonObject {
-            put("libraryId", libraryId)
+            libraryId?.let { put("libraryId", it) }
             put("limit", 500)
             filter.forEach { (k, v) -> put(k, v) }
             cursor?.let { put("cursor", it) }
         }
         return call("POST", "${at(org)}/photos/search", AssetList.serializer(), body.toString().toRequestBody(JSON))
     }
-    suspend fun trash(org: String, ids: List<String>) { raw("POST", "${at(org)}/photos/assets:trash", ids(ids)) { } }
-    suspend fun favourite(org: String, ids: List<String>, on: Boolean) {
-        val body = buildJsonObject { put("assetIds", json.encodeToJsonElement(ListSerializer(serializer<String>()), ids)); put("favourite", on) }
-        raw("POST", "${at(org)}/photos/assets:update", body.toString().toRequestBody(JSON)) { }
+    suspend fun trash(org: String, ids: List<String>): Did = act(org, "trash", ids)
+    suspend fun restore(org: String, ids: List<String>): Did = act(org, "restore", ids)
+    /** For good. Only what is in the trash, and only for whoever added it or owns its library. */
+    suspend fun erase(org: String, ids: List<String>): Did = act(org, "delete", ids)
+    private suspend fun act(org: String, what: String, ids: List<String>) = many(ids) { some ->
+        send<Acted>("POST", "${at(org)}/photos/assets:$what", ids(some)).let { Did(it.changed, it.refused.size) }
+    }
+    suspend fun trashed(org: String, cursor: String?): AssetList = call("GET", "${at(org)}/photos/trash${page(cursor)}", AssetList.serializer())
+    /** All of it that is in a library of one's own, a piece at a time. */
+    suspend fun emptyTrash(org: String) { do { val left = send<Emptied>("POST", "${at(org)}/photos/trash:empty", fields()).more } while (left) }
+    suspend fun favourite(org: String, ids: List<String>, on: Boolean): Did = update(org, ids) { put("favourite", on) }
+    /** Out of the wall and still in the library, or back. */
+    suspend fun archive(org: String, ids: List<String>, on: Boolean): Did = update(org, ids) { put("visibility", if (on) "archive" else "timeline") }
+    private suspend fun update(org: String, ids: List<String>, what: JsonObjectBuilder.() -> Unit) = many(ids) { some ->
+        val body = buildJsonObject { put("assetIds", json.encodeToJsonElement(ListSerializer(serializer<String>()), some)); what() }
+        send<Updated>("POST", "${at(org)}/photos/assets:update", body.toString().toRequestBody(JSON)).let { u -> Did(u.assets.map { it.id }, u.refused.size) }
+    }
+
+    // Albums
+
+    suspend fun albums(org: String): List<Album> = get("${at(org)}/photos/albums")
+    suspend fun album(org: String, id: String): Album = get("${at(org)}/photos/albums/${enc(id)}")
+    suspend fun albumAssets(org: String, id: String, cursor: String?): AssetList = call("GET", "${at(org)}/photos/albums/${enc(id)}/assets${page(cursor)}", AssetList.serializer())
+    suspend fun makeAlbum(org: String, name: String): Album = send("POST", "${at(org)}/photos/albums", fields("name" to name))
+    suspend fun renameAlbum(org: String, id: String, name: String): Album = send("PATCH", "${at(org)}/photos/albums/${enc(id)}", fields("name" to name))
+    /** The album, never its photos. */
+    suspend fun deleteAlbum(org: String, id: String) { raw("DELETE", "${at(org)}/photos/albums/${enc(id)}") { } }
+    /** What was in it already is in neither list. */
+    suspend fun addToAlbum(org: String, id: String, assets: List<String>): Did = many(assets) { some ->
+        send<Added>("POST", "${at(org)}/photos/albums/${enc(id)}/assets", ids(some)).let { Did(it.added, it.refused.size) }
+    }
+    suspend fun removeFromAlbum(org: String, id: String, assets: List<String>): Did = many(assets) { some ->
+        send<Removed>("POST", "${at(org)}/photos/albums/${enc(id)}/assets:remove", ids(some)).let { Did(it.removed, some.size - it.removed.size) }
     }
     fun file(org: String, assetId: String, part: String): String = url("${at(org)}/photos/assets/${enc(assetId)}/$part")
 
@@ -185,6 +215,11 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
         fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
         private fun at(org: String) = "/v1/organizations/${enc(org)}"
         private fun fields(vararg f: Pair<String, String>): RequestBody = JsonObject(f.associate { it.first to JsonPrimitive(it.second) }).toString().toRequestBody(JSON)
+        private fun page(cursor: String?) = cursor?.let { "?cursor=${enc(it)}" } ?: ""
+        /** The server takes so many at once, for what it can undo and what it cannot. */
+        private const val AT_ONCE = 100
+        private suspend fun many(ids: List<String>, ask: suspend (List<String>) -> Did): Did =
+            ids.chunked(AT_ONCE).fold(Did(emptyList(), 0)) { so, some -> ask(some).let { Did(so.done + it.done, so.refused + it.refused) } }
         private fun ids(ids: List<String>): RequestBody = buildJsonObject { put("assetIds", json.encodeToJsonElement(ListSerializer(serializer<String>()), ids)) }.toString().toRequestBody(JSON)
     }
 }

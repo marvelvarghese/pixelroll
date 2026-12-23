@@ -15,7 +15,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 
-/** The app and the real server, together. scripts/live-auth.mjs starts the server and runs this. */
+/** The app and the real server, together. scripts/live.mjs starts the server and runs this. */
 class LiveSignInTest {
     private val server = System.getenv("PIXELROLL_LIVE").orEmpty()
     private val http = httpClient()

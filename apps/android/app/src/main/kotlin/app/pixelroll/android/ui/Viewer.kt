@@ -1,6 +1,5 @@
 package app.pixelroll.android.ui
 
-import android.content.Intent
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.background
@@ -21,12 +20,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -53,6 +52,7 @@ import app.pixelroll.android.App
 import app.pixelroll.android.R
 import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.Tile
+import app.pixelroll.android.data.tileOf
 import app.pixelroll.engine.Asset
 import app.pixelroll.engine.Safety
 import java.io.IOException
@@ -66,9 +66,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun Viewer(app: App, key: String, back: () -> Unit) = CompositionLocalProvider(LocalContentColor provides Color.White) {
-    // The wall as it was when this was opened: what arrives meanwhile does not move what one looks at.
-    val wall by produceState<List<Tile>?>(null) { value = withContext(Dispatchers.IO) { app.db.wall() } }
+fun Viewer(app: App, from: String, key: String, back: () -> Unit) = CompositionLocalProvider(LocalContentColor provides Color.White) {
+    // The photos as they were when this was opened: what arrives meanwhile does not move what one looks at.
+    val listed = remember(from) { app.lists[from] }
+    val wall by produceState<List<Tile>?>(null) { value = listed?.assets?.map(::tileOf) ?: withContext(Dispatchers.IO) { app.db.wall() } }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         val all = wall ?: return@Box
         // While it was open a photo on the phone may have come into the library too.
@@ -80,10 +81,15 @@ fun Viewer(app: App, key: String, back: () -> Unit) = CompositionLocalProvider(L
         var large by remember { mutableStateOf(false) }
         HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !large, key = { all[it].key }) { n -> One(app, all[n], n == pager.currentPage) { large = it } }
         val t = all[pager.currentPage]
-        val asset by produceState(remember(t) { null as Asset? }, t) { value = withContext(Dispatchers.IO) { t.assetId?.let(app.db::asset) } }
+        val asset by produceState(remember(t) { null as Asset? }, t) { value = listed?.assets?.find { it.id == t.assetId } ?: withContext(Dispatchers.IO) { t.assetId?.let(app.db::asset) } }
         val here by produceState(false, t) { value = withContext(Dispatchers.IO) { t.assetId == null || app.db.localOf(t.assetId) != null } }
         var liked by remember(asset) { mutableStateOf(asset?.favourite == true) }
-        var asks by remember { mutableStateOf(false) }
+        val acts = actsOf(from, mayAdd = false)
+        // What takes a photo out of here takes the viewer back to where it was opened.
+        var leaves by remember { mutableStateOf(false) }
+        val acting = rememberActing(app, listed, null) { if (leaves) back() }
+        fun act(a: Act) { leaves = a !in listOf(Act.SHARE, Act.ALBUM); acting.start(a, listOf(t)) }
+        var menu by remember { mutableStateOf(false) }
         var wrong by remember(t) { mutableStateOf(false) }
         Top(t, back)
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -100,35 +106,22 @@ fun Viewer(app: App, key: String, back: () -> Unit) = CompositionLocalProvider(L
                     Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            if (here) {
-                val share = stringResource(R.string.share)
-                IconButton({
-                    val i = if (t.assetId == null) app.db.local(t.localId) else app.db.localOf(t.assetId)
-                    if (i != null) context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(i.mime).putExtra(Intent.EXTRA_STREAM, Phone.uri(i.id, i.video)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), share))
-                }) { Sign(Icons.Share, share) }
-            }
+            if (here && Act.SHARE in acts) IconButton({ act(Act.SHARE) }) { Sign(Icons.Share, stringResource(R.string.share)) }
             if (a != null) {
-                IconButton({
+                if (from != "trash") IconButton({
                     liked = !liked
                     scope.launch {
-                        try { app.api.favourite(app.prefs.org!!, listOf(a.id), liked); withContext(Dispatchers.IO) { app.db.keep(listOf(a.copy(favourite = liked))) } } catch (e: Exception) { wordsFor(e); liked = !liked; wrong = true }
+                        try { app.api.favourite(app.prefs.org!!, listOf(a.id), liked); withContext(Dispatchers.IO) { app.db.change(listOf(a.id)) { it.copy(favourite = liked) } } } catch (e: Exception) { wordsFor(e); liked = !liked; wrong = true }
                     }
                 }) { Sign(if (liked) Icons.HeartFull else Icons.Heart, stringResource(if (liked) R.string.favourited else R.string.favourite)) }
-                IconButton({ asks = true }) { Sign(Icons.Bin, stringResource(R.string.delete)) }
+                for (x in acts) if (x == Act.TRASH || x == Act.RESTORE || x == Act.ERASE) IconButton({ act(x) }) { Sign(x.icon, stringResource(x.words)) }
+                val rest = acts.filter { it == Act.ALBUM || it == Act.ARCHIVE || it == Act.UNARCHIVE }
+                if (rest.isNotEmpty()) Box {
+                    IconButton({ menu = true }) { Sign(Icons.More, stringResource(R.string.more)) }
+                    DropdownMenu(menu, { menu = false }) { for (x in rest) DropdownMenuItem({ Text(stringResource(if (x == Act.ALBUM) R.string.add_to_album else x.words)) }, { menu = false; act(x) }) }
+                }
             }
         }
-        if (asks) AlertDialog(
-            { asks = false }, title = { Text(stringResource(R.string.to_trash)) }, text = if (here) ({ Text(stringResource(R.string.to_trash_phone)) }) else null,
-            dismissButton = { TextButton({ asks = false }) { Text(stringResource(R.string.cancel)) } },
-            confirmButton = {
-                TextButton({
-                    asks = false
-                    scope.launch {
-                        try { app.api.trash(app.prefs.org!!, listOf(t.assetId!!)); withContext(Dispatchers.IO) { app.db.keep(listOf(asset!!.copy(trashedAt = Instant.now().toString()))); app.db.tell() }; back() } catch (e: Exception) { wordsFor(e); wrong = true }
-                    }
-                }) { Text(stringResource(R.string.delete)) }
-            },
-        )
     }
 }
 

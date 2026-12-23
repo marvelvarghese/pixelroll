@@ -27,6 +27,9 @@ class Tile(val assetId: String?, val localId: Long, val video: Boolean, val take
     val key: String get() = assetId ?: "l$localId"
 }
 
+/** The same for a photo that only the server told of, as in an album. */
+fun tileOf(a: Asset) = Tile(a.id, 0, a.kind == "video", millis(a.takenAt), a.durationMs ?: 0, Safety.isSafe(a))
+
 data class Counts(val safe: Int, val sent: Int, val onlyHere: Int, val library: Int)
 
 /**
@@ -92,11 +95,11 @@ class Db(context: Context) : SQLiteOpenHelper(context, "photos", null, 1) {
             "SELECT * FROM local WHERE asset_id IS NULL AND folder_id IN ($marks) AND next_try <= $now AND size > $largerThan AND size <= $upTo ORDER BY tries > 0, taken DESC LIMIT 1", folders.toTypedArray(),
         ).use { if (it.moveToFirst()) it.local() else null }
     }
-    /** Every file that is to go and has not. */
+    /** Every file that is to go and has not. One that somebody deleted from the library is not to go. */
     fun unsent(folders: Set<String>): List<Unsent> {
         if (folders.isEmpty()) return emptyList()
         val marks = folders.joinToString(",") { "?" }
-        return readableDatabase.rawQuery("SELECT size, next_try FROM local WHERE asset_id IS NULL AND size > 0 AND folder_id IN ($marks)", folders.toTypedArray())
+        return readableDatabase.rawQuery("SELECT size, next_try FROM local WHERE asset_id IS NULL AND size > 0 AND next_try < ${Long.MAX_VALUE} AND folder_id IN ($marks)", folders.toTypedArray())
             .use { buildList { while (it.moveToNext()) add(Unsent(it.getLong(0), it.getLong(1))) } }
     }
     fun local(id: Long): Local? = readableDatabase.rawQuery("SELECT * FROM local WHERE id = ?", arrayOf(id.toString())).use { if (it.moveToFirst()) it.local() else null }
@@ -145,6 +148,9 @@ class Db(context: Context) : SQLiteOpenHelper(context, "photos", null, 1) {
     fun forgetLibrary() = writableDatabase.execSQL("DELETE FROM remote")
     fun asset(id: String): Asset? = readableDatabase.rawQuery("SELECT json FROM remote WHERE id = ?", arrayOf(id)).use { if (it.moveToFirst()) json.decodeFromString(Asset.serializer(), it.getString(0)) else null }
 
+    /** What was just done to photos, where the library's copy here has them; the feed says the same a little later. */
+    fun change(ids: List<String>, how: (Asset) -> Asset) { keep(ids.mapNotNull(::asset).map(how)); tell() }
+
     /** The wall, newest first. A photo that is in both places is there once. */
     fun wall(): List<Tile> {
         val out = ArrayList<Tile>(1024)
@@ -176,7 +182,6 @@ class Db(context: Context) : SQLiteOpenHelper(context, "photos", null, 1) {
         return Local(l("id"), l("video") == 1L, s("folder_id"), s("folder"), s("name"), s("mime"), l("size"), l("modified"), l("taken"), l("duration"), l("width").toInt(), l("height").toInt(), s("sha1"), s("asset_id"), l("tries").toInt(), s("error"))
     }
 
-    private companion object {
-        fun millis(iso: String): Long = runCatching { Instant.parse(iso).toEpochMilli() }.getOrElse { runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrDefault(0) }
-    }
 }
+
+private fun millis(iso: String): Long = runCatching { Instant.parse(iso).toEpochMilli() }.getOrElse { runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrDefault(0) }

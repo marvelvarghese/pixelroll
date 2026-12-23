@@ -18,6 +18,7 @@ class RowsTest {
         val r = Rows(listOf(at(2026, 12, 23, 9), at(2026, 12, 23, 8), at(2026, 12, 23, 0), at(2026, 12, 22, 23), at(2026, 11, 30, 12)).map(::tile), 2, zone)
         assertEquals(listOf(true, false, false, true, false, true, false), (0 until r.size).map(r::isDay))
         assertEquals(LocalDate.of(2026, 12, 23), r.day(0, zone))
+        assertEquals(listOf(0..2, 3..3, 4..4), listOf(0, 3, 5).map(r::ofDay))
         assertEquals(listOf(0 to 2, 2 to 3), listOf(1, 2).map { r.start(it) to r.end(it) })
         assertEquals(LocalDate.of(2026, 11, 30), r.day(5, zone))
         assertEquals(listOf(0, 5), r.months.map { it.first })

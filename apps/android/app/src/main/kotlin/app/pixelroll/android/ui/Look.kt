@@ -104,6 +104,12 @@ object Icons {
     val Play = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).addPath(addPathNodes("M8 5l11 7-11 7z"), fill = SolidColor(Color.Black)).build()
     val Picture = icon("M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 4")
     val Person = icon("M8.500 8a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0M5 20c0-4 3-6 7-6s7 2 7 6")
+    val Close = icon("M6 6l12 12M18 6L6 18")
+    val Minus = icon("M5 12h14")
+    val More = icon("M12 5v.01M12 12v.01M12 19v.01")
+    val Undo = icon("M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10H8")
+    val Archive = icon("M4 5h16v4H4zM6 9v10h12V9M10 13h4")
+    val Album = icon("M4 8h12v12H4zM8 8V4h12v12h-4")
     val Alert = icon("M12 8v5M12 16.500v.01M12 3l9.500 17h-19z")
 }
 

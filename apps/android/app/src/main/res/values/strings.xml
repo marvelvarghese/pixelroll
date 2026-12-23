@@ -51,8 +51,7 @@
     <string name="favourited">In favourites</string>
     <string name="delete">Delete</string>
     <string name="cancel">Cancel</string>
-    <string name="to_trash">Move to the trash?</string>
-    <string name="to_trash_phone">It stays on this phone.</string>
+    <string name="to_trash_phone">What is on this phone stays there.</string>
     <string name="play">Play</string>
     <plurals name="safe_copies">
         <item quantity="one">Safe, %1$d copy</item>
@@ -132,6 +131,106 @@
     <string name="role_spare">Spare</string>
     <string name="reconnect">Needs to be connected again</string>
     <string name="nearly_full">Nearly full</string>
+
+    <!-- Many at once, albums, archive, trash -->
+    <string name="select">Select</string>
+    <string name="album">Album</string>
+    <string name="albums">Albums</string>
+    <string name="add">Add</string>
+    <string name="add_to_album">Add to an album</string>
+    <string name="new_album">New album</string>
+    <string name="no_albums">No albums yet</string>
+    <string name="add_photos">Add photos</string>
+    <string name="choose_photos">Choose photos</string>
+    <string name="name">Name</string>
+    <string name="rename">Rename</string>
+    <string name="delete_album">Delete album</string>
+    <string name="ask_delete_album">Delete this album?</string>
+    <string name="delete_album_more">Its photos stay in your library.</string>
+    <string name="shared">shared</string>
+    <string name="shared_with_you">Shared with you</string>
+    <string name="unfavourite">Unfavourite</string>
+    <string name="favourites">Favourites</string>
+    <string name="no_favourites">No favourites yet</string>
+    <string name="archive_it">Archive</string>
+    <string name="unarchive">Unarchive</string>
+    <string name="archive">Archive</string>
+    <string name="no_archive">Nothing in the archive</string>
+    <string name="trash">Trash</string>
+    <string name="no_trash">The trash is empty</string>
+    <string name="trash_days">After 30 days they are deleted for good.</string>
+    <string name="restore">Restore</string>
+    <string name="remove">Remove</string>
+    <string name="empty_trash">Empty the trash</string>
+    <string name="ask_empty">Empty the trash?</string>
+    <string name="erase_more">Nobody can bring them back after that.</string>
+    <string name="more">More</string>
+    <string name="undo">Undo</string>
+    <string name="try_again">Try again</string>
+    <plurals name="picked">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="photo_count">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
+    <plurals name="ask_trash">
+        <item quantity="one">Move %1$d to the trash?</item>
+        <item quantity="other">Move %1$d to the trash?</item>
+    </plurals>
+    <plurals name="ask_erase">
+        <item quantity="one">Delete %1$d for good?</item>
+        <item quantity="other">Delete %1$d for good?</item>
+    </plurals>
+    <plurals name="did_add">
+        <item quantity="one">%1$d added.</item>
+        <item quantity="other">%1$d added.</item>
+    </plurals>
+    <plurals name="did_favourite">
+        <item quantity="one">%1$d added to favourites.</item>
+        <item quantity="other">%1$d added to favourites.</item>
+    </plurals>
+    <plurals name="did_unfavourite">
+        <item quantity="one">%1$d out of favourites.</item>
+        <item quantity="other">%1$d out of favourites.</item>
+    </plurals>
+    <plurals name="did_archive">
+        <item quantity="one">%1$d archived.</item>
+        <item quantity="other">%1$d archived.</item>
+    </plurals>
+    <plurals name="did_unarchive">
+        <item quantity="one">%1$d back among your photos.</item>
+        <item quantity="other">%1$d back among your photos.</item>
+    </plurals>
+    <plurals name="did_trash">
+        <item quantity="one">%1$d moved to the trash.</item>
+        <item quantity="other">%1$d moved to the trash.</item>
+    </plurals>
+    <plurals name="did_restore">
+        <item quantity="one">%1$d restored.</item>
+        <item quantity="other">%1$d restored.</item>
+    </plurals>
+    <plurals name="did_erase">
+        <item quantity="one">%1$d deleted for good.</item>
+        <item quantity="other">%1$d deleted for good.</item>
+    </plurals>
+    <plurals name="did_remove">
+        <item quantity="one">%1$d removed from the album.</item>
+        <item quantity="other">%1$d removed from the album.</item>
+    </plurals>
+    <plurals name="not_yours">
+        <item quantity="one">%1$d is not yours to change.</item>
+        <item quantity="other">%1$d are not yours to change.</item>
+    </plurals>
+    <plurals name="only_here">
+        <item quantity="one">%1$d is only on this phone, not in your library yet.</item>
+        <item quantity="other">%1$d are only on this phone, not in your library yet.</item>
+    </plurals>
+    <plurals name="not_here">
+        <item quantity="one">%1$d is not on this phone, so it cannot be shared from here.</item>
+        <item quantity="other">%1$d are not on this phone, so they cannot be shared from here.</item>
+    </plurals>
 
     <string name="settings">Settings</string>
     <string name="sign_out">Sign out</string>

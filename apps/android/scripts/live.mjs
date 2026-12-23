@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// The app's Session.kt against this repository's own api-edge and
-// identity-worker, on SQLite: engine's LiveSignInTest, which is skipped without it.
+// The app's engine against this repository's own server, on SQLite: signing in
+// with api-edge and identity-worker, photos with the console's local server.
+// It runs engine's Live…Test, which are skipped without it.
 //
-//   node scripts/live-auth.mjs
+//   node scripts/live.mjs
 //
 // It needs node_modules at the repository's root, and what a Gradle build needs.
 
@@ -15,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const ROOT = here("../../..");
 const { build } = createRequire(`${ROOT}/packages/cli/package.json`)("esbuild");
-const out = here(`../build/live-auth.${process.pid}.mjs`);
+const out = here(`../build/live.${process.pid}.mjs`);
 await build({
   stdin: {
     resolveDir: ROOT,
@@ -59,7 +60,14 @@ const server = createServer(async (req, res) => {
   res.end(Buffer.from(await r.arrayBuffer()));
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const gradle = spawn("./gradlew", [":engine:test", "--tests", "*LiveSignInTest", "--rerun", "--console=plain", ...process.argv.slice(2)], {
-  cwd: here(".."), stdio: "inherit", env: { ...process.env, PIXELROLL_LIVE: `http://127.0.0.1:${server.address().port}` },
+const PHOTOS = 8797;
+const photos = spawn("node", ["tests/photos-worker/console-stack.mjs"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, SCENE: "large", PHOTOS: "300", PORT: String(PHOTOS) } });
+for (let i = 0; ; i++) {
+  if ((await fetch(`http://127.0.0.1:${PHOTOS}/__test/state`).catch(() => null))?.ok) break;
+  if (i > 60) throw new Error("The photo server did not start");
+  await new Promise((r) => setTimeout(r, 1000));
+}
+const gradle = spawn("./gradlew", [":engine:test", "--tests", "*.Live*Test", "--rerun", "--console=plain", ...process.argv.slice(2)], {
+  cwd: here(".."), stdio: "inherit", env: { ...process.env, PIXELROLL_LIVE: `http://127.0.0.1:${server.address().port}`, PIXELROLL_LIBRARY: `http://127.0.0.1:${PHOTOS}` },
 });
-gradle.on("exit", (code) => process.exit(code ?? 1));
+gradle.on("exit", (code) => { photos.kill(); process.exit(code ?? 1); });

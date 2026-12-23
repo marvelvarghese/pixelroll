@@ -47,6 +47,12 @@ class Rows(val tiles: List<Tile>, val columns: Int, zone: ZoneId = ZoneId.system
     fun start(row: Int) = if (first[row] < 0) -first[row] - 1 else first[row]
     fun end(row: Int) = if (row + 1 < size) start(row + 1) else tiles.size
     fun day(row: Int, zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochMilli(tiles[start(row)].takenAt).atZone(zone).toLocalDate()
+    /** The places of a day's photos, from the row with its name. */
+    fun ofDay(row: Int): IntRange {
+        var next = row + 1
+        while (next < size && !isDay(next)) next++
+        return start(row) until (if (next < size) start(next) else tiles.size)
+    }
     fun rowOf(tile: Int): Int {
         var lo = 0
         var hi = size - 1
