@@ -7,6 +7,7 @@ import type { ConnectionUsage } from "./ledger.js";
 import { DEFAULT_POOL, groupsFor, layoutOf, type Layout } from "./placement.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { removeCopy } from "./removal.js";
+import { healed, scrubPage, type ScrubJob } from "./scrub.js";
 import { albumsOf, assetPage, look, makeable, note, reasonOf, removable, type CopyRow, type Item, type Look } from "./survey.js";
 import { wakeTransfers } from "./transfer-queue.js";
 import { enqueue, type NewTransfer } from "./transfers.js";
@@ -33,6 +34,8 @@ export interface Wake {
   survey?: string;
   /** Photos in the queue that waited for something that has now changed. */
   retry?: string;
+  /** A scrub to see through (scrub.ts). */
+  scrub?: ScrubJob;
 }
 
 /** Copies on their way at one time. Few enough that a photo down to its last copy is not behind a backlog. */
@@ -65,7 +68,7 @@ export class PlacementKeeper extends DurableObject<Env> {
   private nudged = false;
 
   async fetch(request: Request): Promise<Response> {
-    const { tenantId, survey, retry } = (await request.json()) as Wake & { tenantId: string };
+    const { tenantId, survey, retry, scrub } = (await request.json()) as Wake & { tenantId: string };
     await this.ctx.storage.put("tenant", tenantId);
     if (survey) {
       const n = ((await this.ctx.storage.get<number>("surveys")) ?? 0) + 1;
@@ -73,6 +76,7 @@ export class PlacementKeeper extends DurableObject<Env> {
       await this.ctx.storage.put("survey", { after: "", why: survey, seen: 0, n } satisfies Survey);
     }
     if (retry) await this.ctx.storage.put("retry", retry);
+    if (scrub) await this.ctx.storage.put(`scrub:${scrub.runId}`, scrub);
     await this.ctx.storage.put("woken", true);
     // A running alarm looks again before it ends.
     if (!this.working) await this.ctx.storage.setAlarm(Date.now());
@@ -104,8 +108,22 @@ export class PlacementKeeper extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(Math.max(now, Math.min(...next)));
   }
 
+  /** A page of a scrub, if there is one to see through. It takes most of what one alarm may do, so it has every other one. */
+  private async scrub(ctx: TenantContext): Promise<boolean> {
+    const [job] = [...(await this.ctx.storage.list<ScrubJob>({ prefix: "scrub:" })).values()];
+    const turn = (await this.ctx.storage.get<boolean>("scrubbed")) !== true;
+    await this.ctx.storage.put("scrubbed", job !== undefined && turn);
+    if (!job || !turn) return false;
+    const { after, counts } = await scrubPage(this.env, ctx, job);
+    if (after === null) await this.ctx.storage.delete(`scrub:${job.runId}`);
+    else await this.ctx.storage.put(`scrub:${job.runId}`, { ...job, after, counts });
+    return true;
+  }
+
   /** True when there is more to do at once. */
   private async work(ctx: TenantContext): Promise<boolean> {
+    if (await this.scrub(ctx)) return true;
+    const scrubs = (await this.ctx.storage.list({ prefix: "scrub:" })).size > 0;
     const s = indexScope(this.env, ctx);
     const layout = await layoutOf(this.env, ctx);
     const until = Date.now() + WORK_FOR_MS;
@@ -127,7 +145,7 @@ export class PlacementKeeper extends DurableObject<Env> {
       const survey = await this.ctx.storage.get<Survey>("survey");
       if (survey) await this.page(ctx, layout, survey, budget);
       // After its last page too: that page may have put photos in the queue.
-      if (!survey && mended !== "more") return false;
+      if (!survey && mended !== "more") return scrubs;
       if (budget.left <= 0 || Date.now() > until) return true;
     }
   }
@@ -255,6 +273,7 @@ export class PlacementKeeper extends DurableObject<Env> {
         const r = await removeCopy(this.env, ctx, layout, row, row.size_bytes, by, `keeper_${l.asset.id}`, now);
         if (!r.done) return r.why === "copies_missing" ? "again" : r.why === "unreachable" ? "unreachable" : outcome;
         outcome = "removed";
+        if (row.state !== "ok") await healed(this.env, ctx, row.id);
       }
     }
     return outcome;

@@ -1,12 +1,14 @@
 import { DurableObject } from "cloudflare:workers";
 import { contextForTenant, controlScope, fileIndex, indexScope, newId, nextTransfer, replicaChecksumKind, type QueuedTransfer, type TenantContext } from "@saas/photos-db";
 import { AdapterError, copyFile, removeSource, TransferError, type Copied, type StorageAdapter } from "@saas/storage-adapters";
+import { audit } from "./alerts.js";
 import { CustodyError } from "./custody.js";
 import type { Env } from "./env.js";
 import { indexer } from "./file-indexer.js";
 import { wakeKeeper } from "./keeper.js";
 import { LedgerError } from "./ledger.js";
 import { connectionAdapter } from "./objects.js";
+import { healed } from "./scrub.js";
 import { giveBack, withRoom } from "./space.js";
 
 // The transfer engine (grand design §1.3; PXH-12). One Durable Object per
@@ -71,6 +73,8 @@ export class TransferQueue extends DurableObject<Env> {
   private working = false;
   /** A photo's own copies came to an end, one way or the other: the keeper has something to look at. */
   private news = false;
+  /** Copies made good in this alarm, by connection. */
+  private readonly repaired = new Map<string, string[]>();
 
   async fetch(request: Request): Promise<Response> {
     const { tenantId } = (await request.json()) as { tenantId: string };
@@ -91,12 +95,23 @@ export class TransferQueue extends DurableObject<Env> {
       this.working = false;
       if (this.news) await wakeKeeper(this.env, ctx.tenantId);
       this.news = false;
+      await this.report(ctx).catch(() => undefined);
     }
     const { dueAt } = await nextTransfer(this.env, ctx, Date.now());
     // One whose end could not be written down still says it is running: look again soon.
     const cut = await controlScope(this.env, ctx).count("storage_transfer", { state: "running" });
     const next = cut > 0 ? Math.min(dueAt ?? Infinity, Date.now() + MINUTE) : dueAt;
     if (next !== null) await this.ctx.storage.setAlarm(Math.max(Date.now(), next));
+  }
+
+  /** One event for each connection, not one for each copy. */
+  private async report(ctx: TenantContext): Promise<void> {
+    const done = [...this.repaired];
+    this.repaired.clear();
+    for (const [id, assetIds] of done) {
+      const row = await controlScope(this.env, ctx).first<{ id: string; label: string; provider: string }>("storage_connection", { id });
+      if (row) await audit(this.env, ctx, "photos.replica.repaired", row, `${assetIds.length} ${assetIds.length === 1 ? "copy" : "copies"} on "${row.label}" made good`, { payload: { copies: assetIds.length, assetIds: [...new Set(assetIds)].slice(0, 100) } });
+    }
   }
 
   private async work(ctx: TenantContext): Promise<void> {
@@ -257,7 +272,7 @@ export class TransferQueue extends DurableObject<Env> {
     const { path, providerChecksum, checksumKind, sizeBytes } = copied.stored;
     const here = { connection_id: t.to_connection_id, path };
     // Cut off after this was done and before anybody heard.
-    if ((await s.count("photos_replica", here)) > 0) return;
+    if ((await s.count("photos_replica", here)) > 0) return void (t.replaces && (await healed(this.env, ctx, t.replaces)));
     const undo = async (err: Error): Promise<never> => {
       await to.delete(path).catch(() => undefined);
       await giveBack(this.env, ctx, t.to_connection_id, sizeBytes);
@@ -282,6 +297,9 @@ export class TransferQueue extends DurableObject<Env> {
       s.insertStatement("photos_change", { id: newId("chg", now), entity: "replica", entity_id: id, op: "upsert", at: now }),
     ]);
     if (written === 0) return undo(new TransferError("source_changed", "the photo was deleted or changed meanwhile"));
+    if (!old) return;
+    await healed(this.env, ctx, t.replaces!);
+    this.repaired.set(t.to_connection_id, [...(this.repaired.get(t.to_connection_id) ?? []), t.asset_id]);
   }
 
   /** The photo's record now names the new copy. Only then may the old file go. */
