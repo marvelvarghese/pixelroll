@@ -22,6 +22,12 @@ export interface PlacementConnection {
   quotaUsed?: number | null;
   quotaTotal?: number | null;
   latencyMs?: number | null;
+  /**
+   * It has not answered for longer than such a connection may be expected to: a
+   * computer at home that has been off for days. Its copies are not lost, and
+   * are not relied on.
+   */
+  away?: boolean;
   /** Where its files are, for telling two connections to one folder apart. Unknown counts as its own place. */
   rootPath?: string;
 }

@@ -19,3 +19,4 @@ export { BoxAdapter, BOX_CAPABILITIES, createBoxFolder, type BoxConfig } from ".
 export { PCloudAdapter, PCLOUD_CAPABILITIES, PCLOUD_HOSTS, createPCloudFolder, pcloudHost, type PCloudConfig } from "./pcloud.js";
 export { AzureBlobAdapter, AZURE_CAPABILITIES, isSas, type AzureConfig } from "./azure.js";
 export { AZURE_PRESETS } from "./azure-presets.js";
+export { HomeAgentAdapter, HOME_AGENT_CAPABILITIES, type HomeAgentAnswer, type HomeAgentConfig, type HomeAgentLink } from "./home-agent.js";

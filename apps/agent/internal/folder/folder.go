@@ -40,7 +40,6 @@ type Folder struct {
 	names sync.Mutex
 
 	mu       sync.Mutex
-	hereAt   time.Time
 	parts    map[string]*part
 	listings map[string]listing
 }
@@ -87,14 +86,19 @@ func (f *Folder) writable() error {
 
 // here makes sure that the folder is the one that was added: an unplugged disk
 // leaves an empty directory behind, and files must be neither missed in it nor
-// written to it.
+// written to it. It looks each time: a disk can go at any moment.
 func (f *Folder) here(ctx context.Context) error {
-	f.mu.Lock()
-	fresh := time.Since(f.hereAt) < 5*time.Second
-	f.mu.Unlock()
-	if fresh {
-		return nil
+	err := f.look(ctx)
+	if err != nil {
+		// What was listed may have been the empty directory.
+		f.mu.Lock()
+		clear(f.listings)
+		f.mu.Unlock()
 	}
+	return err
+}
+
+func (f *Folder) look(ctx context.Context) error {
 	gone := channel.Fail(channel.Unavailable, "the disk or share that belongs in this folder is not there")
 	if f.ReadOnly {
 		// Nothing of ours is in it; an empty one is taken for gone.
@@ -102,19 +106,22 @@ func (f *Folder) here(ctx context.Context) error {
 		if errors.Is(err, fs.ErrNotExist) || (err == nil && len(all) == 0) {
 			return gone
 		}
-		if err != nil {
-			return err
-		}
+		return shut(err)
 	} else if _, err := f.b.Stat(ctx, Marker); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return gone
 		}
-		return err
+		return shut(err)
 	}
-	f.mu.Lock()
-	f.hereAt = time.Now()
-	f.mu.Unlock()
 	return nil
+}
+
+// shut says of a folder that lets nobody in what is said of one that is not there.
+func shut(err error) error {
+	if errors.Is(err, fs.ErrPermission) {
+		return channel.Fail(channel.Unavailable, "the agent's user may not open this folder")
+	}
+	return err
 }
 
 // Mark puts the marker in a folder that is being added.
@@ -146,11 +153,49 @@ func (f *Folder) missing(ctx context.Context, err error) error {
 }
 
 func (f *Folder) stat(ctx context.Context, name string) (Entry, error) {
-	e, err := f.b.Stat(ctx, name)
+	e, err := f.find(ctx, name)
 	if err == nil && e.Dir {
 		err = fs.ErrNotExist
 	}
 	return e, f.missing(ctx, err)
+}
+
+// find looks for a name. A file that stepped aside for a newer one, which then
+// never came because the agent was killed, gets its name back.
+func (f *Folder) find(ctx context.Context, name string) (Entry, error) {
+	e, err := f.b.Stat(ctx, name)
+	if !errors.Is(err, fs.ErrNotExist) || f.ReadOnly || f.Kind == config.Local {
+		return e, err
+	}
+	if old, err2 := f.b.Stat(ctx, name+oldSuffix); err2 != nil || old.Dir {
+		return e, err
+	}
+	f.names.Lock()
+	defer f.names.Unlock()
+	return f.bringBack(ctx, name)
+}
+
+// bringBack is called with the names locked, so that no newer file is on its way.
+func (f *Folder) bringBack(ctx context.Context, name string) (Entry, error) {
+	if e, err := f.b.Stat(ctx, name); !errors.Is(err, fs.ErrNotExist) {
+		return e, err
+	}
+	if err := f.b.Rename(ctx, name+oldSuffix, name, false); err != nil {
+		return Entry{}, err
+	}
+	f.stale(name)
+	return f.b.Stat(ctx, name)
+}
+
+// forgetOld takes away what stepped aside for a file that goes: it must not come back in its place.
+func (f *Folder) forgetOld(ctx context.Context, name string) error {
+	if f.Kind == config.Local {
+		return nil
+	}
+	if err := f.b.Remove(ctx, name+oldSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // Stat says what is known about a file; with sum, its checksum too, for which it may have to be read.
@@ -278,12 +323,14 @@ func (f *Folder) room(ctx context.Context, size int64) error {
 }
 
 // Put writes a whole file. It is beside its name until every byte is there and right.
-func (f *Folder) Put(ctx context.Context, name string, body io.Reader, size int64, sha string) (*Facts, error) {
+func (f *Folder) Put(ctx context.Context, name string, body io.Reader, size int64, sha string, exclusive bool) (*Facts, error) {
 	if err := first(f.writable(), f.here(ctx)); err != nil {
 		return nil, err
 	}
-	if e, err := f.b.Stat(ctx, name); err == nil && e.Dir {
+	if e, err := f.find(ctx, name); err == nil && e.Dir {
 		return nil, channel.Fail(channel.Conflict, "there is a folder of that name")
+	} else if err == nil && exclusive {
+		return nil, fs.ErrExist
 	}
 	if err := f.room(ctx, size); err != nil {
 		return nil, err
@@ -317,7 +364,7 @@ func (f *Folder) Put(ctx context.Context, name string, body io.Reader, size int6
 	if n != size || hex.EncodeToString(h.Sum(nil)) != sha {
 		return nil, channel.Fail(channel.Unavailable, "the bytes did not arrive whole")
 	}
-	facts, err := f.publish(ctx, temp, name, size, sha)
+	facts, err := f.publish(ctx, temp, name, size, sha, exclusive)
 	done = err == nil
 	return facts, err
 }
@@ -331,11 +378,15 @@ func first(errs ...error) error {
 	return nil
 }
 
-func (f *Folder) publish(ctx context.Context, temp, name string, size int64, sha string) (*Facts, error) {
+func (f *Folder) publish(ctx context.Context, temp, name string, size int64, sha string, exclusive bool) (*Facts, error) {
 	f.names.Lock()
 	defer f.names.Unlock()
-	if err := f.b.Rename(ctx, temp, name); err != nil {
+	// The disk may have gone since the first byte, and these be in the empty directory.
+	if err := f.here(ctx); err != nil {
 		return nil, err
+	}
+	if err := f.b.Rename(ctx, temp, name, !exclusive); err != nil {
+		return nil, f.missing(ctx, err)
 	}
 	f.stale(name)
 	e, err := f.b.Stat(ctx, name)
@@ -401,7 +452,7 @@ func (f *Folder) WritePart(ctx context.Context, name, id string, offset int64, d
 	temp := partName(name, id)
 	e, err := f.b.Stat(ctx, temp)
 	if err != nil {
-		return 0, err
+		return 0, f.missing(ctx, err)
 	}
 	if offset < 0 || offset > e.Size {
 		return 0, channel.Fail(channel.Invalid, "there are bytes missing before these")
@@ -460,7 +511,7 @@ func (f *Folder) HeldPart(ctx context.Context, name, id string, size int64) (int
 
 // FinishPart gives a file its name once all of it is there. sha may be empty
 // when PixelRoll does not know it; the answer has it. Safe to ask twice.
-func (f *Folder) FinishPart(ctx context.Context, name, id string, size int64, sha string) (*Facts, error) {
+func (f *Folder) FinishPart(ctx context.Context, name, id string, size int64, sha string, exclusive bool) (*Facts, error) {
 	if err := first(f.writable(), f.here(ctx)); err != nil {
 		return nil, err
 	}
@@ -504,7 +555,7 @@ func (f *Folder) FinishPart(ctx context.Context, name, id string, size int64, sh
 	if sha != "" && have != sha {
 		return nil, channel.Fail(channel.Conflict, "the bytes that arrived are not the file's")
 	}
-	out, err := f.publish(ctx, temp, name, size, have)
+	out, err := f.publish(ctx, temp, name, size, have, exclusive)
 	if err == nil {
 		f.mu.Lock()
 		delete(f.parts, id)
@@ -538,9 +589,12 @@ func (f *Folder) Delete(ctx context.Context, name string) error {
 	}
 	f.names.Lock()
 	defer f.names.Unlock()
+	if err := f.forgetOld(ctx, name); err != nil {
+		return err
+	}
 	e, err := f.b.Stat(ctx, name)
 	if errors.Is(err, fs.ErrNotExist) || (err == nil && e.Dir) {
-		return nil
+		return f.here(ctx)
 	}
 	if err == nil {
 		err = f.b.Remove(ctx, name)
@@ -560,9 +614,13 @@ func (f *Folder) Move(ctx context.Context, from, to string) (*Facts, error) {
 	if err := first(f.writable(), f.here(ctx)); err != nil {
 		return nil, err
 	}
+	// Before the names are locked: it may have to come back first.
+	if _, err := f.stat(ctx, from); err != nil {
+		return nil, err
+	}
 	f.names.Lock()
 	defer f.names.Unlock()
-	e, err := f.stat(ctx, from)
+	e, err := f.b.Stat(ctx, from)
 	if err != nil {
 		return nil, err
 	}
@@ -570,12 +628,10 @@ func (f *Folder) Move(ctx context.Context, from, to string) (*Facts, error) {
 	if from == to {
 		return facts(e, sha), nil
 	}
-	if _, err := f.b.Stat(ctx, to); err == nil {
-		return nil, channel.Fail(channel.Conflict, "there is another file of that name")
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	if err := f.forgetOld(ctx, from); err != nil {
 		return nil, err
 	}
-	if err := f.b.Rename(ctx, from, to); err != nil {
+	if err := f.b.Rename(ctx, from, to, false); err != nil {
 		return nil, err
 	}
 	f.stale(from)
@@ -637,6 +693,18 @@ func (f *Folder) ls(ctx context.Context, dir string) ([]Entry, error) {
 	all, err := f.b.List(ctx, dir)
 	if err != nil {
 		return nil, err
+	}
+	there := map[string]bool{}
+	for _, e := range all {
+		there[e.Name] = true
+	}
+	for i, e := range all {
+		name, aside := strings.CutSuffix(e.Name, oldSuffix)
+		if aside && !e.Dir && !there[name] && usable(name, windowsNames(f.Kind)) {
+			if back, err := f.find(ctx, path.Join(dir, name)); err == nil {
+				all[i] = back
+			}
+		}
 	}
 	out := all[:0]
 	for _, e := range all {
@@ -713,15 +781,19 @@ func (f *Folder) List(ctx context.Context, prefix, cursor string, limit int) (*P
 		return nil
 	}
 	err := walk(start)
+	// An empty mount point lists well: what was not met is only missing if the disk is there.
 	if errors.Is(err, errFull) {
 		c := page.Entries[len(page.Entries)-1].Path
 		page.Cursor = &c
-		return page, nil
+		err = nil
 	}
-	if err = f.missing(ctx, err); errors.Is(err, fs.ErrNotExist) {
-		return page, nil
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		err = f.here(ctx)
 	}
-	return page, err
+	if err != nil {
+		return nil, err
+	}
+	return page, nil
 }
 
 // under says whether files in dir can have the prefix.
@@ -766,7 +838,7 @@ func (f *Folder) Check(ctx context.Context) error {
 	const name = ".pixelroll/agent-check"
 	body := newID()
 	h := sha256.Sum256([]byte(body))
-	if _, err := f.Put(ctx, name, strings.NewReader(body), int64(len(body)), hex.EncodeToString(h[:])); err != nil {
+	if _, err := f.Put(ctx, name, strings.NewReader(body), int64(len(body)), hex.EncodeToString(h[:]), false); err != nil {
 		return err
 	}
 	got, err := f.Read(ctx, name, 0, pieceBytes, nil)
@@ -808,6 +880,12 @@ func (f *Folder) sweep(ctx context.Context, dir string) {
 			}
 		} else if strings.HasPrefix(e.Name, ".") && strings.HasSuffix(e.Name, partSuffix) && isID(e.Name[1:len(e.Name)-len(partSuffix)]) && time.Since(e.Modified) > partsFor {
 			_ = f.b.Remove(ctx, name)
+		} else if real, aside := strings.CutSuffix(name, oldSuffix); aside && f.Kind != config.Local {
+			f.names.Lock()
+			if _, err := f.bringBack(ctx, real); err == nil {
+				_ = f.forgetOld(ctx, real)
+			}
+			f.names.Unlock()
 		}
 	}
 }

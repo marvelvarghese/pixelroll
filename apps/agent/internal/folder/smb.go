@@ -132,7 +132,7 @@ func mkdirs(sh *smb2.Share, dir string) error {
 	return sh.MkdirAll(dir, 0o755)
 }
 
-func (s *smbShare) Rename(ctx context.Context, from, to string) error {
+func (s *smbShare) Rename(ctx context.Context, from, to string, replace bool) error {
 	_, err := with(ctx, s, to, func(sh *smb2.Share, full string) (struct{}, error) {
 		none := struct{}{}
 		if err := mkdirs(sh, path.Dir(full)); err != nil {
@@ -144,6 +144,9 @@ func (s *smbShare) Rename(ctx context.Context, from, to string) error {
 		}
 		if _, there := sh.Lstat(full); there != nil {
 			return none, err
+		}
+		if !replace {
+			return none, fs.ErrExist
 		}
 		// This protocol library does not rename over a file, so the old one steps
 		// aside first, and comes back if the new one cannot take its place.
@@ -179,4 +182,4 @@ func (s *smbShare) Space(ctx context.Context) (*Space, error) {
 	})
 }
 
-func (s *smbShare) Close() error { s.c.drop(); return nil }
+func (s *smbShare) Close() error { s.c.end(); return nil }

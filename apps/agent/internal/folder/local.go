@@ -2,6 +2,7 @@ package folder
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path"
@@ -142,7 +143,7 @@ func (l *local) OpenPart(_ context.Context, name string) (File, error) {
 	return f, inside(err)
 }
 
-func (l *local) Rename(_ context.Context, from, to string) error {
+func (l *local) Rename(_ context.Context, from, to string, replace bool) error {
 	r, err := l.open()
 	if err != nil {
 		return err
@@ -152,15 +153,45 @@ func (l *local) Rename(_ context.Context, from, to string) error {
 			return inside(err)
 		}
 	}
+	if !replace {
+		// A second name for the file, made only if nothing has it, and then the first
+		// taken away. Disks without second names (FAT) are looked at instead.
+		err := r.Link(from, to)
+		if errors.Is(err, fs.ErrExist) && twoNames(r, from, to) {
+			// It was cut off between the two.
+			err = nil
+		}
+		if err == nil {
+			// The new name first: never is there a moment without one.
+			settle(r, to)
+			return inside(r.Remove(from))
+		}
+		if errors.Is(err, fs.ErrExist) {
+			return fs.ErrExist
+		}
+		if _, err := r.Lstat(to); err == nil {
+			return fs.ErrExist
+		}
+	}
 	if err := r.Rename(from, to); err != nil {
 		return inside(err)
 	}
-	// So that the name survives a power cut too; not every system can.
-	if d, err := r.Open(path.Dir(to)); err == nil {
+	settle(r, to)
+	return nil
+}
+
+// settle makes a name survive a power cut too; not every system can.
+func settle(r *os.Root, name string) {
+	if d, err := r.Open(path.Dir(name)); err == nil {
 		_ = d.Sync()
 		d.Close()
 	}
-	return nil
+}
+
+func twoNames(r *os.Root, a, b string) bool {
+	x, err := r.Lstat(a)
+	y, err2 := r.Lstat(b)
+	return err == nil && err2 == nil && os.SameFile(x, y)
 }
 
 func (l *local) Remove(_ context.Context, name string) error {

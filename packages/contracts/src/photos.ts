@@ -242,6 +242,8 @@ export interface StorageProviderCapabilities {
   uploadSession: boolean;
   delta: boolean;
   maxPartBytes: number | null;
+  /** It may be off for days: its copies are relied on for this many without an answer. */
+  awayDays?: number;
   rateLimitHint: { requestsPerSecond: number; concurrency: number };
 }
 
@@ -261,8 +263,8 @@ export interface StorageProviderPreset {
 export interface StorageProviderManifest {
   id: string;
   displayName: string;
-  /** keys: fields typed into the console; oauth: a consent redirect. */
-  connect: "keys" | "oauth";
+  /** keys: fields typed into the console; oauth: a consent redirect; agent: a folder of a home agent (`agentId`, `folder`). */
+  connect: "keys" | "oauth" | "agent";
   fields: StorageManifestField[];
   capabilities: StorageProviderCapabilities;
   presets: StorageProviderPreset[];

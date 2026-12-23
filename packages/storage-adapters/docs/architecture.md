@@ -13,3 +13,4 @@
 - `copies.ts`, `scrub.ts`: writing several copies, reading the first to answer, and checking a copy.
 
 Adapters never keep credentials: integrations custody mints them per call. They take a `fetch` so tests can stand in for the network.
+- `home-agent.ts`: a folder on somebody's machine at home, over a link to the agent there that storage-hub-worker provides. Files are read in pieces of 8 MiB and written in parts of 16 MiB, each with its SHA-256. A machine that is away is `unavailable`, never `not_found`.

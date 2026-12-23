@@ -3,10 +3,10 @@
 // console builds its "Add connection" form from these; storage-hub builds an
 // adapter from a manifest plus a credential minted from custody.
 import type { StorageProviderManifest } from "@saas/contracts/photos";
-import { AZURE_CAPABILITIES, AZURE_PRESETS, BOX_CAPABILITIES, DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, ONEDRIVE_CAPABILITIES, PCLOUD_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS, WEBDAV_CAPABILITIES, WEBDAV_PRESETS } from "@saas/storage-adapters";
+import { AZURE_CAPABILITIES, AZURE_PRESETS, BOX_CAPABILITIES, DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, HOME_AGENT_CAPABILITIES, ONEDRIVE_CAPABILITIES, PCLOUD_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS, WEBDAV_CAPABILITIES, WEBDAV_PRESETS } from "@saas/storage-adapters";
 
 export interface StorageManifest extends StorageProviderManifest {
-  id: "s3-compatible" | "google-drive" | "dropbox" | "onedrive" | "box" | "pcloud" | "azure-blob" | "webdav";
+  id: "s3-compatible" | "google-drive" | "dropbox" | "onedrive" | "box" | "pcloud" | "azure-blob" | "webdav" | "home-agent";
 }
 
 export const MANIFESTS: StorageManifest[] = [
@@ -119,6 +119,16 @@ export const MANIFESTS: StorageManifest[] = [
     presets: WEBDAV_PRESETS.map((p) => ({ ...p, region: "" })),
     access: [],
     notes: "Nextcloud, ownCloud, Synology, Koofr and other WebDAV servers. Files go to a pixelroll folder.",
+  },
+  {
+    id: "home-agent",
+    displayName: "Folder at home",
+    connect: "agent",
+    fields: [],
+    capabilities: HOME_AGENT_CAPABILITIES,
+    presets: [],
+    access: [],
+    notes: "A folder on your own computer or NAS, through the PixelRoll agent you run there. No port is opened. While the machine is off, its copies wait for it.",
   },
 ];
 
