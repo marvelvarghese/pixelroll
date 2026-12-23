@@ -67,10 +67,11 @@ describe("photos page helpers", () => {
 });
 
 describe("Photos in the sidebar", () => {
-  it.each([true, false])("leads with Photos and Storage (solo: %s)", (solo: boolean) => {
+  it.each([true, false])("leads with Photos, then what keeps them (solo: %s)", (solo: boolean) => {
     const s = buildNavSections({ orgSlug: "acme" }, solo);
     expect(s[0]!.id).toBe("photos");
-    expect(s[0]!.links.map((l) => l.href)).toEqual(["/orgs/acme/photos", "/orgs/acme/storage", "/orgs/acme/ai", "/orgs/acme/immich"]);
+    expect(s[0]!.links[0]!.href).toBe("/orgs/acme/photos");
+    expect(s[1]!.links.map((l) => l.href)).toEqual(["/orgs/acme/libraries", "/orgs/acme/storage", "/orgs/acme/ai", "/orgs/acme/apps"]);
   });
 });
 

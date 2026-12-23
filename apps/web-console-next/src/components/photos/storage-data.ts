@@ -46,6 +46,10 @@ export function usePools(orgId: string) {
   const { client } = useSession();
   return usePhotosQuery(orgId, ["storage", "pools"], () => client.storagePlacement.pools(orgId));
 }
+export function usePolicies(orgId: string) {
+  const { client } = useSession();
+  return usePhotosQuery(orgId, ["storage", "policies"], () => client.storagePlacement.policies(orgId));
+}
 export function useScrubs(orgId: string) {
   const { client } = useSession();
   return usePhotosQuery(orgId, ["storage", "scrubs"], () => client.storagePlacement.scrubs(orgId), { poll: (all) => (all?.some((s) => !s.finishedAt) ? 4000 : false) });
@@ -75,7 +79,7 @@ export function useStorageAction(orgId: string) {
         const said = typeof done === "function" ? done(r.data) : done;
         if (said) toast({ kind: "success", title: said });
       } else setProblem({ code: r.error.code, text: photosErrorMessage(r.error.code, r.error.message), details: r.error.details });
-      await qc.invalidateQueries({ queryKey: photosKeys.storage(orgId) });
+      await Promise.all([qc.invalidateQueries({ queryKey: photosKeys.storage(orgId) }), qc.invalidateQueries({ queryKey: photosKeys.tenant(orgId) })]);
       return r;
     },
     [orgId, qc, toast],

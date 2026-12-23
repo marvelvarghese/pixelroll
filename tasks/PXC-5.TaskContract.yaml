@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXC-5
+  title: "Policy editor with dry-run"
+spec:
+  goal: "A policy is made and changed in a form, and what it would do shows before it is saved."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-console/**"
+    - "tasks/**"
+  doneWhen:
+    - "A policy built in the form is the same JSON through the API and back in the form, for any policy the API takes."
+    - "Presets for one copy, two services and 3-2-1."
+    - "What is wrong is said at its field, also what the API finds; a change somebody made meanwhile is not written over."
+    - "The dry run shows, for the newest photos this person sees, the connections each would go to, by the rules as they are typed."
+  gates: []

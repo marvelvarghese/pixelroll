@@ -1,0 +1,107 @@
+// Libraries, policies and apps, end to end in a browser (PXC2).
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { API, AT, act, chromium, open } from "./lib.mjs";
+
+const ORG = "org_588df0a755204f96a6bf0da326e9daa0";
+const api = async (path) => (await (await fetch(`${API}/v1/organizations/${ORG}${path}`, { headers: { authorization: "Bearer usr_owner" } })).json()).data;
+const choose = async (page, trigger, option) => {
+  await page.getByLabel(trigger, { exact: true }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+};
+
+let browser;
+before(async () => (browser = await chromium.launch()));
+after(() => browser.close());
+
+test("a policy built in the form is the same JSON through the API, and in the form again", async () => {
+  const page = await open(browser);
+  await page.goto(`${AT}/storage/policies`);
+  await page.getByRole("link", { name: "New policy" }).click();
+  await page.getByRole("button", { name: /^Two services/ }).click();
+  await page.getByRole("heading", { name: "Rule 1" }).waitFor();
+  // Favourites that are videos over 1.5 GB get three copies, and come first.
+  await page.getByRole("button", { name: "Add a rule" }).click();
+  await page.getByRole("button", { name: "Only some photos" }).last().click();
+  await page.getByRole("button", { name: "And", exact: true }).click();
+  await page.getByRole("button", { name: "And", exact: true }).click();
+  await choose(page, "Rule 2, condition 3", "Larger than");
+  await page.getByLabel("Rule 2, Larger than", { exact: true }).fill("1.5");
+  await choose(page, "Rule 2, Larger than, unit", "GB");
+  await page.getByLabel("Rule 2, number of copies 1").fill("0");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByText("1 to 10.").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Rule 2, number of copies 1");
+  await page.getByLabel("Rule 2, number of copies 1").fill("3");
+  await page.getByRole("button", { name: "Move rule 2 up" }).click();
+  await page.getByLabel("Name").fill("Safe & sound");
+  await page.getByText("The same as JSON").click();
+  const written = await page.getByTestId("policy-json").innerText();
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.waitForURL(/policies\/plc_/);
+  const id = page.url().split("/").at(-1);
+  const kept = (await api("/storage/policies")).find((p) => p.id === id);
+  assert.equal(JSON.stringify(kept.rules), JSON.stringify(JSON.parse(written).rules));
+  assert.deepEqual(kept.rules[0].match, { kind: "video", favourite: true, size_gt: 1.5 * 1024 ** 3 });
+  await page.reload();
+  await page.getByText("The same as JSON").click();
+  assert.equal(await page.getByTestId("policy-json").innerText(), written);
+  assert.equal(await page.getByRole("button", { name: "Save" }).isDisabled(), true, "nothing was changed by reading it");
+  assert.deepEqual(page.problems, []);
+});
+
+test("the trial shows where recent photos would go by rules that are not saved", async () => {
+  const [policy] = await api("/storage/policies");
+  const page = await open(browser);
+  await page.goto(`${AT}/storage/policies/${policy.id}`);
+  const list = page.getByRole("list", { name: "Newest photos and where they would go" });
+  await list.getByText("Rule 2").first().waitFor();
+  const before = await list.getByRole("listitem").first().innerText();
+  assert.match(before, /Family R2|Backblaze|NAS/);
+  await page.getByLabel("Rule 2, number of copies 1").fill("9");
+  await page.getByText(/would lack a copy/).waitFor();
+  await page.getByText(/Rule 2: The pool has 3 usable connections for 9 copies/).waitFor();
+  assert.equal((await api("/storage/policies"))[0].version, policy.version, "trying saves nothing");
+});
+
+test("two people change one policy: the second is told, and nothing is written over", async () => {
+  const [policy] = await api("/storage/policies");
+  const page = await open(browser);
+  await page.goto(`${AT}/storage/policies/${policy.id}`);
+  await page.getByLabel("Name").fill("Mine");
+  await fetch(`${API}/v1/organizations/${ORG}/storage/policies/${policy.id}`, { method: "PATCH", headers: { authorization: "Bearer usr_admin", "content-type": "application/json" }, body: JSON.stringify({ name: "Theirs" }) });
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByText(/Somebody else changed this policy/).waitFor();
+  assert.equal((await api("/storage/policies"))[0].name, "Theirs");
+});
+
+test("a library is renamed and given a policy by its owner", async () => {
+  const [policy] = await api("/storage/policies");
+  const page = await open(browser);
+  await page.goto(`${AT}/libraries`);
+  await page.getByRole("main").getByRole("link", { name: "Photos", exact: true }).click();
+  await page.getByLabel("Name").fill("Asha’s photos");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("heading", { level: 1, name: "Asha’s photos" }).waitFor();
+  await choose(page, "Policy", policy.name);
+  await page.getByText(/Its photos are looked at again/).first().waitFor();
+  const { libraries } = await api("/photos/tenants/current");
+  assert.deepEqual([libraries[0].name, libraries[0].policyId], ["Asha’s photos", policy.id]);
+  await page.getByText("Only you are in this workspace.").waitFor();
+});
+
+test("the apps page leads to Immich servers", async () => {
+  const page = await open(browser);
+  await page.goto(`${AT}/apps`);
+  await page.getByRole("link", { name: "Immich servers" }).click();
+  await page.waitForURL(`${AT}/immich`);
+});
+
+test("a policy is read, not changed, by a member", async () => {
+  const [policy] = await api("/storage/policies");
+  const page = await open(browser, { who: "usr_viewer" });
+  await page.goto(`${AT}/storage/policies/${policy.id}`);
+  await page.getByText(/Only owners and admins of this workspace can change policies/).waitFor();
+  await page.getByText(/Every photo: 2 copies in All storage/).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Save" }).count(), 0);
+});
