@@ -7,7 +7,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXM0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXM1 — Adopt existing folders | Built; not yet on stage; 10,000 photos on a real Drive are the owner's to try (below) | |
 | PXM2 — Immich server import | Built, and tried against a real Immich 4.0.1; not yet on stage | |
-| PXM3 — Google Takeout and Picker | Takeout built; not yet on stage | |
+| PXM3 — Google Takeout and Picker | Built, the Picker against a stand-in for Google only; not yet on stage | |
 
 ## As built
 - **PXM-1, adopting a folder.** `POST …/photos/libraries/{lib}/imports` with a connection and a folder. The file index says what is there; each photo and video is read once, to its end, for its hashes, and becomes a photo whose first copy is that file. Placement then makes the other copies its policy wants. Nothing on the connection is moved, renamed or changed; thumbnails go under `.photos/`, or on other storage where the connection only reads.
@@ -18,6 +18,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXM-3, other people's photos.** Those in the key owner's albums are listed as `not_yours`, unless the person asks for shared albums. Locked photos are not seen by any key, and the server's trash is left alone.
 - **PXM-4, a Google Takeout.** The ZIPs of an export in a folder on a connection, read by range where they are and left as they are. Lists of files are read from all of them first, so a photo, its sidecar and its album may each be in another ZIP. Dates, places, descriptions, favourites, archive, people (as tags) and albums come from the sidecars, under every name Google is known to give them. Locked photos stay locked; those in Google's trash stay behind. A photo that is in a year's folder and in albums comes once.
 - **PXM-4, archives nobody should trust.** A name in a ZIP is never a place to write to; every offset and size is checked against the archive; a file is unpacked no further than its stated size, and one up to 24 MB must match its checksum. A bad file or ZIP is listed as `damaged` and the rest goes on.
+- **PXM-5, choosing in Google Photos.** `…/imports:connect` sends the person to Google; the import then opens a selection, waits for the choice, and copies what was chosen. Only the person who signed in can use the sign-in, for one import, and it is erased when that ends. A photo is known by Google's id for it, so choosing it again adds nothing. Without a Google client it answers `provider_not_configured`.
 - **PXM-1, not in the way.** Reads go at background pace, and an import waits while 200 photos of the library are still to be processed.
 
 ## How it was tested
@@ -34,7 +35,10 @@ The Takeout import was run on archives made for the tests (split, ZIP64, hostile
 
 - **PXM3: a real Takeout.** Export a test account's Google Photos as ZIP files into a folder on a connection, import it, and compare dates and albums.
 
+- **PXM-5: Google's Photos Picker on stage and prod.** In Google Cloud enable the Google Photos Picker API and register a Web application OAuth client, not the one for Drive, with the redirect URIs `https://pixelroll-api-edge-stage.cookpool.workers.dev/ingress/google-photos/callback` and `https://pixelroll-api-edge-prod.cookpool.workers.dev/ingress/google-photos/callback` and the scope `photospicker.mediaitems.readonly`. Set `GOOGLE_PHOTOS_CLIENT_ID` and `GOOGLE_PHOTOS_CLIENT_SECRET` with `--env stage` and `--env prod`, and redeploy integrations-worker. Then choose a few photos and a long video. Nothing of this has met the real API: check above all whether a large video can be fetched in ranges and says how long it is.
+
 ## Departures from the design
+- **What the Picker leaves out.** Google removes the place from a photo's file and converts videos, and says nothing of albums or of a motion photo's video. The console says so and points to a Takeout.
 - **A large file in a Takeout is not checked against its ZIP's checksum**, only its size: it goes straight through, and a cut-off one goes on in the middle.
 - **`.tgz` exports are not read**, because a compressed tar cannot be read by range.
 - **People come as tags** (`People/Ann`). A person here is made of faces a model in this workspace found; faces found by another server cannot be compared with them.

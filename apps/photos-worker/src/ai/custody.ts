@@ -28,6 +28,22 @@ export const mintAiSecrets = async (f: Fetcher | undefined, orgId: string, ref: 
   (await call<{ secrets: Record<string, string> }>(f, `/${encodeURIComponent(ref)}/mint`, { orgId }, requestId)).secrets;
 export const revokeAiSecrets = (f: Fetcher | undefined, orgId: string, ref: string, requestId: string) => call<{ ref: string }>(f, `/${encodeURIComponent(ref)}/revoke`, { orgId }, requestId);
 
+/**
+ * A person's sign-in to Google Photos (PXM-5), as a token for the next half
+ * hour; null when it was given back. `createdBy` signed in: it is theirs alone.
+ */
+export const mintGoogleSignIn = async (f: Fetcher | undefined, orgId: string, ref: string, requestId: string): Promise<{ accessToken: string; createdBy: string; account: string | null } | null> => {
+  try {
+    const m = await call<{ provider: string; accessToken: string; createdBy?: string; facts?: { accountEmail?: string } }>(f, `/${encodeURIComponent(ref)}/mint`, { orgId, minSeconds: 1800 }, requestId, "storage-credentials");
+    return m.provider === GOOGLE_PHOTOS && m.createdBy ? { accessToken: m.accessToken, createdBy: m.createdBy, account: m.facts?.accountEmail ?? null } : null;
+  } catch (err) {
+    if (err instanceof AiCustodyError && (err.status === 404 || err.status === 400)) return null;
+    throw err;
+  }
+};
+export const GOOGLE_PHOTOS = "google-photos";
+export const startGoogleSignIn = (f: Fetcher | undefined, v: { orgId: string; actorId: string; returnTo: string }, requestId: string) => call<{ url: string }>(f, `/${GOOGLE_PHOTOS}/start`, v, requestId, "storage-oauth");
+
 const IMPORTS = "import-credentials";
 export const storeImportKey = async (f: Fetcher | undefined, v: { orgId: string; actorId: string; provider: string; apiKey: string }, requestId: string) =>
   (await call<{ ref: string }>(f, "", { orgId: v.orgId, actorId: v.actorId, provider: v.provider, secrets: { apiKey: v.apiKey } }, requestId, IMPORTS)).ref;
@@ -40,9 +56,9 @@ export const mintImportKey = async (f: Fetcher | undefined, orgId: string, ref: 
     throw err;
   }
 };
-/** Erases it. One that is gone already is as good. */
+/** Erases a key or a sign-in. One that is gone already is as good. */
 export const eraseImportKey = async (f: Fetcher | undefined, orgId: string, ref: string, requestId: string): Promise<void> => {
-  await call(f, `/${encodeURIComponent(ref)}/revoke`, { orgId }, requestId, IMPORTS).catch((err: unknown) => {
+  await call(f, `/${encodeURIComponent(ref)}/revoke`, { orgId }, requestId, ref.startsWith("isc_") ? "storage-credentials" : IMPORTS).catch((err: unknown) => {
     if (!(err instanceof AiCustodyError && err.status === 404)) throw err;
   });
 };

@@ -32,6 +32,8 @@ export interface Detail extends Said {
   /** When it was taken as far as anyone can tell, for a file that does not say. */
   guess?: number;
   folder?: string;
+  /** The source's own id for it, kept with the photo: for a source whose bytes are not the same each time. */
+  device?: { id: string; asset: string };
   /** What the source calls its moving half, for a live photo. */
   clip?: string;
   /** The id its photo will have, chosen before its file is written: cut off, it writes over that file and leaves no second one. */
@@ -99,7 +101,7 @@ function aboutOf(j: Job, item: ItemRow, d: Detail, mime: string, meta: MediaMeta
     name: filenameOf(new Headers({ "x-pixelroll-filename": encodeURIComponent(d.filename ?? item.name) })),
     takenAt: d.takenAt !== undefined && possible(d.takenAt) ? d.takenAt : (meta?.takenAt ?? d.guess ?? j.row.created_at),
     folder: folderPath(d.folder ? encodeURIComponent(d.folder) : null),
-    favourite: d.favourite === true, deviceId: null, deviceAssetId: null,
+    favourite: d.favourite === true, deviceId: d.device?.id ?? null, deviceAssetId: d.device?.asset ?? null,
     ...(d.locked ? { visibility: "locked" as const } : d.archived ? { visibility: "archive" as const } : {}),
     edits: differing(d, meta),
   };
