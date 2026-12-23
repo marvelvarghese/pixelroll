@@ -22,6 +22,7 @@ import { MeteringClient } from "./metering.js";
 import { NotificationsClient } from "./notifications.js";
 import { OrganizationsClient } from "./organizations.js";
 import { ImmichServersClient, PhotosClient } from "./photos.js";
+import { AlbumsClient, PartnersClient, SharedLinksClient } from "./photo-sharing.js";
 import { PhotosAiClient } from "./photosAi.js";
 import { ProjectsClient } from "./projects.js";
 import { SecurityEventsClient } from "./securityEvents.js";
@@ -44,6 +45,9 @@ export class PixelRoll {
   readonly auth: AuthClient;
   readonly integrations: IntegrationsClient;
   readonly photos: PhotosClient;
+  readonly albums: AlbumsClient;
+  readonly partners: PartnersClient;
+  readonly sharedLinks: SharedLinksClient;
   readonly photosAi: PhotosAiClient;
   readonly immichServers: ImmichServersClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
@@ -66,6 +70,9 @@ export class PixelRoll {
     this.auth = new AuthClient(this.transport);
     this.integrations = new IntegrationsClient(this.transport);
     this.photos = new PhotosClient(this.transport);
+    this.albums = new AlbumsClient(this.transport);
+    this.partners = new PartnersClient(this.transport);
+    this.sharedLinks = new SharedLinksClient(this.transport);
     this.photosAi = new PhotosAiClient(this.transport);
     this.immichServers = new ImmichServersClient(this.transport);
   }
@@ -75,6 +82,8 @@ export class PixelRoll {
 export { OrganizationsClient } from "./organizations.js";
 export { ProjectsClient } from "./projects.js";
 export { ImmichServersClient, PhotosClient } from "./photos.js";
+export { AlbumsClient, PartnersClient, SharedLinksClient } from "./photo-sharing.js";
+export type { AlbumInput, SharedLinkInput } from "./photo-sharing.js";
 export { PhotosAiClient } from "./photosAi.js";
 export type { ImmichAppPassword, ImmichServer, ImmichSession, StorageProviderManifest, CreateConnectionInput, UpdateConnectionInput, UploadResult } from "./photos.js";
 export { EnvironmentsClient } from "./environments.js";

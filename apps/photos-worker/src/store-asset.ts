@@ -1,0 +1,96 @@
+import type { UploadedAsset } from "@saas/contracts/photos";
+import { isRawType, isVideoType, typeOf } from "@saas/media";
+import { bucketOf, newId, replicaChecksumKind, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { assetViews, type AssetRow } from "./assets.js";
+import { change } from "./changes.js";
+import type { Env } from "./env.js";
+import { errorResponse } from "./http.js";
+import { startPipeline } from "./jobs.js";
+import { joinLivePhoto } from "./live.js";
+import { ASSET_ID_RE } from "./open.js";
+import { originalKey } from "./original-key.js";
+import { PIPELINE } from "./pipeline.js";
+import { StorageCallError, storeOriginal } from "./storage-client.js";
+import { filenameOf, readUpload } from "./upload.js";
+
+// Taking a file in: its copies on the user's storage, its rows, its job. Used
+// by a person's upload and by a visitor's through a shared link.
+
+async function sha(algo: "SHA-1" | "SHA-256", b: Uint8Array): Promise<string> {
+  const d = await crypto.subtle.digest(algo, new Uint8Array(b));
+  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/** The video a phone uploaded just before its still, named by the client: theirs, in this library. */
+async function liveVideo(s: IndexScope, id: string, libraryId: string, ownerId: string) {
+  if (!ASSET_ID_RE.test(id)) return null;
+  const v = await s.first<AssetRow>("photos_asset", { id, library_id: libraryId, owner_id: ownerId, trashed_at: null });
+  return v && isVideoType(v.mime) ? v : null;
+}
+
+/** Stores the request's body as an asset of `ownerId` in a library the caller has checked. */
+export async function storeAsset(request: Request, env: Env, ctx: TenantContext, s: IndexScope, libraryId: string, ownerId: string, requestId: string): Promise<UploadedAsset | Response> {
+  const declared = request.headers.get("content-type") ?? "";
+  const name = filenameOf(request.headers);
+  const mime = typeOf(declared, name);
+  if (!mime) return errorResponse("unsupported_media_type", `Unsupported type ${declared.split(";")[0]!.slice(0, 100) || "(none)"}`, 415, requestId);
+  const bytes = await readUpload(request, requestId);
+  if (bytes instanceof Response) return bytes;
+  const takenHeader = Date.parse(request.headers.get("x-pixelroll-taken-at") ?? "");
+  const deviceId = (request.headers.get("x-pixelroll-device-id") ?? "").slice(0, 128) || null;
+  const deviceAssetId = (request.headers.get("x-pixelroll-device-asset-id") ?? "").slice(0, 256) || null;
+  const favourite = request.headers.get("x-pixelroll-favourite") === "true" ? 1 : 0;
+  const now = Date.now();
+  const takenAt = Number.isFinite(takenHeader) ? takenHeader : now;
+  const [sha1, sha256] = await Promise.all([sha("SHA-1", bytes), sha("SHA-256", bytes)]);
+
+  const duplicate = async (): Promise<UploadedAsset | null> => {
+    const dup = await s.first<AssetRow>("photos_asset", { library_id: libraryId, checksum_sha1: sha1 });
+    return dup && { asset: (await assetViews(s, [dup]))[0]!, duplicate: true };
+  };
+  const known = await duplicate();
+  if (known) return known;
+  const live = request.headers.get("x-pixelroll-live-video");
+  const clip = live && !isVideoType(mime) ? await liveVideo(s, live, libraryId, ownerId) : null;
+  if (live && !clip) return errorResponse("validation_failed", "x-pixelroll-live-video: a video of yours in this library", 400, requestId);
+
+  const assetId = newId("ast", now);
+  let stored;
+  try {
+    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, originalKey(assetId, takenAt, mime), bytes, mime, requestId);
+  } catch (err) {
+    if (err instanceof StorageCallError) return errorResponse(err.code, err.code === "no_connections" ? "Add a storage connection before uploading" : "Storage did not take the file", err.status, requestId);
+    throw err;
+  }
+  if (stored.copies.length === 0) return errorResponse("under_replicated", "No copy could be written", 502, requestId);
+  const verified = stored.copies.length;
+  const state = verified >= stored.wanted ? "ok" : verified === 1 ? "last_copy" : "under";
+  const kind = isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : "image";
+  try {
+    await s.atomically([
+      s.insertStatement("photos_asset", {
+        id: assetId, library_id: libraryId, owner_id: ownerId, checksum_sha1: sha1, kind, mime, size_bytes: bytes.byteLength, original_name: name,
+        taken_at: takenAt, replica_state: state, pipeline_state: "pending", created_at: now, updated_at: now,
+        device_id: deviceId, device_asset_id: deviceAssetId, favourite,
+      }),
+      s.insertStatement("photos_job", { asset_id: assetId, kind: PIPELINE, library_id: libraryId, state: "pending", updated_at: now }),
+      ...stored.copies.map((c) =>
+        s.insertStatement("photos_replica", {
+          id: newId("rep", now), asset_id: assetId, connection_id: c.connectionId, path: c.path, provider_checksum: c.providerChecksum,
+          checksum_kind: replicaChecksumKind(c.checksumKind), sha256, size_bytes: c.sizeBytes, state: "ok", verified_at: now, created_at: now,
+        }),
+      ),
+      s.bucketDelta(libraryId, bucketOf(takenAt), 1),
+      change(s, "asset", assetId, "upsert", now, libraryId),
+    ]);
+  } catch (err) {
+    // The same file twice at once: the other request got there first.
+    const other = await duplicate();
+    if (other) return other;
+    throw err;
+  }
+  if (clip) await joinLivePhoto(s, { id: assetId, library_id: libraryId, owner_id: ownerId, kind, mime, taken_at: takenAt }, clip, now);
+  await startPipeline(env, ctx.tenantId, assetId);
+  const [asset] = await assetViews(s, [(await s.first<AssetRow>("photos_asset", { id: assetId }))!]);
+  return { asset: { ...asset!, copies: { verified, wanted: stored.wanted } }, duplicate: false, failed: stored.failed };
+}

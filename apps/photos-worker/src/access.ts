@@ -39,3 +39,11 @@ export async function requireMember(
   }
   return null;
 }
+
+/** Does this person belong to the workspace? False, too, when membership cannot say: nothing is shared on a guess. */
+export async function isMember(membership: Fetcher | undefined, userId: string, orgId: string, requestId: string): Promise<boolean> {
+  const uuid = orgUuid(orgId);
+  if (!uuid || !membership) return false;
+  const ctx = await fetchAuthorizationContext(membership, userId, "user", uuid, requestId);
+  return ctx.ok && ctx.memberships.some((m) => m.scope.orgId === uuid);
+}

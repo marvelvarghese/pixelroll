@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-7
+  title: "Shared links and public share pages"
+spec:
+  goal: "Anyone with a link sees the album or photos it shares, and nothing else, for as long as its maker wants."
+  affects:
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "apps/photos-worker/**"
+    - "apps/api-edge/**"
+    - "apps/immich-gateway-worker/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "A link opens without a login and honours expiry, password, download, upload and metadata choices."
+    - "The key is 256 random bits, kept only as its hash; wrong passwords are few, counted per link and by address."
+    - "A photo that is trashed, locked or taken out of the album is no longer shared, and a maker who leaves the workspace takes their links along."
+    - "The page a visitor sees is PixelRoll's web app (PXC); the API and SDK it needs are here."
+  gates: []

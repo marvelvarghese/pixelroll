@@ -58,7 +58,15 @@ export interface PhotosLibrary {
   name: string;
   policyId: string | null;
   homeConnectionId: string | null;
+  /** What the person asking may do in it. */
+  role: "owner" | "editor" | "viewer";
   createdAt: string;
+}
+
+/** Someone who sees all of a library; an editor also adds to it and changes it. */
+export interface LibraryMember {
+  userId: string;
+  role: "owner" | "editor" | "viewer";
 }
 
 export interface StorageConnection {
@@ -273,6 +281,13 @@ export interface PhotoAsset {
   motion: boolean;
 }
 
+/** POST …/photos/libraries/{lib}/assets */
+export interface UploadedAsset {
+  asset: PhotoAsset;
+  duplicate: boolean;
+  failed?: { connectionId: string; error: string }[];
+}
+
 /** GET …/photos/assets/{ast} */
 export interface PhotoAssetDetail extends PhotoAsset {
   details: {
@@ -305,6 +320,113 @@ export interface PhotoAssetDetail extends PhotoAsset {
   };
 }
 
+/** An album as the person asking sees it. */
+export interface PhotoAlbum {
+  id: string;
+  ownerId: string;
+  name: string;
+  description: string;
+  role: "owner" | "editor" | "viewer";
+  /** With anyone in the workspace. */
+  shared: boolean;
+  assetCount: number;
+  /** The one its owner chose, or the newest photo. */
+  coverAssetId: string | null;
+  /** When its first and last photos were taken. */
+  from: string | null;
+  to: string | null;
+  /** Likes and comments are on. */
+  activity: boolean;
+  order: "asc" | "desc";
+  createdAt: string;
+  updatedAt: string;
+  /** With one album, not in a list. The owner is not among them. */
+  members?: AlbumMember[];
+}
+
+export interface AlbumMember {
+  userId: string;
+  role: "editor" | "viewer";
+  since: string;
+}
+
+/** A like or a comment on an album, or on one photo in it. */
+export interface PhotoActivity {
+  id: string;
+  albumId: string;
+  assetId: string | null;
+  userId: string;
+  kind: "like" | "comment";
+  text: string | null;
+  createdAt: string;
+}
+
+/** GET …/photos/partners */
+export interface PhotoPartners {
+  /** People who see my photos. */
+  sharedWith: { userId: string; since: string }[];
+  /** People whose photos I see, and whether they are among mine in the timeline. */
+  sharedBy: { userId: string; inTimeline: boolean; since: string }[];
+}
+
+/** A link to an album or to some photos, as the person who made it sees it. */
+export interface SharedLink {
+  id: string;
+  kind: "album" | "individual";
+  albumId: string | null;
+  /** Photos in a link to single photos; null in lists and for an album. */
+  assetCount: number | null;
+  description: string | null;
+  hasPassword: boolean;
+  allowUpload: boolean;
+  allowDownload: boolean;
+  /**
+   * Visitors see names and dates, and get files that say where and with what they
+   * were taken. Off, they get only pictures and videos PixelRoll made, which say
+   * none of that: no downloads, and a video plays only if a preview was made.
+   * An asset's id still tells when it was uploaded, so don't promise that a link
+   * hides when a photo was taken.
+   */
+  showMetadata: boolean;
+  /** Photos visitors have added. */
+  uploads: number;
+  expiresAt: string | null;
+  expired: boolean;
+  createdAt: string;
+  /** Only in the answer that makes or renews the link: it is not kept. */
+  key?: string;
+}
+
+/** GET /v1/public/photos/shares/{key}: what a visitor sees first. */
+export interface SharedView {
+  kind: "album" | "individual";
+  title: string | null;
+  description: string | null;
+  assetCount: number;
+  coverAssetId: string | null;
+  allowUpload: boolean;
+  allowDownload: boolean;
+  showMetadata: boolean;
+  expiresAt: string | null;
+}
+
+export interface SharedAsset {
+  id: string;
+  kind: AssetKind;
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+  thumbnail: PhotoAsset["thumbnail"];
+  playback: PhotoAsset["playback"];
+  motion: boolean;
+  /** Where downloads are allowed. */
+  mime?: string;
+  sizeBytes?: number;
+  /** Where the link shows them. */
+  name?: string | null;
+  takenAt?: string;
+}
+
 /** GET …/photos/jobs */
 export interface PhotosJobs {
   pipeline: { pending: number; running: number; failed: number };
@@ -320,7 +442,8 @@ export interface InspectedFile {
   thumbnail: "ready" | "icon";
   reason: string | null;
   playback: "preview" | "original" | null;
-  made: { kind: string; mime: string; width: number; height: number; sizeBytes: number }[];
+  /** `says`: what a made file still tells of where, when and with what it was taken. It should be nothing. */
+  made: { kind: string; mime: string; width: number; height: number; sizeBytes: number; says: string[] }[];
   thumbnailData: string | null;
 }
 
@@ -338,6 +461,13 @@ export type PhotosErrorCode =
   | "under_replicated"
   | "hostname_taken"
   | "tenant_not_found"
+  | "asset_not_found"
+  | "album_forbidden"
+  | "library_forbidden"
+  | "share_expired"
+  | "share_password_required"
+  | "share_password_wrong"
+  | "share_forbidden"
   | "scope_insufficient"
   | "credential_in_use"
   | "provider_unavailable"

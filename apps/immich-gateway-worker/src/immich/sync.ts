@@ -36,7 +36,7 @@ async function cursors(r: ServerRequest, u: AppUser): Promise<Record<string, num
 async function changesAfter(r: ServerRequest, u: AppUser, after: number) {
   const changes: { seq: number; entity: string; entityId: string; op: string }[] = [];
   const assets: Record<string, FeedAsset> = {};
-  for (const lib of await serverLibraries(r)) {
+  for (const lib of await serverLibraries(r, u)) {
     let from = after;
     for (let page = 0; page < 50; page++) {
       const p = await nativeJson<{ changes: typeof changes; assets: Record<string, FeedAsset>; cursor: number; more: boolean }>(r, u, `/photos/libraries/${lib}/changes?after=${from}&limit=1000`);

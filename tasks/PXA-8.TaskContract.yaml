@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-8
+  title: "Partners and activities"
+spec:
+  goal: "People who share an album can say something about it, and partners see each other's timeline."
+  affects:
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "apps/photos-worker/**"
+    - "apps/api-edge/**"
+    - "apps/immich-gateway-worker/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "Members of an album like and comment on it and its photos; the owner can turn that off."
+    - "A partner's timeline can be seen alone or among one's own, without their archive, locked photos or favourites."
+  gates: []

@@ -5,6 +5,11 @@
 export const CONTROL_TABLES = {
   photos_library: ["id", "tenant_id", "name", "policy_id", "home_connection_id", "ai_optin", "created_at"],
   photos_library_member: ["tenant_id", "library_id", "user_id", "role"],
+  photos_shared_link: [
+    "id", "tenant_id", "owner_id", "kind", "album_id", "key_hash", "password_hash", "description", "allow_upload", "allow_download",
+    "show_metadata", "uploads", "misses", "refuse_until", "expires_at", "created_at", "updated_at",
+  ],
+  photos_shared_link_asset: ["link_id", "tenant_id", "asset_id"],
   photos_ai_connection: [
     "id", "tenant_id", "provider", "integration_ref", "label", "endpoint", "models", "tasks", "call_cap", "state", "created_by",
     "created_at", "updated_at",
@@ -66,6 +71,10 @@ export const INDEX_TABLES = {
   photos_ai_result: ["seq", "id", "tenant_id", "library_id", "asset_id", "task", "model_id", "connection_id", "body", "tags", "created_at"],
   photos_album: ["id", "tenant_id", "owner_id", "name", "description", "cover_asset_id", "shared", "created_at", "updated_at"],
   photos_album_asset: ["tenant_id", "album_id", "asset_id", "added_by", "added_at"],
+  photos_album_member: ["tenant_id", "album_id", "user_id", "role", "added_by", "added_at"],
+  photos_album_setting: ["album_id", "tenant_id", "activity", "sort"],
+  photos_activity: ["id", "tenant_id", "album_id", "asset_id", "user_id", "kind", "body", "created_at"],
+  photos_partner: ["tenant_id", "sharer_id", "shared_with_id", "in_timeline", "created_at"],
   photos_change: ["seq", "id", "tenant_id", "library_id", "entity", "entity_id", "op", "at"],
   photos_device_cursor: ["tenant_id", "user_id", "device_id", "stream_type", "cursor", "acked_at"],
   storage_file: ["tenant_id", "connection_id", "ref", "name", "size_bytes", "checksum", "checksum_kind", "modified_at", "scan"],

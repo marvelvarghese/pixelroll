@@ -73,6 +73,13 @@ export const photosControlManifest: MigrationManifest = {
       description: "What each storage transfer moves, and the proof of its copy",
     },
     {
+      id: "photos_control_020_shared_links",
+      context: "photos",
+      path: "photos-control/020_shared_links/up.sql",
+      checksum: "ac446c7883c3c628dd9ff435488ef2112e106c6805db5dd7566fce9f4d39a532",
+      description: "Shared links to an album or photos, by the hash of their key",
+    },
+    {
       id: "photos_control_030_ai_connections",
       context: "photos",
       path: "photos-control/030_ai_connections/up.sql",
@@ -119,6 +126,13 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/020_asset_media/up.sql",
       checksum: "5d830ccb8e08089c2da422eabeae95d4bc267fc74148788f4151da6d4d779ee1",
       description: "What the asset pipeline made of a file: still, playback, live photo parts; and the jobs not done yet",
+    },
+    {
+      id: "photos_index_021_sharing",
+      context: "photos",
+      path: "photos-index/021_sharing/up.sql",
+      checksum: "b27d4af97314a74cc581d0156b17c1e0c2e3a77c74444b981fc67d70d58ded91",
+      description: "Album members and settings, activities (likes and comments), and partners",
     },
     {
       id: "photos_index_030_ai_jobs",

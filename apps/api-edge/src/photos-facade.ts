@@ -1,6 +1,7 @@
 import type { Env } from "./env.js";
 import { errorResponse } from "./http.js";
 import { replayOrExecute } from "./idempotency.js";
+import { enforceRateLimit, mergeRateLimitHeaders } from "./rate-limit.js";
 import { resolveActor } from "./resolve-actor.js";
 
 // The photos and storage surfaces (design §2.1, §2.2): photos-worker owns
@@ -12,6 +13,10 @@ const STORAGE_RE = /^\/v1\/organizations\/[^/]+\/storage(?:\/.*)?$/;
 const IMMICH_RE = /^\/v1\/organizations\/[^/]+\/immich-servers(?:\/.*)?$/;
 
 // What an upload says about its file (photos-api design §2), and a player's ranges.
+// A shared link's visitors (photos-api design §2): no session, so no actor.
+const SHARE_RE = /^\/v1\/public\/photos\/shares\/[^/]+(?:\/.*)?$/;
+const SHARE_HEADERS = ["content-type", "range", "x-share-pass", "x-pixelroll-filename", "x-pixelroll-taken-at"];
+
 const FORWARDED_HEADERS = [
   "content-type", "traceparent", "idempotency-key", "range",
   "x-pixelroll-filename", "x-pixelroll-taken-at", "x-pixelroll-device-id", "x-pixelroll-device-asset-id", "x-pixelroll-favourite", "x-pixelroll-live-video",
@@ -66,4 +71,33 @@ export async function handlePhotosRoute(
       return errorResponse("internal_error", `${label} service unavailable`, 503, requestId);
     }
   });
+}
+
+export function isShareRoute(pathname: string): boolean {
+  return SHARE_RE.test(pathname);
+}
+
+/**
+ * Passes a visitor's request to photos-worker, which checks the link. Whatever
+ * the caller says about who they are is left behind, and requests are limited
+ * by address (rate-limit.ts, family `share`).
+ */
+export async function handleShareRoute(request: Request, env: Env, requestId: string, pathname: string): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  const limited = await enforceRateLimit(request, requestId, env, "share");
+  if (limited.kind === "denied") return limited.response;
+  if (!env.PHOTOS_WORKER) return errorResponse("internal_error", "Photos service unavailable", 503, requestId);
+  const headers = new Headers({ "x-request-id": requestId });
+  for (const name of SHARE_HEADERS) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  const init: RequestInit = { method: request.method, headers };
+  if (request.method === "POST") init.body = request.body;
+  try {
+    const res = await env.PHOTOS_WORKER.fetch(new URL(pathname + new URL(request.url).search, "https://photos.internal").toString(), init);
+    return mergeRateLimitHeaders(new Response(res.body, { status: res.status, headers: res.headers }), limited.headers);
+  } catch {
+    return errorResponse("internal_error", "Photos service unavailable", 503, requestId);
+  }
 }

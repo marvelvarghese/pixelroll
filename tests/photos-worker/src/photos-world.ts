@@ -91,6 +91,8 @@ export async function photosWorld() {
     if (res.status !== 201) throw new Error(`upload: ${res.status} ${await res.text()}`);
     return ((await res.json()) as { data: { asset: { id: string } } }).data.asset.id;
   };
+  /** Lets someone into the owner's library. */
+  const share = (userId: string, role = "editor") => json(`/libraries/${libraryId}/members/${userId}`, { method: "PUT", body: JSON.stringify({ role }) });
   /** Rows like this photo's until there are `count` of them, for tests of many: uploading each would take most of their time. */
   const copies = async (id: string, count: number): Promise<string[]> => {
     const db = w.env.DB_IDX_00 as D1Database;
@@ -101,5 +103,5 @@ export async function photosWorld() {
       .run();
     return [id, ...Array.from({ length: count - 1 }, (_, i) => `ast_${String(i + 1).padStart(26, "0")}`)];
   };
-  return { ...w, copies, seen, trouble, queue, run, photos, json, post, libraryId, upload, add };
+  return { ...w, copies, share, seen, trouble, queue, run, photos, json, post, libraryId, upload, add };
 }

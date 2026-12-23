@@ -83,7 +83,7 @@ async function getAsset(r: ServerRequest, u: AppUser, immichId: string): Promise
   if (!id) return null;
   try {
     const a = await nativeJson<{ id: string; libraryId: string }>(r, u, `/photos/assets/${id}`);
-    const libs = await serverLibraries(r);
+    const libs = await serverLibraries(r, u);
     if (!libs.includes(a.libraryId)) return null;
     const page = await nativeJson<{ assets: Record<string, FeedAsset> }>(r, u, `/photos/libraries/${a.libraryId}/assets:view?ids=${id}`);
     return page.assets[id] ?? null;
@@ -107,7 +107,7 @@ on(
     const entry = form.get("assetData") as unknown;
     if (!entry || typeof entry === "string" || typeof (entry as Blob).stream !== "function") return immichError(400, "assetData is required");
     const file = entry as File;
-    const [lib] = await serverLibraries(r);
+    const [lib] = await serverLibraries(r, u);
     if (!lib) return immichError(400, "This server exposes no library");
     const headers: Record<string, string> = { "content-type": file.type || "application/octet-stream" };
     const name = (form.get("filename") as string | null) ?? file.name;
@@ -131,7 +131,7 @@ on(
   signedIn(async (r, u) => {
     const b = (await r.request.json().catch(() => null)) as { assets?: { id?: unknown; checksum?: unknown }[] } | null;
     const items = (b?.assets ?? []).filter((x) => typeof x.id === "string" && typeof x.checksum === "string").slice(0, 1000) as { id: string; checksum: string }[];
-    const [lib] = await serverLibraries(r);
+    const [lib] = await serverLibraries(r, u);
     if (!lib) return immichJson({ results: items.map((x) => ({ id: x.id, action: "accept" })) });
     const hexes = items.map((x) => base64ToHex(x.checksum));
     const found = await nativeJson<{ found: Record<string, { assetId: string; trashed: boolean }> }>(r, u, `/photos/libraries/${lib}/assets:check`, {
@@ -174,7 +174,7 @@ on(
   "/timeline/buckets",
   signedIn(async (r, u) => {
     const out = new Map<string, number>();
-    for (const lib of await serverLibraries(r)) {
+    for (const lib of await serverLibraries(r, u)) {
       for (const b of await nativeJson<{ bucket: string; count: number }[]>(r, u, `/photos/libraries/${lib}/buckets`)) out.set(b.bucket, (out.get(b.bucket) ?? 0) + b.count);
     }
     return immichJson([...out].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([b, count]) => ({ timeBucket: `${b}-01`, count })));
@@ -189,7 +189,7 @@ on(
     const month = MONTH_RE.exec(tb)?.[1];
     if (!month) return immichError(400, "timeBucket is required");
     const ids: string[] = [];
-    for (const lib of await serverLibraries(r)) {
+    for (const lib of await serverLibraries(r, u)) {
       let cursor: string | undefined;
       do {
         const res = await nativeFetch(r, u, `/photos/libraries/${lib}/buckets/${month}${cursor ? `?cursor=${cursor}` : ""}`);
@@ -199,7 +199,7 @@ on(
       } while (cursor && ids.length < 5000);
     }
     const assets: FeedAsset[] = [];
-    const libs = await serverLibraries(r);
+    const libs = await serverLibraries(r, u);
     for (let i = 0; i < ids.length; i += 100) {
       for (const lib of libs) {
         const v = await nativeJson<{ assets: Record<string, FeedAsset> }>(r, u, `/photos/libraries/${lib}/assets:view?ids=${ids.slice(i, i + 100).join(",")}`);
