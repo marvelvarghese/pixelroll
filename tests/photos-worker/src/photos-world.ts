@@ -91,5 +91,7 @@ export async function photosWorld() {
     if (res.status !== 201) throw new Error(`upload: ${res.status} ${await res.text()}`);
     return ((await res.json()) as { data: { asset: { id: string } } }).data.asset.id;
   };
-  return { ...w, seen, trouble, queue, run, photos, json, post, libraryId, upload, add };
+  /** Lets someone into the owner's library. */
+  const share = (userId: string, role = "editor") => json(`/libraries/${libraryId}/members/${userId}`, { method: "PUT", body: JSON.stringify({ role }) });
+  return { ...w, share, seen, trouble, queue, run, photos, json, post, libraryId, upload, add };
 }

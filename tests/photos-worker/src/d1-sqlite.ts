@@ -50,19 +50,26 @@ export function d1(manifest: MigrationManifest, log: SqlLog[] = []): D1Database 
     };
     return s;
   };
+  // One batch at a time, as D1 runs them.
+  let last: Promise<unknown> = Promise.resolve();
+  const batch = async (stmts: { run(): Promise<unknown> }[]) => {
+    db.exec("BEGIN");
+    try {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      db.exec("COMMIT");
+      return out;
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  };
   return {
     prepare: (sql: string) => prepared(sql),
-    async batch(stmts: { run(): Promise<unknown> }[]) {
-      db.exec("BEGIN");
-      try {
-        const out = [];
-        for (const s of stmts) out.push(await s.run());
-        db.exec("COMMIT");
-        return out;
-      } catch (e) {
-        db.exec("ROLLBACK");
-        throw e;
-      }
+    batch: (stmts: { run(): Promise<unknown> }[]) => {
+      const mine = last.then(() => batch(stmts));
+      last = mine.catch(() => undefined);
+      return mine;
     },
   } as unknown as D1Database;
 }

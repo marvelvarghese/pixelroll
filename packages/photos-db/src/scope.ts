@@ -152,13 +152,27 @@ export class TenantScope<T extends Table> {
     return res.meta.changes ?? 0;
   }
 
+  /**
+   * Inserts many rows of one shape in one statement: a Worker may send D1 only
+   * so many in a request. With `skip`, rows whose key is taken are left as they are.
+   */
+  insertManyStatement(t: T, rows: Record<string, Scalar>[], opts: { skip?: boolean } = {}): D1PreparedStatement {
+    const table = this.table(t);
+    const cols = Object.keys(rows[0] ?? {}).map((c) => checkColumn(table, c));
+    if (cols.length === 0 || cols.includes("tenant_id")) throw new TenancyError("insertMany needs rows, and tenant_id comes from the context");
+    const values = rows.map((r) => cols.map((c) => r[c] ?? null));
+    return this.db
+      .prepare(`INSERT ${opts.skip ? "OR IGNORE " : ""}INTO ${table} (tenant_id, ${cols.join(", ")}) SELECT ?, ${cols.map((_, i) => `value ->> ${i}`).join(", ")} FROM json_each(?)`)
+      .bind(this.ctx.tenantId, JSON.stringify(values));
+  }
+
   /** Inserts a row, or changes the one with the same key; another tenant's row is never touched. */
   upsertStatement(t: T, key: string[], row: Record<string, Scalar>): D1PreparedStatement {
     const table = this.table(t);
     if ("tenant_id" in row) throw new TenancyError("tenant_id comes from the context, never from the caller");
     const cols = Object.keys(row).map((c) => checkColumn(table, c));
     const rest = cols.filter((c) => !key.includes(c));
-    if (key.some((k) => !cols.includes(k)) || rest.length === 0) throw new TenancyError("upsert needs its key and something to set");
+    if (key.some((k) => k !== "tenant_id" && !cols.includes(k)) || rest.length === 0) throw new TenancyError("upsert needs its key and something to set");
     return this.db
       .prepare(
         `INSERT INTO ${table} (tenant_id, ${cols.join(", ")}) VALUES (?, ${cols.map(() => "?").join(", ")}) ` +

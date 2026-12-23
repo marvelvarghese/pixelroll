@@ -1,4 +1,4 @@
-import { controlScope, newId, resolveTenant } from "@saas/photos-db";
+import { controlScope, ensureLibrary, newId, resolveTenant, viewerOf, type ControlScope, type TenantContext } from "@saas/photos-db";
 import { hashPassword, newAppPassword, newToken, sha256Hex } from "./immich/auth.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
@@ -29,7 +29,19 @@ async function load(env: Env, org: string, serverId: string, actor: Actor, reque
   if (!(await c.first("immich_server_member", { server_id: serverId, user_id: actor.id }))) {
     await c.insert("immich_server_member", { server_id: serverId, user_id: actor.id, role: "user" });
   }
+  await giveLibrary(env, ctx, c, serverId, actor.id);
   return { ctx, c, server };
+}
+
+/** Someone new on a server sees their own photos there: a library of theirs, made if they have none. */
+async function giveLibrary(env: Env, ctx: TenantContext, c: ControlScope, serverId: string, userId: string): Promise<void> {
+  const now = Date.now();
+  await ensureLibrary(env, ctx, { id: newId("lib", now), name: "Photos", now, userId });
+  const viewer = await viewerOf(env, ctx, userId);
+  const on = new Set((await c.select<{ library_id: string }>("immich_server_library", { server_id: serverId }, { columns: ["library_id"] })).map((r) => r.library_id));
+  if ([...viewer.libraries.keys()].some((id) => on.has(id))) return;
+  const own = [...viewer.libraries].find(([, role]) => role === "owner")?.[0];
+  if (own) await c.atomically([c.insertManyStatement("immich_server_library", [{ server_id: serverId, library_id: own, as_default: 0 }], { skip: true })]);
 }
 
 export async function handleAppPasswords(request: Request, env: Env, org: string, serverId: string, passwordId: string | undefined, actor: Actor, requestId: string): Promise<Response> {

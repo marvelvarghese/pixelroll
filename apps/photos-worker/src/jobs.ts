@@ -1,7 +1,8 @@
-import { indexScope, listTenantIds, contextForTenant, resolveTenant, type IndexScope } from "@saas/photos-db";
+import { contextForTenant, indexScope, listTenantIds, type IndexScope } from "@saas/photos-db";
 import type { PhotosJobs } from "@saas/contracts/photos";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
+import { open } from "./open.js";
 import { PIPELINE } from "./pipeline.js";
 
 // The jobs routes (photos-api design §2): what the pipeline has left to do,
@@ -41,12 +42,12 @@ export async function startPipeline(env: Env, tenantId: string, assetId: string,
 }
 
 export async function handleJobs(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
-  const ctx = await resolveTenant(env, org, actorId);
-  if (!ctx) return errorResponse("tenant_not_found", "Photos is not set up for this workspace", 404, requestId);
+  const o = await open(env, org, actorId, requestId);
+  if (o instanceof Response) return o;
   const library = new URL(request.url).searchParams.get("library");
   if (library !== null && !LIBRARY_RE.test(library)) return errorResponse("validation_failed", "library: a library id", 400, requestId);
-  const s = indexScope(env, ctx);
-  const where = { kind: PIPELINE, ...(library ? { library_id: library } : {}) };
+  const { s } = o;
+  const where = { kind: PIPELINE, library_id: { in: [...o.viewer.libraries.keys()].filter((l) => library === null || l === library) } };
   const [pending, running, failed, rows] = await Promise.all([
     s.count("photos_job", { ...where, state: "pending" }),
     s.count("photos_job", { ...where, state: "running" }),
@@ -78,15 +79,16 @@ async function rerun(env: Env, s: IndexScope, jobs: JobRow[], now: number): Prom
 }
 
 export async function handleRetry(request: Request, env: Env, org: string, actorId: string, requestId: string, now = Date.now()): Promise<Response> {
-  const ctx = await resolveTenant(env, org, actorId);
-  if (!ctx) return errorResponse("tenant_not_found", "Photos is not set up for this workspace", 404, requestId);
+  const o = await open(env, org, actorId, requestId);
+  if (o instanceof Response) return o;
   const b = ((await request.json().catch(() => null)) ?? {}) as { libraryId?: unknown; assetIds?: unknown };
   if (b.libraryId !== undefined && !(typeof b.libraryId === "string" && LIBRARY_RE.test(b.libraryId))) return errorResponse("validation_failed", "libraryId: a library id", 400, requestId);
   if (b.assetIds !== undefined && !(Array.isArray(b.assetIds) && b.assetIds.length <= PER_CALL && b.assetIds.every((i) => typeof i === "string" && ASSET_RE.test(i)))) {
     return errorResponse("validation_failed", `assetIds: up to ${PER_CALL} asset ids`, 400, requestId);
   }
-  const s = indexScope(env, ctx);
-  const where = { kind: PIPELINE, ...(b.libraryId ? { library_id: b.libraryId as string } : {}), ...(b.assetIds ? { asset_id: { in: b.assetIds as string[] } } : {}) };
+  const { s } = o;
+  const mine = [...o.viewer.libraries].filter(([l, role]) => role !== "viewer" && (b.libraryId === undefined || l === b.libraryId)).map(([l]) => l);
+  const where = { kind: PIPELINE, library_id: { in: mine }, ...(b.assetIds ? { asset_id: { in: b.assetIds as string[] } } : {}) };
   const jobs = await dueJobs(s, where, now);
   const started = await rerun(env, s, jobs, now);
   return successResponse({ started, more: jobs.length === PER_CALL }, requestId);

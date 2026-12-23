@@ -33,7 +33,9 @@ async function world() {
     MEMBERSHIP_WORKER: membership,
   };
   const ctx = await createTenant(env, { id: newId("ten"), orgId: ORG, projectId: "default", actorId: USER, now: 1 });
-  await controlScope(env, ctx).insert("photos_library", { id: newId("lib"), name: "Photos", created_at: 1 });
+  const library = newId("lib");
+  await controlScope(env, ctx).insert("photos_library", { id: library, name: "Photos", created_at: 1 });
+  await controlScope(env, ctx).insert("photos_library_member", { library_id: library, user_id: USER, role: "owner" });
   const platform = (path: string, init: RequestInit = {}) =>
     route(
       new Request(`https://immich-gateway.internal/v1/organizations/${ORG}${path}`, { ...init, headers: { "x-actor-subject-id": USER, "x-actor-email": "Me@Example.com", "content-type": "application/json" } }),

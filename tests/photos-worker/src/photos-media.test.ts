@@ -186,6 +186,7 @@ describe("live photos", () => {
   it("joins only one person's own files", async () => {
     const w = await photosWorld();
     await w.connect();
+    await w.share("usr_admin");
     const still = await w.add(liveStill("LIVE-2"), "image/jpeg");
     await w.add(liveClip("LIVE-2"), "video/quicktime", {}, "usr_admin");
     await w.run();
@@ -195,6 +196,7 @@ describe("live photos", () => {
   it("takes the app's word for which video is a still's, and only for a video of theirs", async () => {
     const w = await photosWorld();
     await w.connect();
+    await w.share("usr_admin");
     const clip = await w.add(movie({ created: Date.UTC(2023, 4, 1) }), "video/quicktime");
     await w.run();
     expect(await errorCode(await w.upload(photo(), "image/jpeg", { "x-pixelroll-live-video": clip }, "usr_admin"))).toEqual([400, "validation_failed"]);

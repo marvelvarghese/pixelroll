@@ -25,7 +25,9 @@ async function world() {
   };
   for (const [k, org] of Object.entries(ORGS)) {
     const ctx = await createTenant(env, { id: newId("ten"), orgId: org, projectId: "default", actorId: `usr_${k}`, now: 1 });
-    await controlScope(env, ctx).insert("photos_library", { id: newId("lib"), name: "Photos", created_at: 1 });
+    const library = newId("lib");
+    await controlScope(env, ctx).insert("photos_library", { id: library, name: "Photos", created_at: 1 });
+    await controlScope(env, ctx).insert("photos_library_member", { library_id: library, user_id: "usr_1", role: "owner" });
   }
   const call = (org: string, path: string, init: RequestInit = {}) =>
     route(new Request(`https://immich-gateway.internal/v1/organizations/${org}${path}`, { ...init, headers: { "x-actor-subject-id": "usr_1", "content-type": "application/json" } }), env as never);
