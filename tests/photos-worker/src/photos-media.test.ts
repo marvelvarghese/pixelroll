@@ -72,11 +72,14 @@ describe("what the pipeline makes", () => {
     expect(await w.json<PhotoAssetDetail>(`/assets/${refused}`)).toMatchObject({ thumbnail: "icon", details: { iconReason: "refused_9412" } });
 
     w.trouble.images = new MediaRefusal(9523);
-    const failed = await w.add(photo(), "image/jpeg", { "x-pixelroll-filename": "later.jpg" });
+    const failed = await w.add(photo("2018:04:01 09:00:00"), "image/jpeg", { "x-pixelroll-filename": "later.jpg" });
     expect(await w.run()).toHaveLength(1);
     expect(await w.json<PhotosJobs>("/jobs")).toMatchObject({ pipeline: { failed: 1 }, failures: [{ assetId: failed, originalName: "later.jpg", reason: "media_9523", attempts: 1 }] });
     expect((await w.photos(`/assets/${failed}/thumbnail`)).headers.get("x-pixelroll-thumbnail")).toBe("icon");
 
+    // Without its picture, it still has its date, its camera and its month.
+    expect(await w.json<PhotoAssetDetail>(`/assets/${failed}`)).toMatchObject({ takenAt: "2018-04-01T09:00:00.000Z", width: 4000, height: 3000, details: { make: expect.stringContaining("Maker") } });
+    expect(await w.json<TimelineBucket[]>(`/libraries/${w.libraryId}/buckets`)).toContainEqual({ bucket: "2018-04", count: 1 });
     w.trouble.images = undefined;
     expect(await w.post("/jobs:retry", { libraryId: w.libraryId })).toEqual({ started: 1, more: false });
     expect(await w.post("/jobs:retry", {})).toEqual({ started: 0, more: false }); // it is running now
@@ -204,6 +207,17 @@ describe("live photos", () => {
     await w.run();
     expect(await w.json<PhotoAssetDetail>(`/assets/${still}`)).toMatchObject({ kind: "live", motion: true, details: { motionAssetId: clip } });
     expect(await w.json(`/libraries/${w.libraryId}/buckets`)).toEqual([{ bucket: "2023-05", count: 1 }]);
+  });
+
+  it("gives Images a HEIC motion photo without its video, nor the head of the video's box", async () => {
+    const w = await photosWorld();
+    await w.connect();
+    const picture = bytes(box("ftyp", "heic", u32(0), "mif1heic"), box("meta", u32(0)), box("mdat", new Uint8Array(500)));
+    const clip = movie({ created: Date.UTC(2023, 4, 1) });
+    const id = await w.add(bytes(picture, box("mpvd", clip)), "image/heic");
+    expect(await w.run()).toEqual([]);
+    expect(w.seen.images.map((i) => i.bytes.length)).toEqual([picture.length, picture.length]);
+    expect(new Uint8Array(await (await w.photos(`/assets/${id}/motion`)).arrayBuffer())).toEqual(clip);
   });
 
   it("plays a motion photo's video from inside its file, in ranges, and keeps it out of the thumbnail", async () => {

@@ -136,21 +136,26 @@ function exifOf(m: MediaMetadata): string {
   return JSON.stringify(Object.fromEntries(Object.entries(m).filter(([k]) => !elsewhere.has(k))));
 }
 
+/** What a file says about itself, as columns. */
+function described(meta: MediaMetadata | null): Record<string, string | number | null> {
+  if (!meta) return {};
+  return {
+    exif: exifOf(meta),
+    ...(meta.takenAt === undefined ? {} : { taken_at: meta.takenAt }),
+    ...(meta.width && meta.height ? { width: meta.width, height: meta.height } : {}),
+    ...(meta.durationMs ? { duration_ms: meta.durationMs } : {}),
+    ...(meta.gps ? { geo_lat: meta.gps.lat, geo_lon: meta.gps.lon } : {}),
+    ...(meta.offsetTimeOriginal ? { tz: meta.offsetTimeOriginal } : {}),
+  };
+}
+
 export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: MediaMetadata | null, stills: StillsResult, clip: WrittenFile | null, now = Date.now()): Promise<{ takenAt: number; derivatives: number }> {
   const s = await scopeFor(env, p.tenantId);
   const { asset } = l;
   const video = asset.mime.startsWith("video/");
   const takenAt = meta?.takenAt ?? asset.taken_at;
-  const patch: Record<string, string | number | null> = { pipeline_state: "done", updated_at: now, taken_at: takenAt };
-  const [width, height] = meta?.width && meta.height ? [meta.width, meta.height] : [stills.width, stills.height];
-  if (width && height) Object.assign(patch, { width, height });
-  if (meta) {
-    patch.exif = exifOf(meta);
-    if (meta.durationMs) patch.duration_ms = meta.durationMs;
-    if (meta.gps) Object.assign(patch, { geo_lat: meta.gps.lat, geo_lon: meta.gps.lon });
-    if (meta.offsetTimeOriginal) patch.tz = meta.offsetTimeOriginal;
-    if (asset.kind !== "raw" && meta.motion) patch.kind = "live";
-  }
+  const seen = stills.width && stills.height ? { width: stills.width, height: stills.height } : {};
+  const patch = { ...seen, ...described(meta), ...(asset.kind !== "raw" && meta?.motion ? { kind: "live" } : {}), pipeline_state: "done", updated_at: now };
   const stmts: D1PreparedStatement[] = [
     s.updateStatement("photos_asset", { id: p.assetId }, patch),
     s.upsertStatement("photos_asset_media", ["asset_id"], {
@@ -196,10 +201,13 @@ function reasonOf(err: unknown): string {
   return STORAGE_CODE_RE.exec(String(err))?.[1] ?? "internal_error";
 }
 
-export async function failStep(env: Env, p: PipelineParams, l: Loaded, err: unknown, now = Date.now()): Promise<void> {
+/** Gives up on a file's pictures, not on what it says: a photo keeps its date and place while the media service is down. */
+export async function failStep(env: Env, p: PipelineParams, l: Loaded, err: unknown, meta: MediaMetadata | null = null, now = Date.now()): Promise<void> {
   const s = await scopeFor(env, p.tenantId);
+  const months = new Set([bucketOf(l.asset.taken_at), bucketOf(meta?.takenAt ?? l.asset.taken_at)]);
   await s.atomically([
-    s.updateStatement("photos_asset", { id: p.assetId, pipeline_state: { not: "done" } }, { pipeline_state: "failed", updated_at: now }),
+    s.updateStatement("photos_asset", { id: p.assetId, pipeline_state: { not: "done" } }, { ...described(meta), pipeline_state: "failed", updated_at: now }),
+    ...[...months].map((m) => s.bucketRecount(l.asset.library_id, m)),
     s.updateStatement("photos_job", { asset_id: p.assetId, kind: PIPELINE }, { state: "failed", reason: reasonOf(err), updated_at: now }),
     s.insertStatement("photos_change", { id: newId("chg", now), library_id: l.asset.library_id, entity: "asset", entity_id: p.assetId, op: "upsert", at: now }),
   ]);
@@ -213,16 +221,18 @@ export class AssetPipeline extends WorkflowEntrypoint<Env, PipelineParams> {
     const requestId = `wf_${event.instanceId}`;
     const loaded = await step.do("load", () => loadStep(this.env, p));
     if (!loaded) return { assetId: p.assetId, skipped: true };
+    let meta: MediaMetadata | null = null;
     try {
-      const meta = await step.do("metadata", RETRY, () => metadataStep(this.env, p, loaded, requestId));
+      meta = await step.do("metadata", RETRY, () => metadataStep(this.env, p, loaded, requestId));
       const stills = await step.do("stills", RETRY, () => stillsStep(this.env, p, loaded, meta, requestId));
       // Without its preview a video still plays from the original, so this never fails the rest.
-      const clip = meta && loaded.asset.mime.startsWith("video/") && needsClip(loaded.asset.size_bytes, meta) ? await step.do("clip", RETRY, () => clipStep(this.env, p, loaded, meta, requestId)).catch(() => null) : null;
+      const about = meta;
+      const clip = about && loaded.asset.mime.startsWith("video/") && needsClip(loaded.asset.size_bytes, about) ? await step.do("clip", RETRY, () => clipStep(this.env, p, loaded, about, requestId)).catch(() => null) : null;
       const committed = await step.do("commit", RETRY, () => commitStep(this.env, p, loaded, meta, stills, clip));
       if (meta?.contentId) await step.do("pair", RETRY, async () => pairLivePhoto(await scopeFor(this.env, p.tenantId), p.assetId));
       return { assetId: p.assetId, ...committed };
     } catch (err) {
-      await step.do("fail", () => failStep(this.env, p, loaded, err));
+      await step.do("fail", () => failStep(this.env, p, loaded, err, meta));
       throw err;
     }
   }
