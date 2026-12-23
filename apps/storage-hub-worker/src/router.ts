@@ -3,8 +3,8 @@ import { controlScope, indexScope, pingDb, repairCounts, resolveTenant } from "@
 import { requireMember } from "./access.js";
 import { AGENT_ML_RE, handleAgentMl } from "./agent-ml.js";
 import { AGENT_SIDE_RE, AGENTS_RE, handleAgents, handleAgentSide } from "./agents.js";
-import { CustodyError, startOAuth } from "./custody.js";
-import { manifest, MANIFESTS } from "./manifests.js";
+import { CustodyError, oauthAvailable, startOAuth } from "./custody.js";
+import { manifest, MANIFESTS, withAvailability } from "./manifests.js";
 import { handleDryRun } from "./dry-run.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { handleObject, OBJECT_RE } from "./objects.js";
@@ -178,7 +178,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
     const actor = { id: actorId, type: request.headers.get("x-actor-subject-type") ?? "user" };
     const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, providers[1]!, requestId);
     if (denied) return denied;
-    return successResponse(MANIFESTS, requestId);
+    return successResponse(withAvailability(MANIFESTS, await oauthAvailable(env.INTEGRATIONS_WORKER, requestId)), requestId);
   }
 
   const dry = DRY_RUN_RE.exec(url.pathname);

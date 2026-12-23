@@ -1,4 +1,4 @@
-import { buildNavSections, isLinkActive } from "@web-console-next/components/shell/nav-items";
+import { buildNavSections, inSettings, isLinkActive, settingsPlaces } from "@web-console-next/components/shell/nav-items";
 
 describe("buildNavSections", () => {
   it("does not render Workspace/Account nav sections (org switcher + account chip own those)", () => {
@@ -11,12 +11,8 @@ describe("buildNavSections", () => {
     expect(allHrefs).not.toContain("/account/security");
   });
 
-  it("flags the Settings link as a sub-panel (renderer shows a chevron)", () => {
-    const org = buildNavSections({ orgSlug: "acme" }).find((s) => s.id === "org")!;
-    const settings = org.links.find((l) => l.href === "/orgs/acme/settings")!;
-    expect(settings.subPanel).toBe(true);
-    const projects = org.links.find((l) => l.href === "/orgs/acme/projects")!;
-    expect(projects.subPanel ?? false).toBe(false);
+  it.each([true, false])("leaves settings to the person below the menu (solo: %s)", (solo: boolean) => {
+    expect(buildNavSections({ orgSlug: "acme" }, solo).flatMap((s) => s.links.map((l) => l.href))).not.toContain("/orgs/acme/settings");
   });
 
   it("returns no sections when there is no org scope", () => {
@@ -34,7 +30,6 @@ describe("buildNavSections", () => {
     const hrefs = org.links.map((l) => l.href);
     expect(hrefs).toContain("/orgs/acme/projects");
     expect(hrefs).toContain("/orgs/acme/usage");
-    expect(hrefs).toContain("/orgs/acme/settings");
     expect(org.label).toBe("Org · acme");
   });
 
@@ -61,13 +56,20 @@ describe("buildNavSections", () => {
 });
 
 describe("buildNavSections under the Solo (M0) profile", () => {
-  it("relabels the org section to 'Account' and drops Projects + Usage", () => {
-    const org = buildNavSections({ orgSlug: "acme" }, true).find((s) => s.id === "org")!;
-    expect(org.label).toBe("Account");
-    const hrefs = org.links.map((l) => l.href);
-    expect(hrefs).toEqual(["/orgs/acme/settings"]); // only Settings survives
-    expect(hrefs).not.toContain("/orgs/acme/projects");
-    expect(hrefs).not.toContain("/orgs/acme/usage");
+  it("holds four places and nothing else: no Projects, no Usage", () => {
+    const sections = buildNavSections({ orgSlug: "acme" }, true);
+    expect(sections.flatMap((s) => s.links.map((l) => [l.label, l.href]))).toEqual([
+      ["Home", "/orgs/acme/home"],
+      ["Photos", "/orgs/acme/photos"],
+      ["Albums", "/orgs/acme/albums"],
+      ["Sharing", "/orgs/acme/sharing"],
+    ]);
+  });
+
+  it("has every place that left the menu on the page of settings, at the address it had", () => {
+    const { first, more } = settingsPlaces("acme", true);
+    expect(first.map((l) => [l.label, l.href])).toEqual([["Storage", "/orgs/acme/storage"], ["People", "/orgs/acme/people"], ["Import", "/orgs/acme/import"]]);
+    expect(more.map((l) => l.href)).toEqual(["/orgs/acme/libraries", "/orgs/acme/ai", "/orgs/acme/apps", "/orgs/acme/settings/general", "/orgs/acme/settings/notifications", "/orgs/acme/settings/billing", "/orgs/acme/settings/config"]);
   });
 
   it("suppresses the project section even when a project slug is present", () => {
@@ -81,7 +83,6 @@ describe("buildNavSections under the Solo (M0) profile", () => {
     expect(org.links.map((l) => l.href)).toEqual([
       "/orgs/acme/projects",
       "/orgs/acme/usage",
-      "/orgs/acme/settings",
     ]);
   });
 });
@@ -109,5 +110,21 @@ describe("isLinkActive", () => {
 
   it("returns false for a null pathname", () => {
     expect(isLinkActive("/orgs", null)).toBe(false);
+  });
+});
+
+describe("inSettings", () => {
+  it("is true for every page behind the settings, and what is below it", () => {
+    for (const p of ["settings", "settings/billing/change-plan", "settings/general", "storage", "storage/con_1/files", "people", "import/imp_1", "libraries/new", "ai", "apps", "immich/ims_1"]) expect([p, inSettings(`/orgs/acme/${p}`, "acme", true)]).toEqual([p, true]);
+    expect([inSettings("/account", null), inSettings("/account/security", "acme")]).toEqual([true, true]);
+  });
+
+  it("is false for the menu's own places, search, sibling prefixes and no address", () => {
+    for (const p of ["home", "photos", "albums/alb_1", "sharing", "search", "settings-archive", "storages"]) expect([p, inSettings(`/orgs/acme/${p}`, "acme", true)]).toEqual([p, false]);
+    expect([inSettings(null, "acme"), inSettings("/orgs/other/storage", "acme"), inSettings("/accounts", "acme"), inSettings("/orgs/acme/storage", null)]).toEqual([false, false, false, false]);
+  });
+
+  it("knows the baseline's administration pages too", () => {
+    expect(inSettings("/orgs/acme/settings/webhooks/ep_123", "acme", false)).toBe(true);
   });
 });

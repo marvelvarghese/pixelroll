@@ -1,5 +1,5 @@
 import type { PhotoImport } from "@saas/contracts/photos-imports";
-import { importable, libraryFor, IMPORT_PROBLEM, IMPORT_REASON, importActs, importCounts, importName, importShare, importStatus, itemFilters, readGoogleReturn, undoText } from "@web-console-next/components/photos/imports";
+import { importable, importChoices, IMPORT_KINDS, libraryFor, IMPORT_PROBLEM, IMPORT_REASON, importActs, importCounts, importName, importShare, importStatus, itemFilters, readGoogleReturn, undoText } from "@web-console-next/components/photos/imports";
 
 const counts = { found: 0, waiting: 0, added: 0, duplicate: 0, skipped: 0, failed: 0, undone: 0, otherFiles: 0 };
 const one = (over: Partial<PhotoImport> = {}): PhotoImport => ({ id: "imp_1", libraryId: "lib_1", kind: "folder", source: {}, state: "running", phase: "find", counts, problem: null, createdAt: "", updatedAt: "", finishedAt: null, ...over });
@@ -69,4 +69,12 @@ describe("an import in words", () => {
     expect(may.map((l) => l.id)).toEqual(["c", "d"]);
     expect([libraryFor(may, "d"), libraryFor(may, "b"), libraryFor(may, "gone"), libraryFor(may, null), libraryFor([], null)]).toEqual(["d", null, null, "c", null]);
   });
+});
+
+it("puts a source that cannot be used here yet below the rest, and hides nothing when it does not know", () => {
+  expect(importChoices(null)).toEqual(IMPORT_KINDS);
+  expect(importChoices([{ kind: "picker", available: true }, { kind: "takeout" }])).toEqual(IMPORT_KINDS);
+  const off = importChoices([{ kind: "picker", available: false }]);
+  expect(off.map((k) => k.value)).toEqual(["takeout", "immich", "folder", "picker"]);
+  expect(off[3]).toMatchObject({ disabled: true, help: "Not available yet" });
 });

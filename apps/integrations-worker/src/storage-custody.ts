@@ -1,7 +1,8 @@
 import { createEncryptionAdapter, type CiphertextEnvelope, type EncryptionAdapter } from "./encryption.js";
 import { errorResponse, successResponse } from "./http.js";
 import type { Env } from "./env.js";
-import { oauthProvider, type OAuthProvider, type TokenAnswer } from "./storage-oauth-providers.js";
+import type { OAuthAvailability } from "@saas/contracts/photos";
+import { OAUTH_PROVIDERS, oauthProvider, type OAuthProvider, type TokenAnswer } from "./storage-oauth-providers.js";
 
 // Storage credential custody (photos design §4, PX-12). storage-hub-worker
 // stores a credential once, gets an opaque ref (isc_…), and mints a usable
@@ -293,6 +294,17 @@ const scopeName = (s: string): string => s.replace(/^https:\/\/graph\.microsoft\
 const redirectUri = (env: Env, provider: OAuthProvider): string => `${env.PUBLIC_API_URL!.replace(/\/+$/, "")}/ingress/${provider.id}/callback`;
 
 const base64url = (b: Uint8Array): string => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/**
+ * POST /v1/internal/storage-oauth/available: which access levels of each
+ * provider can be signed in to. Only when all that a sign-in needs is there, on
+ * the way out and back; what is missing is nobody's business but the owner's.
+ */
+export function handleOAuthAvailable(env: Env, requestId: string): Response {
+  const able = Boolean(env.PLATFORM_DB && env.STORAGE_CREDENTIALS_KEY && env.PUBLIC_API_URL && env.CONSOLE_URL);
+  const data: OAuthAvailability = Object.fromEntries(Object.values(OAUTH_PROVIDERS).map((p) => [p.id, able ? Object.keys(p.access).filter((a) => p.client(env, a) !== null) : []]));
+  return successResponse(data, requestId);
+}
 
 /** POST /v1/internal/storage-oauth/{provider}/start {orgId, actorId, access?, returnTo}: the consent URL. */
 export async function handleOAuthStart(providerId: string, request: Request, env: Env, requestId: string): Promise<Response> {

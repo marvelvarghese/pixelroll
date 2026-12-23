@@ -39,7 +39,8 @@ test("uploads go on while one looks elsewhere, and show up in the timeline by th
   await panel.getByRole("button", { name: "Show the files" }).click();
   await settle(page);
   assert.deepEqual(await faults(page), []);
-  await page.getByRole("link", { name: "People" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: "People" }).click();
   await page.getByRole("heading", { name: "People", level: 1 }).waitFor();
   await panel.getByText("12 photos uploaded").waitFor();
   assert.equal((await call("GET", "/photos/statistics")).timeline.total, before + 12);
@@ -88,6 +89,23 @@ test("what fails says why and is tried again; cancelling asks first", async () =
   await page.getByText("3 files would not be uploaded.").waitFor();
   await page.getByRole("dialog").getByRole("button", { name: "Cancel uploads" }).click();
   await panel.getByText("Upload cancelled").waitFor();
+});
+
+test("a file its storage does not take is refused with the limit, and what to do", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "pixelroll-refused-"));
+  const film = join(folder, "Longer film.png");
+  writeFileSync(film, Buffer.concat([png(), randomBytes(96 * 1024 * 1024)]));
+  const page = await open(browser);
+  // As plain WebDAV answers for a file over its limit; what the server itself says is tested in photos-worker.
+  await page.route("**/photos/libraries/*/uploads", (r) => (r.request().method() === "POST" ? r.fulfill({ status: 409, headers: { "access-control-allow-origin": "*" }, json: { error: { code: "large_upload_unsupported", message: "no", details: { maxBytes: 2 * 1024 ** 3 }, requestId: "r" } } }) : r.continue()));
+  await page.goto(`${AT}/photos`);
+  await page.locator("[data-photo^=ast_]").first().waitFor();
+  await page.getByTestId("upload-input").setInputFiles(film);
+  const panel = page.getByRole("region", { name: "Uploads" });
+  await panel.getByText("Your storage takes files of up to 2 GB from PixelRoll. Add storage that takes larger ones, then try again.").first().waitFor({ timeout: 60_000 });
+  await settle(page);
+  assert.deepEqual(await faults(page), []);
+  rmSync(folder, { recursive: true });
 });
 
 test("a large file goes in pieces; cut off by a closed tab, it goes on when it is chosen again", async () => {

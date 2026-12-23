@@ -1,5 +1,5 @@
 // Pictures of pages, to look at: node shoot.mjs <folder> <name=path>…
-// WHO=usr_viewer, ONLY=desktop-light to narrow it down.
+// WHO=usr_viewer (or nobody), ONLY=desktop-light to narrow it down.
 import { AT, DESKTOP, PHONE, chromium, open, settle } from "./lib.mjs";
 
 const [folder, ...pages] = process.argv.slice(2);
@@ -7,7 +7,7 @@ const looks = [["desktop-light", DESKTOP, "light"], ["phone-dark", PHONE, "dark"
 const browser = await chromium.launch();
 await Promise.all(
   looks.map(async ([look, viewport, theme]) => {
-    const page = await open(browser, { viewport, theme, ...(process.env.WHO ? { who: process.env.WHO } : {}) });
+    const page = await open(browser, { viewport, theme, ...(process.env.WHO ? { who: process.env.WHO === "nobody" ? null : process.env.WHO } : {}) });
     for (const p of pages) {
       const at = p.indexOf("=");
       await page.goto(p.slice(at + 1).startsWith("http") ? p.slice(at + 1) : AT + p.slice(at + 1));

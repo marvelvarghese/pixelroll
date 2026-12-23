@@ -1,5 +1,5 @@
-import { handleMintCredential, handleOAuthCallback, handleOAuthStart, handleRevokeCredential } from "@integrations-worker/storage-custody";
-import type { PhotoImport } from "@saas/contracts/photos-imports";
+import { handleMintCredential, handleOAuthAvailable, handleOAuthCallback, handleOAuthStart, handleRevokeCredential } from "@integrations-worker/storage-custody";
+import type { ImportSourceManifest, PhotoImport } from "@saas/contracts/photos-imports";
 import { LIMITS } from "@photos-worker/imports/bring";
 import { movie } from "../../media/src/build";
 import { d1 } from "./d1-sqlite";
@@ -25,6 +25,7 @@ async function world(over: { configured?: boolean } = {}) {
   w.env.INTEGRATIONS_WORKER = {
     fetch: async (u: string, init?: RequestInit) => {
       const path = new URL(u).pathname;
+      if (path.endsWith("/storage-oauth/available")) return handleOAuthAvailable(env, "r");
       if (path.endsWith("/google-photos/start")) return handleOAuthStart("google-photos", new Request(u, init), env, "r");
       const m = /storage-credentials\/(isc_[0-9a-f]{32})\/(mint|revoke)$/.exec(path);
       const own = m && (await platform.prepare("SELECT id FROM integrations_storage_grants WHERE id = ?").bind(m[1]).first());
@@ -150,4 +151,18 @@ it("is for the person who signed in, once, and says when this server has no Goog
   // A storage connection's credential is no sign-in to Google Photos.
   expect(await errorCode(await w.start(`isc_${"1".padStart(32, "0")}`))).toEqual([400, "validation_failed"]);
   expect(await errorCode(await (await world({ configured: false })).connect())).toEqual([409, "provider_not_configured"]);
+});
+
+test("the list of sources says whether Google can be signed in to here, and is whole when that is not known", async () => {
+  const picker = async (over?: { configured?: boolean; answer?: () => Promise<Response> }) => {
+    const w = await world(over);
+    if (over?.answer) w.env.INTEGRATIONS_WORKER = { fetch: over.answer } as never;
+    const all = await w.json<ImportSourceManifest[]>("/imports/sources");
+    expect(all.filter((s) => s.kind !== "picker").some((s) => "available" in s)).toBe(false);
+    return all.find((s) => s.kind === "picker")!.available;
+  };
+  expect(await picker()).toBe(true);
+  expect(await picker({ configured: false })).toBe(false);
+  expect(await picker({ answer: () => Promise.reject(new Error("down")) })).toBeUndefined();
+  expect(await picker({ answer: async () => new Response("oops", { status: 500 }) })).toBeUndefined();
 });

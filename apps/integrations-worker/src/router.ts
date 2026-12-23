@@ -1,5 +1,5 @@
 import type { Env } from "./env.js";
-import { handleMintCredential, handleOAuthCallback, handleOAuthStart, handleRevokeCredential, handleStoreCredential } from "./storage-custody.js";
+import { handleMintCredential, handleOAuthAvailable, handleOAuthCallback, handleOAuthStart, handleRevokeCredential, handleStoreCredential } from "./storage-custody.js";
 import { handleAiCustody } from "./ai-custody.js";
 import { oauthProvider } from "./storage-oauth-providers.js";
 import { handleHealth } from "./handlers/health.js";
@@ -68,6 +68,7 @@ const GITHUB_SETUP_PATH = "/ingress/github/setup";
 const STORAGE_CALLBACK_RE = /^\/ingress\/([a-z-]{1,40})\/callback$/;
 const STORAGE_CREDENTIALS_PATH = "/v1/internal/storage-credentials";
 const STORAGE_CREDENTIAL_ACTION_RE = /^\/v1\/internal\/storage-credentials\/(isc_[0-9a-f]{32})\/(mint|revoke)$/;
+const STORAGE_OAUTH_AVAILABLE_PATH = "/v1/internal/storage-oauth/available";
 const STORAGE_OAUTH_START_RE = /^\/v1\/internal\/storage-oauth\/([a-z-]{1,40})\/start$/;
 const GITHUB_WEBHOOK_PATH = "/ingress/github/webhook";
 
@@ -93,6 +94,10 @@ export async function route(request: Request, env: Env): Promise<Response> {
   if (pathname === STORAGE_CREDENTIALS_PATH) {
     if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
     return handleStoreCredential(request, env, requestId);
+  }
+  if (pathname === STORAGE_OAUTH_AVAILABLE_PATH) {
+    if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    return handleOAuthAvailable(env, requestId);
   }
   const start = STORAGE_OAUTH_START_RE.exec(pathname);
   if (start) {

@@ -84,6 +84,28 @@ export function formatSecurityTimestamp(
   return d.toLocaleString();
 }
 
+const WHAT: Record<string, string> = {
+  "login.challenge.created": "A sign-in code was sent",
+  "login.complete.failed": "Signing in failed",
+  "session.created": "Signed in",
+  "session.revoked": "Signed out",
+  "user.profile.updated": "Name changed",
+  "api_key.created": "API key made",
+  "api_key.revoked": "API key revoked",
+};
+/** What happened, for a person; what is not known here keeps its own name. */
+export const securityEventLabel = (eventType: string): string => WHAT[eventType] ?? eventType;
+
+const SYSTEMS: [RegExp, string][] = [[/iPhone/, "iPhone"], [/iPad/, "iPad"], [/Android/, "Android"], [/CrOS/, "ChromeOS"], [/Windows/, "Windows"], [/Mac OS X|Macintosh/, "Mac"], [/Linux/, "Linux"]];
+const BROWSERS: [RegExp, string][] = [[/Edg(e|A|iOS)?\//, "Edge"], [/OPR\//, "Opera"], [/Firefox\/|FxiOS/, "Firefox"], [/Chrome\/|CriOS/, "Chrome"], [/Safari\//, "Safari"]];
+/** "Safari on iPhone", or what the program called itself. */
+export function deviceLabel(userAgent: string | null): string {
+  if (!userAgent) return "Unknown device";
+  const of = (list: [RegExp, string][]) => list.find(([re]) => re.test(userAgent))?.[1];
+  const [browser, system] = [of(BROWSERS), of(SYSTEMS)];
+  return browser && system ? `${browser} on ${system}` : (browser ?? system ?? userAgent.slice(0, 60));
+}
+
 /** Shape a raw security event into a display row (safe fields only). */
 export function toSecurityRow(ev: PublicSecurityEvent): SecurityRow {
   return {

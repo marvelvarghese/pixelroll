@@ -49,7 +49,7 @@ export function LastOrgRecorder() {
     sentRef.current = orgSlug;
     client.auth.updateProfile({ lastOrgSlug: orgSlug }).catch(() => {
       // API-key tokens / offline — the local cache still works; reset so a later
-      // navigation back to this org retries the server write.
+      // navigation back to this workspace retries the server write.
       if (sentRef.current === orgSlug) sentRef.current = null;
     });
   }, [orgSlug, client]);

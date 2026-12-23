@@ -93,7 +93,7 @@ export function ZodForm<S extends ZodType<FieldValues>>({
               aria-invalid={err ? true : undefined}
             />
             {err?.message ? (
-              <p className="text-xs text-destructive">{err.message}</p>
+              <p className="text-sm font-medium text-destructive-text">{err.message}</p>
             ) : f.hint ? (
               <p className="text-xs text-muted-foreground">{f.hint}</p>
             ) : null}

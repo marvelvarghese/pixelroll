@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-12
+  title: "Limits on file size are said, with what to do instead"
+spec:
+  goal: "Whoever has large videos knows beforehand what takes them, and a refusal says the limit and the way out."
+  affects:
+    - "packages/contracts/**"
+    - "packages/storage-adapters/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/web-console-next/**"
+    - "docs/**"
+    - "tests/storage-adapters/**"
+    - "tests/photos-worker/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "The page of an Immich server says that the app sends files of up to 95 MB and leads to Photos for larger ones."
+    - "A service with a low limit of its own says it where it is connected, from an optional field the server gives."
+    - "A file refused for its size is answered with the limit and what to do; a plain WebDAV server refuses it before anything is sent."
+    - "The landing page names no service whose sign-in waits for an app registration, and a test allows exactly those five to be missing."
+  gates: []

@@ -83,6 +83,19 @@ it("signs in with a name and password in any script", async () => {
   expect(Buffer.from(sent.slice(6), "base64").toString("utf8")).toBe("žofie:pä:ss");
 });
 
+it("takes 2 GB on a plain server and far more on Nextcloud, and the presets say so", async () => {
+  const max = (base?: string) => world(base ? { base } : {}).a.resumable.maxBytes;
+  expect(max()).toBe(2 * 1024 * MIB);
+  expect(max("/remote.php/dav/files/me")).toBeGreaterThan(100 * 1024 * MIB);
+  // ownCloud's own limit is learned when it is asked.
+  for (const p of WEBDAV_PRESETS) {
+    const chunks = p.endpoint?.includes("/remote.php/dav/files/") ?? false;
+    expect([p.id, p.maxFileBytes]).toEqual([p.id, chunks ? undefined : 2 * 1024 * MIB]);
+  }
+  const { a } = world({ chunks: "refuse", base: "/remote.php/dav/files/me" });
+  expect(await err(a.resumable.open("v.mp4", { sizeBytes: 3 * 1024 * MIB, contentType: "video/mp4" }))).toMatchObject({ status: 413 });
+});
+
 it("has a preset for each server in the plan, with everything its address needs", () => {
   expect(WEBDAV_PRESETS.map((p) => p.id)).toEqual(["nextcloud", "owncloud", "synology", "koofr", "other"]);
   for (const p of WEBDAV_PRESETS.filter((x) => x.endpoint)) {

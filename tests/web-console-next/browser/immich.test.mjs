@@ -45,6 +45,9 @@ test("a server is made as the form offers it, beside a library that is encrypted
   await page.getByLabel("Name").fill("Family photos");
   await page.getByRole("button", { name: "Create server" }).click();
   await page.getByRole("heading", { level: 1, name: /Family photos/ }).waitFor();
+  await page.getByText("After signing out, enter the whole address again.").waitFor();
+  const larger = page.getByText("The app sends files of up to 95 MB. Upload larger videos in Photos.").getByRole("link", { name: "Photos" });
+  assert.equal(await larger.getAttribute("href"), new URL(`${AT}/photos`).pathname);
   address = await page.getByText(/^http:\/\/localhost:\d+\/s\/family-photos$/).first().innerText();
   await settle(page);
   assert.deepEqual(await faults(page), []);

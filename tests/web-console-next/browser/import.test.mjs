@@ -3,7 +3,7 @@
 //   SCENE=demo PHOTOS=3
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { AT, act, chromium, open } from "./lib.mjs";
+import { AT, PHONE, act, chromium, faults, open } from "./lib.mjs";
 
 let browser;
 before(async () => (browser = await chromium.launch()));
@@ -127,4 +127,19 @@ test("an encrypted library is not offered, and what was chosen for it goes nowhe
   await page.getByText("photos cannot be added to the library you chose any more").waitFor();
   assert.deepEqual(posts, []);
   assert.deepEqual(page.problems, []);
+});
+
+test("Google Photos cannot be chosen where nobody registered it, and says so", async () => {
+  const page = await open(browser, { viewport: PHONE });
+  await page.route("**/imports/sources", async (r) => {
+    if (r.request().method() === "OPTIONS") return r.continue();
+    const res = await r.fetch();
+    const j = await res.json();
+    return r.fulfill({ response: res, json: { ...j, data: j.data.map((s) => (s.kind === "picker" ? { ...s, available: false } : s)) } });
+  });
+  await page.goto(`${AT}/import`);
+  await page.getByText("Not available yet").waitFor();
+  const all = page.getByRole("group", { name: "Where are they now?" }).getByRole("radio");
+  assert.deepEqual(await all.evaluateAll((e) => e.map((x) => [x.value, x.disabled])), [["takeout", false], ["immich", false], ["folder", false], ["picker", true]]);
+  assert.deepEqual([...(await faults(page)), ...page.problems], []);
 });

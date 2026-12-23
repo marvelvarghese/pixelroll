@@ -23,7 +23,7 @@ export function ConnectionTrashCard({ connection: c, manage, busy, onDays, onEmp
     <Card>
       <CardHeader>
         <CardTitle>Deleted photos</CardTitle>
-        <CardDescription>When a photo is deleted for good, its file waits here in the folder .photos/trash. Take it out with the service’s own app if you want it back.</CardDescription>
+        <CardDescription>Their files wait in .photos/trash.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
@@ -46,7 +46,7 @@ export function ConnectionTrashCard({ connection: c, manage, busy, onDays, onEmp
               else void onDays(n);
             }}
           >
-            <Field id="trash-days" label="Days to keep them" hint="0 to 90. With 0 they are deleted at once. They take up space until then." error={wrong ? "Enter a whole number from 0 to 90." : undefined}>
+            <Field id="trash-days" label="Days to keep them" hint="0 to 90. 0 deletes at once." error={wrong ? "Enter a whole number from 0 to 90." : undefined}>
               {(p) => <Input {...p} inputMode="numeric" autoComplete="off" className="max-w-28" value={days} onChange={(e) => setDays(e.target.value)} />}
             </Field>
             <Button type="submit" variant="outline" disabled={busy || wrong || n === c.trash.days}>

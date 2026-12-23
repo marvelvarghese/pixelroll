@@ -18,7 +18,7 @@ import {
   nameTaken,
   type PutOptions,
 } from "./types.js";
-import { inPieces } from "./pieces.js";
+import { PIECES_MAX_BYTES, inPieces } from "./pieces.js";
 import { heldFrom, partCount, partSize, type OpenUpload, type ResumableUploads } from "./resumable.js";
 import { elements, text } from "./xml.js";
 
@@ -105,6 +105,7 @@ export class WebDavAdapter implements StorageAdapter {
     this.root = trimSlashes(cfg.rootPath ?? "");
     this.label = cfg.label ?? new URL(cfg.url).host;
     this.auth = `Basic ${btoa(String.fromCharCode(...new TextEncoder().encode(`${cfg.username}:${cfg.password}`)))}`;
+    this.resumable = NEXTCLOUD_RE.test(this.base) ? this.uploads : { ...this.uploads, maxBytes: PIECES_MAX_BYTES };
   }
 
   private failed(what: string, res: Response): Promise<AdapterError> {
@@ -268,6 +269,9 @@ export class WebDavAdapter implements StorageAdapter {
     };
   }
 
+  /** `uploads`, with the limit this server has. */
+  readonly resumable: ResumableUploads;
+
   private readonly pieces = inPieces(this, async (dir) => {
     await this.delete(this.pathFor(dir));
     this.made.delete(this.pathFor(dir));
@@ -292,7 +296,7 @@ export class WebDavAdapter implements StorageAdapter {
    * have no standard way to write a part of a file, so there the parts are kept
    * as files until the last one is there.
    */
-  readonly resumable: ResumableUploads = {
+  private readonly uploads: ResumableUploads = {
     // Chunks of 32 MiB: one and its copy have to fit in a Worker's 128 MB.
     maxBytes: 32 * MIB * MAX_CHUNKS,
     open: async (key, opts) => {

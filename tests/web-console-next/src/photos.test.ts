@@ -1,4 +1,5 @@
 import {
+  uploadErrorMessage,
   destinations,
   transferDetail,
   fileName,
@@ -22,7 +23,7 @@ import {
   readConnectReturn,
   totalPhotos,
 } from "@web-console-next/components/photos/photos";
-import { buildNavSections } from "@web-console-next/components/shell/nav-items";
+import { buildNavSections, settingsPlaces } from "@web-console-next/components/shell/nav-items";
 import type { ConnectionProbe, ConnectionProbeReport, StorageConnection, StorageProviderManifest, StorageTransfer } from "@saas/contracts/photos";
 
 const conn = (role: StorageConnection["role"], state: StorageConnection["state"] = "active") => ({ role, state }) as StorageConnection;
@@ -67,11 +68,12 @@ describe("photos page helpers", () => {
 });
 
 describe("Photos in the sidebar", () => {
-  it.each([true, false])("leads with Photos, then what keeps them (solo: %s)", (solo: boolean) => {
+  it.each([true, false])("leads with home and Photos, then albums and sharing (solo: %s)", (solo: boolean) => {
     const s = buildNavSections({ orgSlug: "acme" }, solo);
     expect(s[0]!.id).toBe("photos");
-    expect(s[0]!.links[0]!.href).toBe("/orgs/acme/photos");
-    expect(s[1]!.links.map((l) => l.href)).toEqual(["/orgs/acme/people", "/orgs/acme/libraries", "/orgs/acme/import", "/orgs/acme/storage", "/orgs/acme/ai", "/orgs/acme/apps"]);
+    expect(s[0]!.links.map((l) => l.href)).toEqual(["/orgs/acme/home", "/orgs/acme/photos", "/orgs/acme/albums", "/orgs/acme/sharing"]);
+    const { first, more } = settingsPlaces("acme", solo);
+    expect([...first, ...more].slice(0, 6).map((l) => l.href)).toEqual(["/orgs/acme/storage", "/orgs/acme/people", "/orgs/acme/import", "/orgs/acme/libraries", "/orgs/acme/ai", "/orgs/acme/apps"]);
   });
 });
 
@@ -324,4 +326,13 @@ it("builds an Azure account's address from its name", () => {
   const f = { label: "", preset: "global", variables: {}, role: "backup" as const };
   expect(keysCredentials(m, { ...f, values: { account: " acc ", container: "photos", accountKey: "k" } })).toEqual({ credentials: { url: "https://acc.blob.core.windows.net", account: "acc", container: "photos", accountKey: "k" } });
   expect(keysCredentials(m, { ...f, values: {} })).toEqual({ problems: { account: "Enter the storage account.", container: "Enter the container.", accountKey: "Enter the SAS token or account key." } });
+});
+
+describe("a file refused for its size", () => {
+  it("is told the limit, and what to do instead", () => {
+    expect(uploadErrorMessage("large_upload_unsupported", 2 * 1024 ** 3)).toBe("Your storage takes files of up to 2 GB from PixelRoll. Add storage that takes larger ones, then try again.");
+    expect(uploadErrorMessage("large_upload_unsupported")).toMatch(/takes no file this large.*Add storage/);
+    expect(uploadErrorMessage("payload_too_large")).toMatch(/95 MB.*Load the page again/);
+    expect(photosErrorMessage("payload_too_large", "")).toMatch(/4 GB.*by itself/);
+  });
 });

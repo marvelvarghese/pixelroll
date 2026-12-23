@@ -1,4 +1,6 @@
 import { SOLO_MODE } from "../../lib/solo-mode";
+import { buildNavSections, settingsPlaces } from "./nav-items";
+import { soloSuppressed } from "./settings-nav";
 
 /**
  * Pure command registry for the Cmd-K palette (Task 0127 / U11).
@@ -118,6 +120,13 @@ export function buildBaseCommands(ctx: CommandContext): CommandDescriptor[] {
 
   if (orgBase) {
     const settingsBase = `${orgBase}/settings`;
+    // Every place of the product, also those the menu leaves to the settings.
+    const { first, more } = settingsPlaces(ctx.orgSlug!, soloMode);
+    const known = new Set(["Members", "Invitations", "Billing & plan", "API keys", "Webhooks", "Config", "Audit log"]);
+    for (const l of [...buildNavSections({ orgSlug: ctx.orgSlug! }, soloMode)[0]!.links, { href: `${orgBase}/search`, label: "Search", icon: "Search" }, ...first, ...more]) {
+      if (!known.has(l.label)) out.push(navItem(`nav.place.${l.label.toLowerCase()}`, l.label, l.href, l.icon, PLACE_WORDS[l.label] ?? []));
+    }
+    out.push(navItem("nav.immich", "Immich servers", `${orgBase}/immich`, "Smartphone", ["phone", "app", "backup"]));
     if (!soloMode) {
       out.push(
         navItem("nav.projects", "Projects", `${orgBase}/projects`, "FolderKanban", ["project"]),
@@ -131,7 +140,7 @@ export function buildBaseCommands(ctx: CommandContext): CommandDescriptor[] {
         "limit",
         "consumption",
       ]),
-      navItem("nav.org-settings", "Organization settings", settingsBase, "SlidersHorizontal", [
+      navItem("nav.org-settings", soloMode ? "Settings" : "Organization settings", settingsBase, "SlidersHorizontal", [
         "settings",
         "org",
         "general",
@@ -234,8 +243,20 @@ export function buildBaseCommands(ctx: CommandContext): CommandDescriptor[] {
     keywords: ["sign out", "log out", "logout"],
   });
 
-  return out;
+  // What the edge refuses in Solo leads nowhere.
+  return soloMode ? out.filter((c) => c.kind !== "navigate" || !(orgBase && soloSuppressed(c.to, orgBase))) : out;
 }
+
+/** Other words people have for a place. */
+const PLACE_WORDS: Record<string, string[]> = {
+  Storage: ["bucket", "drive", "backup", "copies", "connect"],
+  People: ["invite", "family", "members"],
+  Import: ["google photos", "takeout", "bring"],
+  Sharing: ["link", "partner", "share"],
+  Apps: ["phone", "command line"],
+  Search: ["find"],
+  Libraries: ["library", "encrypted"],
+};
 
 function navItem(
   id: string,

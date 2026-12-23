@@ -5,7 +5,7 @@ import { Activity, Pause, Play, Sparkles, Trash2 } from "lucide-react";
 import { AI_TASKS, type AiConnection, type AiProviderManifest } from "@saas/contracts/photos-ai";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -55,11 +55,10 @@ export function AiConnectionsCard({
     <Card>
       <CardHeader>
         <CardTitle>Models</CardTitle>
-        <CardDescription>What each one passed when it was tried.</CardDescription>
       </CardHeader>
       <CardContent>
         {connections.length === 0 ? (
-          <EmptyState icon={Sparkles} title="No model connected" description="Connect one below. Until then every AI feature stays off, here and in the Immich app." />
+          <EmptyState icon={Sparkles} title="No model connected" />
         ) : (
           <Table>
             <TableHeader>
@@ -125,7 +124,7 @@ export function AiConnectionsCard({
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
         title="Remove this model?"
-        description="PixelRoll erases its key and stops using it. What it already found stays in your library."
+        description="Its key is erased. What it found stays."
         resourceName={removing?.label}
         confirmLabel="Remove"
         onConfirm={() => (removing ? act(removing, () => client.photosAi.remove(orgId, removing.id), () => `${removing.label} is removed.`) : undefined)}

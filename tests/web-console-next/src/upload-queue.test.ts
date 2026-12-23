@@ -148,3 +148,14 @@ test("one tried again before it had stopped can still be stopped", async () => {
   queue.stop(() => true, "library_locked");
   expect(going.map((g) => g.signal.aborted)).toEqual([true, true]);
 });
+
+test("a file its storage does not take keeps the limit the storage gave, until it is tried again", async () => {
+  const no = Object.assign(new Error("no"), { code: "large_upload_unsupported", details: { maxBytes: 2 * 1024 ** 3 } });
+  let tries = 0;
+  const queue = new UploadQueue({ send: () => (tries++ ? new Promise(() => undefined) : Promise.reject(no)) });
+  queue.add([file("film")], TO);
+  await tick();
+  expect(queue.items()[0]).toMatchObject({ state: "failed", code: "large_upload_unsupported", maxBytes: 2 * 1024 ** 3 });
+  queue.retry();
+  expect(queue.items()[0]).not.toHaveProperty("maxBytes");
+});

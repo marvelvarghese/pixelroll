@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-4
+  title: "Title, preview and speed"
+spec:
+  goal: "The page is found, looks right when shared, and is fast."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "NOTICE"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "Title, description, canonical address and a preview picture of ours are in the page, for the host it is served on."
+    - "Every other page says noindex."
+    - "Under 100 kB of script and largest paint under 2.5 s on a slowed phone, measured on the production build and written in the status file."
+    - "Every picture has a licence that allows its use here, recorded in NOTICE."
+  gates: []

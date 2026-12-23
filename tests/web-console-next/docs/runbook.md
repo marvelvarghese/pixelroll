@@ -43,4 +43,4 @@ photos.
 
 ## On stage
 
-`API_URL=https://… node tests/web-console-next/stage/people.mjs [logout|links|people]` checks that Logout ends a session on the server, and that a link into the workspace is made and cancelled. With `GUEST_EMAIL` it also lets a second person into the test user's workspace by a link and takes them out again. Run it after a deploy of identity-worker, membership-worker or api-edge.
+`API_URL=https://… node tests/web-console-next/stage/people.mjs [logout|encryption|links|people]` checks that Logout ends a session on the server, that nobody can make an encrypted library while that is off, and that a link into the workspace is made and cancelled. With `GUEST_EMAIL` it also lets a second person into the test user's workspace by a link and takes them out again. Run it after a deploy of identity-worker, membership-worker or api-edge.

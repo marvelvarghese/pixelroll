@@ -5,7 +5,7 @@ import { Search, Trash2 } from "lucide-react";
 import type { AiModelResults, AiSearchHit } from "@saas/contracts/photos-ai";
 import type { PhotosLibrary } from "@saas/contracts/photos";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -41,7 +41,6 @@ export function AiResultsCard({ orgId, library, onSay }: { orgId: string; librar
     <Card>
       <CardHeader>
         <CardTitle>{library.name}: what was found</CardTitle>
-        <CardDescription>Search what photos say and show, or delete what one model found.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         {models.some((m) => m.task !== "faces") && <TextSearch orgId={orgId} libraryId={library.id} onSay={onSay} />}
@@ -74,7 +73,7 @@ export function AiResultsCard({ orgId, library, onSay }: { orgId: string; librar
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
         title="Delete these results?"
-        description="Only what this model found is deleted. Your photos and other models' results stay."
+        description="Your photos and other models' results stay."
         resourceName={removing ? `${TASK_LABEL[removing.task]} · ${modelName(removing.modelId)}` : undefined}
         confirmLabel="Delete"
         onConfirm={() => (removing ? remove(removing) : undefined)}

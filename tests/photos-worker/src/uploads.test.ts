@@ -677,6 +677,16 @@ describe("what is refused", () => {
     expect(await w.reserved()).toBe(0);
   });
 
+  it("says the largest file a plain WebDAV server takes, and uses other storage that takes more", async () => {
+    const w = await photosWorld();
+    await w.connectTo("webdav");
+    const post = () => w.photos(`/libraries/${w.libraryId}/uploads`, { method: "POST", body: JSON.stringify(file({ sizeBytes: 3 * 1024 ** 3 })) });
+    const res = await post();
+    expect([res.status, ((await res.json()) as { error: unknown }).error]).toEqual([409, expect.objectContaining({ code: "large_upload_unsupported", details: expect.objectContaining({ maxBytes: 2 * 1024 ** 3 }) })]);
+    await w.connectTo("onedrive");
+    expect((await post()).status).toBe(201);
+  });
+
   it("goes to a connection that has the room, and to none when none has", async () => {
     const w = await photosWorld();
     await w.connect({ capBytes: 1000 });

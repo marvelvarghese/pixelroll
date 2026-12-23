@@ -82,5 +82,5 @@ export const CommandSeparator = React.forwardRef<
 CommandSeparator.displayName = "CommandSeparator";
 
 export function CommandShortcut({ className, ...props }: React.HTMLAttributes<HTMLSpanElement>) {
-  return <span className={cn("ml-auto text-xs tracking-widest text-muted-foreground", className)} {...props} />;
+  return <span className={cn("ml-auto text-xs text-muted-foreground", className)} {...props} />;
 }

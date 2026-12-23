@@ -1,4 +1,5 @@
 import type { PublicPlan } from "@saas/contracts/billing";
+import { SOLO_MODE } from "../../lib/solo-mode";
 
 /**
  * Pure (no-React) helpers for the billing actions UI, kept separate so the
@@ -101,7 +102,9 @@ export function planChangeAction(opts: {
 }
 
 /** Curated, safe-to-display feature bullets per plan code for the change-plan cards. */
-export function planFeatureLines(code: string): string[] {
+export function planFeatureLines(code: string, soloMode: boolean = SOLO_MODE): string[] {
+  // In Solo there are no projects, domains or organizations to have more of; the plans differ in people.
+  if (soloMode) return ({ free: ["Up to 6 people"], pro: ["Up to 20 people"], business: ["Up to 50 people"], enterprise: ["No limit on people"] } as Record<string, string[]>)[code] ?? [];
   switch (code) {
     case "free":
       return ["Up to 3 projects", "Up to 6 members", "Community support"];

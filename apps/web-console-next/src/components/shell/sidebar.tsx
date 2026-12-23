@@ -3,330 +3,86 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
-import {
-  Building2,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  FolderKanban,
-  Boxes,
-  KeyRound,
-  Settings,
-  SlidersHorizontal,
-  ScrollText,
-  Receipt,
-  Users,
-  Mail,
-  Webhook,
-  ShieldCheck,
-  Bell,
-  Gauge,
-  User2,
-  Plug,
-  GitBranch,
-  Images,
-  Search,
-  FolderHeart,
-  Share2,
-  HardDrive,
-  Import,
-  Sparkles,
-  Smartphone,
-  Blocks,
-  Library,
-  type LucideIcon,
-} from "lucide-react";
+import { Boxes, FolderHeart, FolderKanban, Gauge, GitBranch, HardDrive, House, Images, Settings, Share2, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { Mark } from "@/components/brand";
+import { useStand } from "@/components/photos/storage-stand";
+import { appConfig } from "@/lib/app-config";
 import { cn } from "@/lib/cn";
-import { orgHomePath } from "@/lib/solo-mode";
-import { buildNavSections, isLinkActive } from "./nav-items";
-import { buildSettingsNav, flattenSettingsNav, isSettingsLinkActive } from "./settings-nav";
-import { SidebarAccount } from "./sidebar-account";
+import { SOLO_MODE, orgHomePath } from "@/lib/solo-mode";
+import { useOrgBySlug } from "@/lib/use-org";
+import { AccountPicture } from "./account-picture";
+import { buildNavSections, inSettings, isLinkActive } from "./nav-items";
 import { SidebarOrgSwitcher } from "./sidebar-org-switcher";
-import { SidebarFind } from "./sidebar-find";
+import { useNavSlug } from "./use-nav-slug";
 
-const ICONS: Record<string, LucideIcon> = {
-  Building2,
-  FolderKanban,
-  Boxes,
-  KeyRound,
-  Settings,
-  SlidersHorizontal,
-  ScrollText,
-  Receipt,
-  Users,
-  Mail,
-  Webhook,
-  ShieldCheck,
-  Bell,
-  Gauge,
-  User2,
-  Plug,
-  GitBranch,
-  Images,
-  Search,
-  FolderHeart,
-  Share2,
-  HardDrive,
-  Import,
-  Sparkles,
-  Smartphone,
-  Blocks,
-  Library,
-};
+export const NAV_ICONS: Record<string, LucideIcon> = { House, Images, FolderHeart, Share2, FolderKanban, Gauge, Settings, Boxes, GitBranch, SlidersHorizontal };
+
+const PLACE = "flex flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-center text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+const look = (active: boolean) => cn(PLACE, active ? "font-semibold text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground");
 
 /**
- * Shared nav body (sections + links), rendered by both the desktop sidebar and
- * the mobile Sheet drawer. `onNavigate` lets the drawer close itself on click.
- *
- * `mobile` switches to a touch layout: sections are flat (no collapse toggles),
- * rows are ≥44px with press feedback, and type is a touch larger.
+ * The menu beside the page: the photos and who sees them. Below it, whether
+ * they are safe; and the person, behind whom everything else is.
  */
-export function NavContent({
-  onNavigate,
-  mobile = false,
-}: {
-  onNavigate?: (() => void) | undefined;
-  mobile?: boolean;
-}) {
-  const params = useParams<{ orgSlug?: string; projectSlug?: string }>();
+export function Sidebar() {
+  const params = useParams<{ projectSlug?: string }>();
   const pathname = usePathname();
-  const orgSlug = params?.orgSlug ?? null;
-
-  // Within `/settings`, the sidebar swaps from the product nav to a dedicated
-  // settings nav (a flat list under a centered "Settings" header), mirroring
-  // how Vercel turns the whole left rail into a settings menu.
-  const inSettings = !!orgSlug && !!pathname && pathname.startsWith(`/orgs/${orgSlug}/settings`);
-
-  // Subtle directional swap: settings slides in from the right, back-to-app from
-  // the left. The `key` remounts the panel so the animation replays on change.
-  const prev = React.useRef(inSettings);
-  let anim = "";
-  if (!mobile && inSettings !== prev.current) {
-    anim = inSettings ? "animate-sidebar-in-right" : "animate-sidebar-in-left";
-  }
-  React.useEffect(() => {
-    prev.current = inSettings;
-  }, [inSettings]);
-
+  const orgSlug = useNavSlug();
+  const links = buildNavSections({ orgSlug, projectSlug: params?.projectSlug ?? null }).flatMap((s) => s.links);
+  // Storage has a line of its own here.
+  const storage = SOLO_MODE && !!orgSlug && isLinkActive(`/orgs/${orgSlug}/storage`, pathname);
+  const settings = !storage && inSettings(pathname, orgSlug);
   return (
-    <div key={inSettings ? "settings" : "product"} className={anim}>
-      {inSettings ? (
-        <SettingsNavContent
-          orgSlug={orgSlug}
-          pathname={pathname}
-          onNavigate={onNavigate}
-          mobile={mobile}
-        />
-      ) : (
-        <ProductNav
-          orgSlug={orgSlug}
-          projectSlug={params?.projectSlug ?? null}
-          pathname={pathname}
-          onNavigate={onNavigate}
-          mobile={mobile}
-        />
-      )}
-    </div>
-  );
-}
-
-function ProductNav({
-  orgSlug,
-  projectSlug,
-  pathname,
-  onNavigate,
-  mobile,
-}: {
-  orgSlug: string | null;
-  projectSlug: string | null;
-  pathname: string | null;
-  onNavigate?: (() => void) | undefined;
-  mobile: boolean;
-}) {
-  const sections = buildNavSections({ orgSlug, projectSlug });
-  return (
-    <nav className={cn("px-2 pb-4 pt-3", mobile ? "space-y-5" : "space-y-6")}>
-      {sections.map((section) => (
-        <Section key={section.id} label={section.label} mobile={mobile}>
-          {section.links.map((link) => {
-            const Icon = ICONS[link.icon] ?? Settings;
+    <aside className="sticky top-0 hidden h-dvh w-20 shrink-0 flex-col items-stretch self-start px-1.5 py-3 md:flex">
+      <Link href={orgSlug ? orgHomePath(orgSlug) : "/"} aria-label={appConfig().productName} className="mx-auto mb-2 grid h-10 w-12 place-items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <Mark className="h-7" />
+      </Link>
+      <SidebarOrgSwitcher rail />
+      <nav aria-label="Main" className="scrollbar-none min-h-0 flex-1 overflow-y-auto py-1">
+        <ul className="space-y-2">
+          {links.map((link) => {
+            const Icon = NAV_ICONS[link.icon] ?? Settings;
+            const active = isLinkActive(link.href, pathname);
             return (
-              <SidebarLink
-                key={link.href}
-                href={link.href}
-                icon={Icon}
-                active={[link.href, ...(link.also ?? [])].some((h) => isLinkActive(h, pathname))}
-                onClick={onNavigate}
-                mobile={mobile}
-                chevron={!!link.subPanel}
-              >
-                {link.label}
-              </SidebarLink>
+              <li key={link.href}>
+                <Link href={link.href} aria-current={active ? "page" : undefined} className={look(active)}>
+                  <Icon className="h-5 w-5" strokeWidth={active ? 2.5 : 2} aria-hidden />
+                  <span className="max-w-full truncate">{link.label}</span>
+                </Link>
+              </li>
             );
           })}
-        </Section>
-      ))}
-    </nav>
-  );
-}
-
-/**
- * Settings-scoped sidebar: a "‹ Settings" back row that returns to the product
- * area, followed by the flat settings link list with the active item highlighted.
- */
-function SettingsNavContent({
-  orgSlug,
-  pathname,
-  onNavigate,
-  mobile = false,
-}: {
-  orgSlug: string;
-  pathname: string;
-  onNavigate?: (() => void) | undefined;
-  mobile?: boolean;
-}) {
-  const links = flattenSettingsNav(buildSettingsNav(orgSlug));
-  return (
-    <nav className="px-2 pb-4 pt-3">
-      {/* Back button on the left, "Settings" centered (Vercel pattern). */}
-      <div className={cn("relative mb-2 flex items-center justify-center", mobile ? "h-11" : "h-8")}>
-        <Link
-          href={orgHomePath(orgSlug)}
-          {...(onNavigate ? { onClick: onNavigate } : {})}
-          aria-label="Back to app"
-          className={cn(
-            "absolute left-0 grid place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-accent",
-            mobile ? "h-9 w-9" : "h-7 w-7",
-          )}
-        >
-          <ChevronLeft className={mobile ? "h-5 w-5" : "h-4 w-4"} />
-        </Link>
-        <span className={cn("font-medium tracking-tight", mobile ? "text-base" : "text-sm")}>
+        </ul>
+      </nav>
+      <nav aria-label="Storage and settings" className="shrink-0 space-y-2 pt-2">
+        {SOLO_MODE && orgSlug && <StorageLine slug={orgSlug} active={storage} />}
+        <Link href={orgSlug ? `/orgs/${orgSlug}/settings` : "/account"} aria-current={settings ? "page" : undefined} className={look(settings)}>
+          <AccountPicture />
           Settings
-        </span>
-      </div>
-      <div className="space-y-0.5">
-        {links.map((link) => {
-          const active = isSettingsLinkActive(link, pathname);
-          return (
-            <Link
-              key={link.href}
-              href={link.href}
-              {...(onNavigate ? { onClick: onNavigate } : {})}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "flex items-center rounded-md transition-colors",
-                mobile ? "min-h-11 px-3 text-[15px] active:bg-accent" : "px-2 py-1.5 text-sm",
-                active
-                  ? "bg-accent text-accent-foreground font-medium"
-                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-              )}
-            >
-              {link.label}
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
-  );
-}
-
-export function Sidebar() {
-  return (
-    // Sticky, full-viewport-height rail that stays put while the page scrolls.
-    // `self-start` keeps it from stretching to the (taller) content so `sticky`
-    // can pin it; the nav scrolls in its own region and the account chip is
-    // pinned at the bottom.
-    <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col self-start border-r bg-card/40 md:flex">
-      <div className="shrink-0 space-y-2 border-b p-2">
-        <SidebarOrgSwitcher />
-        <SidebarFind />
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-        <NavContent />
-      </div>
-
-      <div className="shrink-0 border-t p-2">
-        <SidebarAccount />
-      </div>
+        </Link>
+      </nav>
     </aside>
   );
 }
 
-function Section({
-  label,
-  children,
-  mobile = false,
-}: {
-  label: string;
-  children: React.ReactNode;
-  mobile?: boolean;
-}) {
-  const [open, setOpen] = React.useState(true);
-
-  // On mobile the collapse affordance is friction, not value — render a static
-  // section label and always show the links.
-  if (mobile) {
-    return (
-      <div>
-        <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-          {label}
-        </div>
-        <div className="mt-1 space-y-0.5">{children}</div>
-      </div>
-    );
-  }
-
-  return (
-    <div>
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between px-2 py-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground"
-      >
-        <span className="truncate">{label}</span>
-        <ChevronDown className={cn("h-3 w-3 transition-transform", !open && "-rotate-90")} />
-      </button>
-      {open && <div className="mt-1 space-y-0.5">{children}</div>}
-    </div>
-  );
+/** One quiet line: whether everything is safe. It leads to Storage, whatever it says. */
+function StorageLine({ slug, active }: { slug: string; active: boolean }) {
+  const { org } = useOrgBySlug(slug);
+  return org ? <Line orgId={org.id} slug={slug} active={active} /> : null;
 }
 
-function SidebarLink({
-  href,
-  icon: Icon,
-  active,
-  onClick,
-  mobile = false,
-  chevron = false,
-  children,
-}: {
-  href: string;
-  icon: LucideIcon;
-  active: boolean;
-  onClick?: (() => void) | undefined;
-  mobile?: boolean;
-  /** Show a trailing › to signal the link opens a nested sidebar panel. */
-  chevron?: boolean;
-  children: React.ReactNode;
-}) {
+function Line({ orgId, slug, active }: { orgId: string; slug: string; active: boolean }) {
+  const stand = useStand(orgId);
+  const tone = stand?.tone ?? "quiet";
   return (
-    <Link
-      href={href}
-      {...(onClick ? { onClick } : {})}
-      aria-current={active ? "page" : undefined}
-      className={cn(
-        "flex items-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        mobile ? "min-h-11 gap-3 px-3 text-[15px] active:bg-accent" : "gap-2 px-2 py-1.5 text-sm",
-        active
-          ? "bg-accent text-accent-foreground font-medium"
-          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-      )}
-    >
-      <Icon className={cn("opacity-80", mobile ? "h-5 w-5" : "h-4 w-4")} />
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-      {chevron && <ChevronRight className={cn("shrink-0 opacity-50", mobile ? "h-4 w-4" : "h-3.5 w-3.5")} />}
+    <Link href={`/orgs/${slug}/storage`} aria-current={active ? "page" : undefined} data-testid="storage-line" className={cn(look(active), tone !== "quiet" && "font-semibold", tone === "bad" && "text-destructive-text", tone === "warn" && "text-warning-text")}>
+      <HardDrive className="h-5 w-5" strokeWidth={active ? 2.5 : 2} aria-hidden />
+      <span>
+        {/* Named also where the line speaks of the photos only. */}
+        {stand && !/storage/i.test(stand.text) && <span className="sr-only">Storage: </span>}
+        {/* "2 copies" stays together. */}
+        {(stand?.text ?? "Storage").replace(/(\d+) /, "$1\u00a0")}
+      </span>
     </Link>
   );
 }

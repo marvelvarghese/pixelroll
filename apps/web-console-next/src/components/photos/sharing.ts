@@ -6,8 +6,8 @@ import { dayHere } from "./describe";
 import { plural } from "./storage";
 
 export const ALBUM_ROLE: Record<"viewer" | "editor", { value: "viewer" | "editor"; label: string; help: string }> = {
-  viewer: { value: "viewer", label: "Can look", help: "Sees the photos in it, and can like and comment." },
-  editor: { value: "editor", label: "Can add photos", help: "Also adds photos of their own and takes photos out." },
+  viewer: { value: "viewer", label: "Can look", help: "Sees, likes and comments." },
+  editor: { value: "editor", label: "Can add photos", help: "Also adds and removes photos." },
 };
 
 /** "May 2023", or "May 2023 to June 2024". */

@@ -24,9 +24,9 @@ async function invite(page, { role = "Member", email } = {}) {
   return link;
 }
 async function signIn(page, email) {
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("button", { name: "Send code" }).click();
-  await page.getByLabel("Verification code").fill("123456");
+  await page.getByRole("textbox", { name: "Email address" }).fill(email);
+  await page.getByRole("button", { name: "Email me a code" }).click();
+  await page.getByLabel("Code from the email").fill("123456");
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
@@ -52,15 +52,16 @@ test("somebody without an account opens the link, signs up, joins, and can go be
   assert.equal(await guest.getByRole("button", { name: "Join", exact: true }).isDisabled(), true, "the others see a name");
   await guest.getByLabel("Your name").fill("Mira");
   await guest.getByRole("button", { name: "Join", exact: true }).click();
-  await guest.waitForURL(`${AT}/photos`);
-  await guest.getByText("No photos yet").waitFor();
+  await guest.waitForURL(`${AT}/home`);
+  // Storage is there already; photos of their own are not.
+  await guest.getByRole("heading", { name: "Now add photos", exact: true }).waitFor();
   const secret = link.split(".").at(-1);
   assert.deepEqual(asked.filter((u) => u.includes(secret)), []);
 
   await guest.getByRole("button", { name: "Workspace: Menon family" }).click();
   await guest.getByRole("menuitem", { name: /mira Your own/ }).click();
   await guest.waitForURL(/\/orgs\/personal-usr-/);
-  await guest.getByText("First, connect your storage").waitFor();
+  await guest.getByRole("heading", { name: "Start with storage" }).waitFor();
 
   await page.reload();
   await page.getByText("Mira", { exact: true }).first().waitFor();
@@ -82,7 +83,7 @@ test("a link for one address does not work for another, and a cancelled one for 
   const guest = await open(browser, { who: null, viewport: PHONE });
   await guest.goto(`${CONSOLE}/login`);
   await signIn(guest, "someone@example.com");
-  await guest.waitForURL(/\/photos$/);
+  await guest.waitForURL(/\/home$/);
   await guest.goto(link);
   await guest.getByText("This invitation does not work").waitFor();
   const session = await guest.evaluate(() => localStorage.getItem("pixelroll.next.token"));
@@ -201,22 +202,18 @@ test("a full plan says so in plain words", async () => {
   for (let n = (await api("/members")).data.members.length + (await api("/invitations")).data.invitations.filter((i) => i.status === "pending").length; n < 6; n++) await invite(page);
   await page.getByRole("button", { name: "Invite" }).click();
   await page.getByRole("button", { name: "Make link" }).click();
-  await page.getByText("Your plan has no room for another person.").waitFor();
+  await page.getByText("Your plan is full.").waitFor();
   assert.deepEqual(page.problems, []);
 });
 
 test("every way to sign out ends the session on the server too", async () => {
-  const menu = (trigger) => async (page) => {
-    await page.getByRole("button", { name: trigger }).click();
-    await page.getByRole("menuitem", { name: "Logout" }).click();
+  const out = async (page) => {
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out" }).click();
   };
   const ways = {
-    "account menu in the sidebar": [`${AT}/photos`, DESKTOP, menu(/asha@example\.com/)],
-    "account menu on a phone": [`${AT}/photos`, PHONE, menu("Account menu")],
-    "navigation on a phone": [`${AT}/photos`, PHONE, async (page) => {
-      await page.getByRole("button", { name: /navigation|menu/i }).first().click();
-      await page.getByRole("dialog").getByRole("button", { name: "Logout" }).click();
-    }],
+    "settings, behind the menu": [`${AT}/photos`, DESKTOP, out],
+    "settings, on a phone": [`${AT}/photos`, PHONE, out],
     "command palette": [`${AT}/photos`, DESKTOP, async (page) => {
       await page.keyboard.press("Control+k");
       await page.getByRole("combobox").fill("log");
@@ -249,7 +246,7 @@ test("signing out in one tab signs the others out", async () => {
   const other = await page.context().newPage();
   await other.goto(`${AT}/people`);
   await settle(other);
-  await other.getByRole("button", { name: /asha@example\.com/ }).click();
-  await other.getByRole("menuitem", { name: "Logout" }).click();
+  await other.getByRole("navigation", { name: "Storage and settings" }).getByRole("link", { name: "Settings" }).click();
+  await other.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/login/);
 });

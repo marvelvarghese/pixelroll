@@ -1,21 +1,18 @@
 /**
- * Pure navigation model for the sidebar and the mobile nav drawer (Task 0127 /
- * U11). Dependency-free (no React, no icons) so the section/link composition is
- * unit-testable and shared by both `sidebar.tsx` (desktop) and `mobile-nav.tsx`
- * (the Sheet drawer on small screens). Icon resolution happens in the renderer.
+ * Pure navigation model for the menu beside the page (`sidebar.tsx`) and the
+ * tabs below it on a phone (`bottom-tabs.tsx`), which hold the same places.
+ * Dependency-free (no React, no icons), so that what is where is unit-testable.
+ * Icon resolution happens in the renderer.
  */
 
 import { SOLO_MODE } from "../../lib/solo-mode";
+import { buildSettingsNav, flattenSettingsNav } from "./settings-nav";
 
 export interface NavLink {
   href: string;
   label: string;
   /** lucide icon name, resolved by the renderer. */
   icon: string;
-  /** When true the link opens a nested sidebar panel (renderer shows a ›). */
-  subPanel?: boolean;
-  /** Other places that belong to it, though their address is elsewhere. */
-  also?: string[];
 }
 
 export interface NavSection {
@@ -35,10 +32,9 @@ export interface NavScope {
  * sections only appear when their slug is present, matching the URL-driven
  * scope invariant (no local navigation state).
  *
- * Under the M0/Solo profile (`soloMode`) the org reads as the user's "Account":
- * projects and usage/quota are suppressed (hidden at the API edge too), the
- * section is relabelled, and project scope never appears. Defaults to the build
- * flag, so callers are unchanged; tests pass it explicitly for both profiles.
+ * Under the M0/Solo profile (`soloMode`) projects and usage/quota are
+ * suppressed (hidden at the API edge too), and project scope never appears.
+ * Defaults to the build flag; tests pass it explicitly for both profiles.
  */
 export function buildNavSections(scope: NavScope, soloMode: boolean = SOLO_MODE): NavSection[] {
   const sections: NavSection[] = [];
@@ -55,52 +51,30 @@ export function buildNavSections(scope: NavScope, soloMode: boolean = SOLO_MODE)
   // signed-in identity lives in the account chip at the bottom of the sidebar.
 
   if (orgBase) {
-    // Photos (PX-16): the product itself, first in every profile.
+    // The photos, and who sees them. Nothing else is in the menu: what keeps the
+    // photos, and what one sets once, is on the page of settings (PXD-13).
     sections.push({
       id: "photos",
       label: "Photos",
       links: [
+        { href: `${orgBase}/home`, label: "Home", icon: "House" },
         { href: `${orgBase}/photos`, label: "Photos", icon: "Images" },
         { href: `${orgBase}/albums`, label: "Albums", icon: "FolderHeart" },
-        { href: `${orgBase}/search`, label: "Search", icon: "Search" },
         { href: `${orgBase}/sharing`, label: "Sharing", icon: "Share2" },
       ],
     });
-    // What keeps them, and what works with them.
-    sections.push({
-      id: "manage",
-      label: "Manage",
-      links: [
-        { href: `${orgBase}/people`, label: "People", icon: "Users" },
-        { href: `${orgBase}/libraries`, label: "Libraries", icon: "Library" },
-        { href: `${orgBase}/import`, label: "Import", icon: "Import" },
-        { href: `${orgBase}/storage`, label: "Storage", icon: "HardDrive" },
-        { href: `${orgBase}/ai`, label: "AI", icon: "Sparkles" },
-        { href: `${orgBase}/apps`, label: "Apps", icon: "Blocks", also: [`${orgBase}/immich`] },
-      ],
-    });
 
-    // The primary sidebar is product-focused: the day-to-day surfaces an
-    // operator works in. Organization administration (members, billing, API
-    // keys, webhooks, config, audit, identity) lives behind a single Settings
-    // entry, which opens the dedicated `/settings` surface with its own
-    // secondary navigation (see `settings-nav.ts`).
-    sections.push({
-      id: "org",
-      label: soloMode ? "Account" : orgSlug ? `Org · ${orgSlug}` : "Organization",
-      links: soloMode
-        ? [
-            // Solo: projects & usage/quota are platform plumbing the B2C user
-            // never sees; their surfaces collapse to the Settings (Account) panel.
-            { href: `${orgBase}/settings`, label: "Settings", icon: "Settings", subPanel: true },
-          ]
-        : [
-            { href: `${orgBase}/projects`, label: "Projects", icon: "FolderKanban" },
-            { href: `${orgBase}/usage`, label: "Usage & quota", icon: "Gauge" },
-            // Opens the dedicated settings panel — flagged so the renderer shows a ›.
-            { href: `${orgBase}/settings`, label: "Settings", icon: "Settings", subPanel: true },
-          ],
-    });
+    // Solo: projects and usage are platform plumbing the B2C user never sees.
+    if (!soloMode) {
+      sections.push({
+        id: "org",
+        label: orgSlug ? `Org · ${orgSlug}` : "Organization",
+        links: [
+          { href: `${orgBase}/projects`, label: "Projects", icon: "FolderKanban" },
+          { href: `${orgBase}/usage`, label: "Usage & quota", icon: "Gauge" },
+        ],
+      });
+    }
   }
 
   // Project scope is suppressed entirely under Solo (no projects exist).
@@ -129,4 +103,34 @@ export function isLinkActive(href: string, pathname: string | null): boolean {
   if (href === "/orgs") return pathname === "/orgs";
   if (href === "/account") return pathname === "/account";
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/**
+ * What is on the page of settings: first what is needed most, then the rest.
+ * Each keeps its own address; only the way there is through this page.
+ */
+export function settingsPlaces(orgSlug: string, soloMode: boolean = SOLO_MODE): { first: NavLink[]; more: NavLink[] } {
+  const at = `/orgs/${orgSlug}`;
+  return {
+    first: [
+      { href: `${at}/storage`, label: "Storage", icon: "HardDrive" },
+      { href: `${at}/people`, label: "People", icon: "Users" },
+      { href: `${at}/import`, label: "Import", icon: "Import" },
+    ],
+    more: [
+      { href: `${at}/libraries`, label: "Libraries", icon: "Library" },
+      { href: `${at}/ai`, label: "AI", icon: "Sparkles" },
+      { href: `${at}/apps`, label: "Apps", icon: "Blocks" },
+      ...flattenSettingsNav(buildSettingsNav(orgSlug, soloMode)).map(({ href, label, icon }) => ({ href, label, icon })),
+    ],
+  };
+}
+
+/** Whether this page is one behind the settings: the account's own pages too, and Immich servers, which are among the apps. */
+export function inSettings(pathname: string | null, orgSlug: string | null, soloMode: boolean = SOLO_MODE): boolean {
+  if (!pathname) return false;
+  if (pathname === "/account" || pathname.startsWith("/account/")) return true;
+  if (!orgSlug) return false;
+  const { first, more } = settingsPlaces(orgSlug, soloMode);
+  return [`/orgs/${orgSlug}/settings`, `/orgs/${orgSlug}/immich`, ...[...first, ...more].map((l) => l.href)].some((h) => isLinkActive(h, pathname));
 }

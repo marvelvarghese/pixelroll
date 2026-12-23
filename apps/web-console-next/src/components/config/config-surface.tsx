@@ -10,6 +10,7 @@ import type {
   PublicFeatureFlag,
   PublicSecretMetadata,
 } from "@saas/contracts/config";
+import { LoadError } from "@/components/photos/page-parts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -87,9 +88,6 @@ function SettingsTab({ scope, scopeKey }: { scope: ConfigScope; scopeKey: string
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">
-          Key–value configuration. Values accept JSON literals or plain strings.
-        </p>
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="mr-1.5 h-4 w-4" /> New setting
@@ -174,7 +172,7 @@ function SettingsTab({ scope, scopeKey }: { scope: ConfigScope; scopeKey: string
       {settings.loading ? (
         <ListSkeleton />
       ) : settings.error ? (
-        <LoadError title="Failed to load settings" message={settings.error.message} />
+        <LoadError what="the settings" error={settings.error} onRetry={settings.reload} />
       ) : !settings.data || settings.data.length === 0 ? (
         <EmptyState
           icon={SlidersHorizontal}
@@ -303,12 +301,12 @@ function FlagsTab({ scope, scopeKey }: { scope: ConfigScope; scopeKey: string })
       {flags.loading ? (
         <ListSkeleton />
       ) : flags.error ? (
-        <LoadError title="Failed to load feature flags" message={flags.error.message} />
+        <LoadError what="the feature flags" error={flags.error} onRetry={flags.reload} />
       ) : !flags.data || flags.data.length === 0 ? (
         <EmptyState
           icon={Flag}
           title="No feature flags yet"
-          description="Gate features per organization, project, or environment — flip them without a deploy."
+          description="Switches that turn parts of the product on and off."
           primaryAction={{ label: "New flag", onClick: () => setCreateOpen(true) }}
         />
       ) : (
@@ -472,7 +470,7 @@ function SecretsTab({ scope, scopeKey }: { scope: ConfigScope; scopeKey: string 
       {secrets.loading ? (
         <ListSkeleton />
       ) : secrets.error ? (
-        <LoadError title="Failed to load secrets" message={secrets.error.message} />
+        <LoadError what="the secrets" error={secrets.error} onRetry={secrets.reload} />
       ) : !secrets.data || secrets.data.length === 0 ? (
         <EmptyState
           icon={Lock}
@@ -498,7 +496,7 @@ function SecretsTab({ scope, scopeKey }: { scope: ConfigScope; scopeKey: string 
                   <TableCell>
                     <div className="font-mono text-xs">{s.secretKey}</div>
                     {s.displayName ? (
-                      <div className="text-[11px] text-muted-foreground">{s.displayName}</div>
+                      <div className="text-xs text-muted-foreground">{s.displayName}</div>
                     ) : null}
                   </TableCell>
                   <TableCell className="hidden md:table-cell">
@@ -542,13 +540,3 @@ function ListSkeleton() {
   );
 }
 
-function LoadError({ title, message }: { title: string; message: string }) {
-  return (
-    <Card>
-      <CardContent className="pt-6">
-        <div className="text-sm font-medium text-destructive">{title}</div>
-        <div className="text-xs text-muted-foreground">{message}</div>
-      </CardContent>
-    </Card>
-  );
-}

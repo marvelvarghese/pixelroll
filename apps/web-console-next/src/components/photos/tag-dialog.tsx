@@ -84,7 +84,7 @@ export function TagDialog({ orgId, photos, onClose, onDone }: { orgId: string; p
               </div>
             </fieldset>
           )}
-          <Field id="new-tag" label="New tag" hint="Use / for a tag inside another, as in Places/Nepal.">
+          <Field id="new-tag" label="New tag" hint="Such as Places/Nepal">
             {(p) => <Input {...p} value={text} maxLength={500} autoComplete="off" onChange={(e) => setText(e.target.value)} />}
           </Field>
           {problem && <Notice tone="error">{problem}</Notice>}

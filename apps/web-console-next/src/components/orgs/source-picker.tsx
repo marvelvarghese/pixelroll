@@ -54,7 +54,7 @@ export function SourcePicker({
       />
 
       <div>
-        <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <div className="text-xs font-medium text-muted-foreground">
           Import Git repository
         </div>
         <div className="mt-2 space-y-2">
@@ -74,7 +74,7 @@ export function SourcePicker({
       </div>
 
       <div>
-        <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <div className="text-xs font-medium text-muted-foreground">
           Clone a template
         </div>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">

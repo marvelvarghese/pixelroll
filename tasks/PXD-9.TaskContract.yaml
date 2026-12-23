@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-9
+  title: "Share, join, authorize and error pages"
+spec:
+  goal: "People who meet PixelRoll through a link see the same product."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "/share, /join, the Immich authorize page, the error pages and not-found are in the new look, wide and at phone width."
+    - "A link that is gone, needs a password or was used says so and what to do."
+    - "Nothing of a link's secret is in a request it was not in before."
+  gates: []

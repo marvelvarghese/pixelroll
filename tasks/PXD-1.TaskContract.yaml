@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-1
+  title: "Tokens, fonts and mark"
+spec:
+  goal: "PixelRoll has a look of its own, held in one place."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "NOTICE"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "The direction the owner chose is written down in design.md §2 with its values."
+    - "Colours, type, spacing, corners and motion are variables, light and dark; the names that exist stay."
+    - "Fonts are served by the console, with their licence in NOTICE, and no page asks a third party for anything."
+    - "The mark, the wordmark, a favicon that follows the theme and the phone icons are ours, and the name still comes from the deployment's settings."
+    - "A unit test holds every pair of text and ground to 4.5:1, and control edges and focus to 3:1, in both themes."
+  gates:
+    - "The owner has chosen a direction."
