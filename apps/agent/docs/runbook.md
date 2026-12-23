@@ -27,3 +27,13 @@ Create the environment `agent-release` in the repository's settings, allow only 
 Losing the key means that agents must be updated by hand to a release with a new one. If somebody else may have it, delete the secret and the `agent-latest` release at once: agents then find no updates.
 
 macOS and Windows warn about programs that are not signed with a paid certificate from Apple or for Windows. There is none.
+
+## A disk that ignores case
+
+macOS and Windows take `IMG.JPG` and `img.jpg` for one name. To run the folder tests on such a disk elsewhere, name a folder on one. On Linux an NTFS image does:
+
+```bash
+truncate -s 700M nt.img && mkntfs -q -f -F nt.img
+sudo lowntfs-3g -o ignore_case,uid=$(id -u) nt.img /mnt/nocase
+PIXELROLL_TEST_NOCASE_DIR=/mnt/nocase go test ./internal/folder
+```
