@@ -6,6 +6,7 @@ import { createMembershipRepository } from "@saas/db/membership";
 import { createEventsRepository } from "@saas/db/events";
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { parseOrgPublicId, orgPublicId, invitationPublicId, memberPublicId, hashToken } from "../ids.js";
+import { isSoloMode } from "../solo-mode.js";
 import {
   enqueueNotification,
   buildIdempotencyKey,
@@ -81,15 +82,15 @@ export async function handleAcceptInvitation(
 
   const { token } = body as { token?: unknown };
 
-  const fields: Record<string, string[]> = {};
-  if (typeof token !== "string" || !TOKEN_RE.test(token)) {
-    fields.token = ["A valid invitation token is required"];
+  if (token === undefined) {
+    return validationError(requestId, { token: ["An invitation token is required"] });
   }
-  if (Object.keys(fields).length > 0) {
-    return validationError(requestId, fields);
+  // Not told apart from one that is used, over or cancelled.
+  if (typeof token !== "string" || !TOKEN_RE.test(token)) {
+    return errorResponse("not_found", "Invitation not found", 404, requestId);
   }
 
-  const validToken = token as string;
+  const validToken = token;
 
   if (!deps && !env.PLATFORM_DB) {
     return errorResponse("internal_error", "Database not configured", 503, requestId);
@@ -197,8 +198,8 @@ export async function handleAcceptInvitation(
       // redaction-safe, code-controlled fields are forwarded; the raw
       // token only ever appears on the inbound request and is hashed
       // before any persistence.
-      const enqueueFn = deps?.enqueueNotification ?? enqueueNotification;
-      await enqueueFn(
+      const enqueueFn = isSoloMode(env) ? null : (deps?.enqueueNotification ?? enqueueNotification);
+      await enqueueFn?.(
         env,
         {
           internalActor: "membership-worker",

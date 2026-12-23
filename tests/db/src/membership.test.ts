@@ -768,7 +768,7 @@ describe("MembershipRepository", () => {
       expect(queries[0]!.text).toContain("token_hash = $1");
       expect(queries[1]!.text).toContain("UPDATE membership_organization_invitations");
       expect(queries[1]!.text).toContain("org_id = $3");
-      expect(queries[1]!.text).toContain("email_lower = $4");
+      expect(queries[1]!.text).toContain("email_lower IN ('', $4)");
       expect(queries[1]!.text).toContain("expires_at > $2");
       expect(queries[2]!.text).toContain("INSERT INTO membership_organization_members");
       expect(queries[3]!.text).toContain("INSERT INTO membership_role_assignments");

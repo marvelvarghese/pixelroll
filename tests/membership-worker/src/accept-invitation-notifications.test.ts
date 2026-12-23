@@ -357,7 +357,8 @@ describe("accept-invitation → notifications-worker wire (Task 0089)", () => {
       },
     );
 
-    expect(response.status).toBe(422);
+    // The same answer as for one that is used, over or cancelled.
+    expect(response.status).toBe(404);
     expect(recorder.calls).toHaveLength(0);
   });
 

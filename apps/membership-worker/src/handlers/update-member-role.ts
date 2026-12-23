@@ -8,6 +8,7 @@ import { createEventsRepository } from "@saas/db/events";
 import { ORGANIZATION_ROLES } from "@saas/contracts/membership";
 import { authorizeViaPolicy } from "../policy-client.js";
 import { successResponse, errorResponse, validationError } from "../http.js";
+import { mayChange, mayGive } from "../roles.js";
 import { parseOrgPublicId, parseMemberPublicId, memberPublicId } from "../ids.js";
 
 export interface UpdateMemberRoleDeps {
@@ -91,6 +92,17 @@ export async function handleUpdateMemberRole(
 
     if (!authResult.allow) {
       return errorResponse("not_found", "Organization not found", 404, requestId);
+    }
+
+    const found = await repo.getMemberById(orgUuid, memberUuid);
+    if (found.ok) {
+      const theirs = await repo.listRoleAssignments(orgUuid, found.value.subjectId);
+      if (!theirs.ok) {
+        return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
+      }
+      if (!mayGive(rolesResult.value, role) || !mayChange(rolesResult.value, theirs.value)) {
+        return errorResponse("forbidden", "You cannot give a role above your own, nor change somebody above you", 403, requestId);
+      }
     }
 
     const now = deps?.now ? deps.now() : new Date();

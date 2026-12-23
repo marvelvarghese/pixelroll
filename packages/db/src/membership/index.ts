@@ -8,6 +8,7 @@ export type {
   CreateInvitationInput,
   CreateRoleAssignmentInput,
   AcceptInvitationInput,
+  PreviewInvitationInput,
   BootstrapOrganizationInput,
   MembershipRepository,
   MembershipResult,

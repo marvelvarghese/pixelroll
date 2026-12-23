@@ -50,6 +50,7 @@ import type { Env } from "./env.js";
 export type RouteFamily =
   | "auth"
   | "org"
+  | "invite"
   | "project"
   | "config"
   | "webhooks"
@@ -109,6 +110,11 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   org: {
     identity: { limit: 60, windowSec: 60 },
     org: { limit: 300, windowSec: 60 },
+  },
+  // Looking at or taking an invitation: a person does it once, not in a loop.
+  invite: {
+    identity: { limit: 10, windowSec: 60 },
+    org: { limit: 60, windowSec: 60 },
   },
   project: {
     identity: { limit: 60, windowSec: 60 },

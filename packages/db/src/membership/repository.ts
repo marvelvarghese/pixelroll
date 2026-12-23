@@ -1,6 +1,7 @@
 import { executeBatch, type SqlExecutor } from "../d1/executor.js";
 import type {
   AcceptInvitationInput,
+  PreviewInvitationInput,
   BootstrapOrganizationInput,
   CreateInvitationInput,
   CreateOrganizationInput,
@@ -95,6 +96,15 @@ function safeError(message: string, cause?: unknown): MembershipResult<never> {
   return { ok: false, error: { kind: "internal", message } };
 }
 
+
+const IS_OWNER = "r.role = 'owner' AND r.scope_kind = 'organization' AND r.revoked_at IS NULL";
+/** Somebody else owns the organization too. */
+const otherOwner = (org: string, subject: string): string =>
+  `EXISTS (SELECT 1 FROM membership_role_assignments r INNER JOIN membership_organization_members n ON n.org_id = r.org_id AND n.subject_id = r.subject_id AND n.status = 'active'
+           WHERE r.org_id = ${org} AND r.subject_id <> ${subject} AND ${IS_OWNER})`;
+/** Whoever made an invitation could still make it today: they have not been removed, nor lost the role it takes. */
+const INVITER_MAY = `EXISTS (SELECT 1 FROM membership_role_assignments r WHERE r.org_id = membership_organization_invitations.org_id AND r.subject_id = membership_organization_invitations.invited_by
+  AND r.scope_kind = 'organization' AND r.revoked_at IS NULL AND (r.role = 'owner' OR (r.role = 'admin' AND membership_organization_invitations.role <> 'owner')))`;
 
 export function createMembershipRepository(executor: SqlExecutor): MembershipRepository {
   return {
@@ -368,17 +378,32 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
 
     async removeMember(orgId: string, memberId: string, updatedAt: Date): Promise<MembershipResult<OrganizationMember>> {
       try {
-        const result = await executor.execute<Record<string, unknown>>(
-          `UPDATE membership_organization_members
-           SET status = 'removed', updated_at = $3
-           WHERE org_id = $1 AND id = $2 AND status = 'active'
-           RETURNING *`,
-          [orgId, memberId, updatedAt.toISOString()],
-        );
-        if (result.rowCount === 0) {
+        // One batch: whoever is removed has no role left, whatever else fails.
+        // The last owner stays, also when two owners leave at the same moment.
+        const at = updatedAt.toISOString();
+        const [result] = await executeBatch(executor, [
+          {
+            text: `UPDATE membership_organization_members
+                   SET status = 'removed', updated_at = $3
+                   WHERE org_id = $1 AND id = $2 AND status = 'active'
+                     AND (NOT EXISTS (SELECT 1 FROM membership_role_assignments r WHERE r.org_id = $1 AND r.subject_id = membership_organization_members.subject_id AND ${IS_OWNER})
+                          OR ${otherOwner("$1", "membership_organization_members.subject_id")})
+                   RETURNING *`,
+            params: [orgId, memberId, at],
+          },
+          {
+            text: `UPDATE membership_role_assignments
+                   SET revoked_at = $3
+                   WHERE org_id = $1 AND revoked_at IS NULL
+                     AND subject_id = (SELECT subject_id FROM membership_organization_members WHERE org_id = $1 AND id = $2 AND status = 'removed')
+                   RETURNING *`,
+            params: [orgId, memberId, at],
+          },
+        ]);
+        if (!result?.rows[0]) {
           return { ok: false, error: { kind: "not_found" } };
         }
-        return { ok: true, value: mapMember(result.rows[0]!) };
+        return { ok: true, value: mapMember(result.rows[0]) };
       } catch (err) {
         return safeError("Failed to remove member", err);
       }
@@ -523,6 +548,25 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
       }
     },
 
+    async previewInvitation(input: PreviewInvitationInput): Promise<MembershipResult<{ organization: { id: string; name: string; slug: string }; role: string; expiresAt: Date; member: boolean }>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT o.id, o.name, o.slug, membership_organization_invitations.role, membership_organization_invitations.expires_at,
+                  EXISTS (SELECT 1 FROM membership_organization_members m WHERE m.org_id = $2 AND m.subject_id = $4 AND m.status = 'active') AS member
+           FROM membership_organization_invitations
+           INNER JOIN membership_organizations o ON o.id = membership_organization_invitations.org_id
+           WHERE token_hash = $1 AND org_id = $2 AND email_lower IN ('', $3) AND membership_organization_invitations.status = 'pending'
+             AND revoked_at IS NULL AND accepted_at IS NULL AND expires_at > $5 AND ${INVITER_MAY}`,
+          [input.tokenHash, input.orgId, input.emailLower, input.subjectId, input.now.toISOString()],
+        );
+        const row = result.rows[0];
+        if (!row) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: { organization: { id: row.id as string, name: row.name as string, slug: row.slug as string }, role: row.role as string, expiresAt: new Date(row.expires_at as string), member: Number(row.member) === 1 } };
+      } catch (err) {
+        return safeError("Failed to read an invitation", err);
+      }
+    },
+
     async acceptInvitation(input: AcceptInvitationInput): Promise<MembershipResult<{ invitation: OrganizationInvitation; member: OrganizationMember; roleAssignment: RoleAssignment }>> {
       try {
         const checkResult = await executor.execute<Record<string, unknown>>(
@@ -537,7 +581,8 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
         if (inv.orgId !== input.orgId) {
           return { ok: false, error: { kind: "not_found" } };
         }
-        if (inv.emailLower !== input.emailLower) {
+        // An invitation without an address is for whoever has the link.
+        if (inv.emailLower !== "" && inv.emailLower !== input.emailLower) {
           return { ok: false, error: { kind: "not_found" } };
         }
         if (inv.revokedAt !== null) {
@@ -561,15 +606,18 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
           {
             text: `UPDATE membership_organization_invitations
                    SET status = 'accepted', accepted_at = $2
-                   WHERE token_hash = $1 AND org_id = $3 AND email_lower = $4 AND status = 'pending' AND revoked_at IS NULL AND accepted_at IS NULL AND expires_at > $2
+                   WHERE token_hash = $1 AND org_id = $3 AND email_lower IN ('', $4) AND status = 'pending' AND revoked_at IS NULL AND accepted_at IS NULL AND expires_at > $2
+                     AND ${INVITER_MAY}
+                     AND NOT EXISTS (SELECT 1 FROM membership_organization_members m WHERE m.org_id = $3 AND m.subject_id = $5 AND m.status = 'active')
                    RETURNING id, org_id, email, email_lower, role, status, invited_by, expires_at, accepted_at, revoked_at, created_at`,
-            params: [input.tokenHash, acceptedAt, input.orgId, input.emailLower],
+            params: [input.tokenHash, acceptedAt, input.orgId, input.emailLower, input.subjectId],
           },
           {
             text: `INSERT INTO membership_organization_members (id, org_id, subject_id, subject_type, created_at, updated_at)
                    SELECT $1, org_id, $2, $3, $4, $4
                    FROM membership_organization_invitations
                    WHERE token_hash = $5 AND org_id = $6 AND status = 'accepted' AND accepted_at = $4
+                   ON CONFLICT (org_id, subject_id) DO UPDATE SET status = 'active', updated_at = excluded.updated_at
                    RETURNING *`,
             params: [input.memberId, input.subjectId, input.subjectType, acceptedAt, input.tokenHash, input.orgId],
           },
@@ -586,6 +634,9 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
         const memberRow = memberResult?.rows[0];
         const roleRow = roleResult?.rows[0];
         if (!invRow || !memberRow || !roleRow) {
+          // The invitation is still open. Is this person here already?
+          const here = await executor.execute(`SELECT 1 AS yes FROM membership_organization_members WHERE org_id = $1 AND subject_id = $2 AND status = 'active'`, [input.orgId, input.subjectId]);
+          if (here.rows.length > 0) return { ok: false, error: { kind: "conflict", entity: "organization_member" } };
           return { ok: false, error: { kind: "not_found" } };
         }
         return {
@@ -676,6 +727,7 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
           `UPDATE membership_role_assignments
            SET revoked_at = $3
            WHERE org_id = $1 AND id = $2 AND revoked_at IS NULL
+             AND (role <> 'owner' OR scope_kind <> 'organization' OR ${otherOwner("$1", "membership_role_assignments.subject_id")})
            RETURNING *`,
           [orgId, assignmentId, revokedAt.toISOString()],
         );

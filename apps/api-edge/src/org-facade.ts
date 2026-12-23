@@ -11,7 +11,8 @@ const ORG_ROUTES: Record<string, string> = {
 const ORG_ID_RE = /^\/v1\/organizations\/[^/]+$/;
 const ORG_MEMBERS_RE = /^\/v1\/organizations\/[^/]+\/members$/;
 const ORG_MEMBER_ID_RE = /^\/v1\/organizations\/[^/]+\/members\/[^/]+$/;
-const ORG_INVITATIONS_ACCEPT_RE = /^\/v1\/organizations\/[^/]+\/invitations\/accept$/;
+/** What somebody who was invited asks: where it leads, and to be let in. */
+const ORG_INVITATIONS_ACCEPT_RE = /^\/v1\/organizations\/[^/]+\/invitations\/(?:accept|preview)$/;
 const ORG_INVITATIONS_RE = /^\/v1\/organizations\/[^/]+\/invitations$/;
 const ORG_INVITATION_ID_RE = /^\/v1\/organizations\/[^/]+\/invitations\/[^/]+$/;
 const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys$/;
@@ -71,7 +72,7 @@ export async function handleOrgRoute(
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
-  return replayOrExecute(request, requestId, env, "org", async () => {
+  return replayOrExecute(request, requestId, env, ORG_INVITATIONS_ACCEPT_RE.test(pathname) ? "invite" : "org", async () => {
 
     if (!env.IDENTITY_WORKER) {
       return errorResponse(

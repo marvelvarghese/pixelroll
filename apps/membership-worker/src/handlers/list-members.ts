@@ -7,6 +7,7 @@ import { authorizeViaPolicy } from "../policy-client.js";
 import { successResponse, errorResponse, validationError, withTimings } from "../http.js";
 import { parseOrgPublicId, memberPublicId } from "../ids.js";
 import { parsePageParams, encodeCursor } from "../pagination.js";
+import { displayNames } from "../names.js";
 import { createTimings } from "@saas/contracts/timing";
 
 export interface ListMembersDeps {
@@ -14,6 +15,7 @@ export interface ListMembersDeps {
     MembershipRepository,
     "listRoleAssignments" | "listRoleAssignmentsForSubjects" | "listMembersPaged"
   >;
+  displayNames?: (subjectIds: string[]) => Promise<Map<string, string>>;
 }
 
 export async function handleListMembers(
@@ -120,12 +122,15 @@ export async function handleListMembers(
         );
       }
     }
+    const users = items.filter((m) => m.subjectType === "user").map((m) => m.subjectId);
+    const names = deps ? await deps.displayNames?.(users) : await displayNames(executor!, users);
     endEnrich();
 
     const enriched = items.map((member) => ({
       id: memberPublicId(member.id),
       subjectType: member.subjectType,
       subjectId: member.subjectId,
+      displayName: names?.get(member.subjectId) ?? null,
       status: member.status,
       joinedAt: member.createdAt.toISOString(),
       roles: rolesBySubject.get(member.subjectId) ?? [],

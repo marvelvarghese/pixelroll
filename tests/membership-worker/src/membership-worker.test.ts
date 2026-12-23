@@ -163,6 +163,7 @@ function createFakeRepository(): MembershipRepository & { _orgs: Map<string, Org
     async listInvitations() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async listInvitationsPaged() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async revokeInvitation() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
+    async previewInvitation() { return { ok: false as const, error: { kind: "not_found" as const } }; },
     async acceptInvitation() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async createRoleAssignment() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async revokeRoleAssignment() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
@@ -2392,7 +2393,7 @@ describe("invitation administration", () => {
       expect(json.error.code).toBe("bad_request");
     });
 
-    it("returns validation_failed for non-hex token", async () => {
+    it("answers a non-hex token as it does a wrong one", async () => {
       const repo = createAcceptRepo();
       const env: Env = { PLATFORM_DB: {} as D1Database, ENVIRONMENT: "test" };
 
@@ -2402,10 +2403,10 @@ describe("invitation administration", () => {
         { repo, hashToken: async (t: string) => "hashed_" + t, now: () => fixedNowLocal },
       );
 
-      expect(response.status).toBe(422);
+      expect(response.status).toBe(404);
       const json = await response.json() as JsonResp;
-      expect(json.error.code).toBe("validation_failed");
-      expect(json.error.details.fields.token).toBeDefined();
+      expect(json.error.code).toBe("not_found");
+      expect(json.error.message).toBe("Invitation not found");
     });
 
     it("returns validation_failed for missing token field", async () => {
@@ -2423,7 +2424,7 @@ describe("invitation administration", () => {
       expect(json.error.code).toBe("validation_failed");
     });
 
-    it("returns validation_failed for too-short token", async () => {
+    it("answers a too-short token as it does a wrong one", async () => {
       const repo = createAcceptRepo();
       const env: Env = { PLATFORM_DB: {} as D1Database, ENVIRONMENT: "test" };
 
@@ -2433,7 +2434,7 @@ describe("invitation administration", () => {
         { repo, hashToken: async (t: string) => "hashed_" + t, now: () => fixedNowLocal },
       );
 
-      expect(response.status).toBe(422);
+      expect(response.status).toBe(404);
     });
 
     it("returns not_found for invalid public org ID", async () => {

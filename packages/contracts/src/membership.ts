@@ -47,6 +47,8 @@ export interface PublicMember {
   id: string;
   subjectType: string;
   subjectId: string;
+  /** What they call themselves, for other members; null when they gave no name. Never an e-mail address. In the member list only. */
+  displayName?: string | null;
   status: string;
   joinedAt: string;
   roles: PublicMemberRoleAssignment[];
@@ -60,12 +62,14 @@ export const ORGANIZATION_ROLES = ["owner", "admin", "builder", "viewer", "billi
 export type InvitationRole = (typeof ORGANIZATION_ROLES)[number];
 
 export interface CreateInvitationRequest {
-  email: string;
+  /** Only somebody with this address can accept it; left out: whoever has the link. */
+  email?: string;
   role: InvitationRole;
 }
 
 export interface PublicInvitation {
   id: string;
+  /** Empty: for whoever has the link. */
   email: string;
   role: string;
   status: string;
@@ -78,6 +82,8 @@ export interface PublicInvitation {
 
 export interface CreateInvitationResponse {
   invitation: PublicInvitation;
+  /** The secret of the link, where invitations are links: told here and never again, for only its hash is kept. */
+  token?: string;
   delivery?: { mode: string; token: string };
 }
 
@@ -103,6 +109,14 @@ export interface RemoveMemberResponse {
 
 export interface AcceptInvitationRequest {
   token: string;
+}
+
+/** POST …/invitations/preview: what an invitation leads to, for somebody it would let in. */
+export interface PreviewInvitationResponse {
+  organization: { id: string; name: string; slug: string };
+  role: string;
+  expiresAt: string;
+  alreadyMember: boolean;
 }
 
 export interface AcceptInvitationResponse {

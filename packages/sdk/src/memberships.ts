@@ -5,6 +5,7 @@ import type {
   CreateInvitationResponse,
   ListInvitationsResponse,
   ListMembersResponse,
+  PreviewInvitationResponse,
   RemoveMemberResponse,
   RevokeInvitationResponse,
   UpdateMemberRoleRequest,
@@ -138,6 +139,22 @@ export class MembershipsClient {
       {
         method: "POST",
         path: `/v1/organizations/${encodeURIComponent(orgId)}/invitations/accept`,
+        body,
+      },
+      opts,
+    );
+  }
+
+  /** POST …/invitations/preview: where an invitation leads, before taking it. */
+  previewInvitation(
+    orgId: string,
+    body: AcceptInvitationRequest,
+    opts: RequestOptions = {},
+  ): Promise<PreviewInvitationResponse> {
+    return this.transport.request<PreviewInvitationResponse>(
+      {
+        method: "POST",
+        path: `/v1/organizations/${encodeURIComponent(orgId)}/invitations/preview`,
         body,
       },
       opts,

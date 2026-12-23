@@ -13,6 +13,8 @@ import {
 } from "../billing-client.js";
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { parseOrgPublicId, orgPublicId, invitationPublicId, generateInvitationToken } from "../ids.js";
+import { mayGive } from "../roles.js";
+import { isSoloMode } from "../solo-mode.js";
 import { enqueueNotification, buildIdempotencyKey, type EnqueueNotificationResult } from "@saas/notifications-client";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -46,6 +48,12 @@ export interface CreateInvitationDeps {
     },
     request: Parameters<typeof enqueueNotification>[2],
   ) => Promise<EnqueueNotificationResult>;
+}
+
+/** The edge keeps answers for retries; this one holds a secret. */
+function unstored(res: Response): Response {
+  res.headers.set("cache-control", "no-store");
+  return res;
 }
 
 function randomHex(bytes: number): string {
@@ -85,8 +93,9 @@ export async function handleCreateInvitation(
   const { email, role } = body as { email?: unknown; role?: unknown };
 
   const fields: Record<string, string[]> = {};
-  if (typeof email !== "string" || !EMAIL_RE.test(email.trim())) {
-    fields.email = ["A valid email address is required"];
+  // Without an address the invitation is for whoever has the link.
+  if (email !== undefined && email !== null && (typeof email !== "string" || !EMAIL_RE.test(email.trim()))) {
+    fields.email = ["Leave it out, or give a valid email address"];
   }
   if (typeof role !== "string" || !(ORGANIZATION_ROLES as readonly string[]).includes(role)) {
     fields.role = [`Role must be one of: ${ORGANIZATION_ROLES.join(", ")}`];
@@ -95,7 +104,7 @@ export async function handleCreateInvitation(
     return validationError(requestId, fields);
   }
 
-  const validEmail = (email as string).trim();
+  const validEmail = typeof email === "string" ? email.trim() : "";
   const validRole = role as string;
 
   if (!deps && !env.PLATFORM_DB) {
@@ -134,6 +143,10 @@ export async function handleCreateInvitation(
 
     if (!authResult.allow) {
       return errorResponse("not_found", "Organization not found", 404, requestId);
+    }
+
+    if (!mayGive(rolesResult.value, validRole)) {
+      return errorResponse("forbidden", "You cannot invite somebody to a role above your own", 403, requestId);
     }
 
     // ── Billing entitlement gate (Task 0080) ─────────────────────
@@ -261,6 +274,9 @@ export async function handleCreateInvitation(
       };
 
       const isDebug = env.DEBUG_DELIVERY === "true";
+      // Under Solo an invitation is a link its maker sends themselves: no mail
+      // goes to an address somebody typed.
+      const mails = !isDebug && validEmail !== "" && !isSoloMode(env);
 
       // Best-effort: enqueue an `invitation.created` notification AFTER the
       // transaction has committed successfully. A rolled-back invitation
@@ -276,7 +292,7 @@ export async function handleCreateInvitation(
       // redaction-safe, code-controlled fields are forwarded; the raw token
       // remains in the existing `delivery: { mode: "local_debug", token }`
       // response-body path only.
-      if (!isDebug) {
+      if (mails) {
         const enqueueFn = deps?.enqueueNotification ?? enqueueNotification;
         await enqueueFn(
           env,
@@ -318,12 +334,14 @@ export async function handleCreateInvitation(
         );
       }
 
-      const responseData: Record<string, unknown> = { invitation: publicInv };
+      // Under Solo whoever invites sends the link themselves, so this answer tells
+      // its secret, once: what is kept is its hash.
+      const responseData: Record<string, unknown> = { invitation: publicInv, ...(isSoloMode(env) ? { token: rawToken } : {}) };
       if (isDebug) {
         responseData.delivery = { mode: "local_debug", token: rawToken };
       }
 
-      return successResponse(responseData, requestId, 201);
+      return unstored(successResponse(responseData, requestId, 201));
     }
 
     // Non-transactional path (unit tests with injected deps)
@@ -385,12 +403,15 @@ export async function handleCreateInvitation(
     };
 
     const isDebug = env.DEBUG_DELIVERY === "true";
+    // Under Solo an invitation is a link its maker sends themselves: no mail
+    // goes to an address somebody typed.
+    const mails = !isDebug && validEmail !== "" && !isSoloMode(env);
 
     // Deps (non-transactional) path: only enqueue when the caller has
     // explicitly injected a notifications client. The default deps path
     // (older unit tests that predate notifications) MUST NOT attempt an
     // enqueue. DEBUG_DELIVERY short-circuit matches the real path.
-    if (!isDebug && deps?.enqueueNotification) {
+    if (mails && deps?.enqueueNotification) {
       await deps.enqueueNotification(
         env,
         {
@@ -425,12 +446,14 @@ export async function handleCreateInvitation(
       );
     }
 
-    const responseData: Record<string, unknown> = { invitation: publicInv };
+    // Under Solo whoever invites sends the link themselves, so this answer tells
+    // its secret, once: what is kept is its hash.
+    const responseData: Record<string, unknown> = { invitation: publicInv, ...(isSoloMode(env) ? { token: rawToken } : {}) };
     if (isDebug) {
       responseData.delivery = { mode: "local_debug", token: rawToken };
     }
 
-    return successResponse(responseData, requestId, 201);
+    return unstored(successResponse(responseData, requestId, 201));
   } catch {
     return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
   } finally {

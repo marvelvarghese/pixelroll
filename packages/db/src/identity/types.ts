@@ -217,6 +217,8 @@ export interface IdentityRepository {
   createUser(input: CreateUserInput): Promise<IdentityResult<User>>;
   getUserById(id: string): Promise<IdentityResult<User>>;
   getUserByEmail(emailLower: string): Promise<IdentityResult<User>>;
+  /** What people call themselves, by id; never their addresses. Left out: nobody, or no name. */
+  listDisplayNames(ids: string[]): Promise<IdentityResult<Map<string, string>>>;
   updateUserProfile(userId: string, input: UpdateUserProfileInput): Promise<IdentityResult<User>>;
 
   createAuthIdentity(input: CreateAuthIdentityInput): Promise<IdentityResult<AuthIdentity>>;

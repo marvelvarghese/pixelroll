@@ -10,6 +10,7 @@ import { handleCreateInvitation } from "./handlers/create-invitation.js";
 import { handleListInvitations } from "./handlers/list-invitations.js";
 import { handleRevokeInvitation } from "./handlers/revoke-invitation.js";
 import { handleAcceptInvitation } from "./handlers/accept-invitation.js";
+import { handlePreviewInvitation } from "./handlers/preview-invitation.js";
 import { handleAuthorizationContext } from "./handlers/authorization-context.js";
 import { handleSyncAccountChildren } from "./handlers/sync-account-children.js";
 import { handleResolveBillingParent } from "./handlers/resolve-billing-parent.js";
@@ -41,6 +42,7 @@ const ORG_ID_RE = /^\/v1\/organizations\/([^/]+)$/;
 const ORG_MEMBERS_RE = /^\/v1\/organizations\/([^/]+)\/members$/;
 const ORG_MEMBER_ID_RE = /^\/v1\/organizations\/([^/]+)\/members\/([^/]+)$/;
 const ORG_INVITATIONS_ACCEPT_RE = /^\/v1\/organizations\/([^/]+)\/invitations\/accept$/;
+const ORG_INVITATIONS_PREVIEW_RE = /^\/v1\/organizations\/([^/]+)\/invitations\/preview$/;
 const ORG_INVITATIONS_RE = /^\/v1\/organizations\/([^/]+)\/invitations$/;
 const ORG_INVITATION_ID_RE = /^\/v1\/organizations\/([^/]+)\/invitations\/([^/]+)$/;
 const SP_BINDINGS_PATH = "/v1/internal/membership/service-principal-bindings";
@@ -130,6 +132,22 @@ export async function route(request: Request, env: Env): Promise<Response> {
           return errorResponse("unauthenticated", "Authentication required", 401, requestId);
         }
         return handleAcceptInvitation(request, env, requestId, { ...actor, email: actorEmail }, acceptMatch[1]!);
+      }
+      return methodNotAllowed(requestId);
+    }
+
+    const previewMatch = url.pathname.match(ORG_INVITATIONS_PREVIEW_RE);
+    if (previewMatch) {
+      if (request.method === "POST") {
+        const actor = resolveActor(request);
+        if (!actor) {
+          return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+        }
+        const actorEmail = request.headers.get("x-actor-email");
+        if (!actorEmail) {
+          return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+        }
+        return handlePreviewInvitation(request, env, requestId, { ...actor, email: actorEmail }, previewMatch[1]!);
       }
       return methodNotAllowed(requestId);
     }

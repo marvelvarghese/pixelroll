@@ -132,6 +132,14 @@ export interface PagedResult<T> {
   nextCursor: CursorPosition | null;
 }
 
+export interface PreviewInvitationInput {
+  tokenHash: string;
+  orgId: string;
+  emailLower: string;
+  subjectId: string;
+  now: Date;
+}
+
 export interface AcceptInvitationInput {
   tokenHash: string;
   orgId: Uuid;
@@ -168,6 +176,8 @@ export interface MembershipRepository {
   listInvitations(orgId: Uuid): Promise<MembershipResult<OrganizationInvitation[]>>;
   listInvitationsPaged(orgId: Uuid, params: PageQueryParams): Promise<MembershipResult<PagedResult<OrganizationInvitation>>>;
   revokeInvitation(orgId: Uuid, invitationId: string, revokedAt: Date): Promise<MembershipResult<OrganizationInvitation>>;
+  /** What an invitation leads to, for a person it would let in; not_found for every other reason. */
+  previewInvitation(input: PreviewInvitationInput): Promise<MembershipResult<{ organization: { id: string; name: string; slug: string }; role: string; expiresAt: Date; member: boolean }>>;
   acceptInvitation(input: AcceptInvitationInput): Promise<MembershipResult<{ invitation: OrganizationInvitation; member: OrganizationMember; roleAssignment: RoleAssignment }>>;
 
   createRoleAssignment(input: CreateRoleAssignmentInput): Promise<MembershipResult<RoleAssignment>>;
