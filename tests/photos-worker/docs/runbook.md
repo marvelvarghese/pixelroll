@@ -10,6 +10,8 @@
 
 `API_URL=https://… node tests/photos-worker/stage/uploads.mjs [group]` does it for large uploads, the resumable-upload draft and camera folders, and checks that the internal routes are closed to the outside. It changes nothing. On prod, where the test user cannot sign in, `OUTSIDE_ONLY=1` asks only the last.
 
+`API_URL=https://… node tests/photos-worker/stage/imports.mjs [group]` does it for imports: what can be imported from, and every refusal that needs no storage. With `OUTSIDE_ONLY=1` it signs nobody in and asks only that nobody gets in, so it runs on prod too.
+
 `API_URL=https://… node tests/photos-worker/stage/agents.mjs` pairs a real home agent from this machine, adds an empty folder of it as storage where none is connected, removes both and leaves nothing behind. It needs Go. Run it after a deploy of storage-hub-worker or api-edge, and before a release of the agent: nothing else reaches the Workers over HTTPS. `OUTSIDE_ONLY=1` is for prod, as above.
 
 ## Large uploads in Cloudflare's runtime
