@@ -1,6 +1,7 @@
 import type { StorageHealth } from "@saas/contracts/photos";
 import { controlScope, indexScope, pingDb, repairCounts, resolveTenant, viewerOf } from "@saas/photos-db";
 import { requireMember } from "./access.js";
+import { AGENT_SIDE_RE, AGENTS_RE, handleAgents, handleAgentSide } from "./agents.js";
 import { CustodyError, startOAuth } from "./custody.js";
 import { manifest, MANIFESTS } from "./manifests.js";
 import { handleDryRun } from "./dry-run.js";
@@ -102,6 +103,10 @@ export async function route(request: Request, env: Env): Promise<Response> {
     return successResponse({ service: "storage-hub-worker", environment: env.ENVIRONMENT }, requestId);
   }
 
+  // A home agent, which api-edge lets through with nothing but its token.
+  const agent = AGENT_SIDE_RE.exec(url.pathname);
+  if (agent) return handleAgentSide(request, env, agent, requestId);
+
   // Callers: api-edge (sets the actor) and photos-worker (identifies itself
   // and has already checked membership). Anything else is refused.
   const actorId = request.headers.get("x-actor-subject-id");
@@ -175,6 +180,14 @@ export async function route(request: Request, env: Env): Promise<Response> {
     const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, dry[1]!, requestId);
     if (denied) return denied;
     return handleDryRun(env, dry[1]!, actorId, await request.json().catch(() => null), requestId);
+  }
+
+  const agents = AGENTS_RE.exec(url.pathname);
+  if (agents && actorId) {
+    const actor = { id: actorId, type: request.headers.get("x-actor-subject-type") ?? "user" };
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, agents[1]!, requestId, request.method === "GET" ? "read" : "manage");
+    if (denied) return denied;
+    return handleAgents(request, env, agents, { ...actor, email: request.headers.get("x-actor-email") || null }, requestId);
   }
 
   for (const [ROUTE_RE, needs, handle] of actorId ? PLACEMENT : []) {

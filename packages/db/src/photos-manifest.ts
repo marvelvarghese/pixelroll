@@ -149,6 +149,13 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "1ec4dac10164240d10b5b81758d091dfc349605a49300ef5517bbdea2de8095e",
       description: "A hostname of its owner's for a virtual Immich server",
     },
+    {
+      id: "photos_control_080_home_agents",
+      context: "photos",
+      path: "photos-control/080_home_agents/up.sql",
+      checksum: "8748bf933cfd949e390648c3fa0602391b6e7e98327b751299df511e6ad60f6e",
+      description: "Home agents: programs people run at home, by the hash of their token, and their one-time pairing codes",
+    },
   ],
 };
 

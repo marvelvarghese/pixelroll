@@ -2,6 +2,7 @@ import type { StorageConnection } from "@saas/contracts/photos";
 import { manifest as platformManifest } from "@saas/db/manifest";
 import { photosControlManifest, photosIndexManifest } from "@saas/db/photos-manifest";
 import { route as photos } from "@photos-worker/router";
+import { AgentSession } from "@storage-hub-worker/agent-session";
 import { ConnectionGovernor } from "@storage-hub-worker/connection-governor";
 import { PlacementKeeper } from "@storage-hub-worker/keeper";
 import { FileIndexer } from "@storage-hub-worker/file-indexer";
@@ -18,6 +19,7 @@ import { fakePCloud } from "../../storage-adapters/src/fakes/pcloud";
 import { fakeWebDav } from "../../storage-adapters/src/fakes/webdav";
 import { fakeS3 } from "../../storage-adapters/src/fakes/s3";
 import { d1 } from "./d1-sqlite";
+import { socketContext } from "./sockets";
 
 // storage-hub-worker as deployed, for tests: the real routers and Durable
 // Object on SQLite, with providers, custody, membership and mail faked. Time is
@@ -70,7 +72,7 @@ export function objects(make: (storage: DurableStorage) => AnyObject) {
         const storage = new DurableStorage();
         all.set(n, { storage, object: make(storage) });
       }
-      return { fetch: (u: string, i?: RequestInit) => all.get(n)!.object.fetch(new Request(u, i)) };
+      return { fetch: (u: string, i?: RequestInit) => all.get(n)!.object.fetch(new Request(u, i?.body instanceof ReadableStream ? ({ ...i, duplex: "half" } as RequestInit) : i)) };
     },
   } as unknown as DurableObjectNamespace;
   /** Runs every alarm that is due; returns how many. */
@@ -168,6 +170,9 @@ export async function hubWorld() {
   const ledgers = objects((storage) => new PoolLedger({ storage } as never, env as never) as unknown as AnyObject);
   env.POOL_LEDGER = ledgers.ns;
 
+  const sessions = objects((storage) => new AgentSession(socketContext(storage) as never, env as never) as unknown as AnyObject);
+  env.AGENT_SESSION = sessions.ns;
+
   /** A connection to another provider, made as if someone had signed in. The fakes for it answer global fetch. */
   const connectTo = async (provider: "dropbox" | "onedrive" | "google-drive" | "box" | "webdav" | "pcloud") => {
     const fakes = { dropbox: () => fakeDropbox({ token: "tok" }), onedrive: () => fakeOneDrive({ token: "tok" }), "google-drive": () => fakeDrive({ token: "tok" }), box: () => fakeBox({ token: "tok" }), webdav: () => fakeWebDav({ user: "me", pass: "pw" }), pcloud: () => fakePCloud({ tokens: ["tok"] }) };
@@ -204,7 +209,7 @@ export async function hubWorld() {
   const events = async (): Promise<{ type: string; actor_id: string; payload: string; org_id: string }[]> =>
     (await (env.PLATFORM_DB as D1Database).prepare("SELECT type, actor_id, payload, org_id FROM events_event_log ORDER BY rowid").all<{ type: string; actor_id: string; payload: string; org_id: string }>()).results;
   const connection = async (id: string): Promise<StorageConnection> => data(await call(`/storage/connections/${id}`));
-  return { env, s3, credentials, call, internal, connect, connectTo, connection, control, tenantId, mail, events, revoked, refuse, governors, indexers, queue, transfers: queue, keepers, uploads, ledgers };
+  return { env, s3, credentials, call, internal, connect, connectTo, connection, control, tenantId, mail, events, revoked, refuse, governors, indexers, queue, transfers: queue, keepers, uploads, ledgers, sessions };
 }
 
 export async function data<T>(r: Response): Promise<T> {
