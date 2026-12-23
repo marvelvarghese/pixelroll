@@ -166,6 +166,8 @@ on(
       if (ids.length === 0) throw new ImmichError(400, "assetIds are required for type INDIVIDUAL");
       what = { assetIds: ids };
     } else throw new ImmichError(400, "type: ALBUM or INDIVIDUAL");
+    // Here it can only be a copy of another link, whose password nobody has: never a new link without one.
+    if (b.password === HIDDEN) throw new ImmichError(400, "password: choose one for this link");
     if (slug && !r.env.IMMICH_LINKS_KEY) throw new ImmichError(400, "This server cannot give links an address of their own");
     if (slug) await freeSlug(r, slug);
     const chosen = { allowDownload: true, showMetadata: true, ...choices(b) };

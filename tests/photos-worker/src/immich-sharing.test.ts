@@ -223,6 +223,10 @@ describe("shared links", () => {
     expect(cookie).toMatch(/; Path=\/s\/home; HttpOnly; Secure; SameSite=Lax$/);
     const headers = { cookie: cookie.split(";")[0]! };
     expect((await nobody(`/shared-links/me?key=${link.key}`, { headers })).status).toBe(200);
+    // What stands for a password is not one for a new link, and does not leave it open either.
+    const before = (await owner<Link[]>("/shared-links")).body.length;
+    const copied = await owner<Msg>("/shared-links", post({ type: "INDIVIDUAL", assetIds: [photo], password: link.password }));
+    expect([copied.status, copied.body.message, (await owner<Link[]>("/shared-links")).body.length]).toEqual([400, "password: choose one for this link", before]);
     // The app sends back what it was shown: that changes nothing. A new password ends every visit.
     await owner(`/shared-links/${link.id}`, { method: "PATCH", body: { password: link.password, description: "Trek" } });
     expect((await nobody(`/shared-links/me?key=${link.key}`, { headers })).status).toBe(200);

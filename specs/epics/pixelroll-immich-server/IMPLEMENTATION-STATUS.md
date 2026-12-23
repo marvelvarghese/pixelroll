@@ -5,11 +5,11 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXK0: the spec | ✅ Shipped 2026-12-21, with the grand epic's PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXK1: virtual servers at full breadth | ⏳ Built; not deployed yet | this PR |
-| PXK2: the Immich surface over the core | ⏳ Built; not deployed yet | |
-| PXK3: sync and multi-device | ⏳ Built; not deployed yet | |
-| PXK4: conformance, flags and version gate | ⏳ Built; not deployed yet | |
-| PXK5: major upgrade playbook | ⏳ Written, and rehearsed without a release candidate | |
+| PXK1: virtual servers at full breadth | ⏳ Built; not deployed yet | [#62](https://github.com/marvelvarghese/pixelroll/pull/62) |
+| PXK2: the Immich surface over the core | ⏳ Built; not deployed yet | this PR |
+| PXK3: sync and multi-device | ⏳ Built; not deployed yet | this PR |
+| PXK4: conformance, flags and version gate | ⏳ Built; not deployed yet | this PR |
+| PXK5: major upgrade playbook | ⏳ Written, and rehearsed without a release candidate | this PR |
 
 ## PXK1 as built
 - **Several servers.** A workspace has up to 20. Its owners and admins make and change them; anyone else sees only the servers they may sign in to, and is told there is no other.
@@ -91,6 +91,8 @@ Each group is translated onto the native API; nothing keeps a second copy of any
 - **`server_paused`** is answered where the platform API is asked to sign someone in to a paused server; the app gets 503.
 - **Errors on the Immich surface are `{ message }`**, as the pinned release answers. PX4 answered an older shape.
 - **An API key's `updatedAt`** is when it was made.
+- **PXK2 to PXK5 are one pull request**, where the plan has one for each task: they share the sync, people and search code, and a part of them alone had never run.
+- **A new shared link with the placeholder for a password** (the dots a link's own password is shown as) is refused. Immich would take the dots as the password.
 
 ## Open and unverified
 - **PXK2 has run only on this machine:** no stage server, no phone, and the local image service returns no real pictures. "A second user sees the shared album in the app and comments" is the owner's to try on two phones.
