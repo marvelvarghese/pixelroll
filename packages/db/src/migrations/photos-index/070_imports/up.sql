@@ -25,6 +25,8 @@ CREATE INDEX IF NOT EXISTS photos_adopted_file_asset ON photos_adopted_file (ten
 --   cursor   JSON: where the phase goes on, and what it counted on the way
 --   run      which Workflow instance may work on it: a newer one ends an older
 --   problem  why it stopped or waits, as a code
+--   credential_ref  where integrations-worker keeps the source's key while it is
+--            needed; the key itself is never here
 CREATE TABLE IF NOT EXISTS photos_import (
   id           TEXT PRIMARY KEY CHECK (id LIKE 'imp\_%' ESCAPE '\'),
   tenant_id    TEXT NOT NULL,
@@ -39,6 +41,7 @@ CREATE TABLE IF NOT EXISTS photos_import (
   run          INTEGER NOT NULL DEFAULT 1,
   waits        INTEGER NOT NULL DEFAULT 0,
   problem      TEXT,
+  credential_ref  TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   finished_at  INTEGER
@@ -50,6 +53,7 @@ CREATE INDEX IF NOT EXISTS photos_import_state ON photos_import (tenant_id, stat
 --   ref      what the source calls it; the same each time it is looked at
 --   reason   why it was not added
 --   detail   JSON: what the source said about it that its file does not
+--   upload_id  the upload a large file is sent in, while that is under way
 CREATE TABLE IF NOT EXISTS photos_import_item (
   tenant_id   TEXT NOT NULL,
   import_id   TEXT NOT NULL,
@@ -61,6 +65,7 @@ CREATE TABLE IF NOT EXISTS photos_import_item (
   asset_id    TEXT,
   attempts    INTEGER NOT NULL DEFAULT 0,
   detail      TEXT CHECK (detail IS NULL OR json_valid(detail)),
+  upload_id   TEXT,
   updated_at  INTEGER NOT NULL,
   PRIMARY KEY (tenant_id, import_id, ref)
 ) WITHOUT ROWID;

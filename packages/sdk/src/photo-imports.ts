@@ -1,4 +1,4 @@
-import type { ImportItem, ImportItemState, NewPhotoImport, PhotoImport } from "@saas/contracts/photos-imports";
+import type { ImmichCheck, ImportItem, ImportItemState, ImportSourceManifest, NewImmichImport, NewPhotoImport, PhotoImport, ResumeImport } from "@saas/contracts/photos-imports";
 
 import type { RequestOptions, Transport } from "./transport.js";
 
@@ -12,7 +12,17 @@ export class PhotoImportsClient {
     return `/v1/organizations/${enc(orgId)}/photos/imports${importId === undefined ? "" : `/${enc(importId)}`}${rest}`;
   }
 
-  /** `kind: "folder"` takes in the photos of a folder on a connection where they are: nothing is moved, and the files stay the person's. */
+  /** What can be imported from, and what each asks for. */
+  sources(orgId: string, opts: RequestOptions = {}): Promise<ImportSourceManifest[]> {
+    return this.transport.request({ method: "GET", path: `${this.at(orgId)}/sources` }, opts);
+  }
+
+  /** Asks an Immich server what is there, before anything is imported. The key is not kept. */
+  check(orgId: string, libraryId: string, source: Pick<NewImmichImport, "kind" | "url" | "apiKey">, opts: RequestOptions = {}): Promise<ImmichCheck> {
+    return this.transport.request({ method: "POST", path: `/v1/organizations/${enc(orgId)}/photos/libraries/${enc(libraryId)}/imports:check`, body: source }, opts);
+  }
+
+  /** `kind: "folder"` takes in the photos of a folder on a connection where they are: nothing is moved, and the files stay the person's. `kind: "immich"` copies a server's photos, with their albums. */
   start(orgId: string, libraryId: string, source: NewPhotoImport, opts: RequestOptions = {}): Promise<PhotoImport> {
     return this.transport.request({ method: "POST", path: `/v1/organizations/${enc(orgId)}/photos/libraries/${enc(libraryId)}/imports`, body: source }, opts);
   }
@@ -36,9 +46,9 @@ export class PhotoImportsClient {
     return this.transport.request({ method: "POST", path: this.at(orgId, importId, ":cancel") }, opts);
   }
 
-  /** Goes on where it stopped, and tries what failed again. */
-  resume(orgId: string, importId: string, opts: RequestOptions = {}): Promise<PhotoImport> {
-    return this.transport.request({ method: "POST", path: this.at(orgId, importId, ":resume") }, opts);
+  /** Goes on where it stopped, and tries what failed again; `key_needed` asks for the server's key once more. */
+  resume(orgId: string, importId: string, body: ResumeImport = {}, opts: RequestOptions = {}): Promise<PhotoImport> {
+    return this.transport.request({ method: "POST", path: this.at(orgId, importId, ":resume"), body }, opts);
   }
 
   /** Puts what it added in the trash, from where it can be taken back for 30 days. */

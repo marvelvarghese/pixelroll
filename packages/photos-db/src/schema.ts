@@ -121,8 +121,11 @@ export const INDEX_TABLES = {
   storage_file: ["tenant_id", "connection_id", "ref", "name", "size_bytes", "checksum", "checksum_kind", "modified_at", "scan"],
   photos_camera_file: ["tenant_id", "folder_id", "ref", "version", "upload_id", "attempts", "retry_at", "at"],
   photos_adopted_file: ["tenant_id", "connection_id", "path", "asset_id", "import_id", "adopted_at"],
-  photos_import: ["id", "tenant_id", "library_id", "user_id", "kind", "source", "options", "state", "phase", "cursor", "run", "waits", "problem", "created_at", "updated_at", "finished_at"],
-  photos_import_item: ["tenant_id", "import_id", "ref", "name", "size_bytes", "state", "reason", "asset_id", "attempts", "detail", "updated_at"],
+  photos_import: ["id", "tenant_id", "library_id", "user_id", "kind", "source", "options", "state", "phase", "cursor", "run", "waits", "problem", "credential_ref", "created_at", "updated_at", "finished_at"],
+  photos_import_item: ["tenant_id", "import_id", "ref", "name", "size_bytes", "state", "reason", "asset_id", "attempts", "detail", "upload_id", "updated_at"],
+  photos_import_set: ["tenant_id", "import_id", "ref", "kind", "name", "description", "next"],
+  photos_import_member: ["tenant_id", "import_id", "set_ref", "item_ref"],
+  photos_import_album: ["tenant_id", "user_id", "ref", "album_id"],
   storage_file_entry: ["id", "tenant_id", "connection_id", "path", "size", "provider_checksum", "mtime", "seen_at"],
 } as const;
 
