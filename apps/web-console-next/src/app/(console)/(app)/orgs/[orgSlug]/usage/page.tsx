@@ -62,7 +62,7 @@ function Inner({ orgId }: { orgId: string }) {
   return (
     <div className="space-y-5">
       <header>
-        <h1 className="text-xl font-semibold tracking-tight">Usage &amp; quota</h1>
+        <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Usage &amp; quota</h1>
         <p className="text-sm text-muted-foreground">
           Metered consumption and quota status for this organization.
         </p>

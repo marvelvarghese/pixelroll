@@ -78,7 +78,7 @@ function Inner({ orgId }: { orgId: string }) {
       />
       <header className="flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">API keys</h1>
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">API keys</h1>
           <p className="text-sm text-muted-foreground">
             Long-lived credentials for service principals. Secrets are shown once at creation.
           </p>

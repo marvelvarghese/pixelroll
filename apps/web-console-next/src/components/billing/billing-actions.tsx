@@ -127,7 +127,7 @@ export function BillingActions({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Manage plan</CardTitle>
+        <CardTitle>Manage plan</CardTitle>
         <CardDescription>Change your plan or update your payment method.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">

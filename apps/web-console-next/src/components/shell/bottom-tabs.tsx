@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { Building2, FolderHeart, FolderKanban, Gauge, HardDrive, House, Images, Search, Settings, User2, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { navSlug } from "@/lib/last-org";
 import { SOLO_MODE } from "@/lib/solo-mode";
 import { isLinkActive } from "./nav-items";
 
@@ -23,7 +24,7 @@ interface Tab {
 export function BottomTabs() {
   const params = useParams<{ orgSlug?: string }>();
   const pathname = usePathname();
-  const orgSlug = params?.orgSlug ?? null;
+  const orgSlug = navSlug(params?.orgSlug);
 
   // Solo suppresses projects and usage (metering) at the edge: no tabs for them.
   const tabs: Tab[] = orgSlug

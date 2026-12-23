@@ -21,9 +21,9 @@ export default function ChangePlanPage() {
             >
               <ArrowLeft className="h-4 w-4" /> Back to Billing
             </Link>
-            <h1 className="text-xl font-semibold tracking-tight">Change plan</h1>
+            <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Change plan</h1>
             <p className="text-sm text-muted-foreground">
-              Pick a new plan for this organization. You can change again at any time.
+              Choose another plan. You can change it again at any time.
             </p>
           </header>
           <ChangePlanCards orgId={org.id} orgSlug={slug} />

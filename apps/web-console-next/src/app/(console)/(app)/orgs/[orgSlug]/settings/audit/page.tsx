@@ -268,7 +268,7 @@ function Inner({ orgId }: { orgId: string }) {
     <div className="space-y-5">
       <header className="flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Audit log</h1>
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Audit log</h1>
           <p className="text-sm text-muted-foreground">
             Immutable record of everything that happened in this organization.
           </p>

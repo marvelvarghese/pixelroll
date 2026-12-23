@@ -104,7 +104,7 @@ function Inner({ orgId, orgSlug, projectSlug }: { orgId: string; orgSlug: string
     <div className="space-y-5">
       <header className="flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
             Environments <span className="text-muted-foreground font-normal">· {project.name}</span>
           </h1>
           <p className="text-sm text-muted-foreground">

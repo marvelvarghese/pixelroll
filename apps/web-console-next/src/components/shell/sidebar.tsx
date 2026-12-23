@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { appConfig } from "@/lib/app-config";
+import { navSlug } from "@/lib/last-org";
 import { useSession } from "@/lib/session";
 import { SOLO_MODE, orgHomePath } from "@/lib/solo-mode";
 import { Mark } from "@/components/brand";
@@ -85,7 +86,7 @@ const ICONS: Record<string, LucideIcon> = {
 export function NavContent({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
   const params = useParams<{ orgSlug?: string; projectSlug?: string }>();
   const pathname = usePathname();
-  const orgSlug = params?.orgSlug ?? null;
+  const orgSlug = navSlug(params?.orgSlug);
 
   const inSettings = !!orgSlug && !!pathname && pathname.startsWith(`/orgs/${orgSlug}/settings`);
 
@@ -192,7 +193,7 @@ export function Sidebar() {
   const params = useParams<{ orgSlug?: string; projectSlug?: string }>();
   const pathname = usePathname();
   const { target } = useSession();
-  const orgSlug = params?.orgSlug ?? null;
+  const orgSlug = navSlug(params?.orgSlug);
   const sections = buildNavSections({ orgSlug, projectSlug: params?.projectSlug ?? null });
   return (
     <aside className="sticky top-0 hidden h-dvh w-24 shrink-0 flex-col items-stretch self-start px-1.5 py-3 md:flex">

@@ -15,6 +15,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../../..");
 /** What each starts from. */
 const SUITES = {
+  site: { PHOTOS: "6" },
+  home: { PHOTOS: "24" },
   storage: { PHOTOS: "6" },
   libraries: { LOCKS: "b2", PHOTOS: "6" },
   photos: { PHOTOS: "40" },

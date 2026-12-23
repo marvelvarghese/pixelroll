@@ -33,5 +33,5 @@ export function orgHomePath(orgSlug: string, soloMode: boolean = SOLO_MODE): str
 }
 
 /** The tenant noun shown in user-facing copy under the active profile. In Solo
- *  the user IS the tenant, so the organization reads as their "Account". */
-export const TENANT_NOUN: string = SOLO_MODE ? "Account" : "Organization";
+ *  it is a workspace, as everywhere else on its pages; "Account" is the person's own. */
+export const TENANT_NOUN: string = SOLO_MODE ? "Workspace" : "Organization";

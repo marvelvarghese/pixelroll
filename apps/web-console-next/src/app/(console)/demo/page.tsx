@@ -116,7 +116,7 @@ export default function DemoPage() {
                           {o.name[0]}
                         </div>
                         <div>
-                          <CardTitle className="text-base">{o.name}</CardTitle>
+                          <CardTitle>{o.name}</CardTitle>
                           <CardDescription className="text-xs">{o.slug}</CardDescription>
                         </div>
                       </div>
@@ -173,7 +173,7 @@ export default function DemoPage() {
             <Section title="Zod-driven create project form">
               <Card className="max-w-md">
                 <CardHeader>
-                  <CardTitle className="text-base">Create project</CardTitle>
+                  <CardTitle>Create project</CardTitle>
                   <CardDescription>Validated by Zod, shape mirrors @saas/contracts.</CardDescription>
                 </CardHeader>
                 <CardContent>

@@ -156,7 +156,7 @@ export function PreconditionInsight({
         </div>
         <div className="flex-1">
           <div className="flex items-center gap-2">
-            <CardTitle className="text-base">{title}</CardTitle>
+            <CardTitle>{title}</CardTitle>
             <Badge variant="outline" className="text-xs ">
               {reason.replace(/_/g, " ")}
             </Badge>

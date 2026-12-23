@@ -55,7 +55,7 @@ function Inner({ orgId }: { orgId: string }) {
         onConfirm={() => (pendingRemove ? removeMember(pendingRemove.id) : undefined)}
       />
       <header>
-        <h1 className="text-xl font-semibold tracking-tight">Members</h1>
+        <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Members</h1>
         <p className="text-sm text-muted-foreground">Users and service principals attached to this organization.</p>
       </header>
 

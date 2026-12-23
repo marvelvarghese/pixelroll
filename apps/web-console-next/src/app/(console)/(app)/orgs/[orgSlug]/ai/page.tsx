@@ -52,7 +52,7 @@ function Inner({ orgId }: { orgId: string }) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">AI</h1>
+        <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">AI</h1>
         <p className="text-sm text-muted-foreground">
           PixelRoll has no AI of its own. Connect a model you trust, then choose what each library uses it for. Nothing is sent anywhere until you do both.
         </p>

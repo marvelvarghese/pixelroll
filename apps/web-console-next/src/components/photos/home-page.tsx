@@ -47,7 +47,9 @@ export function HomePage({ org, slug }: { org: PublicOrganization; slug: string 
   const photos = known({ data: months.data ? months.data.reduce((n, m) => n + m.count, 0) : null, error: months.error });
   const facts = { health: known(health), connections: known(connections), photos };
   const lead = leadOf(facts);
-  const needs = needsOf(connections.data, invitations.data);
+  // What the lead asks for already is not asked for again.
+  const stopped = lead && ["lost", "last_copy", "missing"].includes(lead.kind) ? stoppedOf(connections.data) : undefined;
+  const needs = needsOf(connections.data, invitations.data).filter((n) => !(manage && n.kind === "reconnect" && n.connection.id === stopped?.id));
   const steps = firstSteps({ connections: facts.connections, photos, servers: manage ? known({ data: servers.data?.length ?? null, error: servers.error }) : undefined });
   // What could not be found out is not asked for.
   const open = steps.filter((s) => s.done === false && !skipped.has(s.id));
@@ -64,7 +66,7 @@ export function HomePage({ org, slug }: { org: PublicOrganization; slug: string 
   const partly = [connections.error && "storage", manage && invitations.error && "invitations"].filter(Boolean).join(" and ");
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 sm:space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="min-w-0 break-words text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{org.name}</h1>
         <div className={cn(noStorage && "hidden")}>{upload.button}</div>
@@ -85,7 +87,7 @@ export function HomePage({ org, slug }: { org: PublicOrganization; slug: string 
       ) : (
         <>
           {(needs.length > 0 || partly || (lead && open.length > 0)) && (
-            <section aria-labelledby="needs">
+            <section aria-labelledby="needs" className="!mt-3 sm:!mt-4">
               <h2 id="needs" className="sr-only">Also needs you</h2>
               <ul className="grid gap-x-12 md:grid-cols-2 [&>li]:border-b">
                 {needs.map((n) => (
@@ -158,7 +160,7 @@ function Item({ icon: Icon, tone, title, text, action, href, children }: { icon:
         <p className="break-words font-semibold">{title}</p>
         <p className="break-words text-muted-foreground">{text}</p>
         {(action || children) && (
-          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
             {action && <Link href={href} className="min-h-6 rounded font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{action}</Link>}
             {children}
           </div>
@@ -197,8 +199,10 @@ function words(lead: Lead, h: StorageHealth | null, stopped: StorageConnection |
   }
 }
 
+const stoppedOf = (all: StorageConnection[] | null): StorageConnection | undefined => all?.find((c) => c.breaker !== "closed" && c.breakerReason === "auth" && c.state !== "removed");
+
 function LeadBanner({ lead, health, connections, slug, manage, busy, onAgain }: { lead: Lead; health: StorageHealth | null; connections: StorageConnection[] | null; slug: string; manage: boolean; busy: boolean; onAgain: () => void }) {
-  const stopped = connections?.find((c) => c.breaker !== "closed" && c.breakerReason === "auth" && c.state !== "removed");
+  const stopped = stoppedOf(connections);
   const { title, text, tone } = words(lead, health, stopped);
   const at = `/orgs/${slug}/storage`;
   const act = lead.kind === "unknown" ? null : lead.kind === "one_copy" ? (manage ? { label: "Add a backup", href: `${at}/new` } : null) : lead.kind === "ok" ? { label: "See the details", href: `${at}/health` } : stopped && manage ? { label: `Reconnect ${stopped.label}`, href: `${at}/${stopped.id}` } : { label: "See the details", href: `${at}/health` };

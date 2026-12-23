@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { PageHeader } from "@/components/photos/page-parts";
 import { useParams } from "next/navigation";
-import { BellRing } from "lucide-react";
 import type { NotificationCategory } from "@saas/contracts/notifications";
 import { OrgScope } from "@/components/shell/org-scope";
 import { Card, CardContent } from "@/components/ui/card";
@@ -68,16 +68,7 @@ function Inner({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-5">
-      <header>
-        <div className="flex items-center gap-2">
-          <BellRing className="h-5 w-5 text-muted-foreground" />
-          <h1 className="text-xl font-semibold tracking-tight">Notifications</h1>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Which categories of email you receive for this organization. Applies to your account
-          only.
-        </p>
-      </header>
+      <PageHeader title="Notifications" description="Which emails you get about this workspace. They are for you only." />
 
       {prefs.loading || profile.loading ? (
         <Card>

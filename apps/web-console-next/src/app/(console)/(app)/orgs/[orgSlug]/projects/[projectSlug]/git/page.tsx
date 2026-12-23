@@ -126,7 +126,7 @@ function Inner({ orgId, orgSlug, projectSlug }: { orgId: string; orgSlug: string
         <div>
           <div className="flex items-center gap-2">
             <GitBranch className="h-5 w-5 text-muted-foreground" />
-            <h1 className="text-xl font-semibold tracking-tight">Git</h1>
+            <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Git</h1>
           </div>
           <p className="text-sm text-muted-foreground">
             Link repositories to this project and map branches to environments. Pushes and pull
@@ -177,7 +177,7 @@ function Inner({ orgId, orgSlug, projectSlug }: { orgId: string; orgSlug: string
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Linked repositories</CardTitle>
+            <CardTitle>Linked repositories</CardTitle>
             <CardDescription>
               Branch → environment mappings resolve which environment an event belongs to.
             </CardDescription>

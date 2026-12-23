@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { SOLO_MODE, TENANT_NOUN } from "@/lib/solo-mode";
+import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { useParams } from "next/navigation";
 import { Receipt, ExternalLink } from "lucide-react";
 import { OrgScope } from "@/components/shell/org-scope";
@@ -29,10 +31,7 @@ function Inner({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-xl font-semibold tracking-tight">Billing</h1>
-        <p className="text-sm text-muted-foreground">Plan, entitlements, and invoices for this organization.</p>
-      </header>
+      <PageHeader title="Billing" description={`The plan of this ${TENANT_NOUN.toLowerCase()}, what it includes, and invoices.`} />
 
       {/* Plan / customer */}
       {summary.loading ? (
@@ -48,12 +47,7 @@ function Inner({ orgId }: { orgId: string }) {
             resource="billing"
           />
         ) : (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-destructive-text">{summary.error.code}</CardTitle>
-              <CardDescription>{summary.error.message}</CardDescription>
-            </CardHeader>
-          </Card>
+          <LoadError what="the plan" error={summary.error} onRetry={summary.reload} />
         )
       ) : summary.data ? (
         (() => {
@@ -70,7 +64,7 @@ function Inner({ orgId }: { orgId: string }) {
               <CardHeader>
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <CardTitle className="text-base">{plan ? plan.name : "No active plan"}</CardTitle>
+                    <CardTitle>{plan ? plan.name : "No active plan"}</CardTitle>
                     <CardDescription>{plan ? planPriceLabel(plan) : "No active subscription"}</CardDescription>
                   </div>
                   {sub ? <Badge variant={statusVariant(sub.status)}>{sub.status}</Badge> : null}
@@ -88,7 +82,7 @@ function Inner({ orgId }: { orgId: string }) {
                 </div>
                 {nextCharge ? (
                   <p className="text-xs text-muted-foreground">
-                    Estimated — applicable taxes are calculated at billing.
+                    An estimate. Taxes are added when it is billed.
                   </p>
                 ) : null}
               </CardContent>
@@ -114,9 +108,7 @@ function Inner({ orgId }: { orgId: string }) {
 
       {/* Entitlements */}
       <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-muted-foreground">
-          Entitlements
-        </h2>
+        <h2 className="text-xl font-semibold tracking-tight">What the plan includes</h2>
         {ents.loading ? (
           <Skeleton className="h-32 w-full" />
         ) : ents.error ? (
@@ -126,65 +118,31 @@ function Inner({ orgId }: { orgId: string }) {
               resource="entitlement"
             />
           ) : (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-destructive-text text-sm">{ents.error.code}</CardTitle>
-                <CardDescription>{ents.error.message}</CardDescription>
-              </CardHeader>
-            </Card>
+            <LoadError what="what the plan includes" error={ents.error} onRetry={ents.reload} />
           )
         ) : !ents.data || ents.data.entitlements.length === 0 ? (
-          <EmptyState icon={Receipt} title="No entitlements" description="No entitlement records configured." />
+          <EmptyState icon={Receipt} title="Nothing is listed for this plan" />
         ) : (
-          <Card>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Key</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Enabled</TableHead>
-                  <TableHead>Limit</TableHead>
-                  <TableHead>Source</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {ents.data.entitlements.map((e) => (
-                  <TableRow key={e.id}>
-                    <TableCell className="font-mono text-xs">{e.entitlementKey}</TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">{e.valueType}</Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={e.enabled ? "success" : "destructive"}>
-                        {e.enabled ? "yes" : "no"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{e.limitValue === null ? "unlimited" : e.limitValue}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline">{e.source}</Badge>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
+          <dl className="divide-y border-y text-sm">
+            {ents.data.entitlements.filter((e) => entitlementLabel(e.entitlementKey) !== null).map((e) => (
+              <div key={e.id} className="flex items-baseline justify-between gap-4 py-3">
+                <dt className="min-w-0 break-words">{entitlementLabel(e.entitlementKey)}</dt>
+                <dd className="shrink-0 font-semibold">{e.valueType === "quantity" && e.enabled ? (e.limitValue === null ? "No limit" : e.limitValue.toLocaleString("en-US")) : e.enabled ? "Yes" : "No"}</dd>
+              </div>
+            ))}
+          </dl>
         )}
       </section>
 
       {/* Invoices */}
       <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-muted-foreground">Invoices</h2>
+        <h2 className="text-xl font-semibold tracking-tight">Invoices</h2>
         {inv.loading ? (
           <Skeleton className="h-24 w-full" />
         ) : inv.error ? (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-destructive-text text-sm">{inv.error.code}</CardTitle>
-              <CardDescription>{inv.error.message}</CardDescription>
-            </CardHeader>
-          </Card>
+          <LoadError what="the invoices" error={inv.error} onRetry={inv.reload} />
         ) : !inv.data || inv.data.invoices.length === 0 ? (
-          <EmptyState icon={Receipt} title="No invoices" description="Invoices will appear here after first billing cycle." />
+          <EmptyState icon={Receipt} title="No invoices" description="They show here once something has been billed." />
         ) : (
           <Card>
             <Table>
@@ -239,6 +197,15 @@ function Inner({ orgId }: { orgId: string }) {
   );
 }
 
+/** What a plan's line is called; null for what this profile has no use for (projects and the like answer 404 at the edge). */
+function entitlementLabel(key: string): string | null {
+  const people: Record<string, string> = { "limit.members": "People in the workspace", "feature.custom_domains": "Domains of your own" };
+  if (people[key]) return people[key];
+  if (SOLO_MODE && ["limit.projects", "limit.environments", "limit.organizations", "feature.multi_org"].includes(key)) return null;
+  const words = key.replace(/^(limit|feature)\./, "").replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
@@ -266,7 +233,7 @@ function formatMoney(cents: number | null, currency: string): string {
 
 /** Plan price with interval, e.g. "$20.00 / month". Free/contact tiers read plainly. */
 function planPriceLabel(plan: { priceAmountCents: number | null; priceCurrency: string; billingInterval: string }): string {
-  if (plan.billingInterval === "none") return "Custom — contact sales";
+  if (plan.billingInterval === "none") return "Ask us for a price";
   if (!plan.priceAmountCents) return "Free";
   const per = plan.billingInterval === "year" ? "year" : "month";
   return `${formatMoney(plan.priceAmountCents, plan.priceCurrency)} / ${per}`;

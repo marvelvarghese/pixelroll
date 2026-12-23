@@ -24,9 +24,9 @@ async function invite(page, { role = "Member", email } = {}) {
   return link;
 }
 async function signIn(page, email) {
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("button", { name: "Send code" }).click();
-  await page.getByLabel("Verification code").fill("123456");
+  await page.getByRole("textbox", { name: "Email address" }).fill(email);
+  await page.getByRole("button", { name: "Email me a code" }).click();
+  await page.getByLabel("Code from the email").fill("123456");
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
@@ -53,14 +53,15 @@ test("somebody without an account opens the link, signs up, joins, and can go be
   await guest.getByLabel("Your name").fill("Mira");
   await guest.getByRole("button", { name: "Join", exact: true }).click();
   await guest.waitForURL(`${AT}/home`);
-  await guest.getByText("No photos yet").waitFor();
+  // Storage is there already; photos of their own are not.
+  await guest.getByRole("heading", { name: "Your photos will be here", exact: true }).waitFor();
   const secret = link.split(".").at(-1);
   assert.deepEqual(asked.filter((u) => u.includes(secret)), []);
 
   await guest.getByRole("button", { name: "Workspace: Menon family" }).click();
   await guest.getByRole("menuitem", { name: /mira Your own/ }).click();
   await guest.waitForURL(/\/orgs\/personal-usr-/);
-  await guest.getByText("First, connect your storage").waitFor();
+  await guest.getByRole("heading", { name: "Your photos will be here. Start with storage" }).waitFor();
 
   await page.reload();
   await page.getByText("Mira", { exact: true }).first().waitFor();

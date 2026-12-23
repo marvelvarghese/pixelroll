@@ -110,3 +110,8 @@ export async function resolvePostAuthDestination(client: PostAuthClient): Promis
   }
   return defaultOrgDestination(readLastOrgSlug());
 }
+
+/** The workspace the navigation is about: the one in the address, else, as on one's account, the last one. */
+export function navSlug(fromAddress: string | null | undefined): string | null {
+  return fromAddress ?? (SOLO_MODE ? readLastOrgSlug() : null);
+}

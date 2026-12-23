@@ -69,7 +69,7 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 max-w-2xl">
-          <h1 className="text-2xl font-semibold tracking-tight">Immich servers</h1>
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Immich servers</h1>
           <p className="text-sm text-muted-foreground">Use the official Immich app with your PixelRoll photos. Each server has its own address, libraries and people; the photos stay where they are.</p>
         </div>
         {manager && servers !== null && servers.length > 0 && !form && <Button onClick={() => setForm(newServerForm(libraries, me))}>Create server</Button>}

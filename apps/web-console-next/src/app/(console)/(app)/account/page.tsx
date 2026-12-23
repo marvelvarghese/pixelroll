@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { useRouter } from "next/navigation";
 import { LogOut, User2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -78,10 +79,7 @@ export default function AccountPage() {
 
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="text-xl font-semibold tracking-tight">Account</h1>
-        <p className="text-sm text-muted-foreground">Manage your profile and session.</p>
-      </header>
+      <PageHeader title="Account" description="Who you are here, and where you are signed in." />
 
       <AccountTabs active="profile" />
 
@@ -94,18 +92,13 @@ export default function AccountPage() {
           </CardContent>
         </Card>
       ) : error ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-destructive-text">Failed to load profile</CardTitle>
-            <CardDescription>{error}</CardDescription>
-          </CardHeader>
-        </Card>
+        <LoadError what="your profile" error={{ code: "internal_error", message: error }} onRetry={() => window.location.reload()} />
       ) : user ? (
         <>
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Profile</CardTitle>
-              <CardDescription>Your identity across every organization.</CardDescription>
+              <CardTitle>Profile</CardTitle>
+              <CardDescription>Others in your workspaces see your name. They do not see your email address.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex items-center gap-3">
@@ -123,11 +116,11 @@ export default function AccountPage() {
                   <Label htmlFor="email">Email</Label>
                   <Input id="email" value={user.email} disabled />
                   <p className="text-xs text-muted-foreground">
-                    Email changes aren&apos;t available from the console yet.
+                    It cannot be changed here yet.
                   </p>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="displayName">Display name</Label>
+                  <Label htmlFor="displayName">Name</Label>
                   <Input
                     id="displayName"
                     value={name}
@@ -169,8 +162,8 @@ export default function AccountPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Session</CardTitle>
-              <CardDescription>Sign out of the console on this device.</CardDescription>
+              <CardTitle>Session</CardTitle>
+              <CardDescription>Signing out ends the session on this device.</CardDescription>
             </CardHeader>
             <CardContent>
               <Button variant="outline" onClick={() => void signOut()}>

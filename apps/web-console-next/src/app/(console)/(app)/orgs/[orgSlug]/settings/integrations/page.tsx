@@ -103,7 +103,7 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
       <header>
         <div className="flex items-center gap-2">
           <Plug className="h-5 w-5 text-muted-foreground" />
-          <h1 className="text-xl font-semibold tracking-tight">Integrations</h1>
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Integrations</h1>
         </div>
         <p className="text-sm text-muted-foreground">
           Connect external providers to this organization. Repositories link to projects from each
@@ -127,7 +127,7 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
               <Github className="h-5 w-5" />
             </div>
             <div>
-              <CardTitle className="text-base">GitHub</CardTitle>
+              <CardTitle>GitHub</CardTitle>
               <CardDescription>
                 Install the GitHub App to react to pushes and pull requests, link repositories to
                 projects, and act on GitHub without storing credentials.

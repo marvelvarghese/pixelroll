@@ -75,7 +75,7 @@ function SignInFirst() {
     <Card>
       <CardContent className="space-y-4 pt-6 text-center">
         <Users className="mx-auto h-8 w-8 text-primary" aria-hidden />
-        <h1 className="text-xl font-semibold tracking-tight">You have been invited</h1>
+        <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">You have been invited</h1>
         <p className="text-sm text-muted-foreground">Sign in to see who is waiting for you. If you are new here, that makes your account.</p>
         <Button className="h-11 w-full" onClick={() => router.push("/login")}>
           Sign in or sign up

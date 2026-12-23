@@ -182,7 +182,7 @@ export function CreateOrgFlow({
       )}
 
       <header className="mt-3">
-        <h1 className="text-2xl font-semibold tracking-tight">
+        <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
           {mode === "parent" ? "Create your organization" : "Add a new organization"}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">

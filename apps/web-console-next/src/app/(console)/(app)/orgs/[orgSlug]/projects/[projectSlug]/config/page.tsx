@@ -46,7 +46,7 @@ function Inner({ orgId, projectSlug }: { orgId: string; projectSlug: string }) {
       <header>
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="h-5 w-5 text-muted-foreground" />
-          <h1 className="text-xl font-semibold tracking-tight">Config · {project.name}</h1>
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Config · {project.name}</h1>
         </div>
         <p className="text-sm text-muted-foreground">
           Project-scoped settings, feature flags, and secrets. Environment scope lives on each

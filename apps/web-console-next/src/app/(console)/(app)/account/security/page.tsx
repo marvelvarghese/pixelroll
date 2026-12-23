@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
+import { LoadError, PageHeader } from "@/components/photos/page-parts";
 import { ShieldCheck } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -68,18 +69,15 @@ export default function AccountSecurityPage() {
 
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="text-xl font-semibold tracking-tight">Account</h1>
-        <p className="text-sm text-muted-foreground">Manage your profile and session.</p>
-      </header>
+      <PageHeader title="Account" description="Who you are here, and where you are signed in." />
 
       <AccountTabs active="security" />
 
       <header>
-        <h2 className="text-base font-semibold tracking-tight">Security activity</h2>
+        <h2 className="text-xl font-semibold tracking-tight">Security activity</h2>
         <p className="text-sm text-muted-foreground">
-          Recent authentication and session events on your account, newest
-          first. Sensitive material (codes, tokens, hashes) is never shown.
+          Signing in and out of your account, the newest first. Something you do not
+          recognise may be somebody else.
         </p>
       </header>
 
@@ -92,17 +90,12 @@ export default function AccountSecurityPage() {
           </CardContent>
         </Card>
       ) : error ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-destructive-text">{error.code}</CardTitle>
-            <CardDescription>{error.message}</CardDescription>
-          </CardHeader>
-        </Card>
+        <LoadError what="what happened on your account" error={error} onRetry={() => void loadFirstPage()} />
       ) : rows.length === 0 ? (
         <EmptyState
           icon={ShieldCheck}
-          title="No security activity"
-          description="Sign-ins, session changes, and other account security events will surface here as they happen."
+          title="Nothing yet"
+          description="When somebody signs in to your account, it shows here."
         />
       ) : (
         <div className="space-y-2">
@@ -118,8 +111,8 @@ export default function AccountSecurityPage() {
                       {r.badge.label}
                     </Badge>
                   </div>
-                  <div className="text-xs text-muted-foreground font-mono mt-1">
-                    {r.ip} · {r.userAgent}
+                  <div className="mt-1 break-words text-sm text-muted-foreground">
+                    {r.ip}, {r.userAgent}
                   </div>
                 </div>
                 <div className="text-xs text-muted-foreground whitespace-nowrap">

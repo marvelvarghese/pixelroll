@@ -88,7 +88,7 @@ export function Landing({ name, sourceUrl }: { name: string; sourceUrl: string }
           <div className="col-span-4 flex flex-col justify-center px-4 py-8 [grid-row:3] sm:px-8 lg:col-start-3 lg:row-span-3 lg:row-start-2 lg:px-[3.2vw] lg:py-4 lg:[grid-row:2/span_3]">
             <h1 className="text-[clamp(2.2rem,4.5vw,4.6rem)] font-bold leading-none tracking-tight">All your photos, on storage that is yours</h1>
             <p className="mt-4 max-w-xl text-pretty text-base sm:text-lg lg:mt-[1.4vw] xl:text-xl">One timeline for the photos you add, with the files on your own cloud drive, bucket or server. Give {name} a second place and it keeps each photo in both, checks them every week and repairs what is damaged.</p>
-            <div className="mt-6 flex flex-wrap gap-3 max-sm:[&>a]:flex-1 lg:mt-[1.8vw]">
+            <div className="mt-6 flex flex-wrap gap-3 max-sm:gap-2 max-sm:[&>a]:flex-auto max-sm:[&>a]:whitespace-nowrap max-sm:[&>a]:px-3 lg:mt-[1.8vw]">
               <a href="/login?new" className={solid}>
                 Create an account
               </a>

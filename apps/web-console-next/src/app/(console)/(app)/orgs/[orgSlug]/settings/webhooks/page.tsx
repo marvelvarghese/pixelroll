@@ -45,7 +45,7 @@ function Inner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
     <div className="space-y-5">
       <header className="flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Webhooks</h1>
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Webhooks</h1>
           <p className="text-sm text-muted-foreground">
             Endpoints that receive signed event deliveries from this organization.
             Open an endpoint to inspect its signing-secret version or rotate it.

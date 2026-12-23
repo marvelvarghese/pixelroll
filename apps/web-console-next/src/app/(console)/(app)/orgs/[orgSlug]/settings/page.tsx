@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { PageHeader } from "@/components/photos/page-parts";
 import { useParams } from "next/navigation";
 import { OrgScope } from "@/components/shell/org-scope";
 import { Button } from "@/components/ui/button";
@@ -22,18 +23,19 @@ function Inner({ org }: { org: { id: string; name: string; slug: string } }) {
   const nounLower = noun.toLowerCase();
   return (
     <div className="space-y-6">
+      <PageHeader title="General" description={`What this ${nounLower} is called, and how it is told from others.`} />
       <SettingsCard
-        title={`${noun} Name`}
-        description={`This is your ${nounLower}'s visible name within ${appConfig().productName}.`}
-        footerHint={`Renaming an ${nounLower} isn't available from the console yet.`}
+        title={`${noun} name`}
+        description={`What everyone in this ${nounLower} sees it called.`}
+        footerHint={`A ${nounLower} cannot be renamed here yet.`}
       >
         <Input value={org.name} disabled className="max-w-md" aria-label={`${noun} name`} />
       </SettingsCard>
 
       <SettingsCard
-        title={`${noun} Slug`}
-        description={`This is your ${nounLower}'s URL namespace on ${appConfig().productName}. It identifies your ${nounLower} across the console and the API.`}
-        footerHint="Used in console URLs and API requests."
+        title="Address"
+        description={`The part of the address that stands for this ${nounLower}.`}
+        footerHint="It is in links to this workspace, and in requests to the API."
         footerAction={<CopyButton value={org.slug} />}
       >
         <div className="flex max-w-md items-stretch overflow-hidden rounded-md border bg-muted/40">
@@ -51,8 +53,8 @@ function Inner({ org }: { org: { id: string; name: string; slug: string } }) {
 
       <SettingsCard
         title={`${noun} ID`}
-        description={`Use this identifier when contacting support or making API requests on behalf of this ${nounLower}.`}
-        footerHint={`A unique, stable identifier for this ${nounLower}.`}
+        description={`For the API, and when you ask for help with this ${nounLower}.`}
+        footerHint="It never changes."
         footerAction={<CopyButton value={org.id} />}
       >
         <Input value={org.id} disabled className="max-w-md font-mono text-xs" aria-label={`${noun} ID`} />
@@ -60,9 +62,9 @@ function Inner({ org }: { org: { id: string; name: string; slug: string } }) {
 
       <SettingsCard
         tone="danger"
-        title={`Delete ${noun}`}
-        description={`Permanently remove this ${nounLower} along with its data. This action cannot be undone.`}
-        footerHint={`${noun} deletion is handled by support to protect against accidental, irreversible data loss.`}
+        title={`Delete this ${nounLower}`}
+        description={`This removes the ${nounLower} and everything ${appConfig().productName} knows about its photos. It cannot be undone.`}
+        footerHint={`It is done by support, so that it does not happen by accident.`}
         footerAction={
           <Button variant="outline" size="sm" disabled>
             Delete…

@@ -63,12 +63,12 @@ function Inner({
     <div className="space-y-5">
       <header className="flex items-center gap-2">
         <Boxes className="h-5 w-5 text-muted-foreground" />
-        <h1 className="text-xl font-semibold tracking-tight">{env.name}</h1>
+        <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{env.name}</h1>
         <Badge variant={env.status === "active" ? "success" : "secondary"}>{env.status}</Badge>
       </header>
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Identity</CardTitle>
+          <CardTitle>Identity</CardTitle>
         </CardHeader>
         <CardContent>
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">

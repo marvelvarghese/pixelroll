@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -18,7 +17,6 @@ export default function AppError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  const router = useRouter();
   React.useEffect(() => {
     // Surface for diagnostics; the boundary already prevents the crash.
     console.error("App segment error:", error);
@@ -31,9 +29,9 @@ export default function AppError({
           <AlertTriangle className="h-5 w-5" />
         </div>
         <div className="space-y-1">
-          <h1 className="text-lg font-semibold tracking-tight">Something went wrong</h1>
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Something went wrong</h1>
           <p className="text-sm text-muted-foreground">
-            This page hit an unexpected error. You can retry, or head back to your organizations.
+            This page stopped working. Your photos are not affected. Try again, or go back to the start.
           </p>
           {error.digest && (
             <p className="pt-1 font-mono text-xs text-muted-foreground">ref: {error.digest}</p>
@@ -43,7 +41,7 @@ export default function AppError({
           <Button variant="outline" onClick={() => reset()}>
             Try again
           </Button>
-          <Button onClick={() => router.push("/orgs")}>Back to organizations</Button>
+          <Button onClick={() => window.location.assign("/")}>Go to the start</Button>
         </div>
       </div>
     </div>

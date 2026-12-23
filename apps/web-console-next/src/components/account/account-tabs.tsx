@@ -11,13 +11,14 @@ const TABS = [
 /** Sub-navigation shared by the account pages. */
 export function AccountTabs({ active }: { active: "profile" | "security" }) {
   return (
-    <div className="flex items-center gap-1 border-b">
+    <nav aria-label="Account" className="flex items-center gap-1 border-b">
       {TABS.map((t) => (
         <Link
           key={t.key}
           href={t.href}
+          aria-current={t.key === active ? "page" : undefined}
           className={cn(
-            "-mb-px border-b-2 px-3 py-2 text-sm transition-colors",
+            "-mb-px flex min-h-11 items-center border-b-2 px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:min-h-10",
             t.key === active
               ? "border-primary font-medium text-foreground"
               : "border-transparent text-muted-foreground hover:text-foreground",
@@ -26,6 +27,6 @@ export function AccountTabs({ active }: { active: "profile" | "security" }) {
           {t.label}
         </Link>
       ))}
-    </div>
+    </nav>
   );
 }

@@ -33,10 +33,13 @@ function Tile({ orgId, asset, large, href }: { orgId: string; asset: PhotoAsset;
   const bare = useBare(asset);
   const tone = copiesTone(asset.copies);
   return (
-    <Link href={href} aria-label={`${photoName(asset)}${bare ? ", not encrypted" : ""}`} className="relative block h-full w-full overflow-hidden bg-muted outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+    <Link href={href} aria-label={`${photoName(asset)}${tone !== "ok" ? `, ${copiesLabel(asset.copies)}` : ""}${bare ? ", not encrypted" : ""}`} className="relative block h-full w-full overflow-hidden bg-muted outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
       <PhotoImage orgId={orgId} assetId={asset.id} part={large && !asset.playback ? "preview" : "thumbnail"} version={pictureOf(asset)} fileId={asset.encrypted?.fileId} alt="" className="h-full w-full" />
       <span aria-hidden className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex flex-wrap items-center gap-1">
-        {tone !== "ok" && <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", tone === "bad" ? "bg-destructive text-destructive-foreground" : "bg-on-photo text-destructive-on-photo")}>{copiesLabel(asset.copies)}</span>}
+        {tone !== "ok" && <span className={cn("whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold", tone === "bad" ? "bg-destructive text-destructive-foreground" : "bg-on-photo text-destructive-on-photo")}>
+            {asset.copies.verified} of {asset.copies.wanted}
+            <span className={large ? undefined : "max-sm:hidden"}> {asset.copies.wanted === 1 ? "copy" : "copies"}</span>
+          </span>}
         {bare && (
           <span className="rounded-full bg-on-photo p-1 text-ink-on-photo">
             <LockOpen className="h-3 w-3" />
