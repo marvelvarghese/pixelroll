@@ -198,3 +198,23 @@ test("when the API does not answer, the page says so and can be tried again", as
   await tiles(page).first().waitFor();
   await act("state");
 });
+
+test("a press on a photo counts also when its picture comes in between down and up", async () => {
+  const page = await open(browser);
+  let come;
+  const wait = new Promise((r) => (come = r));
+  await page.route(/\/thumbnail/, async (r) => (await wait, r.continue()));
+  await page.goto(`${AT}/photos`);
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
+  const photo = tiles(page).first();
+  await photo.waitFor();
+  assert.equal(await photo.locator("img").count(), 0);
+  const box = await photo.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  come();
+  await photo.locator("img").waitFor();
+  await page.mouse.up();
+  await page.getByRole("region", { name: "Chosen photos" }).getByText("1 photo").waitFor();
+  assert.deepEqual(page.problems, []);
+});

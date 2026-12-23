@@ -113,10 +113,13 @@ test("a large file goes in pieces; cut off by a closed tab, it goes on when it i
 
   const again = await open(browser);
   again.on("request", (r) => /\/content\?offset=/.test(r.url()) && sent.push(Number(new URL(r.url()).searchParams.get("offset"))));
+  let lists = 0;
+  again.on("request", (r) => r.method() === "GET" && /\/photos\/uploads$/.test(r.url()) && lists++);
   await again.goto(`${AT}/photos`);
   const left = again.getByRole("region", { name: "Unfinished uploads" });
   await left.getByRole("paragraph").filter({ hasText: "Long film.png" }).waitFor();
   await settle(again);
+  assert.ok(lists <= 2, `asked ${lists} times`);
   assert.deepEqual(await faults(again), []);
   await Promise.all([again.waitForEvent("filechooser").then((c) => c.setFiles({ name: "Other.png", mimeType: "image/png", buffer: png() })), left.getByRole("button", { name: "Choose the file" }).click()]);
   await again.getByText("That is another file").first().waitFor();

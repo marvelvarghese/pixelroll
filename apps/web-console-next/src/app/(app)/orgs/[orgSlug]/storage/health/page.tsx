@@ -99,7 +99,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
       <Card>
         <CardHeader>
           <CardTitle>Checks of your copies</CardTitle>
-          <CardDescription>Every week PixelRoll asks each service about every copy, and every day it reads a few files in full. What it finds missing or damaged is made again from a good copy.</CardDescription>
+          <CardDescription>Every week PixelRoll asks each service about every copy, and every day it reads a few files in full. A file over 4 GB is not read again: its size and the service&apos;s own checksum are compared. What it finds missing or damaged is made again from a good copy.</CardDescription>
         </CardHeader>
         <CardContent>
           {scrubs.error && !scrubs.data ? (

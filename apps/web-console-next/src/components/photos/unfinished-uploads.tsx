@@ -22,11 +22,14 @@ export function UnfinishedUploads({ orgId }: { orgId: string }) {
   const { toast } = useToast();
   const { going, busy, add } = useUploadsHere();
   const all = usePhotosQuery(orgId, ["library", "unfinished"], () => client.photoUploads.list(orgId), { staleTime: 0, poll: (u) => (u?.length ? 15_000 : false) });
-  const { reload } = all;
+  const reload = React.useRef(all.reload);
+  reload.current = all.reload;
   // One that was going in this tab is over, or was given up.
+  const before = React.useRef(busy);
   React.useEffect(() => {
-    if (!busy) reload();
-  }, [busy, reload]);
+    if (before.current && !busy) reload.current();
+    before.current = busy;
+  }, [busy]);
   const input = React.useRef<HTMLInputElement>(null);
   const [wanted, setWanted] = React.useState<PhotoUpload | null>(null);
   const [asking, setAsking] = React.useState<PhotoUpload | null>(null);
@@ -93,7 +96,7 @@ export function UnfinishedUploads({ orgId }: { orgId: string }) {
         onConfirm={async () => {
           const r = await wrap(() => client.photoUploads.cancel(orgId, asking!.id));
           if (!r.ok) toast({ kind: "error", title: "That did not work", description: photosErrorMessage(r.error.code, "Try again in a moment.") });
-          reload();
+          reload.current();
         }}
       />
     </section>
