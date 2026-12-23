@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AiConnectCard } from "@/components/photos/ai-connect-card";
 import { AiConnectionsCard } from "@/components/photos/ai-connections-card";
 import { AiLibraryCard } from "@/components/photos/ai-library-card";
+import { AiPeopleCard } from "@/components/photos/ai-people-card";
 import { AiResultsCard } from "@/components/photos/ai-results-card";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -62,6 +63,9 @@ function Inner({ orgId }: { orgId: string }) {
         <>
           <AiConnectionsCard orgId={orgId} connections={connections} providers={providers} onSay={say} onChange={load} />
           {connections.length > 0 && libraries.map((l) => <AiLibraryCard key={l.id} orgId={orgId} library={l} connections={connections} onSay={say} />)}
+          {libraries.map((l) => (
+            <AiPeopleCard key={l.id} orgId={orgId} library={l} onSay={say} />
+          ))}
           {libraries.map((l) => (
             <AiResultsCard key={l.id} orgId={orgId} library={l} onSay={say} />
           ))}

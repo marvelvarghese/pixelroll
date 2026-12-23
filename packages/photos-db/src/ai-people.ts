@@ -1,4 +1,5 @@
 import { SHOWABLE } from "./ai-jobs.js";
+import { plain } from "./ai-results.js";
 import { newId } from "./ids.js";
 import { indexDb, type ShardEnv } from "./resolve.js";
 import type { TenantContext } from "./scope.js";
@@ -55,6 +56,10 @@ export interface WaitingFace {
 const FACE = "id, asset_id, image_width, image_height, x1, y1, x2, y2, person_id";
 /** How much two boxes overlap, as a share of both together, before they are the same face. */
 const SAME_FACE = 0.5;
+/** What the ids of new faces start with until those they replace are gone; never seen outside a batch. */
+const NEW = "fac_~";
+const DONE = `SELECT model_id, asset_id, updated_at AS at FROM photos_ai_job WHERE tenant_id = ?1 AND library_id = ?2 AND task = 'faces' AND state = 'done'
+  UNION ALL SELECT model_id, asset_id, created_at FROM photos_face WHERE tenant_id = ?1 AND library_id = ?2`;
 const TICK = "(tenant_id, library_id, entity, entity_id, op, at)";
 
 function overlap(a: FaceRow, b: NewFace, w: number, h: number): number {
@@ -78,36 +83,61 @@ export class AiPeople {
   /**
    * The faces a model found in a photo, in place of those known before. A face
    * in the same spot keeps its id and its person, so names outlive a new model.
-   * Run them in one batch.
+   * Whose it is is read inside the batch, so what someone decides meanwhile
+   * stands. Run them in one batch.
    */
   async saveFacesStatements(v: { libraryId: string; assetId: string; modelId: string; imageWidth: number; imageHeight: number; faces: NewFace[] }, now: number): Promise<D1PreparedStatement[]> {
-    const old = (await this.bind(`SELECT ${FACE}, by_user FROM photos_face WHERE tenant_id = ?1 AND asset_id = ?2`, v.assetId).all<FaceRow & { by_user: number }>()).results;
+    const old = (await this.bind(`SELECT ${FACE} FROM photos_face WHERE tenant_id = ?1 AND asset_id = ?2`, v.assetId).all<FaceRow>()).results;
     const left = new Set(old);
     const rows = v.faces.map((f) => {
-      let best: (FaceRow & { by_user: number }) | null = null;
+      let best: FaceRow | null = null;
       let most = SAME_FACE;
       for (const o of left) {
         const s = overlap(o, f, v.imageWidth, v.imageHeight);
         if (s >= most) [best, most] = [o, s];
       }
       if (best) left.delete(best);
-      return [best?.id ?? newId("fac", now), f.x1, f.y1, f.x2, f.y2, f.score, f.embedding, best?.person_id ?? null, best?.by_user ?? 0];
+      return [best?.id ?? newId("fac", now), f.x1, f.y1, f.x2, f.y2, f.score, f.embedding];
     });
-    const out = [this.bind("DELETE FROM photos_face WHERE tenant_id = ?1 AND asset_id = ?2", v.assetId)];
+    const out: D1PreparedStatement[] = [];
+    const gone = this.bind(`DELETE FROM photos_face WHERE tenant_id = ?1 AND asset_id = ?2 AND id NOT LIKE '${NEW}%'`, v.assetId);
+    if (rows.length === 0) out.push(gone);
     // A hundred faces with embeddings are under 200 KB, far from what one value may hold.
     if (rows.length) {
       out.push(
         this.bind(
           `INSERT INTO photos_face (tenant_id, library_id, asset_id, model_id, image_width, image_height, created_at, id, x1, y1, x2, y2, score, embedding, person_id, by_user)
-           SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4, value ->> 5, value ->> 6, value ->> 7, value ->> 8 FROM json_each(?8)`,
+           SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, '${NEW}' || substr(n.value ->> 0, 5), n.value ->> 1, n.value ->> 2, n.value ->> 3, n.value ->> 4, n.value ->> 5, n.value ->> 6, p.id, coalesce(o.by_user, 0)
+           FROM json_each(?8) n LEFT JOIN photos_face o ON o.id = n.value ->> 0 AND o.tenant_id = ?1 LEFT JOIN photos_person p ON p.id = o.person_id AND p.tenant_id = ?1`,
           v.libraryId, v.assetId, v.modelId, v.imageWidth, v.imageHeight, now, JSON.stringify(rows),
         ),
+        gone,
+        this.bind(`UPDATE photos_face SET id = 'fac_' || substr(id, ${NEW.length + 1}) WHERE tenant_id = ?1 AND asset_id = ?2 AND id LIKE '${NEW}%'`, v.assetId),
         this.tick(v.libraryId, "face", rows.map((r) => String(r[0])), "upsert", now),
       );
     }
     if (left.size) out.push(this.tick(v.libraryId, "face", [...left].map((o) => o.id), "delete", now));
     if (old.length) out.push(...this.tidyStatements(v.libraryId, now));
     return out;
+  }
+
+  /** Put first in a batch, it undoes the whole batch unless all these people are still there. */
+  private thereStatement(libraryId: string, ids: string[]): D1PreparedStatement {
+    return this.bind(
+      "SELECT json(CASE WHEN (SELECT count(*) FROM photos_person WHERE tenant_id = ?1 AND library_id = ?2 AND id IN (SELECT value FROM json_each(?3))) = json_array_length(?3) THEN '1' ELSE 'someone is gone' END)",
+      libraryId, JSON.stringify(ids),
+    );
+  }
+
+  /** Runs a batch about these people; false, and nothing done, when one of them was merged away or deleted meanwhile. */
+  private async ifThere(libraryId: string, ids: string[], statements: D1PreparedStatement[]): Promise<boolean> {
+    try {
+      await this.db.batch([this.thereStatement(libraryId, ids), ...statements]);
+      return true;
+    } catch (err) {
+      if ((await this.peopleById(ids)).length === ids.length) throw err;
+      return false;
+    }
   }
 
   /** Records a change of people or faces, by id. */
@@ -150,10 +180,11 @@ export class AiPeople {
     return (await this.bind("SELECT count(*) AS n FROM photos_face WHERE tenant_id = ?1 AND library_id = ?2 AND placed = 0", libraryId).first<{ n: number }>())?.n ?? 0;
   }
 
-  /** Whose each face is now, by seq. */
+  /** Whose each face is now, by seq. A person who is not there is nobody. */
   async owners(libraryId: string, after: number, limit: number): Promise<{ seq: number; person_id: string | null; by_user: number; q: number }[]> {
     const res = await this.bind(
-      "SELECT seq, person_id, by_user, score * (x2 - x1) * (y2 - y1) AS q FROM photos_face WHERE tenant_id = ?1 AND library_id = ?2 AND seq > ?3 ORDER BY seq LIMIT ?4",
+      `SELECT f.seq, p.id AS person_id, f.by_user, f.score * (f.x2 - f.x1) * (f.y2 - f.y1) AS q FROM photos_face f LEFT JOIN photos_person p ON p.id = f.person_id AND p.tenant_id = ?1
+       WHERE f.tenant_id = ?1 AND f.library_id = ?2 AND f.seq > ?3 ORDER BY f.seq LIMIT ?4`,
       libraryId, after, limit,
     ).all<{ seq: number; person_id: string | null; by_user: number; q: number }>();
     return res.results;
@@ -210,10 +241,10 @@ export class AiPeople {
   /** People with a photo to show, or a name: favourites first, then named, then by how many photos. */
   async people(libraryId: string, opts: { hidden: boolean; limit: number; offset: number; name?: string }): Promise<PersonRow[]> {
     const res = await this.bind(
-      `${this.counted} WHERE p.tenant_id = ?1 AND p.library_id = ?2 AND (?3 = 1 OR p.hidden = 0) AND (?6 IS NULL OR instr(lower(p.name), ?6) > 0)
+      `${this.counted} WHERE p.tenant_id = ?1 AND p.library_id = ?2 AND (?3 = 1 OR p.hidden = 0) AND (?6 IS NULL OR instr(p.name_key, ?6) > 0)
        GROUP BY p.id HAVING n > 0 OR p.name <> ''
        ORDER BY p.favourite DESC, p.name <> '' DESC, n DESC, p.id LIMIT ?4 OFFSET ?5`,
-      libraryId, opts.hidden ? 1 : 0, opts.limit, opts.offset, opts.name ? opts.name.toLowerCase() : null,
+      libraryId, opts.hidden ? 1 : 0, opts.limit, opts.offset, opts.name ? plain(opts.name) : null,
     ).all<PersonRow>();
     return res.results;
   }
@@ -284,8 +315,8 @@ export class AiPeople {
     const id = newId("per", now);
     await this.db.batch([
       this.bind(
-        "INSERT INTO photos_person (tenant_id, library_id, id, name, birth_date, hidden, favourite, color, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
-        libraryId, id, v.name, v.birthDate, v.hidden ? 1 : 0, v.favourite ? 1 : 0, v.color, now,
+        "INSERT INTO photos_person (tenant_id, library_id, id, name, birth_date, hidden, favourite, color, created_at, updated_at, name_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)",
+        libraryId, id, v.name, v.birthDate, v.hidden ? 1 : 0, v.favourite ? 1 : 0, v.color, now, plain(v.name),
       ),
       this.tick(libraryId, "person", [id], "upsert", now),
     ]);
@@ -293,18 +324,19 @@ export class AiPeople {
   }
 
   async update(p: { id: string; library_id: string }, patch: Partial<Record<"name" | "birth_date" | "hidden" | "favourite" | "color" | "cover_face_id", string | number | null>>, now: number): Promise<void> {
-    const keys = Object.keys(patch) as (keyof typeof patch)[];
-    if (keys.length === 0) return;
+    if (Object.keys(patch).length === 0) return;
+    const set: Record<string, string | number | null | undefined> = { ...patch, ...(patch.name === undefined ? {} : { name_key: plain(String(patch.name)) }) };
+    const keys = Object.keys(set);
     await this.db.batch([
-      this.bind(`UPDATE photos_person SET updated_at = ?3, ${keys.map((k, i) => `${k} = ?${i + 4}`).join(", ")} WHERE tenant_id = ?1 AND id = ?2`, p.id, now, ...keys.map((k) => patch[k] ?? null)),
+      this.bind(`UPDATE photos_person SET updated_at = ?3, ${keys.map((k, i) => `${k} = ?${i + 4}`).join(", ")} WHERE tenant_id = ?1 AND id = ?2`, p.id, now, ...keys.map((k) => set[k] ?? null)),
       this.tick(p.library_id, "person", [p.id], "upsert", now),
     ]);
   }
 
-  /** Gives faces to a person, or to nobody, for good: clustering leaves them there. */
-  async assign(libraryId: string, faceIds: string[], personId: string | null, now: number): Promise<void> {
+  /** Gives faces to a person, or to nobody, for good: clustering leaves them there. False when that person is gone. */
+  async assign(libraryId: string, faceIds: string[], personId: string | null, now: number): Promise<boolean> {
     const ids = JSON.stringify(faceIds);
-    await this.db.batch([
+    return this.ifThere(libraryId, personId ? [personId] : [], [
       this.bind("UPDATE photos_face SET person_id = ?4, by_user = 1, placed = 1 WHERE tenant_id = ?1 AND library_id = ?2 AND id IN (SELECT value FROM json_each(?3))", libraryId, ids, personId),
       this.tick(libraryId, "face", faceIds, "upsert", now),
       ...(personId
@@ -320,12 +352,12 @@ export class AiPeople {
     ]);
   }
 
-  /** Moves everything of `from` to `to`. A name or birthday `to` lacks is taken over. */
-  async merge(to: PersonRow, from: PersonRow[], now: number): Promise<void> {
+  /** Moves everything of `from` to `to`. A name or birthday `to` lacks is taken over. False when one of them is gone. */
+  async merge(to: PersonRow, from: PersonRow[], now: number): Promise<boolean> {
     const ids = JSON.stringify(from.map((p) => p.id));
     const named = from.find((p) => p.name);
     const born = from.find((p) => p.birth_date);
-    await this.db.batch([
+    return this.ifThere(to.library_id, [to.id, ...from.map((p) => p.id)], [
       this.bind(
         `REPLACE INTO photos_people_change ${TICK} SELECT ?1, ?2, 'face', id, 'upsert', ?4 FROM photos_face WHERE tenant_id = ?1 AND person_id IN (SELECT value FROM json_each(?3))`,
         to.library_id, ids, now,
@@ -334,8 +366,8 @@ export class AiPeople {
       this.bind("DELETE FROM photos_person WHERE tenant_id = ?1 AND id IN (SELECT value FROM json_each(?2))", ids),
       this.tick(to.library_id, "person", from.map((p) => p.id), "delete", now),
       this.bind(
-        "UPDATE photos_person SET name = CASE WHEN name = '' THEN ?3 ELSE name END, birth_date = coalesce(birth_date, ?4), cover_face_id = coalesce(cover_face_id, ?5), updated_at = ?6 WHERE tenant_id = ?1 AND id = ?2",
-        to.id, named?.name ?? "", born?.birth_date ?? null, from.find((p) => p.cover_face_id)?.cover_face_id ?? null, now,
+        "UPDATE photos_person SET name_key = CASE WHEN name = '' THEN ?7 ELSE name_key END, name = CASE WHEN name = '' THEN ?3 ELSE name END, birth_date = coalesce(birth_date, ?4), cover_face_id = coalesce(cover_face_id, ?5), updated_at = ?6 WHERE tenant_id = ?1 AND id = ?2",
+        to.id, named?.name ?? "", born?.birth_date ?? null, from.find((p) => p.cover_face_id)?.cover_face_id ?? null, now, plain(named?.name ?? ""),
       ),
       this.tick(to.library_id, "person", [to.id], "upsert", now),
     ]);
@@ -353,9 +385,10 @@ export class AiPeople {
 
   // ── results by model, and what is left of deleted photos ──────────────────
 
+  /** By model: the photos it looked at, or that still have faces of its. */
   async models(libraryId: string): Promise<{ model_id: string; n: number; latest: number }[]> {
     const res = await this.bind(
-      "SELECT model_id, count(DISTINCT asset_id) AS n, max(updated_at) AS latest FROM photos_ai_job WHERE tenant_id = ?1 AND library_id = ?2 AND task = 'faces' AND state = 'done' GROUP BY model_id ORDER BY model_id",
+      `SELECT model_id, count(DISTINCT asset_id) AS n, max(at) AS latest FROM (${DONE}) GROUP BY model_id ORDER BY model_id`,
       libraryId,
     ).all<{ model_id: string; n: number; latest: number }>();
     return res.results;
@@ -364,13 +397,20 @@ export class AiPeople {
   /** Deletes the faces one model found, the people nobody is left of, and the record that it did them. Returns the photos it had done. */
   async deleteModel(libraryId: string, modelId: string, now: number): Promise<number> {
     const which = "tenant_id = ?1 AND library_id = ?2 AND model_id = ?3";
-    const res = await this.db.batch([
+    const [had] = await this.db.batch<{ n: number }>([
+      this.bind(`SELECT count(DISTINCT asset_id) AS n FROM (${DONE}) WHERE model_id = ?3`, libraryId, modelId),
       this.bind(`DELETE FROM photos_ai_job WHERE ${which} AND task = 'faces' AND state = 'done'`, libraryId, modelId),
       this.bind(`REPLACE INTO photos_people_change ${TICK} SELECT ?1, ?2, 'face', id, 'delete', ?4 FROM photos_face WHERE ${which}`, libraryId, modelId, now),
       this.bind(`DELETE FROM photos_face WHERE ${which}`, libraryId, modelId),
       ...this.tidyStatements(libraryId, now),
     ]);
-    return res[0]!.meta.changes ?? 0;
+    return had!.results[0]?.n ?? 0;
+  }
+
+  /** Libraries with any face or person. */
+  async libraries(): Promise<string[]> {
+    const res = await this.bind("SELECT library_id FROM photos_face WHERE tenant_id = ?1 UNION SELECT library_id FROM photos_person WHERE tenant_id = ?1").all<{ library_id: string }>();
+    return res.results.map((x) => x.library_id);
   }
 
   async sweep(libraryId: string, now: number): Promise<void> {
