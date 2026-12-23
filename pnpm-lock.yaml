@@ -672,6 +672,10 @@ importers:
         version: 5.9.3
 
   packages/photos-db:
+    dependencies:
+      '@saas/contracts':
+        specifier: workspace:*
+        version: link:../contracts
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^4.20250508.0

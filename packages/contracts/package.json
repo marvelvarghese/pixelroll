@@ -26,6 +26,7 @@
     "./idempotency": "./src/idempotency.ts",
     "./immich-ids": "./src/immich-ids.ts",
     "./photos": "./src/photos.ts",
+    "./photos-ai": "./src/photos-ai.ts",
     "./source": "./src/source.ts"
   },
   "scripts": {

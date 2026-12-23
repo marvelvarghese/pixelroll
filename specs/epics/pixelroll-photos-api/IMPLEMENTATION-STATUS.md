@@ -27,7 +27,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
   - A HEIC motion photo was refused (9516): the picture was cut 8 bytes too late, with the head of the video's box still on it.
   - Seven RAW files from older cameras (Fujifilm SuperCCD, Nikon D1X) stated half their height.
   - A file whose picture could not be made lost its date, place and camera too. It now keeps them.
-  - A fragmented MP4 is refused every time, without a code. It plays from the original and is listed as a failed job; `assets:inspect` now says what the service said, to settle how it should be shown.
+  - A fragmented MP4 is refused every time, without a code. It plays from the original and is listed as a failed job; `assets:inspect` now says what the service said, to settle how it should be shown. The daily retry gives up on it after five tries.
+  - **Photos already stored** with these faults put themselves right: the 04:00 UTC cron runs every photo of the first pipeline, and every RAW read before 24 December 2026, through this one once, a hundred a day for each tenant (`renewOutdated`). Those that failed are among its usual retries.
 
 ## PXA2 as built
 - **Whose photos are whose.** Until now everyone in a workspace saw every photo in it. Now each person has a library of their own, made on their first visit, and sees another's photos only as a member of that library (`PUT …/libraries/{lib}/members/{usr}`), through an album, or as a partner. One SQL condition says so (`packages/photos-db/src/library-access.ts`), and every read that names a photo uses it. Locked photos are their owner's alone.
@@ -66,7 +67,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **A photo stays in the library it was added to.** Someone put out of a library no longer sees their own photos there in their timeline; they can still open them, and `leftBehind` in a search lists them.
 - **The log is never pruned.** `reset` in the feed is ready for when it is.
 - **Memories have no nightly job and no table of their own days.** Computed on request they are right at once after an import, and the query seeks to each day in the timeline's index instead of reading the library.
-- **Photos from before PXA3** have no place name and no folder row until their file is read again. PixelRoll had no users then, so nothing was backfilled.
+- **Photos from before PXA3** get their town, folder and tags from the same daily run that puts older photos right (`renewOutdated`), a hundred a day for each tenant.
 - **An archived photo, and a stack, are the library's**, not each person's: everyone in a shared library sees the same.
 - **Shared links are in the control shard**, not the index shard (design §1): a visitor has only the key, and it has to find the tenant.
 - **A link's key is shown once.** Only its hash is kept (design §1), so a list of links cannot show them again; `:renew` gives a new key.
