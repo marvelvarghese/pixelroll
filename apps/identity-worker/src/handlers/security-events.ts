@@ -5,6 +5,7 @@ import { createSqlExecutor } from "@saas/db/d1";
 import { createIdentityRepository } from "@saas/db/identity";
 import { createAuthService } from "../services/auth.js";
 import { errorResponse, extractBearerToken, validationError } from "../http.js";
+import { parseUserPublicId } from "../ids.js";
 import { parsePageParams, encodeCursor } from "../pagination.js";
 
 /** Secret-bearing metadata keys that must never appear in public responses. */
@@ -112,7 +113,9 @@ export async function handleSecurityEvents(
       return errorResponse(sessionResult.error, sessionResult.message, 401, requestId);
     }
 
-    const userId = sessionResult.user.id;
+    // Events are kept under the id itself, not the public one: asked with that, nobody ever had any.
+    const userId = parseUserPublicId(sessionResult.user.id);
+    if (!userId) return errorResponse("internal_error", "Service unavailable", 503, requestId);
     const { limit, cursor } = pageResult.value;
     const dbCursor = cursor ? { occurredAt: cursor.occurredAt, id: cursor.id } : null;
 
