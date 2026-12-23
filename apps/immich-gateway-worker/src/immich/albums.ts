@@ -1,6 +1,6 @@
 import type { PhotoAlbum, PhotoAsset, SharedLink } from "@saas/contracts/photos";
 import { fromImmichId, toImmichId } from "@saas/contracts/immich-ids";
-import { assetIdsOf, each } from "./assets.js";
+import { assetIdsOf, each, viewAssets } from "./assets.js";
 import { userIdOf, userUuid, type AppUser } from "./auth.js";
 import { signedIn } from "./groups.js";
 import { bodyOf, flag, ImmichError } from "./http.js";
@@ -225,7 +225,8 @@ on(
     const a = await openAlbum(r, u, "albumAsset.delete", "editor");
     const ids = assetIdsOf((await bodyOf(r.request)).ids);
     const removed = new Set<string>();
-    const all = [...new Set(ids)];
+    // One this server does not show is not in the album, as far as it knows.
+    const all = [...(await viewAssets(r, u, [...new Set(ids)])).keys()];
     for (let i = 0; i < all.length; i += 500) (await nativeJson<{ removed: string[] }>(r, u, `/photos/albums/${a.id}/assets:remove`, sending("POST", { assetIds: all.slice(i, i + 500) }))).removed.forEach((x) => removed.add(x));
     return each(ids, removed, () => "not_found", "not_found");
   }),

@@ -94,6 +94,10 @@ describe("albums", () => {
     const album = (await fam<Album>("/albums", post({ albumName: "a", assetIds: [here] }))).body;
     expect((await fam(`/albums/${album.id}/assets`, put({ ids: [there] }))).body).toEqual([{ id: there, success: false, error: "no_permission" }]);
 
+    // In the album from elsewhere, it is still not this server's to take out.
+    await w.native(OWNER, `/albums/${fromImmichId(album.id, "alb")}/assets`, { method: "POST", body: JSON.stringify({ assetIds: [fromImmichId(there, "ast")] }) });
+    expect((await fam(`/albums/${album.id}/assets`, del({ ids: [there] }))).body).toEqual([{ id: there, success: false, error: "not_found" }]);
+
     const link = (await clb<Link>("/shared-links", post({ type: "INDIVIDUAL", assetIds: [there], slug: "club-only" }))).body;
     expect((await w.app<Link>("club", null, `/shared-links/me?key=${link.key}`)).body.assets.map((x) => x.id)).toEqual([there]);
     expect((await fam<Link[]>("/shared-links")).body).toEqual([]);
