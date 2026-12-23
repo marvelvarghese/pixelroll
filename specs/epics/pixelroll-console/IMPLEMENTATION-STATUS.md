@@ -5,11 +5,11 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXC0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXC1 — Storage pages (PXC-1 to PXC-3) | Built; not yet on stage | |
-| PXC2 — Library and policy pages (PXC-4 to PXC-6) | Built; not yet on stage | |
-| PXC-12 — People, invitations, going between workspaces | Built; not yet on stage. Waits for what ends a removed person's access everywhere (PXA, PXK) | |
-| PXC3 — Photos web app (PXC-7 to PXC-9) | Built; not yet on stage | |
-| PXC4 — Accessibility and states (PXC-10, PXC-11) | Built; not yet on stage | |
+| PXC1 — Storage pages (PXC-1 to PXC-3) | ⚠️ Shipped 2026-12-23, on stage and prod; a real connection is the owner's (below) | [#69](https://github.com/marvelvarghese/pixelroll/pull/69) |
+| PXC2 — Library and policy pages (PXC-4 to PXC-6) | ⚠️ Shipped 2026-12-23, on stage and prod; not seen with real storage | [#69](https://github.com/marvelvarghese/pixelroll/pull/69) |
+| PXC-12 — People, invitations, going between workspaces | ⚠️ Shipped 2026-12-23, on stage and prod; removing somebody not seen there (below) | [#69](https://github.com/marvelvarghese/pixelroll/pull/69) |
+| PXC3 — Photos web app (PXC-7 to PXC-9) | ⚠️ Shipped 2026-12-23, on stage and prod; not seen with real photos. PXC-9 (large files in pieces, camera folders) comes with the next pull request | [#69](https://github.com/marvelvarghese/pixelroll/pull/69) |
+| PXC4 — Accessibility and states (PXC-10, PXC-11) | ⚠️ Shipped 2026-12-23, on stage and prod; no screen reader was used | [#69](https://github.com/marvelvarghese/pixelroll/pull/69) |
 | PXC-13 — Locks, pieces and encrypted libraries (for PXP5) | Built; not yet on stage | |
 
 ## As built
@@ -31,6 +31,14 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 
 - **A 100 MB file** was cut off after its first piece by closing the tab, and went on from there in a new one.
 
+## Seen on stage and prod (#69, main 1124924, 2026-12-23)
+- **Logout ends the session on the server.** On stage, against the real identity Worker: the old session answers 401, from the API and from the menu in a browser, and another session of the same person goes on (`tests/web-console-next/stage/people.mjs`).
+- **An invitation, with one person,** on stage: made, listed without its secret, looked at, cancelled, and then it opens nothing. What the Solo profile keeps closed still answers 404.
+- **All 19 pages of a workspace** open on stage, signed in, without an error in the page or a failed request. There is no storage there, so these are mostly the empty states.
+- **The Free plan's six people** are in the test user's workspace on stage, which had the plan before the migration.
+- **On prod**, only what is there without signing in: the sign-in page, an invitation and a shared link that do not work and say so, and the API refusing whoever is not signed in.
+- **The sign-in page was drawn for the wrong environment first:** for a moment prod said "target: stage" and offered a field for a token. That was so before #69 too. It is fixed with PXC-9.
+
 ## Not verified
 - **A real bucket with Object Lock**, and pieces on six real services. Tried on servers in memory, with a lock of two days.
 - **Encryption by somebody from outside.** The cryptography is the SDK's, with its own tests. That no passphrase, key or file name leaves the page was tested on every request of the browser tests. An app that was itself tampered with could still give a key away.
@@ -38,9 +46,11 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **The browser tests do not run in CI.** They need a built console and a browser, which the lanes for tests do not have. Until they do, they are run by hand before a pull request.
 - **No real provider.** Everything above ran against servers in memory.
 - **axe finds part of what WCAG 2.2 AA asks.** Keyboard and focus were tested for the grid, the viewer and the dialogs. No screen reader was used.
-- **Ending access through real bindings.** Membership tells photos and the Immich gateway that someone is gone; that was tested with both in one process, not between deployed Workers.
+- **Ending access through real bindings.** Membership tells photos and the Immich gateway that someone is gone; that was tested with both in one process, not between deployed Workers. It takes a second person on stage, made for the test, as it cannot be undone.
 
 ## Open for the owner
+- **A second test user on stage,** to see that removing somebody ends their access between the deployed Workers. The check is written: `people.mjs` with `GUEST_EMAIL`.
+- **Workspaces with five people instead of six.** One that was made on 2026-12-23 between the migration and the new billing Worker, some minutes, has five. Nobody looked in the databases for such a one.
 - **PXC1 and PXC3 on stage.** Stage has no storage connection. With one: add it from the page, upload, browse and share from the browser, and see each copy listed with its connection and last check.
 - **Time to download after leaving.** There is none now, and no read-only time either. Before leaving, a person is pointed to their library's page, which downloads everything in it; whoever removes somebody is told to let them do that first. A grace period could be added later. The library itself stays on the workspace's storage.
 - **A real screen reader** on the timeline, the viewer and the invitation page.
@@ -76,7 +86,7 @@ The password of a shared link opened a pass that stood in the address of its vid
 ## Departures from the design
 - **The photos web app is part of the console, not an app of its own.** The plan left it open. An own app would need its own address, sign-in for that address (the session belongs to one origin), entries in the edge's CORS and sign-in lists, and another deploy lane, and would share almost every component. The pages are a route group; the two that need no workspace, `/share` and `/join`, are outside it.
 - **People and invitations are new (PXC-12).** The owner asked for families and groups. The Solo profile stays on: only the routes for members and invitations opened, and projects, metering, API keys, webhooks and integrations still answer 404. `specs/profiles/solo-m0.md` has the details.
-- **The Free plan lets in six people, not five.** The owner decided. Migration `260_billing_free_six_people` changes workspaces that have the plan already; overrides, other plans and other numbers stay. A workspace made after the migration ran and before the new billing Worker is live gets five; look for one after the deploy.
+- **The Free plan lets in six people, not five.** The owner decided. Migration `260_billing_free_six_people` changes workspaces that have the plan already; overrides, other plans and other numbers stay. A workspace made after the migration ran and before the new billing Worker is live gets five (open, above).
 - **No email is sent for an invitation.** Whoever invites passes the link on. The answer that makes it has the secret once, only under the Solo profile, and is not stored anywhere.
 - **A place is a name in a list, not a dot on a map.** A map would send where people's private photos were taken to whoever serves its tiles.
 - **The grid is square.** The height of the whole timeline then follows from the number of photos in each month, so it is right before a photo has loaded and the scroll bar does not jump.
