@@ -1,5 +1,5 @@
 import type { LockedFiles } from "@saas/contracts/photos";
-import { aiPeople, aiResults, AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, editingOf, indexScope, listTenantIds, newId, noteMadeStatement, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { aiPeople, aiResults, AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, editingOf, filesLeft, indexScope, type IndexScope, isAdopted, listTenantIds, newId, noteMadeStatement, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
 import { albumAssetId, changes } from "./changes.js";
@@ -146,7 +146,8 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
 
 /**
  * Deletes files that are due, a few at a time; returns how many are left due.
- * A file that a photo names is never deleted, however it came to be here.
+ * A file that a photo names is never deleted, however it came to be here, and
+ * neither is one that was the person's before it was a photo (PXM-1).
  */
 export async function deleteFiles(env: Env, ctx: TenantContext, s: IndexScope, most: number, requestId: string, now = Date.now()): Promise<number> {
   const due = await s.select<{ id: string; connection_id: string; path: string; size_bytes: number; attempts: number; not_before: number }>("photos_file_delete", { not_before: { lte: now }, attempts: { lt: ATTEMPTS } }, { orderBy: [["not_before", "asc"]], limit: most });
@@ -162,7 +163,7 @@ export async function deleteFiles(env: Env, ctx: TenantContext, s: IndexScope, m
       if ((await s.update("photos_file_delete", { id: f.id, not_before: f.not_before }, { attempts: f.attempts + 1, not_before: now + RETRY_MS })) === 0) continue;
       try {
         // A name can be taken again. What a photo now counts on is not deleted for an older one.
-        if ((await s.count("photos_replica", { connection_id: f.connection_id, path: f.path })) === 0) await deleteObject(hub, ctx.tenantId, f.connection_id, f.path, f.size_bytes, requestId);
+        if ((await s.count("photos_replica", { connection_id: f.connection_id, path: f.path })) === 0 && !(await isAdopted(s, f.connection_id, f.path))) await deleteObject(hub, ctx.tenantId, f.connection_id, f.path, f.size_bytes, requestId);
         done.push(f.id);
       } catch (err) {
         const code = err instanceof StorageCallError ? err.code : "upstream_error";
@@ -188,11 +189,13 @@ export async function handleTrashAct(request: Request, env: Env, wait: Wait, org
   if (!assetIds?.length) return errorResponse("validation_failed", `assetIds: 1 to ${most} asset ids`, 400, requestId);
   const inTrash = action !== "trash";
   const rows = (await editableAssets<AssetRow>(env, o.ctx, o.viewer, assetIds)).filter((r) => (r.trashed_at !== null) === inTrash && (action !== "delete" || mayErase(o, r)));
+  // Files that were the person's before they were photos stay on their storage (PXM-1), and they should know.
+  const left = action === "delete" ? await leftOver(o.s, rows.map((r) => r.id)) : {};
   const { result: done, filesLocked } = action === "delete"
     ? await sayingLocked(o.s, rows, () => erase(env, o.ctx, o.s, rows.map((r) => r.id), requestId, undefined, undefined, { filesNow: now }))
     : { result: await move(o, rows, action === "trash") };
   if (action === "delete" && done.length) wait(Promise.all([askKeeper(env, o.ctx, requestId), deleteFiles(env, o.ctx, o.s, 100, requestId)]));
-  return successResponse({ changed: done, refused: assetIds.filter((id) => !done.includes(id)), ...(filesLocked ? { filesLocked } : {}) }, requestId);
+  return successResponse({ changed: done, refused: assetIds.filter((id) => !done.includes(id)), ...(filesLocked ? { filesLocked } : {}), ...left }, requestId);
 }
 
 /**
@@ -239,12 +242,13 @@ export async function handleTrashAll(request: Request, env: Env, wait: Wait, org
   const which = action === "empty" ? { libraryIds: owned, trashed: owned } : { libraryIds: all, trashed: editingOf(o.viewer) };
   const rows = await new AssetQuery(env, o.ctx).page<AssetRow>({ userId: actorId, ...which, shown: true }, { order: "desc", limit: size });
   if (rows.length && action === "restore") await move(o, rows, false);
+  const left = action === "empty" ? await leftOver(o.s, rows.map((r) => r.id)) : {};
   if (rows.length && action === "empty") {
     const { filesLocked } = await sayingLocked(o.s, rows, () => erase(env, o.ctx, o.s, rows.map((r) => r.id), requestId, undefined, undefined, { filesNow: now }));
     if (filesLocked) locked = { filesLocked };
     wait(Promise.all([askKeeper(env, o.ctx, requestId), deleteFiles(env, o.ctx, o.s, 100, requestId)]));
   }
-  return successResponse({ changed: rows.length, more: rows.length === size, ...locked }, requestId);
+  return successResponse({ changed: rows.length, more: rows.length === size, ...locked, ...left }, requestId);
 }
 
 /** Once a day: photos 30 days in the trash are deleted, and files that could not be are tried again. */
@@ -268,4 +272,10 @@ export async function sweepTrash(env: Env, now = Date.now()): Promise<{ photos: 
     files += await deleteFiles(env, ctx, s, 200, requestId, now);
   }
   return { photos, files };
+}
+
+/** How many files of these photos are the person's own and stay where they are (PXM-1); said only where there are any. */
+async function leftOver(s: IndexScope, assetIds: string[]): Promise<{ filesLeft?: number }> {
+  const n = await filesLeft(s, assetIds);
+  return n ? { filesLeft: n } : {};
 }

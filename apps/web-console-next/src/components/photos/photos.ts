@@ -48,7 +48,7 @@ export function totalPhotos(buckets: TimelineBucket[]): number {
 }
 
 /** Names for a provider id, where its manifest is not at hand. */
-export const PROVIDER_NAMES: Record<string, string> = { "s3-compatible": "S3-compatible", "google-drive": "Google Drive", dropbox: "Dropbox", onedrive: "OneDrive", box: "Box", pcloud: "pCloud", "azure-blob": "Azure Blob", webdav: "WebDAV" };
+export const PROVIDER_NAMES: Record<string, string> = { "s3-compatible": "S3-compatible", "google-drive": "Google Drive", dropbox: "Dropbox", onedrive: "OneDrive", box: "Box", pcloud: "pCloud", "azure-blob": "Azure Blob", webdav: "WebDAV", "home-agent": "Folder at home" };
 
 /** The role a new connection gets by default: primary first, then backup. */
 export function defaultRole(existing: StorageConnection[]): StorageConnection["role"] {
@@ -133,6 +133,8 @@ export function keysCredentials(m: StorageProviderManifest, f: KeysForm): { cred
 export function connectionStatus(c: StorageConnection): { label: string; tone: "secondary" | "destructive" | "warning" | "success" } {
   if (c.state === "draining") return { label: "Being emptied", tone: "warning" };
   if (c.state === "paused") return { label: "Paused", tone: "secondary" };
+  // A computer at home is off at times, and its copies wait for it.
+  if (c.agentId && c.breaker !== "closed" && c.breakerReason !== "auth") return { label: "Not connected", tone: "warning" };
   if (c.breaker === "open") return c.breakerReason === "auth" ? { label: "Needs reconnecting", tone: "destructive" } : { label: "Not responding", tone: "destructive" };
   if (c.breaker === "half_open") return { label: "Trying again", tone: "warning" };
   return c.healthScore < 0.6 ? { label: "Unreliable", tone: "warning" } : { label: "Healthy", tone: "success" };
@@ -261,7 +263,8 @@ export const settingsOf = (c: StorageConnection): SettingsForm => ({
   tier: c.tier,
   capGb: c.capBytes === null ? "" : String(Math.round((c.capBytes / GB) * 100) / 100),
   priority: String(c.priority),
-  location: c.failureDomain.location ?? "",
+  // Until somebody says where it is, a folder at home has its agent's id there.
+  location: c.agentId && c.failureDomain.location === `home:${c.agentId}` ? "" : (c.failureDomain.location ?? ""),
 });
 
 /** Only what was changed, or what is wrong with it. */
@@ -340,6 +343,10 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
       return "Another connection already uses that very folder, so a copy there would not be a second one. Choose another folder or service.";
     case "place_unknown":
       return "Another connection does not answer, so PixelRoll cannot tell whether this is the same storage.";
+    case "agent_offline":
+      return "That computer is not connected now. Start the agent there and try again.";
+    case "agent_limit_reached":
+      return "You have paired as many computers as a workspace can have. Revoke one you no longer use.";
     case "pool_in_use":
       return "A policy uses this pool. Change the policy first.";
     case "not_in_album":

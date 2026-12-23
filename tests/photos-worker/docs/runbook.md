@@ -20,6 +20,10 @@
 
 The storage conformance workflow shows how to start the servers. CI does not run this.
 
+## A real home agent
+
+`node tests/photos-worker/e2e/agent.mjs [--case pairing|network|storage|large|ml|video]` builds the agent and runs it as a process against api-edge, storage-hub-worker and photos-worker in workerd: pairing, killing it, a second copy, a cut and a dead line, revoking. `storage` runs the adapters' conformance suite through the agent on a local folder and, where they are installed (`apt-get install samba openssh-server`), on Samba and OpenSSH, then keeps a photo there. `large` moves 2 GB each way and kills the agent in the middle. `ml` finds a face with an Immich machine-learning server that only the agent reaches: a stand-in with a real one's answers, or a real one at `ML_URL` (Immich's `immich-machine-learning` image). `video` generates a video (`VIDEO_MB`, 2048) with ffmpeg, uploads it to a folder at home, has the agent work on it, and kills it half way. It needs Go. CI does not run it.
+
 ## The resumable-upload draft against a server
 
 `tests/photos-worker/interop/resumable.mjs` is a client written from the draft alone. Its first lines show how to point it at a deployed API or at a virtual Immich server. That server needs a connected storage, and the file it sends stays there as a photo.

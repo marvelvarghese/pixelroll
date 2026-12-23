@@ -34,11 +34,12 @@ describe("Integrations Migration Verification", () => {
       "200_integrations_storage_credentials",
       "210_integrations_storage_grants",
       "240_integrations_ai_grants",
+      "280_integrations_import_grants",
     ]);
   });
 
   it("manifest checksums match the on-disk up.sql files", () => {
-    for (const id of ["180_integrations_foundation", "190_integrations_delivery_attribution", "200_integrations_storage_credentials", "210_integrations_storage_grants", "240_integrations_ai_grants"]) {
+    for (const id of ["180_integrations_foundation", "190_integrations_delivery_attribution", "200_integrations_storage_credentials", "210_integrations_storage_grants", "240_integrations_ai_grants", "280_integrations_import_grants"]) {
       const entry = manifest.migrations.find((m) => m.id === id)!;
       const content = readFileSync(resolve(MIGRATIONS_ROOT, entry.path));
       const checksum = createHash("sha256").update(content).digest("hex");

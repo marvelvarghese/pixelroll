@@ -1,0 +1,33 @@
+apiVersion: sourceplane.io/v1
+kind: Component
+metadata:
+  name: agent
+  description: The home agent, a program people run at home so that PixelRoll can use their folders, machine-learning server and ffmpeg without an open port
+spec:
+  # Verified on every change and never deployed: people download and run it.
+  # Releases are made by .github/workflows/agent-release.yml, which only the
+  # repository's owner can start.
+  type: turbo-package
+  lifecycle: production
+  owner: platform
+  docs:
+    overview: docs/overview.md
+    pages:
+      - { path: docs/architecture.md, role: architecture, title: Architecture }
+      - { path: docs/runbook.md, role: runbook, title: Runbook }
+  domain: starter-shared
+  path: apps/agent
+  subscribe:
+    environments:
+      - name: dev
+        profile: quick-check
+  parameters:
+    nodeVersion: "22"
+    pnpmVersion: "10.12.1"
+    preBuildCommand: pnpm exec turbo run test lint --filter=./
+    buildCommand: pnpm exec turbo run build --filter=./
+    typecheckCommand: pnpm exec turbo run typecheck --filter=./
+  labels:
+    team: platform
+    layer: runtime
+    surface: storage

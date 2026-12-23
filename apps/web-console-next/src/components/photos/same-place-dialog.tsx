@@ -18,21 +18,29 @@ export function useAddConnection(orgId: string, { run }: Pick<ReturnType<typeof 
   const add = async (input: CreateConnectionInput) => {
     const r = await run(() => client.photos.addConnection(orgId, input), (c) => `${c.label} is connected.`);
     if (r.ok) return done(r.data);
-    if (r.error.code === "place_unknown") setUnsure({ input, name: /^"(.*?)" does not/.exec(r.error.message)?.[1] ?? "Another connection" });
+    if (r.error.code === "place_unknown") setUnsure({ input, name: silentOne(r.error.message) });
   };
   return {
     add,
-    dialog: (
-      <ConfirmDialog
-        open={unsure !== null}
-        onOpenChange={(on) => !on && setUnsure(null)}
-        title="Is this another place?"
-        description={`${unsure?.name ?? ""} does not answer right now, so PixelRoll cannot tell whether this is the same storage. If it is, a copy here would not be a second one, and you could lose both at once.`}
-        cancelLabel="Not sure"
-        confirmLabel="It is another place"
-        destructive={false}
-        onConfirm={() => add({ ...unsure!.input, separate: true })}
-      />
-    ),
+    dialog: <AnotherPlace name={unsure?.name ?? null} onClose={() => setUnsure(null)} onConfirm={() => add({ ...unsure!.input, separate: true })} />,
   };
+}
+
+/** The connection that did not answer, out of the API's words. */
+export const silentOne = (message: string): string => /^"(.*?)" does not/.exec(message)?.[1] ?? "Another connection";
+
+/** The question itself; open while there is a `name`. */
+export function AnotherPlace({ name, onClose, onConfirm }: { name: string | null; onClose: () => void; onConfirm: () => Promise<void> }) {
+  return (
+    <ConfirmDialog
+      open={name !== null}
+      onOpenChange={(on) => !on && onClose()}
+      title="Is this another place?"
+      description={`${name ?? ""} does not answer right now, so PixelRoll cannot tell whether this is the same storage. If it is, a copy here would not be a second one, and you could lose both at once.`}
+      cancelLabel="Not sure"
+      confirmLabel="It is another place"
+      destructive={false}
+      onConfirm={onConfirm}
+    />
+  );
 }

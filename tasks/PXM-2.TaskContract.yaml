@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXM-2
+  title: "immich-server manifest"
+spec:
+  goal: "A person can name an Immich server and a key, and see what is there before anything is imported."
+  affects:
+    - "apps/photos-worker/**"
+    - "apps/integrations-worker/**"
+    - "packages/sdk/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-import/**"
+    - "tasks/**"
+  doneWhen:
+    - "The manifest says which fields, permissions and choices an Immich server has."
+    - "A check answers the server's version, whose key it is, how much is there, and which permissions the key lacks."
+    - "Only https to a public host name is called, checked before every call, and no redirect is followed."
+    - "The key is encrypted with integrations-worker, erased when the import is over, and in no row, log, event or answer."
+    - "Migration 280_integrations_import_grants is applied on stage and prod."
+  gates: []

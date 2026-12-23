@@ -9,7 +9,7 @@ import type { MediaMetadata } from "./types.js";
 import { applyXmp, Xmp } from "./xmp.js";
 
 export { bytesSource, rangedSource, ReadBudgetError, type ByteSource } from "./source.js";
-export { offsetMinutes } from "./exif.js";
+export { formatOffset, offsetMinutes } from "./exif.js";
 export { iso6709 } from "./quicktime.js";
 export { extensionOf, isRawType, isSupportedType, isVideoType, sniff, typeOf } from "./sniff.js";
 export { tiffOf } from "./raw.js";

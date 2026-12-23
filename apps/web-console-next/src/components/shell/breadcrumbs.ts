@@ -48,14 +48,16 @@ const SEGMENT_LABELS: Record<string, string> = {
   new: "Add storage",
   policies: "Policies",
   libraries: "Libraries",
+  import: "Import",
   apps: "Apps",
   immich: "Immich servers",
   health: "Health",
   pools: "Pools",
+  agents: "Agents",
 };
 
 /** What a page about one thing is called, where its id says nothing to a person; the page has its name. */
-const ID_LABELS: Record<string, string> = { storage: "Connection", policies: "Policy", libraries: "Library", immich: "Server", albums: "Album", memories: "One day" };
+const ID_LABELS: Record<string, string> = { storage: "Connection", policies: "Policy", libraries: "Library", import: "One import", immich: "Server", albums: "Album", memories: "One day" };
 
 /**
  * Segments that carry a dynamic child (a slug/id) we should render as its own

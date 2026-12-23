@@ -2,8 +2,8 @@ export { CONTROL_TABLES, INDEX_TABLES, replicaChecksumKind, TenancyError } from 
 export type { ControlTable, IndexTable, Table } from "./schema.js";
 export { heldBack, TenantScope } from "./scope.js";
 export type { TenantContext, Where, Condition, Scalar, SelectOptions, ControlScope, IndexScope } from "./scope.js";
-export { SHARD_COUNT, controlDb, indexDb, resolveTenant, pickShard, createTenant, controlScope, indexScope, pingDb, contextForTenant, listTenantIds, dueCameraFolders, idleUploads, countConnectionsOf, freeImmichHostname, immichServerByHostname, immichServerBySlug } from "./resolve.js";
-export type { ShardBinding, ShardEnv, TenantRow, ImmichServerRow } from "./resolve.js";
+export { SHARD_COUNT, controlDb, indexDb, resolveTenant, pickShard, createTenant, controlScope, indexScope, pingDb, contextForTenant, listTenantIds, dueCameraFolders, idleUploads, countConnectionsOf, freeImmichHostname, homeAgentIdentity, immichServerByHostname, immichServerBySlug, takeAgentCode } from "./resolve.js";
+export type { ShardBinding, ShardEnv, TenantRow, HomeAgentIdentity, ImmichServerRow } from "./resolve.js";
 export { ulid, newId, bucketOf } from "./ids.js";
 export type { IdPrefix } from "./ids.js";
 export { AiJobs, aiJobs } from "./ai-jobs.js";
@@ -20,6 +20,8 @@ export { Albums, sharedLinkByKey, takeLinkTry, takeLinkUpload } from "./albums.j
 export type { AlbumRole, AlbumRow, SharedLinkRow } from "./albums.js";
 export { AssetQuery, SUGGEST } from "./asset-query.js";
 export type { AssetFilter, AssetPage, PlaceCount, SuggestField } from "./asset-query.js";
+export { adoptedAmong, adoptStatement, filesLeft, isAdopted } from "./adopted.js";
+export { importCounts } from "./imports.js";
 export { trashByConnection, trashStatements } from "./trash.js";
 export type { TrashFile } from "./trash.js";
 export { bytesByConnection, nextTransfer, repairCounts, repairCountsOn } from "./transfers.js";

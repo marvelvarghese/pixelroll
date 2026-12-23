@@ -16,6 +16,7 @@ export const storageTabs = (slug: string): SectionTab[] => {
     { href: `${at}/policies`, label: "Policies" },
     { href: `${at}/pools`, label: "Pools" },
     { href: `${at}/transfers`, label: "Transfers" },
+    { href: `${at}/agents`, label: "Agents" },
   ];
 };
 
@@ -166,18 +167,20 @@ export interface StorageOption {
   name: string;
   provider: StorageProviderManifest;
   preset: string | null;
-  group: "drive" | "cloud" | "own";
+  group: "drive" | "cloud" | "own" | "home";
 }
 export const OPTION_GROUPS: Record<StorageOption["group"], { title: string; help: string }> = {
   drive: { title: "Cloud drives", help: "You sign in there. PixelRoll never sees your password." },
   cloud: { title: "Cloud storage", help: "A bucket you rent, connected with a key." },
   own: { title: "Your own server", help: "Reachable from the internet over https." },
+  home: { title: "At home", help: "A computer or NAS that the internet cannot reach, through the PixelRoll agent on it." },
 };
 const OWN = new Set(["minio", "garage", "ceph", "other", "nextcloud", "owncloud", "synology"]);
 
 export function storageOptions(providers: StorageProviderManifest[]): StorageOption[] {
   return providers.flatMap((p): StorageOption[] => {
     if (p.connect === "oauth") return [{ id: p.id, name: p.displayName, provider: p, preset: null, group: "drive" }];
+    if (p.connect === "agent") return [{ id: p.id, name: p.displayName, provider: p, preset: null, group: "home" }];
     if (p.presets.length === 0) return [{ id: p.id, name: p.displayName, provider: p, preset: null, group: "own" }];
     return p.presets.map((x) => ({
       id: `${p.id}.${x.id}`,

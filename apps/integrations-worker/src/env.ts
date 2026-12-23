@@ -32,6 +32,9 @@ export interface Env {
   /** Google OAuth client for Google Drive connections (per environment). */
   GOOGLE_DRIVE_CLIENT_ID?: string;
   GOOGLE_DRIVE_CLIENT_SECRET?: string;
+  /** Google OAuth client for choosing photos in Google Photos. */
+  GOOGLE_PHOTOS_CLIENT_ID?: string;
+  GOOGLE_PHOTOS_CLIENT_SECRET?: string;
   /** Dropbox app registered with App folder access. */
   DROPBOX_CLIENT_ID?: string;
   DROPBOX_CLIENT_SECRET?: string;

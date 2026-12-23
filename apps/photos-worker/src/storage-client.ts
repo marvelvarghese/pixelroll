@@ -5,6 +5,7 @@ export interface StoredObject {
   providerChecksum: string | null;
   checksumKind: "md5" | "etag" | "sha256" | "sha1" | "content_hash" | "quickxor";
   sizeBytes: number;
+  modifiedAt?: number | null;
 }
 
 /** How urgent a call is: a person is waiting (the default), a copy is being repaired, or it can wait. */
@@ -94,10 +95,10 @@ export interface PlacementFacts {
 }
 
 /** Places and writes an asset's original copies (storage-hub chooses where). */
-export async function storeOriginal(hub: Fetcher, tenantId: string, assetId: string, key: string, body: Uint8Array, contentType: string, facts: PlacementFacts, requestId: string): Promise<StoreResult> {
+export async function storeOriginal(hub: Fetcher, tenantId: string, assetId: string, key: string, body: Uint8Array, contentType: string, facts: PlacementFacts, requestId: string, priority?: StoragePriority): Promise<StoreResult> {
   const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/assets/${assetId}:store?key=${encodeURIComponent(key)}&facts=${encodeURIComponent(JSON.stringify(facts))}`, {
     method: "POST",
-    headers: headers(requestId, { "content-type": contentType }),
+    headers: headers(requestId, { "content-type": contentType, ...pace(priority) }),
     body: new Uint8Array(body),
   });
   if (res.status === 502) return ((await res.json()) as { data: StoreResult }).data;
@@ -109,6 +110,21 @@ export async function storeOriginal(hub: Fetcher, tenantId: string, assetId: str
 export async function deleteObject(hub: Fetcher, tenantId: string, connectionId: string, path: string, size: number, requestId: string): Promise<void> {
   const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/objects?path=${encodeURIComponent(path)}&size=${size}`, { method: "DELETE", headers: headers(requestId, pace("background")) });
   if (!res.ok) await fail(res);
+}
+
+/** Is the file index of a connection as the connection was at `since`? With `start`, it is asked to look. */
+export async function lookAtFiles(hub: Fetcher, tenantId: string, connectionId: string, since: number, start: boolean, requestId: string): Promise<{ ready: boolean; error: string | null }> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/files:look`, { method: "POST", headers: headers(requestId, { "content-type": "application/json" }), body: JSON.stringify({ since, start }) });
+  if (!res.ok) return fail(res);
+  return ((await res.json()) as { data: { ready: boolean; error: string | null } }).data;
+}
+
+/** What a file on a connection is, read to its end; or where to go on, for a very large one. */
+export type Digest = { more: Record<string, unknown> } | { file: StoredObject; sha1: string; sha256: string };
+export async function digestObject(hub: Fetcher, tenantId: string, connectionId: string, path: string, more: Record<string, unknown> | null, requestId: string): Promise<Digest> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/objects:digest`, { method: "POST", headers: headers(requestId, { "content-type": "application/json" }), body: JSON.stringify({ path, more }) });
+  if (!res.ok) return fail(res);
+  return ((await res.json()) as { data: Digest }).data;
 }
 
 /** A large upload, as storage-hub's session has it (upload-session.ts there). */

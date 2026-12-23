@@ -52,7 +52,7 @@ async function ask(env: Env, tenantId: string, uploadId: string, op: UploadOp | 
 async function open(request: Request, env: Env, tenantId: string, uploadId: string, requestId: string): Promise<Response> {
   const ctx = await contextForTenant(env, tenantId, "internal:photos-worker");
   if (!ctx) return errorResponse("tenant_not_found", "No such tenant", 404, requestId);
-  const b = ((await request.json().catch(() => null)) ?? {}) as { assetId?: unknown; key?: unknown; sizeBytes?: unknown; contentType?: unknown; origin?: unknown; facts?: unknown; source?: { connectionId?: unknown; ref?: unknown } };
+  const b = ((await request.json().catch(() => null)) ?? {}) as { assetId?: unknown; key?: unknown; sizeBytes?: unknown; contentType?: unknown; origin?: unknown; facts?: unknown; source?: { connectionId?: unknown; ref?: unknown }; background?: unknown };
   const { assetId, key, sizeBytes, contentType, origin, source } = b;
   if (typeof assetId !== "string" || typeof key !== "string" || !KEY_RE.test(key) || key.includes("..") || !Number.isSafeInteger(sizeBytes) || (sizeBytes as number) < 1 || typeof contentType !== "string") {
     return errorResponse("validation_failed", "{assetId, key, sizeBytes, contentType}", 400, requestId);
@@ -89,7 +89,7 @@ async function open(request: Request, env: Env, tenantId: string, uploadId: stri
       refused ??= full();
       continue;
     }
-    const out = await ask(env, tenantId, uploadId, { op: "open", who: { tenantId, connectionId }, key, sizeBytes: bytes, contentType, reservationId, ...(typeof origin === "string" ? { origin } : {}), ...(source ? { source: { connectionId: source.connectionId as string, ref: source.ref as string } } : {}) }, requestId);
+    const out = await ask(env, tenantId, uploadId, { op: "open", who: { tenantId, connectionId }, key, sizeBytes: bytes, contentType, reservationId, ...(typeof origin === "string" ? { origin } : {}), ...(source ? { source: { connectionId: source.connectionId as string, ref: source.ref as string } } : {}), ...(b.background === true ? { background: true } : {}) }, requestId);
     if (!(out instanceof Response)) return successResponse({ ...out.data, connectionId, wanted, ...(by.lock ? { lock: true as const } : {}), ...(by.erasure ? { shards: true as const } : {}) } satisfies OpenedUpload, requestId, 201);
     if (ledger && reservationId) await ledger.call({ op: "release", reservationId }).catch(() => undefined);
     refused = out;

@@ -71,7 +71,7 @@ describe("Photos in the sidebar", () => {
     const s = buildNavSections({ orgSlug: "acme" }, solo);
     expect(s[0]!.id).toBe("photos");
     expect(s[0]!.links[0]!.href).toBe("/orgs/acme/photos");
-    expect(s[1]!.links.map((l) => l.href)).toEqual(["/orgs/acme/people", "/orgs/acme/libraries", "/orgs/acme/storage", "/orgs/acme/ai", "/orgs/acme/apps"]);
+    expect(s[1]!.links.map((l) => l.href)).toEqual(["/orgs/acme/people", "/orgs/acme/libraries", "/orgs/acme/import", "/orgs/acme/storage", "/orgs/acme/ai", "/orgs/acme/apps"]);
   });
 });
 

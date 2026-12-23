@@ -25,6 +25,8 @@ export const CONTROL_TABLES = {
     "failure_domain", "tier", "health_score", "breaker", "quota_used", "quota_total", "quota_read_at", "state",
     "created_at", "updated_at",
   ],
+  home_agent: ["id", "tenant_id", "name", "token_hash", "state", "version", "system", "abilities", "last_seen_at", "created_by", "created_at", "updated_at"],
+  home_agent_code: ["code_hash", "tenant_id", "name", "created_by", "expires_at", "created_at"],
   storage_connection_probe: ["id", "tenant_id", "connection_id", "kind", "ok", "latency_ms", "error", "at"],
   storage_connection_health: ["connection_id", "tenant_id", "created_by", "alert_email", "breaker_reason", "tripped_at", "latency_ms", "checked_at", "updated_at"],
   storage_pool: ["id", "tenant_id", "name", "strategy", "created_at"],
@@ -122,6 +124,13 @@ export const INDEX_TABLES = {
   photos_device_cursor: ["tenant_id", "user_id", "device_id", "stream_type", "cursor", "acked_at"],
   storage_file: ["tenant_id", "connection_id", "ref", "name", "size_bytes", "checksum", "checksum_kind", "modified_at", "scan"],
   photos_camera_file: ["tenant_id", "folder_id", "ref", "version", "upload_id", "attempts", "retry_at", "at"],
+  photos_adopted_file: ["tenant_id", "connection_id", "path", "asset_id", "import_id", "adopted_at"],
+  photos_import: ["id", "tenant_id", "library_id", "user_id", "kind", "source", "options", "state", "phase", "cursor", "run", "waits", "problem", "credential_ref", "created_at", "updated_at", "finished_at"],
+  photos_import_item: ["tenant_id", "import_id", "ref", "name", "size_bytes", "state", "reason", "asset_id", "attempts", "detail", "upload_id", "updated_at"],
+  photos_import_set: ["tenant_id", "import_id", "ref", "kind", "name", "description", "next"],
+  photos_import_member: ["tenant_id", "import_id", "set_ref", "item_ref"],
+  photos_import_file: ["tenant_id", "import_id", "part_of", "dir", "name", "zip", "at", "packed", "size", "method", "crc"],
+  photos_import_album: ["tenant_id", "user_id", "ref", "album_id"],
   storage_file_entry: ["id", "tenant_id", "connection_id", "path", "size", "provider_checksum", "mtime", "seen_at"],
 } as const;
 

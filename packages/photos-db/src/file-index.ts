@@ -107,6 +107,21 @@ export class FileIndex {
     return res.results.map((r) => ({ ref: r.ref, name: r.name, sizeBytes: r.size_bytes, checksum: r.checksum, checksumKind: r.checksum_kind, modifiedAt: r.modified_at, version: r.version, uploadId: r.upload_id, attempts: r.attempts ?? 0 }));
   }
 
+  /** Every file under a folder (its name with the last slash; "" for all), by name, after the last one of the page before. */
+  async under(folder: string, after: { name: string; ref: string } | null, limit: number): Promise<IndexedFile[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new TenancyError("limit must be 1..1000");
+    const res = await this.bind(
+      `SELECT ref, name, size_bytes, checksum, checksum_kind, modified_at FROM storage_file
+       WHERE ${MINE} AND name >= ?3 AND name < ?4 AND (name, ref) > (?5, ?6) ORDER BY name, ref LIMIT ?7`,
+      folder,
+      folder + TOP,
+      after?.name ?? "",
+      after?.ref ?? "",
+      limit,
+    ).all<{ ref: string; name: string; size_bytes: number; checksum: string | null; checksum_kind: string; modified_at: number | null }>();
+    return res.results.map((r) => ({ ref: r.ref, name: r.name, sizeBytes: r.size_bytes, checksum: r.checksum, checksumKind: r.checksum_kind, modifiedAt: r.modified_at }));
+  }
+
   /**
    * What is directly in a folder, by name: `prefix` is the folder with its last
    * slash, "" for the root, and can go on with the start of a name. A folder

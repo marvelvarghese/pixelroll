@@ -142,6 +142,28 @@ export async function countConnectionsOf(env: ShardEnv, actorId: string): Promis
   return row?.n ?? 0;
 }
 
+export interface HomeAgentIdentity {
+  id: string;
+  tenantId: string;
+  tokenHash: string;
+}
+
+/**
+ * Who an agent is, by the id in its token: whose it is and the hash the whole
+ * token must have. Only for checking that token, before anything is known
+ * about the caller. A revoked agent is not there.
+ */
+export async function homeAgentIdentity(env: ShardEnv, agentId: string): Promise<HomeAgentIdentity | null> {
+  const r = await controlDb(env).prepare("SELECT id, tenant_id, token_hash FROM home_agent WHERE id = ? AND state = 'active'").bind(agentId).first<{ id: string; tenant_id: string; token_hash: string }>();
+  return r && { id: r.id, tenantId: r.tenant_id, tokenHash: r.token_hash };
+}
+
+/** Uses up a pairing code, by its hash: whoever deletes the row has it, so it works once. Null for one that is unknown, used or too old. */
+export async function takeAgentCode(env: ShardEnv, codeHash: string, now: number): Promise<{ tenantId: string; name: string; createdBy: string } | null> {
+  const r = await controlDb(env).prepare("DELETE FROM home_agent_code WHERE code_hash = ? RETURNING tenant_id, name, created_by, expires_at").bind(codeHash).first<{ tenant_id: string; name: string; created_by: string; expires_at: number }>();
+  return r && r.expires_at > now ? { tenantId: r.tenant_id, name: r.name, createdBy: r.created_by } : null;
+}
+
 export interface ImmichServerRow {
   id: string;
   tenant_id: string;

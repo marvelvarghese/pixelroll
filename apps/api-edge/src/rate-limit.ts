@@ -61,6 +61,8 @@ export type RouteFamily =
   | "integrations"
   | "photos"
   | "share"
+  | "agent"
+  | "agent-pair"
   | "storage";
 
 interface BucketLimits {
@@ -96,6 +98,16 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   share: {
     identity: { limit: 300, windowSec: 60 },
     org: { limit: 300, windowSec: 60 },
+  },
+  // A home agent, by its token: a request for each few megabytes it moves.
+  agent: {
+    identity: { limit: 1200, windowSec: 60 },
+    org: { limit: 1200, windowSec: 60 },
+  },
+  // Trying pairing codes, by address.
+  "agent-pair": {
+    identity: { limit: 10, windowSec: 60 },
+    org: { limit: 10, windowSec: 60 },
   },
   // The storage pages read five things each and follow what is under way every
   // few seconds; going from page to page came to more than 60 (PXC-1).
@@ -587,7 +599,7 @@ async function deriveIdentityKey(
   routeFamily: RouteFamily,
 ): Promise<string> {
   // Nobody checks a visitor's token, so a new made-up one must not be a new bucket.
-  const auth = routeFamily === "share" ? null : request.headers.get("authorization");
+  const auth = routeFamily === "share" || routeFamily === "agent-pair" ? null : request.headers.get("authorization");
   if (auth && auth.startsWith("Bearer ")) {
     const token = auth.slice("Bearer ".length).trim();
     if (token.length > 0) {

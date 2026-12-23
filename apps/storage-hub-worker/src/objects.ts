@@ -1,10 +1,11 @@
-import { contextForTenant, controlScope, indexScope, type TenantContext } from "@saas/photos-db";
+import { contextForTenant, controlScope, indexScope, isAdopted, type TenantContext } from "@saas/photos-db";
 import { AdapterError, type StorageAdapter } from "@saas/storage-adapters";
 import { adapterForRow, CustodyError, mintCredential } from "./custody.js";
 import type { Env } from "./env.js";
 import { governed, governorFor, runner, type GovernorClient } from "./governed.js";
 import { PRIORITY, type Reported } from "./governor.js";
 import { breakerChanged } from "./health.js";
+import { HOME_AGENT, homeAdapter } from "./home-agent.js";
 import { errorResponse, successResponse } from "./http.js";
 import { LedgerError } from "./ledger.js";
 import { manifest } from "./manifests.js";
@@ -52,7 +53,7 @@ export async function connectionAdapter(env: Env, ctx: TenantContext, connection
   const onTransition = (t: NonNullable<Reported["transition"]>) => breakerChanged(env, ctx, row.id, t.to, t.reason);
   let adapter: StorageAdapter;
   try {
-    adapter = adapterForRow(await mintCredential(env.INTEGRATIONS_WORKER, ctx.orgId, row.integration_ref, requestId, opts.minSeconds), row);
+    adapter = row.provider === HOME_AGENT ? await homeAdapter(env, ctx, row) : adapterForRow(await mintCredential(env.INTEGRATIONS_WORKER, ctx.orgId, row.integration_ref, requestId, opts.minSeconds), row);
   } catch (err) {
     // The provider took the grant back: no request was made, but the breaker must know.
     if (governor && err instanceof CustodyError && err.code === "connection_tripped") {
@@ -76,7 +77,8 @@ async function context(env: Env, tenantId: string, requestId: string): Promise<T
   return ctx ?? errorResponse("tenant_not_found", "No such tenant", 404, requestId);
 }
 
-function custodyError(err: unknown, requestId: string): Response {
+/** What went wrong with a provider or a credential, as an answer. */
+export function refusal(err: unknown, requestId: string): Response {
   if (err instanceof CustodyError) return errorResponse(err.code, err.message, err.status, requestId);
   if (err instanceof AdapterError) {
     const [code, status] = ADAPTER_CODES[err.code] ?? ["upstream_error", 502];
@@ -85,6 +87,9 @@ function custodyError(err: unknown, requestId: string): Response {
   if (err instanceof LedgerError && err.code === "quota_exceeded") return errorResponse("quota_exceeded", "This connection has no room for the file", 409, requestId);
   return errorResponse("upstream_error", String(err), 502, requestId);
 }
+
+/** The person's own file (PXM-1): read, and nothing else. */
+const adopted = (requestId: string) => errorResponse("adopted_file", "This file was there before PixelRoll and is not changed or deleted", 409, requestId);
 
 /** The API's word for a provider's failure (storage-hub design §2). */
 const ADAPTER_CODES: Partial<Record<AdapterError["code"], [string, number]>> = {
@@ -108,6 +113,7 @@ export async function handleObject(request: Request, env: Env, tenantId: string,
       if (body.byteLength > MAX_INTERNAL_BYTES) return errorResponse("payload_too_large", "Too large for one request", 413, requestId);
       const type = request.headers.get("content-type") ?? "application/octet-stream";
       const path = url.searchParams.get("path");
+      if (path && (await isAdopted(indexScope(env, ctx), connectionId, path))) return adopted(requestId);
       // Where a file is known by an id, one that was deleted cannot be written to again.
       const old = path ? await adapter.head(path) : null;
       const stored = await withRoom(env, ctx, connectionId, body.byteLength, () => (old ? adapter.overwrite(path!, body, type) : adapter.put(key, body, type)));
@@ -119,6 +125,7 @@ export async function handleObject(request: Request, env: Env, tenantId: string,
       if (!path || path.length > 512) return errorResponse("validation_failed", "Invalid path", 400, requestId);
       if (row.mode !== "rw") return errorResponse("connection_read_only", "Connection does not take deletes", 409, requestId);
       if ((await indexScope(env, ctx).count("photos_replica", { connection_id: connectionId, path, locked_until: { gt: Date.now() } })) > 0) return errorResponse("locked", "This copy is locked against removal", 409, requestId);
+      if (await isAdopted(indexScope(env, ctx), connectionId, path)) return adopted(requestId);
       await adapter.delete(path);
       const bytes = Number(url.searchParams.get("size") ?? 0);
       if (Number.isSafeInteger(bytes)) await giveBack(env, ctx, connectionId, bytes);
@@ -137,6 +144,6 @@ export async function handleObject(request: Request, env: Env, tenantId: string,
     }
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   } catch (err) {
-    return custodyError(err, requestId);
+    return refusal(err, requestId);
   }
 }
