@@ -52,6 +52,11 @@
       },
       "d1_databases": [
         {
+          "binding": "PLATFORM_DB",
+          "database_name": "pixelroll-stage",
+          "database_id": "00000000000000000000000000000001"
+        },
+        {
           "binding": "DB_CONTROL",
           "database_name": "pixelroll-stage-photos-control",
           "database_id": "00000000000000000000000000000100"
@@ -85,6 +90,10 @@
         {
           "binding": "INTEGRATIONS_WORKER",
           "service": "pixelroll-integrations-worker-stage"
+        },
+        {
+          "binding": "NOTIFICATIONS_WORKER",
+          "service": "pixelroll-notifications-worker-stage"
         }
       ],
       "durable_objects": {
@@ -121,6 +130,11 @@
       },
       "d1_databases": [
         {
+          "binding": "PLATFORM_DB",
+          "database_name": "pixelroll-prod",
+          "database_id": "00000000000000000000000000000003"
+        },
+        {
           "binding": "DB_CONTROL",
           "database_name": "pixelroll-prod-photos-control",
           "database_id": "00000000000000000000000000000300"
@@ -154,6 +168,10 @@
         {
           "binding": "INTEGRATIONS_WORKER",
           "service": "pixelroll-integrations-worker-prod"
+        },
+        {
+          "binding": "NOTIFICATIONS_WORKER",
+          "service": "pixelroll-notifications-worker-prod"
         }
       ],
       "durable_objects": {

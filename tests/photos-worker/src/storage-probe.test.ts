@@ -6,6 +6,7 @@ import { fakeS3, xmlError } from "../../storage-adapters/src/fakes/s3";
 import { ConnectionGovernor } from "@storage-hub-worker/connection-governor";
 import { readFirst } from "@photos-worker/storage-client";
 import { d1 } from "./d1-sqlite";
+import { objects } from "./hub-world";
 
 // Probing a connection and who may change one (PXH-3), through the real
 // routers on SQLite, with a fake S3 behind global fetch.
@@ -143,26 +144,10 @@ describe("who may change storage", () => {
   });
 });
 
-/** The Durable Object itself, over an in-memory storage. */
-function governors(): DurableObjectNamespace {
-  const objects = new Map<string, ConnectionGovernor>();
-  return {
-    idFromName: (n: string) => n,
-    get: (n: string) => {
-      if (!objects.has(n)) {
-        const m = new Map<string, unknown>();
-        const storage = { get: async (k: string) => structuredClone(m.get(k)), put: async (k: string, v: unknown) => void m.set(k, structuredClone(v)) };
-        objects.set(n, new ConnectionGovernor({ storage } as never, {} as never));
-      }
-      return { fetch: (u: string, i?: RequestInit) => objects.get(n)!.fetch(new Request(u, i)) };
-    },
-  } as unknown as DurableObjectNamespace;
-}
-
 describe("a connection that loses its access", () => {
   it("trips, shows it, and reads fall back to another copy", async () => {
     const { env, call, con } = await world();
-    Object.assign(env, { CONNECTION_GOVERNOR: governors() });
+    Object.assign(env, { CONNECTION_GOVERNOR: objects((storage) => new ConnectionGovernor({ storage } as never, env as never) as never).ns });
     const second = ((await (await call("/storage/connections", "POST", { provider: "s3-compatible", label: "R2", credentials: { endpoint: "https://acc.r2.cloudflarestorage.com", bucket: "photos", accessKeyId: "AKIAGOOD", secretAccessKey: "secret-secret" } })).json()) as { data: StorageConnection }).data;
     s3.objects.set("pixelroll/a.jpg", { body: new Uint8Array([7]), etag: "e", meta: {}, at: 0 });
     const tenant = (await env.DB_CONTROL.prepare("SELECT id FROM photos_tenant").first<{ id: string }>())!.id;

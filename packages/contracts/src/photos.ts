@@ -77,6 +77,10 @@ export interface StorageConnection {
   tier: ConnectionTier;
   healthScore: number;
   breaker: BreakerState;
+  /** Why it is open: `auth` needs a person to reconnect it; `unavailable` comes back by itself. */
+  breakerReason: "auth" | "unavailable" | null;
+  latencyMs: number | null;
+  checkedAt: string | null;
   quotaUsed: number | null;
   quotaTotal: number | null;
   state: ConnectionState;

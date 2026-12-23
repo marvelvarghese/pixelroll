@@ -16,8 +16,9 @@ export interface GovernorClient {
 
 export function governorFor(ns: DurableObjectNamespace, tenantId: string, connectionId: string, hint: Hint): GovernorClient {
   const stub = ns.get(ns.idFromName(`${tenantId}:${connectionId}`));
+  const who = { tenantId, connectionId };
   const call = async <T>(op: GovernorOp): Promise<T> => {
-    const res = await stub.fetch("https://connection-governor.internal/", { method: "POST", body: JSON.stringify(op) });
+    const res = await stub.fetch("https://connection-governor.internal/", { method: "POST", body: JSON.stringify({ ...op, who }) });
     if (!res.ok) throw new Error(`governor answered ${res.status}`);
     return ((await res.json()) as { data: T }).data;
   };

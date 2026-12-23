@@ -3,7 +3,8 @@ import { AdapterError, readFirst, type StorageAdapter } from "@saas/storage-adap
 import { adapterFrom, CustodyError, mintCredential } from "./custody.js";
 import type { Env } from "./env.js";
 import { governed, governorFor, runner, type GovernorClient } from "./governed.js";
-import { PRIORITY } from "./governor.js";
+import { PRIORITY, type Reported } from "./governor.js";
+import { breakerChanged } from "./health.js";
 import { errorResponse, successResponse } from "./http.js";
 import { manifest } from "./manifests.js";
 
@@ -36,11 +37,6 @@ export function governorOf(env: Env, ctx: TenantContext, row: { id: string; prov
   return env.CONNECTION_GOVERNOR && hint ? governorFor(env.CONNECTION_GOVERNOR, ctx.tenantId, row.id, hint) : null;
 }
 
-/** Keeps the connection's row in step with its breaker: placement and the console read it there. */
-export async function recordBreaker(env: Env, ctx: TenantContext, connectionId: string, to: "closed" | "open" | "half_open"): Promise<void> {
-  await controlScope(env, ctx).update("storage_connection", { id: connectionId }, { breaker: to, updated_at: Date.now() });
-}
-
 /**
  * The adapter for a tenant's connection, with a credential minted for this
  * call and every request paced by the connection's governor. A check a person
@@ -50,7 +46,7 @@ export async function connectionAdapter(env: Env, ctx: TenantContext, connection
   const row = await controlScope(env, ctx).first<ConnectionRow>("storage_connection", { id: connectionId });
   if (!row || row.state === "removed") throw new CustodyError(404, "not_found", "No such connection");
   const governor = governorOf(env, ctx, row);
-  const onTransition = (t: { to: "closed" | "open" | "half_open" }) => recordBreaker(env, ctx, row.id, t.to);
+  const onTransition = (t: NonNullable<Reported["transition"]>) => breakerChanged(env, ctx, row.id, t.to, t.reason);
   let adapter: StorageAdapter;
   try {
     adapter = adapterFrom(await mintCredential(env.INTEGRATIONS_WORKER, ctx.orgId, row.integration_ref, requestId), {

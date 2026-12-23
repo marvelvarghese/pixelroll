@@ -31,14 +31,17 @@
       "@saas/photos-db": [
         "../../packages/photos-db/src/index.ts"
       ],
-      "@saas/db/photos-manifest": [
-        "../../packages/db/src/photos-manifest.ts"
-      ],
       "@immich-gateway-worker/*": [
         "../../apps/immich-gateway-worker/src/*.ts"
       ],
       "@saas/storage-adapters": [
         "../../packages/storage-adapters/src/index.ts"
+      ],
+      "@saas/db/*": [
+        "../../packages/db/src/*"
+      ],
+      "@saas/notifications-client": [
+        "../../packages/notifications-client/src/index.ts"
       ]
     },
     "resolveJsonModule": true

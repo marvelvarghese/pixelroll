@@ -1,7 +1,11 @@
+import { ConnectionGovernor } from "./connection-governor.js";
 import type { Env } from "./env.js";
+import { scheduledCheck } from "./probe.js";
 import { route } from "./router.js";
 
-export { ConnectionGovernor } from "./connection-governor.js";
+ConnectionGovernor.check = scheduledCheck;
+
+export { ConnectionGovernor };
 export { PoolLedger } from "./pool-ledger.js";
 
 export default {
