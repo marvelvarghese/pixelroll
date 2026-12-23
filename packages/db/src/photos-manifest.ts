@@ -106,5 +106,12 @@ export const photosIndexManifest: MigrationManifest = {
       checksum: "ed9512d446297c86e7c4595fd605d2b803c38825938181786e2316ead4ff3c6b",
       description: "Index for finding the photo a stored file is a copy of",
     },
+    {
+      id: "photos_index_020_asset_media",
+      context: "photos",
+      path: "photos-index/020_asset_media/up.sql",
+      checksum: "5d830ccb8e08089c2da422eabeae95d4bc267fc74148788f4151da6d4d779ee1",
+      description: "What the asset pipeline made of a file: still, playback, live photo parts; and the jobs not done yet",
+    },
   ],
 };

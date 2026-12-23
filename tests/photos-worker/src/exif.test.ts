@@ -1,4 +1,4 @@
-import { readExif, takenAtMs } from "@photos-worker/exif";
+import { bytesSource, readMetadata } from "@saas/media";
 
 /** Builds a JPEG whose APP1 holds a TIFF with the given IFD0, Exif and GPS entries. */
 export function jpegWithExif(opts: { le?: boolean; make?: string; model?: string; dto?: string; offset?: string; gps?: { lat: number; lon: number } }): Uint8Array {
@@ -62,32 +62,34 @@ export function jpegWithExif(opts: { le?: boolean; make?: string; model?: string
   return new Uint8Array(bytes);
 }
 
+const read = (b: Uint8Array) => readMetadata(bytesSource(b));
+
+// tests/media covers the readers; these hold for the helper the photos tests share.
 describe("EXIF reader", () => {
-  it.each([false, true])("reads camera, capture time, offset and GPS (little-endian: %s)", (le) => {
-    const x = readExif(jpegWithExif({ le, make: "Google", model: "Pixel 9", dto: "2024:07:14 18:30:05", offset: "+05:30", gps: { lat: 9.931233, lon: -76.267304 } }))!;
+  it.each([false, true])("reads camera, capture time, offset and GPS (little-endian: %s)", async (le) => {
+    const x = (await read(jpegWithExif({ le, make: "Google", model: "Pixel 9", dto: "2024:07:14 18:30:05", offset: "+05:30", gps: { lat: 9.931233, lon: -76.267304 } })))!;
     expect(x).toMatchObject({ make: "Google", model: "Pixel 9", dateTimeOriginal: "2024-07-14T18:30:05", offsetTimeOriginal: "+05:30" });
     expect(x.gps!.lat).toBeCloseTo(9.931233, 4);
     expect(x.gps!.lon).toBeCloseTo(-76.267304, 4);
   });
 
-  it("turns capture time and offset into an instant, and falls back without them", () => {
-    const x = readExif(jpegWithExif({ dto: "2024:07:14 18:30:05", offset: "+05:30" }));
-    expect(new Date(takenAtMs(x, 0)).toISOString()).toBe("2024-07-14T13:00:05.000Z");
-    expect(takenAtMs(null, 42)).toBe(42);
-    expect(takenAtMs(readExif(jpegWithExif({ make: "X" })), 42)).toBe(42);
+  it("turns capture time and offset into an instant, and gives none without them", async () => {
+    const x = await read(jpegWithExif({ dto: "2024:07:14 18:30:05", offset: "+05:30" }));
+    expect(new Date(x!.takenAt!).toISOString()).toBe("2024-07-14T13:00:05.000Z");
+    expect((await read(jpegWithExif({ make: "X" })))!.takenAt).toBeUndefined();
   });
 
-  it("returns null for a file that is not a JPEG or has no EXIF", () => {
-    expect(readExif(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBeNull();
-    expect(readExif(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2]))).toBeNull();
+  it("finds nothing in a file that is not a JPEG or has no EXIF", async () => {
+    expect(await read(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBeNull();
+    expect(await read(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2, 0, 0, 0, 0, 0, 0]))).toEqual({ container: "jpeg", kind: "image" });
   });
 
-  it("survives a truncated or hostile TIFF without throwing", () => {
+  it("survives a truncated or hostile TIFF without throwing", async () => {
     const good = jpegWithExif({ make: "Google", dto: "2024:07:14 18:30:05" });
-    for (let cut = 6; cut < good.length; cut += 7) expect(() => readExif(good.subarray(0, cut))).not.toThrow();
+    for (let cut = 6; cut < good.length; cut += 7) await expect(read(good.subarray(0, cut))).resolves.not.toThrow();
     const evil = new Uint8Array(good);
     evil[30] = 0xff;
     evil[31] = 0xff;
-    expect(() => readExif(evil)).not.toThrow();
+    await expect(read(evil)).resolves.toBeTruthy();
   });
 });

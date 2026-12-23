@@ -1,0 +1,147 @@
+import { tiffOf, type EmbeddedJpeg, type MediaMetadata } from "@saas/media";
+import type { Env } from "./env.js";
+import type { Original } from "./original.js";
+
+// What is made from an original (photos-api design §4): a thumbnail and a
+// preview of everything, through the Images binding, and for a video a
+// browser may not play, a preview it can, through Media Transformations.
+//
+// Both services refuse some files for good (too large, not a picture they
+// know). Such a file gets an icon and a reason. Any other failure is thrown,
+// so the Workflow tries again.
+
+export const STILLS = [
+  { kind: "thumb", size: 250, quality: 75 },
+  { kind: "preview", size: 1440, quality: 82 },
+] as const;
+
+/** Largest input the Images binding takes. */
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+/** Media Transformations: under 100 MB in, up to 10 minutes in, up to a minute out. */
+const MAX_VIDEO_BYTES = 100_000_000;
+const MAX_VIDEO_MS = 10 * 60_000;
+const MAX_CLIP_MS = 60_000;
+const CLIP_EDGE = 1280;
+
+export interface MadeFile {
+  kind: "thumb" | "preview" | "video_preview";
+  mime: string;
+  width: number;
+  height: number;
+  bytes: Uint8Array;
+}
+
+/** An icon's reason. `refused_<code>` is the service's own code. */
+export type NoStill = "too_large" | "too_long" | "no_preview" | "unavailable" | `refused_${number}`;
+export type Stills = { still: "ready"; files: MadeFile[]; width: number; height: number } | { still: "icon"; reason: NoStill; files: [] };
+
+/** Too large (bytes or pixels), not a picture or video, or a format it cannot open: asking again changes nothing. */
+const REFUSED = new Set([9402, 9412, 9413, 9520]);
+function refusal(err: unknown): NoStill | null {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "number" && REFUSED.has(code) ? `refused_${code}` : null;
+}
+
+const streamOf = (b: Uint8Array): ReadableStream<Uint8Array> => new Blob([new Uint8Array(b)]).stream();
+
+type Turn = Pick<ImageTransform, "rotate" | "flip">;
+/** EXIF orientation as a turn: for a RAW's preview that does not carry its own. */
+const TURN: Record<number, Turn> = { 2: { flip: "h" }, 3: { rotate: 180 }, 4: { flip: "v" }, 6: { rotate: 90 }, 8: { rotate: 270 } };
+
+/** The smallest embedded picture that fills a preview, or the largest there is. */
+export function bestPreview(list: EmbeddedJpeg[] | undefined): EmbeddedJpeg | null {
+  const edge = (p: EmbeddedJpeg) => Math.max(p.width, p.height);
+  const usable = (list ?? []).filter((p) => p.length <= MAX_IMAGE_BYTES).sort((a, b) => edge(a) - edge(b));
+  return usable.find((p) => edge(p) >= STILLS[1].size) ?? usable.at(-1) ?? null;
+}
+
+/** A picture Images can open, and how to turn it. */
+async function picture(o: Original, meta: MediaMetadata | null): Promise<{ bytes: Uint8Array; turn?: Turn } | NoStill> {
+  if (meta?.kind !== "raw") {
+    // A motion photo's video comes after the picture and is not needed.
+    const length = meta?.motion ? meta.motion.offset : o.size;
+    if (length <= MAX_IMAGE_BYTES) return { bytes: await o.bytes(0, length) };
+  }
+  const p = bestPreview(meta?.previews);
+  if (p) {
+    const turn = p.orientation === null ? TURN[meta?.orientation ?? 1] : undefined;
+    return { bytes: await o.bytes(p.offset, p.length), ...(turn ? { turn } : {}) };
+  }
+  if (meta?.bitmap) {
+    const { width, height, strips } = meta.bitmap;
+    const rgb = new Uint8Array(width * height * 3);
+    let at = 0;
+    for (const s of strips) {
+      rgb.set(await o.bytes(s.offset, s.length), at);
+      at += s.length;
+    }
+    const turn = TURN[meta.orientation ?? 1];
+    return { bytes: tiffOf(width, height, rgb), ...(turn ? { turn } : {}) };
+  }
+  return meta?.kind === "raw" ? "no_preview" : "too_large";
+}
+
+async function frame(env: Env, o: Original, meta: MediaMetadata | null): Promise<Uint8Array | NoStill> {
+  if (o.size >= MAX_VIDEO_BYTES) return "too_large";
+  if ((meta?.durationMs ?? 0) > MAX_VIDEO_MS) return "too_long";
+  if (!env.MEDIA) return "unavailable";
+  // The first frame is often black or a blur; a second in is the first real one.
+  const time = (meta?.durationMs ?? 0) >= 2000 ? "1s" : "0s";
+  const res = await env.MEDIA.input(await o.stream())
+    .transform({ width: STILLS[1].size, height: STILLS[1].size, fit: "scale-down" })
+    .output({ mode: "frame", time, format: "jpg" })
+    .response();
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+export async function makeStills(env: Env, o: Original, meta: MediaMetadata | null): Promise<Stills> {
+  const icon = (reason: NoStill): Stills => ({ still: "icon", reason, files: [] });
+  if (!env.IMAGES) return icon("unavailable");
+  try {
+    const video = o.type.startsWith("video/");
+    const from = video ? await frame(env, o, meta) : await picture(o, meta);
+    if (typeof from === "string") return icon(from);
+    const { bytes, turn } = from instanceof Uint8Array ? { bytes: from, turn: undefined } : from;
+    const files: MadeFile[] = [];
+    for (const s of STILLS) {
+      const input = env.IMAGES.input(streamOf(bytes));
+      const out = await (turn ? input.transform(turn) : input).transform({ width: s.size, height: s.size, fit: "scale-down" }).output({ format: "image/webp", quality: s.quality });
+      const file = new Uint8Array(await out.response().arrayBuffer());
+      const dims = await env.IMAGES.info(streamOf(file));
+      files.push({ kind: s.kind, mime: "image/webp", width: "width" in dims ? dims.width : s.size, height: "height" in dims ? dims.height : s.size, bytes: file });
+    }
+    const info = await env.IMAGES.info(streamOf(bytes));
+    return { still: "ready", files, width: "width" in info ? info.width : 0, height: "height" in info ? info.height : 0 };
+  } catch (err) {
+    const reason = refusal(err);
+    if (reason) return icon(reason);
+    throw err;
+  }
+}
+
+/**
+ * Whether a video needs a preview to play everywhere: anything but H.264, and
+ * short enough that the preview is the whole of it. A preview is billed by the
+ * second, so a video every browser plays is not made again.
+ */
+export function needsClip(size: number, meta: MediaMetadata | null): boolean {
+  const ms = meta?.durationMs ?? 0;
+  return size < MAX_VIDEO_BYTES && ms > 0 && ms <= MAX_CLIP_MS && !/^avc[1-4]$/.test(meta?.videoCodec ?? "");
+}
+
+/** The preview of a video, or null when the service refuses it: then the original is what plays. */
+export async function makeClip(env: Env, o: Original, meta: MediaMetadata): Promise<MadeFile | null> {
+  if (!env.MEDIA) return null;
+  const [w, h] = [meta.width ?? CLIP_EDGE, meta.height ?? CLIP_EDGE];
+  const scale = Math.min(1, CLIP_EDGE / Math.max(w, h));
+  try {
+    const res = await env.MEDIA.input(await o.stream())
+      .transform({ width: CLIP_EDGE, height: CLIP_EDGE, fit: "scale-down" })
+      .output({ mode: "video", time: "0s", duration: `${Math.max(1, Math.ceil(meta.durationMs! / 1000))}s`, audio: true })
+      .response();
+    return { kind: "video_preview", mime: "video/mp4", width: Math.round(w * scale), height: Math.round(h * scale), bytes: new Uint8Array(await res.arrayBuffer()) };
+  } catch (err) {
+    if (refusal(err)) return null;
+    throw err;
+  }
+}

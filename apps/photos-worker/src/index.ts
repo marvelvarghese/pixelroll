@@ -1,6 +1,7 @@
 import type { Env } from "./env.js";
 import { route } from "./router.js";
-import { scheduledScrub } from "./scrub-workflow.js";
+import { sweepJobs } from "./jobs.js";
+import { CRON_SAMPLE, scheduledScrub } from "./scrub-workflow.js";
 
 export { AssetPipeline } from "./pipeline.js";
 export { ScrubWorkflow } from "./scrub-workflow.js";
@@ -11,5 +12,6 @@ export default {
   },
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(scheduledScrub(env, event.cron));
+    if (event.cron === CRON_SAMPLE) ctx.waitUntil(sweepJobs(env));
   },
 } satisfies ExportedHandler<Env>;

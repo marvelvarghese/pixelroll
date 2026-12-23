@@ -25,10 +25,22 @@ const ALLOWED_HEADERS = [
   "x-request-id",
   "traceparent",
   "idempotency-key",
+  "range",
+  "x-pixelroll-filename",
+  "x-pixelroll-taken-at",
+  "x-pixelroll-device-id",
+  "x-pixelroll-device-asset-id",
+  "x-pixelroll-favourite",
+  "x-pixelroll-live-video",
 ].join(", ");
 
 const EXPOSED_HEADERS = [
   "x-request-id",
+  "content-range",
+  "accept-ranges",
+  "content-disposition",
+  "x-pixelroll-replica",
+  "x-pixelroll-thumbnail",
 ].join(", ");
 
 const ALLOWED_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";

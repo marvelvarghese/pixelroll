@@ -15,6 +15,18 @@
 
 A 404 on the route for a signed-in user means they are not a member of that org. A 503 "Membership service unavailable" means membership-worker did not answer.
 
+## Photos have no thumbnail
+
+`GET …/photos/jobs` lists what failed and why. `POST …/photos/jobs:retry` runs failed and stuck files again; the 04:00 UTC cron does the same, up to five times a file.
+
+| reason | meaning |
+|---|---|
+| `media_<code>` | Images or Media Transformations failed with that code ([Images](https://developers.cloudflare.com/images/reference/troubleshooting/)) |
+| `not_found`, `connection_tripped`, `provider_rate_limited` … | storage-hub could not read the original; see the storage page |
+| `internal_error` | ours: find the Workflow instance named after the asset id |
+
+An icon is not a failure: `details.iconReason` on the asset says why there is no picture (`no_preview`: a RAW without one; `too_large`, `too_long`: over what the services take; `refused_<code>`).
+
 ## Redeploy
 
 Merge a change under `apps/photos-worker/`; or the CI workflow's manual run with `component=photos-worker`.

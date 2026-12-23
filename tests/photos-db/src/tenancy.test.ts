@@ -71,6 +71,29 @@ describe("tenancy: cross-tenant reads fail", () => {
     expect(await indexScope(e, b).first("photos_asset", { id: "ast_b1" }, { columns: ["favourite"] })).toEqual({ favourite: 0 });
   });
 
+  it("an upsert or a recount cannot reach another tenant's row", async () => {
+    const { e, a, b } = await twoTenants();
+    const media = (still: string) => ({ asset_id: "ast_b1", library_id: "lib_1", still });
+    await indexScope(e, b).atomically([indexScope(e, b).upsertStatement("photos_asset_media", ["asset_id"], media("ready")), indexScope(e, b).bucketRecount("lib_1", "2026-12")]);
+    await indexScope(e, a).atomically([indexScope(e, a).upsertStatement("photos_asset_media", ["asset_id"], media("icon"))]);
+    expect(await indexScope(e, b).first("photos_asset_media", { asset_id: "ast_b1" })).toMatchObject({ still: "ready", tenant_id: b.tenantId });
+    await indexScope(e, b).atomically([indexScope(e, b).upsertStatement("photos_asset_media", ["asset_id"], media("icon"))]);
+    expect(await indexScope(e, b).first("photos_asset_media", { asset_id: "ast_b1" })).toMatchObject({ still: "icon" });
+    expect(() => indexScope(e, a).upsertStatement("photos_asset_media", ["asset_id"], { ...media("icon"), tenant_id: b.tenantId })).toThrow(TenancyError);
+  });
+
+  it("takes any number of values in one filter, and pages by more than one column", async () => {
+    const { e, a } = await twoTenants();
+    const s = indexScope(e, a);
+    const ids = Array.from({ length: 300 }, (_, i) => `ast_n${String(i).padStart(3, "0")}`);
+    for (const [i, id] of ids.entries()) await s.insert("photos_asset", asset(id, String(i).padStart(4, "0")));
+    expect(await s.count("photos_asset", { id: { in: ids } })).toBe(300); // D1 takes 100 variables; d1-sqlite holds us to it
+    expect(await s.count("photos_asset", { id: { in: [] } })).toBe(0);
+    const next = await s.select<{ id: string }>("photos_asset", { id: { in: ids } }, { orderBy: [["taken_at", "desc"], ["id", "desc"]], limit: 2, past: { columns: ["taken_at", "id"], values: [NOW, "ast_n100"], going: "down" } });
+    expect(next.map((r) => r.id)).toEqual(["ast_n099", "ast_n098"]);
+    await expect(s.select("photos_asset", {}, { past: { columns: ["1) OR (1"], values: [1], going: "up" } })).rejects.toThrow(TenancyError);
+  });
+
   it("every statement it sends binds the context's tenant", async () => {
     const log: SqlLog[] = [];
     const { e, a } = await twoTenants(env(log));

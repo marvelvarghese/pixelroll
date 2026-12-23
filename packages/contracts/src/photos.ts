@@ -265,6 +265,63 @@ export interface PhotoAsset {
   /** "2 of 2" */
   copies: { verified: number; wanted: number };
   createdAt: string;
+  /** pending: being made; ready; icon: there is none to make, so the thumbnail route answers with an icon. */
+  thumbnail: "pending" | "ready" | "icon";
+  /** A video plays from an H.264 preview, or from the original; both at …/playback. */
+  playback: "preview" | "original" | null;
+  /** A live or motion photo: its video is at …/motion. */
+  motion: boolean;
+}
+
+/** GET …/photos/assets/{ast} */
+export interface PhotoAssetDetail extends PhotoAsset {
+  details: {
+    make?: string;
+    model?: string;
+    lensModel?: string;
+    software?: string;
+    fNumber?: number;
+    exposureTime?: string;
+    iso?: number;
+    focalLength?: number;
+    focalLength35?: number;
+    orientation?: number;
+    title?: string;
+    description?: string;
+    keywords?: string[];
+    rating?: number;
+    projectionType?: string;
+    fps?: number;
+    videoCodec?: string;
+    audioCodec?: string;
+    /** The camera's wall clock, "YYYY-MM-DDTHH:MM:SS". */
+    localTime: string | null;
+    /** "+05:30" */
+    timeZone: string | null;
+    place: { lat: number; lon: number; altitude: number | null } | null;
+    motionAssetId: string | null;
+    /** Why there is an icon in place of a thumbnail. */
+    iconReason: string | null;
+  };
+}
+
+/** GET …/photos/jobs */
+export interface PhotosJobs {
+  pipeline: { pending: number; running: number; failed: number };
+  /** The latest 100 that failed. */
+  failures: { assetId: string; libraryId: string; originalName: string | null; reason: string; attempts: number; at: string }[];
+}
+
+/** POST …/photos/assets:inspect: what the pipeline would make of a file; nothing is stored. */
+export interface InspectedFile {
+  type: string;
+  sizeBytes: number;
+  metadata: Record<string, unknown> | null;
+  thumbnail: "ready" | "icon";
+  reason: string | null;
+  playback: "preview" | "original" | null;
+  made: { kind: string; mime: string; width: number; height: number; sizeBytes: number }[];
+  thumbnailData: string | null;
 }
 
 export interface TimelineBucket {

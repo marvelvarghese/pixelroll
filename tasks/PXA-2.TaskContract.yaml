@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-2
+  title: "QuickTime/MP4 metadata parser"
+spec:
+  goal: "PixelRoll knows when, where and how a video was taken, and what is needed to play it."
+  affects:
+    - "packages/media/**"
+    - "tests/**"
+    - "apps/photos-worker/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "MP4, MOV and 3GP give duration, size as shown, frame rate, codecs, time with its zone, place, camera and a Live Photo's id."
+    - "moov is found wherever it is, without reading the picture data."
+  gates: []

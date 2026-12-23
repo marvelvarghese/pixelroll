@@ -1,50 +1,64 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
-import { bucketOf, contextForTenant, indexScope, newId, type IndexScope, replicaChecksumKind } from "@saas/photos-db";
+import { readMetadata, type MediaMetadata } from "@saas/media";
+import { bucketOf, contextForTenant, indexScope, newId, replicaChecksumKind, type IndexScope } from "@saas/photos-db";
+import { makeClip, makeStills, needsClip, type MadeFile, type NoStill } from "./derive.js";
 import type { Env } from "./env.js";
-import { EXIF_SCAN_BYTES, readExif, takenAtMs, type Exif } from "./exif.js";
-import { putObject, readFirst } from "./storage-client.js";
+import { pairLivePhoto } from "./live.js";
+import { storedOriginal, type Original } from "./original.js";
+import { putObject } from "./storage-client.js";
 
-// The asset pipeline (design §1.5, PX-14), one Workflow instance per asset:
-//   load   → the asset and its verified original copies
-//   derive → read the original (first replica to answer), EXIF, a thumbnail
-//            and a preview through the Images binding, and write both to
-//            `.photos/<asset>/` on every connection that holds the original
-//   commit → metadata, derivative and replica rows, bucket counts, change feed
-// Each step is durable: a retry resumes after the last finished step. Nothing
-// is stored on platform storage; derived files live beside the original.
+// The asset pipeline (photos-api design §4), one Workflow instance per asset:
+//   load     → the asset and its verified original copies
+//   metadata → what the file says about itself, from a few ranged reads
+//   stills   → a thumbnail and a preview, or an icon and why
+//   clip     → for a short video a browser may not play, a preview it can
+//   commit   → metadata, derivative and replica rows, bucket counts, the change
+//   pair     → a Live Photo's still and video become one item
+// Each step is durable: a retry resumes after the last finished one, and any
+// step may run twice. Made files are written to `.photos/<asset>/` on every
+// connection that holds the original; nothing is kept on platform storage.
+// When a step gives up, `fail` records why, and the file can be run again
+// (jobs.ts).
+
+export const PIPELINE = "pipeline";
 
 export interface PipelineParams {
   tenantId: string;
   assetId: string;
 }
 
-export const DERIVATIVES = [
-  { kind: "thumb", size: 250, quality: 75 },
-  { kind: "preview", size: 1440, quality: 82 },
-] as const;
-
 interface AssetRow {
   id: string;
   library_id: string;
+  owner_id: string;
   kind: string;
   mime: string;
+  size_bytes: number;
   taken_at: number;
-  pipeline_state: string;
 }
 
-interface Loaded {
+export interface Loaded {
   asset: AssetRow;
   replicas: { connectionId: string; path: string }[];
 }
 
-interface Derived {
-  exif: Exif | null;
-  width: number | null;
-  height: number | null;
-  files: { kind: string; mime: string; width: number; height: number; sizeBytes: number; copies: { connectionId: string; path: string; providerChecksum: string | null; checksumKind: string }[] }[];
+export interface WrittenFile {
+  kind: MadeFile["kind"];
+  mime: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  copies: { connectionId: string; path: string; providerChecksum: string | null; checksumKind: string }[];
 }
 
-const isImage = (mime: string) => /^image\/(jpeg|png|webp|heic|heif|avif|gif|tiff)$/.test(mime);
+export interface StillsResult {
+  still: "ready" | "icon";
+  reason: NoStill | null;
+  /** The picture's size as Images saw it, for a file whose own words left it out. */
+  width: number | null;
+  height: number | null;
+  files: WrittenFile[];
+}
 
 async function scopeFor(env: Env, tenantId: string): Promise<IndexScope> {
   const ctx = await contextForTenant(env, tenantId, "workflow:asset-pipeline");
@@ -52,91 +66,146 @@ async function scopeFor(env: Env, tenantId: string): Promise<IndexScope> {
   return indexScope(env, ctx);
 }
 
-export async function loadStep(env: Env, p: PipelineParams): Promise<Loaded | null> {
+/** Null when there is nothing to do: the asset is gone, or this already ran to its end. */
+export async function loadStep(env: Env, p: PipelineParams, now = Date.now()): Promise<Loaded | null> {
   const s = await scopeFor(env, p.tenantId);
-  const asset = await s.first<AssetRow>("photos_asset", { id: p.assetId });
-  if (!asset || asset.pipeline_state === "done") return null;
+  const asset = await s.first<AssetRow>("photos_asset", { id: p.assetId, pipeline_state: { not: "done" } });
+  if (!asset) return null;
   const reps = await s.select<{ connection_id: string; path: string }>("photos_replica", { asset_id: p.assetId, state: "ok" }, { columns: ["connection_id", "path"] });
-  await s.update("photos_asset", { id: p.assetId }, { pipeline_state: "running", updated_at: Date.now() });
+  const job = await s.first<{ attempts: number }>("photos_job", { asset_id: p.assetId, kind: PIPELINE });
+  await s.atomically([
+    s.updateStatement("photos_asset", { id: p.assetId }, { pipeline_state: "running" }),
+    s.upsertStatement("photos_job", ["asset_id", "kind"], { asset_id: p.assetId, kind: PIPELINE, library_id: asset.library_id, state: "running", attempts: (job?.attempts ?? 0) + 1, reason: null, updated_at: now }),
+  ]);
   return { asset, replicas: reps.map((r) => ({ connectionId: r.connection_id, path: r.path })) };
 }
 
-export async function deriveStep(env: Env, p: PipelineParams, loaded: Loaded, requestId: string): Promise<Derived> {
-  const out: Derived = { exif: null, width: null, height: null, files: [] };
-  if (!isImage(loaded.asset.mime) || loaded.replicas.length === 0 || !env.STORAGE_HUB_WORKER || !env.IMAGES) return out;
-  const res = await readFirst(env.STORAGE_HUB_WORKER, p.tenantId, loaded.replicas, requestId);
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (loaded.asset.mime === "image/jpeg") out.exif = readExif(bytes.subarray(0, EXIF_SCAN_BYTES));
-  const info = await env.IMAGES.info(new Blob([bytes]).stream());
-  if ("width" in info) {
-    out.width = info.width;
-    out.height = info.height;
-  }
-  for (const d of DERIVATIVES) {
-    const r = await env.IMAGES.input(new Blob([bytes]).stream())
-      .transform({ width: d.size, height: d.size, fit: "scale-down" })
-      .output({ format: "image/webp", quality: d.quality });
-    const file = new Uint8Array(await r.response().arrayBuffer());
-    const dims = await env.IMAGES.info(new Blob([file]).stream());
-    const copies = [];
-    for (const rep of loaded.replicas) {
-      const stored = await putObject(env.STORAGE_HUB_WORKER, p.tenantId, rep.connectionId, `.photos/${p.assetId}/${d.kind}.webp`, file, "image/webp", requestId);
-      copies.push({ connectionId: rep.connectionId, path: stored.path, providerChecksum: stored.providerChecksum, checksumKind: stored.checksumKind });
+function originalOf(env: Env, p: PipelineParams, l: Loaded, requestId: string): Original {
+  if (l.replicas.length === 0) throw new Error("no copy is reachable");
+  return storedOriginal(env, p.tenantId, l.replicas, l.asset.size_bytes, l.asset.mime, requestId);
+}
+
+export async function metadataStep(env: Env, p: PipelineParams, l: Loaded, requestId: string): Promise<MediaMetadata | null> {
+  return readMetadata(originalOf(env, p, l, requestId).source, l.asset.mime);
+}
+
+/** Where a file made before is on each connection, by kind: run again, the new one is written over it. */
+async function madeBefore(env: Env, p: PipelineParams): Promise<(kind: string, connectionId: string) => string | undefined> {
+  const s = await scopeFor(env, p.tenantId);
+  const made = await s.select<{ id: string; kind: string }>("photos_derivative", { asset_id: p.assetId }, { columns: ["id", "kind"] });
+  const copies = made.length ? await s.select<{ derivative_id: string; connection_id: string; path: string }>("photos_replica", { derivative_id: { in: made.map((d) => d.id) } }, { columns: ["derivative_id", "connection_id", "path"] }) : [];
+  return (kind, connectionId) => copies.find((c) => c.connection_id === connectionId && made.some((d) => d.id === c.derivative_id && d.kind === kind))?.path;
+}
+
+/** Writes made files beside every copy of the original. One copy written is enough to go on. */
+async function store(env: Env, p: PipelineParams, l: Loaded, files: MadeFile[], requestId: string): Promise<WrittenFile[]> {
+  const out: WrittenFile[] = [];
+  const before = await madeBefore(env, p);
+  for (const f of files) {
+    const key = `.photos/${p.assetId}/${f.kind}${f.mime === "video/mp4" ? ".mp4" : ".webp"}`;
+    const copies: WrittenFile["copies"] = [];
+    let failed: unknown;
+    for (const { connectionId } of l.replicas) {
+      try {
+        const s = await putObject(env.STORAGE_HUB_WORKER!, p.tenantId, connectionId, key, f.bytes, f.mime, requestId, "background", before(f.kind, connectionId));
+        copies.push({ connectionId, path: s.path, providerChecksum: s.providerChecksum, checksumKind: s.checksumKind });
+      } catch (err) {
+        failed = err;
+      }
     }
-    out.files.push({ kind: d.kind, mime: "image/webp", width: "width" in dims ? dims.width : d.size, height: "height" in dims ? dims.height : d.size, sizeBytes: file.byteLength, copies });
+    if (copies.length === 0) throw failed;
+    out.push({ kind: f.kind, mime: f.mime, width: f.width, height: f.height, sizeBytes: f.bytes.byteLength, copies });
   }
   return out;
 }
 
-export async function commitStep(env: Env, p: PipelineParams, loaded: Loaded, d: Derived, now = Date.now()): Promise<{ takenAt: number; derivatives: number }> {
+export async function stillsStep(env: Env, p: PipelineParams, l: Loaded, meta: MediaMetadata | null, requestId: string): Promise<StillsResult> {
+  const made = await makeStills(env, originalOf(env, p, l, requestId), meta);
+  if (made.still === "icon") return { still: "icon", reason: made.reason, width: null, height: null, files: [] };
+  return { still: "ready", reason: null, width: made.width || null, height: made.height || null, files: await store(env, p, l, made.files, requestId) };
+}
+
+export async function clipStep(env: Env, p: PipelineParams, l: Loaded, meta: MediaMetadata, requestId: string): Promise<WrittenFile | null> {
+  const clip = await makeClip(env, originalOf(env, p, l, requestId), meta);
+  return clip ? (await store(env, p, l, [clip], requestId))[0]! : null;
+}
+
+/** What is kept of a file's own words as `exif`; the rest has columns, or is only needed while the pipeline runs. */
+function exifOf(m: MediaMetadata): string {
+  const elsewhere = new Set<string>(["container", "kind", "width", "height", "durationMs", "takenAt", "contentId", "motion", "previews", "bitmap"] satisfies (keyof MediaMetadata)[]);
+  return JSON.stringify(Object.fromEntries(Object.entries(m).filter(([k]) => !elsewhere.has(k))));
+}
+
+export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: MediaMetadata | null, stills: StillsResult, clip: WrittenFile | null, now = Date.now()): Promise<{ takenAt: number; derivatives: number }> {
   const s = await scopeFor(env, p.tenantId);
-  const takenAt = takenAtMs(d.exif, loaded.asset.taken_at);
-  const stmts: D1PreparedStatement[] = [];
+  const { asset } = l;
+  const video = asset.mime.startsWith("video/");
+  const takenAt = meta?.takenAt ?? asset.taken_at;
   const patch: Record<string, string | number | null> = { pipeline_state: "done", updated_at: now, taken_at: takenAt };
-  if (d.width) patch.width = d.width;
-  if (d.height) patch.height = d.height;
-  if (d.exif) patch.exif = JSON.stringify(d.exif);
-  if (d.exif?.gps) {
-    patch.geo_lat = d.exif.gps.lat;
-    patch.geo_lon = d.exif.gps.lon;
+  const [width, height] = meta?.width && meta.height ? [meta.width, meta.height] : [stills.width, stills.height];
+  if (width && height) Object.assign(patch, { width, height });
+  if (meta) {
+    patch.exif = exifOf(meta);
+    if (meta.durationMs) patch.duration_ms = meta.durationMs;
+    if (meta.gps) Object.assign(patch, { geo_lat: meta.gps.lat, geo_lon: meta.gps.lon });
+    if (meta.offsetTimeOriginal) patch.tz = meta.offsetTimeOriginal;
+    if (asset.kind !== "raw" && meta.motion) patch.kind = "live";
   }
-  if (d.exif?.offsetTimeOriginal) patch.tz = d.exif.offsetTimeOriginal;
-  stmts.push(s.updateStatement("photos_asset", { id: p.assetId }, patch));
+  const stmts: D1PreparedStatement[] = [
+    s.updateStatement("photos_asset", { id: p.assetId }, patch),
+    s.upsertStatement("photos_asset_media", ["asset_id"], {
+      asset_id: p.assetId, library_id: asset.library_id, still: stills.still, reason: stills.reason, playback: video ? (clip ? "preview" : "original") : null,
+      content_id: meta?.contentId ?? null, motion_offset: meta?.motion?.offset ?? null, motion_length: meta?.motion?.length ?? null, processed_at: now,
+    }),
+    s.deleteStatement("photos_job", { asset_id: p.assetId, kind: PIPELINE }),
+  ];
+  // A changed capture time can move the asset to another month.
+  for (const bucket of new Set([bucketOf(asset.taken_at), bucketOf(takenAt)])) stmts.push(s.bucketRecount(asset.library_id, bucket));
 
-  // A changed capture time can move the asset to another month bucket.
-  const before = bucketOf(loaded.asset.taken_at);
-  const after = bucketOf(takenAt);
-  if (before !== after) stmts.push(...bucketMove(s, loaded.asset.library_id, before, after));
-
-  for (const f of d.files) {
+  // Run again, the new files take the old ones' place.
+  const files = clip ? [...stills.files, clip] : stills.files;
+  const old = await s.select<{ id: string }>("photos_derivative", { asset_id: p.assetId, kind: { in: ["thumb", "preview", "video_preview"] } }, { columns: ["id"] });
+  if (old.length) {
+    const ids = { in: old.map((d) => d.id) };
+    stmts.push(s.deleteStatement("photos_replica", { derivative_id: ids }), s.deleteStatement("photos_derivative", { id: ids }));
+  }
+  for (const f of files) {
     const drv = newId("drv", now);
     stmts.push(s.insertStatement("photos_derivative", { id: drv, asset_id: p.assetId, kind: f.kind, mime: f.mime, width: f.width, height: f.height, size_bytes: f.sizeBytes, created_at: now }));
     for (const c of f.copies) {
       stmts.push(
         s.insertStatement("photos_replica", {
-          id: newId("rep", now),
-          derivative_id: drv,
-          connection_id: c.connectionId,
-          path: c.path,
-          provider_checksum: c.providerChecksum,
-          checksum_kind: replicaChecksumKind(c.checksumKind),
-          size_bytes: f.sizeBytes,
-          state: "ok",
-          verified_at: now,
-          created_at: now,
+          id: newId("rep", now), derivative_id: drv, connection_id: c.connectionId, path: c.path, provider_checksum: c.providerChecksum,
+          checksum_kind: replicaChecksumKind(c.checksumKind), size_bytes: f.sizeBytes, state: "ok", verified_at: now, created_at: now,
         }),
       );
     }
   }
-  stmts.push(s.insertStatement("photos_change", { id: newId("chg", now), library_id: loaded.asset.library_id, entity: "asset", entity_id: p.assetId, op: "upsert", at: now }));
+  stmts.push(s.insertStatement("photos_change", { id: newId("chg", now), library_id: asset.library_id, entity: "asset", entity_id: p.assetId, op: "upsert", at: now }));
   await s.atomically(stmts);
-  return { takenAt, derivatives: d.files.length };
+  return { takenAt, derivatives: files.length };
 }
 
-/** Statements moving one asset from one month bucket to another. */
-export function bucketMove(s: IndexScope, libraryId: string, from: string, to: string): D1PreparedStatement[] {
-  return [s.bucketDelta(libraryId, from, -1), s.bucketDelta(libraryId, to, 1)];
+const STORAGE_CODE_RE = /storage-hub: (\w+)/;
+/** Why the pipeline gave up, in our words: a provider's message can hold a path or an address. */
+function reasonOf(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (typeof code === "string") return code.slice(0, 60);
+  if (typeof code === "number") return `media_${code}`;
+  // An error that crossed a step boundary keeps only its text.
+  return STORAGE_CODE_RE.exec(String(err))?.[1] ?? "internal_error";
 }
+
+export async function failStep(env: Env, p: PipelineParams, l: Loaded, err: unknown, now = Date.now()): Promise<void> {
+  const s = await scopeFor(env, p.tenantId);
+  await s.atomically([
+    s.updateStatement("photos_asset", { id: p.assetId, pipeline_state: { not: "done" } }, { pipeline_state: "failed", updated_at: now }),
+    s.updateStatement("photos_job", { asset_id: p.assetId, kind: PIPELINE }, { state: "failed", reason: reasonOf(err), updated_at: now }),
+    s.insertStatement("photos_change", { id: newId("chg", now), library_id: l.asset.library_id, entity: "asset", entity_id: p.assetId, op: "upsert", at: now }),
+  ]);
+}
+
+const RETRY = { retries: { limit: 3, delay: "10 seconds", backoff: "exponential" }, timeout: "5 minutes" } as const;
 
 export class AssetPipeline extends WorkflowEntrypoint<Env, PipelineParams> {
   async run(event: WorkflowEvent<PipelineParams>, step: WorkflowStep) {
@@ -144,8 +213,17 @@ export class AssetPipeline extends WorkflowEntrypoint<Env, PipelineParams> {
     const requestId = `wf_${event.instanceId}`;
     const loaded = await step.do("load", () => loadStep(this.env, p));
     if (!loaded) return { assetId: p.assetId, skipped: true };
-    const derived = await step.do("derive", { retries: { limit: 3, delay: "10 seconds", backoff: "exponential" } }, () => deriveStep(this.env, p, loaded, requestId));
-    const committed = await step.do("commit", () => commitStep(this.env, p, loaded, derived));
-    return { assetId: p.assetId, ...committed };
+    try {
+      const meta = await step.do("metadata", RETRY, () => metadataStep(this.env, p, loaded, requestId));
+      const stills = await step.do("stills", RETRY, () => stillsStep(this.env, p, loaded, meta, requestId));
+      // Without its preview a video still plays from the original, so this never fails the rest.
+      const clip = meta && loaded.asset.mime.startsWith("video/") && needsClip(loaded.asset.size_bytes, meta) ? await step.do("clip", RETRY, () => clipStep(this.env, p, loaded, meta, requestId)).catch(() => null) : null;
+      const committed = await step.do("commit", RETRY, () => commitStep(this.env, p, loaded, meta, stills, clip));
+      if (meta?.contentId) await step.do("pair", RETRY, async () => pairLivePhoto(await scopeFor(this.env, p.tenantId), p.assetId));
+      return { assetId: p.assetId, ...committed };
+    } catch (err) {
+      await step.do("fail", () => failStep(this.env, p, loaded, err));
+      throw err;
+    }
   }
 }

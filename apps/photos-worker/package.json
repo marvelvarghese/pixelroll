@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@saas/contracts": "workspace:*",
+    "@saas/media": "workspace:*",
     "@saas/photos-db": "workspace:*"
   }
 }

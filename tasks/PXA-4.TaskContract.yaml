@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-4
+  title: "Video previews via Media Transformations"
+spec:
+  goal: "Every video gets a still, and one a browser may not play gets a preview it can."
+  affects:
+    - "packages/media/**"
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/api-edge/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "A video up to 100 MB gets a thumbnail and a preview frame."
+    - "A video up to a minute long that is not H.264 gets an H.264 preview."
+    - "A video over 100 MB is marked original playback with an icon, not an error."
+    - "Originals and previews answer range requests."
+  gates: []

@@ -11,7 +11,11 @@ const STORAGE_RE = /^\/v1\/organizations\/[^/]+\/storage(?:\/.*)?$/;
 // Virtual Immich servers (PX-17): immich-gateway-worker owns them.
 const IMMICH_RE = /^\/v1\/organizations\/[^/]+\/immich-servers(?:\/.*)?$/;
 
-const FORWARDED_HEADERS = ["content-type", "traceparent", "idempotency-key"];
+// What an upload says about its file (photos-api design §2), and a player's ranges.
+const FORWARDED_HEADERS = [
+  "content-type", "traceparent", "idempotency-key", "range",
+  "x-pixelroll-filename", "x-pixelroll-taken-at", "x-pixelroll-device-id", "x-pixelroll-device-asset-id", "x-pixelroll-favourite", "x-pixelroll-live-video",
+];
 const ALLOWED_METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"];
 
 export function isPhotosRoute(pathname: string): boolean {

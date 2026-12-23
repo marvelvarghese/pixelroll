@@ -39,7 +39,8 @@
       "^@immich-gateway-worker/(.*)$": "<rootDir>/../../apps/immich-gateway-worker/src/$1.ts",
       "^@saas/storage-adapters$": "<rootDir>/../../packages/storage-adapters/src/index.ts",
       "^@saas/db/(.*)$": "<rootDir>/../../packages/db/src/$1",
-      "^@saas/notifications-client$": "<rootDir>/../../packages/notifications-client/src/index.ts"
+      "^@saas/notifications-client$": "<rootDir>/../../packages/notifications-client/src/index.ts",
+      "^@saas/media$": "<rootDir>/../../packages/media/src/index.ts"
     },
     "transform": {
       "^.+\\.ts$": [
