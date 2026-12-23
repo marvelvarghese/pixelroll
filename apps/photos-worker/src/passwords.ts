@@ -40,14 +40,33 @@ export async function verifyPassword(password: string, stored: string): Promise<
  * when, signed with the link's stored password hash. Nothing is kept for it,
  * and a changed password ends every pass.
  */
-async function sign(linkId: string, passwordHash: string, until: number): Promise<string> {
+async function sign(what: string, passwordHash: string, until: number): Promise<string> {
   const key = await crypto.subtle.importKey("raw", enc.encode(passwordHash), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(`share-pass:${linkId}:${until}`))));
+  return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(`${what}:${until}`))));
 }
-export const newPass = async (linkId: string, passwordHash: string, until: number): Promise<string> => `${until}.${await sign(linkId, passwordHash, until)}`;
+export const newPass = async (linkId: string, passwordHash: string, until: number): Promise<string> => `${until}.${await sign(`share-pass:${linkId}`, passwordHash, until)}`;
 
 const PASS_RE = /^(\d{13})\.([A-Za-z0-9_-]{43})$/;
 export async function validPass(pass: string | null, linkId: string, passwordHash: string, now: number): Promise<boolean> {
-  const m = PASS_RE.exec(pass ?? "");
-  return Boolean(m && Number(m[1]) > now && sameText(await sign(linkId, passwordHash, Number(m[1])), m[2]!));
+  return valid(pass, `share-pass:${linkId}`, passwordHash, now);
 }
+async function valid(given: string | null, what: string, passwordHash: string, now: number): Promise<boolean> {
+  const m = PASS_RE.exec(given ?? "");
+  return Boolean(m && Number(m[1]) > now && sameText(await sign(what, passwordHash, Number(m[1])), m[2]!));
+}
+
+/**
+ * A ticket for one file of a link with a password, to stand in its address: an
+ * address ends up in logs and histories, where a pass would open all of the
+ * link for hours. It names the link, its key, and the one part of the one
+ * photo (or the one archive), and says nothing of the pass it was given for.
+ */
+export interface TicketFor {
+  linkId: string;
+  keyHash: string;
+  /** `assets/{ast}/{part}` or `archives/{n}`, as in the address. */
+  file: string;
+}
+const ticketWords = (t: TicketFor) => `share-ticket:${t.linkId}:${t.keyHash}:${t.file}`;
+export const newTicket = async (t: TicketFor, passwordHash: string, until: number): Promise<string> => `${until}.${await sign(ticketWords(t), passwordHash, until)}`;
+export const validTicket = (ticket: string | null, t: TicketFor, passwordHash: string, now: number): Promise<boolean> => valid(ticket, ticketWords(t), passwordHash, now);

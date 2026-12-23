@@ -19,7 +19,8 @@ function makeQueryClient(): QueryClient {
         staleTime: 30_000,
         gcTime: 5 * 60_000,
         refetchOnWindowFocus: false,
-        retry: 1,
+        // Asking again does not change a no.
+        retry: (failed, error) => failed < 1 && !["not_found", "forbidden", "unauthenticated", "validation_failed", "feature_off", "rate_limited"].includes((error as { code?: string }).code ?? ""),
       },
     },
   });

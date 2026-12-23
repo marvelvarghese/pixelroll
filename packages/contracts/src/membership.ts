@@ -9,6 +9,12 @@ export interface PublicOrganization {
    */
   status?: string;
   createdAt: string;
+  /**
+   * What the person asking is here: owner, admin, builder, viewer or
+   * billing_admin. In the organization list only, so the console can say who
+   * may change something instead of offering it; the API decides either way.
+   */
+  role?: string;
 }
 
 export interface CreateOrganizationRequest {
@@ -41,9 +47,21 @@ export interface PublicMember {
   id: string;
   subjectType: string;
   subjectId: string;
+  /** What they call themselves, for other members; null when they gave no name. Never an e-mail address. In the member list only. */
+  displayName?: string | null;
   status: string;
   joinedAt: string;
   roles: PublicMemberRoleAssignment[];
+}
+
+/** GET …/members/{mem}/sharing: what ends when this person leaves or is removed. For them, and for whoever may remove them. */
+export interface MemberSharing {
+  links: number;
+  partners: number;
+  /** Albums of theirs that others see; they are no longer shared then. */
+  ownAlbums: number;
+  /** Libraries of theirs that stay shared, and with whom. */
+  libraries: { id: string; name: string; people: string[] }[];
 }
 
 export interface ListMembersResponse {
@@ -54,12 +72,14 @@ export const ORGANIZATION_ROLES = ["owner", "admin", "builder", "viewer", "billi
 export type InvitationRole = (typeof ORGANIZATION_ROLES)[number];
 
 export interface CreateInvitationRequest {
-  email: string;
+  /** Only somebody with this address can accept it; left out: whoever has the link. */
+  email?: string;
   role: InvitationRole;
 }
 
 export interface PublicInvitation {
   id: string;
+  /** Empty: for whoever has the link. */
   email: string;
   role: string;
   status: string;
@@ -72,6 +92,8 @@ export interface PublicInvitation {
 
 export interface CreateInvitationResponse {
   invitation: PublicInvitation;
+  /** The secret of the link, where invitations are links: told here and never again, for only its hash is kept. */
+  token?: string;
   delivery?: { mode: string; token: string };
 }
 
@@ -97,6 +119,14 @@ export interface RemoveMemberResponse {
 
 export interface AcceptInvitationRequest {
   token: string;
+}
+
+/** POST …/invitations/preview: what an invitation leads to, for somebody it would let in. */
+export interface PreviewInvitationResponse {
+  organization: { id: string; name: string; slug: string };
+  role: string;
+  expiresAt: string;
+  alreadyMember: boolean;
 }
 
 export interface AcceptInvitationResponse {

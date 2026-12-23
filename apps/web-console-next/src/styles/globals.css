@@ -19,7 +19,7 @@
     --secondary: 240 5% 96%;
     --secondary-foreground: 240 6% 10%;
     --muted: 240 5% 96%;
-    --muted-foreground: 240 4% 46%;
+    --muted-foreground: 240 4% 43%;
     --accent: 240 5% 96%;
     --accent-foreground: 240 6% 10%;
     --destructive: 0 72% 51%;
@@ -28,6 +28,10 @@
     --warning-foreground: 26 83% 14%;
     --success: 142 71% 45%;
     --success-foreground: 0 0% 100%;
+    /* The same three as words on the page or on their own tint (4.5:1). */
+    --destructive-text: 0 74% 42%;
+    --warning-text: 26 90% 30%;
+    --success-text: 142 76% 24%;
     --border: 240 6% 90%;
     --input: 240 6% 90%;
     --ring: 245 80% 60%;
@@ -51,11 +55,14 @@
     --accent: 240 6% 14%;
     --accent-foreground: 0 0% 98%;
     --destructive: 0 75% 60%;
-    --destructive-foreground: 0 0% 98%;
+    --destructive-foreground: 240 10% 4%;
     --warning: 38 95% 60%;
     --warning-foreground: 26 83% 10%;
     --success: 142 65% 55%;
     --success-foreground: 0 0% 100%;
+    --destructive-text: 0 90% 75%;
+    --warning-text: 38 95% 65%;
+    --success-text: 142 65% 62%;
     --border: 240 6% 16%;
     --input: 240 6% 16%;
     --ring: 245 90% 68%;

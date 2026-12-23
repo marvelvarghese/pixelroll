@@ -1,8 +1,8 @@
 // M0 / Solo profile — the single instance-wide switch (SOLO_MODE).
 //
-// When SOLO_MODE is on, the product behaves as a single-user B2C app: the user
-// IS the tenant (one auto-provisioned, invisible personal organization) and
-// never sees orgs, teams, projects, or platform plumbing. This module is the
+// When SOLO_MODE is on, the product behaves as an app for people, not teams:
+// each has one auto-provisioned workspace of their own, may let family and
+// friends into it, and never sees projects or platform plumbing. This module is the
 // api-edge ENFORCEMENT seam — the one place that decides, for a single request,
 // whether a route is suppressed under the Solo profile. `index.ts` consults it
 // once, before dispatching to any facade, and 404s a suppressed route.
@@ -30,11 +30,8 @@ export function isSoloMode(env: Env): boolean {
 }
 
 // Org sub-resources hidden under Solo. The personal org itself stays usable
-// (GET list + GET by id); only the collaboration and credential surfaces are
-// suppressed. Patterns mirror org-facade's own matchers (members/invitations/
-// api-keys, with or without a trailing id segment).
-const ORG_MEMBERS_RE = /^\/v1\/organizations\/[^/]+\/members(?:\/[^/]+)?$/;
-const ORG_INVITATIONS_RE = /^\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+)?$/;
+// (GET list + GET by id), and so are its members and invitations; only the
+// credential surface is suppressed. The pattern mirrors org-facade's own.
 const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys(?:\/[^/]+)?$/;
 
 /**
@@ -45,10 +42,12 @@ const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys(?:\/[^/]+)?$/;
  *   - metering / quotas              — entire bounded context
  *   - outbound webhooks              — entire bounded context
  *   - integrations + install ingress — entire bounded context
- *   - org members & invitations      — collaboration surface
  *   - org-scoped API keys            — credentials (M0-hidden; flag re-enables)
  *
- * Kept (NOT suppressed — the single-user surfaces):
+ * Kept (NOT suppressed — the surfaces of a person and their family):
+ *   - org members & invitations: photos are for families and groups, so people
+ *     can be invited into one's workspace (PXC-12). A second workspace of one's
+ *     own is still refused; being let into somebody else's is not that
  *   - auth (magic-link + OAuth), account/profile
  *   - per-user billing (checkout/portal) and the provider billing webhook
  *   - config: settings & feature flags
@@ -82,9 +81,7 @@ export function isSoloSuppressed(pathname: string, _method: string): boolean {
   if (isStorageCallback(pathname)) return false;
   if (isIntegrationsRoute(pathname) || isIntegrationsIngressRoute(pathname)) return true;
 
-  // Org collaboration + credential sub-resources.
-  if (ORG_MEMBERS_RE.test(pathname)) return true;
-  if (ORG_INVITATIONS_RE.test(pathname)) return true;
+  // Credentials of the organization.
   if (ORG_API_KEYS_RE.test(pathname)) return true;
 
   return false;

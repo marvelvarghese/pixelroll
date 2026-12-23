@@ -1,4 +1,4 @@
-import type { AlbumMember, PhotoActivity, PhotoAlbum, PhotoAsset, PhotoPartners, SharedAsset, SharedLink, SharedView } from "@saas/contracts/photos";
+import type { AlbumMember, PhotoActivity, PhotoAlbum, PhotoAsset, PhotoPartners, SharedAsset, SharedLink, SharedPart, SharedTickets, SharedView } from "@saas/contracts/photos";
 
 import type { RequestOptions, Transport } from "./transport.js";
 
@@ -182,9 +182,19 @@ export class SharedLinksClient {
     return this.transport.requestWithEnvelope<SharedAsset[]>({ method: "GET", path: `${this.visit(key)}/assets`, query: { cursor: page.cursor } }, withPass(page.pass, opts));
   }
 
-  /** The path of a shared photo's file, for an `<img>` or `<video>` under the API's address. */
-  filePath(key: string, assetId: string, part: "thumbnail" | "preview" | "original" | "playback" | "motion", pass?: string): string {
-    return `${this.visit(key)}/assets/${enc(assetId)}/${part}${pass ? `?pass=${enc(pass)}` : ""}`;
+  /**
+   * Tickets for files a browser fetches by address alone, a `<video>` or a
+   * download: the pass must not stand in an address. Ask when the file is about
+   * to be used, and again when an address stops working (its `error` event) or
+   * at `expiresAt`. A link without a password needs none, and says null.
+   */
+  tickets(key: string, want: { files?: { assetId: string; part: SharedPart }[]; archives?: number[] }, pass?: string, opts: RequestOptions = {}): Promise<SharedTickets> {
+    return this.transport.request({ method: "POST", path: `${this.visit(key)}:tickets`, body: want }, withPass(pass, opts));
+  }
+
+  /** The path of a shared photo's file, under the API's address. Where the link has a password: with its pass in the `x-share-pass` header, or with a ticket for this very part. */
+  filePath(key: string, assetId: string, part: SharedPart, ticket?: string | null): string {
+    return `${this.visit(key)}/assets/${enc(assetId)}/${part}${ticket ? `?ticket=${enc(ticket)}` : ""}`;
   }
 
   /** What the link's photos fill as ZIP files, where it allows downloads. */
@@ -192,9 +202,9 @@ export class SharedLinksClient {
     return this.transport.request({ method: "GET", path: `${this.visit(key)}/archives` }, withPass(pass, opts));
   }
 
-  /** The path of one of them, from 1, for a download link under the API's address. */
-  archivePath(key: string, n: number, pass?: string): string {
-    return `${this.visit(key)}/archives/${n}${pass ? `?pass=${enc(pass)}` : ""}`;
+  /** The path of one of them, from 1, for a download link under the API's address; with a ticket for it where the link has a password. */
+  archivePath(key: string, n: number, ticket?: string | null): string {
+    return `${this.visit(key)}/archives/${n}${ticket ? `?ticket=${enc(ticket)}` : ""}`;
   }
 
   /** A visitor's photo, where the link takes them. */

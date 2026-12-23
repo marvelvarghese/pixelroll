@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXC-10
+  title: "Accessibility audit and fixes"
+spec:
+  goal: "The console can be used by keyboard and screen reader, and read by everyone."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-console/**"
+    - "tasks/**"
+  doneWhen:
+    - "axe (WCAG 2.2 AA and its best practices) finds nothing on any page or dialog, wide and light and on a dark phone."
+    - "Every flow of the browser tests that a mouse does, a keyboard does too; focus goes into and out of dialogs."
+    - "Loading, results and errors are announced."
+  gates: []

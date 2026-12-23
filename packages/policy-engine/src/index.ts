@@ -101,6 +101,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
   ],
   builder: [
     "organization.read",
+    "organization.member.list",
     "project.create",
     "project.list",
     "project.read",
@@ -117,6 +118,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
   ],
   viewer: [
     "organization.read",
+    "organization.member.list",
     "project.list",
     "project.read",
     "environment.read",

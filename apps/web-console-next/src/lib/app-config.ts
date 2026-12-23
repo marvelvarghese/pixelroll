@@ -29,6 +29,8 @@ export interface AppConfig {
   deployEnv: string | undefined;
   /** Where this deployment's source is, linked from the footer (AGPL-3.0 §13, PXO-1). */
   sourceUrl: string;
+  /** The API's address when it is not api-edge's workers.dev one: a custom domain, or a local stack. */
+  apiUrl: string | undefined;
 }
 
 // `process.env.NEXT_PUBLIC_DEPLOY_ENV` is inlined at build time and must stay
@@ -49,6 +51,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   salesEmail: "sales@sourceplane.ai",
   deployEnv: BUILD_DEPLOY_ENV,
   sourceUrl: "https://github.com/marvelvarghese/pixelroll",
+  apiUrl: undefined,
 };
 
 /** The Worker `vars` that override each field at runtime. */
@@ -61,6 +64,7 @@ export const RUNTIME_KEYS: Record<keyof AppConfig, string> = {
   salesEmail: "CONSOLE_SALES_EMAIL",
   deployEnv: "CONSOLE_DEPLOY_ENV",
   sourceUrl: "CONSOLE_SOURCE_URL",
+  apiUrl: "CONSOLE_API_URL",
 };
 
 /** The environments a console deploy can be locked to: the API targets. */
@@ -103,6 +107,7 @@ export function resolveAppConfig(
     salesEmail: pick("salesEmail") ?? defaults.salesEmail,
     deployEnv: pick("deployEnv") ?? defaults.deployEnv ?? environmentFromHost(host),
     sourceUrl: (pick("sourceUrl") ?? defaults.sourceUrl).replace(/\/+$/, ""),
+    apiUrl: (pick("apiUrl") ?? defaults.apiUrl)?.replace(/\/+$/, ""),
   };
 }
 
@@ -141,7 +146,8 @@ export function consoleTitle(config: AppConfig = appConfig()): string {
   return `${config.productName} Console`;
 }
 
-/** api-edge workers.dev URL for a given environment name. */
+/** The API's URL for a given environment name: api-edge's on workers.dev, unless the deploy names its own. */
 export function apiEdgeWorkersDevUrl(environment: string, config: AppConfig = appConfig()): string {
+  if (config.apiUrl && environment === config.deployEnv) return config.apiUrl;
   return `https://${config.apiWorkerPrefix}-${environment}.${config.workersDevSubdomain}.workers.dev`;
 }

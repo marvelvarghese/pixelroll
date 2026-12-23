@@ -25,9 +25,15 @@ import {
   Plug,
   GitBranch,
   Images,
+  Search,
+  FolderHeart,
+  Share2,
   HardDrive,
+  Import,
   Sparkles,
   Smartphone,
+  Blocks,
+  Library,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -57,9 +63,15 @@ const ICONS: Record<string, LucideIcon> = {
   Plug,
   GitBranch,
   Images,
+  Search,
+  FolderHeart,
+  Share2,
   HardDrive,
+  Import,
   Sparkles,
   Smartphone,
+  Blocks,
+  Library,
 };
 
 /**
@@ -143,7 +155,7 @@ function ProductNav({
                 key={link.href}
                 href={link.href}
                 icon={Icon}
-                active={isLinkActive(link.href, pathname)}
+                active={[link.href, ...(link.also ?? [])].some((h) => isLinkActive(h, pathname))}
                 onClick={onNavigate}
                 mobile={mobile}
                 chevron={!!link.subPanel}
@@ -303,8 +315,9 @@ function SidebarLink({
     <Link
       href={href}
       {...(onClick ? { onClick } : {})}
+      aria-current={active ? "page" : undefined}
       className={cn(
-        "flex items-center rounded-md transition-colors",
+        "flex items-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         mobile ? "min-h-11 gap-3 px-3 text-[15px] active:bg-accent" : "gap-2 px-2 py-1.5 text-sm",
         active
           ? "bg-accent text-accent-foreground font-medium"

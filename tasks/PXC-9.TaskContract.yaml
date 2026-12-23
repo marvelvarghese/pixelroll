@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXC-9
+  title: "Upload client integration"
+spec:
+  goal: "People upload from the browser, large files too, and see what became of each."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/pixelroll-console/**"
+    - "tasks/**"
+  doneWhen:
+    - "Files are chosen or dropped, on the timeline or an album, and go on uploading while one looks at other pages."
+    - "Large files go through packages/upload-client, straight to the storage where it allows that, and an upload that was cut off goes on where it stopped."
+    - "What failed says why and can be tried again; what is in the trash can be restored there and then."
+  gates:
+    - "packages/upload-client is on the branch (PXU)."

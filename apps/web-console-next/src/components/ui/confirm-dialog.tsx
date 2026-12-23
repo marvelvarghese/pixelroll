@@ -30,6 +30,8 @@ export interface ConfirmDialogProps {
    * surfacing (toasts) is the caller's job, same as every other mutation.
    */
   onConfirm: () => void | Promise<void>;
+  /** A choice that goes with it, between the text and the buttons. */
+  children?: React.ReactNode;
 }
 
 /**
@@ -48,6 +50,7 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   destructive = true,
   onConfirm,
+  children,
 }: ConfirmDialogProps) {
   const [busy, setBusy] = React.useState(false);
   const cancelRef = React.useRef<HTMLButtonElement>(null);
@@ -82,6 +85,7 @@ export function ConfirmDialog({
             {resourceName}
           </div>
         ) : null}
+        {children}
         <DialogFooter>
           <Button
             ref={cancelRef}

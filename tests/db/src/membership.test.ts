@@ -744,9 +744,9 @@ describe("MembershipRepository", () => {
       const { executor, queries } = createFakeExecutor({
         callResponses: [
           { rows: [SAMPLE_INVITATION_ROW], rowCount: 1 },
-          { rows: [{ ...SAMPLE_INVITATION_ROW, accepted_at: NOW.toISOString(), status: "accepted" }] },
-          { rows: [SAMPLE_MEMBER_ROW] },
           { rows: [SAMPLE_ROLE_ASSIGNMENT_ROW] },
+          { rows: [SAMPLE_MEMBER_ROW] },
+          { rows: [{ ...SAMPLE_INVITATION_ROW, accepted_at: NOW.toISOString(), status: "accepted" }] },
         ],
       });
       const repo = createMembershipRepository(executor);
@@ -762,21 +762,21 @@ describe("MembershipRepository", () => {
         acceptedAt: NOW,
       });
 
-      // The read, then one batch: accept the invitation, then insert the
-      // member and the role FROM the row that accept just changed.
+      // The read, then one batch: the role if the invitation is open, then the
+      // member and the invitation by that role's id, which only this request has.
       expect(queries).toHaveLength(4);
       expect(queries[0]!.text).toContain("token_hash = $1");
-      expect(queries[1]!.text).toContain("UPDATE membership_organization_invitations");
-      expect(queries[1]!.text).toContain("org_id = $3");
-      expect(queries[1]!.text).toContain("email_lower = $4");
-      expect(queries[1]!.text).toContain("expires_at > $2");
+      expect(queries[1]!.text).toContain("INSERT INTO membership_role_assignments");
+      expect(queries[1]!.text).toContain("'organization'");
+      expect(queries[1]!.text).toContain("org_id = $6");
+      expect(queries[1]!.text).toContain("email_lower IN ('', $7)");
+      expect(queries[1]!.text).toContain("status = 'pending' AND revoked_at IS NULL AND accepted_at IS NULL AND expires_at > $4");
       expect(queries[2]!.text).toContain("INSERT INTO membership_organization_members");
-      expect(queries[3]!.text).toContain("INSERT INTO membership_role_assignments");
-      expect(queries[3]!.text).toContain("'organization'");
-      for (const q of queries.slice(2)) {
-        expect(q.text).toContain("FROM membership_organization_invitations");
-        expect(q.text).toContain("status = 'accepted' AND accepted_at = $4");
-      }
+      expect(queries[2]!.text).toContain("WHERE id = $3");
+      expect(queries[2]!.params).toContain("ra-002");
+      expect(queries[3]!.text).toContain("UPDATE membership_organization_invitations");
+      expect(queries[3]!.text).toContain("r.id = $3");
+      expect(queries[3]!.params).toContain("ra-002");
       for (const q of queries) expect(q.text).not.toMatch(/\bWITH\b|row_to_json/);
       expect(result.ok).toBe(true);
       if (result.ok) {
@@ -958,9 +958,9 @@ describe("MembershipRepository", () => {
       const { executor } = createFakeExecutor({
         callResponses: [
           { rows: [SAMPLE_INVITATION_ROW], rowCount: 1 },
-          { rows: [{ ...SAMPLE_INVITATION_ROW, accepted_at: NOW.toISOString(), status: "accepted" }] },
-          { rows: [SAMPLE_MEMBER_ROW] },
           { rows: [SAMPLE_ROLE_ASSIGNMENT_ROW] },
+          { rows: [SAMPLE_MEMBER_ROW] },
+          { rows: [{ ...SAMPLE_INVITATION_ROW, accepted_at: NOW.toISOString(), status: "accepted" }] },
         ],
       });
       const repo = createMembershipRepository(executor);
@@ -987,9 +987,9 @@ describe("MembershipRepository", () => {
       const { executor, queries } = createFakeExecutor({
         callResponses: [
           { rows: [SAMPLE_INVITATION_ROW], rowCount: 1 },
-          { rows: [{ ...SAMPLE_INVITATION_ROW, accepted_at: NOW.toISOString(), status: "accepted" }] },
-          { rows: [SAMPLE_MEMBER_ROW] },
           { rows: [SAMPLE_ROLE_ASSIGNMENT_ROW] },
+          { rows: [SAMPLE_MEMBER_ROW] },
+          { rows: [{ ...SAMPLE_INVITATION_ROW, accepted_at: NOW.toISOString(), status: "accepted" }] },
         ],
       });
       const repo = createMembershipRepository(executor);
@@ -1014,9 +1014,9 @@ describe("MembershipRepository", () => {
       const { executor } = createFakeExecutor({
         callResponses: [
           { rows: [SAMPLE_INVITATION_ROW], rowCount: 1 },
-          { rows: [{ ...SAMPLE_INVITATION_ROW, accepted_at: NOW.toISOString(), status: "accepted" }] },
-          { rows: [SAMPLE_MEMBER_ROW] },
           { rows: [{ ...SAMPLE_ROLE_ASSIGNMENT_ROW, scope_kind: "organization", scope_ref: null }] },
+          { rows: [SAMPLE_MEMBER_ROW] },
+          { rows: [{ ...SAMPLE_INVITATION_ROW, accepted_at: NOW.toISOString(), status: "accepted" }] },
         ],
       });
       const repo = createMembershipRepository(executor);

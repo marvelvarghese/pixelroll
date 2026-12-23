@@ -65,8 +65,14 @@ export async function handleAuthorizationContext(
       return errorResponse("internal_error", "Failed to retrieve authorization context", 500, requestId);
     }
 
+    // Said for people only, and never guessed: without an answer, no answer.
+    const status = typedReq.subject.type === "user" ? await repo.memberStatus(asUuid(typedReq.orgId), typedReq.subject.id) : null;
+    if (status && !status.ok) {
+      return errorResponse("internal_error", "Failed to retrieve authorization context", 500, requestId);
+    }
+
     const memberships = mapRoleAssignmentsToFacts(typedReq.orgId, rolesResult.value);
-    const responseBody: AuthorizationContextResponse = { memberships };
+    const responseBody: AuthorizationContextResponse = { memberships, ...(status ? { member: status.value } : {}) };
 
     return successResponse(responseBody, requestId);
   } catch (err) {

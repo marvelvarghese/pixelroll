@@ -264,9 +264,10 @@ describe("authorize", () => {
       expect(authorize(authReq("organization.settings.update", "org_1", facts)).allow).toBe(false);
     });
 
-    it("denies member management", () => {
-      expect(authorize(authReq("organization.member.list", "org_1", facts)).allow).toBe(false);
+    it("sees who else is here, to share with them (PXC-12), but does not manage them", () => {
+      expect(authorize(authReq("organization.member.list", "org_1", facts)).allow).toBe(true);
       expect(authorize(authReq("organization.member.remove", "org_1", facts)).allow).toBe(false);
+      expect(authorize(authReq("organization.member.update_role", "org_1", facts)).allow).toBe(false);
     });
 
     it("denies invitation management", () => {
@@ -700,6 +701,7 @@ describe("listEffectivePermissions", () => {
     expect(allowed.map((p) => p.action).sort()).toEqual([
       "organization.config.read",
       "organization.integration.read",
+      "organization.member.list",
       "organization.metering.read",
       "organization.read",
       "organization.webhook.read",

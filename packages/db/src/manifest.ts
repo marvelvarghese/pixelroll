@@ -211,6 +211,15 @@ export const manifest: MigrationManifest = {
         "AI credential custody — the encrypted key of a model a workspace connected, apart from storage grants",
     },
     {
+      id: "260_billing_free_six_people",
+      context: "billing",
+      path: "260_billing_free_six_people/up.sql",
+      checksum:
+        "aceec7333436cbc3ea85b3b95e92eb794f17aff19fd58af2a116d780a7e353c1",
+      description:
+        "The Free plan lets in six people — rows of existing workspaces that came from that plan and still say five",
+    },
+    {
       id: "280_integrations_import_grants",
       context: "integrations",
       path: "280_integrations_import_grants/up.sql",

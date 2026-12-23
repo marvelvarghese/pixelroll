@@ -24,3 +24,19 @@ has no deployed surface.
 - **A dependent's lane fails to build after a change here**: the change
   was source-compatible but not type-compatible — run
   `pnpm typecheck` across the workspace before landing.
+
+## Browser tests
+
+`browser/` drives the built console in Chromium against the real Workers on
+SQLite, with S3 servers in memory. They are not part of the lane: run them
+before a pull request that changes a page.
+
+```
+cd apps/web-console-next && node_modules/.bin/next build && cd ../..
+node tests/web-console-next/browser/run.mjs            # all of them
+node tests/web-console-next/browser/run.mjs photos a11y  # some of them
+```
+
+Stop `next dev` first: it writes over the same `.next`. The pictures they use
+are generated. `browser/timeline-speed.mjs` measures scrolling through 50,000
+photos.
