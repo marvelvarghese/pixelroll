@@ -89,6 +89,7 @@ function createFakeRepo(opts: {
     async listInvitations() { return { ok: true as const, value: [] }; },
     async listInvitationsPaged() { return { ok: true as const, value: { items: [], nextCursor: null } }; },
     async revokeInvitation() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    async memberStatus() { return { ok: true as const, value: "never" as const }; },
     async previewInvitation() { return { ok: false as const, error: { kind: "not_found" as const } }; },
     async acceptInvitation() { return { ok: false as const, error: { kind: "not_found" as const } }; },
     async revokeAllRoleAssignments(_orgId: string, _subjectId: string, _revokedAt?: Date) { return { ok: true as const, value: [] }; },

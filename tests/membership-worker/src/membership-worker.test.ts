@@ -163,6 +163,7 @@ function createFakeRepository(): MembershipRepository & { _orgs: Map<string, Org
     async listInvitations() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async listInvitationsPaged() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async revokeInvitation() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
+    async memberStatus() { return { ok: true as const, value: "never" as const }; },
     async previewInvitation() { return { ok: false as const, error: { kind: "not_found" as const } }; },
     async acceptInvitation() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async createRoleAssignment() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
@@ -1210,9 +1211,10 @@ describe("wrangler config", () => {
     expect(prodService).not.toContain("stage");
   });
 
-  it("stage and prod can tell the photos Worker that somebody left (PXC-12)", () => {
+  it("stage and prod can tell the photos Worker and the Immich gateway that somebody left (PXC-12)", () => {
     const template = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../apps/membership-worker/wrangler.template.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
     for (const e of ["stage", "prod"]) expect(template.env[e].services).toContainEqual({ binding: "PHOTOS_WORKER", service: `pixelroll-photos-worker-${e}` });
+    for (const e of ["stage", "prod"]) expect(template.env[e].services).toContainEqual({ binding: "IMMICH_GATEWAY_WORKER", service: `pixelroll-immich-gateway-worker-${e}` });
   });
 
   it("local/dev/stage set DEBUG_DELIVERY to true", () => {

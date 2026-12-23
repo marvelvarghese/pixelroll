@@ -72,6 +72,10 @@ test("two people change one policy: the second is told, and nothing is written o
   await fetch(`${API}/v1/organizations/${ORG}/storage/policies/${policy.id}`, { method: "PATCH", headers: { authorization: "Bearer usr_admin", "content-type": "application/json" }, body: JSON.stringify({ name: "Theirs" }) });
   await page.getByRole("button", { name: "Save" }).click();
   await page.getByText(/Somebody else changed this policy/).waitFor();
+  // The policies are read again now; what was typed and what was said about it stay.
+  await page.waitForTimeout(700);
+  await page.getByText(/Somebody else changed this policy/).waitFor();
+  assert.equal(await page.getByLabel("Name").inputValue(), "Mine");
   assert.equal((await api("/storage/policies"))[0].name, "Theirs");
 });
 
@@ -87,7 +91,9 @@ test("a library is renamed and given a policy by its owner", async () => {
   await page.getByText(/Its photos are looked at again/).first().waitFor();
   const { libraries } = await api("/photos/tenants/current");
   assert.deepEqual([libraries[0].name, libraries[0].policyId], ["Asha’s photos", policy.id]);
-  await page.getByText("Only you are in this workspace.").waitFor();
+  // Those of the workspace can be let in, by name.
+  await page.getByLabel("Let somebody in").click();
+  assert.deepEqual((await page.getByRole("option").allInnerTexts()).sort(), ["Lin Wei", "Tomás Rey"]);
 });
 
 test("the apps page leads to Immich servers", async () => {

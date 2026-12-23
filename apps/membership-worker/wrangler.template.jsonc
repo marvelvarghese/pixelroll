@@ -56,6 +56,10 @@
           // binds to this Worker as well: a circle, which is no deploy order.
           "binding": "PHOTOS_WORKER",
           "service": "pixelroll-photos-worker-stage"
+        },
+        {
+          "binding": "IMMICH_GATEWAY_WORKER",
+          "service": "pixelroll-immich-gateway-worker-stage"
         }
       ]
     },
@@ -91,6 +95,10 @@
           // binds to this Worker as well: a circle, which is no deploy order.
           "binding": "PHOTOS_WORKER",
           "service": "pixelroll-photos-worker-prod"
+        },
+        {
+          "binding": "IMMICH_GATEWAY_WORKER",
+          "service": "pixelroll-immich-gateway-worker-prod"
         }
       ]
     }

@@ -14,6 +14,7 @@ import { ChoiceCards, Field, LoadError, Notice, PageHeader } from "@/components/
 import { askedFields, defaultRole, emptyKeys, keysCredentials, readConnectReturn, type KeysForm } from "@/components/photos/photos";
 import { canManage } from "@/components/photos/problems";
 import { RoleChoice } from "@/components/photos/role-choice";
+import { useAddConnection } from "@/components/photos/same-place-dialog";
 import { useConnections, useProviders, useStorageAction } from "@/components/photos/storage-data";
 import { OPTION_GROUPS, findOptions, storageOptions, type StorageOption } from "@/components/photos/storage";
 import { useSession } from "@/lib/session";
@@ -199,15 +200,15 @@ function SignIn({ orgId, slug, option, options }: { orgId: string; slug: string;
 
 /** Signed in: what it is for, and its name. Nothing is stored there before this. */
 function Finish({ orgId, slug, option, integrationRef, role: suggested }: { orgId: string; slug: string; option: StorageOption; integrationRef: string; role: Role }) {
-  const { client } = useSession();
   const router = useRouter();
-  const { busy, problem, run } = useStorageAction(orgId);
+  const action = useStorageAction(orgId);
+  const { busy, problem } = action;
+  const { add, dialog } = useAddConnection(orgId, action, (c) => router.replace(`/orgs/${slug}/storage/${c.id}`));
   const [role, setRole] = React.useState<Role>(suggested);
   const [label, setLabel] = React.useState("");
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const r = await run(() => client.photos.addConnection(orgId, { provider: option.provider.id, integrationRef, role, ...(label.trim() ? { label: label.trim() } : {}) }), (c) => `${c.label} is connected.`);
-    if (r.ok) router.replace(`/orgs/${slug}/storage/${r.data.id}`);
+    await add({ provider: option.provider.id, integrationRef, role, ...(label.trim() ? { label: label.trim() } : {}) });
   };
   return (
     <div className="max-w-2xl space-y-6">
@@ -235,15 +236,17 @@ function Finish({ orgId, slug, option, integrationRef, role: suggested }: { orgI
           </form>
         </CardContent>
       </Card>
+      {dialog}
     </div>
   );
 }
 
 /** A service that is reached with keys or a password. */
 function Keys({ orgId, slug, option, role: suggested }: { orgId: string; slug: string; option: StorageOption; role: Role }) {
-  const { client } = useSession();
   const router = useRouter();
-  const { busy, problem, run } = useStorageAction(orgId);
+  const action = useStorageAction(orgId);
+  const { busy, problem } = action;
+  const { add, dialog } = useAddConnection(orgId, action, (c) => router.replace(`/orgs/${slug}/storage/${c.id}`));
   const { provider } = option;
   const [form, setForm] = React.useState<KeysForm>(() => ({ ...emptyKeys(provider, suggested), preset: option.preset ?? "" }));
   const [wrong, setWrong] = React.useState<Record<string, string>>({});
@@ -260,8 +263,7 @@ function Keys({ orgId, slug, option, role: suggested }: { orgId: string; slug: s
       return;
     }
     setWrong({});
-    const r = await run(() => client.photos.addConnection(orgId, { provider: provider.id, label: form.label.trim() || option.name, role: form.role, credentials: made.credentials }), (c) => `${c.label} is connected.`);
-    if (r.ok) router.replace(`/orgs/${slug}/storage/${r.data.id}`);
+    await add({ provider: provider.id, label: form.label.trim() || option.name, role: form.role, credentials: made.credentials });
   };
 
   return (
@@ -305,6 +307,7 @@ function Keys({ orgId, slug, option, role: suggested }: { orgId: string; slug: s
           <p className="text-xs text-muted-foreground">PixelRoll writes a small test file, reads it and deletes it. The key is stored encrypted and never shown again.</p>
         </form>
       </CardContent>
+      {dialog}
     </Card>
   );
 }

@@ -16,6 +16,7 @@ type Who = ReturnType<typeof user>;
 async function world(limit: number | null = 5) {
   const db = d1(manifest as never);
   const mails: unknown[] = [];
+  const devices = { asked: [] as string[], down: false };
   const photos = { asked: [] as string[], down: false };
   const env = {
     ENVIRONMENT: "test", SOLO_MODE: "true", PLATFORM_DB: db,
@@ -28,6 +29,7 @@ async function world(limit: number | null = 5) {
         return photos.down ? new Response("no", { status: 503 }) : Response.json({ data: { links: 1, partners: 0, ownAlbums: 2, libraries: [] } });
       },
     },
+    IMMICH_GATEWAY_WORKER: { fetch: async (u: string, i?: RequestInit) => (devices.asked.push(`${i?.method} ${u}`), devices.down ? new Response("no", { status: 503 }) : Response.json({ data: {} })) },
     NOTIFICATIONS_WORKER: { fetch: async (...a: unknown[]) => (mails.push(a), Response.json({ data: {} })) },
   } as unknown as Env;
   for (const [i, u] of [ANNA, BEN, CHLOE, DEV, EVE].entries()) {
@@ -47,7 +49,7 @@ async function world(limit: number | null = 5) {
   const memberOf = async (org: string, who: Who, as: Who = ANNA) => (await members(as, org)).find((m) => m.subjectId === who.id)!;
   const letIn = async (who: Who, role = "builder", org = home, by: Who = ANNA) => join(who, org, (await invite(by, org, { role })).data.token);
   const orgs = async (who: Who) => ((await call(who, "GET", "")).data.organizations as { id: string }[]).map((o) => o.id);
-  return { db, env, mails, photos, call, home, bens, invite, join, members, memberOf, letIn, orgs };
+  return { db, env, mails, photos, devices, call, home, bens, invite, join, members, memberOf, letIn, orgs };
 }
 
 describe("an invitation", () => {
@@ -191,10 +193,12 @@ describe("going", () => {
   test("whoever is removed has nothing left of it at once, and can be invited again to just what the new link says", async () => {
     const w = await world();
     await w.letIn(CHLOE, "admin");
+    const place = async (who: Who) => ((await (await route(new Request("https://membership.internal/v1/internal/membership/authorization-context", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ subject: { type: "user", id: who.id }, orgId: uuid(w.home.slice(4)) }) }), w.env)).json()) as { data: { member?: string } }).data.member;
     const facts = async () => ((await (await route(new Request("https://membership.internal/v1/internal/membership/authorization-context", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ subject: { type: "user", id: CHLOE.id }, orgId: uuid(w.home.slice(4)) }) }), w.env)).json()) as { data: { memberships: { role: string }[] } }).data.memberships.map((m) => m.role);
     expect(await facts()).toEqual(["admin"]);
     await w.call(ANNA, "DELETE", `/${w.home}/members/${(await w.memberOf(w.home, CHLOE)).id}`);
     expect(await facts()).toEqual([]);
+    expect([await place(CHLOE), await place(DEV), await place(ANNA)]).toEqual(["removed", "never", "active"]);
     expect((await w.letIn(CHLOE, "viewer")).status).toBe(200);
     expect(await facts()).toEqual(["viewer"]);
   });
@@ -223,6 +227,19 @@ describe("going", () => {
     w.photos.asked = [];
     expect((await w.join(CHLOE, w.home, token)).status).toBe(200);
     expect(w.photos.asked).toEqual([ended(w, CHLOE)]);
+  });
+
+  test("their devices' sessions end with it, and one of the two failing is enough to wait with a new start", async () => {
+    const w = await world();
+    await w.letIn(CHLOE);
+    w.devices.asked = [];
+    await w.call(ANNA, "DELETE", `/${w.home}/members/${(await w.memberOf(w.home, CHLOE)).id}`);
+    expect(w.devices.asked).toEqual([`POST https://immich-gateway.internal/v1/internal/organizations/${w.home}/members/${CHLOE.id}:ended`]);
+    w.devices.down = true;
+    const { token } = (await w.invite(ANNA, w.home)).data;
+    expect((await w.join(CHLOE, w.home, token)).status).toBe(503);
+    w.devices.down = false;
+    expect((await w.join(CHLOE, w.home, token)).status).toBe(200);
   });
 
   test("nobody ends a member's sharing with a link that does not let them in", async () => {

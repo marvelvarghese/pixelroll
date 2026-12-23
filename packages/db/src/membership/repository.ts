@@ -331,6 +331,16 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
       }
     },
 
+    async memberStatus(orgId: string, subjectId: string): Promise<MembershipResult<"active" | "removed" | "never">> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(`SELECT status FROM membership_organization_members WHERE org_id = $1 AND subject_id = $2`, [orgId, subjectId]);
+        const row = result.rows[0];
+        return { ok: true, value: row ? (row.status === "active" ? "active" : "removed") : "never" };
+      } catch (err) {
+        return safeError("Failed to read a membership", err);
+      }
+    },
+
     async listMembers(orgId: string): Promise<MembershipResult<OrganizationMember[]>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(

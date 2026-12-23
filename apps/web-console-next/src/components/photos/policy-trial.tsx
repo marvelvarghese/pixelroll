@@ -19,7 +19,7 @@ import { plural, REPAIR_REASONS } from "./storage";
 const SHOWN = 12;
 
 /** Where the newest photos would go by the rules as they are typed, without moving any. */
-export function PolicyTrial({ orgId, slug, through, rules, connections }: { orgId: string; slug: string; through: string | null; rules: PolicyRule[] | null; connections: StorageConnection[] }) {
+export function PolicyTrial({ orgId, slug, rules, connections }: { orgId: string; slug: string; rules: PolicyRule[] | null; connections: StorageConnection[] }) {
   const { client } = useSession();
   const [result, setResult] = React.useState<PolicyDryRun | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -29,12 +29,12 @@ export function PolicyTrial({ orgId, slug, through, rules, connections }: { orgI
   const text = rules && JSON.stringify(rules);
 
   React.useEffect(() => {
-    if (!through || !text) return;
+    if (!text) return;
     let alive = true;
     setBusy(true);
     const timer = setTimeout(
       () =>
-        void wrap(() => client.storagePlacement.dryRun(orgId, through, { rules: JSON.parse(text) as PolicyRule[] })).then((r) => {
+        void wrap(() => client.storagePlacement.dryRunRules(orgId, { rules: JSON.parse(text) as PolicyRule[] })).then((r) => {
           if (!alive) return;
           setBusy(false);
           if (r.ok) setResult(r.data);
@@ -46,7 +46,7 @@ export function PolicyTrial({ orgId, slug, through, rules, connections }: { orgI
       alive = false;
       clearTimeout(timer);
     };
-  }, [client, orgId, through, text, again]);
+  }, [client, orgId, text, again]);
 
   const label = (id: string) => connections.find((c) => c.id === id)?.label ?? "a removed connection";
   const most = result ? Math.max(1, ...Object.values(result.byConnection)) : 1;
@@ -58,9 +58,7 @@ export function PolicyTrial({ orgId, slug, through, rules, connections }: { orgI
         <CardDescription>Your newest photos, as if they were added now. Nothing is moved.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5" aria-busy={busy}>
-        {!through ? (
-          <p className="text-sm text-muted-foreground">Save this policy once, and what it does to your newest photos shows here.</p>
-        ) : !text ? (
+        {!text ? (
           <p className="text-sm text-muted-foreground">Finish the rules to see where photos would go.</p>
         ) : error ? (
           <Notice

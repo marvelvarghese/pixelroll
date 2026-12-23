@@ -66,5 +66,5 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
       </div>
     );
   }
-  return <PolicyEditor key={policy ? `${policy.id}.${policy.version}` : "new"} orgId={orgId} slug={slug} policy={policy} any={policies.data[0]?.id ?? null} pools={pools.data} connections={connections.data} />;
+  return <PolicyEditor key={policy?.id ?? "new"} orgId={orgId} slug={slug} policy={policy} pools={pools.data} connections={connections.data} />;
 }

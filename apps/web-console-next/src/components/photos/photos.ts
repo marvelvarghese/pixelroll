@@ -338,6 +338,8 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
       return "There has to be one primary connection. Make another one primary first.";
     case "same_place":
       return "Another connection already uses that very folder, so a copy there would not be a second one. Choose another folder or service.";
+    case "place_unknown":
+      return "Another connection does not answer, so PixelRoll cannot tell whether this is the same storage.";
     case "pool_in_use":
       return "A policy uses this pool. Change the policy first.";
     case "network_error":

@@ -151,10 +151,20 @@ function WaitingRow({ orgId, slug, w }: { orgId: string; slug: string; w: Waitin
 
   const more = async (after?: string) => {
     setError(null);
-    const r = await wrap(() => client.storagePlacement.repairs(orgId, { reason: w.reason as RepairReason, ...(after ? { cursor: after } : {}) }));
+    const r = await wrap(async () => {
+      const found: RepairItem[] = [];
+      // A page can hold none this person may see, and more can follow it.
+      for (let next = after, pages = 0; ; pages++) {
+        const page = await client.storagePlacement.repairs(orgId, { reason: w.reason as RepairReason, ...(next ? { cursor: next } : {}) });
+        found.push(...page.data.items);
+        const cursor = page.meta.cursor ?? null;
+        if (found.length > 0 || !cursor || pages === 20) return { found, cursor };
+        next = cursor;
+      }
+    });
     if (!r.ok) return setError(photosErrorMessage(r.error.code, "These photos could not be loaded."));
-    setItems((old) => (after && old ? [...old, ...r.data.data.items] : r.data.data.items));
-    setCursor(r.data.meta.cursor ?? null);
+    setItems((old) => (after && old ? [...old, ...r.data.found] : r.data.found));
+    setCursor(r.data.cursor);
   };
 
   return (
@@ -186,7 +196,7 @@ function WaitingRow({ orgId, slug, w }: { orgId: string; slug: string; w: Waitin
         {items === null ? (
           !error && <Skeleton className="h-20" />
         ) : items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">None of these are in a library you can see.</p>
+          <p className="text-sm text-muted-foreground">None of these are photos you can see.</p>
         ) : (
           <ul className="grid grid-cols-4 gap-2 sm:grid-cols-8 lg:grid-cols-10">
             {items.map((i) => (

@@ -23,12 +23,14 @@ import { PolicyTrial } from "./policy-trial";
 import { usePhotosQuery, useStorageAction } from "./storage-data";
 
 /** A policy as a form over its rules, with what it would do to the newest photos beside it. */
-export function PolicyEditor({ orgId, slug, policy, any, pools, connections }: { orgId: string; slug: string; policy: StoragePolicy | null; /** A policy that is there already, through which rules can be tried. */ any: string | null; pools: StoragePool[]; connections: StorageConnection[] }) {
+export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: { orgId: string; slug: string; policy: StoragePolicy | null; pools: StoragePool[]; connections: StorageConnection[] }) {
   const { client } = useSession();
   const router = useRouter();
   const { busy, problem, setProblem, run } = useStorageAction(orgId);
   const people = usePeople(orgId);
   const albums = usePhotosQuery(orgId, ["albums"], () => client.albums.list(orgId));
+  // As it was when it was opened here: what changes meanwhile does not take a person's words away.
+  const [policy, setPolicy] = React.useState(now);
   const [name, setName] = React.useState(policy?.name ?? "");
   const [isDefault, setIsDefault] = React.useState(policy?.isDefault ?? false);
   const [form, setForm] = React.useState<RuleForm[]>(() => formOf(policy?.rules ?? []));
@@ -43,6 +45,16 @@ export function PolicyEditor({ orgId, slug, policy, any, pools, connections }: {
   const rules = "rules" in made ? made.rules : null;
   const changed = name.trim() !== (policy?.name ?? "") || isDefault !== (policy?.isDefault ?? false) || (form.length > 0 && (!rules || !sameRules(rules, policy?.rules ?? [])));
   useUnsavedChangesGuard(changed && !leaving);
+  const take = (p: StoragePolicy) => {
+    setPolicy(p);
+    setName(p.name);
+    setIsDefault(p.isDefault);
+    setForm(formOf(p.rules));
+    setWrong({});
+  };
+  React.useEffect(() => {
+    if (now && policy && now.version > policy.version && !changed) take(now);
+  }, [now, policy, changed]);
 
   const list = `/orgs/${slug}/storage/policies`;
   const change = (i: number, patch: Partial<RuleForm>) => setForm(form.map((r, x) => (x === i ? { ...r, ...patch } : r)));
@@ -84,8 +96,9 @@ export function PolicyEditor({ orgId, slug, policy, any, pools, connections }: {
       }
       return;
     }
+    if (policy) return take(r.data);
     setLeaving(true);
-    if (!policy) router.replace(`${list}/${r.data.id}`);
+    router.replace(`${list}/${r.data.id}`);
   };
 
   const remove = async () => {
@@ -233,7 +246,7 @@ export function PolicyEditor({ orgId, slug, policy, any, pools, connections }: {
           </p>
           {rules && <Json rules={rules} />}
         </div>
-        <PolicyTrial orgId={orgId} slug={slug} through={policy?.id ?? any} rules={form.length ? rules : null} connections={connections} />
+        <PolicyTrial orgId={orgId} slug={slug} rules={form.length ? rules : null} connections={connections} />
       </div>
 
       {policy && <ConfirmDialog open={asking} onOpenChange={setAsking} title="Delete this policy?" description="No photo is moved or deleted. A policy that is in use cannot be deleted." resourceName={policy.name} confirmLabel="Delete" onConfirm={remove} />}

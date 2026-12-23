@@ -166,6 +166,8 @@ export interface MembershipRepository {
 
   createMember(input: CreateOrganizationMemberInput): Promise<MembershipResult<OrganizationMember>>;
   getMemberById(orgId: Uuid, memberId: string): Promise<MembershipResult<OrganizationMember>>;
+  /** Whether somebody is a member, whatever their role: having none for a moment is not having left. */
+  memberStatus(orgId: Uuid, subjectId: string): Promise<MembershipResult<"active" | "removed" | "never">>;
   listMembers(orgId: Uuid): Promise<MembershipResult<OrganizationMember[]>>;
   listMembersPaged(orgId: Uuid, params: PageQueryParams): Promise<MembershipResult<PagedResult<OrganizationMember>>>;
   removeMember(orgId: Uuid, memberId: string, updatedAt: Date): Promise<MembershipResult<OrganizationMember>>;
