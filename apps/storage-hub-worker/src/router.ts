@@ -1,6 +1,8 @@
 import type { StorageHealth } from "@saas/contracts/photos";
 import { controlScope, indexScope, pingDb, repairCounts, resolveTenant, viewerOf } from "@saas/photos-db";
 import { requireMember } from "./access.js";
+import { AGENT_ML_RE, handleAgentMl } from "./agent-ml.js";
+import { AGENT_SIDE_RE, AGENTS_RE, handleAgents, handleAgentSide } from "./agents.js";
 import { CustodyError, startOAuth } from "./custody.js";
 import { manifest, MANIFESTS } from "./manifests.js";
 import { handleDryRun } from "./dry-run.js";
@@ -13,6 +15,7 @@ import { overLimit } from "./limits.js";
 import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, handleTrashEmpty, REAUTH_RE, TRASH_EMPTY_RE } from "./manage.js";
 import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
 import { handleTransferAction, handleTransfers, TRANSFER_ACTION_RE, TRANSFERS_RE } from "./transfers.js";
+import { handleUploadSession, UPLOAD_SESSION_RE } from "./uploads.js";
 import { handlePool, handlePools, POOL_RE, POOLS_RE } from "./pools.js";
 import { handlePolicies, handlePolicy, handlePolicyDryRun, POLICIES_RE, POLICY_DRY_RUN_RE, POLICY_RE } from "./policies.js";
 import { handleRebalanceCancel, handleRebalances, POOL_REBALANCE_RE, REBALANCE_CANCEL_RE, REBALANCES_RE } from "./rebalance.js";
@@ -101,6 +104,10 @@ export async function route(request: Request, env: Env): Promise<Response> {
     return successResponse({ service: "storage-hub-worker", environment: env.ENVIRONMENT }, requestId);
   }
 
+  // A home agent, which api-edge lets through with nothing but its token.
+  const agent = AGENT_SIDE_RE.exec(url.pathname);
+  if (agent) return handleAgentSide(request, env, agent, requestId);
+
   // Callers: api-edge (sets the actor) and photos-worker (identifies itself
   // and has already checked membership). Anything else is refused.
   const actorId = request.headers.get("x-actor-subject-id");
@@ -111,8 +118,12 @@ export async function route(request: Request, env: Env): Promise<Response> {
   if (internal === "photos-worker") {
     const obj = OBJECT_RE.exec(url.pathname);
     if (obj) return handleObject(request, env, obj[1]!, obj[2]!, requestId);
+    const ml = AGENT_ML_RE.exec(url.pathname);
+    if (ml) return handleAgentMl(request, env, ml, requestId);
     const st = STORE_RE.exec(url.pathname);
     if (st) return handleStore(request, env, st[1]!, st[2]!, requestId);
+    const up = UPLOAD_SESSION_RE.exec(url.pathname);
+    if (up) return handleUploadSession(request, env, up[1]!, up[2]!, up[3], requestId);
     const wake = WAKE_RE.exec(url.pathname);
     if (wake) {
       if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
@@ -172,6 +183,14 @@ export async function route(request: Request, env: Env): Promise<Response> {
     const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, dry[1]!, requestId);
     if (denied) return denied;
     return handleDryRun(env, dry[1]!, actorId, await request.json().catch(() => null), requestId);
+  }
+
+  const agents = AGENTS_RE.exec(url.pathname);
+  if (agents && actorId) {
+    const actor = { id: actorId, type: request.headers.get("x-actor-subject-type") ?? "user" };
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, agents[1]!, requestId, request.method === "GET" ? "read" : "manage");
+    if (denied) return denied;
+    return handleAgents(request, env, agents, { ...actor, email: request.headers.get("x-actor-email") || null }, requestId);
   }
 
   for (const [ROUTE_RE, needs, handle] of actorId ? PLACEMENT : []) {

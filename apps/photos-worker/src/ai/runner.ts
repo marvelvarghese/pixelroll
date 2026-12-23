@@ -1,12 +1,15 @@
 import type { AiTask } from "@saas/contracts/photos-ai";
 import {
-  aiJobs, aiResults, aiRoute, aiWorks, contextForTenant, controlScope, indexScope, parseAiConnection, parseAiOptin,
+  aiJobs, aiPeople, aiResults, aiRoute, aiWorks, contextForTenant, controlScope, indexScope, parseAiConnection, parseAiOptin,
   type AiConnectionRow, type AiConnectionView, type AiJobRow, type TenantContext,
 } from "@saas/photos-db";
 import type { Env } from "../env.js";
+import { pack } from "./cluster.js";
+import { withHome } from "./at-home.js";
 import { AiCustodyError, mintAiSecrets } from "./custody.js";
 import { admit, report, restsUntil, type CallOutcome, type GovernorState } from "./governor.js";
 import { askModel, ModelError, type Answer, type FetchLike } from "./model-calls.js";
+import { wakePeople } from "./people-index.js";
 import { NoPreview, previewJpeg } from "./preview.js";
 import { explain, type StoredStatus } from "./probe.js";
 import { aiProvider, modelId, targetOf } from "./providers.js";
@@ -69,16 +72,19 @@ async function keep(r: Round, j: AiJobRow, c: AiConnectionView, model: string, a
   const jobs = aiJobs(r.env, r.ctx);
   const results = aiResults(r.env, r.ctx);
   const base = { libraryId: j.library_id, assetId: j.asset_id, modelId: model, connectionId: c.id };
-  const save = (): D1PreparedStatement[] => {
+  const save = (): D1PreparedStatement[] | Promise<D1PreparedStatement[]> => {
     if (a.task === "caption") return results.saveStatements({ ...base, task: a.task, body: a.caption, tags: a.tags }, now);
     if (a.task === "ocr") return results.saveStatements({ ...base, task: a.task, body: a.text, tags: [] }, now);
-    throw new Error(`nowhere to keep ${a.task}`);
+    const faces = a.faces.map(({ embedding, ...f }) => ({ ...f, embedding: pack(embedding) }));
+    return aiPeople(r.env, r.ctx).saveFacesStatements({ ...base, imageWidth: a.imageWidth, imageHeight: a.imageHeight, faces }, now);
   };
   try {
-    await results.run([jobs.stillRunningStatement(j), ...save(), jobs.settleStatement(j, { state: "done", modelId: model }, now)]);
+    await results.run([jobs.stillRunningStatement(j), ...(await save()), jobs.settleStatement(j, { state: "done", modelId: model }, now)]);
   } catch (err) {
     if (await jobs.isRunning(j)) throw err;
+    return;
   }
+  if (a.task === "faces" && a.faces.length) await wakePeople(r.env, r.ctx.tenantId, j.library_id);
 }
 
 /** Who may be asked about this photo at this moment; a string is why nobody ever will be. */
@@ -86,7 +92,7 @@ async function mayAsk(r: Round, j: AiJobRow): Promise<AiConnectionView[] | "paus
   const control = controlScope(r.env, r.ctx);
   const [lib, asset, rows] = await Promise.all([
     control.first<{ ai_optin: string }>("photos_library", { id: j.library_id }, { columns: ["ai_optin"] }),
-    indexScope(r.env, r.ctx).first<{ visibility: string }>("photos_asset", { id: j.asset_id, library_id: j.library_id, trashed_at: null }, { columns: ["visibility"] }),
+    indexScope(r.env, r.ctx).first<{ visibility: string; pipeline_state: string }>("photos_asset", { id: j.asset_id, library_id: j.library_id, trashed_at: null }, { columns: ["visibility", "pipeline_state"] }),
     control.select<AiConnectionRow>("photos_ai_connection", { state: { not: "removed" } }),
   ]);
   const optin = parseAiOptin(lib?.ai_optin);
@@ -94,6 +100,8 @@ async function mayAsk(r: Round, j: AiJobRow): Promise<AiConnectionView[] | "paus
   const task = j.task as AiTask;
   if (aiRoute(optin, connections, task).length === 0) return { never: "AI is off for this library, or no connected model does this" };
   if (!asset || !["timeline", "archive"].includes(asset.visibility)) return { never: "The photo is in the trash, hidden or locked" };
+  // Its preview may still be of the file it had before. Being done queues it again.
+  if (asset.pipeline_state !== "done") return { never: "The photo has not been processed yet" };
   const works = aiWorks(optin, connections, task);
   return works.length ? works : "paused";
 }
@@ -163,7 +171,7 @@ async function runJob(r: Round, j: AiJobRow): Promise<void> {
       continue;
     }
     try {
-      const answer = await askModel(targetOf(provider, c.endpoint, secrets, status.model, status.variant ?? 0), task, jpeg, r.deps.fetchFn);
+      const answer = await askModel(targetOf(provider, c.endpoint, secrets, status.model, status.variant ?? 0), task, jpeg, withHome(r.env, r.ctx.tenantId, r.deps.fetchFn));
       report(governor, "answered", now());
       return await keep(r, j, c, modelId(c.provider, status.model), answer, now());
     } catch (err) {

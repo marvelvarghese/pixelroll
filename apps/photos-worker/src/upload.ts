@@ -19,7 +19,7 @@ export function filenameOf(headers: Headers): string | null {
 }
 
 export async function readUpload(request: Request, requestId: string): Promise<Uint8Array | Response> {
-  const tooLarge = () => errorResponse("payload_too_large", "Files over 95 MB use the large-upload side door", 413, requestId);
+  const tooLarge = () => errorResponse("payload_too_large", "This file is over 95 MB, which is too large to send this way. Let OneDrive, Dropbox or Nextcloud back up large videos, and set that folder as a camera folder in PixelRoll", 413, requestId);
   if (Number(request.headers.get("content-length") ?? 0) > MAX_UPLOAD) return tooLarge();
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (bytes.byteLength === 0) return errorResponse("validation_failed", "Empty file", 400, requestId);

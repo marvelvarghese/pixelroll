@@ -65,6 +65,7 @@ const ID_LABELS: Record<string, string> = { storage: "Connection", policies: "Po
 const DYNAMIC_CHILD_HREF: Record<string, string> = {
   projects: "/environments",
   storage: "",
+  immich: "",
 };
 
 /**

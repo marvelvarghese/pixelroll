@@ -25,7 +25,9 @@ export type StorageEvent =
   | "storage.policy.updated"
   | "storage.rebalance.requested"
   | "photos.replica.lost"
-  | "photos.replica.repaired";
+  | "photos.replica.repaired"
+  | "storage.agent.paired"
+  | "storage.agent.revoked";
 
 /** What an event is about: a connection, unless it says otherwise. */
 export interface Subject {

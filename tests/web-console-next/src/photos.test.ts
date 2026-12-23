@@ -95,6 +95,49 @@ describe("Immich server page helpers", () => {
   });
 });
 
+describe("an Immich server's form (PXK-4)", () => {
+  const server = {
+    id: "ims_1", name: "Home", slug: "home", url: "https://gw.test/s/home", state: "active" as const, appVersion: "v4.0.1", access: "members" as const, libraryIds: ["lib_a"], libraries: [{ id: "lib_a", name: "Photos" }],
+    canManage: true, canSignIn: true, customHostnames: false, createdAt: "2026-01-01T00:00:00Z", devices: 1,
+    members: [{ userId: "usr_1", role: "admin" as const, chosen: true, email: "a@x.org" }, { userId: "usr_2", role: "user" as const, chosen: true, email: null }],
+  };
+
+  it("sends only what was changed", async () => {
+    const { formOf, formPatch } = await import("@web-console-next/components/photos/immich");
+    const f = formOf(server);
+    expect(formPatch(server, f)).toEqual({});
+    expect(formPatch(server, { ...f, name: " Ours " })).toEqual({ name: "Ours" });
+    expect(formPatch(server, { ...f, libraryIds: ["lib_b", "lib_a"] })).toEqual({ libraryIds: ["lib_b", "lib_a"] });
+    expect(formPatch(server, { ...f, people: { usr_1: "admin", usr_2: "admin" } })).toEqual({ members: [{ userId: "usr_1", role: "admin" }, { userId: "usr_2", role: "admin" }] });
+    expect(formPatch(server, { ...f, access: "everyone" })).toEqual({ access: "everyone" });
+  });
+
+  it("says what is missing, and who would be signed out", async () => {
+    const { formOf, formProblems, leftOut } = await import("@web-console-next/components/photos/immich");
+    const f = formOf(server);
+    expect(formProblems(f)).toEqual([]);
+    expect(formProblems({ name: " ", libraryIds: [], access: "members", people: {} })).toHaveLength(3);
+    expect(leftOut(server, f)).toBe(0);
+    expect(leftOut(server, { ...f, people: { usr_1: "admin" } })).toBe(1);
+    expect(leftOut(server, { ...f, access: "everyone", people: {} })).toBe(0);
+    // Someone who came in because everyone could is put out when that ends.
+    const open = { ...server, access: "everyone" as const, members: [...server.members, { userId: "usr_3", role: "user" as const, chosen: false, email: "c@x.org" }] };
+    expect(leftOut(open, { ...formOf(open), access: "members" })).toBe(1);
+  });
+
+  it("names people, libraries and devices in words", async () => {
+    const { deviceLabel, libraryLabel, peopleChoices, serverSummary } = await import("@web-console-next/components/photos/immich");
+    const role = (r: string) => [{ role: r, scopeKind: "organization" }];
+    expect(peopleChoices([{ subjectId: "usr_1", subjectType: "user", status: "active", roles: role("owner") }, { subjectId: "sp_1", subjectType: "service_principal", status: "active", roles: [] }, { subjectId: "usr_2", subjectType: "user", status: "removed", roles: [] }], server.members)).toEqual([{ userId: "usr_1", label: "a@x.org", role: "owner" }]);
+    expect(peopleChoices([{ subjectId: "usr_1", subjectType: "user", status: "active", roles: role("owner") }], [], "usr_1")[0]!.label).toBe("You");
+    expect(libraryLabel({ name: "Photos", role: "owner" })).toBe("Photos (yours)");
+    expect(libraryLabel({ name: "Photos", role: "viewer" })).toBe("Photos (shared with you, to look at)");
+    expect(deviceLabel({ deviceType: "Pixel 9", deviceOs: "Android", appVersion: "4.0.1" })).toBe("Pixel 9, Android, app 4.0.1");
+    expect(deviceLabel({ deviceType: null, deviceOs: null, appVersion: null })).toBe("Device");
+    expect(serverSummary(server)).toBe("1 library · 2 people · 1 device");
+  });
+});
+
 describe("Immich OAuth confirmation", () => {
   it("accepts only the app's own callback and a valid server name", async () => {
     const { readAuthorizeRequest } = await import("@web-console-next/components/photos/immich");

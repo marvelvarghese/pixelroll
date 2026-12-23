@@ -4,7 +4,7 @@ import { audit } from "./alerts.js";
 import type { Actor, ConnectionRow } from "./connections.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
-import { MAX_TRANSFER_BYTES, TRANSFER_PRIORITY, wakeTransfers } from "./transfer-queue.js";
+import { TRANSFER_PRIORITY, wakeTransfers } from "./transfer-queue.js";
 
 // Copying and moving files between connections (storage-hub design §2; PXH-12).
 // For owners and admins, as everything that changes storage is.
@@ -145,9 +145,6 @@ export async function handleTransfers(request: Request, env: Env, org: string, a
   }
   const unknown = refs.filter((r) => !known.has(r));
   if (unknown.length) return errorResponse("file_not_found", "Some of these files are not on that connection", 404, requestId, { refs: unknown.slice(0, 10) });
-  const large = refs.filter((r) => known.get(r)!.size_bytes > MAX_TRANSFER_BYTES);
-  if (large.length) return errorResponse("payload_too_large", "Files over 2 GB can't be copied or moved yet", 413, requestId, { refs: large.slice(0, 10) });
-
   const kind = b.kind;
   const ids = await enqueue(
     env,
@@ -177,6 +174,7 @@ export async function handleTransferAction(env: Env, org: string, id: string, ac
       : await scope.update("storage_transfer", { id, state: "failed" }, { state: "queued", attempts: 0, error: null, updated_at: now });
   if (changed === 0) return errorResponse("conflict", action === "cancel" ? "Only a transfer that has not started can be cancelled" : "Only a failed transfer can be tried again", 409, requestId);
   await scope.update("storage_transfer_file", { transfer_id: id }, action === "cancel" ? { finished_at: now } : { not_before: 0, finished_at: null });
-  if (action === "retry") await wakeTransfers(env, ctx.tenantId);
+  // After a cancel too: a large file may be on its way already.
+  await wakeTransfers(env, ctx.tenantId);
   return successResponse((await read(env, ctx, { id }, 1))[0]!, requestId);
 }

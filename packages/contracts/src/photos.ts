@@ -242,6 +242,8 @@ export interface StorageProviderCapabilities {
   uploadSession: boolean;
   delta: boolean;
   maxPartBytes: number | null;
+  /** It may be off for days: its copies are relied on for this many without an answer. */
+  awayDays?: number;
   rateLimitHint: { requestsPerSecond: number; concurrency: number };
 }
 
@@ -261,8 +263,8 @@ export interface StorageProviderPreset {
 export interface StorageProviderManifest {
   id: string;
   displayName: string;
-  /** keys: fields typed into the console; oauth: a consent redirect. */
-  connect: "keys" | "oauth";
+  /** keys: fields typed into the console; oauth: a consent redirect; agent: a folder of a home agent (`agentId`, `folder`). */
+  connect: "keys" | "oauth" | "agent";
   fields: StorageManifestField[];
   capabilities: StorageProviderCapabilities;
   presets: StorageProviderPreset[];
@@ -318,6 +320,83 @@ export interface PhotoReplica {
   verifiedAt: string | null;
   sizeBytes: number;
 }
+
+/** POST …/photos/libraries/{lib}/uploads: a file too large for one request. */
+export interface NewUpload {
+  filename: string;
+  /** Its media type; the name decides when it is empty. */
+  type?: string;
+  sizeBytes: number;
+  /** SHA-1 in hex. With it, a file that is there already is not sent, and an upload that was cut off goes on. */
+  checksum?: string;
+  takenAt?: string;
+  folder?: string;
+  favourite?: boolean;
+  deviceId?: string;
+  deviceAssetId?: string;
+  /** For a live photo's still: the asset id of its video. */
+  liveVideoId?: string;
+}
+
+export type UploadState = "open" | "checking" | "done" | "failed" | "cancelled";
+
+/** GET …/photos/uploads/{ups} */
+export interface PhotoUpload {
+  id: string;
+  libraryId: string;
+  filename: string | null;
+  /** `checking`: every byte is there, and the file is being proven. Ask again. */
+  state: UploadState;
+  sizeBytes: number;
+  checksum: string | null;
+  /** Every part holds this many bytes, but the last. */
+  partBytes: number;
+  /** Bytes on the person's storage from the start, without a gap. */
+  receivedBytes: number;
+  /** The numbers (from 1) of the parts that are there, where they may come in any order. */
+  parts: number[] | null;
+  /** The bytes can go straight to the storage; ask for `links`. */
+  direct: boolean;
+  /** Through PixelRoll, how much to send in one request, from `receivedBytes` on. */
+  sendBytes: number;
+  createdAt: string;
+  expiresAt: string;
+  error: { code: string; message: string } | null;
+  /** Once it is done: the photo it became, or the one that was there. */
+  asset: PhotoAsset | null;
+  duplicate: boolean;
+}
+
+/**
+ * POST …/photos/camera-folders: a folder on a connection that a phone's camera
+ * upload fills. Files in it too large for the Immich app become photos in the
+ * library. For owners and admins of the workspace.
+ */
+export interface NewCameraFolder {
+  connectionId: string;
+  /** Its path as the connection's files are listed, such as `Pictures/Camera Roll`. */
+  folder: string;
+  libraryId: string;
+}
+
+export interface CameraFolder extends NewCameraFolder {
+  id: string;
+  /** `stopped`: whoever set it up may no longer do so; `reason` says what is missing. */
+  state: "on" | "stopped";
+  reason: "library_forbidden" | "not_a_manager" | "connection_removed" | null;
+  checkedAt: string | null;
+  createdAt: string;
+}
+
+/** An upload to go on with, or the photo that is that same file already. */
+export type StartedUpload = { duplicate: false; upload: PhotoUpload } | { duplicate: true; asset: PhotoAsset };
+
+/** POST …/photos/uploads/{ups}/links. Each address is a secret: it writes this file, and needs no sign-in. */
+export type UploadLinks =
+  /** PUT each part to its own address, in any order. */
+  | { kind: "parts"; parts: { n: number; url: string }[]; expiresAt: number }
+  /** PUT the file to one address in order, `sendBytes` at a time, each with `Content-Range: bytes from-to/size`. */
+  | { kind: "session"; url: string; sendBytes: number };
 
 /** GET …/photos/assets/{ast} */
 export interface PhotoAssetDetail extends PhotoAsset {
@@ -639,8 +718,31 @@ export interface PhotoChanges {
 /** GET …/photos/jobs */
 export interface PhotosJobs {
   pipeline: { pending: number; running: number; failed: number };
+  /** Videos too large for PixelRoll to make a thumbnail of by itself: `waiting` until a home agent takes them up. */
+  largeVideos: { waiting: number; running: number; failed: number };
   /** The latest 100 that failed. */
   failures: { assetId: string; libraryId: string; originalName: string | null; reason: string; attempts: number; at: string }[];
+}
+
+/**
+ * POST /v1/internal/tenants/{ten}/media-jobs:claim (between Workers): a video for
+ * an agent with ffmpeg. The lease goes with every later call; `:extend` it while
+ * at work.
+ */
+export interface MediaJob {
+  assetId: string;
+  lease: string;
+  leaseUntil: string;
+  mime: string;
+  sizeBytes: number;
+  /** SHA-1 in hex, to know a file that was fetched before. */
+  checksum: string;
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+  /** `still` is needed: a frame. `playback` is welcome: H.264 in an MP4, of at most `maxPlaybackBytes`. */
+  wants: ("still" | "playback")[];
+  maxPlaybackBytes: number;
 }
 
 /** POST …/photos/assets:inspect: what the pipeline would make of a file; nothing is stored. */

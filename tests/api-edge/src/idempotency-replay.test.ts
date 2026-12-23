@@ -391,3 +391,23 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
     });
   });
 });
+
+describe("an answer that must not be kept", () => {
+  it("is not stored for a replay", async () => {
+    const kv = createFakeKv();
+    let calls = 0;
+    const ask = () =>
+      replayOrExecute(
+        new Request("https://edge.test/v1/organizations/org_1/photos/uploads/ups_1/links", { method: "POST", headers: { "idempotency-key": "links-key-0001" } }),
+        "req_test",
+        { ENVIRONMENT: "test", IDEMPOTENCY_KV: kv.binding } as never,
+        "auth",
+        async () => (calls++, Response.json({ data: { url: "https://bucket.test/?signature" } }, { headers: { "cache-control": "no-store" } })),
+      );
+    await ask();
+    await ask();
+    expect(calls).toBe(2);
+    // What is there is the rate limiter's.
+    expect(kv.putCalls.filter((p) => p.key.startsWith("idem:") || p.value.includes("signature"))).toEqual([]);
+  });
+});

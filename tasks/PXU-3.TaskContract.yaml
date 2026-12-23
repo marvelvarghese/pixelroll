@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXU-3
+  title: "OneDrive and Drive sessions"
+spec:
+  goal: "A client sends a file straight to OneDrive or Google Drive through a session PixelRoll opened."
+  affects:
+    - "packages/storage-adapters/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-large-uploads/**"
+    - "tasks/**"
+  doneWhen:
+    - "The session is opened with PixelRoll's credential, and the client is given its address only."
+    - "A Drive upload is proven by the SHA-1 Drive reports; a OneDrive upload is read back."
+    - "An upload goes on from what the provider says it holds."
+    - "1 GB to a real Drive and a real OneDrive is recorded as open for the owner until those accounts exist."
+  gates: []

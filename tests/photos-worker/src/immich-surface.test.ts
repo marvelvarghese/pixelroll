@@ -33,9 +33,9 @@ describe("Immich surface", () => {
     const call = await world();
     const nobody = await call("/s/nobody/api/server/ping");
     expect(nobody.status).toBe(404);
-    expect(await body(nobody)).toMatchObject({ statusCode: 404, error: "Not Found" });
+    expect(await body(nobody)).toEqual({ message: "No such server" });
     const nope = await call("/s/home/api/does/not/exist");
-    expect(await body(nope)).toEqual({ message: "Cannot GET /api/does/not/exist", error: "Not Found", statusCode: 404 });
+    expect(await body(nope)).toEqual({ message: "Cannot GET /api/does/not/exist" });
   });
 
   it("answers 503 for a paused server", async () => {
@@ -43,7 +43,7 @@ describe("Immich surface", () => {
     const r = await call("/s/home/api/server/ping");
     expect(r.status).toBe(503);
     expect(r.headers.get("retry-after")).toBe("3600");
-    expect(await body(r)).toMatchObject({ statusCode: 503 });
+    expect(await body(r)).toEqual({ message: "This server is paused. Ask its owner to resume it." });
   });
 
   it("has no /.well-known/immich (the app then uses <address>/api) and nothing outside /api", async () => {

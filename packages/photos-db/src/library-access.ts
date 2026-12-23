@@ -18,6 +18,13 @@ export interface Viewer {
 }
 
 export async function viewerOf(env: ShardEnv, ctx: TenantContext, userId: string = ctx.actorId): Promise<Viewer> {
+  const all = await allLibraries(env, ctx, userId);
+  const scope = env.LIBRARY_SCOPE;
+  return scope ? { userId, libraries: new Map([...all.libraries].filter(([id]) => scope.includes(id))) } : all;
+}
+
+/** Whatever the request is about: being in no library at all is another thing than being in none of these. */
+async function allLibraries(env: ShardEnv, ctx: TenantContext, userId: string): Promise<Viewer> {
   const rows = await controlDb(env)
     .prepare("SELECT library_id, role FROM photos_library_member WHERE tenant_id = ? AND user_id = ?")
     .bind(ctx.tenantId, userId)
@@ -46,7 +53,7 @@ function ownLibrary(db: D1Database, ctx: TenantContext, v: { id: string; name: s
 export async function ensureLibrary(env: ShardEnv, ctx: TenantContext, v: { id: string; name: string; now: number; userId?: string }): Promise<void> {
   const db = controlDb(env);
   const userId = v.userId ?? ctx.actorId;
-  if ((await viewerOf(env, ctx, userId)).libraries.size > 0) return;
+  if ((await allLibraries(env, ctx, userId)).libraries.size > 0) return;
   const added = await indexDb(env, ctx.shardId).prepare("SELECT DISTINCT library_id FROM photos_asset WHERE tenant_id = ? AND owner_id = ?").bind(ctx.tenantId, userId).all<{ library_id: string }>();
   await db.batch([
     db
@@ -82,12 +89,18 @@ export function readableParams(ctx: TenantContext, viewer: Viewer): [string, str
   return [ctx.tenantId, viewer.userId, JSON.stringify([...viewer.libraries.keys()]), JSON.stringify(editingOf(viewer))];
 }
 
+/** `AND` the request's libraries, when it is about some only: the condition on `a`, and its parameter. */
+export function inScope(env: ShardEnv, param: string): { sql: string; params: string[] } {
+  return env.LIBRARY_SCOPE ? { sql: ` AND a.library_id IN (SELECT value FROM json_each(${param}))`, params: [JSON.stringify(env.LIBRARY_SCOPE)] } : { sql: "", params: [] };
+}
+
 /** Of these assets, the rows this person may see. */
 export async function readableAssets<R = Record<string, unknown>>(env: ShardEnv, ctx: TenantContext, viewer: Viewer, ids: string[]): Promise<R[]> {
   if (ids.length === 0) return [];
+  const scope = inScope(env, "?6");
   const res = await indexDb(env, ctx.shardId)
-    .prepare(`SELECT a.* FROM photos_asset a WHERE a.tenant_id = ?1 AND a.id IN (SELECT value FROM json_each(?5)) AND ${READABLE}`)
-    .bind(...readableParams(ctx, viewer), JSON.stringify(ids))
+    .prepare(`SELECT a.* FROM photos_asset a WHERE a.tenant_id = ?1 AND a.id IN (SELECT value FROM json_each(?5)) AND ${READABLE}${scope.sql}`)
+    .bind(...readableParams(ctx, viewer), JSON.stringify(ids), ...scope.params)
     .all<R>();
   return res.results;
 }
@@ -95,12 +108,14 @@ export async function readableAssets<R = Record<string, unknown>>(env: ShardEnv,
 /** Of these assets, the ones this person may change or share on: their own, and any in a library they own or edit. Never someone else's locked photo. */
 export async function editableAssets<R = Record<string, unknown>>(env: ShardEnv, ctx: TenantContext, viewer: Viewer, ids: string[]): Promise<R[]> {
   if (ids.length === 0) return [];
+  const scope = inScope(env, "?5");
   const res = await indexDb(env, ctx.shardId)
     .prepare(
       "SELECT a.* FROM photos_asset a WHERE a.tenant_id = ?1 AND a.id IN (SELECT value FROM json_each(?4)) " +
-        "AND (a.owner_id = ?2 OR (a.visibility <> 'locked' AND a.library_id IN (SELECT value FROM json_each(?3))))",
+        "AND (a.owner_id = ?2 OR (a.visibility <> 'locked' AND a.library_id IN (SELECT value FROM json_each(?3))))" +
+        scope.sql,
     )
-    .bind(ctx.tenantId, viewer.userId, JSON.stringify(editingOf(viewer)), JSON.stringify(ids))
+    .bind(ctx.tenantId, viewer.userId, JSON.stringify(editingOf(viewer)), JSON.stringify(ids), ...scope.params)
     .all<R>();
   return res.results;
 }

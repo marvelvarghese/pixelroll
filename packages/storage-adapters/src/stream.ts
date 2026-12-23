@@ -1,5 +1,5 @@
 import { hasherFor, provesContent } from "./hash.js";
-import { AdapterError, type StorageAdapter, type StoredObject, type UploadOptions, type UploadSession } from "./types.js";
+import { AdapterError, nameTaken, type StorageAdapter, type StoredObject, type UploadOptions, type UploadSession } from "./types.js";
 
 // Writing a stream to any adapter with a bounded amount of memory: small files
 // in one put, larger ones through the provider's upload session, hashed on the
@@ -67,6 +67,11 @@ export async function writeStream(adapter: StorageAdapter, key: string, body: Re
     sha.update(part);
   };
 
+  // As late as it can be: from here on a file of that name would be written over, where the storage does not mind the name itself.
+  const lookAgain = async () => {
+    if (opts.exclusive && (await adapter.find(key))) throw nameTaken(adapter.provider);
+  };
+
   let stored: StoredObject;
   if (opts.sizeBytes <= SINGLE_PUT_BYTES || !adapter.startUpload) {
     // One byte over, so a longer stream is noticed rather than cut.
@@ -76,7 +81,8 @@ export async function writeStream(adapter: StorageAdapter, key: string, body: Re
       chunks.push(part);
     }
     if (seen !== opts.sizeBytes) throw wrongSize(adapter, opts.sizeBytes, seen);
-    stored = await adapter.put(key, join(chunks, seen), opts.contentType);
+    await lookAgain();
+    stored = await adapter.put(key, join(chunks, seen), opts.contentType, opts.exclusive ? { exclusive: true } : {});
   } else {
     const session: UploadSession = await adapter.startUpload(key, opts);
     try {
@@ -84,9 +90,11 @@ export async function writeStream(adapter: StorageAdapter, key: string, body: Re
         count(part);
         // A session may publish the file with its last part, so a short stream must stop before it.
         if (part.byteLength < session.partBytes && seen !== opts.sizeBytes) throw wrongSize(adapter, opts.sizeBytes, seen);
+        if (seen === opts.sizeBytes && adapter.resumable?.publishesWhole) await lookAgain();
         await session.write(part);
       }
       if (seen !== opts.sizeBytes) throw wrongSize(adapter, opts.sizeBytes, seen);
+      if (!adapter.resumable?.publishesWhole) await lookAgain();
       stored = await session.complete();
     } catch (err) {
       await session.abort().catch(() => undefined);

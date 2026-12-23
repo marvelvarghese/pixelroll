@@ -13,6 +13,8 @@ const stream = (b: Uint8Array) => new Blob([new Uint8Array(b)]).stream();
 describe.each<[string, Partial<DavOptions>, string]>([
   ["a plain server", {}, "pixelroll"],
   ["Nextcloud, which hashes what it wrote", { hashes: true, base: "/remote.php/dav/files/me" }, "Photos/PixelRoll"],
+  ["Nextcloud's uploads in chunks", { chunks: "take", base: "/remote.php/dav/files/me" }, "Photos/PixelRoll"],
+  ["Nextcloud's address and no chunks behind it", { chunks: "refuse", base: "/remote.php/dav/files/me" }, "Photos"],
   ["absolute addresses, weak ETags, the folder listed last", { odd: true }, ""],
   ["no ranges, no quota, no ETag on PUT", { ignoreRange: true, noQuota: true, noPutEtag: true }, "pixelroll"],
 ])("WebDAV with %s (fake)", (_n, o, root) => {
@@ -20,6 +22,7 @@ describe.each<[string, Partial<DavOptions>, string]>([
   const denied = new WebDavAdapter({ url: `https://dav.test${o.base ?? "/dav"}`, username: "me", password: "wrong", rootPath: root }, dav.fetchFn);
   it.each(conformanceChecks(a, { denied }).map((c) => [c.name, c] as const))("%s", (_t, c) => c.run());
   it("left no file behind", () => expect([...dav.files.keys()]).toEqual([]));
+  it("left no upload behind", () => expect([[...dav.uploads.keys()], [...dav.folders].filter((f) => /uploads\/./.test(f))]).toEqual([[], []]));
 });
 
 it("proves a file by Nextcloud's own hash, and does not claim proof elsewhere", async () => {

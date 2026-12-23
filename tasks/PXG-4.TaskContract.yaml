@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXG-4
+  title: "Local folder and SMB/SFTP backends"
+spec:
+  goal: "The agent reads and writes the folders its user named, on the machine, on an SMB share or behind SFTP, and nothing outside them."
+  affects:
+    - "apps/agent/**"
+    - "specs/epics/pixelroll-home-agent/**"
+    - "tasks/**"
+  doneWhen:
+    - "The same tests pass on a local folder, on Samba and on OpenSSH."
+    - "No name and no link leads out of a folder, and a read-only folder is never changed."
+    - "A cut connection or a killed agent leaves no half file under a real name."
+    - "An unplugged disk is unavailable, and its files are never reported as gone."
+    - "SMB and SFTP passwords stay on the machine, and an SFTP server with another key is refused."
+  gates: []
