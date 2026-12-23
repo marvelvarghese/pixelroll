@@ -109,9 +109,10 @@ export async function hubWorld() {
       const p = new URL(url).pathname;
       if (p === "/v1/internal/storage-credentials") {
         const ref = `isc_${String(credentials.size + 1).padStart(32, "0")}`;
-        const { endpoint, bucket, region = "auto" } = b.credentials;
-        const facts = { endpoint, bucket, region };
-        credentials.set(`${b.orgId}:${ref}`, { kind: "s3", provider: b.provider, facts, region, ...b.credentials });
+        const { endpoint, bucket, region = "auto", url: address, account, container } = b.credentials;
+        const azure = b.provider === "azure-blob";
+        const facts = azure ? { url: address, account, container } : { endpoint, bucket, region };
+        credentials.set(`${b.orgId}:${ref}`, { kind: azure ? "account_key" : "s3", provider: b.provider, facts, ...(azure ? {} : { region }), ...b.credentials });
         return Response.json({ data: { ref, facts } }, { status: 201 });
       }
       const [, ref, action] = /storage-credentials\/(isc_\w+)\/(\w+)$/.exec(p)!;

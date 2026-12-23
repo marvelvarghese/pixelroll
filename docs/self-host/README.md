@@ -172,8 +172,9 @@ provider's console, with the redirect URI
 `specs/epics/pixelroll-storage-hub/IMPLEMENTATION-STATUS.md`, under "Open for
 the owner". Each provider's developer terms apply to your instance.
 
-**S3-compatible storage (R2, B2, MinIO, AWS).** No client to register: a
-user adds a bucket's endpoint and keys on the console's Storage page, and
+**S3-compatible storage (R2, B2, MinIO, AWS), Azure Blob and WebDAV.** No
+client to register: a user adds the address and keys on the console's Storage
+page, and
 the keys are stored encrypted (`SECRET_ENCRYPTION_KEY`).
 
 ## 5. Deploy
