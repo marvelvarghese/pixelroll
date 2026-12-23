@@ -232,6 +232,61 @@ describe("a photo deleted for good while a copy of it is made", () => {
   });
 });
 
+describe("a photo given another file", () => {
+  const replace = (w: PlacementWorld, id: string, text: string) => w.photos(`/assets/${id}/original`, { method: "PUT", body: new TextEncoder().encode(text), headers: { "content-type": "image/jpeg" } });
+
+  it("while the keeper looks at it, is not forgotten: what the new file lacks is made", async () => {
+    const w = await placementWorld();
+    const a = await w.bucket("a", "primary");
+    await w.bucket("b", "backup");
+    const id = await w.photo();
+    await w.run();
+    await w.settle();
+    // The keeper has read the photo, whole with two copies, and is about to write that down.
+    await survey(w, a);
+    const real = w.env.DB_IDX_00 as D1Database;
+    let status = 0;
+    w.env.DB_IDX_00 = {
+      prepare: (q: string) => real.prepare(q),
+      batch: async (stmts: D1PreparedStatement[]) => {
+        if (status === 0) {
+          status = -1;
+          w.buckets.get("b.test")!.down = true;
+          status = (await replace(w, id, "another file")).status;
+          w.buckets.get("b.test")!.down = false;
+        }
+        return real.batch(stmts);
+      },
+    } as unknown as D1Database;
+    await w.keepers.ring();
+    w.env.DB_IDX_00 = real;
+    expect(status).toBe(200);
+    await w.settleFor(2);
+    expect((await w.copies(id)).map((c) => c.state)).toEqual(["ok", "ok"]);
+    expect((await w.vouched()).get(id)).toBe(2);
+  });
+
+  it("can be in any number of albums: only those a policy names are asked about", async () => {
+    const w = await placementWorld();
+    const [a, b] = [await w.bucket("a", "primary"), await w.bucket("b", "backup")];
+    const id = await w.photo();
+    await w.run();
+    const albums = await Promise.all(Array.from({ length: 400 }, (_, i) => w.post<{ id: string }>("/albums", { name: `A${i}`, assetIds: [id] })));
+    const pool = await data<StoragePool>(await w.call("/storage/pools", "POST", { name: "Both", connectionIds: [a.id, b.id] }));
+    const one = await data<StoragePool>(await w.call("/storage/pools", "POST", { name: "One", connectionIds: [a.id] }));
+    await w.call("/storage/policies", "POST", { name: "P", isDefault: true, rules: [{ match: { album: albums[7]!.id }, copies: [{ pool: pool.id, count: 2 }] }, { match: { any: true }, copies: [{ pool: one.id, count: 1 }] }] });
+    const hub = w.env.STORAGE_HUB_WORKER as Fetcher;
+    const urls: string[] = [];
+    w.env.STORAGE_HUB_WORKER = { fetch: (u: string, i?: RequestInit) => (urls.push(String(u)), hub.fetch(u, i)) } as unknown as Fetcher;
+    expect((await replace(w, id, "an edited file")).status).toBe(200);
+    w.env.STORAGE_HUB_WORKER = hub;
+    const asked = urls.find((u) => u.includes(":store"))!;
+    expect(asked.length).toBeLessThan(1000);
+    expect(decodeURIComponent(asked)).toContain(albums[7]!.id);
+    expect(await w.copies(id)).toHaveLength(2);
+  });
+});
+
 describe("what the repair queue tells", () => {
   it("does not name a photo that its owner locked, to anybody else", async () => {
     const w = await placementWorld();
