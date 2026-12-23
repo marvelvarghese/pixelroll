@@ -8,7 +8,7 @@ import "./immich/groups.js";
 import "./immich/assets.js";
 import "./immich/sync.js";
 import "./immich/keys.js";
-import "./immich/people.js";
+import "./immich/users.js";
 import "./immich/albums.js";
 import "./immich/sharing.js";
 import "./immich/links.js";

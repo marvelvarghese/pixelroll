@@ -5,7 +5,7 @@ import { userIdOf, type AppUser } from "./auth.js";
 import { signedIn } from "./groups.js";
 import { bodyOf, immichJson, ImmichError } from "./http.js";
 import { nativeFetch, nativeJson, nativePages, NativeError, sending } from "./native.js";
-import { knownPeople, personOf, userWire } from "./people.js";
+import { knownPeople, personOf, userWire } from "./users.js";
 import { on, type ServerRequest } from "./surface.js";
 
 // Likes and comments on albums, and partners (PXK-5).

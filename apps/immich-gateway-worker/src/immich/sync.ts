@@ -7,7 +7,7 @@ import { preferencesOf, sessionOf, signedIn } from "./groups.js";
 import { bodyOf, ImmichError } from "./http.js";
 import { memoryId } from "./memories.js";
 import { nativeJson, nativeFetch, NativeError, rolesOn, sending } from "./native.js";
-import { knownPeople, userWire } from "./people.js";
+import { knownPeople, userWire } from "./users.js";
 import { on, type ServerRequest } from "./surface.js";
 
 // Sync (PXK-9). The app keeps a copy of everything it shows, and asks for what

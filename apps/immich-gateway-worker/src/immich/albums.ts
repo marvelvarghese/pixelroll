@@ -5,7 +5,7 @@ import { userIdOf, userUuid, type AppUser } from "./auth.js";
 import { signedIn } from "./groups.js";
 import { bodyOf, flag, ImmichError } from "./http.js";
 import { nativeJson, nativePages, sending } from "./native.js";
-import { knownPeople, personOf, userWire } from "./people.js";
+import { knownPeople, personOf, userWire } from "./users.js";
 import { on, type ServerRequest } from "./surface.js";
 import type { Visitor } from "./visitor.js";
 

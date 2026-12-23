@@ -6,7 +6,7 @@ import { userUuid } from "./auth.js";
 import { signedIn } from "./groups.js";
 import { bodyOf, ImmichError } from "./http.js";
 import { nativeJson, sending } from "./native.js";
-import { knownPeople, userWire } from "./people.js";
+import { knownPeople, userWire } from "./users.js";
 import { on, type ServerRequest } from "./surface.js";
 
 // What an admin of a server sees of its work and its size (PXK-8).
