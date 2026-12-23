@@ -6,6 +6,7 @@ import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { bodyOf, iso, open, openLibrary, type Opened } from "./open.js";
 import { MAX_UPLOAD } from "./upload.js";
+import { folderName, OURS_RE } from "./storage-names.js";
 import { startUpload } from "./uploads.js";
 
 // Camera folders (large-uploads design §3; PXU-8), the way in for a phone's
@@ -26,8 +27,6 @@ export const CAMERA_FOLDERS_RE = new RegExp(`^${FOLDERS}$`);
 export const CAMERA_FOLDER_RE = new RegExp(`^${FOLDERS}\\/(cam_[0-9A-HJKMNP-TV-Z]{26})$`);
 const CONNECTION_RE = /^con_[0-9A-HJKMNP-TV-Z]{26}$/;
 const LIBRARY_RE = /^lib_[0-9A-HJKMNP-TV-Z]{26}$/;
-/** What PixelRoll itself keeps on a connection: originals by their asset id, and what is made from them. */
-const OURS_RE = /(^|\/)(ast_[0-9A-HJKMNP-TV-Z]{26}|\.photos\/|\.pixelroll)/;
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -66,15 +65,6 @@ async function forManager(env: Env, org: string, actor: { id: string; type: stri
   if (role === "unknown") return errorResponse("internal_error", "Membership service unavailable", 503, requestId);
   if (!manages(role)) return errorResponse("forbidden", "Only an owner or admin of the workspace can use its storage's folders", 403, requestId);
   return open(env, org, actor.id, requestId);
-}
-
-/** A folder's path as the file index has it, with its last slash; null when it is not one. */
-export function folderName(v: unknown): string | null {
-  if (typeof v !== "string") return null;
-  const parts = v.normalize("NFC").split("/").map((p) => p.trim()).filter(Boolean);
-  if (parts.length === 0 || parts.some((p) => p === "." || p === ".." || /[\u0000-\u001f\u007f]/.test(p))) return null;
-  const path = `${parts.join("/")}/`;
-  return path.length <= 512 && !OURS_RE.test(path) ? path : null;
 }
 
 export async function handleCameraFolders(request: Request, env: Env, org: string, actor: { id: string; type: string }, requestId: string): Promise<Response> {

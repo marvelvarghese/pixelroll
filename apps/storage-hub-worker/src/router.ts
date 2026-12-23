@@ -10,6 +10,7 @@ import { handleReadFirst, READ_FIRST_RE } from "./read.js";
 import { handleStore, STORE_RE } from "./store.js";
 import { CONNECTIONS_RE, handleConnections } from "./connections.js";
 import { FILES_RE, handleFiles, handleRefresh, REFRESH_RE } from "./files.js";
+import { handleImportSource, IMPORT_SOURCE_RE } from "./import-source.js";
 import { overLimit } from "./limits.js";
 import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, handleTrashEmpty, REAUTH_RE, TRASH_EMPTY_RE } from "./manage.js";
 import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
@@ -113,6 +114,8 @@ export async function route(request: Request, env: Env): Promise<Response> {
   if (internal === "photos-worker") {
     const obj = OBJECT_RE.exec(url.pathname);
     if (obj) return handleObject(request, env, obj[1]!, obj[2]!, requestId);
+    const src = IMPORT_SOURCE_RE.exec(url.pathname);
+    if (src) return handleImportSource(request, env, src[1]!, src[2]!, src[3]!, requestId);
     const st = STORE_RE.exec(url.pathname);
     if (st) return handleStore(request, env, st[1]!, st[2]!, requestId);
     const wake = WAKE_RE.exec(url.pathname);

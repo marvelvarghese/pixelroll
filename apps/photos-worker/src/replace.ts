@@ -1,6 +1,6 @@
 import type { UploadedAsset } from "@saas/contracts/photos";
 import { isRawType, isVideoType, typeOf } from "@saas/media";
-import { editableAssets, newId, replicaChecksumKind } from "@saas/photos-db";
+import { editableAssets, filesLeft, newId, replicaChecksumKind } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { change } from "./changes.js";
 import type { Env } from "./env.js";
@@ -50,6 +50,7 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   const key = originalKey(assetId, row.taken_at, mime).replace(assetId, `${assetId}-${now.toString(36)}`);
   const kind = isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : row.kind === "live" ? "live" : "image";
   const albums = await s.select<{ album_id: string }>("photos_album_asset", { asset_id: assetId }, { columns: ["album_id"] });
+  const left = await filesLeft(s, [assetId]);
   let stored: StoreResult;
   try {
     stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, { libraryId: row.library_id, kind, mime, ownerId: row.owner_id, takenAt: row.taken_at, favourite: row.favourite === 1, albumIds: albums.map((a) => a.album_id) }, requestId);
@@ -94,5 +95,5 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   // For what it lacks, and for the old file on its way to the trash.
   wait(askKeeper(env, ctx, requestId));
   const [asset] = await assetViews(s, (await s.select<AssetRow>("photos_asset", { id: assetId })), o.viewer);
-  return successResponse({ asset: asset!, duplicate: false, failed: stored.failed } satisfies UploadedAsset, requestId);
+  return successResponse({ asset: asset!, duplicate: false, failed: stored.failed, ...(left ? { filesLeft: left } : {}) } satisfies UploadedAsset, requestId);
 }

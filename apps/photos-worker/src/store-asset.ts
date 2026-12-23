@@ -107,6 +107,10 @@ export interface NewAsset {
   short?: StoreResult;
   /** After this moment the file may have been taken away, so no photo is written. */
   until?: number;
+  /** Written with the photo or not at all. */
+  also?: D1PreparedStatement[];
+  /** One of many: whoever adds them wakes the keeper when they are in. */
+  quiet?: boolean;
 }
 
 /**
@@ -141,6 +145,7 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
       // A month counts what its timeline shows.
       s.bucketDelta(libraryId, bucketOf(about.takenAt), about.visibility ? 0 : 1),
       ...lacks,
+      ...(a.also ?? []),
       change(s, "asset", a.id, "upsert", now, libraryId),
     ]);
   } catch (err) {
@@ -151,7 +156,7 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
   }
   if (a.clip) await joinLivePhoto(s, { id: a.id, library_id: libraryId, owner_id: ownerId, kind, mime: about.mime, taken_at: about.takenAt }, a.clip, now);
   await startPipeline(env, ctx.tenantId, a.id);
-  if (lacks.length) await askKeeper(env, ctx, requestId);
+  if (lacks.length && !a.quiet) await askKeeper(env, ctx, requestId);
   await emit(env, ctx, "photos.asset.created", { kind: "photos_asset", id: a.id }, { assetId: a.id, libraryId, kind }, requestId);
   const [asset] = await assetViews(s, [(await s.first<AssetRow>("photos_asset", { id: a.id }))!]);
   // Stored a moment ago, so its own rows say which copies it has and why it lacks others.

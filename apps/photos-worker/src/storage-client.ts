@@ -5,6 +5,7 @@ export interface StoredObject {
   providerChecksum: string | null;
   checksumKind: "md5" | "etag" | "sha256" | "sha1" | "content_hash" | "quickxor";
   sizeBytes: number;
+  modifiedAt?: number | null;
 }
 
 /** How urgent a call is: a person is waiting (the default), a copy is being repaired, or it can wait. */
@@ -129,6 +130,21 @@ export async function scrubPage(hub: Fetcher, tenantId: string, job: { runId: st
   const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/scrubs:page`, { method: "POST", headers: headers(requestId, { "content-type": "application/json" }), body: JSON.stringify(job) });
   if (!res.ok) return fail(res);
   return ((await res.json()) as { data: { after: string | null; counts: ScrubCounts } }).data;
+}
+
+/** Is the file index of a connection as the connection was at `since`? With `start`, it is asked to look. */
+export async function lookAtFiles(hub: Fetcher, tenantId: string, connectionId: string, since: number, start: boolean, requestId: string): Promise<{ ready: boolean; error: string | null }> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/files:look`, { method: "POST", headers: headers(requestId, { "content-type": "application/json" }), body: JSON.stringify({ since, start }) });
+  if (!res.ok) return fail(res);
+  return ((await res.json()) as { data: { ready: boolean; error: string | null } }).data;
+}
+
+/** What a file on a connection is, read to its end; or where to go on, for a very large one. */
+export type Digest = { more: Record<string, unknown> } | { file: StoredObject; sha1: string; sha256: string };
+export async function digestObject(hub: Fetcher, tenantId: string, connectionId: string, path: string, more: Record<string, unknown> | null, requestId: string): Promise<Digest> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/objects:digest`, { method: "POST", headers: headers(requestId, { "content-type": "application/json" }), body: JSON.stringify({ path, more }) });
+  if (!res.ok) return fail(res);
+  return ((await res.json()) as { data: Digest }).data;
 }
 
 /** A large upload, as storage-hub's session has it (upload-session.ts there). */

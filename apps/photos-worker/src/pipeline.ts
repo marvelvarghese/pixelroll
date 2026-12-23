@@ -1,7 +1,7 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { enqueueAi } from "./ai/enqueue.js";
 import { readMetadata, type MediaMetadata } from "@saas/media";
-import { bucketOf, contextForTenant, indexScope, newId, replicaChecksumKind, type IndexScope } from "@saas/photos-db";
+import { bucketOf, contextForTenant, controlScope, indexScope, newId, replicaChecksumKind, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { editsOf, overlay, placing, withEdits } from "./edits.js";
 import { makeClip, makeStills, needsClip, type MadeFile, type NoStill } from "./derive.js";
 import type { Env } from "./env.js";
@@ -79,6 +79,19 @@ async function scopeFor(env: Env, tenantId: string): Promise<IndexScope> {
 /** Where what is made of a photo goes: beside its copies, or where some of its shards are. */
 export const besideOf = ({ replicas, shards }: Sources): string[] => [...new Set((replicas.length ? replicas : (shards?.pieces.slice(0, 2) ?? [])).map((r) => r.connectionId))];
 
+/**
+ * Of those connections, the ones that may be written to; where there is none, as
+ * for a photo taken in on a connection that only reads, one that may (PXM-1).
+ */
+export async function writable(env: Env, ctx: TenantContext, beside: string[]): Promise<string[]> {
+  const conns = await controlScope(env, ctx).select<{ id: string; role: string; priority: number }>("storage_connection", { state: "active", mode: { in: ["rw", "append"] } }, { columns: ["id", "role", "priority"], orderBy: [["priority", "desc"], ["id", "asc"]] });
+  const can = beside.filter((id) => conns.some((c) => c.id === id));
+  if (can.length) return can;
+  const other = conns.find((c) => c.role === "primary") ?? conns.find((c) => c.role === "backup") ?? conns[0];
+  // None at all: the first refusal says so.
+  return other ? [other.id] : beside;
+}
+
 /** Null when there is nothing to do: the asset is gone, or this already ran to its end. */
 export async function loadStep(env: Env, p: PipelineParams, now = Date.now()): Promise<Loaded | null> {
   const s = await scopeFor(env, p.tenantId);
@@ -90,7 +103,7 @@ export async function loadStep(env: Env, p: PipelineParams, now = Date.now()): P
     s.updateStatement("photos_asset", { id: p.assetId }, { pipeline_state: "running" }),
     s.upsertStatement("photos_job", ["asset_id", "kind"], { asset_id: p.assetId, kind: PIPELINE, library_id: asset.library_id, state: "running", attempts: (job?.attempts ?? 0) + 1, reason: null, updated_at: now }),
   ]);
-  return { asset, beside: besideOf({ replicas, ...(shards ? { shards } : {}) }) };
+  return { asset, beside: await writable(env, s.ctx, besideOf({ replicas, ...(shards ? { shards } : {}) })) };
 }
 
 /** Looked up at each step: a photo can be cut into shards, or a copy moved, while this runs. */

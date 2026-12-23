@@ -307,6 +307,8 @@ export interface UploadedAsset {
   asset: PhotoAsset;
   duplicate: boolean;
   failed?: { connectionId: string; error: string }[];
+  /** Of a replaced file: it was on the person's storage before it was a photo, and is still there. */
+  filesLeft?: number;
 }
 
 /** POST …/photos/libraries/{lib}/uploads: a file too large for one request. */

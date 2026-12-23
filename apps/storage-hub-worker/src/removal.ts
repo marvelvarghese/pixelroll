@@ -1,4 +1,4 @@
-import { indexScope, newId, fileIndex, trashStatements, type TenantContext } from "@saas/photos-db";
+import { indexScope, isAdopted, newId, fileIndex, trashStatements, type TenantContext } from "@saas/photos-db";
 import { AdapterError, verifyCopy, type StorageAdapter } from "@saas/storage-adapters";
 import { CustodyError } from "./custody.js";
 import type { Env } from "./env.js";
@@ -23,6 +23,9 @@ import { COPY_COLUMNS, held, type CopyRow } from "./survey.js";
 // A photo that is to be kept as shards is safe without a whole copy only when all
 // of its shards are there and are what it was cut into (shards.ts): then the
 // last whole copy goes too.
+//
+// The person's own file, adopted where it was, is not deleted in step 4 either: the
+// photo forgets it, and it stays theirs (PXM-1).
 //
 // A file its provider holds (Object Lock) is not deleted in step 4 but noted, to
 // be deleted when it may.
@@ -123,6 +126,8 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
 
   try {
     const { adapter, row: connection } = await connectionAdapter(env, ctx, row.connection_id, requestId, { priority: 8 });
+    const theirs = await isAdopted(s, row.connection_id, row.path);
+    if (theirs) return void (await s.atomically(forget)), { done: true };
     const there = connection.mode === "rw" ? await adapter.head(row.path) : null;
     // A file of the same name that is not what we wrote is somebody's; it stays.
     const ours = there && there.sizeBytes === row.size_bytes && (there.providerChecksum === null || row.provider_checksum === null || there.providerChecksum === row.provider_checksum);

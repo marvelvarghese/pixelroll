@@ -10,6 +10,8 @@ const enc = encodeURIComponent;
 export interface Changed {
   changed: string[];
   refused: string[];
+  /** Of `deleteForever`: files that were on the person's storage before they were photos, and stay there. */
+  filesLeft?: number;
 }
 
 export interface MapQuery {
@@ -150,7 +152,7 @@ export class PhotoLibraryClient {
     return this.transport.request({ method: "POST", path: this.at(orgId, "assets:restore"), body: { assetIds } }, opts);
   }
 
-  /** For good, and only from the trash: the files on the person's own storage go too. Up to 100. */
+  /** For good, and only from the trash: the files on the person's own storage go too, but for those an import took in where they were. Up to 100. */
   deleteForever(orgId: string, assetIds: string[], opts: RequestOptions = {}): Promise<Changed> {
     return this.transport.request({ method: "POST", path: this.at(orgId, "assets:delete"), body: { assetIds } }, opts);
   }
@@ -160,7 +162,7 @@ export class PhotoLibraryClient {
   }
 
   /** Deletes what is in the trash for good, 100 at a time: call again while `more`. */
-  emptyTrash(orgId: string, opts: RequestOptions = {}): Promise<{ changed: number; more: boolean }> {
+  emptyTrash(orgId: string, opts: RequestOptions = {}): Promise<{ changed: number; more: boolean; filesLeft?: number }> {
     return this.transport.request({ method: "POST", path: this.at(orgId, "trash:empty") }, opts);
   }
 
