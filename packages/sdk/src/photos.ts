@@ -234,6 +234,11 @@ export class PhotosClient {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/drain` }, opts);
   }
 
+  /** POST …/storage/connections/:con/trash:empty: files of deleted photos go from its trash folder now, and cannot be brought back. */
+  emptyConnectionTrash(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<StorageConnectionDetail> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/trash:empty` }, opts);
+  }
+
   /** GET …/storage/connections/:con/files: what is in a folder on it, from the file index. */
   connectionFiles(orgId: string, connectionId: string, query: { prefix?: string; cursor?: string; limit?: number } = {}, opts: RequestOptions = {}): Promise<ConnectionFiles> {
     const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== "").map(([k, v]): [string, string] => [k, String(v)])).toString();

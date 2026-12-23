@@ -295,6 +295,13 @@ export class PCloudAdapter implements StorageAdapter {
     await this.find404("deletefile", { fileid: this.checkId(path) });
   }
 
+  async move(path: string, key: string): Promise<StoredObject | null> {
+    const { dir, name } = this.split(key);
+    if (!(await this.find404("stat", { fileid: this.checkId(path) }))) return null;
+    await this.api("renamefile", { fileid: path, tofolderid: await this.folder(dir), toname: name });
+    return this.head(path);
+  }
+
   /** Folder by folder; a listing carries no checksum. */
   async list(opts: ListOptions = {}): Promise<ListPage> {
     const prefix = opts.prefix ?? "";

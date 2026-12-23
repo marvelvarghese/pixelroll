@@ -94,6 +94,13 @@ export const photosControlManifest: MigrationManifest = {
       description: "Rebalancing: what was asked for, how far it is; and when draining began and ended",
     },
     {
+      id: "photos_control_013_connection_setting",
+      context: "storage",
+      path: "photos-control/013_connection_setting/up.sql",
+      checksum: "b0635a2859440a74f578d3f8f6901899876d4744454ad8dbe187d2109c30a529",
+      description: "What the owner of a connection set for it: how long its trash is kept",
+    },
+    {
       id: "photos_control_020_shared_links",
       context: "photos",
       path: "photos-control/020_shared_links/up.sql",
@@ -154,6 +161,13 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/012_copy_moves/up.sql",
       checksum: "e2a459ea313194c28f3675654c86711645dee0a89f2a02e54bb6ec4d444ad26b",
       description: "Copies that go once the photo has one somewhere else",
+    },
+    {
+      id: "photos_index_013_trash_files",
+      context: "storage",
+      path: "photos-index/013_trash_files/up.sql",
+      checksum: "37f579bcf48604796c67184fa34ae52988f07c3f9c239780977b3de0766c9a42",
+      description: "Files of deleted photos, in the trash folder of the connection they are on",
     },
     {
       id: "photos_index_020_asset_media",

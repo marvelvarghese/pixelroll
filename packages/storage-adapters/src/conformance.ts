@@ -189,6 +189,26 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
       await a.delete(s.path);
     }),
 
+    check("a file can be moved to another key", async (dir, put) => {
+      const body = sampleBytes(900, 40);
+      const s = await put(`${dir}/here (1).bin`, body);
+      const m = await a.move(s.path, `${dir}/bin/été 2.bin`);
+      try {
+        assert(m && m.sizeBytes === 900, `move answered ${JSON.stringify(m)}`);
+        assert(same(await bytesOf(await a.get(m.path), "get"), body), "the moved file has other bytes");
+        const h = await a.head(m.path);
+        assert(h?.providerChecksum === m.providerChecksum, `head's checksum ${h?.providerChecksum} is not move's ${m.providerChecksum}`);
+        if (m.path !== s.path) assert((await a.head(s.path)) === null, "it is still where it was");
+        assert((await a.find(`${dir}/here (1).bin`)) === null, "it is still found by its old key");
+        // Done again, as after a stop.
+        const again = await a.move(m.path, `${dir}/bin/été 2.bin`);
+        assert(again?.path === m.path, `moved again it is at ${again?.path}`);
+      } finally {
+        if (m) await a.delete(m.path);
+      }
+      assert((await a.move(m.path, `${dir}/bin/3.bin`)) === null, "a deleted file was moved");
+    }),
+
     check("listing pages through every file once", async (dir, put) => {
       const want = new Map<string, StoredObject>();
       for (let i = 0; i < 5; i++) {

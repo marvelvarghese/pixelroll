@@ -15,3 +15,11 @@ Merge a change under `apps/storage-hub-worker/`; or the CI workflow's manual run
 ## Are the copies all right?
 
 `POST …/storage/scrubs` checks them all now, `{"connectionId": …}` those on one connection, `{"read": true}` by reading every byte. `GET …/storage/scrubs` lists the last runs, and `…/scrubs/{scr}` the copies one found and whether each was repaired. `errors` counts copies whose provider did not answer: they are neither good nor bad, and are asked about again in the next run.
+
+## A connection cannot be removed
+
+`GET …/storage/connections/{con}` says how many `copies` are left and, under `drain.waiting`, what they wait for. Without another connection that can take them they stay. `POST …/drain` again starts another look at every photo.
+
+## Somebody deleted a photo and wants it back
+
+After PixelRoll's own trash (30 days) it is gone from PixelRoll, but its file is in `.photos/trash/` on each connection for that connection's `trashDays` more. Take it out there, by hand, and upload it again. A row of `photos_trash_file` that stays `waiting` has the reason in `error`.

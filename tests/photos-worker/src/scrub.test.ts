@@ -70,8 +70,13 @@ describe("scrub", () => {
     expect(await w.full()).toMatchObject({ mismatch: 1, repaired: 1 });
     expect((await w.vouched()).get(w.id)).toBe(2);
     expect((await w.at(w.r2)).path).not.toBe(old);
-    // Nothing was written over; the old file is deleted by the sweep.
-    expect(await w.rows("SELECT path FROM photos_file_delete")).toEqual([{ path: old }]);
+    // Nothing was written over; the old file goes to the trash, and from there in a week.
+    await w.settle();
+    const trash = () => w.on("r2").filter((k) => k.includes("/.photos/trash/"));
+    expect([w.on("r2").includes(old), trash().length]).toEqual([false, 1]);
+    pass(8 * 86_400_000);
+    await w.settle();
+    expect(trash()).toEqual([]);
   });
 
   it("finds a copy its provider says nothing is wrong with, when it reads it", async () => {

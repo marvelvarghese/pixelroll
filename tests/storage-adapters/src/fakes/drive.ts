@@ -173,6 +173,24 @@ export function fakeDrive(opts: { token: string; limit?: number; scope?: "app" |
     const m = /^\/drive\/v3\/files\/([^/]+)$/.exec(u.pathname);
     const f = m ? files.get(m[1]!) : undefined;
     if (!visible(f)) return driveError(404, "notFound");
+    if (method === "PATCH") {
+      const { name, appProperties } = JSON.parse(String(init!.body)) as { name?: string; appProperties?: Record<string, string | null> };
+      const next = { ...f.appProperties };
+      for (const [k, v] of Object.entries(appProperties ?? {})) {
+        if (v === null) delete next[k];
+        else if (Buffer.byteLength(k + v) > 124) return driveError(400, "propertyTooLong");
+        else next[k] = v;
+      }
+      const leave = (u.searchParams.get("removeParents") ?? "").split(",");
+      const add = u.searchParams.get("addParents");
+      if (add && !files.has(add)) return driveError(404, "notFound");
+      f.parents = [...f.parents.filter((x) => !leave.includes(x)), ...(add ? [add] : [])];
+      // A file is in one folder.
+      if (f.parents.length !== 1) return driveError(403, "cannotAddParent");
+      Object.assign(f, { name: name ?? f.name, appProperties: next });
+      touch(f.id);
+      return Response.json(pick(f, fields));
+    }
     if (method === "DELETE") return files.delete(f.id), touch(f.id), new Response(null, { status: 204 });
     if (u.searchParams.get("alt") !== "media") return Response.json(pick(f, fields));
     const r = /^bytes=(\d+)-(\d*)$/.exec(h.get("range") ?? "");

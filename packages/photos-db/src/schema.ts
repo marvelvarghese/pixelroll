@@ -36,6 +36,7 @@ export const CONTROL_TABLES = {
   storage_scrub_run: ["id", "tenant_id", "kind", "started_at", "finished_at", "checked", "ok", "missing", "mismatch", "errors", "repaired"],
   storage_rebalance: ["id", "tenant_id", "pool_id", "connection_id", "reason", "state", "after_id", "planned", "moved", "bytes", "freed", "asked_by", "started_at", "finished_at"],
   storage_drain: ["connection_id", "tenant_id", "copies", "started_at", "finished_at"],
+  storage_connection_setting: ["connection_id", "tenant_id", "trash_days", "updated_at"],
   storage_scrub_scope: ["run_id", "tenant_id", "connection_id", "reason", "asked_by"],
   storage_scrub_finding: ["run_id", "replica_id", "tenant_id", "connection_id", "asset_id", "state", "found_at", "repaired_at"],
   storage_transfer_file: [
@@ -67,6 +68,7 @@ export const INDEX_TABLES = {
     "sha256", "size_bytes", "state", "locked_until", "shard_index", "encrypted", "verified_at", "created_at",
   ],
   photos_copy_move: ["replica_id", "tenant_id", "asset_id", "connection_id", "to_connection_id", "rebalance_id", "size_bytes", "created_at"],
+  photos_trash_file: ["id", "tenant_id", "connection_id", "path", "name", "size_bytes", "provider_checksum", "state", "deleted_at", "locked_until", "attempts", "error", "not_before"],
   photos_repair: ["asset_id", "tenant_id", "library_id", "risk", "held", "missing", "reason", "attempts", "not_before", "updated_at"],
   photos_album: ["id", "tenant_id", "owner_id", "name", "description", "cover_asset_id", "shared", "created_at", "updated_at"],
   photos_album_asset: ["tenant_id", "album_id", "asset_id", "added_by", "added_at"],

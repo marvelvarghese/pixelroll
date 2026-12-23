@@ -25,11 +25,14 @@ describe("storage placement", () => {
     await p.rebalance("org_1", { poolId: "pol_1" });
     await p.cancelRebalance("org_1", "rbl_1");
     await photos.updateLibrary("org_1", "lib_1", { policyId: "plc_1" });
+    await photos.emptyConnectionTrash("org_1", "con_1");
+    await photos.updateConnection("org_1", "con_1", { trashDays: 30 });
     const at = "/v1/organizations/org_1/storage";
     expect(calls).toEqual([
       `GET ${at}/pools`, `POST ${at}/pools {"name":"Own","connectionIds":["con_1"]}`, `PATCH ${at}/pools/pol_1 {"strategy":"balance"}`, `DELETE ${at}/pools/pol_1`,
       `GET ${at}/policies`, `GET ${at}/policies/plc_1`, `POST ${at}/policies {"name":"Two","rules":${JSON.stringify(rules)}}`, `PATCH ${at}/policies/plc_1 {"isDefault":true,"version":3}`, `DELETE ${at}/policies/plc_1`,
       `POST ${at}/policies/plc_1:dry-run {"sample":5}`, `GET ${at}/repairs?reason=lost&cursor=5.ast_1`, `GET ${at}/scrubs`, `GET ${at}/scrubs/scr_1`, `POST ${at}/scrubs {"connectionId":"con_1","read":true}`, `GET ${at}/rebalances`, `POST ${at}/rebalances {"poolId":"pol_1"}`, `POST ${at}/rebalances/rbl_1:cancel`, `PATCH /v1/organizations/org_1/photos/libraries/lib_1 {"policyId":"plc_1"}`,
+      `POST ${at}/connections/con_1/trash:empty`, `PATCH ${at}/connections/con_1 {"trashDays":30}`,
     ]);
   });
 });

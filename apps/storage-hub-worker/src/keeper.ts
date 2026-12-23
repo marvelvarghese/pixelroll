@@ -11,6 +11,7 @@ import { dropMoves, movedOne, rebalanceStep } from "./rebalance.js";
 import { removeCopy } from "./removal.js";
 import { healed, scrubPage, type ScrubJob } from "./scrub.js";
 import { assetPage, look, makeable, note, reasonOf, removable, unmade, type CopyRow, type Item, type Look } from "./survey.js";
+import { trashDueAt, trashStep } from "./trash.js";
 import { wakeTransfers } from "./transfer-queue.js";
 import { enqueue, type NewTransfer } from "./transfers.js";
 
@@ -106,6 +107,8 @@ export class PlacementKeeper extends DurableObject<Env> {
       const [due] = await s.select<{ not_before: number }>("photos_repair", {}, { columns: ["not_before"], orderBy: [["not_before", "asc"]], limit: 1 });
       // While the transfer queue is full it says when there is room; a minute is for when it cannot.
       if (due) next.push(Math.max(due.not_before, now + 60_000));
+      const trash = await trashDueAt(this.env, ctx, await layoutOf(this.env, ctx));
+      if (trash !== null) next.push(Math.max(trash, now + 60_000));
     }
     await this.ctx.storage.setAlarm(Math.max(now, Math.min(...next)));
   }
@@ -148,9 +151,10 @@ export class PlacementKeeper extends DurableObject<Env> {
       if (survey) await this.page(ctx, layout, survey, budget);
       // Everything has its copies before any is moved for the sake of order.
       const moving = !survey && mended !== "more" && (await rebalanceStep(this.env, ctx, layout));
-      budget.left -= moving ? 12 : 1;
+      const trash = await trashStep(this.env, ctx, layout);
+      budget.left -= (moving ? 12 : 1) + 4 + 9 * trash.did;
       // After its last page too: that page may have put photos in the queue.
-      if (!survey && mended !== "more" && !moving) {
+      if (!survey && mended !== "more" && !moving && !trash.more) {
         await this.drained(ctx);
         return scrubs;
       }

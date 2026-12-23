@@ -10,7 +10,7 @@ import { handleStore, STORE_RE } from "./store.js";
 import { CONNECTIONS_RE, handleConnections } from "./connections.js";
 import { FILES_RE, handleFiles, handleRefresh, REFRESH_RE } from "./files.js";
 import { overLimit } from "./limits.js";
-import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, REAUTH_RE } from "./manage.js";
+import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, handleTrashEmpty, REAUTH_RE, TRASH_EMPTY_RE } from "./manage.js";
 import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
 import { handleTransferAction, handleTransfers, TRANSFER_ACTION_RE, TRANSFERS_RE } from "./transfers.js";
 import { handlePool, handlePools, POOL_RE, POOLS_RE } from "./pools.js";
@@ -42,6 +42,7 @@ const PLACEMENT: [RegExp, Record<string, "read" | "manage">, Handler][] = [
   [REBALANCES_RE, { GET: "read", POST: "manage" }, handleRebalances],
   [POOL_REBALANCE_RE, { POST: "manage" }, handleRebalances],
   [REBALANCE_CANCEL_RE, { POST: "manage" }, (_r, env, org, id, actor, rid) => handleRebalanceCancel(env, org, id, actor, rid)],
+  [TRASH_EMPTY_RE, { POST: "manage" }, (_r, env, org, id, actor, rid) => handleTrashEmpty(env, org, id, actor, rid)],
   [REPAIRS_RE, { GET: "read" }, (r, env, org, _id, actor, rid) => handleRepairs(r, env, org, actor, rid)],
 ];
 const CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/([a-z0-9-]{1,40}):connect$/;

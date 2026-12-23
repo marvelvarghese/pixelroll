@@ -5,7 +5,7 @@ import { sweepTrash } from "@photos-worker/trash";
 import { crc32, eachOnce } from "@photos-worker/zip";
 import { route } from "@photos-worker/router";
 import { bytes, exifSegment, jpeg, movie, sof, xmpSegment } from "../../media/src/build";
-import { errorCode, restoreGlobals } from "./hub-world";
+import { data, errorCode, pass, restoreGlobals } from "./hub-world";
 import { photosWorld } from "./photos-world";
 
 afterEach(restoreGlobals);
@@ -380,6 +380,15 @@ describe("the trash", () => {
     expect([...x.changed, ...y.changed]).toContain(still);
     await w.settled();
     for (const id of [still, clip]) expect(await w.code(`/assets/${id}`)).toEqual([404, "asset_not_found"]);
+    // What was made of them went at once. The two files themselves are in the bucket's trash, until that is emptied.
+    await w.keepers.ring();
+    const trash = [...w.s3.objects.keys()].filter((k) => k.includes("/.photos/trash/"));
+    expect(trash).toHaveLength(2);
+    expect(before - w.s3.objects.size).toBeGreaterThanOrEqual(4);
+    const [con] = await data<{ id: string }[]>(await w.call("/storage/connections"));
+    await w.call(`/storage/connections/${con!.id}/trash:empty`, "POST");
+    await w.keepers.ring();
+    expect(await w.rows("photos_trash_file")).toBe(0);
     // The still's original, thumbnail and preview, and the video's original and still pictures.
     expect(before - w.s3.objects.size).toBeGreaterThanOrEqual(6);
     expect([...w.s3.objects.keys()].filter((k) => k.includes(still) || k.includes(clip))).toEqual([]);
@@ -401,11 +410,19 @@ describe("the trash", () => {
     globalThis.fetch = (async (u: RequestInfo | URL, i?: RequestInit) => ((i?.method ?? (u instanceof Request ? u.method : "GET")) === "DELETE" ? new Response("", { status: 503 }) : up(u, i))) as typeof fetch;
     const files = w.s3.objects.size;
     expect((await sweepTrash(w.env as never, Date.now() + 31 * day)).photos).toBe(2);
-    expect(w.s3.objects.size).toBe(files);
-    expect(await w.rows("photos_file_delete")).toBe(6);
+    await w.keepers.ring();
+    // Copied to the trash, and not yet gone from where they were.
+    expect(w.s3.objects.size).toBe(files + 2);
+    expect([await w.rows("photos_file_delete"), await w.rows("photos_trash_file")]).toEqual([4, 2]);
     globalThis.fetch = up;
     await sweepTrash(w.env as never, Date.now() + 33 * day);
     expect(await w.rows("photos_file_delete")).toBe(0);
+    pass(day);
+    await w.keepers.ring();
+    expect(w.s3.objects.size).toBe(files - 4);
+    pass(8 * day);
+    await w.keepers.ring();
+    expect(await w.rows("photos_trash_file")).toBe(0);
     expect(w.s3.objects.size).toBe(files - 6);
   });
 
@@ -427,7 +444,9 @@ describe("the trash", () => {
     await w.settled();
     await sweepTrash(w.env as never, Date.now() + 86_400_000);
     expect(await w.rows("photos_asset")).toBe(0);
-    expect([...w.s3.objects.keys()].filter((k) => k.includes(a))).toEqual([]);
+    await w.keepers.ring();
+    // The photo's own file is in the bucket's trash; nothing else of it is left.
+    expect([...w.s3.objects.keys()].filter((k) => k.includes(a) && !k.includes("/.photos/trash/"))).toEqual([]);
   });
 });
 
@@ -468,7 +487,10 @@ describe("another file for a photo", () => {
     expect(await w.detail(a)).toMatchObject({ takenAt: "2023-06-01T10:00:00.000Z", thumbnail: "ready", details: { make: "Editor" } });
     expect(new Uint8Array(await (await w.photos(`/assets/${a}/original`)).arrayBuffer())).toEqual(edited);
     expect((await w.json<PhotoAsset[]>(`/albums/${album.id}/assets`)).map((x) => x.id)).toEqual([a]);
-    expect(w.s3.objects.size).toBe(count);
+    await w.keepers.ring();
+    // One more than before: the old file, in the trash.
+    const trash = [...w.s3.objects.keys()].filter((k) => k.includes("/.photos/trash/"));
+    expect([trash.length, w.s3.objects.size]).toEqual([1, count + 1]);
     expect(await w.months()).toEqual({ "2023-05": 1, "2023-06": 1 });
 
     expect(((await (await put(w, a, edited)).json()) as { data: UploadedAsset }).data.duplicate).toBe(true);

@@ -240,6 +240,18 @@ export class DropboxAdapter implements StorageAdapter {
     if (err.code !== "not_found") throw err;
   }
 
+  async move(path: string, key: string): Promise<StoredObject | null> {
+    const target = this.pathFor(key);
+    if (target.toLowerCase() === path.toLowerCase()) return this.head(path);
+    const res = await this.rpc("files/move_v2", { from_path: this.checkPath(path), to_path: target, autorename: false });
+    if (res.status === 409 && summaryOf(await res.clone().text()).startsWith("from_lookup/not_found")) {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.ok) throw await this.failed("move", res);
+    return this.stored(((await res.json()) as { metadata: Meta }).metadata);
+  }
+
   /** Where listings start: all of it with full access, else our folder. */
   private get top(): string {
     return this.cfg.access === "full" ? "" : this.root;

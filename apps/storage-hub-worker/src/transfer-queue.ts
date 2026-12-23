@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { contextForTenant, controlScope, fileIndex, indexScope, newId, nextTransfer, replicaChecksumKind, type QueuedTransfer, type TenantContext } from "@saas/photos-db";
+import { contextForTenant, controlScope, fileIndex, indexScope, newId, nextTransfer, replicaChecksumKind, trashStatements, type QueuedTransfer, type TenantContext } from "@saas/photos-db";
 import { AdapterError, copyFile, removeSource, TransferError, type Copied, type StorageAdapter } from "@saas/storage-adapters";
 import { audit } from "./alerts.js";
 import { CustodyError } from "./custody.js";
@@ -294,8 +294,8 @@ export class TransferQueue extends DurableObject<Env> {
         { exists: [["photos_asset", { id: t.asset_id, checksum_sha1: t.checksum_sha1 }], ...(t.derivative_id ? [["photos_derivative", { id: t.derivative_id }] as ["photos_derivative", { id: string }]] : [])], absent: [["photos_replica", { ...of, connection_id: t.to_connection_id, state: "ok" }]] },
       ),
       ...(old ? [s.deleteStatement("photos_replica", { id: t.replaces, state: { in: ["missing", "suspect"] } })] : []),
-      // What took a damaged copy's name is still there; it is no use to anyone.
-      ...(old?.state === "suspect" ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, created_at: now })] : []),
+      // The damaged file is still there. Little use to anyone, but it is somebody's photo: it goes by way of the trash.
+      ...(old?.state === "suspect" ? [...(t.derivative_id ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, created_at: now })] : trashStatements(s, [{ connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, provider_checksum: null }], now))] : []),
       s.insertStatement("photos_change", { id: newId("chg", now), entity: "replica", entity_id: id, op: "upsert", at: now }),
     ]);
     if (written === 0) return undo(new TransferError("source_changed", "the photo was deleted or changed meanwhile"));

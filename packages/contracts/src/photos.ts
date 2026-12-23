@@ -111,6 +111,11 @@ export interface StorageConnectionDetail extends StorageConnection {
   copies: number;
   /** While it is being emptied: how far that is. */
   drain: DrainProgress | null;
+  /**
+   * Files of deleted photos: they are kept in the folder `.photos/trash` for
+   * `days` and then deleted there too. Until then they take up room.
+   */
+  trash: { days: number; files: number; bytes: number };
 }
 
 export interface FileIndexStatus {
@@ -190,6 +195,8 @@ export interface UpdateConnectionInput {
   priority?: number;
   state?: "active" | "paused";
   failureDomain?: { provider?: string; location?: string | null };
+  /** How long files of deleted photos are kept in its trash folder: 0 (not at all) to 90 days. */
+  trashDays?: number;
 }
 
 export type ProbeKind = "auth" | "quota" | "latency" | "write";

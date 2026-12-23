@@ -276,6 +276,18 @@ export class WebDavAdapter implements StorageAdapter {
     await res.body?.cancel();
   }
 
+  async move(path: string, key: string): Promise<StoredObject | null> {
+    const target = this.pathFor(key);
+    if (target === path || !(await this.head(path))) return this.head(path);
+    await this.ensureFolders(target);
+    const res = await this.send("MOVE", this.urlOf(path), { destination: this.urlOf(target), overwrite: "T" });
+    if (!res.ok) throw await this.failed("move", res);
+    await res.body?.cancel();
+    const there = await this.head(target);
+    if (!there) throw new AdapterError(this.provider, 502, "the file is not there after the move", { code: "unavailable" });
+    return there;
+  }
+
   /** Folder by folder, as many servers refuse `Depth: infinity`. The cursor holds the folders still to come. */
   async list(opts: ListOptions = {}): Promise<ListPage> {
     const prefix = opts.prefix ?? "";
