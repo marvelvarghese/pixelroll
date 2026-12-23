@@ -155,6 +155,38 @@ describe("video", () => {
     expect(await w.json<PhotoAsset>(`/assets/${other}`)).toMatchObject({ thumbnail: "icon", playback: "original" });
   });
 
+  it("takes a video the service calls invalid for one without a picture, and any other trouble for an outage", async () => {
+    const w = await photosWorld();
+    await w.connect();
+    // Word for word what stage said of a fragmented MP4: no code, only text.
+    w.trouble.media = new Error("MEDIA_TRANSFORMATION_ERROR 9412: Could not transform media: Invalid input media");
+    const invalid = await w.add(movie({ seconds: 3 }), "video/mp4");
+    expect(await w.run()).toEqual([]);
+    expect(await w.json<PhotoAssetDetail>(`/assets/${invalid}`)).toMatchObject({ thumbnail: "icon", playback: "original", details: { iconReason: "refused_9412" } });
+    expect((await w.json<PhotosJobs>("/jobs")).pipeline.failed).toBe(0);
+
+    const outages = [
+      "MEDIA_TRANSFORMATION_ERROR 9412: Could not transform media: upstream timed out",
+      "MEDIA_TRANSFORMATION_ERROR 9523: Could not transform media: Internal error",
+      "MEDIA_TRANSFORMATION_ERROR 94120: Could not transform media: Invalid input media",
+      "Network connection lost while reading: MEDIA_TRANSFORMATION_ERROR 9412: Invalid input media",
+      "Invalid input media",
+    ];
+    for (const [i, message] of outages.entries()) {
+      w.trouble.media = new Error(message);
+      const id = await w.add(movie({ seconds: 4 + i }), "video/mp4");
+      expect([message, (await w.run()).length]).toEqual([message, 1]);
+      expect((await w.json<PhotosJobs>("/jobs")).failures.map((f) => f.assetId)).toContain(id);
+    }
+    // The service is back: those get their picture, and the invalid one is left alone.
+    w.trouble.media = undefined;
+    const waiting = (await w.json<PhotosJobs>("/jobs")).failures.map((f) => f.assetId);
+    expect(waiting).toHaveLength(outages.length);
+    await w.post("/jobs:retry", { assetIds: waiting });
+    expect(await w.run()).toEqual([]);
+    for (const id of waiting) expect((await w.json<PhotoAsset>(`/assets/${id}`)).thumbnail).toBe("ready");
+  });
+
   it("marks a video over 100 MB original playback with an icon, and never reads it whole", async () => {
     const w = await photosWorld();
     await w.connect();

@@ -39,16 +39,18 @@ async function world() {
   const ended = (usr: string, headers: Record<string, string> = { "x-internal-actor": "membership-worker" }, org = ORG, method = "POST") => route(new Request(`https://p/v1/internal/organizations/${org}/members/${usr}:ended`, { method, headers }), w.env as never);
   const real = w.env.MEMBERSHIP_WORKER as Fetcher;
   /** Membership as it is once these people have left; or as it is when it is down. */
-  const without = (...gone: string[]) =>
+  const without = (...gone: string[]) => saying("removed", ...gone);
+  /** The same, with what membership says of their place in the workspace; it gives them no role. */
+  const saying = (member: string | undefined, ...gone: string[]) =>
     void (w.env.MEMBERSHIP_WORKER = {
-      fetch: async (u: string, init?: RequestInit) => (gone.includes((JSON.parse(String(init?.body)) as { subject: { id: string } }).subject.id) ? Response.json({ data: { memberships: [] } }) : real.fetch(u, init)),
+      fetch: async (u: string, init?: RequestInit) => (gone.includes((JSON.parse(String(init?.body)) as { subject: { id: string } }).subject.id) ? Response.json({ data: { memberships: [], ...(member ? { member } : {}) } }) : real.fetch(u, init)),
     });
   const down = () => void (w.env.MEMBERSHIP_WORKER = { fetch: async () => new Response("{}", { status: 503 }) });
   const partners = async (who: string) => {
     const p = await on<PhotoPartners>(who, "GET", "/partners");
     return [p.sharedWith.map((x) => x.userId).sort(), p.sharedBy.map((x) => x.userId).sort()];
   };
-  return { ...w, on, library, benLib: benLib!, anas, bens, link, anasLink, album, bensAlbum, sharing, visit, ended, without, down, partners };
+  return { ...w, on, library, benLib: benLib!, anas, bens, link, anasLink, album, bensAlbum, sharing, visit, ended, without, saying, down, partners };
 }
 
 describe("a person who leaves the workspace", () => {
@@ -115,6 +117,20 @@ describe("a person who leaves the workspace", () => {
     expect((await w.ended(BEN, undefined, OTHER_ORG)).status).toBe(200);
     expect(await w.visit(w.link)).toBe(200);
     expect(await w.partners(ANA)).toEqual([[CY], [BEN]]);
+  });
+
+  it("is not taken for one who left while they have no role, or when membership does not say", async () => {
+    const w = await world();
+    const before = await w.sharing(BEN);
+    for (const member of ["active", undefined, "?"]) {
+      w.saying(member, BEN);
+      expect(await sweepMembers(w.env as never)).toBe(0);
+    }
+    w.without();
+    expect(await w.sharing(BEN)).toEqual(before);
+    expect([await w.visit(w.link), await w.partners(ANA), (await w.photos(`/assets/${w.anas}`, { actor: BEN })).status]).toEqual([200, [[CY], [BEN]], 200]);
+    w.saying("never", BEN);
+    expect(await sweepMembers(w.env as never)).toBe(1);
   });
 
   it("is found by the nightly check when only an album of theirs is shared", async () => {

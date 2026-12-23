@@ -37,8 +37,15 @@ export type Stills = { still: "ready"; files: MadeFile[]; width: number; height:
 
 /** Too large (bytes or pixels), not a picture or video, or a format it cannot open: asking again changes nothing. */
 const REFUSED = new Set([9402, 9412, 9413, 9520]);
+/**
+ * Media Transformations puts its number in the text and gives no `code`. Only
+ * this one is read there, with its words, as stage gave it for a fragmented
+ * MP4: anything else may be an outage, which is tried again.
+ */
+const NOT_MEDIA = /^(?:Error: )?MEDIA_TRANSFORMATION_ERROR 9412: .*\bInvalid input media\b/;
 function refusal(err: unknown): NoStill | null {
   const code = (err as { code?: unknown } | null)?.code;
+  if (code === undefined && err instanceof Error && NOT_MEDIA.test(err.message)) return "refused_9412";
   return typeof code === "number" && REFUSED.has(code) ? `refused_${code}` : null;
 }
 

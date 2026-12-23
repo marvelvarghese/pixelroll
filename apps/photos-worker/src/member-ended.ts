@@ -133,8 +133,10 @@ export async function memberEnded(request: Request, env: Env, pathname: string, 
 
 /**
  * Once a day: people who still share or are shared with, and are not in the
- * workspace, for when membership-worker's call was lost. Only a clear answer
- * that they have no role counts; with no answer nothing is ended.
+ * workspace, for when membership-worker's call was lost. Nothing brings back
+ * what this ends, so it takes a clear answer that their membership is over. A
+ * member with no role is not that: they have none for a moment while it is
+ * changed, or for longer if that failed half way.
  */
 export async function sweepMembers(env: Env, now = Date.now()): Promise<number> {
   if (!env.MEMBERSHIP_WORKER) return 0;
@@ -158,7 +160,8 @@ export async function sweepMembers(env: Env, now = Date.now()): Promise<number> 
     for (const userId of [...people.slice(from), ...people.slice(0, from)].slice(0, PER_NIGHT)) {
       const answer = await fetchAuthorizationContext(env.MEMBERSHIP_WORKER, userId, "user", uuid, `members_${tenantId}_${now}`);
       if (!answer.ok) break;
-      if (answer.memberships.some((x) => x.scope.orgId === uuid)) continue;
+      const over = answer.member === "removed" || answer.member === "never";
+      if (!over || answer.memberships.some((x) => x.scope.orgId === uuid)) continue;
       await endMember(env, ctx, userId, now);
       ended++;
     }
