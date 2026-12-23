@@ -33,8 +33,8 @@ export const LICENSE = "AGPL-3.0";
 /** Directories that hold only derived files (their .md notes excepted). */
 export const PORTED_DIRS = ["packages/contracts/immich/", "tests/immich-conformance/schemas/"];
 
-/** Paths that may name the upstream without being ported: prose and this check. */
-const PROSE = [/^specs\//, /^docs\//, /^ai\//, /\.md$/i, /^NOTICE$/, /^LICENSE$/, /^tooling\/attribution\//];
+/** Paths that may name the upstream without being ported: prose, this check, and the tools that read the upstream. */
+const PROSE = [/^specs\//, /^docs\//, /^ai\//, /\.md$/i, /^NOTICE$/, /^LICENSE$/, /^tooling\/attribution\//, /^tooling\/immich\//];
 
 /** Files read for the upstream's name: code and data, by extension. */
 const SOURCE_EXT = /\.(c|m)?(j|t)sx?$|\.json$|\.ya?ml$|\.sql$|\.dart$|\.svelte$|\.css$|\.html$/i;

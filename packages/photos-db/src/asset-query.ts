@@ -82,7 +82,7 @@ export class AssetQuery {
   private readonly db: D1Database;
 
   constructor(
-    env: ShardEnv,
+    private readonly env: ShardEnv,
     private readonly ctx: TenantContext,
   ) {
     this.db = indexDb(env, ctx.shardId);
@@ -97,6 +97,7 @@ export class AssetQuery {
       ? `a.owner_id = ${p(f.userId)} AND a.library_id NOT IN ${list(f.libraryIds)}`
       : `a.library_id IN ${list(f.libraryIds)} AND (a.visibility <> 'locked' OR a.owner_id = ${p(f.userId)})`;
     parts.push(f.partnerIds?.length ? `((${own}) OR (a.owner_id IN ${list(f.partnerIds)} AND a.visibility = 'timeline' AND a.trashed_at IS NULL))` : own);
+    if (this.env.LIBRARY_SCOPE) parts.push(`a.library_id IN ${list([...this.env.LIBRARY_SCOPE])}`);
     if (f.visibility) parts.push(`a.visibility = ${p(f.visibility)}`);
     if (f.shown) parts.push("a.visibility <> 'hidden'");
     if (f.shown || f.visibility === "locked") parts.push(`(a.visibility <> 'locked' OR NOT EXISTS (SELECT 1 FROM photos_asset_media m WHERE m.tenant_id = ${p(this.ctx.tenantId)} AND m.motion_asset_id = a.id))`);

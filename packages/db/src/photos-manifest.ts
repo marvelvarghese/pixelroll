@@ -86,6 +86,27 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "e43d50cb3d01fe9b6d574720a98d06769ddcbb5047c0ff8a4eee7b780d84ca2e",
       description: "Large uploads in progress: whose they are, for which library, and what they became",
     },
+    {
+      id: "photos_control_060_immich_server_access",
+      context: "photos",
+      path: "photos-control/060_immich_server_access/up.sql",
+      checksum: "18ccfddd01fc251659f3e5a531bd1abd64fe45a863cd2d834eb5f2ef7e4105d0",
+      description: "Who may sign in to a virtual Immich server: everyone in the workspace, or chosen people",
+    },
+    {
+      id: "photos_control_061_immich_devices",
+      context: "photos",
+      path: "photos-control/061_immich_devices/up.sql",
+      checksum: "5e020390dc6d20b236d4a8b3b60bb3b65580458a501ce817ba4050e2021b056d",
+      description: "Devices signed in to a virtual Immich server: system, app version, expiry, and whether to sync again",
+    },
+    {
+      id: "photos_control_062_immich_hostnames",
+      context: "photos",
+      path: "photos-control/062_immich_hostnames/up.sql",
+      checksum: "1ec4dac10164240d10b5b81758d091dfc349605a49300ef5517bbdea2de8095e",
+      description: "A hostname of its owner's for a virtual Immich server",
+    },
   ],
 };
 
