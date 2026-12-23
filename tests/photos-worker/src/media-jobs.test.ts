@@ -153,6 +153,18 @@ describe("a video too large for PixelRoll itself", () => {
     expect((await w.claim()).map((j) => j.assetId)).toEqual([ids[3]]);
   });
 
+  it.each([["in the same millisecond as the claim", 0], ["by a clock that is ahead", 60_000]])("does not wait behind them when its job was written %s", async (_n, ahead) => {
+    const w = await world();
+    const ids: string[] = [];
+    for (let i = 1; i <= 13; i++) ids.push((await w.large(i)).id);
+    for (const id of ids.slice(0, 12)) await w.db.prepare("UPDATE photos_asset SET trashed_at = 1 WHERE id = ?").bind(id).run();
+    const now = Date.now();
+    Date.now = () => now;
+    await w.db.prepare("UPDATE photos_media_job SET updated_at = ? WHERE asset_id = ?").bind(now + ahead, ids[12]!).run();
+    expect((await w.claim()).map((j) => j.assetId)).toEqual([ids[12]]);
+    expect(await w.claim()).toEqual([]);
+  });
+
   it("leaves no files of a video that was deleted while they were being stored", async () => {
     const w = await world();
     const { id } = await w.large();
