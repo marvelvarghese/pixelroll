@@ -139,6 +139,9 @@ Non-secret settings are Worker `vars` in each `wrangler.template.jsonc`
   (identity-worker): your sign-in clients and URLs. The stage and prod
   client ids in the template are this deployment's; replace them with
   yours, or set them to `""` to turn that sign-in off.
+- `OAUTH_APP_CLIENTS` (identity-worker): the apps that Google and GitHub may
+  return to after signing in, as `name=address`, comma-separated. Unset, no
+  app may. The address is the only one that app is ever returned to.
 - `DEBUG_DELIVERY` (identity-worker): `"true"` returns the sign-in code in
   the API response instead of emailing it. Keep it `"true"` only until
   email works (below), and never on an instance others use.

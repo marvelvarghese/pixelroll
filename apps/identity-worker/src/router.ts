@@ -11,6 +11,7 @@ import { handleOAuthProviders } from "./handlers/oauth-providers.js";
 import { handleOAuthStart } from "./handlers/oauth-start.js";
 import { handleOAuthCallback } from "./handlers/oauth-callback.js";
 import { handleCreateApiKey, handleListApiKeys, handleRevokeApiKey } from "./handlers/api-key-admin.js";
+import { DEVICE_RE, handleDevices } from "./handlers/devices.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 
 const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys$/;
@@ -70,6 +71,12 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (request.method !== "GET" && request.method !== "PATCH") return methodNotAllowed(requestId);
       return handleProfile(request, env, requestId);
     }
+
+    if (url.pathname === "/v1/auth/devices:renew" || url.pathname === "/v1/auth/app:exchange") {
+      return request.method === "POST" ? handleDevices(request, env, requestId) : methodNotAllowed(requestId);
+    }
+    if (url.pathname === "/v1/auth/devices") return request.method === "GET" ? handleDevices(request, env, requestId) : methodNotAllowed(requestId);
+    if (DEVICE_RE.test(url.pathname)) return request.method === "DELETE" ? handleDevices(request, env, requestId) : methodNotAllowed(requestId);
 
     // OAuth sign-in (pre-organization, identity-owned). Browser-redirect flow.
     if (url.pathname === "/v1/auth/oauth/providers") {

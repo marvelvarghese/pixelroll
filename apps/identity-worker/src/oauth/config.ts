@@ -63,3 +63,18 @@ export function isAllowedReturnTo(rawUrl: string, env: Env): boolean {
   if (LOCALHOST_ORIGIN_RE.test(origin)) return true;
   return parseAllowedConsoleOrigins(env).includes(origin);
 }
+
+/**
+ * Where an app is returned to, by its name: the setting's address and no other,
+ * so the request cannot choose one. A scheme of the app's own has a dot in it
+ * (RFC 8252 §7.1), which keeps out `javascript:` and every scheme of the web but https.
+ */
+export function appReturn(env: Env, client: string): string | null {
+  for (const entry of (env.OAUTH_APP_CLIENTS ?? "").split(",")) {
+    const at = entry.indexOf("=");
+    if (at < 1 || entry.slice(0, at).trim() !== client) continue;
+    const address = entry.slice(at + 1).trim();
+    return /^(?:https:\/\/[a-z0-9.-]+\/[\w/-]*|[a-z][a-z0-9+-]*(?:\.[a-z0-9+-]+)+:\/[\w/-]*)$/i.test(address) ? address : null;
+  }
+  return null;
+}

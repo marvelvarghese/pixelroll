@@ -1,6 +1,6 @@
 # pixelroll-mobile-app: sign-in for phones, and deleting an account
 
-**A design for review. Nothing of it is built.** It covers PXN-3 (sessions for phones, and Google and GitHub) and PXN-2 (deleting an account). Read against `identity-worker` at 1ef8e86.
+**Sections 2 and 3 are built and tested on this branch, not merged; the console's list of phones and section 4 are not.** It covers PXN-3 (sessions for phones, and Google and GitHub) and PXN-2 (deleting an account). Read against `identity-worker` at 1ef8e86.
 
 ## 1. As it is
 - One session token, good for 30 days from signing in, used or not. Its hash is in `identity_sessions`. There is no list of sessions and no way to end another one.
@@ -12,31 +12,41 @@
 - an *access token*: today's session token, but for one hour. Every other Worker goes on as it does;
 - a *renewal token*, 256 random bits, kept in the phone's Keystore and used at one route only.
 
-`identity_devices`: id, user, name, kind, hash of the renewal token, hash of the one before, last used, revoked. `identity_sessions` gets `device_id`.
+`identity_devices`: id, user, name, kind, what was used to sign in, hashes of the renewal token, last used, revoked. `identity_sessions` gets `device_id`. A renewal token is `spr_dev_<id>.<family>.<secret>`: the family stays the same for one phone, so a made-up token ends nobody's phone and an old real one is known for what it is.
 
 | Route | |
 |---|---|
 | `POST /v1/auth/login/complete` with `device: {name, kind}` | as today, and the renewal token |
 | `POST /v1/auth/devices:renew` | a new pair |
 | `GET /v1/auth/devices` | mine: name, kind, first and last use, which is this one |
-| `DELETE /v1/auth/devices/{id}` | ends it and its access tokens, at its next request |
+| `DELETE /v1/auth/devices/{id}` | ends it and its access tokens. The edge remembers who a token is for 30 seconds, so within that |
 | `POST /v1/auth/logout` | ends the device too |
 
-**Rotation that survives a cut line.** Each renewal gives a new token. If the answer is lost, the phone has only the old one, and must not be locked out of its backup. So the one before stays good until the new one is used for the first time, and then never again. If it does come after that, somebody else has a copy: the device is ended, the person is told by email, and it is in Security activity.
+**Rotation that survives a cut line.** Each renewal gives a new token. If the answer is lost, the phone has only the old one, and must not be locked out of its backup. So the one before stays good until the new one is used for the first time, and then never again. If it does come after that, somebody else has a copy: the device is ended. Email does not reach anybody on prod before there is a domain, so Security activity (`device.ended`, `why: copied`) and a notice in the app, which then finds itself signed out, carry the warning alone. A token that is refused for its age or for a closed account warns nobody.
 
-**An end.** 60 days without a renewal. No longest life: a backup should not stop because a year is over. What is dangerous (deleting the account, ending other devices) asks for signing in again within ten minutes.
+**One line only.** A renewal is one `UPDATE … RETURNING`. Two at once with the same token give two answers, and only the later one's token is good; using the other ends the device. So the app renews one at a time, behind a lock.
 
-**Limits.** Renewals per device and per address are limited at the edge. The app renews one at a time.
+**The access tokens from before** end 60 seconds after a renewal, not at once: uploads under way finish.
+
+**Asked at each renewal:** the account is open, the device is not ended, and the Google or GitHub identity it was signed in with is still linked.
+
+**Sessions from before the migration** have no device and go on until their 30 days are over.
+
+**An end.** 60 days without a renewal. No longest life: a backup should not stop because a year is over. Deleting the account asks for signing in again within ten minutes (section 4). Ending another device does not: it is what somebody does in a hurry when a phone is lost, and the worst a thief can do with it is sign others out.
+
+**Limits.** The edge's limit for all of `/v1/auth`, by address.
 
 **Not in it:** binding tokens to a key in the phone's hardware (DPoP). It would make a stolen token useless, and every Worker's edge check would have to know it. Worth it later.
 
 ## 3. Google and GitHub, back into the app (PXN-3)
 RFC 8252 and PKCE (RFC 7636): the phone's browser, never a page inside the app.
 
-1. The app makes a secret (`verifier`) and a random `app_state`, and opens a browser tab at `GET /v1/auth/oauth/{provider}/start?client=android&code_challenge=…&app_state=…`. **It names no return address**: each client's one is a setting (`OAUTH_APP_CLIENTS`), empty by default.
+1. The app makes a secret (`verifier`) and a random `app_state`, and opens a browser tab at `GET /v1/auth/oauth/{provider}/start?client=android&code_challenge=…&code_challenge_method=S256&app_state=…`. Without S256 it is refused. **It names no return address**: each client's one is a setting (`OAUTH_APP_CLIENTS`), empty by default.
 2. The server signs client, challenge and `app_state` into its own `state`. Cookie and checks stay as they are.
 3. After the provider, instead of a session the server makes a *code*: random, for 60 seconds, for one use, kept as a hash with the user, the client and the challenge. It redirects to the app's address with the code and `app_state`.
-4. The app checks `app_state` and sends code, `verifier` and device to `POST /v1/auth/app:exchange`. Only then is there a session. A code used twice ends the device it gave.
+4. The app checks `app_state` and sends code, `verifier` and device to `POST /v1/auth/app:exchange`. Only then is there a session. The code is used up in one `UPDATE`. A second time with the right verifier ends the device it gave; without it, nothing happens.
+
+Tokens, codes and verifiers are in no log and no event, and a test looks for them in both.
 
 The session is in no address, no history and no log. Another app that catches the code has no `verifier`.
 
@@ -45,11 +55,16 @@ The session is in no address, no history and no log. Another app that catches th
 The app shows a provider's button only if the server lists it.
 
 ## 4. Deleting an account (PXN-2)
-**The person** goes to Account in the app or the web, or to a public page `/delete-account`, and signs in afresh. They see, from the server, what goes: libraries, albums, links, phones; which workspaces end and who else is in them; how many files are in which storage. They choose about those files, type the word, and it is done.
+**The person** goes to Account in the app or the web, or to a public page `/delete-account`, and signs in afresh, within ten minutes before.
+
+**Afresh has to be proven.** Google may answer without asking anybody anything, and [does not take a request to sign in again](https://developers.google.com/identity/siwg/security-bundle) (read 2026-12-23; its `prompt` knows only `none`, `consent` and `select_account`). What it can say is `auth_time`, when that browser last signed in to Google, if "Session age claims" is switched on for our client and the claim is asked for. That counts if it is less than ten minutes old, which it seldom is. GitHub says nothing of the kind. So the rule for both is a code by email, and `auth_time` only spares it. Where email is not delivered (prod today) those accounts cannot be deleted by themselves yet, so **a domain that sends email comes before deletion goes live**. They see, from the server, what goes: libraries, albums, links, phones; which workspaces end and who else is in them; how many files are in which storage. They choose about those files, type the word, and it is done.
 
 - **Files in their own storage stay**, unless they choose otherwise. Files under a lock cannot be deleted before its date, and that is said.
 - **A workspace with others in it** is given to one of them first, or ends for all, with their names shown.
-- **At once:** the account is closed, every session, phone, API key and link ends, and the address is free to sign up anew.
+- **At once:** the account is closed; every session, phone, API key, Immich app password, home agent and link ends; the subscription ends too, and the address is free to sign up anew.
+- **The last email's address** is kept in the deletion's own row until that email is sent, and then removed.
+- **Backups of the database** go by their own schedule: Cloudflare keeps D1 so that it can be put back to any minute of the last 30 days (7 on the free plan), and nothing can be taken out of that. The page says so, with the number.
+- **A Worker that fails** is asked again, at growing distances, ten times. Then the row is `stuck`, it is on the admin page and in the daily check, and somebody has to look. Never silently for ever.
 - **After it:** a row in `identity_deletions` and a cron that asks each Worker, `POST /v1/internal/users/{usr}:delete`, until every one has said that nothing is left. Each may be asked again. `member-ended` in photos-worker and immich-gateway-worker does part of this already.
 - **Order:** files first if chosen, because that needs the storage's credentials; then photos, then credentials, then memberships, then identity.
 - **Done** is an email, and a test that looks in every table with a person's id in it.
@@ -57,9 +72,9 @@ The app shows a provider's button only if the server lists it.
 ## 5. For the owner to decide
 | | Proposed |
 |---|---|
-| Can it be undone for some days? | No. Google does not take a frozen account for a deleted one, and a clear question before is simpler |
-| What is kept | Invoices, where the law asks. Security events without address or name, 90 days |
+| Can it be undone for some days? (`ACCOUNT_DELETION_UNDO_DAYS`, 0) | No. Google does not take a frozen account for a deleted one, and a clear question before is simpler |
+| What is kept (`ACCOUNT_DELETION_KEEP`, one list) | Invoices, where the law asks. Security events without address or name, 90 days |
 | How long a phone may be silent | 60 days |
 
 ## 6. Pull requests
-1. Devices: table, renewal, list, end (identity, contracts, SDK). 2. The console's list of phones. 3. The app's exchange. 4. Deleting: the Workers' part. 5. Deleting: the pages. The app follows each.
+1. Devices: table, renewal, list, end (identity, contracts, SDK). 2. The app's exchange. 3. The console's list of phones. 4. Deleting: the Workers' part. 5. Deleting: the pages. The app follows each.

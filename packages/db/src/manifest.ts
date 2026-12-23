@@ -219,5 +219,14 @@ export const manifest: MigrationManifest = {
       description:
         "The Free plan lets in six people — rows of existing workspaces that came from that plan and still say five",
     },
+    {
+      id: "300_identity_devices",
+      context: "identity",
+      path: "300_identity_devices/up.sql",
+      checksum:
+        "59f906a59fd3cedb01e226eb488b75ba21efc7cc2f5eeac52b37d5494b3dab7f",
+      description:
+        "Phones that stay signed in — a renewal token for each, replaced at every use, sessions of an hour that belong to it, and the one-time codes an app exchanges after Google or GitHub",
+    },
   ],
 };

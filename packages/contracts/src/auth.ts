@@ -4,9 +4,62 @@ export interface LoginStartRequest {
   email: string;
 }
 
+export type DeviceKind = "android" | "ios" | "other";
+
+/** A phone, as it names itself; people see the name in their list. */
+export interface NewDevice {
+  name: string;
+  kind: DeviceKind;
+}
+
 export interface LoginCompleteRequest {
   challengeId: string;
   code: string;
+  /** An app's: the answer is `DeviceSignIn`, whose session lasts an hour and is renewed. Left out: a session of 30 days. */
+  device?: NewDevice;
+}
+
+/**
+ * What a phone holds. `token` is a session as any other, for an hour.
+ * `renewalToken` gets the next pair, at POST /v1/auth/devices:renew
+ * {renewalToken}, and is replaced each time: the one before is good until the
+ * new one is used, and never after. If it comes back then, the device is ended.
+ * A device that is not renewed for 60 days ends.
+ */
+export interface DeviceTokens {
+  token: string;
+  tokenType: "bearer";
+  expiresAt: string;
+  renewalToken: string;
+  deviceId: string;
+}
+export interface DeviceSignIn extends DeviceTokens {
+  user: AuthUser;
+}
+
+/**
+ * POST /v1/auth/app:exchange. The app opened GET /v1/auth/oauth/{provider}/start
+ * ?client=&code_challenge=&code_challenge_method=S256&app_state= in the phone's
+ * browser, and was returned to its own address with `code` and `state`. The
+ * answer is a `DeviceSignIn`. A code works once, for a minute.
+ */
+export interface AppExchangeRequest {
+  client: string;
+  code: string;
+  /** What `code_challenge` is the SHA-256 of (RFC 7636). */
+  verifier: string;
+  device: NewDevice;
+}
+
+/** GET /v1/auth/devices. DELETE /v1/auth/devices/{id} ends one; its requests are refused within half a minute. */
+export interface SignedInDevice {
+  id: string;
+  name: string;
+  kind: DeviceKind;
+  /** The one that asks. */
+  current: boolean;
+  createdAt: string;
+  lastUsedAt: string;
 }
 
 export interface AuthUser {

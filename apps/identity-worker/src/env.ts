@@ -31,4 +31,7 @@ export interface Env {
   OAUTH_REDIRECT_BASE_URL?: string;
   /** Comma-separated console origins allowed as post-login redirect targets. */
   OAUTH_ALLOWED_CONSOLE_ORIGINS?: string;
+  /** Apps that may sign in through a provider, each with the one address it is returned to:
+   *  `android=app.example:/signin`, comma-separated. Unset: none. */
+  OAUTH_APP_CLIENTS?: string;
 }

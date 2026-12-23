@@ -378,7 +378,7 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
              u.*
            FROM identity_sessions s
            JOIN identity_users u ON u.id = s.user_id
-           WHERE s.token_hash = $1 AND s.revoked_at IS NULL`,
+           WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND u.status = 'active'`,
           [tokenHash],
         );
         if (result.rowCount === 0) {

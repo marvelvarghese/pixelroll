@@ -78,6 +78,30 @@ describe("api-edge auth facade", () => {
     });
   });
 
+  describe("phones (PXN-3)", () => {
+    it.each([
+      ["POST", "/v1/auth/devices:renew", '{"renewalToken":"x"}'],
+      ["POST", "/v1/auth/app:exchange", '{"code":"x"}'],
+      ["GET", "/v1/auth/devices", undefined],
+      ["DELETE", "/v1/auth/devices/dev_1", undefined],
+    ])("forwards %s %s, and no other method", async (method, path, body) => {
+      const { fetcher, calls } = createFakeFetcher();
+      const env = { IDENTITY_WORKER: fetcher, ENVIRONMENT: "test" };
+      const ask = (m: string) => handleAuthRoute(new Request(`https://api.example.com${path}`, { method: m, ...(body && m === method ? { body } : {}) }), env, "req_dev", path);
+      expect(isAuthRoute(path)).toBe(true);
+      expect((await ask(method)).status).toBe(200);
+      expect(calls[0]!.url).toBe(`https://identity.internal${path}`);
+      expect(calls[0]!.init.method).toBe(method);
+      expect(Boolean(calls[0]!.init.body)).toBe(body !== undefined);
+      expect((await ask("PUT")).status).toBe(405);
+      expect(calls).toHaveLength(1);
+    });
+
+    it("knows nothing below a device", () => {
+      expect(isAuthRoute("/v1/auth/devices/dev_1/x")).toBe(false);
+    });
+  });
+
   describe("route forwarding", () => {
     it("forwards POST /v1/auth/login/start to IDENTITY_WORKER", async () => {
       const { fetcher, calls } = createFakeFetcher();
