@@ -1,4 +1,4 @@
-import type { StorageAdapter, StoredObject } from "./types.js";
+import type { ByteRange, StorageAdapter, StoredObject } from "./types.js";
 
 export interface ReplicaResult {
   provider: string;
@@ -39,11 +39,12 @@ export interface RaceWinner {
 /**
  * Reads from every replica at once and returns the first that answers with
  * the bytes; the losers' bodies are cancelled. Rejects when none has them.
+ * With a range, the body is exactly those bytes.
  */
-export async function readFirst(replicas: { adapter: StorageAdapter; path: string }[]): Promise<RaceWinner> {
+export async function readFirst(replicas: { adapter: StorageAdapter; path: string }[], range?: ByteRange): Promise<RaceWinner> {
   const started = Date.now();
   const attempts = replicas.map(async ({ adapter, path }) => {
-    const res = await adapter.get(path);
+    const res = await adapter.get(path, range ? { range } : {});
     if (!res) throw new Error(`${adapter.label}: missing`);
     return { provider: adapter.provider, connection: adapter.label, latencyMs: Date.now() - started, response: res };
   });

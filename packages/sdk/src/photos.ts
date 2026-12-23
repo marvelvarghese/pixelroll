@@ -1,8 +1,11 @@
 import type {
   ConnectionProbe,
   ConnectionProbeReport,
+  InspectedFile,
   PhotoAsset,
+  PhotoAssetDetail,
   PhotosHealth,
+  PhotosJobs,
   PhotosLibrary,
   PhotosTenant,
   StorageConnection,
@@ -35,6 +38,13 @@ export interface UploadResult {
   asset: PhotoAsset;
   duplicate: boolean;
   failed?: { connectionId: string; error: string }[];
+}
+
+export interface UploadMeta {
+  filename?: string;
+  takenAt?: string;
+  /** For a live photo's still: the asset id of its video, uploaded just before. */
+  liveVideoId?: string;
 }
 
 /**
@@ -71,10 +81,12 @@ export class PhotosClient {
   }
 
   /** POST …/photos/libraries/:lib/assets, the file as the body. */
-  async upload(orgId: string, libraryId: string, file: Blob, meta: { filename?: string; takenAt?: string } = {}): Promise<UploadResult> {
+  async upload(orgId: string, libraryId: string, file: Blob, meta: UploadMeta = {}): Promise<UploadResult> {
     const headers: Record<string, string> = { "content-type": file.type || "application/octet-stream" };
-    if (meta.filename) headers["x-pixelroll-filename"] = meta.filename;
+    // A header holds only Latin-1; the server decodes this.
+    if (meta.filename) headers["x-pixelroll-filename"] = encodeURIComponent(meta.filename);
     if (meta.takenAt) headers["x-pixelroll-taken-at"] = meta.takenAt;
+    if (meta.liveVideoId) headers["x-pixelroll-live-video"] = meta.liveVideoId;
     const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/assets`, { body: file, headers });
     return ((await res.json()) as { data: UploadResult }).data;
   }
@@ -92,8 +104,31 @@ export class PhotosClient {
     );
   }
 
-  /** An asset's thumbnail, preview or original, as a Blob. */
-  async file(orgId: string, assetId: string, part: "thumbnail" | "preview" | "original"): Promise<Blob> {
+  /** GET …/photos/assets/:ast, with its camera, place and words. */
+  asset(orgId: string, assetId: string, opts: RequestOptions = {}): Promise<PhotoAssetDetail> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/assets/${encodeURIComponent(assetId)}` }, opts);
+  }
+
+  /** GET …/photos/jobs: what the pipeline has left to do, and what it gave up on. */
+  jobs(orgId: string, libraryId?: string, opts: RequestOptions = {}): Promise<PhotosJobs> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/jobs`, query: { library: libraryId } }, opts);
+  }
+
+  /** POST …/photos/jobs:retry: runs failed and stuck files again, up to 100 a call. */
+  retryJobs(orgId: string, input: { libraryId?: string; assetIds?: string[] } = {}, opts: RequestOptions = {}): Promise<{ started: number; more: boolean }> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/photos/jobs:retry`, body: input }, opts);
+  }
+
+  /** POST …/photos/assets:inspect: what PixelRoll would make of a file; nothing is stored. */
+  async inspect(orgId: string, file: Blob, filename?: string): Promise<InspectedFile> {
+    const headers: Record<string, string> = { "content-type": file.type || "application/octet-stream" };
+    if (filename) headers["x-pixelroll-filename"] = encodeURIComponent(filename);
+    const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/assets:inspect`, { body: file, headers });
+    return ((await res.json()) as { data: InspectedFile }).data;
+  }
+
+  /** An asset's thumbnail, preview or original; a video to play; or a live photo's video. */
+  async file(orgId: string, assetId: string, part: "thumbnail" | "preview" | "original" | "playback" | "motion"): Promise<Blob> {
     const res = await this.transport.raw("GET", `${this.org(orgId)}/photos/assets/${encodeURIComponent(assetId)}/${part}`);
     return res.blob();
   }

@@ -30,6 +30,8 @@ export interface SelectOptions {
   columns?: string[];
   orderBy?: [string, "asc" | "desc"][];
   limit?: number;
+  /** The row a page starts after, by columns that order it: `(a, b) < (x, y)`, or `>` going up. */
+  past?: { columns: string[]; values: Scalar[]; going: "down" | "up" };
 }
 
 function checkColumn(table: Table, col: string): string {
@@ -57,11 +59,9 @@ function whereSql(table: Table, ctx: TenantContext, where: Where): { sql: string
         }
       }
       if (cond.in !== undefined) {
-        if (cond.in.length === 0) parts.push("0");
-        else {
-          parts.push(`${col} IN (${cond.in.map(() => "?").join(", ")})`);
-          params.push(...cond.in);
-        }
+        // One parameter whatever the length: D1 takes at most 100 in a query.
+        parts.push(`${col} IN (SELECT value FROM json_each(?))`);
+        params.push(JSON.stringify(cond.in));
       }
       if (cond.not !== undefined) {
         if (cond.not === null) parts.push(`${col} IS NOT NULL`);
@@ -93,6 +93,12 @@ export class TenantScope<T extends Table> {
     const cols = (opts.columns ?? ["*"]).map((c) => (c === "*" ? c : checkColumn(table, c))).join(", ");
     const w = whereSql(table, this.ctx, where);
     let sql = `SELECT ${cols} FROM ${table} WHERE ${w.sql}`;
+    if (opts.past) {
+      const { columns, values, going } = opts.past;
+      if (columns.length === 0 || columns.length !== values.length) throw new TenancyError("a page needs a value for each column");
+      sql += ` AND (${columns.map((c) => checkColumn(table, c)).join(", ")}) ${going === "down" ? "<" : ">"} (${values.map(() => "?").join(", ")})`;
+      w.params.push(...values);
+    }
     if (opts.orderBy?.length) {
       sql += ` ORDER BY ${opts.orderBy.map(([c, d]) => `${checkColumn(table, c)} ${d === "desc" ? "DESC" : "ASC"}`).join(", ")}`;
     }
@@ -146,6 +152,21 @@ export class TenantScope<T extends Table> {
     return res.meta.changes ?? 0;
   }
 
+  /** Inserts a row, or changes the one with the same key; another tenant's row is never touched. */
+  upsertStatement(t: T, key: string[], row: Record<string, Scalar>): D1PreparedStatement {
+    const table = this.table(t);
+    if ("tenant_id" in row) throw new TenancyError("tenant_id comes from the context, never from the caller");
+    const cols = Object.keys(row).map((c) => checkColumn(table, c));
+    const rest = cols.filter((c) => !key.includes(c));
+    if (key.some((k) => !cols.includes(k)) || rest.length === 0) throw new TenancyError("upsert needs its key and something to set");
+    return this.db
+      .prepare(
+        `INSERT INTO ${table} (tenant_id, ${cols.join(", ")}) VALUES (?, ${cols.map(() => "?").join(", ")}) ` +
+          `ON CONFLICT (${key.join(", ")}) DO UPDATE SET ${rest.map((c) => `${c} = excluded.${c}`).join(", ")} WHERE tenant_id = excluded.tenant_id`,
+      )
+      .bind(this.ctx.tenantId, ...Object.values(row));
+  }
+
   deleteStatement(t: T, where: Where): D1PreparedStatement {
     const table = this.table(t);
     const w = whereSql(table, this.ctx, where);
@@ -171,6 +192,25 @@ export class TenantScope<T extends Table> {
           "ON CONFLICT (library_id, bucket) DO UPDATE SET n = max(0, n + ?) WHERE tenant_id = ?",
       )
       .bind(this.ctx.tenantId, libraryId, bucket, delta, delta, this.ctx.tenantId);
+  }
+
+  /**
+   * Counts a month bucket again from the assets a timeline shows. For changes
+   * that may run twice or touch many assets, where a delta could be applied
+   * twice; put it after the change, in the same batch.
+   */
+  bucketRecount(libraryId: string, bucket: string): D1PreparedStatement {
+    this.table("photos_bucket_count" as T);
+    const m = /^(\d{4})-(\d{2})$/.exec(bucket);
+    if (!m) throw new TenancyError("bad bucket");
+    const [year, month] = [Number(m[1]), Number(m[2])];
+    return this.db
+      .prepare(
+        "INSERT INTO photos_bucket_count (tenant_id, library_id, bucket, n) " +
+          "SELECT ?1, ?2, ?3, count(*) FROM photos_asset WHERE tenant_id = ?1 AND library_id = ?2 AND trashed_at IS NULL AND visibility = 'timeline' AND taken_at >= ?4 AND taken_at < ?5 " +
+          "ON CONFLICT (library_id, bucket) DO UPDATE SET n = excluded.n WHERE tenant_id = excluded.tenant_id",
+      )
+      .bind(this.ctx.tenantId, libraryId, bucket, Date.UTC(year, month - 1, 1), Date.UTC(year, month, 1));
   }
 
   /** Runs this scope's statements atomically (D1 batch). */

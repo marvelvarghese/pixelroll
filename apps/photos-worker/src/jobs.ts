@@ -1,0 +1,111 @@
+import { indexScope, listTenantIds, contextForTenant, resolveTenant, type IndexScope } from "@saas/photos-db";
+import type { PhotosJobs } from "@saas/contracts/photos";
+import type { Env } from "./env.js";
+import { errorResponse, successResponse } from "./http.js";
+import { PIPELINE } from "./pipeline.js";
+
+// The jobs routes (photos-api design §2): what the pipeline has left to do,
+// what it gave up on and why, and running those again.
+//
+//   GET  …/photos/jobs?library=lib_…
+//   POST …/photos/jobs:retry   {libraryId?, assetIds?}
+
+export const JOBS_RE = /^\/v1\/organizations\/([^/]+)\/photos\/jobs$/;
+export const JOBS_RETRY_RE = /^\/v1\/organizations\/([^/]+)\/photos\/jobs:retry$/;
+const LIBRARY_RE = /^lib_[0-9A-HJKMNP-TV-Z]{26}$/;
+const ASSET_RE = /^ast_[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/** A Workflow that has not said anything for this long is not running. */
+const STUCK_MS = 60 * 60_000;
+const PER_CALL = 100;
+/** The daily sweep stops trying a file that failed this often; a person still can. */
+const SWEEP_ATTEMPTS = 5;
+
+interface JobRow {
+  asset_id: string;
+  library_id: string;
+  state: "pending" | "running" | "failed";
+  attempts: number;
+  reason: string | null;
+  updated_at: number;
+}
+
+export async function startPipeline(env: Env, tenantId: string, assetId: string, again?: number): Promise<boolean> {
+  if (!env.ASSET_PIPELINE) return false;
+  // An instance's name can be used once, so running a file again needs a new one.
+  const id = again === undefined ? assetId : `${assetId}-${again.toString(36)}`;
+  return env.ASSET_PIPELINE.create({ id, params: { tenantId, assetId } }).then(
+    () => true,
+    () => false,
+  );
+}
+
+export async function handleJobs(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
+  const ctx = await resolveTenant(env, org, actorId);
+  if (!ctx) return errorResponse("tenant_not_found", "Photos is not set up for this workspace", 404, requestId);
+  const library = new URL(request.url).searchParams.get("library");
+  if (library !== null && !LIBRARY_RE.test(library)) return errorResponse("validation_failed", "library: a library id", 400, requestId);
+  const s = indexScope(env, ctx);
+  const where = { kind: PIPELINE, ...(library ? { library_id: library } : {}) };
+  const [pending, running, failed, rows] = await Promise.all([
+    s.count("photos_job", { ...where, state: "pending" }),
+    s.count("photos_job", { ...where, state: "running" }),
+    s.count("photos_job", { ...where, state: "failed" }),
+    s.select<JobRow>("photos_job", { ...where, state: "failed" }, { orderBy: [["updated_at", "desc"]], limit: PER_CALL }),
+  ]);
+  const names = rows.length ? await s.select<{ id: string; original_name: string | null }>("photos_asset", { id: { in: rows.map((r) => r.asset_id) } }, { columns: ["id", "original_name"] }) : [];
+  const nameOf = new Map(names.map((n) => [n.id, n.original_name]));
+  const data: PhotosJobs = {
+    pipeline: { pending, running, failed },
+    failures: rows.map((r) => ({ assetId: r.asset_id, libraryId: r.library_id, originalName: nameOf.get(r.asset_id) ?? null, reason: r.reason ?? "internal_error", attempts: r.attempts, at: new Date(r.updated_at).toISOString() })),
+  };
+  return successResponse(data, requestId);
+}
+
+/** Starts the pipeline again for jobs that failed or are stuck; returns how many started. */
+async function rerun(env: Env, s: IndexScope, jobs: JobRow[], now: number): Promise<number> {
+  let started = 0;
+  for (const j of jobs) {
+    // Marked first: a Workflow that starts at once must not find it failed, and a second caller must not start it too.
+    await s.atomically([
+      s.updateStatement("photos_job", { asset_id: j.asset_id, kind: PIPELINE }, { state: "pending", updated_at: now }),
+      s.updateStatement("photos_asset", { id: j.asset_id, pipeline_state: { not: "done" } }, { pipeline_state: "pending" }),
+    ]);
+    if (await startPipeline(env, s.ctx.tenantId, j.asset_id, now)) started++;
+    else await s.update("photos_job", { asset_id: j.asset_id, kind: PIPELINE }, { state: j.state, updated_at: j.updated_at });
+  }
+  return started;
+}
+
+export async function handleRetry(request: Request, env: Env, org: string, actorId: string, requestId: string, now = Date.now()): Promise<Response> {
+  const ctx = await resolveTenant(env, org, actorId);
+  if (!ctx) return errorResponse("tenant_not_found", "Photos is not set up for this workspace", 404, requestId);
+  const b = ((await request.json().catch(() => null)) ?? {}) as { libraryId?: unknown; assetIds?: unknown };
+  if (b.libraryId !== undefined && !(typeof b.libraryId === "string" && LIBRARY_RE.test(b.libraryId))) return errorResponse("validation_failed", "libraryId: a library id", 400, requestId);
+  if (b.assetIds !== undefined && !(Array.isArray(b.assetIds) && b.assetIds.length <= PER_CALL && b.assetIds.every((i) => typeof i === "string" && ASSET_RE.test(i)))) {
+    return errorResponse("validation_failed", `assetIds: up to ${PER_CALL} asset ids`, 400, requestId);
+  }
+  const s = indexScope(env, ctx);
+  const where = { kind: PIPELINE, ...(b.libraryId ? { library_id: b.libraryId as string } : {}), ...(b.assetIds ? { asset_id: { in: b.assetIds as string[] } } : {}) };
+  const jobs = await dueJobs(s, where, now);
+  const started = await rerun(env, s, jobs, now);
+  return successResponse({ started, more: jobs.length === PER_CALL }, requestId);
+}
+
+async function dueJobs(s: IndexScope, where: Record<string, string | { in: string[] } | { lt: number }>, now: number): Promise<JobRow[]> {
+  const failed = await s.select<JobRow>("photos_job", { ...where, state: "failed" }, { orderBy: [["updated_at", "asc"]], limit: PER_CALL });
+  if (failed.length === PER_CALL) return failed;
+  return [...failed, ...(await s.select<JobRow>("photos_job", { ...where, state: { in: ["pending", "running"] }, updated_at: { lt: now - STUCK_MS } }, { limit: PER_CALL - failed.length }))];
+}
+
+/** Once a day: what failed or stopped is tried again, a few times. A provider that was down is the usual cause. */
+export async function sweepJobs(env: Env, now = Date.now()): Promise<number> {
+  let started = 0;
+  for (const tenantId of await listTenantIds(env)) {
+    const ctx = await contextForTenant(env, tenantId, "cron:jobs");
+    if (!ctx) continue;
+    const s = indexScope(env, ctx);
+    started += await rerun(env, s, await dueJobs(s, { kind: PIPELINE, attempts: { lt: SWEEP_ATTEMPTS } }, now), now);
+  }
+  return started;
+}

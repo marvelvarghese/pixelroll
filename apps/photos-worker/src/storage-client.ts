@@ -38,11 +38,11 @@ export async function putObject(hub: Fetcher, tenantId: string, connectionId: st
   return ((await res.json()) as { data: StoredObject }).data;
 }
 
-export async function readFirst(hub: Fetcher, tenantId: string, replicas: { connectionId: string; path: string }[], requestId: string, priority?: StoragePriority): Promise<Response> {
+export async function readFirst(hub: Fetcher, tenantId: string, replicas: { connectionId: string; path: string }[], requestId: string, priority?: StoragePriority, range?: { offset: number; length: number }): Promise<Response> {
   const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/objects:read-first`, {
     method: "POST",
     headers: headers(requestId, { "content-type": "application/json", ...pace(priority) }),
-    body: JSON.stringify({ replicas }),
+    body: JSON.stringify({ replicas, ...(range ? { range } : {}) }),
   });
   if (!res.ok) return fail(res);
   return res;

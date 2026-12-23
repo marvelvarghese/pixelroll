@@ -40,6 +40,11 @@ export const INDEX_TABLES = {
     "trashed_at", "visibility", "replica_state", "pipeline_state", "device_asset_id", "device_id", "created_at",
     "updated_at",
   ],
+  photos_asset_media: [
+    "asset_id", "tenant_id", "library_id", "still", "playback", "content_id", "motion_asset_id", "motion_offset",
+    "motion_length", "reason", "processed_at",
+  ],
+  photos_job: ["tenant_id", "asset_id", "kind", "library_id", "state", "attempts", "reason", "updated_at"],
   photos_bucket_count: ["tenant_id", "library_id", "bucket", "n"],
   photos_derivative: ["id", "tenant_id", "asset_id", "kind", "model_id", "mime", "width", "height", "size_bytes", "created_at"],
   photos_replica: [

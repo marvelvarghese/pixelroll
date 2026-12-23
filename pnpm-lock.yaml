@@ -313,6 +313,9 @@ importers:
       '@saas/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@saas/media':
+        specifier: workspace:*
+        version: link:../../packages/media
       '@saas/photos-db':
         specifier: workspace:*
         version: link:../../packages/photos-db

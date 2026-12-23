@@ -28,6 +28,9 @@
       "cloudflare:workers": [
         "./src/stubs/cloudflare-workers.ts"
       ],
+      "@saas/media": [
+        "../../packages/media/src/index.ts"
+      ],
       "@saas/photos-db": [
         "../../packages/photos-db/src/index.ts"
       ],

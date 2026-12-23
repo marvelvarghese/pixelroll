@@ -85,5 +85,12 @@ export const photosIndexManifest: MigrationManifest = {
       checksum: "634466f3607f93e43003d74c2f1c4c5ae0f46ed516bbbd64123056f471f84058",
       description: "Photos index shard: assets, bucket counts, derivatives, replicas, albums, change feed, device cursors, file index",
     },
+    {
+      id: "photos_index_020_asset_media",
+      context: "photos",
+      path: "photos-index/020_asset_media/up.sql",
+      checksum: "5d830ccb8e08089c2da422eabeae95d4bc267fc74148788f4151da6d4d779ee1",
+      description: "What the asset pipeline made of a file: still, playback, live photo parts; and the jobs not done yet",
+    },
   ],
 };

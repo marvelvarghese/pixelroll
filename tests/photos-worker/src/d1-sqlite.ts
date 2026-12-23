@@ -25,7 +25,10 @@ export function d1(manifest: MigrationManifest, log: SqlLog[] = []): D1Database 
   for (const m of manifest.migrations) db.exec(readFileSync(resolve(ROOT, m.path), "utf8"));
   const prepared = (sql: string, params: unknown[] = []) => {
     const s = {
-      bind: (...p: unknown[]) => prepared(sql, p),
+      bind: (...p: unknown[]) => {
+        if (p.length > 100) throw new Error("D1_ERROR: too many SQL variables"); // D1's limit, which SQLite does not have
+        return prepared(sql, p);
+      },
       async all<T>() {
         log.push({ sql, params });
         return { results: db.prepare(sql).all(...params) as T[], success: true, meta: { duration: 0 } };
