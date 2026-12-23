@@ -753,7 +753,9 @@ func TestAChangeThatHasBegunIsSeenThrough(t *testing.T) {
 			off()
 			select {
 			case err := <-done:
+				hold(false)
 				t.Error(name, "came back while it was going on:", err)
+				continue
 			case <-time.After(300 * time.Millisecond):
 			}
 			hold(false)
