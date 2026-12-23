@@ -54,7 +54,7 @@ export function ConnectionTrashCard({ connection: c, manage, busy, onDays, onEmp
           <p className="text-sm text-muted-foreground">Kept for {plural(c.trash.days, "day")}.</p>
         )}
       </CardContent>
-      <ConfirmDialog open={asking} onOpenChange={setAsking} title="Empty the trash?" description={`${held} are deleted from ${c.label} now. Nobody can bring these photos back after that.`} confirmLabel="Delete them" onConfirm={onEmpty} />
+      <ConfirmDialog open={asking} onOpenChange={setAsking} title="Empty the trash?" description={`Everything in the trash of ${c.label} is deleted now (${held}), whoever deleted the photos. Nobody can bring them back after that.`} confirmLabel="Delete them" onConfirm={onEmpty} />
     </Card>
   );
 }

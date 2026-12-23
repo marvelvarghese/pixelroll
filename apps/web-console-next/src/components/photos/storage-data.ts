@@ -33,6 +33,21 @@ export function useConnections(orgId: string) {
   const { client } = useSession();
   return usePhotosQuery(orgId, ["storage", "connections"], () => client.photos.connections(orgId));
 }
+/** The longest that any connection keeps the files of deleted photos; null while it is not known. */
+export function useTrashDays(orgId: string, enabled: boolean): number | null {
+  const { client } = useSession();
+  const q = usePhotosQuery(
+    orgId,
+    ["storage", "trash-days"],
+    async () => {
+      const all = await client.photos.connections(orgId);
+      const each = await Promise.all(all.map((c) => client.photos.connection(orgId, c.id)));
+      return each.length ? Math.max(...each.map((c) => c.trash.days)) : null;
+    },
+    { enabled },
+  );
+  return q.error ? null : q.data;
+}
 export function useStorageHealth(orgId: string) {
   const { client } = useSession();
   // While copies are being made the numbers go down as one looks; and a page left open tells when that changes.

@@ -8,7 +8,8 @@ import { PhotosHead, PhotosPage } from "@/components/photos/photos-page";
 import { PhotosView, useWho } from "@/components/photos/photos-view";
 import { photosErrorMessage } from "@/components/photos/photos";
 import { mayErase } from "@/components/photos/photo-rules";
-import { plural } from "@/components/photos/storage";
+import { erasedText, plural } from "@/components/photos/storage";
+import { useTrashDays } from "@/components/photos/storage-data";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -27,6 +28,7 @@ function Trash({ orgId, slug }: { orgId: string; slug: string }) {
   const source = React.useMemo(() => new ListSource({ page: (cursor) => client.photoLibrary.trashed(orgId, cursor), keep: (a) => a.trashedAt !== null }), [client, orgId]);
   useSource(source);
   const [asking, setAsking] = React.useState(false);
+  const trashDays = useTrashDays(orgId, asking);
   const [busy, setBusy] = React.useState(false);
   const count = source.sections()[0]?.count ?? 0;
   const erasable = Array.from({ length: Math.min(count, 200) }, (_, index) => source.at({ section: 0, index })).some((a) => a && mayErase(a, who));
@@ -69,7 +71,7 @@ function Trash({ orgId, slug }: { orgId: string; slug: string }) {
         open={asking}
         onOpenChange={setAsking}
         title="Empty the trash?"
-        description="Every photo in it that is yours to delete is forgotten by PixelRoll at once, and this cannot be undone here. The files go to a trash folder on your own storage, and are deleted there after 7 days unless you chose another time."
+        description={`Every photo in it that is yours to delete is forgotten by PixelRoll at once, and this cannot be undone here. ${erasedText(trashDays)}`}
         confirmLabel="Empty trash"
         onConfirm={() => all("emptyTrash")}
       />

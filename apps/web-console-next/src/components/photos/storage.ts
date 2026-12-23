@@ -197,7 +197,21 @@ export type TransferFilter = (typeof TRANSFER_FILTERS)[number]["id"];
 export const inFilter = (t: Pick<StorageTransfer, "state">, f: TransferFilter): boolean => f === "all" || (f === "going" ? t.state === "queued" || t.state === "running" : f === "done" ? t.state === "done" || t.state === "canceled" : t.state === "failed");
 
 /** What removing a connection leaves behind. */
+export function removedText(label: string, left: { files: number; bytes: number }): string {
+  return left.files ? `${label} was removed. ${plural(left.files, "file")} of deleted photos (${formatBytes(left.bytes)}) stay in your account, most of them in .photos/trash.` : `${label} was removed.`;
+}
+
+/**
+ * What becomes of the files of photos deleted for good. `days` is the longest
+ * any connection keeps them; null while that is not known.
+ */
+export function erasedText(days: number | null): string {
+  if (days === 0) return "The originals and thumbnails are deleted from your storage at once too.";
+  const when = days === null ? "deleted there after the number of days set for each connection, 90 at most" : `deleted there within ${plural(days, "day")}`;
+  return `The originals go to the folder .photos/trash on your own storage and are ${when}. Thumbnails are deleted at once.`;
+}
+
 export function removeText(c: StorageConnectionDetail): string {
-  const trash = c.trash.files ? ` ${plural(c.trash.files, "file")} of deleted photos (${formatBytes(c.trash.bytes)}) in its .photos/trash folder stay in your account too: PixelRoll will not delete them later.` : "";
+  const trash = c.trash.files ? ` ${plural(c.trash.files, "file")} of deleted photos (${formatBytes(c.trash.bytes)}) in its .photos/trash folder stay in your account too: PixelRoll cannot delete them later. To leave none, cancel and empty its trash first.` : "";
   return `PixelRoll forgets how to sign in and stops using it. Files on it stay where they are.${trash}`;
 }

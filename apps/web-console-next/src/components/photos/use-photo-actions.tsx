@@ -12,8 +12,8 @@ import { photosErrorMessage } from "./photos";
 import { doneText, fits, inPieces, mayEdit, type PhotoAct, type Who } from "./photo-rules";
 import type { PhotoSource } from "./photo-source";
 import { saveBlob } from "./save-file";
-import { plural } from "./storage";
-import { photosKeys } from "./storage-data";
+import { erasedText, plural } from "./storage";
+import { photosKeys, useTrashDays } from "./storage-data";
 import { TagDialog } from "./tag-dialog";
 
 type Asking = { act: "erase" | "tag" | "edit"; photos: PhotoAsset[] } | null;
@@ -134,13 +134,14 @@ export function usePhotoActions({ orgId, source, who, onDone }: { orgId: string;
   );
 
   const erase = asking?.act === "erase" ? asking.photos : null;
+  const trashDays = useTrashDays(orgId, erase !== null);
   const dialogs = (
     <>
       <ConfirmDialog
         open={erase !== null}
         onOpenChange={(open) => !open && setAsking(null)}
         title={erase?.length === 1 ? "Delete this photo for good?" : `Delete ${plural(erase?.length ?? 0, "photo")} for good?`}
-        description={`PixelRoll forgets ${erase?.length === 1 ? "it" : "them"} at once, and this cannot be undone here. The files go to a trash folder on your own storage, and are deleted there after 7 days unless you chose another time.`}
+        description={`PixelRoll forgets ${erase?.length === 1 ? "it" : "them"} at once, and this cannot be undone here. ${erasedText(trashDays)}`}
         confirmLabel="Delete for good"
         onConfirm={() =>
           attempt("Deleting", async () => {

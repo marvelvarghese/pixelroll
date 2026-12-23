@@ -19,7 +19,7 @@ import { PROVIDER_NAMES, ROLE_LABEL, checksOf, connectionStatus, probeSummary, r
 import { canManage } from "@/components/photos/problems";
 import { ReconnectCard } from "@/components/photos/reconnect-card";
 import { photosKeys, useConnections, usePhotosQuery, useProviders, useStorageAction } from "@/components/photos/storage-data";
-import { plural, removeText } from "@/components/photos/storage";
+import { plural, removedText, removeText } from "@/components/photos/storage";
 import { useSession } from "@/lib/session";
 
 export default function ConnectionPage() {
@@ -81,7 +81,7 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
     if (r.ok) window.location.assign(r.data.url);
   };
   const remove = async () => {
-    const r = await run(() => client.photos.removeConnection(orgId, id), `${c.label} was removed.`);
+    const r = await run(() => client.photos.removeConnection(orgId, id), (gone) => removedText(c.label, gone.filesLeft));
     if (!r.ok) return;
     router.push(list);
     qc.removeQueries({ queryKey: [...photosKeys.storage(orgId), "connection", id] });

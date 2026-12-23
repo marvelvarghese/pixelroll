@@ -1,6 +1,6 @@
 import type { StorageConnection, StorageConnectionDetail, StorageHealth, StorageProviderManifest } from "@saas/contracts/photos";
 import type { Rebalance, ScrubRun } from "@saas/contracts/placement";
-import { drainBlocker, drainOf, findOptions, inFilter, poolProblems, poolSpace, rebalanceText, removeText, roleChange, safetyOf, scrubText, storageOptions, waitingBy } from "@web-console-next/components/photos/storage";
+import { drainBlocker, drainOf, findOptions, inFilter, poolProblems, poolSpace, erasedText, rebalanceText, removedText, removeText, roleChange, safetyOf, scrubText, storageOptions, waitingBy } from "@web-console-next/components/photos/storage";
 import { canManage, loadProblem } from "@web-console-next/components/photos/problems";
 
 const con = (over: Partial<StorageConnection> = {}) => ({ id: "a", label: "A", role: "primary", state: "active", mode: "rw", capBytes: null, quotaUsed: null, quotaTotal: null, usedBytes: null, ...over }) as StorageConnection;
@@ -46,6 +46,14 @@ describe("emptying a connection", () => {
     const c = { ...con(), trash: { days: 7, files: 2, bytes: 2048 } } as StorageConnectionDetail;
     expect(removeText(c)).toMatch(/2 files of deleted photos \(2\.0 KB\).*stay in your account/);
     expect(removeText({ ...c, trash: { days: 7, files: 0, bytes: 0 } })).not.toMatch(/trash/);
+    expect(removedText("NAS", { files: 1, bytes: 1024 })).toMatch(/1 file of deleted photos.*stay/);
+    expect(removedText("NAS", { files: 0, bytes: 0 })).toBe("NAS was removed.");
+  });
+  it("tells how long the files of deleted photos are kept", () => {
+    expect(erasedText(30)).toMatch(/\.photos\/trash.*within 30 days/);
+    expect(erasedText(1)).toMatch(/within 1 day\./);
+    expect(erasedText(0)).toMatch(/at once/);
+    expect(erasedText(null)).toMatch(/90 at most/);
   });
 });
 
