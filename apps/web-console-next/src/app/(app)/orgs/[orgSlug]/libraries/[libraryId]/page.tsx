@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EncryptionCard } from "@/components/photos/encryption-card";
 import { LibraryDownload } from "@/components/photos/library-download";
 import { LibraryPeopleCard } from "@/components/photos/library-people-card";
 import { Field, LoadError, Notice, PageHeader } from "@/components/photos/page-parts";
@@ -144,8 +145,9 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
         </div>
         <div className="space-y-6">
           <LibraryPeopleCard orgId={orgId} library={library} />
+          <EncryptionCard orgId={orgId} library={library} />
           {mine && <LibraryDownload orgId={orgId} library={library} />}
-          <Card>
+          {!library.encryption && <Card>
             <CardHeader>
               <CardTitle>AI</CardTitle>
               <CardDescription>Off until the library’s owner turns it on. Locked photos are never sent to a model.</CardDescription>
@@ -162,7 +164,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
                 {mine ? "Choose what it is used for" : "See the AI page"}
               </Link>
             </CardContent>
-          </Card>
+          </Card>}
         </div>
       </div>
     </div>

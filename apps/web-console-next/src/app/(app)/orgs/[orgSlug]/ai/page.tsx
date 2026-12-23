@@ -60,7 +60,7 @@ function Inner({ orgId }: { orgId: string }) {
       ) : (
         <>
           <AiConnectionsCard orgId={orgId} connections={connections} providers={providers} onSay={say} onChange={load} />
-          {connections.length > 0 && libraries.map((l) => <AiLibraryCard key={l.id} orgId={orgId} library={l} connections={connections} onSay={say} />)}
+          {connections.length > 0 && libraries.filter((l) => !l.encryption).map((l) => <AiLibraryCard key={l.id} orgId={orgId} library={l} connections={connections} onSay={say} />)}
           <AiConnectCard orgId={orgId} providers={providers} onSay={say} onConnected={load} />
         </>
       )}

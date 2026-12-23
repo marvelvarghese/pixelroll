@@ -1,0 +1,20 @@
+"use client";
+
+import * as React from "react";
+import type { PhotoAsset } from "@saas/contracts/photos";
+import { useSession } from "@/lib/session";
+import { openFile } from "./encryption";
+import { useVault } from "./vault";
+
+/** Reads a photo's file, and decrypts it where it is encrypted and its library is open. */
+export function useReadFile(orgId: string) {
+  const { client } = useSession();
+  const vault = useVault();
+  return React.useCallback(
+    async (asset: Pick<PhotoAsset, "id" | "encrypted">, part: "original" | "playback" | "motion", o: { signal?: AbortSignal; type?: string } = {}): Promise<Blob> => {
+      const file = await client.photos.file(orgId, asset.id, part, o.signal ? { signal: o.signal } : {});
+      return asset.encrypted ? openFile(file, "original", vault.byId, asset.encrypted.fileId, o.type) : file;
+    },
+    [client, orgId, vault],
+  );
+}

@@ -15,6 +15,7 @@ import { PhotosView } from "@/components/photos/photos-view";
 import { canManage } from "@/components/photos/problems";
 import { useConnections, usePhotosQuery, useTenant } from "@/components/photos/storage-data";
 import { UnfinishedUploads } from "@/components/photos/unfinished-uploads";
+import { UnlockNotice } from "@/components/photos/unlock";
 import { useUpload } from "@/components/photos/uploads";
 import { useFreshPhotos } from "@/components/photos/use-fresh-photos";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -51,7 +52,7 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
   const libraries = tenant.data?.libraries ?? [];
   // To one's own library, or to the one that is looked at if it may be added to.
   const into = libraries.find((l) => l.id === libraryId && l.role !== "viewer") ?? libraries.find((l) => l.role === "owner");
-  const upload = useUpload({ target: into ? { orgId, libraryId: into.id } : null, onArrive: () => void source.reload() });
+  const upload = useUpload({ target: into ? { orgId, libraryId: into.id } : null, into, onArrive: () => void source.reload() });
   const sharing = partners.data?.sharedBy ?? [];
   const noStorage = connections.data !== null && connections.data.length === 0;
 
@@ -91,6 +92,7 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
         {!noStorage && upload.button}
       </PhotosHead>
       {!partnerId && <UnfinishedUploads orgId={orgId} />}
+      {!partnerId && libraries.filter((l) => !libraryId || l.id === libraryId).map((l) => <UnlockNotice key={l.id} orgId={orgId} libraryId={l.id} />)}
       {everything && memories.data && source.status() === "ready" && source.sections().length > 0 && <MemoriesStrip orgId={orgId} memories={memories.data} onOpen={(m) => router.push(`/orgs/${slug}/photos/memories/${m.day}`)} />}
       <PhotosView
         orgId={orgId}

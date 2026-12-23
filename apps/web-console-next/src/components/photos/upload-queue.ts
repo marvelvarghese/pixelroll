@@ -8,6 +8,8 @@ export interface Target {
   libraryId: string;
   /** An album they go into as well. */
   albumId?: string;
+  /** Its library is encrypted with this key: nothing goes there in the clear. */
+  keyId?: string;
   /** The workspace's name in the address: its files are shown only there. */
   slug?: string;
 }
@@ -41,7 +43,7 @@ export const CANCELLED = "cancelled";
 export type Send = (file: File, target: Target, how: { signal: AbortSignal; onProgress: (p: Progress) => void }) => Promise<Sent>;
 
 /** Codes that would stop every other file too: no use in trying them one by one. */
-const FOR_ALL = new Set(["no_connections", "unauthenticated", "forbidden", "library_forbidden", "not_found"]);
+const FOR_ALL = new Set(["no_connections", "unauthenticated", "forbidden", "library_forbidden", "not_found", "library_locked", "encryption_doubtful"]);
 const OVER = new Set<UploadState>(["added", "already", "trashed", "failed", "cancelled"]);
 export const isOver = (i: UploadItem): boolean => OVER.has(i.state);
 

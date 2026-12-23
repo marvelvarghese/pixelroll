@@ -27,7 +27,7 @@ function world(o: { start?: () => Promise<unknown>; send?: (signal: AbortSignal)
       cancel: async (_o: string, id: string) => void asked.push(`cancel ${id}`),
     },
   };
-  return { asked, send: sendWith(client as never, async (_f, _s, on) => (on(5), "a".repeat(40))) };
+  return { asked, send: sendWith(client as never, undefined, async (_f, _s, on) => (on(5), "a".repeat(40)), () => null) };
 }
 const how = (seen: Progress[] = [], signal = new AbortController().signal) => ({ signal, onProgress: (p: Progress) => void seen.push({ ...p }) });
 

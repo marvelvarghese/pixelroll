@@ -4,6 +4,7 @@ import * as React from "react";
 import { useParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChevronDown, ChevronUp, Clock, Loader2, RotateCcw, Trash2, Upload, X, XCircle } from "lucide-react";
+import type { PhotosLibrary } from "@saas/contracts/photos";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
@@ -16,6 +17,8 @@ import { allPieces } from "./photo-rules";
 import { sendWith } from "./send-file";
 import { plural } from "./storage";
 import { photosKeys } from "./storage-data";
+import { UnlockDialog } from "./unlock";
+import { useGate, useVault } from "./vault";
 import { isOver, UploadQueue, type Target, type UploadItem } from "./upload-queue";
 
 interface Uploads {
@@ -32,6 +35,9 @@ const Ctx = React.createContext<Uploads | null>(null);
 export function UploadsProvider({ children }: { children: React.ReactNode }) {
   const { client } = useSession();
   const qc = useQueryClient();
+  const vault = useVault();
+  const keys = React.useRef(vault.of);
+  keys.current = vault.of;
   const value = React.useMemo<Uploads>(() => {
     const told = new Set<(t: Target) => void>();
     const into = new Map<string, { ids: string[]; done: Promise<Set<string>> }>();
@@ -49,7 +55,7 @@ export function UploadsProvider({ children }: { children: React.ReactNode }) {
         return () => void told.delete(fn);
       },
       queue: new UploadQueue({
-        send: sendWith(client),
+        send: sendWith(client, (id) => keys.current(id)),
         arrived: async (i) => {
           last = i.target;
           const { orgId, albumId } = i.target;
@@ -106,7 +112,7 @@ export function useUploadsHere() {
 }
 
 /** A button that takes files, and `open` for another way to it. Files dropped on the page are taken too. */
-export function useUpload({ target, onArrive }: { target: Target | null; onArrive: () => void }) {
+export function useUpload({ target, into, onArrive }: { target: Target | null; /** The library they go to, which may be encrypted. */ into: PhotosLibrary | undefined; onArrive: () => void }) {
   const { queue, onArrive: listen } = useUploads();
   const input = React.useRef<HTMLInputElement>(null);
   const arrive = React.useRef(onArrive);
@@ -114,8 +120,17 @@ export function useUpload({ target, onArrive }: { target: Target | null; onArriv
   const library = target?.libraryId;
   const slug = useParams<{ orgSlug?: string }>()?.orgSlug;
   React.useEffect(() => listen((t) => t.libraryId === library && arrive.current()), [listen, library]);
+  const { toast } = useToast();
+  const gate = useGate(into);
+  // Chosen for a library that is locked: they go once it is open.
+  const [waiting, setWaiting] = React.useState<File[] | null>(null);
+  const add = (files: File[], keyId?: string) => target && queue.add(files, { ...target, ...(slug ? { slug } : {}), ...(keyId ? { keyId } : {}) });
   const take = (files: File[]) => {
-    if (target && files.length) queue.add(files, slug ? { ...target, slug } : target);
+    if (!target || files.length === 0) return;
+    if (gate.at === "plain") add(files);
+    else if (gate.at === "open") add(files, gate.key.keyId);
+    else if (gate.at === "locked") setWaiting(files);
+    else toast({ kind: "error", title: "Nothing was uploaded", description: uploadErrorMessage("encryption_doubtful") });
   };
   return {
     open: () => input.current?.click(),
@@ -139,6 +154,7 @@ export function useUpload({ target, onArrive }: { target: Target | null; onArriv
           <Upload aria-hidden /> Upload
         </Button>
         {target && <DropZone onFiles={take} />}
+        {waiting && target && into && <UnlockDialog orgId={target.orgId} library={into} onClose={() => setWaiting(null)} onOpen={() => add(waiting, into.encryption!.keyId)} />}
       </>
     ),
   };

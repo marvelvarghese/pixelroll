@@ -42,6 +42,7 @@
       "^@saas/contracts$": "<rootDir>/../../packages/contracts/src/index.ts",
       "^@saas/contracts/(.*)$": "<rootDir>/../../packages/contracts/src/$1.ts",
       "^@saas/sdk$": "<rootDir>/../../packages/sdk/src/index.ts",
+      "^@saas/media$": "<rootDir>/../../packages/media/src/index.ts",
       "^@saas/upload-client$": "<rootDir>/../../packages/upload-client/src/index.ts",
       "^@saas/storage-adapters/(.*)$": "<rootDir>/../../packages/storage-adapters/src/$1.ts",
       "^@/(.*)$": "<rootDir>/../../apps/web-console-next/src/$1",

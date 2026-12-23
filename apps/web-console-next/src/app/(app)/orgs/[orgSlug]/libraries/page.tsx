@@ -3,9 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Library } from "lucide-react";
+import { Library, Plus } from "lucide-react";
 import type { PhotosLibrary } from "@saas/contracts/photos";
 import { OrgScope } from "@/components/shell/org-scope";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SkeletonTable } from "@/components/ui/skeleton";
@@ -28,7 +29,15 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
   const list = tenant.data?.libraries;
   return (
     <div className="space-y-6">
-      <PageHeader title="Libraries" description="Your photos are in a library of your own. Nobody else sees it, not even an admin of this workspace, unless you let them in." />
+      <PageHeader title="Libraries" description="Your photos are in a library of your own. Nobody else sees it, not even an admin of this workspace, unless you let them in.">
+        {list && (
+          <Button asChild>
+            <Link href={`/orgs/${slug}/libraries/new`}>
+              <Plus aria-hidden /> New library
+            </Link>
+          </Button>
+        )}
+      </PageHeader>
       {tenant.error && <LoadError what="your libraries" error={tenant.error} onRetry={tenant.reload} stale={list !== undefined} />}
       {!list ? (
         tenant.loading && <SkeletonTable rows={2} />
@@ -42,7 +51,7 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
                 <Link href={`/orgs/${slug}/libraries/${l.id}`} className="break-words font-medium after:absolute after:inset-0 hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring">
                   {l.name}
                 </Link>
-                <p className="break-words text-muted-foreground">{policy(l)}</p>
+                <p className="break-words text-muted-foreground">{[l.encryption ? "Encrypted" : null, policy(l)].filter(Boolean).join(" · ")}</p>
               </div>
               <Badge variant={l.role === "owner" ? "secondary" : "outline"}>{LIBRARY_ROLE[l.role].you}</Badge>
             </li>

@@ -10,7 +10,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXC-12 — People, invitations, going between workspaces | Built; not yet on stage. Waits for what ends a removed person's access everywhere (PXA, PXK) | |
 | PXC3 — Photos web app (PXC-7 to PXC-9) | Built; not yet on stage | |
 | PXC4 — Accessibility and states (PXC-10, PXC-11) | Built; not yet on stage | |
-| Pages for encryption, locks and shards (PXP5) | Not begun; their API is still being settled | |
+| PXC-13 — Locks, pieces and encrypted libraries (for PXP5) | Built; not yet on stage | |
 
 ## As built
 - **Storage.** The page leads with how many photos are down to their last copy, the same number the API gives. Under it each connection, adding one by signing in or with keys, pools, repairs, scrubs and rebalancing. A connection's own page has its health, its settings, signing in again, emptying it and how far that is, removing it, and its trash. A second connection that may be the same place as another asks before it is added.
@@ -19,17 +19,21 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **A shared link** (`/share`) opens without an account. Its secret stays in the part of the address after `#`, which browsers do not send.
 - **People.** Owners and admins make a link that lets in one person, once, for 7 days. The person sees the workspace, their role and the account they are in before they say yes. Someone in more than one workspace goes between them in the sidebar. Removing someone, or leaving, says first what ends; it ends at once and deletes no photo.
 - **Uploads** go on while one moves between pages, three at a time, and say what happened to each file. A file over 32 MB goes in pieces through `packages/upload-client`, straight to the storage where that lets a web page in. One that was cut off is listed above the timeline: the person chooses the file again, as a page may not open it by itself, and it goes on from where it was. Giving one up leaves nothing on the storage.
+- **Locks and pieces** are part of a policy's rule. A lock says who can take it off and until when it holds; one that nobody can take off is saved only after a second yes, also when its rule changes in any way. A photo says until when it is locked, and so does the dialog that deletes it.
+- **Encrypted libraries.** A person makes one on a page of its own: told first that there is no reset, then shown the recovery key, which has to be typed back. Photos are encrypted in the browser, with their name, camera and place, and a small picture made there. The passphrase or the recovery key opens the library for as long as the tab is open. Keys are only in the page's memory; what the browser keeps is the key's id. By that id a server that says the library is not encrypted any more, or names another key, is not believed: nothing is sent until the owner says so.
 - **Camera folders** are set up on a connection's page, for videos the Immich app cannot send.
 
 ## How it was tested
 - Unit tests in `tests/web-console-next/src`, and for the Workers in `tests/{membership-worker,api-edge,policy-engine,db,config-worker}`.
-- **In a browser**, `tests/web-console-next/browser`: 61 tests on a production build of the console against the real edge, membership, photos and storage Workers on SQLite, with S3 servers in memory. They cover storage, libraries, photos, sharing, people and uploads; each list page empty, loading, failing, partly failing and without permission; and axe on every new page, light and dark, wide and at phone width, with no fault of any severity. How to run them is in `tests/web-console-next/docs/runbook.md`.
+- **In a browser**, `tests/web-console-next/browser`: 66 tests on a production build of the console against the real edge, membership, photos and storage Workers on SQLite, with S3 servers in memory. They cover storage, libraries, photos, sharing, people and uploads; each list page empty, loading, failing, partly failing and without permission; and axe on every new page, light and dark, wide and at phone width, with no fault of any severity. How to run them is in `tests/web-console-next/docs/runbook.md`.
 - **50,000 photos**, production build, headless Chromium: a frame took 17 ms in the middle and none over 50 ms while scrolling; with the processor slowed four times, 16 to 23 ms. A jump across nine years reads one page, in 0.2 to 1 second.
 - Every page was looked at in light and dark, wide and at phone width.
 
 - **A 100 MB file** was cut off after its first piece by closing the tab, and went on from there in a new one.
 
 ## Not verified
+- **A real bucket with Object Lock**, and pieces on six real services. Tried on servers in memory, with a lock of two days.
+- **Encryption by somebody from outside.** The cryptography is the SDK's, with its own tests. That no passphrase, key or file name leaves the page was tested on every request of the browser tests. An app that was itself tampered with could still give a key away.
 - **Sending straight to a bucket from a real browser.** It needs a CORS rule on the bucket. Here the pieces went through PixelRoll.
 - **The browser tests do not run in CI.** They need a built console and a browser, which the lanes for tests do not have. Until they do, they are run by hand before a pull request.
 - **No real provider.** Everything above ran against servers in memory.
@@ -67,4 +71,6 @@ The password of a shared link opened a pass that stood in the address of its vid
 - **No pages for people and faces**, which belong to the AI epic (PXI), and nothing about smart search, which is paused.
 - **The edge's limits went up**: 3,000 reads of photos a minute for each session, as a screen of thumbnails is a hundred of them, and separate, low limits for trying invitations.
 - **Files up to 32 MB show no progress of their own**, as a browser does not tell how much of a request it has sent. The number of files does.
-- **A person has one library** in the pages. The API allows more.
+- **Only a new library can be encrypted**, though the API also takes an empty one. Turning it on could be cut off while a photo comes in; a new library cannot.
+- **An encrypted photo has a small picture only if the browser can open it.** Videos, RAW files and, in most browsers, HEIC photos show as an icon.
+- **"Download everything" of an encrypted library** gives encrypted files, for `decrypt-photos.mjs`. Photos chosen in the timeline are decrypted.

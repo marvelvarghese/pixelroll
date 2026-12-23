@@ -385,7 +385,7 @@ const Tile = React.memo(function Tile({ orgId, asset, section, index, size, acti
               Getting ready
             </span>
           ) : (
-            <PhotoImage orgId={orgId} assetId={asset.id} version={pictureOf(asset)} alt="" className={cn("h-full w-full transition-transform duration-150", chosen && "scale-[0.86] rounded-md")} />
+            <PhotoImage orgId={orgId} assetId={asset.id} version={pictureOf(asset)} fileId={asset.encrypted?.fileId} alt="" className={cn("h-full w-full transition-transform duration-150", chosen && "scale-[0.86] rounded-md")} />
           )
         ) : (
           broken && <ImageOff className="mx-auto h-4 w-4 text-muted-foreground" aria-hidden />

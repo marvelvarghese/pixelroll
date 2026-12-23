@@ -2,7 +2,9 @@
 // packages/upload-client in pieces when it is not. No React.
 
 import type { PixelRoll } from "@saas/sdk";
+import type { LibraryKey } from "@saas/sdk";
 import { fileSource, uploadFile } from "@saas/upload-client";
+import { aboutFile, knownKey, LockedError, tooLargeToEncrypt } from "./encryption";
 import { CANCELLED, type Send } from "./upload-queue";
 
 /** Over this a file goes in pieces, so that a bad line costs a piece and not all of it. */
@@ -35,8 +37,22 @@ function checksumBeside(file: File, signal: AbortSignal, onBytes: (n: number) =>
   });
 }
 
-export const sendWith = (client: Pick<PixelRoll, "photos" | "photoUploads">, checksum = checksumBeside): Send => async (file, target, { signal, onProgress }) => {
+const refusal = (code: string) => Object.assign(new Error(code), { code });
+
+export const sendWith = (client: Pick<PixelRoll, "photos" | "photoUploads">, keyOf: (libraryId: string) => LibraryKey | null = () => null, checksum = checksumBeside, known = knownKey): Send => async (file, target, { signal, onProgress }) => {
   const { orgId, libraryId } = target;
+  if (target.keyId) {
+    const key = keyOf(libraryId);
+    if (key?.keyId !== target.keyId) throw new LockedError("locked");
+    if (tooLargeToEncrypt(file.size)) throw refusal("encrypted_too_large");
+    onProgress({ phase: "reading", bytes: 0, uploadId: null });
+    const about = await aboutFile(file);
+    signal.throwIfAborted();
+    onProgress({ phase: "sending", bytes: 0, uploadId: null });
+    return client.photos.uploadEncrypted(orgId, libraryId, key, file, about);
+  }
+  // Whatever the server says: this browser saw the library encrypted, and its owner has not said otherwise.
+  if (known(libraryId)) throw refusal("encryption_doubtful");
   const whole = () => client.photos.upload(orgId, libraryId, file, { filename: file.name, takenAt: new Date(file.lastModified).toISOString() }, { signal });
   if (file.size <= WHOLE) return whole();
 

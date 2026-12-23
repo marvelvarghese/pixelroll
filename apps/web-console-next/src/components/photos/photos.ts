@@ -344,6 +344,10 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
       return "A policy uses this pool. Change the policy first.";
     case "not_in_album":
       return "Uploaded to your library, but not added to the album. Try again to add it.";
+    case "library_locked":
+      return "This library is encrypted and locked. Enter its passphrase first.";
+    case "encrypted":
+      return "This does not work with encrypted photos.";
     case "network_error":
       return "PixelRoll could not be reached. Check your connection and try again.";
     case "internal_error":
@@ -374,7 +378,11 @@ export function uploadErrorMessage(code: string | undefined): string {
     case "checksum_mismatch":
       return "The file changed while it was uploaded, or did not arrive whole. Try again.";
     case "encryption_required":
-      return "This library is encrypted, and takes only files that were encrypted on your device.";
+      return "This library is encrypted. Load the page again, open it with its passphrase, and try again.";
+    case "encryption_doubtful":
+      return "This library was encrypted, and PixelRoll’s server says it is not. Nothing was sent. See the notice on the library.";
+    case "encrypted_too_large":
+      return "An encrypted library takes files of up to 95 MB.";
     default:
       return photosErrorMessage(code, "It could not be uploaded.");
   }
