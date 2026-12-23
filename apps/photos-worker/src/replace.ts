@@ -14,13 +14,13 @@ import { PIPELINE } from "./pipeline.js";
 import { albumsThatCount, askKeeper, short } from "./placement.js";
 import { sha } from "./store-asset.js";
 import { StorageCallError, storeOriginal, type StoreResult } from "./storage-client.js";
-import { deleteFiles, fileDeletes, mayErase, type Wait } from "./trash.js";
+import { badFilesNow, deleteFiles, fileDeletes, filesNow, mayErase, sayingLocked, type Wait } from "./trash.js";
 import { filenameOf, readUpload } from "./upload.js";
 
 // A new file for a photo (PXA-12): one edited elsewhere takes the place of its
 // original and stays in its albums, with its tags and what was said about it.
 //
-//   PUT …/photos/assets/{ast}/original   the body is the file
+//   PUT …/photos/assets/{ast}/original?deleteFilesNow=   the body is the file
 //
 // The new copies are written beside the old ones, then the rows change in one
 // batch, then the old files go. At no moment is there no original.
@@ -41,6 +41,10 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   if (!mayErase(o, row)) return errorResponse("library_forbidden", "Only whoever added a photo, or its library's owner, can replace its file", 403, requestId);
   // What is being made of the old file would be written over the new one's.
   if (row.pipeline_state === "running") return errorResponse("conflict", "This photo is still being processed; try again in a minute", 409, requestId);
+  // The old file waits some days in the trash of its storage, unless it was to be got rid of.
+  const asked = new URL(request.url).searchParams.get("deleteFilesNow");
+  const due = filesNow(asked === null ? undefined : asked === "true" ? true : asked === "false" ? false : asked);
+  if (due === null) return badFilesNow(requestId);
   const name = filenameOf(request.headers) ?? row.original_name;
   const mime = typeOf(request.headers.get("content-type") ?? "", name);
   if (!mime || isVideoType(mime) !== isVideoType(row.mime)) return errorResponse("unsupported_media_type", "A photo is replaced by a photo, and a video by a video", 415, requestId);
@@ -69,12 +73,13 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   const [edits, media] = await Promise.all([editsOf(s, [assetId]).then((e) => e.get(assetId) ?? {}), mediaOf(s, [assetId]).then((m) => m.get(assetId))]);
   const verified = stored.copies.length;
   const written = stored.copies.map((c) => ({ connection_id: c.connectionId, path: c.path, size_bytes: bytes.byteLength }));
+  let locked: Awaited<ReturnType<typeof sayingLocked>>;
   try {
-    await s.atomically([
+    const statements = [
       // Still the photo that was read: not given another file, trashed or taken up by the pipeline meanwhile.
       s.onlyIfStatement("photos_asset", { id: assetId, checksum_sha1: row.checksum_sha1, trashed_at: null, pipeline_state: { not: "running" } }),
       // Before the photo's name changes, too: the trash knows the file by its own.
-      s.trashOriginals([assetId], now),
+      s.trashOriginals([assetId], now, { due }),
       s.deleteStatement("photos_replica", { asset_id: assetId }),
       s.updateStatement("photos_asset", { id: assetId }, {
         checksum_sha1: sha1, mime, kind: isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : media?.motion_asset_id ? "live" : "image", size_bytes: bytes.byteLength, original_name: name,
@@ -95,7 +100,8 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
       s.deleteStatement("photos_repair", { asset_id: assetId }),
       ...short(s, row, stored, now),
       change(s, "asset", assetId, "upsert", now, row.library_id),
-    ]);
+    ];
+    locked = await sayingLocked(s, [row], () => s.atomically(statements));
   } catch (err) {
     // Not kept, so its files are not either. Where the batch did go through and
     // only its answer was lost, `deleteFiles` sees that the photo names them.
@@ -109,5 +115,5 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   // For what it lacks, and for the old file on its way to the trash.
   wait(askKeeper(env, ctx, requestId));
   const [asset] = await assetViews(s, (await s.select<AssetRow>("photos_asset", { id: assetId })), o.viewer);
-  return successResponse({ asset: asset!, duplicate: false, failed: stored.failed } satisfies UploadedAsset, requestId);
+  return successResponse({ asset: asset!, duplicate: false, failed: stored.failed, ...(locked.filesLocked ? { filesLocked: locked.filesLocked } : {}) } satisfies UploadedAsset, requestId);
 }

@@ -246,16 +246,18 @@ export class TenantScope<T extends Table> {
    * Notes the files of these photos for the trash of the storage they are on
    * (PXP-10). Goes in the batch that forgets the copies, before that: read and
    * written in one step, so a copy that lands at that moment is not missed.
+   * With `due` their days are over from the start, and a copy that was not found
+   * where it should be is looked for once more: somebody wants all of them gone.
    */
-  trashOriginals(assetIds: string[], now: number): D1PreparedStatement {
+  trashOriginals(assetIds: string[], now: number, opts: { due?: boolean } = {}): D1PreparedStatement {
     for (const t of ["photos_trash_file", "photos_replica", "photos_asset"]) this.table(t as T);
     return this.db
       .prepare(
         "INSERT INTO photos_trash_file (id, tenant_id, connection_id, path, name, size_bytes, provider_checksum, locked_until, deleted_at) " +
-          "SELECT 'bin_' || substr(r.id, 5), r.tenant_id, r.connection_id, r.path, substr(coalesce(a.original_name, r.path), 1, 200), r.size_bytes, CASE r.state WHEN 'suspect' THEN NULL ELSE r.provider_checksum END, r.locked_until, ?2 " +
-          "FROM photos_replica r LEFT JOIN photos_asset a ON a.id = r.asset_id AND a.tenant_id = r.tenant_id WHERE r.tenant_id = ?1 AND r.asset_id IN (SELECT value FROM json_each(?3)) AND r.state <> 'missing'",
+          "SELECT 'bin_' || substr(r.id, 5), r.tenant_id, r.connection_id, r.path, substr(coalesce(a.original_name, r.path), 1, 200), CASE r.state WHEN 'missing' THEN 0 ELSE r.size_bytes END, CASE WHEN r.state IN ('suspect', 'missing') THEN NULL ELSE r.provider_checksum END, r.locked_until, ?2 " +
+          "FROM photos_replica r LEFT JOIN photos_asset a ON a.id = r.asset_id AND a.tenant_id = r.tenant_id WHERE r.tenant_id = ?1 AND r.asset_id IN (SELECT value FROM json_each(?3)) AND (?4 = 1 OR r.state <> 'missing')",
       )
-      .bind(this.ctx.tenantId, now, JSON.stringify(assetIds));
+      .bind(this.ctx.tenantId, opts.due ? 0 : now, JSON.stringify(assetIds), opts.due ? 1 : 0);
   }
 
   /**
