@@ -5,6 +5,7 @@ import { route as photos } from "@photos-worker/router";
 import { AgentSession } from "@storage-hub-worker/agent-session";
 import { ConnectionGovernor } from "@storage-hub-worker/connection-governor";
 import { FileIndexer } from "@storage-hub-worker/file-indexer";
+import { agentIsBack } from "@storage-hub-worker/home-agent";
 import { scheduledCheck } from "@storage-hub-worker/probe";
 import { PoolLedger } from "@storage-hub-worker/pool-ledger";
 import { TransferQueue } from "@storage-hub-worker/transfer-queue";
@@ -156,6 +157,7 @@ export async function hubWorld() {
     DB_CONTROL: d1(photosControlManifest), DB_IDX_00: d1(photosIndexManifest), DB_IDX_01: d1(photosIndexManifest), DB_IDX_02: d1(photosIndexManifest), DB_IDX_03: d1(photosIndexManifest),
   };
   ConnectionGovernor.check = scheduledCheck;
+  AgentSession.arrived = agentIsBack;
   const governors = objects((storage) => new ConnectionGovernor({ storage } as never, env as never) as unknown as AnyObject);
   env.CONNECTION_GOVERNOR = governors.ns;
   const indexers = objects((storage) => new FileIndexer({ storage } as never, env as never) as unknown as AnyObject);

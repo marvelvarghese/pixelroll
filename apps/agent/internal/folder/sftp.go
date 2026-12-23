@@ -328,7 +328,7 @@ func (s *sftpDir) OpenPart(ctx context.Context, name string) (File, error) {
 	})
 }
 
-func (s *sftpDir) Rename(ctx context.Context, from, to string) error {
+func (s *sftpDir) Rename(ctx context.Context, from, to string, replace bool) error {
 	_, err := within(ctx, s, func(c *sftpConn) (struct{}, error) {
 		none := struct{}{}
 		if err := s.folders(c, path.Dir(to)); err != nil {
@@ -342,8 +342,14 @@ func (s *sftpDir) Rename(ctx context.Context, from, to string) error {
 		if err != nil {
 			return none, err
 		}
-		if _, ok := c.sftp.HasExtension("posix-rename@openssh.com"); ok {
+		if _, ok := c.sftp.HasExtension("posix-rename@openssh.com"); ok && replace {
 			return none, c.sftp.PosixRename(a, b)
+		}
+		if !replace {
+			// The protocol says that this fails when the name is taken; not every server knows.
+			if _, err := c.sftp.Lstat(b); err == nil {
+				return none, fs.ErrExist
+			}
 		}
 		err = c.sftp.Rename(a, b)
 		if err == nil {
@@ -351,6 +357,9 @@ func (s *sftpDir) Rename(ctx context.Context, from, to string) error {
 		}
 		if _, there := c.sftp.Lstat(b); there != nil {
 			return none, err
+		}
+		if !replace {
+			return none, fs.ErrExist
 		}
 		// Plain SFTP does not rename over a file: the old one steps aside first.
 		aside := b + oldSuffix

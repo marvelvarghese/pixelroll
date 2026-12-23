@@ -1,11 +1,13 @@
 import type { StorageConnection, StorageConnectionDetail } from "@saas/contracts/photos";
 import { controlScope, indexScope, type TenantContext } from "@saas/photos-db";
+import type { StorageAdapter } from "@saas/storage-adapters";
 import { audit } from "./alerts.js";
 import { CHECK_KEY, domainOf, domainOfRow, fail, healthOf, ROLES, tenant, toWire, type Actor, type ConnectionRow, type Domain } from "./connections.js";
 import { adapterForRow, CustodyError, mintCredential, revokeCredential, storeCredential } from "./custody.js";
 import type { Env } from "./env.js";
 import { breakerChanged, saveHealth } from "./health.js";
 import { indexer } from "./file-indexer.js";
+import { chooseFolder, HOME_AGENT } from "./home-agent.js";
 import { errorResponse, successResponse } from "./http.js";
 import { manifest, type StorageManifest } from "./manifests.js";
 import { governorOf } from "./objects.js";
@@ -143,7 +145,8 @@ async function remove(env: Env, ctx: TenantContext, org: string, row: Connection
     return errorResponse("policy_invalid", "Make another connection primary first", 409, requestId);
   }
   await scope.update("storage_connection", { id: row.id }, { state: "removed", updated_at: Date.now() });
-  await revokeCredential(env.INTEGRATIONS_WORKER, org, row.integration_ref, requestId).catch(() => undefined);
+  // A home agent has other uses; it is revoked on its own page.
+  if (row.provider !== HOME_AGENT) await revokeCredential(env.INTEGRATIONS_WORKER, org, row.integration_ref, requestId).catch(() => undefined);
   await indexer(env, ctx, row.id, { op: "stop" });
   // Nobody is to be written to about a connection that is gone.
   await saveHealth(env, ctx, row.id, { alert_email: null });
@@ -201,20 +204,33 @@ export async function handleReauth(request: Request, env: Env, org: string, conn
   const was = domainOfRow(row);
   let ref: string | undefined;
   try {
-    ref = (await newCredential(env, org, row, m, b, actor, requestId)).ref;
-    const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);
-    if (minted.provider !== m.id) throw new CustodyError(400, "validation_failed", `Not a ${m.displayName} credential`);
-    const is = domainOf(m.id, minted.facts ?? {}, ref);
+    let is: Domain;
+    let adapter: StorageAdapter;
+    let place: Record<string, string> = {};
+    if (m.connect === "agent") {
+      // The same folder through another agent, or the disk in another machine.
+      const [, ...root] = row.root_path.split("/");
+      const home = await chooseFolder(env, ctx, b, root.join("/"), row.id);
+      ref = home.ref;
+      is = home.domain;
+      adapter = home.adapter;
+      place = { root_path: home.rootPath };
+    } else {
+      ref = (await newCredential(env, org, row, m, b, actor, requestId)).ref;
+      const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);
+      if (minted.provider !== m.id) throw new CustodyError(400, "validation_failed", `Not a ${m.displayName} credential`);
+      is = domainOf(m.id, minted.facts ?? {}, ref);
+      adapter = adapterForRow(minted, row);
+    }
     // Another level of access can see the account from another folder.
     if ((is.access ?? "app") !== (was.access ?? "app")) throw new CustodyError(409, "different_access", "Sign in with the same access as before, or add it as a new connection");
-    const adapter = adapterForRow(minted, row);
 
     const held = await indexScope(env, ctx).select<{ path: string }>("photos_replica", { connection_id: connectionId, state: { in: ["ok", "suspect"] } }, { columns: ["path"], orderBy: [["created_at", "desc"]], limit: 5 });
     if (held.length) {
       let reached = false;
       for (const { path } of held) if ((reached = (await adapter.head(path)) !== null)) break;
       if (!reached) throw new CustodyError(409, "different_account", "That works, but it does not have the photos this connection holds. Use the same account, or add it as a new connection");
-    } else if (known(is.account) && known(was.account) && is.account.toLowerCase() !== was.account.toLowerCase()) {
+    } else if (m.connect !== "agent" && known(is.account) && known(was.account) && is.account.toLowerCase() !== was.account.toLowerCase()) {
       throw new CustodyError(409, "different_account", `This connection is ${was.account}. Use the same account, or add it as a new connection`);
     }
     if (row.mode === "rw" || row.mode === "append") {
@@ -223,15 +239,15 @@ export async function handleReauth(request: Request, env: Env, org: string, conn
     } else await adapter.list({ limit: 1 });
 
     // Only if nobody else reconnected or removed it meanwhile.
-    const domain: Domain = { ...was, ...(known(is.account) ? { account: is.account } : {}) };
-    const swapped = await scope.update("storage_connection", { id: connectionId, integration_ref: row.integration_ref, state: { not: "removed" } }, { integration_ref: ref, failure_domain: JSON.stringify(domain), updated_at: Date.now() });
+    const domain: Domain = m.connect === "agent" ? { ...was, ...is } : { ...was, ...(known(is.account) ? { account: is.account } : {}) };
+    const swapped = await scope.update("storage_connection", { id: connectionId, integration_ref: row.integration_ref, state: { not: "removed" } }, { integration_ref: ref, ...place, failure_domain: JSON.stringify(domain), updated_at: Date.now() });
     if (swapped === 0) throw new CustodyError(409, "conflict", "This connection was changed at the same time; look at it again");
   } catch (err) {
-    if (ref) await revokeCredential(env.INTEGRATIONS_WORKER, org, ref, requestId).catch(() => undefined);
+    if (ref && m.connect !== "agent") await revokeCredential(env.INTEGRATIONS_WORKER, org, ref, requestId).catch(() => undefined);
     return fail(err, requestId);
   }
 
-  await revokeCredential(env.INTEGRATIONS_WORKER, org, row.integration_ref, requestId).catch(() => undefined);
+  if (m.connect !== "agent") await revokeCredential(env.INTEGRATIONS_WORKER, org, row.integration_ref, requestId).catch(() => undefined);
   // Whoever gave the credential is the one who can give the next.
   await saveHealth(env, ctx, connectionId, { alert_email: actor.email });
   await audit(env, ctx, "storage.connection.reconnected", row, `Storage connection "${row.label}" reconnected`, { actor, requestId });

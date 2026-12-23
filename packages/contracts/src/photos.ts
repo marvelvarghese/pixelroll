@@ -244,8 +244,8 @@ export interface StorageProviderPreset {
 export interface StorageProviderManifest {
   id: string;
   displayName: string;
-  /** keys: fields typed into the console; oauth: a consent redirect. */
-  connect: "keys" | "oauth";
+  /** keys: fields typed into the console; oauth: a consent redirect; agent: a folder of a home agent (`agentId`, `folder`). */
+  connect: "keys" | "oauth" | "agent";
   fields: StorageManifestField[];
   capabilities: StorageProviderCapabilities;
   presets: StorageProviderPreset[];

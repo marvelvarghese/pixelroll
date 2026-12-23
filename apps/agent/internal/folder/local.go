@@ -2,6 +2,7 @@ package folder
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path"
@@ -142,7 +143,7 @@ func (l *local) OpenPart(_ context.Context, name string) (File, error) {
 	return f, inside(err)
 }
 
-func (l *local) Rename(_ context.Context, from, to string) error {
+func (l *local) Rename(_ context.Context, from, to string, replace bool) error {
 	r, err := l.open()
 	if err != nil {
 		return err
@@ -150,6 +151,20 @@ func (l *local) Rename(_ context.Context, from, to string) error {
 	if dir := path.Dir(to); dir != "." {
 		if err := r.MkdirAll(dir, 0o755); err != nil {
 			return inside(err)
+		}
+	}
+	if !replace {
+		// A second name for the file, made only if nothing has it, and then the first
+		// taken away. Disks without second names (FAT) are looked at instead.
+		err := r.Link(from, to)
+		if err == nil {
+			return inside(r.Remove(from))
+		}
+		if errors.Is(err, fs.ErrExist) {
+			return fs.ErrExist
+		}
+		if _, err := r.Lstat(to); err == nil {
+			return fs.ErrExist
 		}
 	}
 	if err := r.Rename(from, to); err != nil {

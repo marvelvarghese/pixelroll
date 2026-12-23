@@ -37,6 +37,9 @@ export interface CreateConnectionInput {
   credentials?: Record<string, string>;
   /** OAuth providers: the ref the OAuth callback returned to the console */
   integrationRef?: string;
+  /** home-agent: which agent, and which of the folders it offers. */
+  agentId?: string;
+  folder?: string;
   rootPath?: string;
   capBytes?: number | null;
   priority?: number;

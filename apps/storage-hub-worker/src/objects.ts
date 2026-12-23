@@ -5,6 +5,7 @@ import type { Env } from "./env.js";
 import { governed, governorFor, runner, type GovernorClient } from "./governed.js";
 import { PRIORITY, type Reported } from "./governor.js";
 import { breakerChanged } from "./health.js";
+import { HOME_AGENT, homeAdapter } from "./home-agent.js";
 import { errorResponse, successResponse } from "./http.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { manifest } from "./manifests.js";
@@ -53,7 +54,7 @@ export async function connectionAdapter(env: Env, ctx: TenantContext, connection
   const onTransition = (t: NonNullable<Reported["transition"]>) => breakerChanged(env, ctx, row.id, t.to, t.reason);
   let adapter: StorageAdapter;
   try {
-    adapter = adapterForRow(await mintCredential(env.INTEGRATIONS_WORKER, ctx.orgId, row.integration_ref, requestId, opts.minSeconds), row);
+    adapter = row.provider === HOME_AGENT ? await homeAdapter(env, ctx, row) : adapterForRow(await mintCredential(env.INTEGRATIONS_WORKER, ctx.orgId, row.integration_ref, requestId, opts.minSeconds), row);
   } catch (err) {
     // The provider took the grant back: no request was made, but the breaker must know.
     if (governor && err instanceof CustodyError && err.code === "connection_tripped") {

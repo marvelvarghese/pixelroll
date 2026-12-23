@@ -3,16 +3,18 @@
 // through two Workers into a Durable Object, bytes joined between two requests,
 // and what happens when the agent is killed or its network goes.
 //
-//   node tests/photos-worker/e2e/agent.mjs [--case pairing]
+//   node tests/photos-worker/e2e/agent.mjs [--case pairing|network|storage|large]
 //
 // Needs Go. Not part of `pnpm test`: see docs/runbook.md.
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { createHash, randomFillSync } from "node:crypto";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer, connect as tcp } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { ORG, OTHER_ORG, ROOT, world } from "./agent-world.mjs";
+import { ORG, OTHER_ORG, ROOT, load, world } from "./agent-world.mjs";
+import { openssh, PASSWORD, samba } from "./home-servers.mjs";
 
 const ONLY = process.argv.includes("--case") ? process.argv[process.argv.indexOf("--case") + 1] : null;
 const dir = mkdtempSync(join(tmpdir(), "agent-"));
@@ -40,7 +42,7 @@ export const until = async (read, what, ms = 20_000) => {
 let machines = 0;
 export function machine() {
   const home = join(dir, `home-${++machines}`);
-  const env = { ...process.env, PIXELROLL_AGENT_DIR: home, HTTPS_PROXY: "", HTTP_PROXY: "", https_proxy: "", http_proxy: "" };
+  const env = { ...process.env, PIXELROLL_AGENT_DIR: home, PIXELROLL_AGENT_PASSWORD: PASSWORD, HTTPS_PROXY: "", HTTP_PROXY: "", https_proxy: "", http_proxy: "" };
   const m = {
     home, log: "", process: null, exit: null,
     run: async (...args) => (await promisify(execFile)(program, args, { env })).stdout,
@@ -86,6 +88,11 @@ export async function road() {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   return { url: `http://127.0.0.1:${server.address().port}`, cut: () => open.forEach((s) => s.destroy()), silence: (on) => (silent = on), close: () => (server.close(), open.forEach((s) => s.destroy())) };
 }
+
+/** storage-hub-worker's own link and the adapter, for this process. */
+const tools = () => load(`export { agentLink } from "./apps/storage-hub-worker/src/agent-link.ts"; export { HomeAgentAdapter, writeStream } from "./packages/storage-adapters/src/index.ts"; export { conformanceChecks } from "./packages/storage-adapters/src/conformance.ts";`);
+/** Every file in a folder but the agent's own mark. */
+const filesIn = (d) => readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name !== ".pixelroll-folder").map((e) => join(e.parentPath, e.name).slice(d.length + 1));
 
 const cases = {
   async pairing() {
@@ -160,6 +167,112 @@ const cases = {
     await m.run("unpair");
     ok((await m.exit) === 0 && (await agents()).every((a) => a.id !== m.id), "unpaired on the machine, it is gone in PixelRoll too");
     r.close();
+  },
+
+  /** The conformance suite of the storage adapters, through the real agent, on every kind of folder there is here. */
+  async storage() {
+    await w.call("POST", "/photos/tenants");
+    const { agentLink, HomeAgentAdapter, conformanceChecks } = await tools();
+    const ns = await w.mf.getDurableObjectNamespace("AGENT_SESSION", "hub");
+    const local = join(dir, "disk");
+    mkdirSync(local);
+    const m = await paired("NAS");
+    const places = { local: { files: local, add: [local] }, samba: await samba(), openssh: await openssh() };
+    for (const [name, p] of Object.entries(places)) if (p) await m.run("folder", "add", name, ...p.add);
+    m.start();
+    await online(m.id);
+    const row = (await agents()).find((a) => a.id === m.id);
+    ok(row.folders.length === Object.values(places).filter(Boolean).length && !JSON.stringify(row).includes(local) && !JSON.stringify(row).includes("127.0.0.1"), `PixelRoll knows the folders' names and nothing more: ${JSON.stringify(row.folders)}`);
+    for (const [name, p] of Object.entries(places)) {
+      if (!p) { console.log(`  --  ${name} is not installed: not tested`); continue; }
+      const link = agentLink(ns, m.id);
+      const a = new HomeAgentAdapter({ link, folder: name, rootPath: "pixelroll" });
+      const denied = new HomeAgentAdapter({ link, folder: "elsewhere" });
+      const began = Date.now();
+      const checks = conformanceChecks(a, { denied });
+      for (const c of checks) await c.run().catch((err) => { throw new Error(`${name}: ${c.name}: ${err.message}`); });
+      ok(filesIn(p.files).length === 0, `${name}: ${checks.length} conformance checks in ${((Date.now() - began) / 1000).toFixed(1)} s, and nothing left behind`);
+    }
+
+    // As people do it: two folders at home as connections, and a photo with a copy on each.
+    const names = Object.keys(places).filter((n) => places[n]).slice(0, 2);
+    const cons = [];
+    for (const folder of names) {
+      const [status, body] = await w.call("POST", "/storage/connections", { provider: "home-agent", agentId: m.id, folder, label: folder });
+      ok(status === 201 && body.data.tier === "cold" && body.data.rootPath === `${folder}/pixelroll`, `connection on ${folder}: ${status} ${JSON.stringify(body.error ?? body.data.rootPath)}`);
+      cons.push(body.data);
+    }
+    ok((await w.call("POST", "/storage/connections", { provider: "home-agent", agentId: m.id, folder: names[0], rootPath: "pixelroll/more" }))[0] === 409, "one place is one connection");
+    await w.call("POST", "/photos/tenants", undefined, { who: "usr_other", org: OTHER_ORG });
+    ok((await w.call("POST", "/storage/connections", { provider: "home-agent", agentId: m.id, folder: names[0] }, { who: "usr_other", org: OTHER_ORG }))[0] === 400, "another workspace cannot use this agent");
+    const photo = readFileSync(join(ROOT, "tests/photos-worker/e2e/photo.jpg"));
+    const [, { data: { libraries } }] = await w.call("POST", "/photos/tenants");
+    const up = await fetch(`${w.api}/v1/organizations/${ORG}/photos/libraries/${libraries[0].id}/assets`, { method: "POST", headers: { authorization: "Bearer usr_owner", "content-type": "image/jpeg", "x-pixelroll-filename": "home.jpg" }, body: photo });
+    const { data: { asset } } = await up.json();
+    ok(asset.copies.verified === names.length, `a photo has ${asset.copies.verified} copies at home`);
+    const original = async () => fetch(`${w.api}/v1/organizations/${ORG}/photos/assets/${asset.id}/original`, { headers: { authorization: "Bearer usr_owner" } });
+    ok(Buffer.from(await (await original()).arrayBuffer()).equals(photo), "and comes back byte for byte");
+    ok(names.every((n) => filesIn(places[n].files).some((f) => readFileSync(join(places[n].files, f)).equals(photo))), "it is an ordinary file in each folder");
+
+    // The machine is off: nothing is lost, and it is used again as soon as it is back.
+    await m.stop();
+    await online(m.id, false);
+    ok((await original()).status !== 200, "while the machine is off, the photo cannot be read");
+    for (let i = 0; i < 6; i++) await w.call("POST", `/storage/connections/${cons[0].id}:probe`);
+    m.start();
+    await online(m.id);
+    ok(Buffer.from(await (await original()).arrayBuffer()).equals(photo), "back again, it is read at once");
+    ok((await w.call("DELETE", `/storage/agents/${m.id}`))[0] === 200 && (await m.exit) === 0 && (await original()).status !== 200, "revoked, it gives nothing any more");
+    ok(names.every((n) => filesIn(places[n].files).length === 1), "and the files are still the user's");
+    for (const p of Object.values(places)) p?.stop?.();
+  },
+
+  /** 2 GB each way, and an agent that is killed in the middle. */
+  async large() {
+    await w.call("POST", "/photos/tenants");
+    const { agentLink, HomeAgentAdapter, writeStream } = await tools();
+    const ns = await w.mf.getDurableObjectNamespace("AGENT_SESSION", "hub");
+    const local = join(dir, "large");
+    mkdirSync(local);
+    const m = await paired("Tower");
+    await m.run("folder", "add", "disk", local);
+    m.start();
+    await online(m.id);
+    const a = new HomeAgentAdapter({ link: agentLink(ns, m.id), folder: "disk", rootPath: "pixelroll" });
+    const size = 2 * 1024 ** 3 + 12_345;
+    const block = randomFillSync(new Uint8Array(1024 * 1024));
+    const source = (n) => { let at = 0; return new ReadableStream({ pull(c) { if (at >= n) return c.close(); block[0] = (at / block.length) & 255; const b = block.slice(0, Math.min(block.length, n - at)); at += b.length; c.enqueue(b); } }); };
+    const rss = () => Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${m.process.pid}/status`, "utf8"))[1]) / 1024;
+    let peak = 0;
+    const watch = setInterval(() => { try { peak = Math.max(peak, rss()); } catch { /* it was stopped */ } }, 200);
+    let began = Date.now();
+    const wrote = await writeStream(a, "v.mp4", source(size), { sizeBytes: size, contentType: "video/mp4" });
+    ok(wrote.proven === true, `2 GB to the folder in ${Math.round((Date.now() - began) / 1000)} s, proven by its checksum`);
+    began = Date.now();
+    const h = createHash("sha256");
+    for await (const b of (await a.get(wrote.stored.path)).body) h.update(b);
+    ok(h.digest("hex") === wrote.sha256, `and back in ${Math.round((Date.now() - began) / 1000)} s, the same`);
+    ok(peak < 300, `the agent used at most ${Math.round(peak)} MB of memory`);
+    clearInterval(watch);
+
+    const cut = writeStream(a, "cut.mp4", source(size), { sizeBytes: size, contentType: "video/mp4" }).then(() => "finished", (e) => e.code);
+    await until(() => filesIn(local).some((f) => f.endsWith(".pxr-part") && statSync(join(local, f)).size > 50e6), "a file on its way");
+    await m.stop("SIGKILL");
+    ok((await cut) === "unavailable" && filesIn(local).filter((f) => !f.endsWith(".pxr-part")).join() === "pixelroll/v.mp4", "killed in the middle, it leaves no half file under a real name");
+
+    // An upload that goes on after the agent was killed.
+    m.start();
+    await online(m.id);
+    let u = await a.resumable.open("on.mp4", { sizeBytes: 40e6, contentType: "video/mp4" });
+    const body = randomFillSync(new Uint8Array(40e6));
+    await a.resumable.append(u, 0, body.subarray(0, u.partBytes));
+    await m.stop("SIGKILL");
+    m.start();
+    await online(m.id);
+    for (let at = (await a.resumable.held(u)).bytes; at < body.length; at += u.partBytes) u = await a.resumable.append(u, at, body.subarray(at, at + u.partBytes));
+    const done = await a.resumable.finish(u);
+    ok(done.providerChecksum === createHash("sha256").update(body).digest("hex"), "an upload goes on after the agent was killed");
+    await m.stop();
   },
 };
 

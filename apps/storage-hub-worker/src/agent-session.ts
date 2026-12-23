@@ -97,6 +97,8 @@ function sameHash(a: string, b: string): boolean {
 }
 
 export class AgentSession extends DurableObject<Env> {
+  /** Told when an agent has come; set by the Worker's entry module, as ConnectionGovernor's check is. */
+  static arrived: (env: Env, tenantId: string, agentId: string) => Promise<void> = async () => undefined;
   private readonly pending = new Map<string, Pending>();
   private who: Who | null = null;
 
@@ -182,7 +184,10 @@ export class AgentSession extends DurableObject<Env> {
       ws.serializeAttachment({ ...attached, hello, seenAt: now } satisfies Attached);
       ws.send(JSON.stringify({ type: "welcome" }));
       const { version, system, ...abilities } = hello;
-      return this.record({ version, system, abilities: JSON.stringify(abilities), last_seen_at: now, updated_at: now });
+      await this.record({ version, system, abilities: JSON.stringify(abilities), last_seen_at: now, updated_at: now });
+      const who = this.who ?? (await this.ctx.storage.get<Who>(WHO));
+      if (who) await AgentSession.arrived(this.env, who.tenantId, who.agentId).catch(() => undefined);
+      return;
     }
     const m = parsed(message);
     const p = m?.type === "result" && typeof m.id === "string" ? this.pending.get(m.id) : undefined;

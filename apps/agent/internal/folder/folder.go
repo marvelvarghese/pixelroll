@@ -278,12 +278,14 @@ func (f *Folder) room(ctx context.Context, size int64) error {
 }
 
 // Put writes a whole file. It is beside its name until every byte is there and right.
-func (f *Folder) Put(ctx context.Context, name string, body io.Reader, size int64, sha string) (*Facts, error) {
+func (f *Folder) Put(ctx context.Context, name string, body io.Reader, size int64, sha string, exclusive bool) (*Facts, error) {
 	if err := first(f.writable(), f.here(ctx)); err != nil {
 		return nil, err
 	}
 	if e, err := f.b.Stat(ctx, name); err == nil && e.Dir {
 		return nil, channel.Fail(channel.Conflict, "there is a folder of that name")
+	} else if err == nil && exclusive {
+		return nil, fs.ErrExist
 	}
 	if err := f.room(ctx, size); err != nil {
 		return nil, err
@@ -317,7 +319,7 @@ func (f *Folder) Put(ctx context.Context, name string, body io.Reader, size int6
 	if n != size || hex.EncodeToString(h.Sum(nil)) != sha {
 		return nil, channel.Fail(channel.Unavailable, "the bytes did not arrive whole")
 	}
-	facts, err := f.publish(ctx, temp, name, size, sha)
+	facts, err := f.publish(ctx, temp, name, size, sha, exclusive)
 	done = err == nil
 	return facts, err
 }
@@ -331,10 +333,10 @@ func first(errs ...error) error {
 	return nil
 }
 
-func (f *Folder) publish(ctx context.Context, temp, name string, size int64, sha string) (*Facts, error) {
+func (f *Folder) publish(ctx context.Context, temp, name string, size int64, sha string, exclusive bool) (*Facts, error) {
 	f.names.Lock()
 	defer f.names.Unlock()
-	if err := f.b.Rename(ctx, temp, name); err != nil {
+	if err := f.b.Rename(ctx, temp, name, !exclusive); err != nil {
 		return nil, err
 	}
 	f.stale(name)
@@ -460,7 +462,7 @@ func (f *Folder) HeldPart(ctx context.Context, name, id string, size int64) (int
 
 // FinishPart gives a file its name once all of it is there. sha may be empty
 // when PixelRoll does not know it; the answer has it. Safe to ask twice.
-func (f *Folder) FinishPart(ctx context.Context, name, id string, size int64, sha string) (*Facts, error) {
+func (f *Folder) FinishPart(ctx context.Context, name, id string, size int64, sha string, exclusive bool) (*Facts, error) {
 	if err := first(f.writable(), f.here(ctx)); err != nil {
 		return nil, err
 	}
@@ -504,7 +506,7 @@ func (f *Folder) FinishPart(ctx context.Context, name, id string, size int64, sh
 	if sha != "" && have != sha {
 		return nil, channel.Fail(channel.Conflict, "the bytes that arrived are not the file's")
 	}
-	out, err := f.publish(ctx, temp, name, size, have)
+	out, err := f.publish(ctx, temp, name, size, have, exclusive)
 	if err == nil {
 		f.mu.Lock()
 		delete(f.parts, id)
@@ -570,12 +572,7 @@ func (f *Folder) Move(ctx context.Context, from, to string) (*Facts, error) {
 	if from == to {
 		return facts(e, sha), nil
 	}
-	if _, err := f.b.Stat(ctx, to); err == nil {
-		return nil, channel.Fail(channel.Conflict, "there is another file of that name")
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	if err := f.b.Rename(ctx, from, to); err != nil {
+	if err := f.b.Rename(ctx, from, to, false); err != nil {
 		return nil, err
 	}
 	f.stale(from)
@@ -766,7 +763,7 @@ func (f *Folder) Check(ctx context.Context) error {
 	const name = ".pixelroll/agent-check"
 	body := newID()
 	h := sha256.Sum256([]byte(body))
-	if _, err := f.Put(ctx, name, strings.NewReader(body), int64(len(body)), hex.EncodeToString(h[:])); err != nil {
+	if _, err := f.Put(ctx, name, strings.NewReader(body), int64(len(body)), hex.EncodeToString(h[:]), false); err != nil {
 		return err
 	}
 	got, err := f.Read(ctx, name, 0, pieceBytes, nil)

@@ -71,6 +71,8 @@ type args struct {
 	Prefix string `json:"prefix"`
 	Cursor string `json:"cursor"`
 	Limit  int    `json:"limit"`
+	// Exclusive: only if nothing has the name.
+	Exclusive bool `json:"exclusive"`
 }
 
 type empty struct{}
@@ -126,7 +128,7 @@ func (s *Set) Register(c *channel.Client) {
 			return nil, err
 		}
 		defer body.Close()
-		return f.Put(ctx, a.Path, body, n, a.SHA256)
+		return f.Put(ctx, a.Path, body, n, a.SHA256, a.Exclusive)
 	})
 	handle("file.delete", true, func(ctx context.Context, f *Folder, a *args, _ *channel.Work) (any, error) {
 		return empty{}, f.Delete(ctx, a.Path)
@@ -174,7 +176,7 @@ func (s *Set) Register(c *channel.Client) {
 		if err := part(a); err != nil {
 			return nil, err
 		}
-		return f.FinishPart(ctx, a.Path, a.Part, a.Size, a.SHA256)
+		return f.FinishPart(ctx, a.Path, a.Part, a.Size, a.SHA256, a.Exclusive)
 	})
 	handle("part.drop", true, func(ctx context.Context, f *Folder, a *args, _ *channel.Work) (any, error) {
 		if err := part(a); err != nil {
