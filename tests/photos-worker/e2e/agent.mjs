@@ -8,7 +8,7 @@
 // Needs Go. Not part of `pnpm test`: see docs/runbook.md.
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomFillSync } from "node:crypto";
-import { mkdirSync, mkdtempSync, openAsBlob, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, openAsBlob, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer as http } from "node:http";
 import { createServer, connect as tcp } from "node:net";
 import { tmpdir } from "node:os";
@@ -19,6 +19,8 @@ import { openssh, PASSWORD, samba } from "./home-servers.mjs";
 
 const ONLY = process.argv.includes("--case") ? process.argv[process.argv.indexOf("--case") + 1] : null;
 const dir = mkdtempSync(join(tmpdir(), "agent-"));
+// Gigabytes, some of it. Kept after a failure, to be looked at.
+process.on("exit", (code) => code || rmSync(dir, { recursive: true, force: true }));
 const program = join(dir, "pixelroll-agent");
 execFileSync("go", ["build", "-o", program, "."], { cwd: join(ROOT, "apps/agent"), env: { ...process.env, CGO_ENABLED: "0" }, stdio: "inherit" });
 
