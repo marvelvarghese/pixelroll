@@ -46,7 +46,7 @@ const KEY = "550e8400-e29b-41d4-a716-446655440000";
 function postReq(): Request {
   return new Request("https://api.example.com/v1/organizations/org_idem/projects", {
     method: "POST",
-    headers: { "content-type": "application/json", "idempotency-key": KEY },
+    headers: { "content-type": "application/json", "idempotency-key": KEY, authorization: "Bearer caller-A" },
     body: "{}",
   });
 }
