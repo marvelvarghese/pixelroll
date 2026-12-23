@@ -1,4 +1,5 @@
 import type { StorageConnection } from "@saas/contracts/photos";
+import { closeDatabases } from "./d1-sqlite";
 import { restoreGlobals } from "./hub-world";
 import { placementWorld, type PlacementWorld } from "./placement-world";
 
@@ -63,6 +64,7 @@ async function cut(world: () => Promise<CutWorld>, n: number, when: "before" | "
   const named = new Set((await w.rows<{ path: string }>("SELECT path FROM photos_replica UNION SELECT path FROM photos_file_delete UNION SELECT path FROM photos_trash_file")).map((x) => x.path));
   for (const b of w.buckets.keys()) for (const f of w.on(b.replace(".test", ""))) if (!named.has(f)) throw new Error(`cut ${when} ${n}: ${b} holds ${f}, which nothing names`);
   restoreGlobals();
+  closeDatabases();
   return reached;
 }
 /** Every `of`-th moment, from the `nth`; returns how many moments there are. */

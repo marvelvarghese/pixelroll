@@ -1,9 +1,9 @@
 import { controlScope, libraryFeatures } from "@saas/photos-db";
 import { sourceUrl } from "@saas/contracts/source";
-import { authenticate, sha256Hex, startSession, userUuid, verifyPassword, type AppUser } from "./auth.js";
-import { immichError, immichJson } from "./http.js";
+import { authenticate, deviceOf, endSessions, isGranted, requireUse, sha256Hex, startSession, userUuid, verifyPassword, type AppUser } from "./auth.js";
+import { ImmichError, immichError, immichJson } from "./http.js";
 import { librariesOn, serverLibraries } from "./native.js";
-import { on, type ServerRequest } from "./surface.js";
+import { on, type Handler, type ServerRequest } from "./surface.js";
 
 // PX-19: the groups the pinned app needs to sign in and look around (immich-
 // server design §2.3, USED-ENDPOINTS.md): server, public config, auth, OAuth,
@@ -11,12 +11,34 @@ import { on, type ServerRequest } from "./surface.js";
 
 export const PINNED = { major: 4, minor: 0, patch: 1, featureLevel: 5 };
 
-/** Wraps a handler that needs a signed-in app user. */
-export function signedIn(h: (r: ServerRequest, u: AppUser) => Promise<Response> | Response) {
-  return async (r: ServerRequest) => {
+/**
+ * Wraps a handler for someone signed in. What the pinned API asks of the
+ * operation is asked here, for all of them: an admin, or a key that may do it.
+ */
+export function signedIn(h: (r: ServerRequest, u: AppUser) => unknown): Handler {
+  return async (r) => {
     const u = await authenticate(r.env, r.ctx, r.server, r.request);
-    return u ? h(r, u) : immichError(401, "Authentication required");
+    if (r.op.admin && !u.isAdmin) throw new ImmichError(403, "Forbidden");
+    if (u.apiKey && r.op.need !== "any" && !isGranted(u.apiKey.permissions, [r.op.need])) throw new ImmichError(403, `Missing required permission: ${r.op.need}`);
+    return h(r, u);
   };
+}
+
+/** For what only a device can do. */
+export function sessionOf(u: AppUser): string {
+  if (!u.sessionId) throw new ImmichError(403, "This endpoint can only be used with a session token");
+  return u.sessionId;
+}
+
+/** The session's cookies, for a client that is a browser. */
+function withCookies(r: ServerRequest, token: string, type: "password" | "oauth", body: unknown): Response {
+  const res = immichJson(body, r.op.status);
+  const path = r.url.pathname.slice(0, r.url.pathname.indexOf("/api/")) || "/";
+  const age = 400 * 86_400;
+  for (const [name, value, readable] of [["immich_access_token", token, false], ["immich_auth_type", type, false], ["immich_is_authenticated", "true", true]] as const) {
+    res.headers.append("set-cookie", `${name}=${value}; Path=${path}; Max-Age=${age}; Secure; SameSite=Lax${readable ? "" : "; HttpOnly"}`);
+  }
+  return res;
 }
 
 function loginResponse(token: string, u: { userId: string; email: string; name: string | null; isAdmin: boolean }) {
@@ -116,12 +138,11 @@ on("POST", "/auth/login", async (r) => {
   const candidates = await c.select<{ id: string; user_id: string; password_hash: string }>("immich_app_password", { server_id: r.server.id, email });
   for (const p of candidates) {
     if (await verifyPassword(password, p.password_hash)) {
+      const role = await requireUse(r.env, r.ctx, r.server.id, p.user_id, "Incorrect email or password");
       const now = Date.now();
       await c.update("immich_app_password", { id: p.id }, { last_used_at: now });
-      const member = await c.first<{ role: string }>("immich_server_member", { server_id: r.server.id, user_id: p.user_id });
-      const device = r.request.headers.get("user-agent")?.includes("Dart") ? "mobile" : null;
-      const token = await startSession(r.env, r.ctx, r.server, { userId: p.user_id, email }, { type: device }, now);
-      return immichJson(loginResponse(token, { userId: p.user_id, email, name: null, isAdmin: member?.role === "admin" }), 201);
+      const { token } = await startSession(r.env, r.ctx, r.server, { userId: p.user_id, email }, deviceOf(r.request), {}, now);
+      return withCookies(r, token, "password", loginResponse(token, { userId: p.user_id, email, name: null, isAdmin: role === "admin" }));
     }
   }
   return immichError(401, "Incorrect email or password");
@@ -131,7 +152,7 @@ on(
   "POST",
   "/auth/logout",
   signedIn(async (r, u) => {
-    await controlScope(r.env, r.ctx).delete("immich_session", { id: u.sessionId });
+    if (u.sessionId) await endSessions(r.env, r.ctx, { server_id: r.server.id, id: u.sessionId });
     return immichJson({ successful: true, redirectUri: "/auth/login?autoLaunch=0" });
   }),
 );
@@ -178,9 +199,9 @@ on("POST", "/oauth/callback", async (r) => {
   if (row.code_challenge) {
     if (typeof b?.codeVerifier !== "string" || (await s256(b.codeVerifier)) !== row.code_challenge) return immichError(401, "The sign-in could not be verified");
   }
-  const member = await c.first<{ role: string }>("immich_server_member", { server_id: r.server.id, user_id: row.user_id });
-  const token = await startSession(r.env, r.ctx, r.server, { userId: row.user_id, email: row.email }, { type: "mobile" });
-  return immichJson(loginResponse(token, { userId: row.user_id, email: row.email, name: null, isAdmin: member?.role === "admin" }), 201);
+  const role = await requireUse(r.env, r.ctx, r.server.id, row.user_id, "You are not one of the people this server is for");
+  const { token } = await startSession(r.env, r.ctx, r.server, { userId: row.user_id, email: row.email }, deviceOf(r.request));
+  return withCookies(r, token, "oauth", loginResponse(token, { userId: row.user_id, email: row.email, name: null, isAdmin: role === "admin" }));
 });
 
 // ── users ───────────────────────────────────────────────────────────────────

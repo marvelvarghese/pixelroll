@@ -6,6 +6,7 @@ import { sweepTrash } from "./trash.js";
 import { CRON_SAMPLE, scheduledScrub } from "./scrub-workflow.js";
 
 export { AiRunner } from "./ai/ai-runner.js";
+export { PeopleIndex } from "./ai/people-index.js";
 export { AssetPipeline } from "./pipeline.js";
 export { ScrubWorkflow } from "./scrub-workflow.js";
 

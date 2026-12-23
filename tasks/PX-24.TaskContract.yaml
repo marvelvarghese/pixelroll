@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-24
+  title: "A deploy never replaces a Worker's encryption key because it could not ask whether there is one"
+spec:
+  goal: "The keys that stored secrets and storage credentials are encrypted with are made once. When Cloudflare cannot be asked whether a key exists, the deploy stops and makes none, where it used to make a new one and so lose all that was stored."
+  affects:
+    - "tooling/deploy/**"
+    - "apps/config-worker/component.yaml"
+    - "apps/integrations-worker/component.yaml"
+    - "tests/config-worker/**"
+    - "tasks/**"
+  doneWhen:
+    - "tooling/deploy/secret-ensure.mjs makes a key only when the Worker's list of secrets is without it, or there is no such Worker."
+    - "Any other failure, and an answer that is no list, ends the deploy step with an error and stores nothing."
+    - "config-worker and integrations-worker use it, and a test fails when a Worker makes a key in another way."
+  gates: []
