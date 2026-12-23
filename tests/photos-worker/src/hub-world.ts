@@ -3,6 +3,7 @@ import { manifest as platformManifest } from "@saas/db/manifest";
 import { photosControlManifest, photosIndexManifest } from "@saas/db/photos-manifest";
 import { route as photos } from "@photos-worker/router";
 import { ConnectionGovernor } from "@storage-hub-worker/connection-governor";
+import { PlacementKeeper } from "@storage-hub-worker/keeper";
 import { FileIndexer } from "@storage-hub-worker/file-indexer";
 import { scheduledCheck } from "@storage-hub-worker/probe";
 import { PoolLedger } from "@storage-hub-worker/pool-ledger";
@@ -144,6 +145,8 @@ export async function hubWorld() {
   env.FILE_INDEXER = indexers.ns;
   const queue = objects((storage) => new TransferQueue({ storage } as never, env as never) as unknown as AnyObject);
   env.TRANSFER_QUEUE = queue.ns;
+  const keepers = objects((storage) => new PlacementKeeper({ storage } as never, env as never) as unknown as AnyObject);
+  env.PLACEMENT_KEEPER = keepers.ns;
   env.POOL_LEDGER = objects((storage) => new PoolLedger({ storage } as never, env as never) as unknown as AnyObject).ns;
 
   const call = (path: string, method = "GET", body?: unknown, actor = "usr_owner", org = ORG): Promise<Response> => {
@@ -169,7 +172,7 @@ export async function hubWorld() {
   const events = async (): Promise<{ type: string; actor_id: string; payload: string; org_id: string }[]> =>
     (await (env.PLATFORM_DB as D1Database).prepare("SELECT type, actor_id, payload, org_id FROM events_event_log ORDER BY rowid").all<{ type: string; actor_id: string; payload: string; org_id: string }>()).results;
   const connection = async (id: string): Promise<StorageConnection> => data(await call(`/storage/connections/${id}`));
-  return { env, s3, credentials, call, internal, connect, connection, control, tenantId, mail, events, revoked, refuse, governors, indexers, queue };
+  return { env, s3, credentials, call, internal, connect, connection, control, tenantId, mail, events, revoked, refuse, governors, indexers, queue, transfers: queue, keepers };
 }
 
 export async function data<T>(r: Response): Promise<T> {

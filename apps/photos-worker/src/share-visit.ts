@@ -8,6 +8,7 @@ import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { assetFile } from "./library.js";
 import { badCursor, bodyOf, cursorAfter, iso, pageResponse, readCursor } from "./open.js";
+import { askKeeper, recheckInAlbum } from "./placement.js";
 import { KEY_RE, newPass, sha256Hex, validPass, verifyPassword } from "./passwords.js";
 import { storeAsset } from "./store-asset.js";
 
@@ -165,11 +166,14 @@ async function upload(request: Request, v: Visit): Promise<Response> {
   const row = await s.first<AssetRow>("photos_asset", { id: stored.asset.id, trashed_at: null, visibility: { not: "locked" } });
   const there = row && (await s.first("photos_album_asset", { album_id: album.id, asset_id: row.id }));
   if (row && !there) {
+    const again = await recheckInAlbum(env, ctx, s, album.id, [row.id], now);
     await s.atomically([
+      ...again,
       s.insertManyStatement("photos_album_asset", [{ album_id: album.id, asset_id: row.id, added_by: link.id, added_at: now }], { skip: true }),
       change(s, "album_asset", albumAssetId(album.id, row.id), "upsert", now),
       change(s, "album", album.id, "upsert", now),
     ]);
+    if (again.length) await askKeeper(env, ctx, requestId);
   }
   // Not whether the owner already had this photo: that is theirs to know.
   return successResponse({ accepted: true }, requestId, 201);

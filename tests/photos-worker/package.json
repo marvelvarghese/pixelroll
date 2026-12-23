@@ -45,7 +45,8 @@
       "^@saas/sdk$": "<rootDir>/../../packages/sdk/src/index.ts",
       "^@saas/webhook-verifier$": "<rootDir>/../../packages/webhook-verifier/src/index.ts",
       "^@cli/(.*)$": "<rootDir>/../../packages/cli/src/$1.ts",
-      "^@api-edge/(.*)$": "<rootDir>/../../apps/api-edge/src/$1.ts"
+      "^@api-edge/(.*)$": "<rootDir>/../../apps/api-edge/src/$1.ts",
+      "^@saas/placement$": "<rootDir>/../../packages/placement/src/index.ts"
     },
     "transform": {
       "^.+\\.ts$": [

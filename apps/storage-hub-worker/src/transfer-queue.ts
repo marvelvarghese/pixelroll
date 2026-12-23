@@ -4,10 +4,11 @@ import { AdapterError, copyFile, removeSource, TransferError, type Copied, type 
 import { CustodyError } from "./custody.js";
 import type { Env } from "./env.js";
 import { indexer } from "./file-indexer.js";
+import { wakeKeeper } from "./keeper.js";
 import { LedgerError } from "./ledger.js";
 import { connectionAdapter } from "./objects.js";
 import { ledgerFor } from "./pool-ledger.js";
-import { DEFAULT_POOL } from "./store.js";
+import { DEFAULT_POOL } from "./placement.js";
 
 // The transfer engine (grand design §1.3; PXH-12). One Durable Object per
 // tenant takes transfers from the queue in the control database, a few at a
@@ -18,6 +19,10 @@ import { DEFAULT_POOL } from "./store.js";
 // The order inside a move is what keeps photos safe: copy, prove the copy, point
 // the photo's record at it, check that the source is still what was copied, and
 // only then remove the source. It can stop anywhere and be done again.
+//
+// A copy the keeper asked for (keeper.ts) is a copy, whatever its kind: when it
+// is proven it is written down as one of the photo's, if the photo is still
+// there and still that file, and it removes nothing.
 
 export const TRANSFER_PRIORITY: Record<QueuedTransfer["kind"], number> = { repair: 5, copy: 7, move: 7, drain: 8, rebalance: 9 };
 /** Larger files wait for the large-upload epic: one alarm has to be able to finish a file. */
@@ -60,8 +65,13 @@ interface ReplicaRow {
   locked_until: number | null;
 }
 
+/** After a copy failed for good, the keeper looks at its photo again: an hour later, then two, up to a day. */
+const lookAgainMs = (failures: number) => 60 * MINUTE * Math.min(24, 2 ** failures);
+
 export class TransferQueue extends DurableObject<Env> {
   private working = false;
+  /** A photo's own copies came to an end, one way or the other: the keeper has something to look at. */
+  private news = false;
 
   async fetch(request: Request): Promise<Response> {
     const { tenantId } = (await request.json()) as { tenantId: string };
@@ -80,6 +90,8 @@ export class TransferQueue extends DurableObject<Env> {
       await this.work(ctx);
     } finally {
       this.working = false;
+      if (this.news) await wakeKeeper(this.env, ctx.tenantId);
+      this.news = false;
     }
     const { dueAt } = await nextTransfer(this.env, ctx, Date.now());
     // One whose end could not be written down still says it is running: look again soon.
@@ -141,6 +153,7 @@ export class TransferQueue extends DurableObject<Env> {
         scope.updateStatement("storage_transfer", { id: t.id }, { state: "done", error: null, updated_at: now() }),
         scope.updateStatement("storage_transfer_file", { transfer_id: t.id }, { finished_at: now() }),
       ]);
+      if (t.asset_id) await this.tell(ctx, t, null);
     } catch (err) {
       const { text, again } = verdict(err);
       const retry = again && t.attempts < MAX_ATTEMPTS;
@@ -148,7 +161,34 @@ export class TransferQueue extends DurableObject<Env> {
         scope.updateStatement("storage_transfer", { id: t.id }, { state: retry ? "queued" : "failed", error: text, updated_at: now() }),
         scope.updateStatement("storage_transfer_file", { transfer_id: t.id }, retry ? { not_before: now() + Math.min(60 * MINUTE, MINUTE * 2 ** (t.attempts - 1)) } : { finished_at: now() }),
       ]);
+      if (t.asset_id && !retry) {
+        await this.sweepUp(ctx, t).catch(() => undefined);
+        await this.tell(ctx, t, err);
+      }
     }
+  }
+
+  /** The photo is looked at again: at once when its copy was made, later when it was not. */
+  private async tell(ctx: TenantContext, t: QueuedTransfer, err: unknown): Promise<void> {
+    this.news = true;
+    const s = indexScope(this.env, ctx);
+    const at = { asset_id: t.asset_id };
+    if (err === null) return void (await s.update("photos_repair", at, { not_before: 0, attempts: 0 }));
+    // The copy it was made from is not what its row says: the next try uses another.
+    const code = err instanceof TransferError ? err.code : null;
+    const from = { ...(t.derivative_id ? { derivative_id: t.derivative_id } : at), connection_id: t.from_connection_id, path: t.source_ref, state: "ok" };
+    if ((code === "source_damaged" || code === "source_gone") && (await s.update("photos_replica", from, { state: code === "source_gone" ? "missing" : "suspect" })) > 0) return void (await s.update("photos_repair", at, { not_before: 0 }));
+    const row = await s.first<{ attempts: number }>("photos_repair", at);
+    if (row) await s.update("photos_repair", at, { attempts: row.attempts + 1, not_before: Date.now() + lookAgainMs(row.attempts) });
+  }
+
+  /** What a copy that came to nothing left behind. Its name was its own, so the file is too; unless a row names it after all. */
+  private async sweepUp(ctx: TenantContext, t: QueuedTransfer): Promise<void> {
+    const { began } = (await controlScope(this.env, ctx).first<{ began: number }>("storage_transfer_file", { transfer_id: t.id })) ?? { began: 0 };
+    if (!began) return;
+    const { adapter } = await connectionAdapter(this.env, ctx, t.to_connection_id, `transfer_${t.id}`, { priority: t.priority });
+    const file = await adapter.find(t.target_name);
+    if (file && (await indexScope(this.env, ctx).count("photos_replica", { connection_id: t.to_connection_id, path: file.path })) === 0) await adapter.delete(file.path);
   }
 
   private async transfer(ctx: TenantContext, t: QueuedTransfer, touched: Set<string>): Promise<void> {
@@ -158,7 +198,7 @@ export class TransferQueue extends DurableObject<Env> {
     const opened = async (id: string) => connectionAdapter(env, ctx, id, requestId, { priority: t.priority, minSeconds: LIFE_SECONDS });
     const from = await opened(t.from_connection_id);
     const to = await opened(t.to_connection_id);
-    const moves = t.kind !== "copy" && t.kind !== "repair";
+    const moves = !t.asset_id && t.kind !== "copy" && t.kind !== "repair";
     if (from.row.state === "paused") throw new Refused("connection_paused", "the source is paused");
     if (to.row.state !== "active" || (to.row.mode !== "rw" && to.row.mode !== "append")) throw new Refused("connection_read_only", "the destination takes no new files");
     if (moves && from.row.mode !== "rw") throw new Refused("connection_read_only", "files on the source may not be removed");
@@ -178,7 +218,8 @@ export class TransferQueue extends DurableObject<Env> {
     // A move that was cut off after its source was removed.
     if (moves && t.target_ref && held.length === 0 && !(await from.adapter.head(t.source_ref)) && (await to.adapter.head(t.target_ref))) return;
 
-    const ledger = env.POOL_LEDGER ? ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL) : null;
+    // Thumbnails and the like are not counted against a connection's limit.
+    const ledger = env.POOL_LEDGER && !t.derivative_id ? ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL) : null;
     const reservation = ledger ? await ledger.call<{ id: string }>({ op: "reserve", connectionId: t.to_connection_id, bytes: Math.max(1, t.size_bytes) }) : null;
     let copied: Copied;
     try {
@@ -201,12 +242,47 @@ export class TransferQueue extends DurableObject<Env> {
       size_bytes: copied.stored.sizeBytes,
     });
     await this.note(ctx, t.to_connection_id, to.adapter, { ...copied, name: t.target_name }, touched);
+    if (t.asset_id) return this.record(ctx, { ...t, asset_id: t.asset_id }, copied, to.adapter);
     if (!moves) return;
 
     if (held.length) await this.repoint(ctx, t, held, copied, to.adapter);
     await removeSource(from.adapter, t.source_ref, copied.source);
     if (ledger && held.length) await ledger.call({ op: "free", connectionId: t.from_connection_id, bytes: copied.source.sizeBytes }).catch(() => undefined);
     await fileIndex(env, ctx, t.from_connection_id).forget([{ path: t.source_ref }]);
+  }
+
+  /** Writes a proven copy down as one of the photo's. A photo that was deleted or given another file meanwhile gets none, and the copy goes. */
+  private async record(ctx: TenantContext, t: QueuedTransfer & { asset_id: string }, copied: Copied, to: StorageAdapter): Promise<void> {
+    const s = indexScope(this.env, ctx);
+    const now = Date.now();
+    const { path, providerChecksum, checksumKind, sizeBytes } = copied.stored;
+    const here = { connection_id: t.to_connection_id, path };
+    // Cut off after this was done and before anybody heard.
+    if ((await s.count("photos_replica", here)) > 0) return;
+    const undo = async (err: Error): Promise<never> => {
+      await to.delete(path).catch(() => undefined);
+      if (this.env.POOL_LEDGER && !t.derivative_id) await ledgerFor(this.env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call({ op: "free", connectionId: t.to_connection_id, bytes: sizeBytes }).catch(() => undefined);
+      throw err;
+    };
+    const of = t.derivative_id ? { derivative_id: t.derivative_id } : { asset_id: t.asset_id };
+    const from = await s.first<{ sha256: string | null }>("photos_replica", { ...of, connection_id: t.from_connection_id, path: t.source_ref });
+    // The bytes PixelRoll was given, not merely the ones the source has now.
+    if (!from) return undo(new TransferError("source_changed", "the photo's copies were changed at the same time"));
+    if (from.sha256 && from.sha256 !== copied.sha256) return undo(new TransferError("source_damaged", "this copy is not the photo that was uploaded"));
+    const old = t.replaces ? await s.first<{ path: string; size_bytes: number; state: string }>("photos_replica", { id: t.replaces, state: { in: ["missing", "suspect"] } }) : null;
+    const id = newId("rep", now);
+    const [written] = await s.atomically([
+      s.insertWhenStatement(
+        "photos_replica",
+        { id, ...of, ...here, provider_checksum: providerChecksum, checksum_kind: replicaChecksumKind(checksumKind), sha256: from.sha256, size_bytes: sizeBytes, state: "ok", verified_at: now, created_at: now },
+        { exists: [["photos_asset", { id: t.asset_id, checksum_sha1: t.checksum_sha1 }], ...(t.derivative_id ? [["photos_derivative", { id: t.derivative_id }] as ["photos_derivative", { id: string }]] : [])], absent: [["photos_replica", { ...of, connection_id: t.to_connection_id, state: "ok" }]] },
+      ),
+      ...(old ? [s.deleteStatement("photos_replica", { id: t.replaces, state: { in: ["missing", "suspect"] } })] : []),
+      // What took a damaged copy's name is still there; it is no use to anyone.
+      ...(old?.state === "suspect" ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: t.derivative_id ? 0 : old.size_bytes, created_at: now })] : []),
+      s.insertStatement("photos_change", { id: newId("chg", now), entity: "replica", entity_id: id, op: "upsert", at: now }),
+    ]);
+    if (written === 0) return undo(new TransferError("source_changed", "the photo was deleted or changed meanwhile"));
   }
 
   /** The photo's record now names the new copy. Only then may the old file go. */
@@ -241,10 +317,10 @@ export class TransferQueue extends DurableObject<Env> {
   /** Forgets what finished a month ago. */
   private async tidy(ctx: TenantContext): Promise<void> {
     const scope = controlScope(this.env, ctx);
-    const old = await scope.select<{ id: string }>("storage_transfer", { state: { in: ["done", "canceled", "failed"] }, updated_at: { lt: Date.now() - KEEP_MS } }, { columns: ["id"], limit: 80 });
+    const old = await scope.select<{ id: string }>("storage_transfer", { state: { in: ["done", "canceled", "failed"] }, updated_at: { lt: Date.now() - KEEP_MS } }, { columns: ["id"], limit: 500 });
     if (!old.length) return;
     const ids = old.map((o) => o.id);
-    await scope.atomically([scope.deleteStatement("storage_transfer_file", { transfer_id: { in: ids } }), scope.deleteStatement("storage_transfer", { id: { in: ids } })]);
+    await scope.atomically([scope.deleteStatement("storage_transfer_copy", { transfer_id: { in: ids } }), scope.deleteStatement("storage_transfer_file", { transfer_id: { in: ids } }), scope.deleteStatement("storage_transfer", { id: { in: ids } })]);
   }
 }
 

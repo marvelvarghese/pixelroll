@@ -35,6 +35,10 @@
           {
             "name": "TRANSFER_QUEUE",
             "class_name": "TransferQueue"
+          },
+          {
+            "name": "PLACEMENT_KEEPER",
+            "class_name": "PlacementKeeper"
           }
         ]
       },
@@ -61,6 +65,12 @@
           "tag": "v4",
           "new_sqlite_classes": [
             "TransferQueue"
+          ]
+        },
+        {
+          "tag": "v5",
+          "new_sqlite_classes": [
+            "PlacementKeeper"
           ]
         }
       ]
@@ -135,6 +145,10 @@
           {
             "name": "TRANSFER_QUEUE",
             "class_name": "TransferQueue"
+          },
+          {
+            "name": "PLACEMENT_KEEPER",
+            "class_name": "PlacementKeeper"
           }
         ]
       },
@@ -161,6 +175,12 @@
           "tag": "v4",
           "new_sqlite_classes": [
             "TransferQueue"
+          ]
+        },
+        {
+          "tag": "v5",
+          "new_sqlite_classes": [
+            "PlacementKeeper"
           ]
         }
       ]
@@ -235,6 +255,10 @@
           {
             "name": "TRANSFER_QUEUE",
             "class_name": "TransferQueue"
+          },
+          {
+            "name": "PLACEMENT_KEEPER",
+            "class_name": "PlacementKeeper"
           }
         ]
       },
@@ -261,6 +285,12 @@
           "tag": "v4",
           "new_sqlite_classes": [
             "TransferQueue"
+          ]
+        },
+        {
+          "tag": "v5",
+          "new_sqlite_classes": [
+            "PlacementKeeper"
           ]
         }
       ]

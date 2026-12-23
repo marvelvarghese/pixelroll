@@ -13,12 +13,28 @@ import { overLimit } from "./limits.js";
 import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, REAUTH_RE } from "./manage.js";
 import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
 import { handleTransferAction, handleTransfers, TRANSFER_ACTION_RE, TRANSFERS_RE } from "./transfers.js";
+import { handlePool, handlePools, POOL_RE, POOLS_RE } from "./pools.js";
+import { handlePolicies, handlePolicy, handlePolicyDryRun, POLICIES_RE, POLICY_DRY_RUN_RE, POLICY_RE } from "./policies.js";
+import { wakeKeeper } from "./keeper.js";
+import type { Actor } from "./connections.js";
 import type { Env } from "./env.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 
 const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/storage\/health$/;
 const DRY_RUN_RE = /^\/v1\/organizations\/([^/]+)\/storage\/placement:dry-run$/;
 const PROVIDERS_RE = /^\/v1\/organizations\/([^/]+)\/storage\/providers$/;
+/** photos-worker: photos in the repair queue want looking at. */
+const WAKE_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/placement:wake$/;
+
+/** Placement's routes: who may use each, by method. Reading is for members, all else for owners and admins. */
+type Handler = (request: Request, env: Env, org: string, id: string, actor: Actor, requestId: string) => Promise<Response>;
+const PLACEMENT: [RegExp, Record<string, "read" | "manage">, Handler][] = [
+  [POOLS_RE, { GET: "read", POST: "manage" }, (r, env, org, _id, actor, rid) => handlePools(r, env, org, actor, rid)],
+  [POOL_RE, { GET: "read", PATCH: "manage", DELETE: "manage" }, handlePool],
+  [POLICIES_RE, { GET: "read", POST: "manage" }, (r, env, org, _id, actor, rid) => handlePolicies(r, env, org, actor, rid)],
+  [POLICY_RE, { GET: "read", PATCH: "manage", DELETE: "manage" }, handlePolicy],
+  [POLICY_DRY_RUN_RE, { POST: "read" }, handlePolicyDryRun],
+];
 const CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/([a-z0-9-]{1,40}):connect$/;
 
 /** Per-tenant counts for storage health: connections, copies at risk, the last scrub. */
@@ -85,6 +101,13 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (obj) return handleObject(request, env, obj[1]!, obj[2]!, requestId);
     const st = STORE_RE.exec(url.pathname);
     if (st) return handleStore(request, env, st[1]!, st[2]!, requestId);
+    const wake = WAKE_RE.exec(url.pathname);
+    if (wake) {
+      if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+      const { survey } = ((await request.json().catch(() => null)) ?? {}) as { survey?: unknown };
+      await wakeKeeper(env, wake[1]!, typeof survey === "string" ? { survey } : {});
+      return successResponse({ woken: true }, requestId);
+    }
     const rf = READ_FIRST_RE.exec(url.pathname);
     if (rf) {
       if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
@@ -131,6 +154,17 @@ export async function route(request: Request, env: Env): Promise<Response> {
     const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, dry[1]!, requestId);
     if (denied) return denied;
     return handleDryRun(env, dry[1]!, actorId, await request.json().catch(() => null), requestId);
+  }
+
+  for (const [ROUTE_RE, needs, handle] of actorId ? PLACEMENT : []) {
+    const m = ROUTE_RE.exec(url.pathname);
+    if (!m) continue;
+    const need = needs[request.method];
+    if (!need) return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    const actor = { id: actorId!, type: request.headers.get("x-actor-subject-type") ?? "user" };
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, m[1]!, requestId, need);
+    if (denied) return denied;
+    return handle(request, env, m[1]!, m[2] ?? "", { ...actor, email: request.headers.get("x-actor-email") || null }, requestId);
   }
 
   const conns = CONNECTIONS_RE.exec(url.pathname);

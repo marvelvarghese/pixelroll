@@ -12,6 +12,7 @@ export { readFirst, writeCopies, type RaceWinner, type ReplicaResult } from "./c
 export { scrubAll, scrubReplica, type ExpectedReplica, type ScrubResult, type ScrubState } from "./scrub.js";
 export { presignV4, sha256Hex, signV4 } from "./sigv4.js";
 export { copyFile, removeSource, TransferError, type Copied, type CopyOptions, type TransferProblem } from "./transfer.js";
+export { digestOf, verifyCopy, type CopyVerdict, type RecordedCopy } from "./verify.js";
 export { BoxAdapter, BOX_CAPABILITIES, createBoxFolder, type BoxConfig } from "./box.js";
 export { PCloudAdapter, PCLOUD_CAPABILITIES, PCLOUD_HOSTS, createPCloudFolder, pcloudHost, type PCloudConfig } from "./pcloud.js";
 export { AzureBlobAdapter, AZURE_CAPABILITIES, isSas, type AzureConfig } from "./azure.js";

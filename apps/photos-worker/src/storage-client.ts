@@ -63,11 +63,24 @@ export interface StoreResult {
   wanted: number;
   copies: { connectionId: string; path: string; providerChecksum: string | null; checksumKind: string; sizeBytes: number }[];
   failed: { connectionId: string; error: string }[];
+  /** Why there are fewer copies than wanted, for each that has nowhere to go. */
+  reasons?: string[];
+}
+
+/** What a policy's rules ask about a photo, before it has a row. */
+export interface PlacementFacts {
+  libraryId: string;
+  kind: string;
+  mime: string;
+  ownerId: string;
+  takenAt: number;
+  favourite: boolean;
+  albumIds?: string[];
 }
 
 /** Places and writes an asset's original copies (storage-hub chooses where). */
-export async function storeOriginal(hub: Fetcher, tenantId: string, assetId: string, key: string, body: Uint8Array, contentType: string, requestId: string): Promise<StoreResult> {
-  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/assets/${assetId}:store?key=${encodeURIComponent(key)}`, {
+export async function storeOriginal(hub: Fetcher, tenantId: string, assetId: string, key: string, body: Uint8Array, contentType: string, facts: PlacementFacts, requestId: string): Promise<StoreResult> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/assets/${assetId}:store?key=${encodeURIComponent(key)}&facts=${encodeURIComponent(JSON.stringify(facts))}`, {
     method: "POST",
     headers: headers(requestId, { "content-type": contentType }),
     body: new Uint8Array(body),
@@ -81,4 +94,9 @@ export async function storeOriginal(hub: Fetcher, tenantId: string, assetId: str
 export async function deleteObject(hub: Fetcher, tenantId: string, connectionId: string, path: string, size: number, requestId: string): Promise<void> {
   const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/objects?path=${encodeURIComponent(path)}&size=${size}`, { method: "DELETE", headers: headers(requestId, pace("background")) });
   if (!res.ok) await fail(res);
+}
+
+/** Tells the keeper there are photos in the repair queue. It looks by itself now and then, so a call that fails loses nothing but time. */
+export async function wakeKeeper(hub: Fetcher | undefined, tenantId: string, requestId: string, survey?: string): Promise<void> {
+  await hub?.fetch(`${BASE}/v1/internal/tenants/${tenantId}/placement:wake`, { method: "POST", headers: headers(requestId, { "content-type": "application/json" }), body: JSON.stringify(survey ? { survey } : {}) }).catch(() => undefined);
 }

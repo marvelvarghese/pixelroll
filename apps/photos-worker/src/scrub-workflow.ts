@@ -2,6 +2,7 @@ import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloud
 import { listTenantIds } from "@saas/photos-db";
 import type { Env } from "./env.js";
 import { scrubTenant, type ScrubKind } from "./scrub.js";
+import { wakeKeeper } from "./storage-client.js";
 
 // The scrub Workflow (PX-15), one instance per tenant per run. The cron starts
 // them: a full compare every Sunday, a 0.5% deep sample every day.
@@ -30,6 +31,8 @@ export async function scheduledScrub(env: Env, cron: string): Promise<number> {
   const day = new Date().toISOString().slice(0, 10);
   for (const tenantId of tenants) {
     await env.SCRUB.create({ id: `${tenantId}-${kind}-${day}`, params: { tenantId, kind } }).catch(() => undefined);
+    // It looks by itself once it was ever woken; this is for a tenant from before there was one.
+    await wakeKeeper(env.STORAGE_HUB_WORKER, tenantId, `scrub_${tenantId}_${day}`);
   }
   return tenants.length;
 }

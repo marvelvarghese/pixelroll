@@ -148,7 +148,7 @@ describe("a connection that loses its access", () => {
   it("trips, shows it, and reads fall back to another copy", async () => {
     const { env, call, con } = await world();
     Object.assign(env, { CONNECTION_GOVERNOR: objects((storage) => new ConnectionGovernor({ storage } as never, env as never) as never).ns });
-    const second = ((await (await call("/storage/connections", "POST", { provider: "s3-compatible", label: "R2", credentials: { endpoint: "https://acc.r2.cloudflarestorage.com", bucket: "photos", accessKeyId: "AKIAGOOD", secretAccessKey: "secret-secret" } })).json()) as { data: StorageConnection }).data;
+    const second = ((await (await call("/storage/connections", "POST", { provider: "s3-compatible", label: "R2", rootPath: "other", credentials: { endpoint: "https://acc.r2.cloudflarestorage.com", bucket: "photos", accessKeyId: "AKIAGOOD", secretAccessKey: "secret-secret" } })).json()) as { data: StorageConnection }).data;
     s3.objects.set("pixelroll/a.jpg", { body: new Uint8Array([7]), etag: "e", meta: {}, at: 0 });
     const tenant = (await env.DB_CONTROL.prepare("SELECT id FROM photos_tenant").first<{ id: string }>())!.id;
     const bucketHosts: string[] = [];

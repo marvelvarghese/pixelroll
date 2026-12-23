@@ -7,11 +7,12 @@ import type { Env } from "./env.js";
 import { breakerChanged, saveHealth } from "./health.js";
 import { indexer } from "./file-indexer.js";
 import { errorResponse, successResponse } from "./http.js";
+import { wakeKeeper } from "./keeper.js";
 import { manifest, type StorageManifest } from "./manifests.js";
 import { governorOf } from "./objects.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { probeConnection } from "./probe.js";
-import { DEFAULT_POOL } from "./store.js";
+import { DEFAULT_POOL } from "./placement.js";
 
 // What an owner or admin does to a connection that exists (PXH-10): change its
 // settings, pause it, give it a new credential, drain it, remove it.
@@ -126,6 +127,8 @@ async function change(request: Request, env: Env, ctx: TenantContext, row: Conne
     }
     await audit(env, ctx, "storage.connection.updated", row, `Storage connection "${row.label}" changed`, { actor, requestId, payload: { changed } });
   }
+  // What it is for, or whether it takes files, decides where every photo's copies belong.
+  if (["role", "state", "mode", "cap_bytes", "failure_domain"].some((k) => k in patch)) await wakeKeeper(env, ctx.tenantId, { survey: "connection_changed" });
   // Nobody checked it while it was paused. What is found shows in its health;
   // it is resumed either way.
   if (row.state === "paused" && patch.state === "active") {
@@ -143,6 +146,7 @@ async function remove(env: Env, ctx: TenantContext, org: string, row: Connection
     return errorResponse("policy_invalid", "Make another connection primary first", 409, requestId);
   }
   await scope.update("storage_connection", { id: row.id }, { state: "removed", updated_at: Date.now() });
+  await scope.delete("storage_pool_member", { connection_id: row.id });
   await revokeCredential(env.INTEGRATIONS_WORKER, org, row.integration_ref, requestId).catch(() => undefined);
   await indexer(env, ctx, row.id, { op: "stop" });
   // Nobody is to be written to about a connection that is gone.
@@ -165,6 +169,7 @@ export async function handleDrain(env: Env, org: string, connectionId: string, a
     await controlScope(env, ctx).update("storage_connection", { id: connectionId }, { state: "draining", updated_at: Date.now() });
     await audit(env, ctx, "storage.connection.updated", row, `Storage connection "${row.label}" is being drained`, { actor, requestId, payload: { changed: ["state"], state: "draining" } });
   }
+  await wakeKeeper(env, ctx.tenantId, { survey: "draining" });
   return successResponse(await detail(env, ctx, connectionId), requestId, 202);
 }
 

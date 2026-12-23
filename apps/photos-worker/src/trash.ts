@@ -100,7 +100,7 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, rows: S
     s.deleteStatement("photos_replica", { asset_id: ids }),
     ...(await leaving(s, ids.in, now)),
     s.updateStatement("photos_asset_media", { motion_asset_id: ids }, { motion_asset_id: null }),
-    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_media", "photos_job"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
+    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_media", "photos_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
     s.deleteStatement("photos_asset", { id: ids }),
     ...recounts(s, all),
     ...assetChanges(s, all, now, "delete"),
@@ -120,7 +120,8 @@ export async function deleteFiles(env: Env, ctx: TenantContext, s: IndexScope, m
   const work = async () => {
     for (let f = queue.shift(); f; f = queue.shift()) {
       try {
-        await deleteObject(hub, ctx.tenantId, f.connection_id, f.path, f.size_bytes, requestId);
+        // A name can be taken again. What a photo now counts on is not deleted for an older one.
+        if ((await s.count("photos_replica", { connection_id: f.connection_id, path: f.path })) === 0) await deleteObject(hub, ctx.tenantId, f.connection_id, f.path, f.size_bytes, requestId);
         done.push(f.id);
       } catch (err) {
         const code = err instanceof StorageCallError ? err.code : "upstream_error";

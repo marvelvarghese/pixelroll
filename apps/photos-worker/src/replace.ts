@@ -9,6 +9,7 @@ import { startPipeline } from "./jobs.js";
 import { open } from "./open.js";
 import { originalKey } from "./original-key.js";
 import { PIPELINE } from "./pipeline.js";
+import { askKeeper, short } from "./placement.js";
 import { sha } from "./store-asset.js";
 import { StorageCallError, storeOriginal, type StoreResult } from "./storage-client.js";
 import { deleteFiles, fileDeletes, mayErase, type Wait } from "./trash.js";
@@ -45,9 +46,11 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   const now = Date.now();
   // A name of its own: the old file stays whole until the new one counts.
   const key = originalKey(assetId, row.taken_at, mime).replace(assetId, `${assetId}-${now.toString(36)}`);
+  const kind = isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : row.kind === "live" ? "live" : "image";
+  const albums = await s.select<{ album_id: string }>("photos_album_asset", { asset_id: assetId }, { columns: ["album_id"] });
   let stored: StoreResult;
   try {
-    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, requestId);
+    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, { libraryId: row.library_id, kind, mime, ownerId: row.owner_id, takenAt: row.taken_at, favourite: row.favourite === 1, albumIds: albums.map((a) => a.album_id) }, requestId);
   } catch (err) {
     if (err instanceof StorageCallError) return errorResponse(err.code, "Storage did not take the file", err.status, requestId);
     throw err;
@@ -60,7 +63,7 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
     await s.atomically([
       s.deleteStatement("photos_replica", { id: { in: old.map((r) => r.id) } }),
       s.updateStatement("photos_asset", { id: assetId }, {
-        checksum_sha1: sha1, mime, kind: isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : row.kind === "live" ? "live" : "image", size_bytes: bytes.byteLength, original_name: name,
+        checksum_sha1: sha1, mime, kind, size_bytes: bytes.byteLength, original_name: name,
         width: null, height: null, duration_ms: null, replica_state: verified >= stored.wanted ? "ok" : verified === 1 ? "last_copy" : "under", pipeline_state: "pending", updated_at: now,
       }),
       ...stored.copies.map((c) =>
@@ -70,6 +73,9 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
         }),
       ),
       s.upsertStatement("photos_job", ["asset_id", "kind"], { asset_id: assetId, kind: PIPELINE, library_id: row.library_id, state: "pending", attempts: 0, reason: null, updated_at: now }),
+      // What was asked for the old file is off; what the new one lacks is asked for.
+      s.deleteStatement("photos_repair", { asset_id: assetId }),
+      ...short(s, row, stored, now),
       ...fileDeletes(s, old, now),
       change(s, "asset", assetId, "upsert", now, row.library_id),
     ]);
@@ -80,6 +86,7 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
     throw err;
   }
   await startPipeline(env, ctx.tenantId, assetId, now);
+  if (verified < stored.wanted) await askKeeper(env, ctx, requestId);
   wait(deleteFiles(env, ctx, s, 10, requestId));
   const [asset] = await assetViews(s, (await s.select<AssetRow>("photos_asset", { id: assetId })), o.viewer);
   return successResponse({ asset: { ...asset!, copies: { verified, wanted: stored.wanted } }, duplicate: false, failed: stored.failed } satisfies UploadedAsset, requestId);

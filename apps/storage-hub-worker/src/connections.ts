@@ -7,10 +7,12 @@ import type { Env } from "./env.js";
 import { saveHealth } from "./health.js";
 import { indexer } from "./file-indexer.js";
 import { errorResponse, successResponse } from "./http.js";
+import { wakeKeeper } from "./keeper.js";
 import { overLimit } from "./limits.js";
 import { manifest, MANIFESTS } from "./manifests.js";
+import { connectionAdapter } from "./objects.js";
 import { ledgerFor } from "./pool-ledger.js";
-import { DEFAULT_POOL } from "./store.js";
+import { DEFAULT_POOL } from "./placement.js";
 
 // Storage connections (design §2.2, §3; PX-16): list and add. Adding one
 // proves it works: a small file is written and deleted before the row exists.
@@ -126,6 +128,17 @@ export function fail(err: unknown, requestId: string): Response {
   return errorResponse("connection_check_failed", `The connection did not accept a test file: ${err instanceof Error ? err.message : String(err)}`, 422, requestId);
 }
 
+/**
+ * The connection that sees a file just written through a new one: they are one
+ * folder, whatever their addresses say (a bucket can have several names). Copies
+ * on both would be one copy. One that does not answer now is passed over.
+ */
+async function sharing(env: Env, ctx: TenantContext, mark: string, requestId: string): Promise<string | null> {
+  const rows = await controlScope(env, ctx).select<ConnectionRow>("storage_connection", { state: { not: "removed" }, breaker: { not: "open" } });
+  const seen = await Promise.all(rows.map(async (r) => ((await (await connectionAdapter(env, ctx, r.id, requestId)).adapter.find(mark).catch(() => null)) ? r.label : null)).map((p) => p.catch(() => null)));
+  return seen.find((l) => l !== null) ?? null;
+}
+
 export async function handleConnections(request: Request, env: Env, org: string, actor: Actor, requestId: string): Promise<Response> {
   const actorId = actor.id;
   const ctx = await tenant(env, org, actorId, requestId);
@@ -186,8 +199,11 @@ export async function handleConnections(request: Request, env: Env, org: string,
     // Prove it: write and delete a small file.
     const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);
     const adapter = adapterForRow(minted, { id: label, provider: m.id, root_path: rootPath });
-    const probe = await adapter.put(CHECK_KEY, new TextEncoder().encode(`pixelroll ${new Date().toISOString()}`), "text/plain");
+    const mark = `${CHECK_KEY}-${crypto.randomUUID()}`;
+    const probe = await adapter.put(mark, new TextEncoder().encode(`pixelroll ${new Date().toISOString()}`), "text/plain");
+    const same = await sharing(env, ctx, mark, requestId);
     await adapter.delete(probe.path);
+    if (same) throw new CustodyError(409, "same_place", `That is the folder "${same}" already uses. Two connections to one folder keep one copy, not two`);
   } catch (err) {
     // A credential stored for a connection that never came to be is revoked,
     // not left in custody. (A Drive grant is revoked too: the user reconnects.)
@@ -216,5 +232,7 @@ export async function handleConnections(request: Request, env: Env, org: string,
   await indexer(env, ctx, id, { op: "ensure" });
   const row = (await scope.first<ConnectionRow>("storage_connection", { id }))!;
   await audit(env, ctx, "storage.connection.created", row, `Storage connection "${row.label}" added`, { actor, requestId, payload: { role: row.role } });
+  // A backup keeps a copy of every photo, the ones that are here already included.
+  await wakeKeeper(env, ctx.tenantId, { survey: "connection_added" });
   return successResponse(toWire(row, await healthOf(env, ctx, id)), requestId, 201);
 }
