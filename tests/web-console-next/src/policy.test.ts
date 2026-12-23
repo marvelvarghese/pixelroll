@@ -1,5 +1,5 @@
 import type { PolicyRule } from "@saas/contracts/placement";
-import { FIELDS, formOf, locksOfPool, locksToAccept, newRule, PRESETS, presetRules, ruleText, rulesOf, serverProblems, warningText, type Field } from "@web-console-next/components/photos/policy";
+import { FIELDS, formOf, locksToAccept, newRule, PRESETS, presetRules, ruleText, rulesOf, serverProblems, warningText, type Field } from "@web-console-next/components/photos/policy";
 import { parsePolicy } from "../../../packages/placement/src/policy";
 
 const ulid = (n: number) => String(n).padStart(26, "0");
@@ -116,16 +116,6 @@ describe("locks and pieces", () => {
     expect(asked(was.rules, true)).toBe(1);
     expect(asked([other!, locked(30, "governance")])).toBe(0);
   });
-  it("so is a pool such a lock is in, when what is in it changes", () => {
-    const pool = { id: POOLS[0]!, name: "Ours", strategy: "rendezvous" as const, connectionIds: ["b", "a"], createdAt: "" };
-    const at = (id: string, next: Partial<typeof pool>, mode: "compliance" | "governance" = "compliance") => locksOfPool([{ rules: [locked(30, mode)] }], { ...pool, id }, { ...pool, ...next }).length;
-    expect(at(pool.id, { connectionIds: ["a", "b", "c"] })).toBe(1);
-    expect(at(pool.id, { strategy: "fill" as never })).toBe(1);
-    expect(at(pool.id, { name: "Mine", connectionIds: ["a", "b"] })).toBe(0);
-    expect(at(POOLS[1]!, { connectionIds: ["c"] })).toBe(0);
-    expect(at(pool.id, { connectionIds: ["c"] }, "governance")).toBe(0);
-  });
-
   it("are said in the sentence", () => {
     const names = { pool: (id: string) => (id === POOLS[0] ? "Ours" : "Off site"), album: () => "", person: () => "" };
     expect(ruleText(locked(30), names)).toBe("Every photo: 1 copy in Ours. The copy in Ours is locked for 30 days, and nobody can take that back.");

@@ -20,7 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { HardLockDialog } from "@/components/photos/hard-lock-dialog";
 import { Field, LoadError, Meter, Notice, PageHeader, SectionTabs } from "@/components/photos/page-parts";
 import { connectionStatus, photosErrorMessage, spaceOf } from "@/components/photos/photos";
-import { locksOfPool, type HardLock } from "@/components/photos/policy";
+import { hardLocks, type HardLock } from "@/components/photos/policy";
 import { canManage } from "@/components/photos/problems";
 import { useConnections, usePools, useRebalances, useStorageAction } from "@/components/photos/storage-data";
 import { STRATEGIES, poolForm, poolProblems, poolSpace, rebalanceText, storageTabs, type PoolForm } from "@/components/photos/storage";
@@ -41,7 +41,6 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
   /** The pool being changed; "new" for one that is made. */
   const [editing, setEditing] = React.useState<StoragePool | "new" | null>(null);
   const [asking, setAsking] = React.useState<{ what: "delete" | "rebalance"; pool: StoragePool } | null>(null);
-  const [checking, setChecking] = React.useState(false);
   /** The locks a changed pool brings to other storage, until a person has answered. */
   const [locking, setLocking] = React.useState<{ locks: HardLock[]; answer: (yes: boolean) => void } | null>(null);
   const cons = connections.data;
@@ -56,17 +55,19 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
     const same = (a: string[], b: string[]) => [...a].sort().join() === [...b].sort().join();
     const patch = { ...(input.name === editing.name ? {} : { name: input.name }), ...(input.strategy === editing.strategy ? {} : { strategy: input.strategy }), ...(same(input.connectionIds, editing.connectionIds) ? {} : { connectionIds: input.connectionIds }) };
     if (Object.keys(patch).length === 0) return true;
-    setChecking(true);
-    const now = await wrap(() => Promise.all([client.storagePlacement.policies(orgId), client.storagePlacement.pools(orgId)]));
-    setChecking(false);
-    if (!now.ok) {
-      setProblem({ code: now.error.code, text: photosErrorMessage(now.error.code, "The policies that use this pool could not be read. Try again in a moment.") });
-      return false;
+    const send = (accepted: boolean) => run(() => client.storagePlacement.updatePool(orgId, editing.id, { ...patch, ...(accepted ? { acceptCompliance: true } : {}) }), (p) => `${p.name} is saved.`);
+    let r = await send(false);
+    if (!r.ok && r.error.code === "confirmation_required") {
+      const now = await wrap(() => client.storagePlacement.policies(orgId));
+      if (!now.ok) {
+        setProblem({ code: now.error.code, text: photosErrorMessage(now.error.code, "The policies that use this pool could not be read. Try again in a moment.") });
+        return false;
+      }
+      setProblem(null);
+      const locks = now.data.flatMap((p) => hardLocks(p.rules)).filter((x) => x.lock.pool === editing.id);
+      if (!(await new Promise<boolean>((answer) => setLocking({ locks, answer })))) return false;
+      r = await send(true);
     }
-    const pool = now.data[1].find((p) => p.id === editing.id) ?? editing;
-    const locks = locksOfPool(now.data[0], pool, { ...pool, ...patch });
-    if (locks.length && !(await new Promise<boolean>((answer) => setLocking({ locks, answer })))) return false;
-    const r = await run(() => client.storagePlacement.updatePool(orgId, editing.id, patch), (p) => `${p.name} is saved.`);
     return r.ok;
   };
 
@@ -129,7 +130,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
         onCancel={(r) => run(() => client.storagePlacement.cancelRebalance(orgId, r.id), "Stopped. Copies that had not begun to move stay where they are.")}
       />
 
-      {editing !== null && cons && <PoolDialog key={editing === "new" ? "new" : editing.id} pool={editing === "new" ? null : editing} connections={cons} busy={busy || checking} problem={problem?.text ?? null} onClose={() => setEditing(null)} onSave={save} />}
+      {editing !== null && cons && <PoolDialog key={editing === "new" ? "new" : editing.id} pool={editing === "new" ? null : editing} connections={cons} busy={busy} problem={problem?.text ?? null} onClose={() => setEditing(null)} onSave={save} />}
       <HardLockDialog
         orgId={orgId}
         locks={locking?.locks ?? null}

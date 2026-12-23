@@ -96,6 +96,15 @@ export interface LibraryEncryption {
   wrappedKey: string;
 }
 
+/** PATCH …/photos/libraries/{lib}, by its owner. */
+export interface UpdateLibraryInput {
+  name?: string;
+  /** Which storage policy its photos follow; null: the workspace's default. */
+  policyId?: string | null;
+  /** Needed when the library comes under a policy with a `compliance` lock (`confirmation_required`): nobody can delete those photos before their days are over. */
+  acceptCompliance?: boolean;
+}
+
 /** POST …/photos/libraries: another library of one's own; with `encryption`, an encrypted one from the start. */
 export interface CreateLibraryInput {
   name: string;

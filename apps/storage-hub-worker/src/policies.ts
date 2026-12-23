@@ -23,6 +23,11 @@ import { groupsFor, layoutOf, parsePolicy, warnings, type Layout, type PolicyRul
 // A change is written over the old rules, with a higher version. Photos already
 // stored are looked at again: copies a rule now asks for are made; copies it no
 // longer asks for stay until a rebalance.
+//
+// Rules that lock with `compliance` need `acceptCompliance: true` each time they
+// come to count for more photos: when they are written, when their policy becomes
+// the default, when a library is given it (photos-worker), and when the pool they
+// lock in changes (pools.ts).
 
 export const POLICIES_RE = /^\/v1\/organizations\/([^/]+)\/storage\/policies$/;
 export const POLICY_RE = /^\/v1\/organizations\/([^/]+)\/storage\/policies\/(plc_[0-9A-HJKMNP-TV-Z]{26})$/;
@@ -76,6 +81,13 @@ async function lockRefused(env: Env, ctx: TenantContext, policy: PolicyRules, la
   return null;
 }
 
+/** The policy that was the default is so no more, and whoever has it open is to notice. */
+async function noLongerDefault(scope: ReturnType<typeof controlScope>, id: string | null): Promise<void> {
+  const was = id === null ? null : await scope.first<{ version: number }>("storage_policy", { id }, { columns: ["version"] });
+  // Changed at this very moment by somebody else: then its version went up already.
+  if (was) await scope.update("storage_policy", { id: id!, version: was.version }, { version: was.version + 1 });
+}
+
 export async function handlePolicies(request: Request, env: Env, org: string, actor: Actor, requestId: string): Promise<Response> {
   const ctx = await tenant(env, org, actor.id, requestId);
   if (ctx instanceof Response) return ctx;
@@ -100,6 +112,7 @@ export async function handlePolicies(request: Request, env: Env, org: string, ac
     scope.insertStatement("storage_policy", { id, name, rules: JSON.stringify(read.policy), created_at: now }),
     ...(b.isDefault ? [scope.upsertStatement("storage_setting", ["tenant_id"], { default_policy_id: id, updated_at: now })] : []),
   ]);
+  if (b.isDefault) await noLongerDefault(scope, layout.defaultPolicyId);
   await audit(env, ctx, "storage.policy.updated", { kind: "storage_policy", id, label: name }, `Storage policy "${name}" added`, { actor, requestId, payload: { version: 1, isDefault: b.isDefault === true } });
   if (b.isDefault) await wakeKeeper(env, ctx.tenantId, { survey: "policy_changed" });
   return successResponse(wire((await scope.first<PolicyRow>("storage_policy", { id }))!, await layoutOf(env, ctx)), requestId, 201);
@@ -130,20 +143,24 @@ export async function handlePolicy(request: Request, env: Env, org: string, id: 
     patch.name = name;
   }
   if (b.isDefault !== undefined && typeof b.isDefault !== "boolean") return errorResponse("validation_failed", "isDefault: true or false", 400, requestId);
+  const wasDefault = layout.defaultPolicyId === id;
+  const defaults = b.isDefault === true && !wasDefault ? id : b.isDefault === false && wasDefault ? null : undefined;
+  let rules: PolicyRules | null = null;
   if (b.rules !== undefined) {
     const read = parsePolicy({ rules: b.rules }, layout.pools);
     if ("problems" in read) return invalidRules(read.problems, requestId);
-    const refused = await lockRefused(env, ctx, read.policy, layout, b.acceptCompliance, requestId);
-    if (refused) return refused;
-    patch.rules = JSON.stringify(read.policy);
-  }
+    rules = read.policy;
+    patch.rules = JSON.stringify(rules);
+  } else if (defaults === id) rules = JSON.parse(row.rules) as PolicyRules; // They come to count for every library that names no policy.
+  const refused = rules && (await lockRefused(env, ctx, rules, layout, b.acceptCompliance, requestId));
+  if (refused) return refused;
   const stale = () => errorResponse("conflict", "This policy was changed meanwhile; look at it again", 409, requestId, { version: row.version });
   if (b.version !== undefined && b.version !== row.version) return stale();
   const now = Date.now();
-  if (Object.keys(patch).length && (await scope.update("storage_policy", { id, version: row.version }, { ...patch, version: row.version + 1 })) === 0) return stale();
-  const wasDefault = layout.defaultPolicyId === id;
-  const defaults = b.isDefault === true && !wasDefault ? id : b.isDefault === false && wasDefault ? null : undefined;
+  // Being the default is part of what was read, so it raises the version too.
+  if ((Object.keys(patch).length || defaults !== undefined) && (await scope.update("storage_policy", { id, version: row.version }, { ...patch, version: row.version + 1 })) === 0) return stale();
   if (defaults !== undefined) await scope.atomically([scope.upsertStatement("storage_setting", ["tenant_id"], { default_policy_id: defaults, updated_at: now })]);
+  if (defaults === id) await noLongerDefault(scope, layout.defaultPolicyId);
   if (Object.keys(patch).length || defaults !== undefined) {
     await audit(env, ctx, "storage.policy.updated", subject, `Storage policy "${row.name}" changed`, { actor, requestId, payload: { changed: Object.keys(patch), ...(defaults === undefined ? {} : { isDefault: defaults !== null }) } });
     if (defaults !== undefined || (patch.rules && (await inUse()))) await wakeKeeper(env, ctx.tenantId, { survey: "policy_changed" });

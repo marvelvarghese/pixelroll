@@ -226,6 +226,10 @@ test("the ways around a policy that bring photos to such a lock ask too", async 
   await ask.getByRole("button", { name: "Cancel" }).click();
   await ask.waitFor({ state: "detached" });
   assert.equal((await mine()).policyId, free.id);
+  // The server asks it of everybody, not only of who uses these pages.
+  const bare = await fetch(`${API}/v1/organizations/${ORG}/photos/libraries/${(await mine()).id}`, { method: "PATCH", headers: { authorization: "Bearer usr_owner", "content-type": "application/json" }, body: JSON.stringify({ policyId: locked.id }) });
+  assert.deepEqual([bare.status, (await bare.json()).error.code], [409, "confirmation_required"]);
+  assert.equal((await mine()).policyId, free.id);
   await choose(page, "Policy", locked.name);
   await ask.getByRole("button", { name: "Lock them" }).click();
   await page.getByText(/^Saved\./).first().waitFor();
@@ -241,6 +245,8 @@ test("the ways around a policy that bring photos to such a lock ask too", async 
   await ask.getByRole("button", { name: "Cancel" }).click();
   await ask.waitFor({ state: "detached" });
   assert.deepEqual(await pool(), was);
+  const direct = await fetch(`${API}/v1/organizations/${ORG}/storage/pools/${was.id}`, { method: "PATCH", headers: { authorization: "Bearer usr_owner", "content-type": "application/json" }, body: JSON.stringify({ connectionIds: was.connectionIds.slice(1) }) });
+  assert.deepEqual([direct.status, (await direct.json()).error.code], [409, "confirmation_required"]);
   await edit.getByRole("button", { name: "Save" }).click();
   await ask.getByRole("button", { name: "Lock them" }).click();
   await edit.waitFor({ state: "detached" });
@@ -250,7 +256,7 @@ test("the ways around a policy that bring photos to such a lock ask too", async 
   const [out] = (await pool()).connectionIds;
   await page.reload();
   await page.getByRole("button", { name: `Edit ${was.name}` }).click();
-  await send("PATCH", `/storage/pools/${was.id}`, { connectionIds: was.connectionIds.filter((c) => c !== out) });
+  await send("PATCH", `/storage/pools/${was.id}`, { connectionIds: was.connectionIds.filter((c) => c !== out), acceptCompliance: true });
   await edit.getByLabel("Name").fill("Renamed");
   await edit.getByRole("button", { name: "Save" }).click();
   await edit.waitFor({ state: "detached" });

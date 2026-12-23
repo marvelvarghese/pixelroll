@@ -211,10 +211,6 @@ export const hardLocks = (rules: PolicyRule[]): HardLock[] => rules.filter((r): 
 export const locksToAccept = (now: { rules: PolicyRule[]; isDefault: boolean }, before: { rules: PolicyRule[]; isDefault: boolean } | null): HardLock[] =>
   before && before.isDefault === now.isDefault && sameRules(now.rules, before.rules) ? [] : hardLocks(now.rules);
 
-/** The locks nobody can take off whose copies a changed pool would put somewhere else. */
-export const locksOfPool = (policies: { rules: PolicyRule[] }[], pool: StoragePool, next: { strategy: string; connectionIds: string[] }): HardLock[] =>
-  next.strategy === pool.strategy && [...next.connectionIds].sort().join() === [...pool.connectionIds].sort().join() ? [] : policies.flatMap((p) => hardLocks(p.rules)).filter((r) => r.lock.pool === pool.id);
-
 export interface Preset {
   id: "one" | "two" | "three";
   label: string;

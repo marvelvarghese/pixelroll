@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import type { PhotosLibrary } from "@saas/contracts/photos";
+import type { PhotosLibrary, UpdateLibraryInput } from "@saas/contracts/photos";
 import { OrgScope } from "@/components/shell/org-scope";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -60,22 +60,20 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
   React.useEffect(() => setName(library.name), [library.name]);
   const fallback = policies.data?.find((p) => p.isDefault);
   const followed = library.policyId ? policies.data?.find((p) => p.id === library.policyId) : fallback;
-  const [looking, setLooking] = React.useState(false);
-  const change = async (patch: { name?: string; policyId?: string | null }, done: string) => {
+  const change = async (patch: UpdateLibraryInput, done: string): Promise<string | null> => {
     const r = await run(() => client.photos.updateLibrary(orgId, library.id, patch), done);
-    if (r.ok) await qc.invalidateQueries({ queryKey: photosKeys.tenant(orgId) });
+    if (!r.ok) return r.error.code;
+    await qc.invalidateQueries({ queryKey: photosKeys.tenant(orgId) });
+    return null;
   };
-  const follow = (policyId: string | null) => change({ policyId }, "Saved. Its photos are looked at again.");
-  const choose = async (policyId: string | null) => {
-    // As they are now: somebody may have added a lock since this page was opened.
-    setLooking(true);
+  /** The server says when a policy brings a lock nobody can take off: then the person is asked, and it is sent again with their yes. */
+  const follow = async (policyId: string | null, accepted = false) => {
+    const code = await change({ policyId, ...(accepted ? { acceptCompliance: true } : {}) }, "Saved. Its photos are looked at again.");
+    if (code !== "confirmation_required" || accepted) return;
     const now = await wrap(() => client.storagePlacement.policies(orgId));
-    setLooking(false);
     if (!now.ok) return setProblem({ code: now.error.code, text: photosErrorMessage(now.error.code, "The policies could not be read. Try again in a moment.") });
-    const next = now.data.find((p) => (policyId ? p.id === policyId : p.isDefault));
-    const locks = next && next.id !== followed?.id ? hardLocks(next.rules) : [];
-    if (locks.length) setLocking({ policyId, locks });
-    else void follow(policyId);
+    setProblem(null);
+    setLocking({ policyId, locks: hardLocks(now.data.find((p) => (policyId ? p.id === policyId : p.isDefault))?.rules ?? []) });
   };
   const uses = ai.data?.optedIn ? Object.values(ai.data.routes).filter((r) => r && r.length > 0).length : 0;
 
@@ -87,7 +85,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
         </Button>
       </PageHeader>
       {problem && <Notice tone="error">{problem.text}</Notice>}
-      <HardLockDialog orgId={orgId} locks={locking?.locks ?? null} onClose={() => setLocking(null)} onConfirm={() => (locking ? follow(locking.policyId) : undefined)} />
+      <HardLockDialog orgId={orgId} locks={locking?.locks ?? null} onClose={() => setLocking(null)} onConfirm={() => (locking ? follow(locking.policyId, true) : undefined)} />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className="space-y-6">
           {mine && (
@@ -125,7 +123,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
                   {mine ? (
                     <Field id="library-policy" label="Policy">
                       {(p) => (
-                        <Select value={library.policyId ?? DEFAULT} disabled={busy || looking} onValueChange={(v) => void choose(v === DEFAULT ? null : v)}>
+                        <Select value={library.policyId ?? DEFAULT} disabled={busy} onValueChange={(v) => void follow(v === DEFAULT ? null : v)}>
                           <SelectTrigger {...p}>
                             <SelectValue />
                           </SelectTrigger>

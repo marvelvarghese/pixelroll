@@ -197,3 +197,90 @@ describe("what a lock does not stop", () => {
     expect(await w.copies(id)).toHaveLength(1);
   });
 });
+
+describe("rules that lock for good are agreed to each time they come to count for more photos", () => {
+  const sorry = [409, "confirmation_required"];
+  /** A policy with a compliance lock that is not in use, and a second one with none. */
+  async function idle() {
+    const w = await vault(1, "compliance");
+    const id = await w.photo();
+    await w.settle();
+    const made = await data<StoragePolicy>(await w.save(w.lock, { isDefault: false, acceptCompliance: true }));
+    const plain = await data<StoragePolicy>(await w.save(null, { name: "Plain", isDefault: false }));
+    const count = async () => (await w.settle(), (await w.rows("SELECT id FROM photos_replica WHERE locked_until IS NOT NULL")).length);
+    const library = (body: unknown) => w.photos(`/libraries/${w.libraryId}`, { method: "PATCH", body: JSON.stringify(body) });
+    const policy = (p: StoragePolicy, body: unknown) => w.call(`/storage/policies/${p.id}`, "PATCH", body as Record<string, unknown>);
+    expect(await count()).toBe(0);
+    return { ...w, id, made, plain, count, library, set: policy };
+  }
+
+  it("by a library's owner, who gives it such a policy", async () => {
+    const w = await idle();
+    for (const more of [{}, { acceptCompliance: false }, { acceptCompliance: "yes" }]) expect(await errorCode(await w.library({ policyId: w.made.id, name: "New", ...more }))).toEqual(sorry);
+    // Nothing of a refused change is kept.
+    expect((await w.json<{ libraries: { name: string; policyId: string | null }[] }>("/tenants/current")).libraries[0]).toMatchObject({ name: "Photos", policyId: null });
+    expect(await w.count()).toBe(0);
+    expect((await w.library({ policyId: w.plain.id })).status).toBe(200);
+    expect((await w.library({ policyId: w.made.id, acceptCompliance: true })).status).toBe(200);
+    expect(await w.count()).toBe(1);
+    // It follows it already.
+    expect((await w.library({ policyId: w.made.id, name: "Ours" })).status).toBe(200);
+  });
+
+  it("by a library's owner, who goes back to a default that locks", async () => {
+    const w = await idle();
+    expect((await w.library({ policyId: w.plain.id })).status).toBe(200);
+    expect((await w.set(w.made, { isDefault: true, acceptCompliance: true })).status).toBe(200);
+    expect(await errorCode(await w.library({ policyId: null }))).toEqual(sorry);
+    expect(await w.count()).toBe(0);
+    expect((await w.library({ policyId: null, acceptCompliance: true })).status).toBe(200);
+    expect(await w.count()).toBe(1);
+    // By name or as the default, it is the same policy.
+    expect((await w.library({ policyId: w.made.id })).status).toBe(200);
+  });
+
+  it("by who makes such a policy the default, without sending its rules", async () => {
+    const w = await idle();
+    expect(await errorCode(await w.set(w.made, { isDefault: true }))).toEqual(sorry);
+    expect(await errorCode(await w.set(w.made, { isDefault: true, name: "X" }))).toEqual(sorry);
+    expect((await data<StoragePolicy>(await w.call(`/storage/policies/${w.made.id}`)))).toMatchObject({ isDefault: false, name: "V", version: 1 });
+    expect(await w.count()).toBe(0);
+    expect((await w.set(w.made, { isDefault: true, acceptCompliance: true })).status).toBe(200);
+    expect(await w.count()).toBe(1);
+    // What adds no photo to it asks nothing.
+    for (const body of [{ isDefault: true }, { name: "Y" }, { isDefault: false }]) expect((await w.set(w.made, body)).status).toBe(200);
+  });
+
+  it("a policy whose buckets cannot lock any more does not become the default", async () => {
+    const w = await idle();
+    expect((await w.call(`/storage/pools/${w.b}`, "PATCH", { connectionIds: [w.own.id], acceptCompliance: true })).status).toBe(200);
+    expect(await errorCode(await w.set(w.made, { isDefault: true, acceptCompliance: true }))).toEqual([400, "policy_invalid"]);
+  });
+
+  it("by who changes the pool they lock in", async () => {
+    const w = await idle();
+    w.locks.add("next");
+    const next = await w.bucket("next", "backup");
+    const pool = (id: string, body: Record<string, unknown>) => w.call(`/storage/pools/${id}`, "PATCH", body);
+    const members = async () => (await data<StoragePool>(await w.call(`/storage/pools/${w.b}`))).connectionIds;
+    for (const body of [{ connectionIds: [w.safe.id, next.id] }, { connectionIds: [next.id] }, { strategy: "priority_fill" }]) {
+      const res = await pool(w.b, body);
+      expect(((await res.clone().json()) as { error: { details: unknown } }).error.details).toEqual({ policies: [{ id: w.made.id, name: "V" }] });
+      expect(await errorCode(res)).toEqual(sorry);
+    }
+    expect(await members()).toEqual([w.safe.id]);
+    // Its name, and what it is already, change nothing; nor does a pool they do not lock in.
+    expect((await pool(w.b, { name: "Safe", connectionIds: [w.safe.id], strategy: "rendezvous" })).status).toBe(200);
+    expect((await pool(w.a, { connectionIds: [w.own.id, next.id] })).status).toBe(200);
+    expect((await pool(w.b, { connectionIds: [w.safe.id, next.id], acceptCompliance: true })).status).toBe(200);
+    expect(await members()).toHaveLength(2);
+  });
+
+  it("a lock that can be taken off needs none of it", async () => {
+    const w = await vault(1, "governance");
+    const p = await data<StoragePolicy>(await w.save(w.lock, { isDefault: false }));
+    expect((await w.photos(`/libraries/${w.libraryId}`, { method: "PATCH", body: JSON.stringify({ policyId: p.id }) })).status).toBe(200);
+    expect((await w.call(`/storage/policies/${p.id}`, "PATCH", { isDefault: true })).status).toBe(200);
+    expect((await w.call(`/storage/pools/${w.b}`, "PATCH", { strategy: "balance" })).status).toBe(200);
+  });
+});

@@ -21,7 +21,7 @@ export function HardLockDialog({ orgId, locks, onClose, onConfirm }: { orgId: st
               {ruleText(l, names)} One that is locked today cannot be deleted before {dayHere(new Date(Date.now() + l.lock.days * 86_400_000).toISOString())}.
             </span>
           ))}
-          <span className="block">This is also for photos you have already. The first rule that fits a photo decides. You and PixelRoll included, nobody can end a lock, and deleting the policy does not end it. The space has to be paid for until then, for photos you delete too.</span>
+          <span className="block">This is also for photos you have already, and for those that come to fit later: added to an album or a library that follows this, or marked as a favourite. Nobody is asked then. The first rule that fits a photo decides. You and PixelRoll included, nobody can end a lock, and deleting the policy does not end it. The space has to be paid for until then, for photos you delete too.</span>
         </span>
       }
       confirmLabel="Lock them"
