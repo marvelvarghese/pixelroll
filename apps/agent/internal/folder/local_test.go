@@ -31,8 +31,10 @@ func (d folding) there(name string) bool { _, ok := d.entry(name); return ok }
 func (d folding) same(a, b string) bool {
 	x, ok := d.entry(a)
 	y, ok2 := d.entry(b)
-	return strings.EqualFold(a, b) || (ok && ok2 && d[x] == d[y])
+	return ok && ok2 && d[x] == d[y]
 }
+
+func (d folding) sameFolder(a, b string) (bool, error) { return strings.EqualFold(a, b), nil }
 
 func (d folding) link(from, to string) error {
 	n, ok := d.entry(from)
@@ -107,6 +109,49 @@ func TestRenameOnADiskThatIgnoresCase(t *testing.T) {
 		}
 	}
 }
+
+// One folder under two names: a move from one to the other moves nothing, and loses nothing.
+func TestMoveWithinALinkedFolder(t *testing.T) {
+	for name, c := range map[string]struct{ link, to, from, dest string }{
+		"a link":                    {"b", "a", "a/x.jpg", "b/x.jpg"},
+		"a link, the other way":     {"b", "a", "b/x.jpg", "a/x.jpg"},
+		"a link higher up":          {"b", "a", "a/sub/x.jpg", "b/sub/x.jpg"},
+		"a link to a folder in one": {"b", "a/sub", "a/sub/x.jpg", "b/x.jpg"},
+		"a link, and a new name":    {"b", "a", "a/x.jpg", "b/y.jpg"},
+	} {
+		dir := t.TempDir()
+		f := opened(t, config.Folder{Name: "nas", Kind: config.Local, Path: dir})
+		put(t, f, "a/sub/keep", []byte("k"))
+		put(t, f, "a/x.jpg", []byte("one"))
+		put(t, f, "a/sub/x.jpg", []byte("one"))
+		if err := os.Symlink(filepath.FromSlash(c.to), filepath.Join(dir, c.link)); err != nil {
+			t.Skip(err)
+		}
+		_, err := f.Move(ctx, c.from, c.dest)
+		if got := string(read(t, f, c.dest)); err != nil || got != "one" || len(onDisk(dir)) != 4 {
+			t.Error(name, err, got, onDisk(dir))
+		}
+	}
+}
+
+// Two entries for one file, in folders that are truly two, are a move that was cut off.
+func TestRenameRemovesOnlyOnProof(t *testing.T) {
+	d := unsure{folding{"a/x": 1, "b/x": 1}}
+	if err := rename(d, "a/x", "b/x", false); err == nil || len(d.folding) != 2 {
+		t.Error(err, d.folding)
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "a"), []byte("one"), 0o644)
+	os.WriteFile(filepath.Join(dir, "b"), []byte("another"), 0o644)
+	if err := newLocal(dir).Rename(ctx, "a", "b", false); !errors.Is(err, fs.ErrExist) || len(onDisk(dir)) != 2 {
+		t.Error(err, onDisk(dir))
+	}
+}
+
+// unsure is a disk whose folders cannot be looked at.
+type unsure struct{ folding }
+
+func (unsure) sameFolder(string, string) (bool, error) { return false, fs.ErrPermission }
 
 // On a real disk that ignores case, where one is named:
 //
