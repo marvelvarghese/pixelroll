@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import type { PhotoUpload, StartedUpload, StorageConnection, UploadLinks } from "@saas/contracts/photos";
 import type { StoragePool } from "@saas/contracts/placement";
+import { contextForTenant } from "@saas/photos-db";
 import { sampleBytes } from "@saas/storage-adapters/conformance";
-import { groupsFor, MAX_ERASURE_BYTES, place } from "@storage-hub-worker/placement";
+import { groupsFor, layoutOf, MAX_ERASURE_BYTES, place } from "@storage-hub-worker/placement";
+import { removeCopy } from "@storage-hub-worker/removal";
+import type { CopyRow } from "@storage-hub-worker/survey";
 import { TransferQueue } from "@storage-hub-worker/transfer-queue";
 import { data, errorCode, pass, restoreGlobals } from "./hub-world";
 import { placementWorld } from "./placement-world";
@@ -337,4 +340,36 @@ it("leaves a file to the trash when its photo was deleted before the upload had 
   pass(8 * 24 * 60 * 60_000);
   await w.settle();
   expect([w.on("r2").filter((k) => k.endsWith(".mov")), w.ledger().used(r2)]).toEqual([[], 0]);
+});
+
+it("does not count the room of large copies that are put off", async () => {
+  const w = await placementWorld();
+  await w.bucket("r2", "primary");
+  for (let i = 0; i < 70; i++) await w.add(new TextEncoder().encode(`${"long ".repeat(200)}${i}`), "image/jpeg");
+  const small: string[] = [];
+  for (let i = 0; i < 5; i++) small.push(await w.photo());
+  TransferQueue.largeFrom = 900;
+  const b2 = await w.bucket("b2", "backup", { capBytes: 20_000 });
+  await w.settle();
+  for (const id of small) expect((await w.copies(id)).map((c) => c.connection_id)).toContain(b2.id);
+});
+
+it("reads the one copy that answers before another goes on the strength of it", async () => {
+  const w = await placementWorld();
+  const [a, b, c] = [await w.bucket("a", "primary"), await w.bucket("b", "backup"), await w.bucket("c", "backup")];
+  const id = await w.photo();
+  await w.settle();
+  expect(await w.copies(id)).toHaveLength(3);
+  // c holds other bytes under the checksum it had; b says nothing at the moment. One copy is enough, on either.
+  const [key] = w.originals("c");
+  const o = w.buckets.get("c.test")!.objects.get(key!)!;
+  w.buckets.get("c.test")!.objects.set(key!, { ...o, body: o.body.slice().reverse() });
+  w.buckets.get("b.test")!.down = true;
+  const ctx = (await contextForTenant(w.env as never, w.tenantId, "test"))!;
+  const layout = await layoutOf(w.env as never, ctx);
+  const [row] = await w.rows<CopyRow>("SELECT * FROM photos_replica WHERE asset_id = ? AND connection_id = ?", id, a.id);
+  const out = await removeCopy(w.env as never, ctx, layout, row!, row!.size_bytes, { groups: [{ from: [b.id, c.id], count: 1 }], spread: "provider" }, "test");
+  expect(out).toMatchObject({ done: false });
+  expect(w.originals("a")).toHaveLength(1);
+  expect((await w.copies(id)).map((r) => [r.connection_id, r.state]).sort()).toEqual([[a.id, "ok"], [b.id, "ok"], [c.id, "suspect"]].sort());
 });

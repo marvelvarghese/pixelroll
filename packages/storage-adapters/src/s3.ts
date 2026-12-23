@@ -456,7 +456,7 @@ export class S3Adapter implements StorageAdapter {
       if (!now || now.until < until - 1000) throw new AdapterError(this.provider, 502, "the lock is not on after it was set", { code: "unavailable" });
       return now;
     },
-    recover: async (path, providerChecksum) => {
+    recover: async (path, providerChecksum, opts = {}) => {
       const all = await this.versions(path);
       const at = all.findIndex((v) => !v.marker && v.etag === providerChecksum);
       if (at < 0) return false;
@@ -469,6 +469,7 @@ export class S3Adapter implements StorageAdapter {
         }
         return true;
       }
+      if (opts.deletedOnly) return false;
       // Written over: a copy of the old version goes on top. The new one is not locked yet.
       const res = await this.send("PUT", this.objectUrl(path), undefined, { "x-amz-copy-source": `/${uriEncode(this.cfg.bucket, false)}/${uriEncode(path, true)}?versionId=${uriEncode(all[at]!.id, false)}` });
       if (!res.ok) throw await this.failed("bring back a version", res);

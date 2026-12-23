@@ -143,8 +143,8 @@ export interface ObjectLock {
   get(path: string): Promise<{ until: number; mode: LockMode } | null>;
   /** Holds it until then at least, and returns what `get` now says. Cannot be shortened. */
   set(path: string, until: number, mode: LockMode): Promise<{ until: number; mode: LockMode }>;
-  /** Makes the version with this checksum the file again. False when there is no such version. */
-  recover(path: string, providerChecksum: string): Promise<boolean>;
+  /** Makes the version with this checksum the file again. False when there is no such version; with `deletedOnly`, also when another file was written over it. */
+  recover(path: string, providerChecksum: string, opts?: { deletedOnly?: boolean }): Promise<boolean>;
 }
 
 export interface StorageAdapter {

@@ -280,6 +280,8 @@ export class PlacementKeeper extends DurableObject<Env> {
       if (asked.length) {
         const slowOnes = asked.filter((a) => a.sizeBytes > TransferQueue.largeFrom).length;
         if (slowOnes && large >= LARGE.underWay + (l.original.e.held <= 1 ? LARGE.extra : 0)) {
+          // Not asked for after all: the room that copies() took for them is there still.
+          for (const x of asked) layout.conns.find((k) => k.id === x.to)!.usedBytes -= x.sizeBytes;
           later(id, WAIT.large);
           continue;
         }

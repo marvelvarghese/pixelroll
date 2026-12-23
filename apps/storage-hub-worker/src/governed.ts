@@ -137,7 +137,7 @@ export function governed(a: StorageAdapter, run: <T>(work: () => Promise<T>) => 
             enabled: () => run(() => a.lock!.enabled()),
             get: (path) => run(() => a.lock!.get(path)),
             set: (path, until, mode) => run(() => a.lock!.set(path, until, mode)),
-            recover: (path, checksum) => run(() => a.lock!.recover(path, checksum)),
+            recover: (path, checksum, opts) => run(() => a.lock!.recover(path, checksum, opts)),
           },
         }
       : {}),

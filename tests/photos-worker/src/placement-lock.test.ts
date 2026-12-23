@@ -11,6 +11,36 @@ afterEach(() => {
 });
 const DAY = 86_400_000;
 
+it.each([1, 5])("brings back the only copy, of %i GB, that was deleted at its provider, and believes it", async (gb) => {
+  const w = await placementWorld();
+  w.locks.add("vault");
+  const safe = await w.bucket("vault", "primary");
+  const pool = (await data<StoragePool>(await w.call("/storage/pools", "POST", { name: "V", connectionIds: [safe.id] }))).id;
+  expect((await w.call("/storage/policies", "POST", { name: "V", isDefault: true, rules: [{ match: { any: true }, copies: [{ pool, count: 1 }], lock: { pool, days: 90, mode: "governance" } }] })).status).toBe(201);
+  const id = await w.photo();
+  await w.settle();
+  const copy = (await w.copies(id))[0]!;
+  const size = gb * 1024 ** 3;
+  await w.rows("UPDATE photos_replica SET size_bytes = ? WHERE asset_id = ? RETURNING id", size, id);
+  await w.rows("UPDATE photos_asset SET size_bytes = ? WHERE id = ? RETURNING id", size, id);
+  const { objects, versions } = w.buckets.get("vault.test")!;
+  w.hook.before = (_h, method, key) => {
+    const o = objects.get(key.replace(/^photos\//, ""));
+    return method === "HEAD" && o && key.endsWith(copy.path) ? new Response(null, { headers: { "content-length": String(size), etag: `"${o.etag}"` } }) : undefined;
+  };
+  objects.delete(copy.path);
+  await w.call("/storage/scrubs", "POST", {});
+  await w.settle();
+  expect([objects.has(copy.path), await w.state(id)]).toEqual([true, "ok"]);
+
+  // Written over is another matter: what comes back is a new file, and is only believed when it can be read.
+  objects.set(copy.path, { ...objects.get(copy.path)!, body: new Uint8Array(3), etag: "f".repeat(32) });
+  const before = versions.get(copy.path)!.length;
+  await w.call("/storage/scrubs", "POST", {});
+  await w.settleFor(30);
+  expect(versions.get(copy.path)!.length - before).toBe(gb === 1 ? 1 : 0);
+});
+
 /** One copy on `own`, one on `vault`, whose bucket has Object Lock; the rules lock the second for `days`. */
 async function vault(days = 30, mode: "governance" | "compliance" = "governance") {
   const w = await placementWorld();
