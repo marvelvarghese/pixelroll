@@ -329,8 +329,13 @@ export interface UploadedAsset {
  * `deleteFilesNow` too, and replacing a file has it in the query.
  *
  * Without it the photo's own files stay in `.photos/trash` on each storage for
- * that connection's days. With it they are deleted from every storage as soon as
- * it answers, and nobody can bring them back.
+ * that connection's days. With it PixelRoll deletes them from every storage as
+ * soon as it answers, and cannot bring them back.
+ *
+ * What the storage service itself keeps is not in PixelRoll's hands: Dropbox,
+ * OneDrive, Box, pCloud and some WebDAV servers have a bin of their own, and a
+ * bucket with versions (every one with Object Lock) keeps the old version. To be
+ * rid of a file there too, its owner empties that bin or removes the version.
  */
 export interface DeletePhotosInput {
   assetIds: string[];
