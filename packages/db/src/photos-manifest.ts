@@ -72,6 +72,13 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "da7e0662ce617448832b33b430d36318187dfccdb0c600fa05c5a2d064be87fe",
       description: "What each storage transfer moves, and the proof of its copy",
     },
+    {
+      id: "photos_control_030_ai_connections",
+      context: "photos",
+      path: "photos-control/030_ai_connections/up.sql",
+      checksum: "663b8f34c6e0b9f93218a5065f61aec309bb6fc937276493445019cb285bebba",
+      description: "AI connections: a connected model, what its probe found it can do, and its monthly call cap",
+    },
   ],
 };
 
@@ -112,6 +119,20 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/020_asset_media/up.sql",
       checksum: "5d830ccb8e08089c2da422eabeae95d4bc267fc74148788f4151da6d4d779ee1",
       description: "What the asset pipeline made of a file: still, playback, live photo parts; and the jobs not done yet",
+    },
+    {
+      id: "photos_index_030_ai_jobs",
+      context: "photos",
+      path: "photos-index/030_ai_jobs/up.sql",
+      checksum: "1fb6bbe5da25b16f487aa40ff358ac6f891cfa502c4884759ccbdc8579a656e4",
+      description: "AI jobs: one row per photo and task, the queue and the record of what was done",
+    },
+    {
+      id: "photos_index_031_ai_results",
+      context: "photos",
+      path: "photos-index/031_ai_results/up.sql",
+      checksum: "513d702723a2de955d4e79aad0e534d2c6e2cdbafe18bb95c39a5f4afcb3c5c0",
+      description: "AI results: captions, tags and text read in photos, per model, with a trigram search index",
     },
   ],
 };

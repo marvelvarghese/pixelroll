@@ -1,7 +1,8 @@
-import { controlScope } from "@saas/photos-db";
+import { controlScope, libraryFeatures } from "@saas/photos-db";
 import { sourceUrl } from "@saas/contracts/source";
 import { authenticate, sha256Hex, startSession, userUuid, verifyPassword, type AppUser } from "./auth.js";
 import { immichError, immichJson } from "./http.js";
+import { serverLibraries } from "./native.js";
 import { on, type ServerRequest } from "./surface.js";
 
 // PX-19: the groups the pinned app needs to sign in and look around (immich-
@@ -51,12 +52,17 @@ on("GET", "/server/about", (r) => {
   });
 });
 
-const features = (oauth: boolean) => ({
-  configFile: false, duplicateDetection: false, email: false, facialRecognition: false, importFaces: false, map: false,
-  oauth, oauthAutoLaunch: false, ocr: false, passwordLogin: true, realtimeTranscoding: false, reverseGeocoding: false,
-  search: false, sidecar: false, smartSearch: false, trash: true,
+/** What the server's libraries can do with the models connected to them (PXI-3). */
+export const aiFeatures = async (r: ServerRequest) => libraryFeatures(controlScope(r.env, r.ctx), await serverLibraries(r));
+
+on("GET", "/server/features", async (r) => {
+  const ai = await aiFeatures(r);
+  return immichJson({
+    configFile: false, duplicateDetection: false, email: false, facialRecognition: ai.faces, importFaces: false, map: false,
+    oauth: true, oauthAutoLaunch: false, ocr: ai.ocr, passwordLogin: true, realtimeTranscoding: false, reverseGeocoding: false,
+    search: false, sidecar: false, smartSearch: ai.smartSearch, trash: true,
+  });
 });
-on("GET", "/server/features", () => immichJson(features(true)));
 
 on("GET", "/server/config", (r) =>
   immichJson({
@@ -191,8 +197,9 @@ on(
 on(
   "GET",
   "/users/me/preferences",
-  signedIn(() =>
-    immichJson({
+  signedIn(async (r) => {
+    const people = (await aiFeatures(r)).faces;
+    return immichJson({
       albums: { defaultAssetOrder: "desc" },
       appriseNotifications: { albumInvite: false, albumUpdate: false, enabled: false, tag: "", urls: [], useServerConfig: true },
       cast: { gCastEnabled: false },
@@ -200,12 +207,12 @@ on(
       emailNotifications: { albumInvite: false, albumUpdate: false, enabled: false },
       folders: { enabled: false, sidebarWeb: false },
       memories: { duration: 5, enabled: false, sidebarWeb: false },
-      people: { enabled: false, sidebarWeb: false, updateStrategy: "self" },
+      people: { enabled: people, sidebarWeb: people, updateStrategy: "self" },
       purchase: { hideBuyButtonUntil: "2100-01-01T00:00:00.000Z", showSupportBadge: false },
       ratings: { enabled: false },
       recentlyAdded: { sidebarWeb: false },
       sharedLinks: { enabled: false, sidebarWeb: false },
       tags: { enabled: false, sidebarWeb: false },
-    }),
-  ),
+    });
+  }),
 );

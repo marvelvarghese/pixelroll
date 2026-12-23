@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXI-3
+  title: "Feature flags and job queue with caps"
+spec:
+  goal: "Photos are given to the models a library chose, within a monthly cap, and the apps show exactly the features that work."
+  affects:
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "apps/integrations-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/immich-gateway-worker/**"
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-ai-integrations/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+  doneWhen:
+    - "With no AI connection, server/features of a virtual Immich server reports smart search, people and OCR off; smart search is off always."
+    - "Connecting a model turns on exactly the features whose tasks its probe passed."
+    - "A monthly cap is never passed, probes included; what waits runs when the cap is raised or the month turns."
+    - "A model that is down is rested and the next in the route is used; its jobs are not given up on."
+  gates: []

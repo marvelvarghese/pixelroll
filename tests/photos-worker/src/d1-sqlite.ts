@@ -50,9 +50,15 @@ export function d1(manifest: MigrationManifest, log: SqlLog[] = []): D1Database 
     };
     return s;
   };
+  let turn = Promise.resolve();
   return {
     prepare: (sql: string) => prepared(sql),
+    // One at a time, as D1 runs them: two batches at once never mix.
     async batch(stmts: { run(): Promise<unknown> }[]) {
+      const before = turn;
+      let done = () => {};
+      turn = new Promise<void>((r) => (done = r));
+      await before;
       db.exec("BEGIN");
       try {
         const out = [];
@@ -62,6 +68,8 @@ export function d1(manifest: MigrationManifest, log: SqlLog[] = []): D1Database 
       } catch (e) {
         db.exec("ROLLBACK");
         throw e;
+      } finally {
+        done();
       }
     },
   } as unknown as D1Database;
