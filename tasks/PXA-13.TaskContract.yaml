@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-13
+  title: "The change table and feed routes"
+spec:
+  goal: "Every device of a person learns what changed since it last looked, and nothing that is not theirs."
+  affects:
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "packages/cli/**"
+    - "apps/photos-worker/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "GET …/photos/changes answers what changed since a cursor, or since a device last acknowledged, each thing as the person sees it now."
+    - "Photos, albums, their photos and comments, libraries, partners, tags, stacks, memories and shared links are in it."
+    - "What a person may no longer see comes as a delete; what was never theirs does not come at all."
+    - "An acknowledgement never takes a device back; a device that is new, or past the end of the log, is told to start again."
+    - "The Immich gateway's own cursors and feed are as they were."
+  gates: []

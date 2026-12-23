@@ -1,5 +1,5 @@
 import type {
-  AssetUpdate, DownloadPlan, FolderView, MapCluster, MapMarker, PhotoAsset, PhotoMemory, PhotoPlace, PhotoSearch, PhotosStats, PhotoStack, PhotoTag, UploadedAsset,
+  AssetUpdate, DownloadPlan, FolderView, MapCluster, MapMarker, PhotoAsset, PhotoChanges, PhotoMemory, PhotoPlace, PhotoSearch, PhotosStats, PhotoStack, PhotoTag, UploadedAsset,
 } from "@saas/contracts/photos";
 
 import type { RequestOptions, Transport } from "./transport.js";
@@ -167,6 +167,19 @@ export class PhotoLibraryClient {
   /** Puts back what is in the trash, 500 at a time: call again while `more`. */
   restoreTrash(orgId: string, opts: RequestOptions = {}): Promise<{ changed: number; more: boolean }> {
     return this.transport.request({ method: "POST", path: this.at(orgId, "trash:restore") }, opts);
+  }
+
+  /**
+   * What changed since a cursor ("now" for where the log ends), or since this
+   * device last acknowledged. `PhotoMirror` keeps a copy up to date with it.
+   */
+  changes(orgId: string, from: { since: string; limit?: number } | { device: string; limit?: number }, opts: RequestOptions = {}): Promise<PhotoChanges> {
+    return this.transport.request({ method: "GET", path: this.at(orgId, "changes"), query: { ...from } }, opts);
+  }
+
+  /** This device has kept what it read up to a cursor. */
+  ackChanges(orgId: string, device: string, cursor: string, opts: RequestOptions = {}): Promise<{ device: string; cursor: string }> {
+    return this.transport.request({ method: "POST", path: this.at(orgId, "changes:ack"), body: { device, cursor } }, opts);
   }
 
   /** How an album, or these photos, split into archives of a size that can be sent. */

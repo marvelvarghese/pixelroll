@@ -231,7 +231,7 @@ export class PhotosClient {
 
   /** GET …/storage/connections/:con/files: what is in a folder on it, from the file index. */
   connectionFiles(orgId: string, connectionId: string, query: { prefix?: string; cursor?: string; limit?: number } = {}, opts: RequestOptions = {}): Promise<ConnectionFiles> {
-    const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString();
+    const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== "").map(([k, v]): [string, string] => [k, String(v)])).toString();
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/files${q ? `?${q}` : ""}` }, opts);
   }
 
@@ -247,7 +247,7 @@ export class PhotosClient {
 
   /** GET …/storage/transfers, newest first. */
   transfers(orgId: string, query: { state?: TransferState; limit?: number } = {}, opts: RequestOptions = {}): Promise<StorageTransfer[]> {
-    const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString();
+    const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]): [string, string] => [k, String(v)])).toString();
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/transfers${q ? `?${q}` : ""}` }, opts);
   }
 

@@ -19,7 +19,7 @@ export const ACTIVITY_RE = new RegExp(`^${ALBUM}\\/activities\\/(act_[0-9A-HJKMN
 const ID_RE = /^act_[0-9A-HJKMNP-TV-Z]{26}$/;
 const PAGE = 100;
 
-interface Row {
+export interface ActivityRow {
   id: string;
   album_id: string;
   asset_id: string | null;
@@ -29,7 +29,7 @@ interface Row {
   created_at: number;
 }
 
-const wire = (r: Row): PhotoActivity => ({ id: r.id, albumId: r.album_id, assetId: r.asset_id, userId: r.user_id, kind: r.kind, text: r.body, createdAt: iso(r.created_at) });
+export const activityWire = (r: ActivityRow): PhotoActivity => ({ id: r.id, albumId: r.album_id, assetId: r.asset_id, userId: r.user_id, kind: r.kind, text: r.body, createdAt: iso(r.created_at) });
 
 export async function handleActivities(request: Request, env: Env, org: string, albumId: string, actorId: string, requestId: string): Promise<Response> {
   const o = await openAlbum(env, org, albumId, actorId, requestId);
@@ -39,12 +39,12 @@ export async function handleActivities(request: Request, env: Env, org: string, 
     const q = new URL(request.url).searchParams;
     const [asset, kind, cursor] = [q.get("asset"), q.get("kind"), q.get("cursor")];
     if ((asset !== null && !ASSET_ID_RE.test(asset)) || (kind !== null && kind !== "like" && kind !== "comment") || (cursor !== null && !ID_RE.test(cursor))) return errorResponse("validation_failed", "asset: an asset id; kind: like or comment; cursor: from the page before", 400, requestId);
-    const rows = await o.s.select<Row>(
+    const rows = await o.s.select<ActivityRow>(
       "photos_activity",
       { album_id: albumId, ...(asset ? { asset_id: asset } : {}), ...(kind ? { kind } : {}), ...(cursor ? { id: { gt: cursor } } : {}) },
       { orderBy: [["id", "asc"]], limit: PAGE },
     );
-    return pageResponse(rows.map(wire), rows.length === PAGE ? rows.at(-1)!.id : null, requestId);
+    return pageResponse(rows.map(activityWire), rows.length === PAGE ? rows.at(-1)!.id : null, requestId);
   }
   if (o.album.activity !== 1) return errorResponse("album_forbidden", "The album's owner turned comments and likes off", 403, requestId);
   const b = await bodyOf(request);
@@ -53,26 +53,26 @@ export async function handleActivities(request: Request, env: Env, org: string, 
   const body = b.kind === "comment" && typeof b.text === "string" ? b.text.trim() : null;
   if (b.kind !== "like" && !(b.kind === "comment" && body && body.length <= 2000)) return errorResponse("validation_failed", "kind: like, or comment with text of 1 to 2,000 characters", 400, requestId);
   if (b.kind === "like") {
-    const liked = await o.s.first<Row>("photos_activity", { album_id: albumId, asset_id: assetId as string | null, user_id: actorId, kind: "like" });
-    if (liked) return successResponse(wire(liked), requestId);
+    const liked = await o.s.first<ActivityRow>("photos_activity", { album_id: albumId, asset_id: assetId as string | null, user_id: actorId, kind: "like" });
+    if (liked) return successResponse(activityWire(liked), requestId);
   }
   const now = Date.now();
-  const row: Row = { id: newId("act", now), album_id: albumId, asset_id: assetId as string | null, user_id: actorId, kind: b.kind, body, created_at: now };
+  const row: ActivityRow = { id: newId("act", now), album_id: albumId, asset_id: assetId as string | null, user_id: actorId, kind: b.kind, body, created_at: now };
   try {
     await o.s.atomically([o.s.insertStatement("photos_activity", { ...row }), change(o.s, "activity", `${albumId}/${row.id}`, "upsert", now)]);
   } catch (err) {
     // Liked twice at once: one like stands.
-    const liked = b.kind === "like" ? await o.s.first<Row>("photos_activity", { album_id: albumId, asset_id: assetId as string | null, user_id: actorId, kind: "like" }) : null;
+    const liked = b.kind === "like" ? await o.s.first<ActivityRow>("photos_activity", { album_id: albumId, asset_id: assetId as string | null, user_id: actorId, kind: "like" }) : null;
     if (!liked) throw err;
-    return successResponse(wire(liked), requestId);
+    return successResponse(activityWire(liked), requestId);
   }
-  return successResponse(wire(row), requestId, 201);
+  return successResponse(activityWire(row), requestId, 201);
 }
 
 export async function handleActivity(env: Env, org: string, albumId: string, activityId: string, actorId: string, requestId: string): Promise<Response> {
   const o = await openAlbum(env, org, albumId, actorId, requestId);
   if (o instanceof Response) return o;
-  const row = await o.s.first<Row>("photos_activity", { id: activityId, album_id: albumId });
+  const row = await o.s.first<ActivityRow>("photos_activity", { id: activityId, album_id: albumId });
   if (!row) return errorResponse("not_found", "No such comment or like", 404, requestId);
   if (row.user_id !== actorId && o.album.role !== "owner") return errorResponse("album_forbidden", "Only its writer or the album's owner can delete that", 403, requestId);
   await o.s.atomically([o.s.deleteStatement("photos_activity", { id: activityId, album_id: albumId }), change(o.s, "activity", `${albumId}/${activityId}`, "delete", Date.now())]);

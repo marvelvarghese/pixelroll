@@ -532,6 +532,8 @@ export interface PhotoSearch {
   /** Default: timeline. */
   visibility?: "timeline" | "archive" | "locked";
   trashed?: boolean;
+  /** Only this person's own photos that are in a library they are no longer in. */
+  leftBehind?: boolean;
   /** One photo for each stack. */
   collapseStacks?: boolean;
   order?: "asc" | "desc";
@@ -555,6 +557,44 @@ export interface AssetUpdate {
 /** POST …/photos/downloads:plan: the archives to ask for, one after another. */
 export interface DownloadPlan {
   archives: { count: number; sizeBytes: number; assetIds: string[] }[];
+}
+
+/** One thing that changed, as this person sees it now. A delete: gone, or no longer theirs to see. */
+export type PhotoChange = { at: string } & (
+  | { kind: "asset"; id: string; op: "upsert"; asset: PhotoAsset }
+  | { kind: "asset"; id: string; op: "delete" }
+  /** An album new to a device: its photos are at …/albums/{id}/assets. */
+  | { kind: "album"; id: string; op: "upsert"; album: PhotoAlbum }
+  | { kind: "album"; id: string; op: "delete" }
+  /** The album shows this photo, or no longer does: taken out, trashed or locked. */
+  | { kind: "album_asset"; albumId: string; assetId: string; op: "upsert"; asset: PhotoAsset }
+  | { kind: "album_asset"; albumId: string; assetId: string; op: "delete" }
+  | { kind: "activity"; albumId: string; id: string; op: "upsert"; activity: PhotoActivity }
+  | { kind: "activity"; albumId: string; id: string; op: "delete" }
+  /** A library new to a device: its photos are at …/search with its libraryId. */
+  | { kind: "library"; id: string; op: "upsert"; role: LibraryMember["role"] }
+  /** `favourite` and `stack` of its photos, where they are still seen another way, are no longer this person's to see. */
+  | { kind: "library"; id: string; op: "delete" }
+  /** `inTimeline` only to the one who sees the other's photos. */
+  | { kind: "partner"; sharerId: string; sharedWithId: string; op: "upsert"; inTimeline?: boolean }
+  | { kind: "partner"; sharerId: string; sharedWithId: string; op: "delete" }
+  | { kind: "tag"; id: string; op: "upsert"; tag: PhotoTag }
+  | { kind: "tag"; id: string; op: "delete" }
+  | { kind: "stack"; id: string; op: "upsert"; primaryAssetId: string; assetIds: string[] }
+  | { kind: "stack"; id: string; op: "delete" }
+  | { kind: "memory"; day: string; op: "upsert"; saved: boolean; hidden: boolean; seen: boolean }
+  | { kind: "shared_link"; id: string; op: "upsert"; link: SharedLink }
+  | { kind: "shared_link"; id: string; op: "delete" }
+);
+
+/** GET …/photos/changes */
+export interface PhotoChanges {
+  changes: PhotoChange[];
+  /** Pass it as `since` next, and acknowledge it once these are kept. */
+  cursor: string;
+  more: boolean;
+  /** Read everything again from its own routes, then follow from `cursor`. */
+  reset: boolean;
 }
 
 /** GET …/photos/jobs */

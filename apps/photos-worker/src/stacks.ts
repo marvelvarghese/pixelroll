@@ -33,6 +33,11 @@ async function wire(o: Opened, stack: Row): Promise<PhotoStack> {
   return { id: stack.id, primaryAssetId: stack.primary_asset_id, assets: await assetViews(o.s, rows, o.viewer) };
 }
 
+/** Everyone in the library sees a photo's stack on the photo, so it has changed too. */
+async function touched(s: IndexScope, assetIds: string[], now: number): Promise<D1PreparedStatement[]> {
+  return assetIds.length ? assetChanges(s, await s.select<{ id: string; library_id: string }>("photos_asset", { id: { in: assetIds } }, { columns: ["id", "library_id"] }), now) : [];
+}
+
 /** Statements that take photos out of their stacks. A stack left with one photo, or without its first, is settled too. */
 export async function leaving(s: IndexScope, assetIds: string[], now: number): Promise<D1PreparedStatement[]> {
   const inStacks = await s.select<{ stack_id: string }>("photos_stack_asset", { asset_id: { in: assetIds } }, { columns: ["stack_id"] });
@@ -54,6 +59,7 @@ export async function leaving(s: IndexScope, assetIds: string[], now: number): P
     out.push(s.deleteStatement("photos_stack_asset", { stack_id: { in: over } }), s.deleteStatement("photos_stack", { id: { in: over } }));
     for (const k of stacks) if (over.includes(k.id)) out.push(change(s, "stack", `${k.owner_id}/${k.id}`, "delete", now));
   }
+  out.push(...(await touched(s, members.map((m) => m.asset_id), now)));
   return out;
 }
 
@@ -76,6 +82,7 @@ export async function handleStacks(request: Request, env: Env, org: string, acto
     o.s.insertStatement("photos_stack", { ...stack, created_at: now, updated_at: now }),
     o.s.insertManyStatement("photos_stack_asset", assetIds.map((asset_id) => ({ asset_id, stack_id: stack.id }))),
     change(o.s, "stack", `${actorId}/${stack.id}`, "upsert", now),
+    ...(await touched(o.s, assetIds, now)),
   ]);
   return successResponse(await wire(o, stack), requestId, 201);
 }
@@ -86,14 +93,15 @@ export async function handleStack(request: Request, env: Env, org: string, stack
   const stack = await o.s.first<Row>("photos_stack", { id: stackId, owner_id: actorId });
   if (!stack) return errorResponse("not_found", "No such stack", 404, requestId);
   const now = Date.now();
+  const members = request.method === "GET" ? [] : (await o.s.select<{ asset_id: string }>("photos_stack_asset", { stack_id: stackId }, { columns: ["asset_id"] })).map((r) => r.asset_id);
   if (request.method === "DELETE") {
-    await o.s.atomically([o.s.deleteStatement("photos_stack_asset", { stack_id: stackId }), o.s.deleteStatement("photos_stack", { id: stackId }), change(o.s, "stack", `${actorId}/${stackId}`, "delete", now)]);
+    await o.s.atomically([o.s.deleteStatement("photos_stack_asset", { stack_id: stackId }), o.s.deleteStatement("photos_stack", { id: stackId }), change(o.s, "stack", `${actorId}/${stackId}`, "delete", now), ...(await touched(o.s, members, now))]);
     return successResponse({ id: stackId, deleted: true }, requestId);
   }
   if (request.method === "PATCH") {
     const { primaryAssetId } = await bodyOf(request);
     if (typeof primaryAssetId !== "string" || !ASSET_ID_RE.test(primaryAssetId) || !(await o.s.first("photos_stack_asset", { stack_id: stackId, asset_id: primaryAssetId }))) return errorResponse("validation_failed", "primaryAssetId: a photo in the stack", 400, requestId);
-    await o.s.atomically([o.s.updateStatement("photos_stack", { id: stackId }, { primary_asset_id: primaryAssetId, updated_at: now }), change(o.s, "stack", `${actorId}/${stackId}`, "upsert", now)]);
+    await o.s.atomically([o.s.updateStatement("photos_stack", { id: stackId }, { primary_asset_id: primaryAssetId, updated_at: now }), change(o.s, "stack", `${actorId}/${stackId}`, "upsert", now), ...(await touched(o.s, members, now))]);
     stack.primary_asset_id = primaryAssetId;
   }
   return successResponse(await wire(o, stack), requestId);
@@ -107,6 +115,6 @@ export async function handleStacksRemove(request: Request, env: Env, org: string
   const mine = await editableAssets<AssetRow>(env, o.ctx, o.viewer, assetIds);
   const now = Date.now();
   const out = await leaving(o.s, mine.map((a) => a.id), now);
-  if (out.length) await o.s.atomically([...out, ...assetChanges(o.s, mine, now)]);
+  if (out.length) await o.s.atomically(out);
   return successResponse({ removed: mine.map((a) => a.id) }, requestId);
 }

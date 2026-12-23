@@ -14,6 +14,8 @@ export interface AssetFilter {
   partnerIds?: string[];
   /** Who is asking: another person's locked photos are never in it. */
   userId: string;
+  /** Their own photos in libraries they are not in (any more), and nothing else. */
+  elsewhere?: boolean;
   visibility?: "timeline" | "archive" | "hidden" | "locked";
   /** Not the moving half of a live photo; always so for `locked`, where it is locked with its still. */
   shown?: boolean;
@@ -91,7 +93,9 @@ export class AssetQuery {
     const p = (v: Param) => (params.push(v), "?");
     const list = (v: string[]) => `(SELECT value FROM json_each(${p(JSON.stringify(v))}))`;
     const parts = [`a.tenant_id = ${p(this.ctx.tenantId)}`];
-    const own = `a.library_id IN ${list(f.libraryIds)} AND (a.visibility <> 'locked' OR a.owner_id = ${p(f.userId)})`;
+    const own = f.elsewhere
+      ? `a.owner_id = ${p(f.userId)} AND a.library_id NOT IN ${list(f.libraryIds)}`
+      : `a.library_id IN ${list(f.libraryIds)} AND (a.visibility <> 'locked' OR a.owner_id = ${p(f.userId)})`;
     parts.push(f.partnerIds?.length ? `((${own}) OR (a.owner_id IN ${list(f.partnerIds)} AND a.visibility = 'timeline' AND a.trashed_at IS NULL))` : own);
     if (f.visibility) parts.push(`a.visibility = ${p(f.visibility)}`);
     if (f.shown) parts.push("a.visibility <> 'hidden'");

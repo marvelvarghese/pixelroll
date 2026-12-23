@@ -13,6 +13,7 @@
 - `src/edits.ts`, `src/tags.ts`, `src/stacks.ts`, `src/memories.ts`, `src/search.ts`, `src/folders.ts`: what a person does with their photos (PXA3), the same way.
 - `src/trash.ts`: the trash, deleting for good, and the files that go after. `src/replace.ts`: another file for a photo. `src/downloads.ts`, `src/zip.ts`: archives, streamed.
 - `src/events.ts`: events for webhooks.
+- `src/device-feed.ts`: the change feed a person's devices follow (PXA4). `src/feed.ts` is the one per library, which the Immich gateway reads.
 - `src/share-visit.ts`: a shared link's visitor. The only routes without an actor; every request checks the link from the start.
 - `src/thumbs.ts`: thumbnail rendering through the Cache API, kept from the PX1 spike; not routed.
 

@@ -46,6 +46,7 @@ import { CLUSTERS_RE, FEATURE_OFF_RE, featureOff, handleMap, handlePlaces, handl
 import { handleStack, handleStacks, handleStacksRemove, STACK_RE, STACKS_RE, STACKS_REMOVE_RE } from "./stacks.js";
 import { handleTag, handleTags, handleTagsAssign, TAG_RE, TAGS_ASSIGN_RE, TAGS_RE } from "./tags.js";
 import { handleTrash, handleTrashAct, handleTrashAll, TRASH_ACT_RE, TRASH_ALL_RE, TRASH_RE, type Wait } from "./trash.js";
+import { FEED_ACK_RE, FEED_RE, handleFeed, handleFeedAck } from "./device-feed.js";
 import { handleTimeline, handleTimelineBucket, TIMELINE_BUCKET_RE, TIMELINE_RE } from "./timeline.js";
 import { handleInspect, INSPECT_RE } from "./inspect.js";
 import { handleJobs, handleRetry, JOBS_RE, JOBS_RETRY_RE } from "./jobs.js";
@@ -155,6 +156,8 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
     [INSPECT_RE, ["POST"], () => handleInspect(request, env, requestId)],
     [JOBS_RE, ["GET"], (m) => handleJobs(request, env, m[1]!, actor.id, requestId)],
     [JOBS_RETRY_RE, ["POST"], (m) => handleRetry(request, env, m[1]!, actor.id, requestId)],
+    [FEED_RE, ["GET"], (m) => handleFeed(request, env, m[1]!, actor.id, requestId)],
+    [FEED_ACK_RE, ["POST"], (m) => handleFeedAck(request, env, m[1]!, actor.id, requestId)],
     [CHANGES_RE, ["GET"], (m) => handleChanges(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [VIEW_RE, ["GET"], (m) => handleView(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [CHECK_RE, ["POST"], (m) => handleCheck(request, env, m[1]!, m[2]!, actor.id, requestId)],

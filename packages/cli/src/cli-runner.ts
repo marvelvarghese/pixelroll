@@ -40,6 +40,18 @@ import {
   billingSummaryCommand,
   auditListCommand,
 } from "./commands/cross-reads.js";
+import {
+  albumsAddCommand,
+  albumsCreateCommand,
+  albumsListCommand,
+  albumsRemoveCommand,
+  photosChangesCommand,
+  photosRestoreCommand,
+  photosSearchCommand,
+  photosSetCommand,
+  photosTrashCommand,
+  photosUploadCommand,
+} from "./commands/photos.js";
 import { parseOutputMode, type OutputMode } from "./output/index.js";
 import { ContextStore } from "./context/store.js";
 import { selectTokenStore } from "./token-store/index.js";
@@ -182,6 +194,17 @@ function buildRouter(opts: RunOptions): Router {
   r.register(["webhook", "disable"], "Disable an active webhook endpoint", webhookDisableCommand);
   r.register(["webhook", "deliveries"], "List delivery attempts for a webhook endpoint", webhookDeliveriesCommand);
   r.register(["webhook", "deliveries", "replay"], "Replay a past webhook delivery attempt (re-send same event)", webhookDeliveriesReplayCommand);
+  // Photos and albums
+  r.register(["photos", "upload"], "Upload photos and videos to your library", photosUploadCommand);
+  r.register(["photos", "search"], "Find photos by their words, or list the newest", photosSearchCommand);
+  r.register(["photos", "set"], "Favourite, archive, lock or name photos", photosSetCommand);
+  r.register(["photos", "trash"], "Put photos in the trash for 30 days", photosTrashCommand);
+  r.register(["photos", "restore"], "Take photos out of the trash", photosRestoreCommand);
+  r.register(["photos", "changes"], "Print what changed since this device last asked", photosChangesCommand);
+  r.register(["albums", "list"], "List your albums and those shared with you", albumsListCommand);
+  r.register(["albums", "create"], "Create an album", albumsCreateCommand);
+  r.register(["albums", "add"], "Add photos to an album", albumsAddCommand);
+  r.register(["albums", "remove"], "Take photos out of an album; they stay in your library", albumsRemoveCommand);
   // Cross-resource reads
   r.register(["usage", "summary"], "Summarize usage rollups for the active organization", usageSummaryCommand);
   r.register(["billing", "summary"], "Show billing customer/plan/entitlements summary", billingSummaryCommand);
@@ -229,6 +252,18 @@ function printHelp(stdout: (line: string) => void): void {
       `  ${CLI_BIN} webhook disable <endpointId> [--reason=TEXT] [--idempotency-key=KEY] [--output=human|json]`,
       `  ${CLI_BIN} webhook deliveries <endpointId> [--limit=N] [--cursor=CURSOR] [--all] [--output=human|json]`,
       `  ${CLI_BIN} webhook deliveries replay <attemptId> [--idempotency-key=KEY] [--output=human|json]`,
+      "",
+      "PHOTOS / ALBUMS:",
+      `  ${CLI_BIN} photos upload <file> [<file>…] [--library=ID] [--album=ID]`,
+      `  ${CLI_BIN} photos search [<words>…] [--tag=NAME] [--visibility=archive|locked] [--trashed] [--limit=N] [--cursor=CURSOR]`,
+      `  ${CLI_BIN} photos set <id> [<id>…] [--favourite=true|false] [--visibility=timeline|archive|locked] [--title=TEXT] [--description=TEXT]`,
+      `  ${CLI_BIN} photos trash <id> [<id>…]`,
+      `  ${CLI_BIN} photos restore <id> [<id>…]`,
+      `  ${CLI_BIN} photos changes [--device=NAME] [--since=CURSOR]`,
+      `  ${CLI_BIN} albums list`,
+      `  ${CLI_BIN} albums create <name> [<photo-id>…]`,
+      `  ${CLI_BIN} albums add <album-id> <photo-id> [<photo-id>…]`,
+      `  ${CLI_BIN} albums remove <album-id> <photo-id> [<photo-id>…]`,
       "",
       "USAGE / BILLING / AUDIT:",
       `  ${CLI_BIN} usage summary [--metric=METRIC] [--from=ISO] [--to=ISO]`,

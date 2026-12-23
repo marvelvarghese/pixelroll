@@ -45,7 +45,7 @@ export function readFilter(o: Opened, b: Record<string, unknown>): AssetFilter |
     if (!Number.isFinite(t)) return `${k}: an ISO time`;
     f[field] = t;
   }
-  for (const [k, field] of [["favourite", "favourite"], ["hasPlace", "hasPlace"], ["notInAlbum", "loose"], ["trashed", "trashed"], ["collapseStacks", "collapse"]] as const) {
+  for (const [k, field] of [["favourite", "favourite"], ["hasPlace", "hasPlace"], ["notInAlbum", "loose"], ["trashed", "trashed"], ["collapseStacks", "collapse"], ["leftBehind", "elsewhere"]] as const) {
     if (b[k] === undefined) continue;
     if (typeof b[k] !== "boolean") return `${k}: true or false`;
     f[field] = b[k] as boolean;

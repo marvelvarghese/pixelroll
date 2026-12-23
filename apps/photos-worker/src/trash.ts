@@ -1,6 +1,7 @@
 import { AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, indexScope, listTenantIds, newId, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
+import { albumAssetId, changes } from "./changes.js";
 import { emit } from "./events.js";
 import { errorResponse, successResponse } from "./http.js";
 import { mediaOf } from "./media.js";
@@ -83,6 +84,8 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, rows: S
   const [originals, previews] = await Promise.all([s.select<File>("photos_replica", { asset_id: ids }, { columns }), s.select<File>("photos_replica", { derivative_id: made }, { columns })]);
   // Only originals count against a connection's limit, so only they give bytes back.
   const files = [...originals, ...previews.map((p) => ({ ...p, size_bytes: 0 }))];
+  // People who saw it only in an album hear that the album has it no more.
+  const placed = await s.select<{ album_id: string; asset_id: string }>("photos_album_asset", { asset_id: ids }, { columns: ["album_id", "asset_id"] });
   // In the control shard, so not in the same batch: first, because a link must not outlive its photo.
   await controlScope(env, ctx).delete("photos_shared_link_asset", { asset_id: ids });
   await s.atomically([
@@ -96,6 +99,7 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, rows: S
     s.deleteStatement("photos_asset", { id: ids }),
     ...recounts(s, all),
     ...assetChanges(s, all, now, "delete"),
+    ...(placed.length ? [changes(s, "album_asset", placed.map((x) => albumAssetId(x.album_id, x.asset_id)), "delete", now), changes(s, "album", [...new Set(placed.map((x) => x.album_id))], "upsert", now)] : []),
   ]);
   await emit(env, ctx, "photos.asset.deleted", { kind: "photos_asset", id: rows[0]!.id }, { assetIds: ids.in }, requestId);
   return all.length;

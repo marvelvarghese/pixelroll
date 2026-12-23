@@ -84,6 +84,8 @@ export { ProjectsClient } from "./projects.js";
 export { ImmichServersClient, PhotosClient } from "./photos.js";
 export { PhotoLibraryClient } from "./photo-library.js";
 export type { Changed, MapQuery } from "./photo-library.js";
+export { PhotoMirror } from "./photo-mirror.js";
+export type { MirrorSource } from "./photo-mirror.js";
 export { AlbumsClient, PartnersClient, SharedLinksClient } from "./photo-sharing.js";
 export type { AlbumInput, SharedLinkInput } from "./photo-sharing.js";
 export type { ImmichAppPassword, ImmichServer, ImmichSession, StorageProviderManifest, CreateConnectionInput, UpdateConnectionInput, UploadResult } from "./photos.js";

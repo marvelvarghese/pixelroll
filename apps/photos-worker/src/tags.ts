@@ -20,14 +20,14 @@ const TAG_ID_RE = /^tag_[0-9A-HJKMNP-TV-Z]{26}$/;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
 const MAX_TAGS = 1000;
 
-interface Row {
+export interface TagRow {
   id: string;
   name: string;
   color: string | null;
   created_at: number;
 }
 
-const wire = (r: Row): PhotoTag => ({ id: r.id, name: r.name, color: r.color, createdAt: iso(r.created_at) });
+export const tagWire = (r: TagRow): PhotoTag => ({ id: r.id, name: r.name, color: r.color, createdAt: iso(r.created_at) });
 
 /** "  Places / Nepal " → "Places/Nepal"; null for no name at all, or too long a one. */
 export function tagName(v: unknown): string | null {
@@ -40,8 +40,8 @@ export async function handleTags(request: Request, env: Env, org: string, actorI
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
   if (request.method === "GET") {
-    const rows = await o.s.select<Row>("photos_tag", { owner_id: actorId }, { orderBy: [["name", "asc"]], limit: MAX_TAGS });
-    return successResponse(rows.map(wire), requestId);
+    const rows = await o.s.select<TagRow>("photos_tag", { owner_id: actorId }, { orderBy: [["name", "asc"]], limit: MAX_TAGS });
+    return successResponse(rows.map(tagWire), requestId);
   }
   const b = await bodyOf(request);
   const name = tagName(b.name);
@@ -50,20 +50,20 @@ export async function handleTags(request: Request, env: Env, org: string, actorI
   const [tag] = await ensureTags(o.s, actorId, [name], Date.now());
   if (!tag) return errorResponse("quota_exceeded", `A person has up to ${MAX_TAGS} tags`, 409, requestId);
   if (color !== null && color !== tag.color) await o.s.update("photos_tag", { id: tag.id }, { color: (color as string).toLowerCase(), updated_at: Date.now() });
-  return successResponse(wire((await o.s.first<Row>("photos_tag", { id: tag.id }))!), requestId, 201);
+  return successResponse(tagWire((await o.s.first<TagRow>("photos_tag", { id: tag.id }))!), requestId, 201);
 }
 
 /** A person's tags by name, made where they are missing. */
-export async function ensureTags(s: IndexScope, ownerId: string, names: string[], now: number): Promise<Row[]> {
+export async function ensureTags(s: IndexScope, ownerId: string, names: string[], now: number): Promise<TagRow[]> {
   if (names.length === 0) return [];
-  const have = await s.select<Row>("photos_tag", { owner_id: ownerId }, { limit: MAX_TAGS });
+  const have = await s.select<TagRow>("photos_tag", { owner_id: ownerId }, { limit: MAX_TAGS });
   const byName = new Map(have.map((t) => [t.name.toLowerCase(), t]));
   const missing = [...new Map(names.map((n) => [n.toLowerCase(), n])).values()].filter((n) => !byName.has(n.toLowerCase())).slice(0, MAX_TAGS - have.length);
   if (missing.length) {
     const rows = missing.map((name) => ({ id: newId("tag", now), owner_id: ownerId, name, created_at: now, updated_at: now }));
     // Two photos with one new word may arrive at once: the first makes the tag.
     await s.atomically([s.insertManyStatement("photos_tag", rows, { skip: true }), changes(s, "tag", rows.map((r) => `${ownerId}/${r.id}`), "upsert", now)]);
-    for (const t of await s.select<Row>("photos_tag", { owner_id: ownerId }, { limit: MAX_TAGS })) byName.set(t.name.toLowerCase(), t);
+    for (const t of await s.select<TagRow>("photos_tag", { owner_id: ownerId }, { limit: MAX_TAGS })) byName.set(t.name.toLowerCase(), t);
   }
   return [...new Set(names.map((n) => byName.get(n.toLowerCase())).filter((t) => t !== undefined))];
 }
@@ -85,11 +85,11 @@ export function assetChanges(s: IndexScope, assets: { id: string; library_id: st
 export async function handleTag(request: Request, env: Env, org: string, tagId: string, actorId: string, requestId: string): Promise<Response> {
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
-  const tag = await o.s.first<Row>("photos_tag", { id: tagId, owner_id: actorId });
+  const tag = await o.s.first<TagRow>("photos_tag", { id: tagId, owner_id: actorId });
   if (!tag) return errorResponse("not_found", "No such tag", 404, requestId);
   const now = Date.now();
   // The tags under it go, or are renamed, with it.
-  const under = (await o.s.select<Row>("photos_tag", { owner_id: actorId }, { limit: MAX_TAGS })).filter((t) => t.name.toLowerCase().startsWith(`${tag.name.toLowerCase()}/`));
+  const under = (await o.s.select<TagRow>("photos_tag", { owner_id: actorId }, { limit: MAX_TAGS })).filter((t) => t.name.toLowerCase().startsWith(`${tag.name.toLowerCase()}/`));
   if (request.method === "DELETE") {
     const ids = { in: [tag.id, ...under.map((t) => t.id)] };
     await o.s.atomically([o.s.deleteStatement("photos_asset_tag", { tag_id: ids }), o.s.deleteStatement("photos_tag", { id: ids, owner_id: actorId }), changes(o.s, "tag", ids.in.map((t) => `${actorId}/${t}`), "delete", now)]);
@@ -110,7 +110,7 @@ export async function handleTag(request: Request, env: Env, org: string, tagId: 
     if (/UNIQUE/i.test(String(err))) return errorResponse("conflict", "You already have a tag with that name", 409, requestId);
     throw err;
   }
-  return successResponse(wire((await o.s.first<Row>("photos_tag", { id: tagId }))!), requestId);
+  return successResponse(tagWire((await o.s.first<TagRow>("photos_tag", { id: tagId }))!), requestId);
 }
 
 export async function handleTagsAssign(request: Request, env: Env, org: string, action: string, actorId: string, requestId: string): Promise<Response> {

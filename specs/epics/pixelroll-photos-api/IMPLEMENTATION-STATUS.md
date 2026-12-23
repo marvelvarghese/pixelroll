@@ -8,7 +8,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXA1: pipeline at full breadth | ⏳ Built; the corpus on stage follows the deploy (below) | this PR |
 | PXA2: albums, sharing and partners | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
 | PXA3: library features | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
-| PXA4: change feed and multi-device | | |
+| PXA4: change feed and multi-device | ⏳ Built; the web app that uses it is PXC's | this PR |
 
 ## PXA1 as built
 - **`packages/media`** reads what a file says about itself, from one to three ranged reads: EXIF, XMP, size and rotation, video tracks, Apple's and Android's metadata, and where a preview or a motion photo's video is. No dependencies. JPEG, PNG, WebP, GIF, TIFF, HEIC, HEIF, AVIF, DNG, CR2, CR3, NEF, NRW, ARW, RAF, ORF, RW2, PEF, SRW, MP4, MOV and 3GP.
@@ -47,7 +47,18 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **Events:** `photos.asset.created`, `.trashed`, `.restored`, `.deleted`, `photos.album.shared` and `photos.link.created`, with ids and no names. A webhook can subscribe to them.
 - **Schema:** `photos_index_022`.
 
+## PXA4 as built
+- **The feed:** `GET …/photos/changes?since=` (a cursor, or `now`) or `?device=`, and `POST …/photos/changes:ack`. A page is a piece of the workspace's one ordered log, holding each thing as this person sees it now, so reading one twice does no harm. What they may no longer see is a `delete`; what was never theirs is left out.
+- **Being let into or put out of** an album or a library is a change of its own to that person. What a library, album or partner new to a device holds is read from its own route, once.
+- **An album's photos** come as `album_asset` whenever the album starts or stops showing one, for whatever reason: added, removed, trashed, locked or brought back.
+- **`PhotoMirror` in the SDK** keeps a copy of all a person sees, from the feed. It is meant for the web app (PXC), the mobile apps and the sync client (PXM).
+- **The CLI** has `photos upload | search | set | trash | restore | changes` and `albums list | create | add | remove`.
+- **Proven by** `tests/photos-worker/src/photos-devices.test.ts`: two mirrors and the real CLI through api-edge's photos facade, and random days of three people with two devices each, where every device must end with what a new one would read. CI runs three of them; 99 were run while building.
+- **No migration.** The Immich gateway keeps its own feed (`…/libraries/{lib}/changes`) and cursors.
+
 ## Departures from the design
+- **A photo stays in the library it was added to.** Someone put out of a library no longer sees their own photos there in their timeline; they can still open them, and `leftBehind` in a search lists them.
+- **The log is never pruned.** `reset` in the feed is ready for when it is.
 - **Memories have no nightly job and no table of their own days.** Computed on request they are right at once after an import, and the query seeks to each day in the timeline's index instead of reading the library.
 - **Photos from before PXA3** have no place name and no folder row until their file is read again. PixelRoll had no users then, so nothing was backfilled.
 - **An archived photo, and a stack, are the library's**, not each person's: everyone in a shared library sees the same.
