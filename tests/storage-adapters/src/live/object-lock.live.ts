@@ -21,7 +21,8 @@ async function raw(method: string, path: string, headers: Record<string, string>
 }
 
 (name ? describe : describe.skip)("Object Lock, live", () => {
-  const a = new S3Adapter(config);
+  // Not before it runs: where it is skipped, the server is Azure or WebDAV, and its config is not one for S3.
+  let a: S3Adapter;
   const body = new TextEncoder().encode("a photo nobody may delete");
   const day = 86_400_000;
   const read = async (path: string) => (await a.get(path))?.text() ?? null;
@@ -29,6 +30,7 @@ async function raw(method: string, path: string, headers: Record<string, string>
 
   beforeAll(async () => {
     if (!local) throw new Error("only a server on this machine is locked for a test");
+    a = new S3Adapter(config);
     const made = await raw("PUT", name!, { "x-amz-bucket-object-lock-enabled": "true" });
     if (made.status !== 200 && !made.text.includes("BucketAlreadyOwnedByYou")) throw new Error(`making the bucket answered ${made.status}`);
   });
