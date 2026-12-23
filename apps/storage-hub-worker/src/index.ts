@@ -5,6 +5,7 @@ import { route } from "./router.js";
 
 ConnectionGovernor.check = scheduledCheck;
 
+export { AgentSession } from "./agent-session.js";
 export { ConnectionGovernor };
 export { FileIndexer } from "./file-indexer.js";
 export { PoolLedger } from "./pool-ledger.js";

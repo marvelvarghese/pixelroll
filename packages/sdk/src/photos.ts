@@ -27,8 +27,10 @@ import type {
 } from "@saas/contracts/photos";
 
 import { decryptFile, encryptFile, newFileId, sealMetadata, type LibraryKey } from "./photo-encryption.js";
+import type { AgentPairing, HomeAgent } from "@saas/contracts/agents";
 import type { Transport, RequestOptions } from "./transport.js";
 
+export type { AgentFolder, AgentPairing, HomeAgent } from "@saas/contracts/agents";
 export type { StorageManifestField, StorageProviderManifest, StorageProviderPreset, UpdateConnectionInput } from "@saas/contracts/photos";
 
 export interface CreateConnectionInput {
@@ -278,6 +280,26 @@ export class PhotosClient {
   /** GET …/storage/providers */
   providers(orgId: string, opts: RequestOptions = {}): Promise<StorageProviderManifest[]> {
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/providers` }, opts);
+  }
+
+  /** GET …/storage/agents: the programs people run at home for this workspace. */
+  agents(orgId: string, opts: RequestOptions = {}): Promise<HomeAgent[]> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/agents` }, opts);
+  }
+
+  /** POST …/storage/agents:pair: a code to type in at home, shown this once. */
+  pairAgent(orgId: string, input: { name: string }, opts: RequestOptions = {}): Promise<AgentPairing> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/agents:pair`, body: input }, opts);
+  }
+
+  /** PATCH …/storage/agents/:agt */
+  renameAgent(orgId: string, agentId: string, input: { name: string }, opts: RequestOptions = {}): Promise<HomeAgent> {
+    return this.transport.request({ method: "PATCH", path: `${this.org(orgId)}/storage/agents/${encodeURIComponent(agentId)}`, body: input }, opts);
+  }
+
+  /** DELETE …/storage/agents/:agt: it can do nothing more from this moment. */
+  revokeAgent(orgId: string, agentId: string, opts: RequestOptions = {}): Promise<{ id: string; revoked: true }> {
+    return this.transport.request({ method: "DELETE", path: `${this.org(orgId)}/storage/agents/${encodeURIComponent(agentId)}` }, opts);
   }
 
   /** GET …/storage/connections */
