@@ -121,7 +121,7 @@ function madeGroups(layout: Layout, asset: AssetRow, albums: readonly string[], 
   // Of a photo that is no whole file anywhere there is nothing to be beside.
   if (erasure && original.groups.length === 0) return { groups: [{ from: layout.pools.get(erasure.pool)?.members ?? [], count: 2, pool: erasure.pool }], spread: "provider" };
   const going = new Set(original.e.extra.map((x) => x.copyId));
-  const beside = layout.conns.filter((c) => c.state !== "draining" && original.copies.some((o) => o.connection_id === c.id && o.state === "ok" && !going.has(o.id)) && (canTake(c, rows[0]!.size_bytes) || rows.some((r) => r.connection_id === c.id && r.state === "ok"))).map((c) => c.id);
+  const beside = layout.conns.filter((c) => c.state !== "draining" && !c.away && original.copies.some((o) => o.connection_id === c.id && o.state === "ok" && !going.has(o.id)) && (canTake(c, rows[0]!.size_bytes) || rows.some((r) => r.connection_id === c.id && r.state === "ok"))).map((c) => c.id);
   return { groups: beside.length ? [{ from: beside, count: beside.length }] : [], spread: null };
 }
 
