@@ -13,6 +13,7 @@ spec:
     - "packages/db/**"
     - "packages/contracts/**"
     - "packages/policy-engine/**"
+    - "apps/policy-worker/**"
     - "packages/sdk/**"
     - "tests/**"
     - "specs/profiles/solo-m0.md"
