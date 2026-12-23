@@ -63,8 +63,8 @@ const worker = (route: (r: Request, e: never) => Promise<Response>, e: Record<st
   }) as unknown as Fetcher;
 const POLICY_WORKER = worker(policy, { ENVIRONMENT: "local" });
 const SOLO_MODE = process.env.SOLO_MODE ?? "true";
-/** The Free plan: five people. */
-const BILLING_WORKER = { fetch: async () => Response.json({ data: { orgId: ORG, entitlementKey: "limit.members", allowed: true, reason: "enabled", enabled: true, valueType: "quantity", limitValue: 5 }, meta: { requestId: "r", cursor: null } }) } as unknown as Fetcher;
+/** The Free plan: six people. */
+const BILLING_WORKER = { fetch: async () => Response.json({ data: { orgId: ORG, entitlementKey: "limit.members", allowed: true, reason: "enabled", enabled: true, valueType: "quantity", limitValue: 6 }, meta: { requestId: "r", cursor: null } }) } as unknown as Fetcher;
 env.MEMBERSHIP_WORKER = worker(membership, { ENVIRONMENT: "local", PLATFORM_DB: platform, POLICY_WORKER, BILLING_WORKER, SOLO_MODE,
   PHOTOS_WORKER: { fetch: (u: string, i?: RequestInit) => photosRoute(new Request(u, i), env as never, waiting) } as unknown as Fetcher,
 });

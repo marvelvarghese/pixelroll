@@ -3,6 +3,7 @@ import type { Env } from "@membership-worker/env";
 import { createSqlExecutor } from "@saas/db/d1";
 import { manifest } from "@saas/db/manifest";
 import { createMembershipRepository } from "@saas/db/membership";
+import { getPlanDefinition } from "../../../apps/billing-worker/src/plan-catalog";
 import { route as policy } from "../../../apps/policy-worker/src/router";
 import { d1 } from "../../photos-worker/src/d1-sqlite";
 
@@ -133,6 +134,18 @@ describe("an invitation", () => {
     await w.call(ANNA, "DELETE", `/${w.home}/invitations/${open.data.invitation.id}`);
     expect((await w.invite(ANNA, w.home)).status).toBe(201);
   });
+});
+
+test("the Free plan has room for six: the sixth gets in, and there is no seventh", async () => {
+  const w = await world(getPlanDefinition("free")!.entitlements.find((e) => e.entitlementKey === "limit.members")!.limitValue);
+  for (const who of [BEN, CHLOE, DEV, EVE]) expect((await w.letIn(who)).status).toBe(200);
+  const sixth = await w.invite(ANNA, w.home);
+  expect(sixth.status).toBe(201);
+  // Taken already, by an invitation that is still open.
+  expect(await w.invite(ANNA, w.home)).toMatchObject({ status: 412, error: { message: expect.stringContaining("limit") } });
+  expect((await w.join(user(6), w.home, sixth.data.token)).status).toBe(200);
+  expect(await w.members(ANNA, w.home)).toHaveLength(6);
+  expect((await w.invite(ANNA, w.home)).status).toBe(412);
 });
 
 describe("who may do what", () => {
