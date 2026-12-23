@@ -31,6 +31,10 @@ An icon is not a failure: `details.iconReason` on the asset says why there is no
 
 `GET …/photos/camera-folders` says whether the folder is `on`, or why it stopped, and when it was last looked through (every ten minutes). A stopped one is removed and added again by someone who may. The file must be in the file index first: OneDrive, Dropbox and Google Drive are listed every 15 minutes, everything else once a day unless someone asks (`files:refresh`). Files of 95 MB and less are left to the app. `photos_camera_file` on the tenant's index shard has what was done with each file, and `photos_upload` how far it is.
 
+## An import does not go on
+
+Its starter sees `problem` in `GET …/photos/imports/{imp}`. While `state` is `running` it goes on by itself: it waits, up to an hour at a time, for storage that does not answer or is paused, and for thumbnails when more than 200 are still to be made in that library. `failed` needs a person: `:resume` goes on where it was and tries failed files again. `library_forbidden` and `not_a_manager`: whoever started it may no longer do so. An import that said nothing for three hours has lost its Workflow and is taken up by the 04:00 UTC cron. The Workflow instance is named `<import id>-<run>-<leg>`; `run` is in the row, and an instance of an older run ends by itself.
+
 ## Videos wait for a thumbnail
 
 `largeVideos.waiting` in `GET …/photos/jobs` counts videos too large for PixelRoll to make a thumbnail of. They wait for a home agent and are not a fault.

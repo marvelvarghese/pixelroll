@@ -12,6 +12,8 @@ export interface Changed {
   refused: string[];
   /** After deleting for good: files under Object Lock, which go when they may. */
   filesLocked?: LockedFiles;
+  /** Of `deleteForever`: files that were on the person's storage before they were photos, and stay there. */
+  filesLeft?: number;
 }
 
 /**
@@ -172,7 +174,7 @@ export class PhotoLibraryClient {
   }
 
   /** Deletes what is in the trash for good, 100 at a time: call again while `more`. */
-  emptyTrash(orgId: string, { deleteFilesNow, ...opts }: RequestOptions & DeleteFilesOptions = {}): Promise<{ changed: number; more: boolean; filesLocked?: LockedFiles }> {
+  emptyTrash(orgId: string, { deleteFilesNow, ...opts }: RequestOptions & DeleteFilesOptions = {}): Promise<{ changed: number; more: boolean; filesLocked?: LockedFiles; filesLeft?: number }> {
     return this.transport.request({ method: "POST", path: this.at(orgId, "trash:empty"), ...(deleteFilesNow ? { body: { deleteFilesNow } } : {}) }, opts);
   }
 

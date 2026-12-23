@@ -309,5 +309,12 @@ export const photosIndexManifest: MigrationManifest = {
       checksum: "cbd94d3f9cf8946d9434ca6383de4c7e8e82677cfc3be3a06927ab1d1f8878f4",
       description: "Videos too large to process here, waiting for a home agent",
     },
+    {
+      id: "photos_index_070_imports",
+      context: "photos",
+      path: "photos-index/070_imports/up.sql",
+      checksum: "5ef6eb5d36b732ccdd11d331b9afe6ac80c1cacab4eedcfa3b45fe082a4b9c5d",
+      description: "Imports, what each found and what became of it, and files that belong to the person",
+    },
   ],
 };

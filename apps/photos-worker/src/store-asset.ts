@@ -113,6 +113,10 @@ export interface NewAsset {
   clip: AssetRow | null;
   /** After this moment the file may have been taken away, so no photo is written. */
   until?: number;
+  /** Written with the photo or not at all. */
+  also?: D1PreparedStatement[];
+  /** One of many: whoever adds them wakes the keeper when they are in. */
+  quiet?: boolean;
 }
 
 /**
@@ -154,6 +158,7 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
       ...short(s, { id: a.id, library_id: libraryId }, { copies: a.copies, wanted: a.wanted, failed: [], ...(a.reasons ? { reasons: a.reasons } : {}), ...(a.lock ? { lock: a.lock } : {}), ...(a.shards ? { shards: a.shards } : {}) }, now),
       // A month counts what its timeline shows.
       s.bucketDelta(libraryId, bucketOf(about.takenAt), about.visibility ? 0 : 1),
+      ...(a.also ?? []),
       change(s, "asset", a.id, "upsert", now, libraryId),
     ]);
   } catch (err) {
@@ -170,7 +175,7 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
   }
   if (a.clip) await joinLivePhoto(s, { id: a.id, library_id: libraryId, owner_id: ownerId, kind, mime: about.mime, taken_at: about.takenAt }, a.clip, now);
   if (!encrypted) await startPipeline(env, ctx.tenantId, a.id);
-  if (verified < a.wanted || a.lock || a.shards) await askKeeper(env, ctx, requestId);
+  if ((verified < a.wanted || a.lock || a.shards) && !a.quiet) await askKeeper(env, ctx, requestId);
   await emit(env, ctx, "photos.asset.created", { kind: "photos_asset", id: a.id }, { assetId: a.id, libraryId, kind }, requestId);
   const [asset] = await assetViews(s, [(await s.first<AssetRow>("photos_asset", { id: a.id }))!]);
   return { asset: asset!, duplicate: false };
