@@ -76,7 +76,7 @@ export { OrganizationsClient } from "./organizations.js";
 export { ProjectsClient } from "./projects.js";
 export { ImmichServersClient, PhotosClient } from "./photos.js";
 export { PhotosAiClient } from "./photosAi.js";
-export type { ImmichAppPassword, ImmichServer, ImmichSession, StorageProviderManifest, CreateConnectionInput, UploadResult } from "./photos.js";
+export type { ImmichAppPassword, ImmichServer, ImmichSession, StorageProviderManifest, CreateConnectionInput, UpdateConnectionInput, UploadResult } from "./photos.js";
 export { EnvironmentsClient } from "./environments.js";
 export { MembershipsClient } from "./memberships.js";
 export {

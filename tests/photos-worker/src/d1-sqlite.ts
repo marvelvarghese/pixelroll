@@ -36,6 +36,11 @@ export function d1(manifest: MigrationManifest, log: SqlLog[] = []): D1Database 
       },
       runNow() {
         log.push({ sql, params });
+        // D1 returns the rows of a write that says RETURNING.
+        if (/\bRETURNING\b/i.test(sql)) {
+          const results = db.prepare(sql).all(...params);
+          return { success: true, results, meta: { changes: results.length, duration: 0 } };
+        }
         const r = db.prepare(sql).run(...params);
         return { success: true, results: [], meta: { changes: Number(r.changes), duration: 0 } };
       },

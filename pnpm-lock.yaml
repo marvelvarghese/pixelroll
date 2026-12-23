@@ -388,6 +388,12 @@ importers:
       '@saas/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@saas/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@saas/notifications-client':
+        specifier: workspace:*
+        version: link:../../packages/notifications-client
       '@saas/photos-db':
         specifier: workspace:*
         version: link:../../packages/photos-db

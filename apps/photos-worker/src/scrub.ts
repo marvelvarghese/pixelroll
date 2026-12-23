@@ -44,12 +44,12 @@ async function sha256Hex(b: ArrayBuffer): Promise<string> {
 export async function checkReplica(env: Env, ctx: TenantContext, r: ReplicaRow, deep: boolean, requestId: string): Promise<"ok" | "missing" | "mismatch" | "error"> {
   const hub = env.STORAGE_HUB_WORKER!;
   try {
-    const head = await headObject(hub, ctx.tenantId, r.connection_id, r.path, requestId);
+    const head = await headObject(hub, ctx.tenantId, r.connection_id, r.path, requestId, "background");
     if (!head) return "missing";
     if (r.provider_checksum && head.providerChecksum && head.providerChecksum !== r.provider_checksum) return "mismatch";
     if (head.sizeBytes && r.size_bytes && head.sizeBytes !== r.size_bytes) return "mismatch";
     if (deep && r.sha256) {
-      const res = await readFirst(hub, ctx.tenantId, [{ connectionId: r.connection_id, path: r.path }], requestId);
+      const res = await readFirst(hub, ctx.tenantId, [{ connectionId: r.connection_id, path: r.path }], requestId, "background");
       if ((await sha256Hex(await res.arrayBuffer())) !== r.sha256) return "mismatch";
     }
     return "ok";
@@ -63,10 +63,10 @@ export async function checkReplica(env: Env, ctx: TenantContext, r: ReplicaRow, 
 export async function repairReplica(env: Env, ctx: TenantContext, bad: ReplicaRow, healthy: ReplicaRow[], key: string, requestId: string) {
   if (healthy.length === 0) return null;
   const hub = env.STORAGE_HUB_WORKER!;
-  const res = await readFirst(hub, ctx.tenantId, healthy.map((h) => ({ connectionId: h.connection_id, path: h.path })), requestId);
+  const res = await readFirst(hub, ctx.tenantId, healthy.map((h) => ({ connectionId: h.connection_id, path: h.path })), requestId, "repair");
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (bad.sha256 && (await sha256Hex(bytes.buffer as ArrayBuffer)) !== bad.sha256) return null;
-  return putObject(hub, ctx.tenantId, bad.connection_id, key, bytes, res.headers.get("content-type") ?? "application/octet-stream", requestId);
+  return putObject(hub, ctx.tenantId, bad.connection_id, key, bytes, res.headers.get("content-type") ?? "application/octet-stream", requestId, "repair");
 }
 
 function replicaStateOf(ok: number, wanted: number): "ok" | "under" | "last_copy" | "lost" {

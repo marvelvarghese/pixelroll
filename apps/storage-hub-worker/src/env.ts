@@ -6,7 +6,16 @@ export interface Env extends ShardEnv {
   INTEGRATIONS_WORKER?: Fetcher;
   /** PoolLedger Durable Objects: capacity reservations, one per tenant pool. */
   POOL_LEDGER?: DurableObjectNamespace;
+  /** ConnectionGovernor Durable Objects: pacing and the breaker, one per connection. */
+  CONNECTION_GOVERNOR?: DurableObjectNamespace;
   /** membership-worker: is the actor a member of the org. */
   MEMBERSHIP_WORKER?: Fetcher;
+  /** The platform database, for the audit trail only. */
+  PLATFORM_DB?: D1Database;
+  /** notifications-worker: "reconnect …" emails. */
+  NOTIFICATIONS_WORKER?: Fetcher;
+  /** Limits on connections (limits.ts); the defaults are 50 per person and 20 per pool. */
+  MAX_CONNECTIONS_PER_USER?: string;
+  MAX_CONNECTIONS_PER_POOL?: string;
   ENVIRONMENT: string;
 }

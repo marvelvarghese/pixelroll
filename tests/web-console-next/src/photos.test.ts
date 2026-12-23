@@ -1,4 +1,9 @@
 import {
+  checksOf,
+  connectionStatus,
+  settingsOf,
+  settingsPatch,
+  spaceOf,
   bucketLabel,
   copiesLabel,
   copiesTone,
@@ -16,7 +21,7 @@ import {
   EMPTY_S3,
 } from "@web-console-next/components/photos/photos";
 import { buildNavSections } from "@web-console-next/components/shell/nav-items";
-import type { ConnectionProbeReport, StorageConnection, StorageProviderManifest } from "@saas/contracts/photos";
+import type { ConnectionProbe, ConnectionProbeReport, StorageConnection, StorageProviderManifest } from "@saas/contracts/photos";
 
 const conn = (role: StorageConnection["role"], state: StorageConnection["state"] = "active") => ({ role, state }) as StorageConnection;
 
@@ -154,5 +159,49 @@ describe("a form built from a provider's manifest", () => {
     const other = (url: string) => keysCredentials(dav, { ...form, preset: "other", values: { ...form.values, url } });
     expect(other("http://nas.local/")).toEqual({ problems: ["The address must start with https."] });
     expect(other("nas")).toEqual({ problems: ["That address is not valid."] });
+  });
+});
+
+describe("one connection's page", () => {
+  const GB = 1024 ** 3;
+  const con: StorageConnection = {
+    id: "con_1", provider: "webdav", label: "NAS", account: "ana@nas.test", access: null, rootPath: "pixelroll", mode: "rw", role: "backup", capBytes: 10 * GB, priority: 5, tier: "hot",
+    healthScore: 1, breaker: "closed", breakerReason: null, latencyMs: 90, checkedAt: null, failureDomain: { provider: "webdav:nas.test", location: "Home" }, quotaUsed: 5 * GB, quotaTotal: null, state: "active", createdAt: "2026-12-22T00:00:00Z",
+  };
+
+  it.each<[Partial<StorageConnection>, string]>([
+    [{}, "Healthy"],
+    [{ healthScore: 0.4 }, "Unreliable"],
+    [{ breaker: "open", breakerReason: "auth" }, "Needs reconnecting"],
+    [{ breaker: "open", breakerReason: "unavailable" }, "Not responding"],
+    [{ state: "paused", breaker: "open" }, "Paused"],
+    [{ state: "draining" }, "Being emptied"],
+  ])("says how it is doing: %j", (over, label) => expect(connectionStatus({ ...con, ...over }).label).toBe(label));
+
+  it("measures space against the lower of the limit and the provider's quota", () => {
+    expect(spaceOf(con)).toEqual({ text: "5.0 GB of 10 GB", share: 0.5 });
+    expect(spaceOf({ ...con, quotaTotal: 6 * GB }).text).toBe("5.0 GB of 6.0 GB");
+    expect(spaceOf({ ...con, quotaUsed: 20 * GB }).share).toBe(1);
+    expect(spaceOf({ ...con, capBytes: null })).toEqual({ text: "5.0 GB used", share: null });
+    expect(spaceOf({ ...con, capBytes: null, quotaUsed: null }).text).toBe("Not known");
+  });
+
+  it("sends only what was changed", () => {
+    const f = settingsOf(con);
+    expect(settingsPatch(con, f)).toEqual({ patch: {} });
+    expect(settingsPatch(con, { ...f, label: " Attic ", capGb: "1,5", priority: "9", location: "" })).toEqual({ patch: { label: "Attic", capBytes: 1.5 * GB, priority: 9, failureDomain: { location: null } } });
+    expect(settingsPatch(con, { ...f, capGb: "" })).toEqual({ patch: { capBytes: null } });
+    // A limit that is not a round number of GB is not changed by saving something else.
+    const odd = { ...con, capBytes: 1_000_000_001 };
+    expect(settingsPatch(odd, { ...settingsOf(odd), mode: "ro" })).toEqual({ patch: { mode: "ro" } });
+    expect(settingsPatch(con, { ...f, label: " ", capGb: "lots" })).toEqual({ problems: ["Enter a name.", "The limit is a number of GB, or empty for no limit."] });
+  });
+
+  it("puts the probes of one check together", () => {
+    const p = (at: string, kind: ConnectionProbe["kind"], ok: boolean): ConnectionProbe => ({ id: `${at}${kind}`, kind, ok, latencyMs: 80, error: null, at });
+    expect(checksOf([p("t2", "auth", true), p("t2", "write", false), p("t1", "auth", true), p("t1", "latency", true)])).toEqual([
+      { at: "t2", ok: false, text: "Failed on a test file" },
+      { at: "t1", ok: true, text: "Passed, answered in 80 ms" },
+    ]);
   });
 });

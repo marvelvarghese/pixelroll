@@ -295,6 +295,7 @@ export const NOTIFICATIONS_INTERNAL_ACTOR_VALUES = [
   "config-worker",
   "metering-worker",
   "notifications-worker",
+  "storage-hub-worker",
   // The public edge forwards end-user preference reads/updates over the
   // service binding with the subject pinned to the resolved session actor.
   "api-edge",

@@ -4,8 +4,8 @@ import { DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, WebDavAdapter
 // integrations-worker's internal routes (PX-12) and never keeps a secret.
 
 export type Minted =
-  | { kind: "s3"; provider: "s3-compatible"; endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string }
-  | { kind: "basic"; provider: "webdav"; url: string; username: string; password: string }
+  | { kind: "s3"; provider: "s3-compatible"; facts?: Record<string, unknown>; endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string }
+  | { kind: "basic"; provider: "webdav"; facts?: Record<string, unknown>; url: string; username: string; password: string }
   | { kind: "oauth"; provider: "google-drive" | "dropbox" | "onedrive"; accessToken: string; expiresIn: number; facts: { accountEmail?: string; access?: "app" | "full" } };
 
 export class CustodyError extends Error {
@@ -46,6 +46,12 @@ export function revokeCredential(integrations: Fetcher | undefined, orgId: strin
 
 export function startOAuth(integrations: Fetcher | undefined, provider: string, orgId: string, actorId: string, opts: { returnTo: string; access?: string }, requestId: string) {
   return call<{ url: string }>(integrations, `/v1/internal/storage-oauth/${provider}/start`, { orgId, actorId, ...opts }, requestId);
+}
+
+/** The adapter for a stored connection. Drive keeps its folder's id where the others keep a path. */
+export function adapterForRow(minted: Minted, row: { id: string; provider: string; root_path: string }): StorageAdapter {
+  const drive = row.provider === "google-drive";
+  return adapterFrom(minted, { label: row.id, rootPath: drive ? "" : row.root_path, ...(drive ? { folderId: row.root_path } : {}) });
 }
 
 /** The adapter for one connection, from a credential minted for this call. */

@@ -15,6 +15,7 @@ export const CONTROL_TABLES = {
     "created_at", "updated_at",
   ],
   storage_connection_probe: ["id", "tenant_id", "connection_id", "kind", "ok", "latency_ms", "error", "at"],
+  storage_connection_health: ["connection_id", "tenant_id", "created_by", "alert_email", "breaker_reason", "tripped_at", "latency_ms", "checked_at", "updated_at"],
   storage_pool: ["id", "tenant_id", "name", "strategy", "created_at"],
   storage_pool_member: ["tenant_id", "pool_id", "connection_id"],
   storage_policy: ["id", "tenant_id", "name", "version", "rules", "created_at"],

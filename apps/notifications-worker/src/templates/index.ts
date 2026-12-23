@@ -169,10 +169,29 @@ const renderInvitationAccepted: TemplateRenderer = (data, opts) => {
   return { subject, html, text };
 };
 
+const renderStorageReconnect: TemplateRenderer = (data, opts) => {
+  const label = str(data, "label") || "A storage connection";
+  const since = formatTimestamp(str(data, "trippedAt"));
+  const brand = opts.brandName ?? "";
+  // A label is typed by a person; a line break in one must not reach the subject.
+  const subject = `Reconnect ${label.replace(/[\r\n]+/g, " ").slice(0, 80)}${brand ? ` to ${brand}` : ""}`;
+  const what = `${label} stopped accepting its sign-in${since ? ` at ${since}` : ""}, so no new copies are stored there.`;
+  const rest = "Photos with another copy still open from it.";
+  const how = "To fix it, open Storage in your workspace and reconnect it.";
+  const text = [what, rest, how].join("\n\n");
+  const html = htmlShell(
+    "Reconnect your storage",
+    [what, rest, how].map((line) => `<p style="margin:0 0 16px;font-size:14px;">${escapeHtml(line)}</p>`).join(""),
+    escapeHtml(brand ? `Sent by ${brand}` : "This is an automated email."),
+  );
+  return { subject, html, text };
+};
+
 const TEMPLATES: Record<string, TemplateRenderer> = {
   "auth.magic_link": renderMagicLink,
   "invitation.created": renderInvitationCreated,
   "invitation.accepted": renderInvitationAccepted,
+  "storage.connection.reconnect": renderStorageReconnect,
 };
 
 /**

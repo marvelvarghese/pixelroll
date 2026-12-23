@@ -87,7 +87,8 @@ function domainKey(c: PlacementConnection, spread: Spread | null): string | null
 
 /** The role-based default rule (design §1.4): primaries, then each backup. */
 export function roleGroups(conns: PlacementConnection[]): CopyGroup[] {
-  const live = conns.filter((c) => c.state !== "removed");
+  // One being drained is on its way out: no new photo is owed a copy there.
+  const live = conns.filter((c) => c.state !== "removed" && c.state !== "draining");
   const primaries = live.filter((c) => c.role === "primary").map((c) => c.id);
   const backups = live.filter((c) => c.role === "backup").map((c) => c.id);
   const groups: CopyGroup[] = [];
