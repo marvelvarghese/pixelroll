@@ -29,6 +29,7 @@
     "./immich-operations": "./src/immich-operations.ts",
     "./photos": "./src/photos.ts",
     "./photos-ai": "./src/photos-ai.ts",
+    "./placement": "./src/placement.ts",
     "./source": "./src/source.ts"
   },
   "scripts": {

@@ -1,17 +1,22 @@
 import type { StorageConnection, StorageConnectionDetail } from "@saas/contracts/photos";
-import { controlScope, indexScope, type TenantContext } from "@saas/photos-db";
+import type { DrainProgress } from "@saas/contracts/placement";
+import { controlScope, indexScope, repairCountsOn, type TenantContext } from "@saas/photos-db";
 import { audit } from "./alerts.js";
-import { CHECK_KEY, domainOf, domainOfRow, fail, healthOf, ROLES, tenant, toWire, type Actor, type ConnectionRow, type Domain } from "./connections.js";
+import { CHECK_KEY, domainOf, domainOfRow, fail, healthOf, ROLES, tenant, toWire, usageOf, type Actor, type ConnectionRow, type Domain } from "./connections.js";
 import { adapterForRow, CustodyError, mintCredential, revokeCredential, storeCredential } from "./custody.js";
 import type { Env } from "./env.js";
 import { breakerChanged, saveHealth } from "./health.js";
 import { indexer } from "./file-indexer.js";
 import { errorResponse, successResponse } from "./http.js";
+import { wakeKeeper } from "./keeper.js";
 import { manifest, type StorageManifest } from "./manifests.js";
 import { governorOf } from "./objects.js";
+import type { ConnectionUsage } from "./ledger.js";
 import { ledgerFor } from "./pool-ledger.js";
+import { highWater } from "./space.js";
+import { emptyTrash, MAX_TRASH_DAYS, trashOn } from "./trash.js";
 import { probeConnection } from "./probe.js";
-import { DEFAULT_POOL } from "./store.js";
+import { DEFAULT_POOL } from "./placement.js";
 
 // What an owner or admin does to a connection that exists (PXH-10): change its
 // settings, pause it, give it a new credential, drain it, remove it.
@@ -19,14 +24,18 @@ import { DEFAULT_POOL } from "./store.js";
 //   GET|PATCH|DELETE …/storage/connections/{con}
 //   POST             …/storage/connections/{con}:reauth
 //   POST             …/storage/connections/{con}/drain
+//   POST             …/storage/connections/{con}/trash:empty
 
 const CON = "(con_[0-9A-HJKMNP-TV-Z]{26})";
 export const CONNECTION_RE = new RegExp(`^/v1/organizations/([^/]+)/storage/connections/${CON}$`);
 export const REAUTH_RE = new RegExp(`^/v1/organizations/([^/]+)/storage/connections/${CON}:reauth$`);
 export const DRAIN_RE = new RegExp(`^/v1/organizations/([^/]+)/storage/connections/${CON}/drain$`);
+export const TRASH_EMPTY_RE = new RegExp(`^/v1/organizations/([^/]+)/storage/connections/${CON}/trash:empty$`);
 
 const MODES = ["rw", "ro", "append", "import"] as const;
 const TIERS = ["hot", "warm", "cold"] as const;
+/** From a file's bytes being counted to its photo's row being there, with room to spare. */
+const LANDING_MS = 60_000;
 
 async function find(env: Env, org: string, connectionId: string, actor: Actor, requestId: string): Promise<{ ctx: TenantContext; row: ConnectionRow } | Response> {
   const ctx = await tenant(env, org, actor.id, requestId);
@@ -40,11 +49,19 @@ const copiesOn = (env: Env, ctx: TenantContext, connectionId: string): Promise<n
 
 async function wire(env: Env, ctx: TenantContext, connectionId: string): Promise<StorageConnection> {
   const row = (await controlScope(env, ctx).first<ConnectionRow>("storage_connection", { id: connectionId }))!;
-  return toWire(row, await healthOf(env, ctx, connectionId));
+  return toWire(row, await healthOf(env, ctx, connectionId), (await usageOf(env, ctx)).get(connectionId) ?? null);
 }
 
 async function detail(env: Env, ctx: TenantContext, connectionId: string): Promise<StorageConnectionDetail> {
-  return { ...(await wire(env, ctx, connectionId)), copies: await copiesOn(env, ctx, connectionId) };
+  const [con, copies, trash, d] = await Promise.all([
+    wire(env, ctx, connectionId),
+    copiesOn(env, ctx, connectionId),
+    trashOn(env, ctx, connectionId),
+    controlScope(env, ctx).first<{ copies: number; started_at: number; finished_at: number | null }>("storage_drain", { connection_id: connectionId }),
+  ]);
+  const iso = (at: number) => new Date(at).toISOString();
+  const drain: DrainProgress | null = d && con.state === "draining" ? { startedAt: iso(d.started_at), finishedAt: d.finished_at === null ? null : iso(d.finished_at), copies: d.copies, left: copies, waiting: copies ? await repairCountsOn(env, ctx, connectionId) : {} } : null;
+  return { ...con, copies, drain, trash };
 }
 
 /** Is there another primary that new photos can still go to? */
@@ -109,23 +126,31 @@ export async function handleConnection(request: Request, env: Env, org: string, 
 }
 
 async function change(request: Request, env: Env, ctx: TenantContext, row: ConnectionRow, actor: Actor, requestId: string): Promise<Response> {
-  const made = settings(((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>, row);
-  if ("fields" in made) return errorResponse("validation_failed", "Invalid settings", 400, requestId, { fields: made.fields });
+  const b = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  const made = settings(b, row);
+  const days = b.trashDays;
+  const badDays = days !== undefined && !(Number.isInteger(days) && (days as number) >= 0 && (days as number) <= MAX_TRASH_DAYS);
+  if ("fields" in made || badDays) return errorResponse("validation_failed", "Invalid settings", 400, requestId, { fields: { ...("fields" in made ? made.fields : {}), ...(badDays ? { trashDays: [`0 to ${MAX_TRASH_DAYS}`] } : {}) } });
   const { patch } = made;
   if (row.role === "primary" && patch.role !== undefined && patch.role !== "primary" && !(await anotherPrimary(env, ctx, row.id))) {
     return errorResponse("policy_invalid", "A library keeps at least one primary", 409, requestId);
   }
   if (patch.state === "paused" && row.state === "draining") return errorResponse("policy_invalid", "This connection is being drained; stop that first", 409, requestId);
-  const changed = Object.keys(patch);
+  // Taken back into use before it was empty.
+  if (row.state === "draining" && patch.state === "active") await controlScope(env, ctx).delete("storage_drain", { connection_id: row.id });
+  const changed = [...Object.keys(patch), ...(days === undefined ? [] : ["trash_days"])];
   if (changed.length) {
     await controlScope(env, ctx).update("storage_connection", { id: row.id }, { ...patch, updated_at: Date.now() });
+    if (days !== undefined) await controlScope(env, ctx).upsertStatement("storage_connection_setting", ["connection_id"], { connection_id: row.id, trash_days: days as number, updated_at: Date.now() }).run();
     if (patch.cap_bytes !== undefined && env.POOL_LEDGER) {
-      const ledger = ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL);
-      const u = await ledger.call<{ usedBytes: number }>({ op: "usage", connectionId: row.id });
-      await ledger.call({ op: "set", connectionId: row.id, capBytes: patch.cap_bytes as number | null, usedBytes: u.usedBytes });
+      const u = await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call<ConnectionUsage>({ op: "set", connectionId: row.id, capBytes: patch.cap_bytes as number | null });
+      if (u.crossed) await highWater(env, ctx, u);
     }
     await audit(env, ctx, "storage.connection.updated", row, `Storage connection "${row.label}" changed`, { actor, requestId, payload: { changed } });
   }
+  // What it is for, or whether it takes files, decides where every photo's copies belong.
+  if (["role", "state", "mode", "cap_bytes", "failure_domain"].some((k) => k in patch)) await wakeKeeper(env, ctx.tenantId, { survey: "connection_changed" });
+  else if (days !== undefined) await wakeKeeper(env, ctx.tenantId);
   // Nobody checked it while it was paused. What is found shows in its health;
   // it is resumed either way.
   if (row.state === "paused" && patch.state === "active") {
@@ -142,7 +167,24 @@ async function remove(env: Env, ctx: TenantContext, org: string, row: Connection
   if (row.role === "primary" && !(await anotherPrimary(env, ctx, row.id)) && (await scope.count("storage_connection", { id: { not: row.id }, state: { not: "removed" } })) > 0) {
     return errorResponse("policy_invalid", "Make another connection primary first", 409, requestId);
   }
+  // An upload that began before this can still land here, and its photo's row is
+  // written a moment after its bytes: so new ones are stopped first, and then
+  // the last to land is waited for.
+  if (row.state === "active") await scope.update("storage_connection", { id: row.id, state: "active" }, { state: "draining", updated_at: Date.now() });
+  const back = async (response: Response): Promise<Response> => {
+    if (row.state === "active") await scope.update("storage_connection", { id: row.id, state: "draining" }, { state: "active", updated_at: Date.now() });
+    return response;
+  };
+  const u = env.POOL_LEDGER ? await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call<ConnectionUsage>({ op: "usage", connectionId: row.id }).catch(() => null) : null;
+  if (u && (u.reservedBytes > 0 || (u.wroteAt ?? 0) > Date.now() - LANDING_MS)) return back(errorResponse("not_drained", "Files were still being written to this connection a moment ago; try again in a minute", 409, requestId, { copies: 0 }));
+  const late = await copiesOn(env, ctx, row.id);
+  if (late > 0) return back(errorResponse("not_drained", `This connection still holds ${late} copies; drain it first`, 409, requestId, { copies: late }));
   await scope.update("storage_connection", { id: row.id }, { state: "removed", updated_at: Date.now() });
+  // What is left are copies known to be gone, and those that could not be deleted because it did not answer.
+  await indexScope(env, ctx).delete("photos_replica", { connection_id: row.id });
+  // And what is in its trash folder, which is its owner's now.
+  await indexScope(env, ctx).delete("photos_trash_file", { connection_id: row.id });
+  await scope.delete("storage_pool_member", { connection_id: row.id });
   await revokeCredential(env.INTEGRATIONS_WORKER, org, row.integration_ref, requestId).catch(() => undefined);
   await indexer(env, ctx, row.id, { op: "stop" });
   // Nobody is to be written to about a connection that is gone.
@@ -152,9 +194,10 @@ async function remove(env: Env, ctx: TenantContext, org: string, row: Connection
 }
 
 /**
- * Starts emptying a connection: nothing new is placed on it, and it can be
- * removed once it holds no copy. Moving the copies is the placement epic's
- * drain (PXP-8), which works on what is in this state.
+ * Starts emptying a connection (PXP-8): nothing new is placed on it, and the
+ * keeper gives each photo on it a copy elsewhere, checks that copy at its
+ * provider, and only then deletes the one here. It can be removed once it holds
+ * none. Setting it to active again stops that.
  */
 export async function handleDrain(env: Env, org: string, connectionId: string, actor: Actor, requestId: string): Promise<Response> {
   const found = await find(env, org, connectionId, actor, requestId);
@@ -162,8 +205,27 @@ export async function handleDrain(env: Env, org: string, connectionId: string, a
   const { ctx, row } = found;
   if (row.role === "primary" && !(await anotherPrimary(env, ctx, connectionId))) return errorResponse("policy_invalid", "Make another connection primary first", 409, requestId);
   if (row.state !== "draining") {
-    await controlScope(env, ctx).update("storage_connection", { id: connectionId }, { state: "draining", updated_at: Date.now() });
+    const scope = controlScope(env, ctx);
+    const now = Date.now();
+    await scope.atomically([
+      scope.updateStatement("storage_connection", { id: connectionId }, { state: "draining", updated_at: now }),
+      scope.upsertStatement("storage_drain", ["connection_id"], { connection_id: connectionId, copies: await copiesOn(env, ctx, connectionId), started_at: now, finished_at: null }),
+    ]);
     await audit(env, ctx, "storage.connection.updated", row, `Storage connection "${row.label}" is being drained`, { actor, requestId, payload: { changed: ["state"], state: "draining" } });
+  }
+  await wakeKeeper(env, ctx.tenantId, { survey: "draining" });
+  return successResponse(await detail(env, ctx, connectionId), requestId, 202);
+}
+
+/** Deletes what is in a connection's trash folder without waiting for its days to pass. */
+export async function handleTrashEmpty(env: Env, org: string, connectionId: string, actor: Actor, requestId: string): Promise<Response> {
+  const found = await find(env, org, connectionId, actor, requestId);
+  if (found instanceof Response) return found;
+  const { ctx, row } = found;
+  const files = await emptyTrash(env, ctx, connectionId);
+  if (files) {
+    await audit(env, ctx, "storage.connection.updated", row, `Trash on storage connection "${row.label}" emptied`, { actor, requestId, payload: { changed: ["trash"], files } });
+    await wakeKeeper(env, ctx.tenantId);
   }
   return successResponse(await detail(env, ctx, connectionId), requestId, 202);
 }

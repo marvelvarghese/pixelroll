@@ -41,6 +41,10 @@
             "class_name": "TransferQueue"
           },
           {
+            "name": "PLACEMENT_KEEPER",
+            "class_name": "PlacementKeeper"
+          },
+          {
             "name": "UPLOAD_SESSION",
             "class_name": "UploadSession"
           }
@@ -73,6 +77,12 @@
         },
         {
           "tag": "v5",
+          "new_sqlite_classes": [
+            "PlacementKeeper"
+          ]
+        },
+        {
+          "tag": "v6",
           "new_sqlite_classes": [
             "UploadSession"
           ]
@@ -151,6 +161,10 @@
             "class_name": "TransferQueue"
           },
           {
+            "name": "PLACEMENT_KEEPER",
+            "class_name": "PlacementKeeper"
+          },
+          {
             "name": "UPLOAD_SESSION",
             "class_name": "UploadSession"
           }
@@ -183,6 +197,12 @@
         },
         {
           "tag": "v5",
+          "new_sqlite_classes": [
+            "PlacementKeeper"
+          ]
+        },
+        {
+          "tag": "v6",
           "new_sqlite_classes": [
             "UploadSession"
           ]
@@ -261,6 +281,10 @@
             "class_name": "TransferQueue"
           },
           {
+            "name": "PLACEMENT_KEEPER",
+            "class_name": "PlacementKeeper"
+          },
+          {
             "name": "UPLOAD_SESSION",
             "class_name": "UploadSession"
           }
@@ -293,6 +317,12 @@
         },
         {
           "tag": "v5",
+          "new_sqlite_classes": [
+            "PlacementKeeper"
+          ]
+        },
+        {
+          "tag": "v6",
           "new_sqlite_classes": [
             "UploadSession"
           ]

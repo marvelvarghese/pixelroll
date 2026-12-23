@@ -9,7 +9,8 @@ import type { Env } from "./env.js";
 import { PRIORITY } from "./governor.js";
 import { connectionAdapter } from "./objects.js";
 import { ledgerFor } from "./pool-ledger.js";
-import { DEFAULT_POOL } from "./store.js";
+import { DEFAULT_POOL } from "./placement.js";
+import { landed } from "./space.js";
 
 // The UploadSession Durable Object (large-uploads design §1): one per large
 // upload, addressed `<tenant_id>:<upload_id>`. It holds the provider's handle on
@@ -69,7 +70,7 @@ export interface UploadStatus {
 }
 
 export type UploadOp =
-  | { op: "open"; who: { tenantId: string; connectionId: string }; key: string; sizeBytes: number; contentType: string; reservationId: string | null; origin?: string; source?: { connectionId: string; ref: string }; exclusive?: boolean }
+  | { op: "open"; who: { tenantId: string; connectionId: string }; key: string; sizeBytes: number; contentType: string; reservationId: string | null; origin?: string; source?: { connectionId: string; ref: string }; exclusive?: boolean; other?: boolean }
   /** `quiet`: stops a request that is still writing first, so that the answer stays true. */
   | { op: "status"; quiet?: boolean }
   | { op: "links"; parts: number[] }
@@ -113,7 +114,15 @@ interface Saved {
   /** Addresses were given out, so the provider may hold more than this knows. */
   linked: boolean;
   direct: boolean;
+  /**
+   * The space, from the start until the upload has ended: only a file that is
+   * somebody's (a photo's, or a copy a person asked for) counts as used, and
+   * whoever counts the photos' files meanwhile sees that one is on its way.
+   */
   reservationId: string | null;
+  reservedUntil: number;
+  /** It becomes a file of its own here, not a photo's copy. */
+  other: boolean;
   claimed: string | null;
   /** Nothing had its name when it was about to be put together, so what is there after that is this. For `exclusive` uploads. */
   publishing: boolean;
@@ -143,6 +152,8 @@ const DAY = 24 * 60 * MINUTE;
 export const UPLOAD_DAYS = 6;
 /** A proven file that no photo came to name is taken away after this. */
 const UNCLAIMED_MS = 7 * DAY;
+/** How long to reserve an upload's space: longer than one can last, from its start until nobody has come for it. */
+export const RESERVED_MS = (UPLOAD_DAYS + 9) * DAY;
 const ATTEMPTS = 12;
 /** One answer waits this long for the check; after that the client asks again. */
 const PATIENCE_MS = 20_000;
@@ -234,6 +245,7 @@ export class UploadSession extends DurableObject<Env> {
       const data = await this.answer((await request.json()) as UploadOp);
       return Response.json({ data });
     } catch (err) {
+      await this.heard(err);
       return Response.json({ error: said(err) }, { status: err instanceof UploadError ? err.status : err instanceof CustodyError ? err.status : 502 });
     }
   }
@@ -259,12 +271,29 @@ export class UploadSession extends DurableObject<Env> {
         if (s) await this.drop(s);
         return null;
       }
-      case "forget":
+      case "forget": {
         // The photo is recorded: the file is its own now.
-        this.memory = null;
-        await this.ctx.storage.deleteAll();
+        const s = await this.load();
+        if (s) await this.letGo(s);
         return null;
+      }
     }
+  }
+
+  /** The file stays, and its bytes count as used. Counted before this forgets which they are: a second time finds no reservation. */
+  private async letGo(s: Saved): Promise<void> {
+    if (s.reservationId && s.phase === "stored") {
+      await landed(this.env, await this.context(s), { reservationId: s.reservationId, bytes: s.upload.sizeBytes, other: s.other, ...(Date.now() >= s.reservedUntil ? { connectionId: s.who.connectionId } : {}) });
+    }
+    this.memory = null;
+    await this.ctx.storage.deleteAll();
+  }
+
+  /** The provider has no room, whatever its last reading said: believed until there is a new one. */
+  private async heard(err: unknown): Promise<void> {
+    const s = this.memory;
+    if (!s || !this.env.POOL_LEDGER || !(err instanceof AdapterError) || err.code !== "quota") return;
+    await ledgerFor(this.env.POOL_LEDGER, s.who.tenantId, DEFAULT_POOL).call({ op: "full", connectionId: s.who.connectionId }).catch(() => undefined);
   }
 
   private async context(s: Saved): Promise<TenantContext> {
@@ -289,7 +318,7 @@ export class UploadSession extends DurableObject<Env> {
     const upload = { ...(await adapter.resumable.open(op.key, { sizeBytes: op.sizeBytes, contentType: op.contentType, ...(op.origin ? { origin: op.origin } : {}), ...only })), ...only };
     this.memory = {
       who: op.who, source: op.source ? { connectionId: op.source.connectionId, ref: op.source.ref, seen: null } : null, phase: "open", upload, offset: 0, tail: 0, hashes: Hashing.start(adapter.capabilities.checksumKind).save(), linked: false, direct: Boolean(adapter.resumable.links) && !op.source,
-      reservationId: op.reservationId, claimed: null, publishing: false, stored: null, remove: null, read: null, file: null, error: null, untidy: true, attempts: 0, expiresAt: Date.now() + UPLOAD_DAYS * DAY,
+      reservationId: op.reservationId, reservedUntil: Date.now() + RESERVED_MS, other: op.other === true, claimed: null, publishing: false, stored: null, remove: null, read: null, file: null, error: null, untidy: true, attempts: 0, expiresAt: Date.now() + UPLOAD_DAYS * DAY,
     };
     await this.save();
     await this.ctx.storage.setAlarm(op.source ? Date.now() : this.memory.expiresAt);
@@ -491,6 +520,7 @@ export class UploadSession extends DurableObject<Env> {
       if (s.phase !== "open") return;
       if (err instanceof UploadError) return this.giveUp(s, err.code, err.message);
       if (s.upload.exclusive && err instanceof AdapterError && err.code === "conflict") return this.giveUp(s, nameTaken().code, nameTaken().message);
+      await this.heard(err);
       console.warn(JSON.stringify({ level: "warn", msg: "storage.upload_pull_failed", upload: this.ctx.id?.name ?? null, tenantId: s.who.tenantId, connectionId: source.connectionId, attempt: s.attempts, code: err instanceof AdapterError || err instanceof CustodyError ? err.code : err instanceof Error ? err.name : "unknown" }));
       await this.save();
       await this.ctx.storage.setAlarm(Date.now() + Math.min(6 * 60 * MINUTE, MINUTE * 2 ** (s.attempts - 1)));
@@ -579,6 +609,7 @@ export class UploadSession extends DurableObject<Env> {
       if (s.upload.exclusive && !s.stored && err instanceof AdapterError && err.code === "conflict") return this.giveUp(s, nameTaken().code, nameTaken().message);
       const lasting = err instanceof AdapterError && (err.code === "invalid" || err.code === "not_found");
       // The code only: what a provider answers can hold an address that takes bytes.
+      await this.heard(err);
       console.warn(JSON.stringify({ level: "warn", msg: "storage.upload_check_failed", upload: this.ctx.id?.name ?? null, tenantId: s.who.tenantId, connectionId: s.who.connectionId, attempt: s.attempts, code: err instanceof AdapterError || err instanceof CustodyError ? err.code : err instanceof Error ? err.name : "unknown" }));
       if (lasting && s.attempts >= 3) return this.giveUp(s, "upload_lost", "The storage provider could not put the file together; start it again");
       if (s.attempts >= ATTEMPTS) return this.giveUp(s, "storage_unavailable", "The storage did not answer for too long");
@@ -628,10 +659,6 @@ export class UploadSession extends DurableObject<Env> {
     }
     if (s.claimed !== null && s.claimed !== truth.sha1) throw new UploadError(422, "checksum_mismatch", "The file that arrived is not the one that was announced");
 
-    if (this.env.POOL_LEDGER && s.reservationId) {
-      await ledgerFor(this.env.POOL_LEDGER, s.who.tenantId, DEFAULT_POOL).call({ op: "commit", reservationId: s.reservationId, actualBytes: sizeBytes }).catch(() => undefined);
-      s.reservationId = null;
-    }
     s.file = { path: o.path, providerChecksum: o.providerChecksum, checksumKind: o.checksumKind, sizeBytes, sha1: truth.sha1, sha256: truth.sha256 };
     s.phase = "stored";
     s.read = null;
@@ -692,13 +719,9 @@ export class UploadSession extends DurableObject<Env> {
 
   /** The space is given back at once; the provider is asked until it has cleaned up. */
   private async tidy(s: Saved): Promise<void> {
-    if (this.env.POOL_LEDGER) {
-      const ledger = ledgerFor(this.env.POOL_LEDGER, s.who.tenantId, DEFAULT_POOL);
-      if (s.reservationId) await ledger.call({ op: "release", reservationId: s.reservationId }).catch(() => undefined);
-      else if (s.file) await ledger.call({ op: "free", connectionId: s.who.connectionId, bytes: s.file.sizeBytes }).catch(() => undefined);
-      s.reservationId = null;
-      s.file = null;
-    }
+    if (this.env.POOL_LEDGER && s.reservationId) await ledgerFor(this.env.POOL_LEDGER, s.who.tenantId, DEFAULT_POOL).call({ op: "release", reservationId: s.reservationId }).catch(() => undefined);
+    s.reservationId = null;
+    s.file = null;
     try {
       const { adapter, uploads } = await this.provider(s);
       await uploads.cancel(s.upload);
@@ -726,10 +749,7 @@ export class UploadSession extends DurableObject<Env> {
     await this.running?.catch(() => undefined);
     this.halt = false;
     if ((s.phase as UploadPhase) === "failed") return;
-    if (s.stored && (await indexScope(this.env, await this.context(s)).count("photos_replica", { connection_id: s.who.connectionId, path: s.stored.path })) > 0) {
-      this.memory = null;
-      return this.ctx.storage.deleteAll();
-    }
+    if (s.stored && (await indexScope(this.env, await this.context(s)).count("photos_replica", { connection_id: s.who.connectionId, path: s.stored.path })) > 0) return this.letGo(s);
     await this.giveUp(s, "upload_cancelled", "This upload was cancelled");
   }
 

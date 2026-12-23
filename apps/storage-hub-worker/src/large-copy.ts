@@ -2,8 +2,8 @@ import { TransferError, type Copied, type StorageAdapter, type StoredObject } fr
 import type { TenantContext } from "@saas/photos-db";
 import type { Env } from "./env.js";
 import { ledgerFor } from "./pool-ledger.js";
-import { DEFAULT_POOL } from "./store.js";
-import { UPLOAD_DAYS, type UploadOp, type UploadStatus } from "./upload-session.js";
+import { DEFAULT_POOL } from "./placement.js";
+import { RESERVED_MS, UPLOAD_DAYS, type UploadOp, type UploadStatus } from "./upload-session.js";
 
 // Copying a file too large for one alarm (large-uploads design §5). The transfer
 // queue hands it to an UploadSession that fetches it from the source, part by
@@ -55,6 +55,10 @@ export interface LargeJob {
   /** `name`, as the queue compares names. */
   nameKey: string;
   contentType: string;
+  /** It is no photo's copy. */
+  other: boolean;
+  /** What the photo it is must hash to, where that is not known otherwise. */
+  sha1: string | null;
   /** Where the copy is, when an earlier run had written that down. */
   targetRef: string | null;
   begin(): Promise<void>;
@@ -76,11 +80,11 @@ export async function largeCopy(env: Env, ctx: TenantContext, copies: LargeCopie
     if (await job.to.adapter.find(job.name)) throw new TransferError("name_taken", "another file has that name there");
     // Its own reservation: the queue's would end long before the copy does.
     const ledger = env.POOL_LEDGER ? ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL) : null;
-    const reservationId = ledger ? (await ledger.call<{ id: string }>({ op: "reserve", connectionId: job.to.connectionId, bytes: Math.max(1, source.sizeBytes), ttlMs: (UPLOAD_DAYS + 2) * DAY })).id : null;
+    const reservationId = ledger ? (await ledger.call<{ id: string }>({ op: "reserve", connectionId: job.to.connectionId, bytes: Math.max(1, source.sizeBytes), ttlMs: RESERVED_MS })).id : null;
     mine = { session: `${ctx.tenantId}:trf:${job.id}:${crypto.randomUUID()}`, name: job.nameKey, source, at: Date.now() };
     // Written down first: a session nobody knows of would go on by itself.
     await copies.put(job.id, mine);
-    const opened = await ask(env, mine.session, { op: "open", who: { tenantId: ctx.tenantId, connectionId: job.to.connectionId }, key: job.name, sizeBytes: source.sizeBytes, contentType: job.contentType, reservationId, source: { connectionId: job.from.connectionId, ref: job.from.ref }, exclusive: true });
+    const opened = await ask(env, mine.session, { op: "open", who: { tenantId: ctx.tenantId, connectionId: job.to.connectionId }, key: job.name, sizeBytes: source.sizeBytes, contentType: job.contentType, reservationId, source: { connectionId: job.from.connectionId, ref: job.from.ref }, exclusive: true, other: job.other });
     if (!("data" in opened)) {
       if (ledger && reservationId) await ledger.call({ op: "release", reservationId }).catch(() => undefined);
       await copies.delete(job.id);
@@ -110,7 +114,7 @@ export async function largeCopy(env: Env, ctx: TenantContext, copies: LargeCopie
   }
   if (s.phase !== "stored" || !s.file) throw new Waiting();
   const { path, providerChecksum, checksumKind, sizeBytes, sha1, sha256 } = s.file;
-  if (!sameSha1(mine.source, sha1)) throw new TransferError("source_damaged", "the file read is not the one its provider describes");
+  if (!sameSha1(mine.source, sha1) || (job.sha1 && job.sha1 !== sha1)) throw new TransferError("source_damaged", "the file read is not the one its provider describes");
   // Every byte went through the session, which hashed it and proved what is stored against that.
   return { source: mine.source, stored: { path, providerChecksum, checksumKind, sizeBytes }, sha256: sha256!, verifiedBy: checksumKind === "etag" ? "reading" : "provider", already: false };
 }

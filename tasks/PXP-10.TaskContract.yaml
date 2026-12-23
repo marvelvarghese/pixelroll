@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-10
+  title: "Trash retention per service"
+spec:
+  goal: "The file of a deleted photo stays in a trash folder on each service it was on, for as long as that connection says."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/placement/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+  doneWhen:
+    - "A file is moved inside its service, without its bytes leaving it, on all eight adapters; proven on MinIO, WsgiDAV and Azurite."
+    - "It is deleted only after the connection's days (7 unless set, 0 to 90), counted from when the photo was deleted, or when its trash is emptied by hand."
+    - "What is in the trash counts as used space."
+    - "A file that is no longer the photo's, or that a photo counts on again, is not touched."
+    - "Cut off at any step, or done by two at once, each file ends in the trash whole and once."
+  gates: []

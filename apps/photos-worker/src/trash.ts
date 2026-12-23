@@ -7,13 +7,17 @@ import { errorResponse, successResponse } from "./http.js";
 import { mediaOf } from "./media.js";
 import { assetIdsOf, badCursor, bodyOf, cursorAfter, open, pageResponse, readCursor, type Opened } from "./open.js";
 import { leaving } from "./stacks.js";
+import { askKeeper } from "./placement.js";
 import { deleteObject, StorageCallError } from "./storage-client.js";
 import { assetChanges } from "./tags.js";
 
 // The trash (PXA-12). A photo in it is out of the timeline, albums and links,
 // with its files as they were; 30 days later, or when a person says so, it is
-// deleted: its rows at once, its files on the user's storage right after, each
-// kept in `photos_file_delete` until the provider has done it.
+// deleted: its rows at once, and its files on the user's storage right after.
+// What was made from it (thumbnails) is deleted there, each noted in
+// `photos_file_delete` until the provider has done it. The photo's own files are
+// moved to the trash folder of the storage they are on and stay there for some
+// days more (`photos_trash_file`; storage-hub-worker, src/trash.ts).
 //
 //   POST …/photos/assets:trash | :restore | :delete   {assetIds}
 //   GET  …/photos/trash                               ?cursor=
@@ -110,22 +114,21 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
   if (all.length === 0) return [];
   const ids = { in: all.map((r) => r.id) };
   const made = { in: (await s.select<{ id: string }>("photos_derivative", { asset_id: ids }, { columns: ["id"] })).map((d) => d.id) };
-  const columns = ["connection_id", "path", "size_bytes"];
-  const [originals, previews] = await Promise.all([s.select<File>("photos_replica", { asset_id: ids }, { columns }), s.select<File>("photos_replica", { derivative_id: made }, { columns })]);
-  // Only originals count against a connection's limit, so only they give bytes back.
-  const files = [...originals, ...previews.map((p) => ({ ...p, size_bytes: 0 }))];
+  // The photo's own files go to the trash of the storage they are on; what was made from them goes at once.
+  const previews = await s.select<File>("photos_replica", { derivative_id: made }, { columns: ["connection_id", "path", "size_bytes"] });
   // People who saw it only in an album hear that the album has it no more.
   const placed = await s.select<{ album_id: string; asset_id: string }>("photos_album_asset", { asset_id: ids }, { columns: ["album_id", "asset_id"] });
   // In the control shard, so not in the same batch: first, because a link must not outlive its photo.
   await controlScope(env, ctx).delete("photos_shared_link_asset", { asset_id: ids });
   await s.atomically([
-    ...fileDeletes(s, files, now),
+    s.trashOriginals(ids.in, now),
+    ...fileDeletes(s, previews, now),
     s.deleteStatement("photos_replica", { derivative_id: made }),
     s.deleteStatement("photos_derivative", { id: made }),
     s.deleteStatement("photos_replica", { asset_id: ids }),
     ...(await leaving(s, ids.in, now)),
     s.updateStatement("photos_asset_media", { motion_asset_id: ids }, { motion_asset_id: null }),
-    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_media", "photos_job", "photos_media_job"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
+    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_media", "photos_job", "photos_media_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
     ...aiResults(env, ctx).forgetStatements(ids.in),
     s.deleteStatement("photos_asset", { id: ids }),
     ...recounts(s, all),
@@ -153,7 +156,8 @@ export async function deleteFiles(env: Env, ctx: TenantContext, s: IndexScope, m
       // Taken by one runner only, or its bytes would be given back twice.
       if ((await s.update("photos_file_delete", { id: f.id, not_before: f.not_before }, { attempts: f.attempts + 1, not_before: now + RETRY_MS })) === 0) continue;
       try {
-        await deleteObject(hub, ctx.tenantId, f.connection_id, f.path, f.size_bytes, requestId);
+        // A name can be taken again. What a photo now counts on is not deleted for an older one.
+        if ((await s.count("photos_replica", { connection_id: f.connection_id, path: f.path })) === 0) await deleteObject(hub, ctx.tenantId, f.connection_id, f.path, f.size_bytes, requestId);
         done.push(f.id);
       } catch (err) {
         const code = err instanceof StorageCallError ? err.code : "upstream_error";
@@ -177,7 +181,7 @@ export async function handleTrashAct(request: Request, env: Env, wait: Wait, org
   const inTrash = action !== "trash";
   const rows = (await editableAssets<AssetRow>(env, o.ctx, o.viewer, assetIds)).filter((r) => (r.trashed_at !== null) === inTrash && (action !== "delete" || mayErase(o, r)));
   const done = action === "delete" ? await erase(env, o.ctx, o.s, rows.map((r) => r.id), requestId) : await move(o, rows, action === "trash");
-  if (action === "delete" && done.length) wait(deleteFiles(env, o.ctx, o.s, 100, requestId));
+  if (action === "delete" && done.length) wait(Promise.all([askKeeper(env, o.ctx, requestId), deleteFiles(env, o.ctx, o.s, 100, requestId)]));
   return successResponse({ changed: done, refused: assetIds.filter((id) => !done.includes(id)) }, requestId);
 }
 
@@ -207,7 +211,7 @@ export async function handleTrashAll(env: Env, wait: Wait, org: string, action: 
   if (rows.length && action === "restore") await move(o, rows, false);
   if (rows.length && action === "empty") {
     await erase(env, o.ctx, o.s, rows.map((r) => r.id), requestId);
-    wait(deleteFiles(env, o.ctx, o.s, 100, requestId));
+    wait(Promise.all([askKeeper(env, o.ctx, requestId), deleteFiles(env, o.ctx, o.s, 100, requestId)]));
   }
   return successResponse({ changed: rows.length, more: rows.length === size }, requestId);
 }
@@ -221,6 +225,7 @@ export async function sweepTrash(env: Env, now = Date.now()): Promise<{ photos: 
     if (!ctx) continue;
     const s = indexScope(env, ctx);
     const requestId = `trash_${tenantId}_${now}`;
+    const erased = photos;
     // A bounded piece a day; what is left waits for tomorrow.
     const before = now - TRASH_DAYS * 86_400_000;
     for (let i = 0; i < 10; i++) {
@@ -228,6 +233,7 @@ export async function sweepTrash(env: Env, now = Date.now()): Promise<{ photos: 
       photos += (await erase(env, ctx, s, old.map((r) => r.id), requestId, before)).length;
       if (old.length < BATCH) break;
     }
+    if (photos > erased) await askKeeper(env, ctx, requestId);
     files += await deleteFiles(env, ctx, s, 200, requestId, now);
   }
   return { photos, files };

@@ -7,7 +7,8 @@
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "lint": "eslint src"
+    "lint": "eslint src",
+    "drain": "node --experimental-vm-modules node_modules/jest/bin/jest.js --testMatch \"<rootDir>/src/live/drain.live.ts\" --testTimeout 1800000"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250508.0",
@@ -50,7 +51,8 @@
       "^@saas/sdk$": "<rootDir>/../../packages/sdk/src/index.ts",
       "^@saas/webhook-verifier$": "<rootDir>/../../packages/webhook-verifier/src/index.ts",
       "^@cli/(.*)$": "<rootDir>/../../packages/cli/src/$1.ts",
-      "^@api-edge/(.*)$": "<rootDir>/../../apps/api-edge/src/$1.ts"
+      "^@api-edge/(.*)$": "<rootDir>/../../apps/api-edge/src/$1.ts",
+      "^@saas/placement$": "<rootDir>/../../packages/placement/src/index.ts"
     },
     "transform": {
       "^.+\\.ts$": [

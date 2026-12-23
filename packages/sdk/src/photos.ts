@@ -113,6 +113,11 @@ export class PhotosClient {
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/tenants/current` }, opts);
   }
 
+  /** PATCH …/photos/libraries/:lib, by its owner: its name, and which storage policy its photos follow (null: the workspace's default). */
+  updateLibrary(orgId: string, libraryId: string, patch: { name?: string; policyId?: string | null }, opts: RequestOptions = {}): Promise<PhotosLibrary> {
+    return this.transport.request({ method: "PATCH", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}`, body: patch }, opts);
+  }
+
   /** POST …/photos/libraries/:lib/assets, the file as the body. */
   async upload(orgId: string, libraryId: string, file: Blob, meta: UploadMeta = {}): Promise<UploadResult> {
     const headers: Record<string, string> = { "content-type": file.type || "application/octet-stream" };
@@ -227,6 +232,11 @@ export class PhotosClient {
   /** POST …/storage/connections/:con/drain: nothing new goes to it, so that it can be emptied and removed. */
   drainConnection(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<StorageConnectionDetail> {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/drain` }, opts);
+  }
+
+  /** POST …/storage/connections/:con/trash:empty: files of deleted photos go from its trash folder now, and cannot be brought back. */
+  emptyConnectionTrash(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<StorageConnectionDetail> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/trash:empty` }, opts);
   }
 
   /** GET …/storage/connections/:con/files: what is in a folder on it, from the file index. */

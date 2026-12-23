@@ -1,6 +1,8 @@
 import { controlScope, type TenantContext } from "@saas/photos-db";
 import { askToReconnect, audit } from "./alerts.js";
 import type { Env } from "./env.js";
+import { beginScrub } from "./scrub.js";
+import { wakeKeeper } from "./keeper.js";
 import type { Breaker, GovernorState, TripReason } from "./governor.js";
 
 // A connection's health (storage-hub design §1, PXH-9): one number from 0 to 1
@@ -93,10 +95,15 @@ export async function breakerChanged(env: Env, ctx: TenantContext, connectionId:
   const open = to === "open";
   const changed = await scope.update("storage_connection", { id: connectionId, breaker: open ? { not: "open" } : { not: "closed" } }, { breaker: open ? "open" : "closed", updated_at: now });
   if (changed === 0) return;
+  const was = await scope.first<{ breaker_reason: TripReason | null }>("storage_connection_health", { connection_id: connectionId });
   await saveHealth(env, ctx, connectionId, { breaker_reason: open ? reason : null, tripped_at: open ? now : null });
   await refreshScore(env, ctx, connectionId, null);
   const row = await scope.first<Row>("storage_connection", { id: connectionId });
   if (!row) return;
+  // Photos that waited for it need not wait for their turn.
+  if (!open) await wakeKeeper(env, ctx.tenantId, { retry: "connections_unavailable" });
+  // Nobody watched over its copies while it was shut to us, and it may be another account now.
+  if (!open && was?.breaker_reason === "auth") await beginScrub(env, ctx, { connectionId, reason: "reconnected", read: false });
   if (!open) return audit(env, ctx, "storage.connection.restored", row, `Storage connection "${row.label}" works again`);
   await audit(env, ctx, "storage.connection.tripped", row, reason === "auth" ? `Storage connection "${row.label}" lost its access` : `Storage connection "${row.label}" stopped answering`, { payload: { reason } });
   if (reason !== "auth") return;

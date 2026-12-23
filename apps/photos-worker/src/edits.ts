@@ -6,6 +6,7 @@ import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { mediaOf } from "./media.js";
 import { assetIdsOf, bodyOf, open } from "./open.js";
+import { askKeeper, recheck } from "./placement.js";
 import { assetChanges } from "./tags.js";
 
 // Changing photos (PXA-12): favourite, archive and lock, and what the file got
@@ -149,7 +150,10 @@ export async function handleUpdate(request: Request, env: Env, org: string, acto
   }
   for (const m of months) stmts.push(s.bucketRecount(...(m.split(" ") as [string, string])));
   stmts.push(...assetChanges(s, changed, now));
-  await s.atomically(stmts);
+  // A favourite, or a photo that turns out to be older, may be under another rule.
+  const again = b.favourite !== undefined || edits.takenAt !== undefined ? await recheck(env, o.ctx, s, touched, now) : [];
+  await s.atomically([...stmts, ...again]);
+  if (again.length) await askKeeper(env, o.ctx, requestId);
   const after = await editableAssets<AssetRow>(env, o.ctx, o.viewer, ids.in);
   return successResponse({ assets: await assetViews(s, after, o.viewer), refused }, requestId);
 }

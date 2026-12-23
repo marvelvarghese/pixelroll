@@ -291,6 +291,28 @@ export class AzureBlobAdapter implements StorageAdapter {
     await res.body?.cancel();
   }
 
+  /** A copy inside the account, looked at, and then the old one goes. */
+  async move(path: string, key: string): Promise<StoredObject | null> {
+    const [from, target] = [await this.head(path), this.keyFor(key)];
+    if (!from) return null;
+    if (target === path) return from;
+    const source = this.blobUrl(path);
+    if (this.sas) this.withParams(source, Object.fromEntries(this.sas));
+    const res = await this.send("PUT", this.blobUrl(target), { "x-ms-copy-source": source.toString() });
+    if (!res.ok) throw await this.failed("copy", res);
+    await res.body?.cancel();
+    // Inside one account it is nearly always done at once; if not, it is asked for again later.
+    let status = res.headers.get("x-ms-copy-status");
+    for (let i = 0; status === "pending" && i < 10; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      status = (await this.send("HEAD", this.blobUrl(target))).headers.get("x-ms-copy-status");
+    }
+    const there = status === "success" ? await this.head(target) : null;
+    if (there?.sizeBytes !== from.sizeBytes) throw new AdapterError(this.provider, 502, "the copy is not there yet, or is not whole", { code: "unavailable" });
+    await this.delete(path);
+    return there;
+  }
+
   async list(opts: ListOptions = {}): Promise<ListPage> {
     const prefix = `${this.root ? `${this.root}/` : ""}${opts.prefix ?? ""}`;
     const url = this.withParams(new URL(this.base), {

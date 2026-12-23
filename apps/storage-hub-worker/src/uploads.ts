@@ -3,15 +3,15 @@ import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { LedgerError } from "./ledger.js";
 import { ledgerFor } from "./pool-ledger.js";
-import { place } from "./placement.js";
-import { DEFAULT_POOL, liveConnections } from "./store.js";
-import { UPLOAD_DAYS, type UploadOp, type UploadStatus } from "./upload-session.js";
+import { readFacts } from "./facts.js";
+import { DEFAULT_POOL, groupsFor, layoutOf, place, roleGroups } from "./placement.js";
+import { RESERVED_MS, type UploadOp, type UploadStatus } from "./upload-session.js";
 
 // Large uploads, for photos-worker (large-uploads design §2): it knows whose
 // upload it is and what it becomes; here is where the bytes go. Internal: the
 // edge never forwards these.
 //
-//   POST   /v1/internal/tenants/{ten}/uploads/{ups}            {assetId, key, sizeBytes, contentType, origin?, source?}: chooses a connection, reserves the space
+//   POST   /v1/internal/tenants/{ten}/uploads/{ups}            {assetId, key, sizeBytes, contentType, facts?, origin?, source?}: chooses a connection by the library's policy, or by role, and reserves the space
 //   GET    …/uploads/{ups}?quiet=1                             how it stands; `quiet` first stops a request that is still sending
 //   POST   …/uploads/{ups}/links                               {parts}: where the client sends bytes by itself
 //   PUT    …/uploads/{ups}/content?offset=…&mode=skip|keep|exact  bytes, passed on as they come
@@ -22,7 +22,6 @@ import { UPLOAD_DAYS, type UploadOp, type UploadStatus } from "./upload-session.
 export const UPLOAD_SESSION_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/uploads\/(ups_[0-9A-HJKMNP-TV-Z]{26})(?:\/(links|content|complete|forget))?$/;
 const CONNECTION_ID_RE = /^con_[0-9A-HJKMNP-TV-Z]{26}$/;
 const KEY_RE = /^[A-Za-z0-9._\-/]{1,512}$/;
-const DAY = 24 * 60 * 60 * 1000;
 const PARTS_PER_CALL = 100;
 
 export interface OpenedUpload extends UploadStatus {
@@ -50,7 +49,7 @@ async function ask(env: Env, tenantId: string, uploadId: string, op: UploadOp | 
 async function open(request: Request, env: Env, tenantId: string, uploadId: string, requestId: string): Promise<Response> {
   const ctx = await contextForTenant(env, tenantId, "internal:photos-worker");
   if (!ctx) return errorResponse("tenant_not_found", "No such tenant", 404, requestId);
-  const b = ((await request.json().catch(() => null)) ?? {}) as { assetId?: unknown; key?: unknown; sizeBytes?: unknown; contentType?: unknown; origin?: unknown; source?: { connectionId?: unknown; ref?: unknown } };
+  const b = ((await request.json().catch(() => null)) ?? {}) as { assetId?: unknown; key?: unknown; sizeBytes?: unknown; contentType?: unknown; origin?: unknown; facts?: unknown; source?: { connectionId?: unknown; ref?: unknown } };
   const { assetId, key, sizeBytes, contentType, origin, source } = b;
   if (typeof assetId !== "string" || typeof key !== "string" || !KEY_RE.test(key) || key.includes("..") || !Number.isSafeInteger(sizeBytes) || (sizeBytes as number) < 1 || typeof contentType !== "string") {
     return errorResponse("validation_failed", "{assetId, key, sizeBytes, contentType}", 400, requestId);
@@ -60,22 +59,27 @@ async function open(request: Request, env: Env, tenantId: string, uploadId: stri
     return errorResponse("validation_failed", "source: {connectionId, ref}", 400, requestId);
   }
   const bytes = sizeBytes as number;
-  let conns = await liveConnections(env, ctx);
+  const layout = await layoutOf(env, ctx);
+  let { conns } = layout;
   if (conns.length === 0) return errorResponse("no_connections", "Add a storage connection before uploading", 409, requestId);
-  const { wanted } = place(assetId, bytes, conns);
+  // As for a small file (store.ts); the keeper sees to the copies after the first.
+  const about = readFacts(b.facts ? JSON.stringify(b.facts) : null, bytes);
+  const by = about ? groupsFor(layout.policyOf(about.libraryId), about.facts, layout.pools, conns, Date.now()) : { groups: roleGroups(conns), spread: "provider" as const };
+  const placed = (n: number) => place(assetId, n, conns, by.groups, by.spread);
+  const { wanted } = placed(bytes);
   const ledger = env.POOL_LEDGER ? ledgerFor(env.POOL_LEDGER, tenantId, DEFAULT_POOL) : null;
   const full = () => errorResponse("quota_exceeded", "No connection has room for this file", 409, requestId);
   // One that would take a small file is only too full for this one.
-  let refused: Response | null = place(assetId, bytes, conns).targets.length === 0 && place(assetId, 1, conns).targets.length > 0 ? full() : null;
+  let refused: Response | null = placed(bytes).targets.length === 0 && placed(1).targets.length > 0 ? full() : null;
   // The first connection that has the room and takes a file this large.
   while (conns.length) {
-    const connectionId = place(assetId, bytes, conns).targets[0];
+    const connectionId = placed(bytes).targets[0];
     if (!connectionId) break;
     conns = conns.filter((c) => c.id !== connectionId);
     let reservationId: string | null = null;
     try {
       // Held for longer than the upload may take, and given back when it ends.
-      if (ledger) reservationId = (await ledger.call<{ id: string }>({ op: "reserve", connectionId, bytes, ttlMs: (UPLOAD_DAYS + 2) * DAY })).id;
+      if (ledger) reservationId = (await ledger.call<{ id: string }>({ op: "reserve", connectionId, bytes, ttlMs: RESERVED_MS })).id;
     } catch (err) {
       if (!(err instanceof LedgerError)) throw err;
       refused ??= full();

@@ -3,46 +3,63 @@ import { Ledger, LedgerError, type LedgerStorage } from "./ledger.js";
 
 // The PoolLedger Durable Object (design §1.5): one instance per tenant pool,
 // addressed by name `<tenant_id>:<pool_id>`. Internal JSON calls only, from
-// storage-hub-worker itself.
+// storage-hub-worker itself. A connection can be in several pools, so there is
+// one ledger for all of a tenant's (`default`): two would each give out the
+// same free bytes.
 
 type Op =
   | { op: "ping" }
-  | { op: "set"; connectionId: string; capBytes: number | null; usedBytes: number }
+  | { op: "all" }
+  | { op: "set"; connectionId: string; capBytes: number | null; usedBytes?: number }
+  | { op: "quota"; connectionId: string; used: number; total: number | null }
+  | { op: "full"; connectionId: string }
   | { op: "usage"; connectionId: string }
   | { op: "reserve"; connectionId: string; bytes: number; ttlMs?: number }
-  | { op: "commit"; reservationId: string; actualBytes?: number }
+  | { op: "commit"; reservationId: string; actualBytes?: number; connectionId?: string; other?: boolean }
   | { op: "release"; reservationId: string }
-  | { op: "free"; connectionId: string; bytes: number };
+  | { op: "free"; connectionId: string; bytes: number }
+  | { op: "recount"; connectionId: string; usedBytes: number; changes: number };
+
+async function perform(l: Ledger, body: Op): Promise<unknown> {
+  switch (body.op) {
+    case "ping":
+      return { ok: true };
+    case "all":
+      return l.all();
+    case "set":
+      return l.setConnection(body.connectionId, body.capBytes, body.usedBytes);
+    case "quota":
+      return l.setQuota(body.connectionId, body.used, body.total);
+    case "full":
+      return l.setFull(body.connectionId);
+    case "usage":
+      return l.usage(body.connectionId);
+    case "reserve":
+      return l.reserve(body.connectionId, body.bytes, body.ttlMs);
+    case "commit":
+      return l.commit(body.reservationId, body.actualBytes, body.connectionId, body.other);
+    case "release":
+      return { released: await l.release(body.reservationId) };
+    case "free":
+      return l.free(body.connectionId, body.bytes);
+    case "recount":
+      return { taken: await l.recount(body.connectionId, body.usedBytes, body.changes) };
+    default:
+      throw new LedgerError("invalid", "Unknown op");
+  }
+}
 
 export class PoolLedger extends DurableObject {
-  private ledger(): Ledger {
-    return new Ledger(this.ctx.storage as unknown as LedgerStorage);
-  }
+  private last: Promise<unknown> = Promise.resolve();
 
   async fetch(request: Request): Promise<Response> {
     const body = (await request.json().catch(() => null)) as Op | null;
     if (!body || typeof body !== "object") return Response.json({ error: { code: "invalid", message: "Bad request" } }, { status: 400 });
-    const l = this.ledger();
+    // One at a time, start to end: what is read is still so when it is written.
+    const mine = this.last.then(() => perform(new Ledger(this.ctx.storage as unknown as LedgerStorage), body));
+    this.last = mine.catch(() => undefined);
     try {
-      switch (body.op) {
-        case "ping":
-          return Response.json({ data: { ok: true } });
-        case "set":
-          await l.setConnection(body.connectionId, body.capBytes, body.usedBytes);
-          return Response.json({ data: await l.usage(body.connectionId) });
-        case "usage":
-          return Response.json({ data: await l.usage(body.connectionId) });
-        case "reserve":
-          return Response.json({ data: await l.reserve(body.connectionId, body.bytes, body.ttlMs) });
-        case "commit":
-          return Response.json({ data: await l.commit(body.reservationId, body.actualBytes) });
-        case "release":
-          return Response.json({ data: { released: await l.release(body.reservationId) } });
-        case "free":
-          return Response.json({ data: await l.free(body.connectionId, body.bytes) });
-        default:
-          return Response.json({ error: { code: "invalid", message: "Unknown op" } }, { status: 400 });
-      }
+      return Response.json({ data: await mine });
     } catch (err) {
       if (err instanceof LedgerError) {
         const status = err.code === "quota_exceeded" ? 409 : err.code === "not_found" ? 404 : 400;

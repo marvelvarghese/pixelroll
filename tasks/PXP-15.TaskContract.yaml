@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-15
+  title: "Connection roles, the role-based default, and back-fill for a new backup"
+spec:
+  goal: "A backup holds a copy of every photo, the ones from before it was added included."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/placement/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+  doneWhen:
+    - "A new backup is filled with every existing photo and its thumbnails at low priority, and health then counts no photo short."
+    - "A backup that becomes a spare gives its copies up only after the others were checked at their providers."
+    - "A photo is looked at again when it becomes a favourite, enters or leaves an album, grows old, or could not get all its copies."
+    - "Stopped at any request or database call, no photo is without a good copy, and all of it is finished later."
+    - "A second connection to the same folder is refused."
+    - "Migration photos_index_010 is applied on stage and prod."
+  gates: []

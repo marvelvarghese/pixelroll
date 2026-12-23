@@ -9,9 +9,10 @@ import { startPipeline } from "./jobs.js";
 import { open } from "./open.js";
 import { originalKey } from "./original-key.js";
 import { PIPELINE } from "./pipeline.js";
+import { askKeeper, short } from "./placement.js";
 import { sha } from "./store-asset.js";
 import { StorageCallError, storeOriginal, type StoreResult } from "./storage-client.js";
-import { deleteFiles, fileDeletes, mayErase, type Wait } from "./trash.js";
+import { fileDeletes, mayErase, type Wait } from "./trash.js";
 import { filenameOf, readUpload } from "./upload.js";
 
 // A new file for a photo (PXA-12): one edited elsewhere takes the place of its
@@ -47,22 +48,25 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   const now = Date.now();
   // A name of its own: the old file stays whole until the new one counts.
   const key = originalKey(assetId, row.taken_at, mime).replace(assetId, `${assetId}-${now.toString(36)}`);
+  const kind = isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : row.kind === "live" ? "live" : "image";
+  const albums = await s.select<{ album_id: string }>("photos_album_asset", { asset_id: assetId }, { columns: ["album_id"] });
   let stored: StoreResult;
   try {
-    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, requestId);
+    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, { libraryId: row.library_id, kind, mime, ownerId: row.owner_id, takenAt: row.taken_at, favourite: row.favourite === 1, albumIds: albums.map((a) => a.album_id) }, requestId);
   } catch (err) {
     if (err instanceof StorageCallError) return errorResponse(err.code, "Storage did not take the file", err.status, requestId);
     throw err;
   }
   if (stored.copies.length === 0) return errorResponse("under_replicated", "No copy could be written", 502, requestId);
-  const old = await s.select<{ id: string; connection_id: string; path: string; size_bytes: number }>("photos_replica", { asset_id: assetId }, { columns: ["id", "connection_id", "path", "size_bytes"] });
   const verified = stored.copies.length;
   const written = stored.copies.map((c) => ({ connection_id: c.connectionId, path: c.path, size_bytes: bytes.byteLength }));
   try {
     await s.atomically([
+      // Before the photo's name changes, too: the trash knows the file by its own.
+      s.trashOriginals([assetId], now),
       s.deleteStatement("photos_replica", { asset_id: assetId }),
       s.updateStatement("photos_asset", { id: assetId }, {
-        checksum_sha1: sha1, mime, kind: isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : row.kind === "live" ? "live" : "image", size_bytes: bytes.byteLength, original_name: name,
+        checksum_sha1: sha1, mime, kind, size_bytes: bytes.byteLength, original_name: name,
         width: null, height: null, duration_ms: null, replica_state: verified >= stored.wanted ? "ok" : verified === 1 ? "last_copy" : "under", pipeline_state: "pending", updated_at: now,
       }),
       ...stored.copies.map((c) =>
@@ -72,7 +76,9 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
         }),
       ),
       s.upsertStatement("photos_job", ["asset_id", "kind"], { asset_id: assetId, kind: PIPELINE, library_id: row.library_id, state: "pending", attempts: 0, reason: null, updated_at: now }),
-      ...fileDeletes(s, old, now),
+      // What was asked for the old file is off; what the new one lacks is asked for.
+      s.deleteStatement("photos_repair", { asset_id: assetId }),
+      ...short(s, row, stored, now),
       change(s, "asset", assetId, "upsert", now, row.library_id),
     ]);
   } catch (err) {
@@ -83,7 +89,8 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
     throw err;
   }
   await startPipeline(env, ctx.tenantId, assetId, now);
-  wait(deleteFiles(env, ctx, s, 10, requestId));
+  // For what it lacks, and for the old file on its way to the trash.
+  wait(askKeeper(env, ctx, requestId));
   const [asset] = await assetViews(s, (await s.select<AssetRow>("photos_asset", { id: assetId })), o.viewer);
-  return successResponse({ asset: { ...asset!, copies: { verified, wanted: stored.wanted } }, duplicate: false, failed: stored.failed } satisfies UploadedAsset, requestId);
+  return successResponse({ asset: asset!, duplicate: false, failed: stored.failed } satisfies UploadedAsset, requestId);
 }

@@ -7,7 +7,7 @@ import { errorResponse, successResponse } from "./http.js";
 import { bodyOf, iso, open, openLibrary, type Opened } from "./open.js";
 import { folderPath } from "./folders.js";
 import { originalKey } from "./original-key.js";
-import { aboutOf, clipFor, HIDDEN, hiddenFile, isHidden, recordAsset, sameFile, type About } from "./store-asset.js";
+import { aboutOf, clipFor, HIDDEN, hiddenFile, isHidden, kindOf, recordAsset, sameFile, type About } from "./store-asset.js";
 import { MAX_UPLOAD } from "./upload.js";
 import { uploadContent, uploadSession, type SessionAnswer, type SessionStatus } from "./storage-client.js";
 
@@ -162,7 +162,9 @@ export async function startUpload(env: Env, o: Opened, lib: string, file: { abou
   const id = newId("ups", now);
   const assetId = newId("ast", now);
   const made = await uploadSession<SessionStatus & { connectionId: string; wanted: number }>(hub, ctx.tenantId, id, "open", requestId, {
-    assetId, key: originalKey(assetId, about.takenAt, about.mime), sizeBytes, contentType: about.mime, ...(origin ? { origin } : {}), ...(source ? { source } : {}),
+    assetId, key: originalKey(assetId, about.takenAt, about.mime), sizeBytes, contentType: about.mime,
+    facts: { libraryId: lib, kind: kindOf(about.mime), mime: about.mime, ownerId: ctx.actorId, takenAt: about.takenAt, favourite: about.favourite },
+    ...(origin ? { origin } : {}), ...(source ? { source } : {}),
   });
   if (!made.ok) return refusal(made, requestId);
   const row: UploadRow = {

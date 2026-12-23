@@ -121,6 +121,14 @@ export function fakePCloud(opts: { tokens: string[]; host?: string; quota?: numb
         return isFile ? Response.json({ result: 0, sha1: sha1(target.body), metadata: wire(target) }) : no(2009);
       case "getfilelink":
         return isFile ? Response.json({ result: 0, hosts: ["c63.pcloud.com", "c1.pcloud.com"], path: `/${token}/${target.id}` }) : no(2009);
+      case "renamefile": {
+        const to = all.get(Number(p.get("tofolderid")));
+        if (!isFile) return no(2009);
+        if (!to?.folder) return no(2005);
+        for (const i of [...all.values()]) if (i !== target && !i.folder && i.parent === to.id && i.name === p.get("toname")) all.delete(i.id);
+        Object.assign(target, { parent: to.id, name: p.get("toname")! });
+        return Response.json({ result: 0, metadata: wire(target) });
+      }
       case "deletefile":
         if (!isFile) return no(2009);
         all.delete(target.id);

@@ -189,6 +189,9 @@ function memAdapter(label: string, delayMs: number, fail = false): StorageAdapte
     async delete(path: string) {
       store.delete(path);
     },
+    async move() {
+      return null;
+    },
     async overwrite(path: string, body: Uint8Array): Promise<StoredObject> {
       store.set(path, body);
       return { path, providerChecksum: "x", checksumKind: "sha256", sizeBytes: body.byteLength };

@@ -511,6 +511,17 @@ export class BoxAdapter implements StorageAdapter {
     await res.body?.cancel();
   }
 
+  async move(path: string, key: string): Promise<StoredObject | null> {
+    const { dir, name } = this.split(key);
+    const res = await this.json(`${API}/files/${this.checkId(path)}?fields=${FIELDS}`, "PUT", { name, parent: { id: await this.folder(dir) } });
+    if (res.status === 404) {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.ok) throw await this.failed("move", res);
+    return this.stored((await res.json()) as Item);
+  }
+
   async list(opts: ListOptions = {}): Promise<ListPage> {
     const prefix = opts.prefix ?? "";
     const full = this.cfg.access === "full";

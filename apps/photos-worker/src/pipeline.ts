@@ -170,7 +170,7 @@ export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: M
   if (asset?.checksum_sha1 !== l.asset.checksum_sha1) {
     // Deleted for good, or given another file, since this began. What was made
     // is of a file that is gone; a new file's own run writes over it.
-    if (!asset) await s.atomically(fileDeletes(s, files.flatMap((f) => f.copies.map((c) => ({ connection_id: c.connectionId, path: c.path, size_bytes: 0 }))), now));
+    if (!asset) await s.atomically(fileDeletes(s, files.flatMap((f) => f.copies.map((c) => ({ connection_id: c.connectionId, path: c.path, size_bytes: f.sizeBytes }))), now));
     return null;
   }
   const video = asset.mime.startsWith("video/");

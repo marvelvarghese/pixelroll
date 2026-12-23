@@ -78,6 +78,10 @@ export interface NewTransfer {
   name: string;
   targetName: string;
   sizeBytes: number;
+  /** How urgent, 1 to 9, when it is not what its kind is. */
+  priority?: number;
+  /** A photo's own copy: once proven it becomes one of its rows, in place of `replaces`. */
+  copy?: { assetId: string; derivativeId: string | null; replaces: string | null; checksumSha1: string };
 }
 
 /** Puts transfers in the queue and sets it going. The caller has checked who asks and that the connections exist. */
@@ -85,12 +89,15 @@ export async function enqueue(env: Env, ctx: TenantContext, items: NewTransfer[]
   const scope = controlScope(env, ctx);
   const now = Date.now();
   const ids: string[] = [];
-  const statements = items.flatMap((t) => {
-    const id = newId("trf", now);
+  const statements = items.flatMap((t, i) => {
+    // In the order given: the queue goes by when each was asked for.
+    const at = now + i;
+    const id = newId("trf", at);
     ids.push(id);
     return [
-      scope.insertStatement("storage_transfer", { id, kind: t.kind, priority: TRANSFER_PRIORITY[t.kind], from_connection_id: t.from, to_connection_id: t.to, state: "queued", created_at: now, updated_at: now }),
+      scope.insertStatement("storage_transfer", { id, kind: t.kind, priority: t.priority ?? TRANSFER_PRIORITY[t.kind], asset_id: t.copy?.assetId ?? null, from_connection_id: t.from, to_connection_id: t.to, state: "queued", created_at: at, updated_at: at }),
       scope.insertStatement("storage_transfer_file", { transfer_id: id, source_ref: t.ref, source_name: t.name, target_name: t.targetName, size_bytes: t.sizeBytes, created_by: createdBy }),
+      ...(t.copy ? [scope.insertStatement("storage_transfer_copy", { transfer_id: id, asset_id: t.copy.assetId, derivative_id: t.copy.derivativeId, replaces: t.copy.replaces, checksum_sha1: t.copy.checksumSha1 })] : []),
     ];
   });
   await scope.atomically(statements);

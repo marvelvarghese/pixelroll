@@ -172,6 +172,16 @@ export function fakeBox(opts: { token: string; total?: number; partSize?: number
     const file = /^api\.box\.com\/2\.0\/files\/(\d+)(\/content)?$/.exec(at);
     const i = file ? items.get(file[1]!) : undefined;
     if (!i || i.type !== "file" || i.trashed) return fail(404, i?.trashed ? "trashed" : "not_found");
+    if (method === "PUT") {
+      const { name, parent } = read() as unknown as { name: string; parent: { id: string } };
+      const there = taken(parent.id, name);
+      if (there !== i) {
+        const no = refuse(parent.id, name, 0);
+        if (no) return no;
+      }
+      Object.assign(i, { name, parent: parent.id });
+      return Response.json(wire(i));
+    }
     if (method === "DELETE") return (i.trashed = true), (i.body = new Uint8Array()), new Response(null, { status: 204 });
     if (file![2]) return new Response(null, { status: 302, headers: { location: `https://dl.boxcloud.com/d/${i.id}` } });
     return Response.json(wire(i));

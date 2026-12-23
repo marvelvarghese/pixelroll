@@ -343,6 +343,48 @@ export class OneDriveAdapter implements StorageAdapter {
     await res.body?.cancel();
   }
 
+  async move(path: string, key: string): Promise<StoredObject | null> {
+    checkKey(this.provider, key);
+    const at = key.lastIndexOf("/");
+    const res = await this.call(`${this.itemUrl(path)}?${SELECT}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: key.slice(at + 1), parentReference: { id: await this.folder(key.slice(0, Math.max(0, at))) } }),
+    });
+    if (res.status === 404) {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.ok) throw await this.failed("move", res);
+    return this.stored((await res.json()) as Item);
+  }
+
+  /** The id of a folder of ours, made if need be. */
+  private async folder(dir: string): Promise<string> {
+    const look = async (): Promise<string | null> => {
+      const res = await this.call(`${dir ? this.keyUrl(dir) : APP}?${SELECT}`);
+      if (res.status === 404) {
+        await res.body?.cancel();
+        return null;
+      }
+      if (!res.ok) throw await this.failed("folder", res);
+      return ((await res.json()) as Item).id;
+    };
+    const there = await look();
+    if (there) return there;
+    const at = dir.lastIndexOf("/");
+    const res = await this.call(`${this.itemUrl(await this.folder(dir.slice(0, Math.max(0, at))))}/children`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: dir.slice(at + 1), folder: {}, "@microsoft.graph.conflictBehavior": "fail" }),
+    });
+    if (res.ok) return ((await res.json()) as Item).id;
+    // Made by someone else meanwhile.
+    const now = res.status === 409 ? await look() : null;
+    if (!now) throw await this.failed("create folder", res);
+    return now;
+  }
+
   /** The app folder's id; asking for it creates it. */
   private appRoot(): Promise<string> {
     return (this.appFolder ??= (async () => {

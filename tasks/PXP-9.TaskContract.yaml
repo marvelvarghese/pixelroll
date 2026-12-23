@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-9
+  title: "Rebalance Workflow"
+spec:
+  goal: "Copies move to where the pools and policies want them, when asked or when a connection is over 90% full."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/placement/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+  doneWhen:
+    - "Adding a connection moves nothing; a rebalance gives it its share."
+    - "A connection over 90% full is taken down to 80% by itself, and nothing goes back."
+    - "The new copy is verified before the old one goes, behind all other work."
+    - "A rebalance can be cancelled, and what has not begun to move stays."
+    - "Cut off at any step, it ends, and every photo keeps a good copy."
+  gates: []

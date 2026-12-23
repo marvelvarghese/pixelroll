@@ -63,6 +63,9 @@ export const S3_CAPABILITIES: AdapterCapabilities = {
 
 const unquote = (etag: string | null | undefined): string | null => etag?.replace(/^W\//, "").replace(/"/g, "") ?? null;
 
+/** The most CopyObject takes. */
+const COPY_MAX = 5 * 1024 ** 3;
+
 /** S3's error code, where the status alone misleads. */
 function classify(status: number, body: string): AdapterErrorCode | undefined {
   const code = text(body, "Code");
@@ -182,6 +185,27 @@ export class S3Adapter implements StorageAdapter {
     const res = await this.send("DELETE", this.objectUrl(path));
     if (!res.ok && res.status !== 404) throw await this.failed("delete", res);
     await res.body?.cancel();
+  }
+
+  /** S3 has no move: a copy inside the bucket, looked at, and then the old one goes. */
+  async move(path: string, key: string): Promise<StoredObject | null> {
+    const [from, target] = [await this.head(path), this.keyFor(key)];
+    if (!from) return null;
+    if (target === path) return from;
+    if (from.sizeBytes > COPY_MAX) throw new AdapterError(this.provider, 400, "too big to be copied in one request", { code: "invalid" });
+    const res = await this.send("PUT", this.objectUrl(target), undefined, { "x-amz-copy-source": `/${uriEncode(this.cfg.bucket, false)}/${uriEncode(path, true)}` });
+    if (res.status === 404) {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.ok) throw await this.failed("copy", res);
+    // As with a multipart upload, a 200 can hold an error.
+    const error = text(await res.text(), "Code");
+    if (error) throw new AdapterError(this.provider, 502, `copy failed (${error})`, { code: classify(200, `<Code>${error}</Code>`) ?? "unavailable" });
+    const there = await this.head(target);
+    if (there?.sizeBytes !== from.sizeBytes) throw new AdapterError(this.provider, 502, "the copy is not there, or is not whole", { code: "unavailable" });
+    await this.delete(path);
+    return there;
   }
 
   /** ListObjectsV2, in key order. Folder markers (zero-byte keys ending in `/`) are left out. */

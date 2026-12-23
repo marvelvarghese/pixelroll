@@ -1,0 +1,325 @@
+import { DurableObject } from "cloudflare:workers";
+import { extensionOf } from "@saas/media";
+import { bytesByConnection, contextForTenant, controlScope, indexScope, type TenantContext } from "@saas/photos-db";
+import { audit } from "./alerts.js";
+import type { Env } from "./env.js";
+import { ASSET_COLUMNS, type AssetRow } from "./facts.js";
+import type { ConnectionUsage } from "./ledger.js";
+import { DEFAULT_POOL, layoutOf, type Layout } from "./placement.js";
+import { ledgerFor } from "./pool-ledger.js";
+import { dropMoves, movedOne, rebalanceStep } from "./rebalance.js";
+import { removeCopy } from "./removal.js";
+import { healed, scrubPage, type ScrubJob } from "./scrub.js";
+import { assetPage, look, makeable, note, reasonOf, removable, unmade, type CopyRow, type Item, type Look } from "./survey.js";
+import { trashDueAt, trashStep } from "./trash.js";
+import { wakeTransfers } from "./transfer-queue.js";
+import { enqueue, type NewTransfer } from "./transfers.js";
+
+// The keeper (placement design §1, §2a; PXP-7, PXP-8, PXP-15): one Durable
+// Object per tenant sees to it that every photo has the copies it should have,
+// where it should have them. Filling a new backup, repairing what a scrub
+// found, emptying a connection and following a changed policy are one thing: a
+// photo is compared with its rule, and what is missing is copied before what is
+// too much is removed.
+//
+// Two parts, both of which can stop anywhere:
+//   survey   goes over every photo once, after something changed for all of them
+//            (a connection, a role, a policy), and puts in the queue
+//            (`photos_repair`) those that are not as they should be
+//   mend     takes the most urgent from the queue, looks again, and asks the
+//            transfer queue for copies or removes what is no longer needed
+//
+// One object per tenant, so no two plan for one photo at once; removal.ts holds
+// even if they did.
+
+export interface Wake {
+  /** Go over every photo, and why. */
+  survey?: string;
+  /** Photos in the queue that waited for something that has now changed. */
+  retry?: string;
+  /** A scrub to see through (scrub.ts). */
+  scrub?: ScrubJob;
+}
+
+/** Copies on their way at one time. Few enough that a photo down to its last copy is not behind a backlog. */
+const UNDER_WAY = 60;
+const PAGE = 100;
+/** A Worker may make 1,000 requests per invocation. */
+const REQUESTS = 700;
+const WORK_FOR_MS = 5 * 60_000;
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
+/** Everything is gone over this often without being asked: rules about age, and whatever was missed. */
+const SURVEY_EVERY = { byAge: DAY, else: 7 * DAY };
+const WAIT = { again: 5 * 60_000, underWay: HOUR, stuck: 6 * HOUR, lost: 7 * DAY, unreachable: 6 * HOUR };
+
+/** again: a copy that was relied on turned out not to be there; the photo is looked at anew. */
+type Cleared = "removed" | "again" | "stuck" | "unreachable";
+
+interface Survey {
+  /** The last photo that was looked at. */
+  after: string;
+  why: string;
+  seen: number;
+  /** Which request this is: a newer one starts from the beginning. */
+  n: number;
+}
+
+export class PlacementKeeper extends DurableObject<Env> {
+  private working = false;
+  /** The transfer queue was told, in this alarm, that there is something in it. */
+  private nudged = false;
+
+  async fetch(request: Request): Promise<Response> {
+    const { tenantId, survey, retry, scrub } = (await request.json()) as Wake & { tenantId: string };
+    await this.ctx.storage.put("tenant", tenantId);
+    if (survey) {
+      const n = ((await this.ctx.storage.get<number>("surveys")) ?? 0) + 1;
+      await this.ctx.storage.put("surveys", n);
+      await this.ctx.storage.put("survey", { after: "", why: survey, seen: 0, n } satisfies Survey);
+    }
+    if (retry) await this.ctx.storage.put("retry", retry);
+    if (scrub) await this.ctx.storage.put(`scrub:${scrub.runId}`, scrub);
+    await this.ctx.storage.put("woken", true);
+    // A running alarm looks again before it ends.
+    if (!this.working) await this.ctx.storage.setAlarm(Date.now());
+    return Response.json({ data: null });
+  }
+
+  async alarm(): Promise<void> {
+    const tenantId = await this.ctx.storage.get<string>("tenant");
+    const ctx = tenantId ? await contextForTenant(this.env, tenantId, "alarm:placement-keeper") : null;
+    if (!ctx) return this.ctx.storage.deleteAll();
+    this.working = true;
+    this.nudged = false;
+    let more = false;
+    try {
+      await this.ctx.storage.delete("woken");
+      more = await this.work(ctx);
+    } finally {
+      this.working = false;
+    }
+    const now = Date.now();
+    const next = [(await this.ctx.storage.get<number>("surveyAt")) ?? now + DAY];
+    if (more || (await this.ctx.storage.get("woken"))) next.push(now);
+    else {
+      const s = indexScope(this.env, ctx);
+      const [due] = await s.select<{ not_before: number }>("photos_repair", {}, { columns: ["not_before"], orderBy: [["not_before", "asc"]], limit: 1 });
+      // While the transfer queue is full it says when there is room; a minute is for when it cannot.
+      if (due) next.push(Math.max(due.not_before, now + 60_000));
+      const trash = await trashDueAt(this.env, ctx, await layoutOf(this.env, ctx));
+      if (trash !== null) next.push(Math.max(trash, now + 60_000));
+    }
+    await this.ctx.storage.setAlarm(Math.max(now, Math.min(...next)));
+  }
+
+  /** A page of a scrub, if there is one to see through. It takes most of what one alarm may do, so it has every other one. */
+  private async scrub(ctx: TenantContext): Promise<boolean> {
+    const [job] = [...(await this.ctx.storage.list<ScrubJob>({ prefix: "scrub:" })).values()];
+    const turn = (await this.ctx.storage.get<boolean>("scrubbed")) !== true;
+    await this.ctx.storage.put("scrubbed", job !== undefined && turn);
+    if (!job || !turn) return false;
+    const { after, counts } = await scrubPage(this.env, ctx, job);
+    if (after === null) await this.ctx.storage.delete(`scrub:${job.runId}`);
+    else await this.ctx.storage.put(`scrub:${job.runId}`, { ...job, after, counts });
+    return true;
+  }
+
+  /** True when there is more to do at once. */
+  private async work(ctx: TenantContext): Promise<boolean> {
+    if (await this.scrub(ctx)) return true;
+    const scrubs = (await this.ctx.storage.list({ prefix: "scrub:" })).size > 0;
+    const s = indexScope(this.env, ctx);
+    const layout = await layoutOf(this.env, ctx);
+    const until = Date.now() + WORK_FOR_MS;
+    const budget = { left: REQUESTS };
+
+    const retry = await this.ctx.storage.get<string>("retry");
+    if (retry) {
+      await s.update("photos_repair", { reason: retry }, { not_before: 0 });
+      await this.ctx.storage.delete("retry");
+    }
+    const surveyAt = await this.ctx.storage.get<number>("surveyAt");
+    if ((surveyAt === undefined || surveyAt <= Date.now()) && !(await this.ctx.storage.get("survey"))) {
+      await this.ctx.storage.put("survey", { after: "", why: "regular", seen: 0, n: (await this.ctx.storage.get<number>("surveys")) ?? 0 } satisfies Survey);
+    }
+
+    // What is urgent does not wait for the survey to end, nor the survey for a full queue.
+    for (;;) {
+      const mended = await this.mend(ctx, layout, budget);
+      const survey = await this.ctx.storage.get<Survey>("survey");
+      if (survey) await this.page(ctx, layout, survey, budget);
+      // Everything has its copies before any is moved for the sake of order.
+      const moving = !survey && mended !== "more" && (await rebalanceStep(this.env, ctx, layout));
+      const trash = await trashStep(this.env, ctx, layout);
+      budget.left -= (moving ? 12 : 1) + 4 + 9 * trash.did;
+      // After its last page too: that page may have put photos in the queue.
+      if (!survey && mended !== "more" && !moving && !trash.more) {
+        await this.drained(ctx);
+        return scrubs;
+      }
+      if (budget.left <= 0 || Date.now() > until) return true;
+    }
+  }
+
+  /** One page of the survey. */
+  private async page(ctx: TenantContext, layout: Layout, survey: Survey, budget: { left: number }): Promise<void> {
+    const s = indexScope(this.env, ctx);
+    const now = Date.now();
+    const assets = await assetPage(s, survey.after, PAGE);
+    if (assets.length) await note(s, await look(this.env, ctx, layout, assets, now), now, { fresh: true });
+    budget.left -= 8;
+    // Something changed again meanwhile: that survey goes from the start.
+    if ((await this.ctx.storage.get<Survey>("survey"))?.n !== survey.n) return;
+    if (assets.length === PAGE) return this.ctx.storage.put("survey", { ...survey, after: assets.at(-1)!.id, seen: survey.seen + assets.length });
+    const byAge = [...layout.policies.values()].some((p) => p.rules.some((r) => r.match.age_gt_days !== undefined));
+    if (survey.why === "regular") await this.recount(ctx, layout);
+    await this.ctx.storage.delete("survey");
+    await this.ctx.storage.put("surveyAt", now + (byAge ? SURVEY_EVERY.byAge : SURVEY_EVERY.else));
+  }
+
+  /** The ledger's count of what is used, put right from the rows: a call that was lost would otherwise count for ever. */
+  private async recount(ctx: TenantContext, layout: Layout): Promise<void> {
+    if (!this.env.POOL_LEDGER) return;
+    const ledger = ledgerFor(this.env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL);
+    const before = await ledger.call<ConnectionUsage[]>({ op: "all" });
+    const rows = await bytesByConnection(this.env, ctx);
+    for (const u of before.filter((x) => layout.conns.some((c) => c.id === x.connectionId))) await ledger.call({ op: "recount", connectionId: u.connectionId, usedBytes: rows.get(u.connectionId) ?? 0, changes: u.changes });
+  }
+
+  /** Takes the most urgent photos that are due. `more` when there are others it can go on with. */
+  private async mend(ctx: TenantContext, layout: Layout, budget: { left: number }): Promise<"more" | "done"> {
+    const [s, c] = [indexScope(this.env, ctx), controlScope(this.env, ctx)];
+    const now = Date.now();
+    const underWay = new Set((await c.select<{ asset_id: string }>("storage_transfer", { asset_id: { not: null }, state: { in: ["queued", "running"] } }, { columns: ["asset_id"], limit: 1000 })).map((t) => t.asset_id));
+    // Asked for before we were cut off, perhaps, and the queue never told.
+    if (underWay.size && !this.nudged) await wakeTransfers(this.env, ctx.tenantId);
+    this.nudged = true;
+    const room = UNDER_WAY - underWay.size;
+    if (room <= 0) return "done";
+    const queued = await s.select<{ asset_id: string }>("photos_repair", { not_before: { lte: now } }, { columns: ["asset_id"], orderBy: [["risk", "asc"], ["asset_id", "asc"]], limit: room + underWay.size });
+    budget.left -= 4;
+    const ids = queued.map((q) => q.asset_id).filter((id) => !underWay.has(id)).slice(0, room);
+    if (ids.length === 0) return "done";
+    const rows = await s.select<AssetRow>("photos_asset", { id: { in: ids } }, { columns: ASSET_COLUMNS });
+    const looks = new Map((await look(this.env, ctx, layout, rows, now)).map((l) => [l.asset.id, l]));
+    await note(s, [...looks.values()], now, { gone: ids.filter((id) => !looks.has(id)) });
+    budget.left -= 6;
+
+    const wanted: NewTransfer[] = [];
+    const wait = new Map<number, string[]>();
+    const later = (id: string, ms: number) => wait.set(ms, [...(wait.get(ms) ?? []), id]);
+    let more = ids.length === room;
+    for (const id of ids) {
+      const l = looks.get(id);
+      if (!l || !reasonOf(l)) continue;
+      if (budget.left <= 0) {
+        more = true;
+        break;
+      }
+      await dropMoves(this.env, ctx, layout, l);
+      const asked = this.copies(layout, l);
+      if (asked.length) {
+        wanted.push(...asked);
+        // They are looked at again when the copies are made; this is for when nobody says so.
+        later(id, WAIT.underWay);
+        continue;
+      }
+      if (l.remake && makeable(l.original).length === 0) await this.remake(ctx, l, now);
+      const outcome = await this.clear(ctx, layout, l, budget);
+      // Something was done for it, so there may be more to do, or it can leave the queue.
+      if (outcome === "removed") more = true;
+      else later(id, outcome === "stuck" ? (l.original.e.state === "lost" ? WAIT.lost : WAIT.stuck) : WAIT[outcome]);
+    }
+    for (const [ms, held] of wait) await s.update("photos_repair", { asset_id: { in: held } }, { not_before: now + ms });
+    if (wanted.length) {
+      await enqueue(this.env, ctx, wanted, "placement");
+      budget.left -= 3;
+    }
+    return more ? "more" : "done";
+  }
+
+  /** The copies to ask for now: the photo's own first, and what was made from it once those are there. */
+  private copies(layout: Layout, l: Look): NewTransfer[] {
+    const at = new Map(layout.conns.map((c) => [c.id, c]));
+    // From one that answers; not from one that is paused, which its owner wants left alone.
+    const sourceOf = (i: Item): CopyRow | undefined =>
+      i.copies.filter((r) => r.state === "ok" && at.get(r.connection_id) && at.get(r.connection_id)!.state !== "paused").sort((a, b) => Number(at.get(a.connection_id)!.breaker === "open") - Number(at.get(b.connection_id)!.breaker === "open") || (at.get(a.connection_id)!.latencyMs ?? 1e9) - (at.get(b.connection_id)!.latencyMs ?? 1e9))[0];
+    const { asset, original } = l;
+    const hurt = original.copies.some((c) => c.state === "missing" || c.state === "suspect");
+    const of = (i: Item, name: string, priority: number): NewTransfer[] => {
+      const from = sourceOf(i);
+      if (!from) return [];
+      return makeable(i).map((m) => {
+        // The next photo in this round is placed with this one already counted.
+        at.get(m.target!)!.usedBytes += from.size_bytes;
+        // A name nobody has: nothing is written over, and a file still waiting to be deleted takes nothing with it.
+        const unique = crypto.randomUUID().slice(0, 8);
+        return {
+          kind: hurt || !l.original.copies.some((c) => c.state === "ok" && at.get(c.connection_id)?.state === "draining") ? ("repair" as const) : ("drain" as const), priority, from: from.connection_id, to: m.target!, ref: from.path, name, targetName: name.replace(/(\.[a-z0-9]+)?$/, (ext) => `-${unique}${ext}`), sizeBytes: from.size_bytes,
+          copy: { assetId: l.asset.id, derivativeId: i.derivative?.id ?? null, replaces: m.replaces, checksumSha1: l.asset.checksum_sha1 },
+        };
+      });
+    };
+    const d = new Date(asset.taken_at);
+    const name = `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${asset.id}${extensionOf(asset.mime)}`;
+    if (makeable(original).length) {
+      return of(original, name, hurt ? (original.e.held <= 1 ? 4 : 5) : 8);
+    }
+    const moves = unmade(l);
+    // The next copy, before the one it is instead of goes.
+    if (moves.length) return of({ ...original, e: { ...original.e, missing: moves.map((m) => ({ target: m.to, replaces: null, spilled: false, reason: null })) } }, name, 9).map((t) => ({ ...t, kind: "rebalance" as const }));
+    return l.made.flatMap((m) => of(m, `.photos/${asset.id}/${m.derivative!.kind}${m.derivative!.mime === "video/mp4" ? ".mp4" : ".webp"}`, 9));
+  }
+
+  /** Emptied connections, said once each. */
+  private async drained(ctx: TenantContext): Promise<void> {
+    const c = controlScope(this.env, ctx);
+    for (const d of await c.select<{ connection_id: string }>("storage_drain", { finished_at: null }, { columns: ["connection_id"] })) {
+      if ((await indexScope(this.env, ctx).count("photos_replica", { connection_id: d.connection_id, state: { in: ["ok", "suspect", "missing", "pending"] } })) > 0) continue;
+      if ((await c.update("storage_drain", { connection_id: d.connection_id, finished_at: null }, { finished_at: Date.now() })) === 0) continue;
+      const row = await c.first<{ id: string; label: string; provider: string }>("storage_connection", { id: d.connection_id, state: "draining" });
+      if (row) await audit(this.env, ctx, "storage.connection.drained", row, `Storage connection "${row.label}" holds no photos any more and can be removed`);
+    }
+  }
+
+  /** Removes what is too much, one copy at a time and each with a new look at the others. */
+  private async clear(ctx: TenantContext, layout: Layout, l: Look, budget: { left: number }): Promise<Cleared> {
+    const now = Date.now();
+    let outcome: Cleared = "stuck";
+    // What was made from a photo goes with the copy it is beside, before it.
+    for (const i of [...l.made, l.original]) {
+      const ids = new Set(removable(i, i.derivative ? [] : l.moves).map((x) => x.copyId));
+      const go = [...i.leaving, ...i.copies.filter((c) => ids.has(c.id))];
+      for (const row of go) {
+        budget.left -= 25;
+        // One made file is as good as another, and can be made again: any one left will do.
+        const by = i.derivative ? { groups: [], spread: null } : { groups: i.groups, spread: i.spread };
+        const r = await removeCopy(this.env, ctx, layout, row, row.size_bytes, by, `keeper_${l.asset.id}`, now);
+        if (!r.done) return r.why === "copies_missing" ? "again" : r.why === "unreachable" ? "unreachable" : outcome;
+        outcome = "removed";
+        if (row.state !== "ok") await healed(this.env, ctx, row.id);
+        const move = l.moves.find((m) => m.replicaId === row.id);
+        if (move) await movedOne(this.env, ctx, move.rebalanceId, row);
+      }
+    }
+    return outcome;
+  }
+
+  /** No copy is left of a thumbnail or a clip: the pipeline makes them again, from the photo. photos-worker's daily sweep starts it. */
+  private async remake(ctx: TenantContext, l: Look, now: number): Promise<void> {
+    const s = indexScope(this.env, ctx);
+    await s.atomically([
+      s.upsertStatement("photos_job", ["asset_id", "kind"], { asset_id: l.asset.id, kind: "pipeline", library_id: l.asset.library_id, state: "failed", attempts: 0, reason: "thumbnail_lost", updated_at: now }),
+      s.updateStatement("photos_asset", { id: l.asset.id }, { pipeline_state: "pending" }),
+    ]);
+  }
+}
+
+/** Sets a tenant's keeper going. What it has to do is in the database, so a call that fails is made up for by its next look. */
+export async function wakeKeeper(env: Env, tenantId: string, wake: Wake = {}): Promise<void> {
+  if (!env.PLACEMENT_KEEPER) return;
+  await env.PLACEMENT_KEEPER.get(env.PLACEMENT_KEEPER.idFromName(tenantId))
+    .fetch("https://placement-keeper.internal/", { method: "POST", body: JSON.stringify({ tenantId, ...wake }) })
+    .catch((err: unknown) => console.warn(JSON.stringify({ level: "warn", msg: "storage.keeper_not_woken", tenantId, survey: wake.survey ?? null, error: err instanceof Error ? err.name : "unknown" })));
+}

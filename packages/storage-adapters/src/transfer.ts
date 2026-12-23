@@ -48,6 +48,8 @@ export interface CopyOptions {
   same: "keep" | "refuse";
   /** Called once the name is known to be free, before anything is written. */
   begin?: () => Promise<void>;
+  /** The SHA-1 the file is known to have had. A source that no longer has it is damaged, whatever its provider says. */
+  sha1?: string;
 }
 
 /**
@@ -105,9 +107,9 @@ export async function copyFile(from: StorageAdapter, path: string, to: StorageAd
   if (there) {
     const taken = new TransferError("name_taken", "another file has that name there");
     if (opts.same === "refuse" || there.sizeBytes !== source.sizeBytes) throw taken;
-    const read = await hashes(from, path, [source.checksumKind, there.checksumKind, "sha256"]);
+    const read = await hashes(from, path, [source.checksumKind, there.checksumKind, "sha256", "sha1"]);
     if (!read) throw gone();
-    if (provesContent(source, { providerHash: read.of[0]! }) === false) throw damaged();
+    if (provesContent(source, { providerHash: read.of[0]! }) === false || (opts.sha1 && opts.sha1 !== read.of[3])) throw damaged();
     const proven = provesContent(there, { providerHash: read.of[1]! });
     if (proven === false) throw taken;
     if (proven === null && (await hashes(to, there.path, ["sha256"]))?.of[0] !== read.of[2]) throw taken;
@@ -118,10 +120,12 @@ export async function copyFile(from: StorageAdapter, path: string, to: StorageAd
   const file = await open(from, path);
   if (!file) throw gone();
   const own = hasherFor(source.checksumKind);
+  const sha1 = opts.sha1 ? hasherFor("sha1") : null;
   const watched = file.body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, out) {
         own.update(chunk);
+        sha1?.update(chunk);
         out.enqueue(chunk);
       },
     }),
@@ -133,7 +137,7 @@ export async function copyFile(from: StorageAdapter, path: string, to: StorageAd
   const undo = async (err: TransferError): Promise<never> => {
     throw (await removeOurs(to, stored)) ? err : left(err);
   };
-  if (provesContent(source, { providerHash: own.digest() }) === false) return undo(damaged());
+  if (provesContent(source, { providerHash: own.digest() }) === false || (sha1 && sha1.digest() !== opts.sha1)) return undo(damaged());
   if (proven === false || (proven === null && (await hashes(to, stored.path, ["sha256"]))?.of[0] !== sha256)) return undo(new TransferError("copy_damaged", "the copy does not hold the bytes that were sent"));
   return { source, stored, sha256, verifiedBy: proven ? "provider" : "reading", already: false };
 }

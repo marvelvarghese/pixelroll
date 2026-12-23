@@ -435,6 +435,42 @@ export class DriveAdapter implements StorageAdapter {
     await res.body?.cancel();
   }
 
+  /** Out of the connection's folder, where every file is flat, into one of its own named for the key's. */
+  async move(path: string, key: string): Promise<StoredObject | null> {
+    checkKey(this.provider, key);
+    const found = await this.call(`${API}/files/${this.checkId(path)}?fields=${FIELDS}`);
+    if (found.status === 404) {
+      await found.body?.cancel();
+      return null;
+    }
+    if (!found.ok) throw await failure(this.provider, "metadata", found, classify);
+    const f = (await found.json()) as DriveFile;
+    if (f.trashed) return null;
+    const folder = await this.subfolder(key.slice(0, Math.max(0, key.lastIndexOf("/"))));
+    // Properties of a longer old key would stay unless they are taken away.
+    const old = Object.fromEntries(Object.keys(f.appProperties ?? {}).filter((k) => k.startsWith("pixelrollKey")).map((k) => [k, null]));
+    const leave = (f.parents ?? []).filter((p) => p !== folder);
+    const q = new URLSearchParams({ fields: FIELDS, ...(f.parents?.includes(folder) ? {} : { addParents: folder }), ...(leave.length ? { removeParents: leave.join(",") } : {}) });
+    const res = await this.call(`${API}/files/${path}?${q.toString()}`, { method: "PATCH", headers: { "content-type": "application/json; charset=UTF-8" }, body: JSON.stringify({ name: key.split("/").pop(), appProperties: { ...old, ...keyProperties(key) } }) });
+    if (!res.ok) throw await failure(this.provider, "move", res, classify);
+    return toStored((await res.json()) as DriveFile);
+  }
+
+  /** A folder inside the connection's, found by the property it was made with. Two made at once are both good. */
+  private async subfolder(dir: string): Promise<string> {
+    if (!dir) return this.cfg.folderId;
+    const props = { pixelrollFolder: dir };
+    const text = dir.replace(/['\\]/g, "\\$&");
+    const q = new URLSearchParams({ q: `'${this.cfg.folderId}' in parents and trashed = false and mimeType = '${FOLDER}' and appProperties has { key='pixelrollFolder' and value='${text}' }`, fields: "files(id)", spaces: "drive" });
+    const res = await this.call(`${API}/files?${q.toString()}`);
+    if (!res.ok) throw await failure(this.provider, "find folder", res, classify);
+    const there = ((await res.json()) as { files?: DriveFile[] }).files?.[0];
+    if (there) return there.id;
+    const made = await this.call(`${API}/files?fields=id`, { method: "POST", headers: { "content-type": "application/json; charset=UTF-8" }, body: JSON.stringify({ name: dir.split("/").pop(), mimeType: FOLDER, parents: [this.cfg.folderId], appProperties: props }) });
+    if (!made.ok) throw await failure(this.provider, "create folder", made, classify);
+    return ((await made.json()) as DriveFile).id;
+  }
+
   /** Every folder in My Drive, once per adapter: names are built from it. */
   private async folderMap(): Promise<NonNullable<DriveAdapter["folders"]>> {
     if (this.folders) return this.folders;

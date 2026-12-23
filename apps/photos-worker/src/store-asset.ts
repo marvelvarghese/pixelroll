@@ -12,6 +12,7 @@ import { ASSET_ID_RE } from "./open.js";
 import { folderPath } from "./folders.js";
 import { monthFolder, originalKey } from "./original-key.js";
 import { PIPELINE } from "./pipeline.js";
+import { askKeeper, short } from "./placement.js";
 import { StorageCallError, storeOriginal, type StoreResult } from "./storage-client.js";
 import { fileDeletes } from "./trash.js";
 import { filenameOf, readUpload } from "./upload.js";
@@ -31,6 +32,8 @@ async function liveVideo(s: IndexScope, id: string, libraryId: string, ownerId: 
   // One that is another photo's already stays that photo's.
   return v && isVideoType(v.mime) && !(await s.first("photos_asset_media", { motion_asset_id: id }, { columns: ["asset_id"] })) ? v : null;
 }
+
+export const kindOf = (mime: string): "video" | "raw" | "image" => (isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : "image");
 
 /** What is known about a file before anything has read it. */
 export interface About {
@@ -97,6 +100,8 @@ export interface NewAsset {
   sizeBytes: number;
   copies: StoreResult["copies"];
   wanted: number;
+  /** Why there are fewer copies than wanted, where storage said. */
+  reasons?: StoreResult["reasons"];
   clip: AssetRow | null;
   /** After this moment the file may have been taken away, so no photo is written. */
   until?: number;
@@ -112,7 +117,7 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
   const now = Date.now();
   const verified = a.copies.length;
   const state = verified >= a.wanted ? "ok" : verified === 1 ? "last_copy" : "under";
-  const kind = isVideoType(about.mime) ? "video" : isRawType(about.mime) ? "raw" : "image";
+  const kind = kindOf(about.mime);
   if (a.until !== undefined && Date.now() > a.until) throw new Error("too late to record this file");
   try {
     await s.atomically([
@@ -130,6 +135,7 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
         }),
       ),
       s.insertStatement("photos_asset_folder", { asset_id: a.id, library_id: libraryId, folder: about.folder ?? monthFolder(about.takenAt) }),
+      ...short(s, { id: a.id, library_id: libraryId }, { copies: a.copies, wanted: a.wanted, failed: [], ...(a.reasons ? { reasons: a.reasons } : {}) }, now),
       // A month counts what its timeline shows.
       s.bucketDelta(libraryId, bucketOf(about.takenAt), about.visibility ? 0 : 1),
       change(s, "asset", a.id, "upsert", now, libraryId),
@@ -142,9 +148,10 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
   }
   if (a.clip) await joinLivePhoto(s, { id: a.id, library_id: libraryId, owner_id: ownerId, kind, mime: about.mime, taken_at: about.takenAt }, a.clip, now);
   await startPipeline(env, ctx.tenantId, a.id);
+  if (verified < a.wanted) await askKeeper(env, ctx, requestId);
   await emit(env, ctx, "photos.asset.created", { kind: "photos_asset", id: a.id }, { assetId: a.id, libraryId, kind }, requestId);
   const [asset] = await assetViews(s, [(await s.first<AssetRow>("photos_asset", { id: a.id }))!]);
-  return { asset: { ...asset!, copies: { verified, wanted: a.wanted } }, duplicate: false };
+  return { asset: asset!, duplicate: false };
 }
 
 /** Stores the request's body as an asset of `ownerId` in a library the caller has checked. */
@@ -161,15 +168,16 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   if (clip instanceof Response) return clip;
 
   const id = newId("ast");
+  const facts = { libraryId, kind: kindOf(about.mime), mime: about.mime, ownerId, takenAt: about.takenAt, favourite: about.favourite };
   let stored;
   try {
-    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, id, originalKey(id, about.takenAt, about.mime), bytes, about.mime, requestId);
+    stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, id, originalKey(id, about.takenAt, about.mime), bytes, about.mime, facts, requestId);
   } catch (err) {
     if (err instanceof StorageCallError) return errorResponse(err.code, err.code === "no_connections" ? "Add a storage connection before uploading" : "Storage did not take the file", err.status, requestId);
     throw err;
   }
   if (stored.copies.length === 0) return errorResponse("under_replicated", "No copy could be written", 502, requestId);
-  const done = await recordAsset(env, ctx, s, { id, libraryId, ownerId, about, sha1, sha256, sizeBytes: bytes.byteLength, copies: stored.copies, wanted: stored.wanted, clip }, requestId);
+  const done = await recordAsset(env, ctx, s, { id, libraryId, ownerId, about, sha1, sha256, sizeBytes: bytes.byteLength, copies: stored.copies, wanted: stored.wanted, reasons: stored.reasons, clip }, requestId);
   if (done !== "hidden" && !done.duplicate) return { ...done, failed: stored.failed };
   // The same file came twice at once, and the other one is kept.
   await s.atomically(fileDeletes(s, stored.copies.map((c) => ({ connection_id: c.connectionId, path: c.path, size_bytes: c.sizeBytes })), Date.now()));

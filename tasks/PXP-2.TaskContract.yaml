@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-2
+  title: "Strategies: rendezvous, priority-fill, balance, two-choices, latency-first"
+spec:
+  goal: "Each pool chooses among its connections in one of five ways, the same in every Worker."
+  affects:
+    - "packages/placement/**"
+    - "tests/placement/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+  doneWhen:
+    - "Adding an n-th connection moves about 1/n of new writes, all of them to it."
+    - "Every strategy gives one order for the same photo and numbers."
+    - "A connection over 90% full is passed over while another can take the file."
+  gates: []

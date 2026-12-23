@@ -17,6 +17,8 @@
 - `src/camera-folders.ts`: folders that a phone's cloud app fills. A cron looks through the file index for files the Immich app could not send and has storage-hub-worker fetch them.
 - `src/media-jobs.ts`: videos over what Media Transformations takes wait in `photos_media_job`. Whoever serves the home agents claims them here for an agent, over a service binding, and hands in what it made.
 - `src/store-asset.ts`: what a file becomes once it is stored, the same for a small upload and a large one.
+- `src/scrub.ts`, `src/scrub-workflow.ts`: the weekly and daily scrubs, driven from here a few pages in each step; storage-hub-worker looks at the copies.
+- `src/placement.ts`: puts photos in the repair queue for storage-hub-worker's keeper: stored with too few copies, or changed so that another rule may hold.
 - `src/events.ts`: events for webhooks.
 - `src/device-feed.ts`: the change feed a person's devices follow (PXA4). `src/feed.ts` is the one per library, which the Immich gateway reads.
 - `src/share-visit.ts`: a shared link's visitor. The only routes without an actor; every request checks the link from the start.

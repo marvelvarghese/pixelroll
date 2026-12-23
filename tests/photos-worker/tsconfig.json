@@ -34,6 +34,9 @@
       "@saas/media": [
         "../../packages/media/src/index.ts"
       ],
+      "@saas/placement": [
+        "../../packages/placement/src/index.ts"
+      ],
       "@saas/places": [
         "../../packages/places/src/index.ts"
       ],
