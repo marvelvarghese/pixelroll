@@ -27,17 +27,21 @@ export interface PhotosHealth {
   };
 }
 
-/** GET /v1/organizations/{org}/storage/health */
+/**
+ * GET /v1/organizations/{org}/storage/health. `connections`, `replicas` and
+ * `repairs` are null, and `status` is degraded, when they could not be counted:
+ * that is not the same as none, and must not be shown as "all is well".
+ */
 export interface StorageHealth {
   service: "storage-hub-worker";
   environment: string;
   status: "ok" | "degraded";
   controlShard: ProbeResult;
   poolLedger: ProbeResult;
-  connections: { total: number; tripped: number };
-  replicas: { underReplicated: number; lastCopy: number; lost: number };
+  connections: { total: number; tripped: number } | null;
+  replicas: { underReplicated: number; lastCopy: number; lost: number } | null;
   /** Photos in the repair queue, by why they are there; GET …/storage/repairs lists them. */
-  repairs: { waiting: number; byReason: Partial<Record<RepairReason, number>> };
+  repairs: { waiting: number; byReason: Partial<Record<RepairReason, number>> } | null;
   lastScrub: { kind: string; startedAt: string; checked: number; missing: number; mismatch: number; repaired: number } | null;
 }
 

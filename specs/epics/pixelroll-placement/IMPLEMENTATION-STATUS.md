@@ -49,6 +49,11 @@ Moving a file inside a service ran against MinIO, WsgiDAV and Azurite (with the 
 - **PXP-13 on stage.** Make an encrypted library, add a photo, and try to open its files in the service's own app. Then restore one with the recovery key and `decrypt-photos.mjs`.
 - **A review of the encryption by someone from outside** before it is offered to people. It uses only published constructions, but nobody but us has looked at how they are put together.
 
+- **What each service keeps after a delete.** On a real account of each: delete a photo with `deleteFilesNow`, and look in the service's own bin, and in a bucket at its old versions. What PixelRoll says about each service is from their documentation as we know it, not from a try.
+
+## Later work
+- Removing a file's old versions from a bucket that keeps them, and emptying what a delete left in a service's own bin (Box first), for people who asked for the files to go at once. Neither has been looked into.
+
 ## Open for the console (PXC)
 - Pools, the policy editor with its warnings and dry run, choosing a library's policy, the repair queue and the scrub history have no pages yet, nor have draining's progress, rebalancing, Object Lock and shards in the policy editor (with what they mean in plain words: a compliance lock cannot be undone, shards cannot be opened in the service's own app), and a connection's trash (its days, its size, emptying it). Before a connection with files in its trash is removed, people should be told that those stay in their account. The API and SDK are complete.
 - "Pool above high-water mark" is an event (and so a webhook), and `nearlyFull` on the connection. There is no email for it.
@@ -75,6 +80,7 @@ Of shards and encryption (`placement-shards.test.ts`, `photos-encryption.test.ts
 - **Reading a video in parts did not notice that its end was missing.** What reaches the end is given out only when it is the end.
 - **The recovery script passed over photos kept in pieces**, and said all was well. It puts them together, and says so when it finds nothing.
 - **A stop at the wrong moment could leave a plain photo in an encrypted library.** A daily sweep settles it, and never deletes a photo for good: whoever added it may have been told that it is stored. With no encrypted photo there, the library did not become encrypted, and says so (`photos.library.encryption_withdrawn`). Otherwise the plain photo goes to the photo trash for its 30 days, with an event. The coordinating session found that the first version of this sweep deleted such a photo.
+- **A library can go back to "not encrypted"** after a cut-off, when its owner may have been told, or have seen, that it is encrypted. So an app reads `encryption` each time, and also remembers on the device that the library was encrypted. When the two differ it uploads nothing, tells the owner, and goes on in the clear only if they say so: from the app's side this looks the same as a server that lies.
 - **The key of a library that did not become encrypted is set aside, not deleted.** An encrypted photo can come in at that very moment, and would be lost with it.
 - **AI and encryption** cannot be on for one library.
 - What a server that cheats could still do is written down in `packages/sdk/docs/encrypted-libraries.md`.
