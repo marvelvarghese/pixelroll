@@ -25,6 +25,9 @@ export async function viewerOf(env: ShardEnv, ctx: TenantContext, userId: string
   return { userId, libraries: new Map(rows.results.map((r) => [r.library_id, r.role])) };
 }
 
+/** Libraries a person may change: whose trash they may go through, too. */
+export const editingOf = (viewer: Viewer): string[] => [...viewer.libraries].filter(([, role]) => role !== "viewer").map(([id]) => id);
+
 const OWN_LIBRARY = [
   "INSERT INTO photos_library (id, tenant_id, name, created_at) SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (SELECT 1 FROM photos_library_member WHERE tenant_id = ?2 AND user_id = ?5)",
   "INSERT INTO photos_library_member (tenant_id, library_id, user_id, role) SELECT tenant_id, id, ?3, 'owner' FROM photos_library WHERE id = ?1 AND tenant_id = ?2",
@@ -63,10 +66,10 @@ export async function leaveLibrary(env: ShardEnv, ctx: TenantContext, v: { libra
   await db.batch([db.prepare("DELETE FROM photos_library_member WHERE tenant_id = ? AND library_id = ? AND user_id = ? AND role <> 'owner'").bind(ctx.tenantId, v.libraryId, v.userId), ...ownLibrary(db, ctx, v)]);
 }
 
-/** The condition on `a` (photos_asset), and its parameters after the tenant (?1): person (?2), libraries (?3). */
+/** The condition on `a` (photos_asset), and its parameters after the tenant (?1): person (?2), libraries (?3), and those they may change (?4), whose trash they see. */
 export const READABLE = `(
   a.owner_id = ?2
-  OR (a.visibility <> 'locked' AND a.library_id IN (SELECT value FROM json_each(?3)))
+  OR (a.visibility <> 'locked' AND a.library_id IN (SELECT value FROM json_each(?3)) AND (a.trashed_at IS NULL OR a.library_id IN (SELECT value FROM json_each(?4))))
   OR (a.visibility <> 'locked' AND a.trashed_at IS NULL AND EXISTS (
         SELECT 1 FROM photos_album_asset x JOIN photos_album b ON b.id = x.album_id
         WHERE x.asset_id = a.id AND x.tenant_id = ?1 AND b.tenant_id = ?1
@@ -75,15 +78,15 @@ export const READABLE = `(
         SELECT 1 FROM photos_partner p WHERE p.tenant_id = ?1 AND p.sharer_id = a.owner_id AND p.shared_with_id = ?2))
 )`;
 
-export function readableParams(ctx: TenantContext, viewer: Viewer): [string, string, string] {
-  return [ctx.tenantId, viewer.userId, JSON.stringify([...viewer.libraries.keys()])];
+export function readableParams(ctx: TenantContext, viewer: Viewer): [string, string, string, string] {
+  return [ctx.tenantId, viewer.userId, JSON.stringify([...viewer.libraries.keys()]), JSON.stringify(editingOf(viewer))];
 }
 
 /** Of these assets, the rows this person may see. */
 export async function readableAssets<R = Record<string, unknown>>(env: ShardEnv, ctx: TenantContext, viewer: Viewer, ids: string[]): Promise<R[]> {
   if (ids.length === 0) return [];
   const res = await indexDb(env, ctx.shardId)
-    .prepare(`SELECT a.* FROM photos_asset a WHERE a.tenant_id = ?1 AND a.id IN (SELECT value FROM json_each(?4)) AND ${READABLE}`)
+    .prepare(`SELECT a.* FROM photos_asset a WHERE a.tenant_id = ?1 AND a.id IN (SELECT value FROM json_each(?5)) AND ${READABLE}`)
     .bind(...readableParams(ctx, viewer), JSON.stringify(ids))
     .all<R>();
   return res.results;
@@ -92,13 +95,12 @@ export async function readableAssets<R = Record<string, unknown>>(env: ShardEnv,
 /** Of these assets, the ones this person may change or share on: their own, and any in a library they own or edit. Never someone else's locked photo. */
 export async function editableAssets<R = Record<string, unknown>>(env: ShardEnv, ctx: TenantContext, viewer: Viewer, ids: string[]): Promise<R[]> {
   if (ids.length === 0) return [];
-  const editing = [...viewer.libraries].filter(([, role]) => role !== "viewer").map(([id]) => id);
   const res = await indexDb(env, ctx.shardId)
     .prepare(
       "SELECT a.* FROM photos_asset a WHERE a.tenant_id = ?1 AND a.id IN (SELECT value FROM json_each(?4)) " +
         "AND (a.owner_id = ?2 OR (a.visibility <> 'locked' AND a.library_id IN (SELECT value FROM json_each(?3))))",
     )
-    .bind(ctx.tenantId, viewer.userId, JSON.stringify(editing), JSON.stringify(ids))
+    .bind(ctx.tenantId, viewer.userId, JSON.stringify(editingOf(viewer)), JSON.stringify(ids))
     .all<R>();
   return res.results;
 }

@@ -198,10 +198,14 @@ export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: M
   // A changed capture time can move the asset to another month.
   for (const bucket of new Set([bucketOf(asset.taken_at), bucketOf(takenAt)])) stmts.push(s.bucketRecount(asset.library_id, bucket));
 
-  // Run again, the new files take the old ones' place.
+  // Run again, the new files take the old ones' place; those that no new one
+  // was written over (a picture could be made before, and now cannot) go too.
   const old = await s.select<{ id: string }>("photos_derivative", { asset_id: p.assetId, kind: { in: ["thumb", "preview", "video_preview"] } }, { columns: ["id"] });
   if (old.length) {
     const ids = { in: old.map((d) => d.id) };
+    const rewritten = new Set(files.flatMap((f) => f.copies.map((c) => `${c.connectionId} ${c.path}`)));
+    const copies = await s.select<{ connection_id: string; path: string }>("photos_replica", { derivative_id: ids }, { columns: ["connection_id", "path"] });
+    stmts.push(...fileDeletes(s, copies.filter((c) => !rewritten.has(`${c.connection_id} ${c.path}`)).map((c) => ({ ...c, size_bytes: 0 })), now));
     stmts.push(s.deleteStatement("photos_replica", { derivative_id: ids }), s.deleteStatement("photos_derivative", { id: ids }));
   }
   for (const f of files) {
