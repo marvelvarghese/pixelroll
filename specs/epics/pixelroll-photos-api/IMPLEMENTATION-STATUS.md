@@ -40,7 +40,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **Places:** `packages/places` has every town of 5,000 people or more from GeoNames (CC BY 4.0, credited in `NOTICE`), so a photo's coordinates are sent to nobody. A photo inside a far larger city is named after the city.
 - **Search, map and statistics** look only at a person's own libraries. Words are looked for in the name, title, description, camera, place and tags.
 - **Changes by hand** (`…/photos/assets:update`): favourite, archive, lock, and when, where, title, description and stars. They are kept apart from what the file says, so reading it again does not undo them. The file itself is not changed.
-- **Trash:** 30 days, then the 04:00 UTC cron deletes for good. A photo's rows go in one batch; its files are noted in that batch and deleted right after, and again later if the provider was down (30 tries, at most a day apart).
+- **Trash:** 30 days, then the 04:00 UTC cron deletes for good. A photo's rows go in one batch; its files are noted in that batch and deleted right after, and again later if the provider was down (30 tries, at most a day apart). An editor of a library can trash and restore any photo in it; only whoever added a photo, or the library's owner, can delete it for good or replace its file.
 - **Replace** (`PUT …/assets/{id}/original`): the new file is on storage before the old one goes.
 - **Downloads:** `downloads:plan` splits photos into archives of up to 500 files and 2 GB; `downloads:archive` streams one as a ZIP. A shared link that allows downloads has `/archives`.
 - **Folders:** the folder an upload names (`x-pixelroll-folder`), or else the month its original is filed under.

@@ -19,7 +19,9 @@ import { assetChanges } from "./tags.js";
 //   GET  …/photos/trash                               ?cursor=
 //   POST …/photos/trash:empty | trash:restore
 //
-// Only what is in the trash can be deleted for good.
+// Only what is in the trash can be deleted for good, and only by whoever
+// added it or the owner of its library: an editor can put it in the trash, where
+// they can still take it out again.
 
 export const TRASH_ACT_RE = /^\/v1\/organizations\/([^/]+)\/photos\/assets:(trash|restore|delete)$/;
 export const TRASH_RE = /^\/v1\/organizations\/([^/]+)\/photos\/trash$/;
@@ -30,6 +32,9 @@ const BATCH = 100;
 export const TRASH_DAYS = 30;
 const RETRY_MS = 60 * 60_000;
 const ATTEMPTS = 30;
+
+/** Whether this person may do what cannot be undone to a photo they may change. */
+export const mayErase = (o: Opened, r: { owner_id: string; library_id: string }): boolean => r.owner_id === o.viewer.userId || o.viewer.libraries.get(r.library_id) === "owner";
 
 interface Slim {
   id: string;
@@ -137,7 +142,7 @@ export async function handleTrashAct(request: Request, env: Env, wait: Wait, org
   const assetIds = assetIdsOf((await bodyOf(request)).assetIds, most);
   if (!assetIds?.length) return errorResponse("validation_failed", `assetIds: 1 to ${most} asset ids`, 400, requestId);
   const inTrash = action !== "trash";
-  const rows = (await editableAssets<AssetRow>(env, o.ctx, o.viewer, assetIds)).filter((r) => (r.trashed_at !== null) === inTrash);
+  const rows = (await editableAssets<AssetRow>(env, o.ctx, o.viewer, assetIds)).filter((r) => (r.trashed_at !== null) === inTrash && (action !== "delete" || mayErase(o, r)));
   const done = rows.map((r) => r.id);
   if (rows.length) {
     if (action === "delete") {
@@ -169,7 +174,8 @@ export async function handleTrashAll(env: Env, wait: Wait, org: string, action: 
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
   const size = action === "empty" ? BATCH : 500;
-  const rows = await new AssetQuery(env, o.ctx).page<AssetRow>({ userId: actorId, libraryIds: editing(o), trashed: true, shown: true }, { order: "desc", limit: size });
+  const libraryIds = editing(o).filter((l) => action === "restore" || o.viewer.libraries.get(l) === "owner");
+  const rows = await new AssetQuery(env, o.ctx).page<AssetRow>({ userId: actorId, libraryIds, trashed: true, shown: true }, { order: "desc", limit: size });
   if (rows.length && action === "restore") await move(o, rows, false);
   if (rows.length && action === "empty") {
     await erase(env, o.ctx, o.s, rows, requestId);
