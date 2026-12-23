@@ -5,10 +5,10 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXU0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXU1 — Direct uploads | ⚠️ Built; the checks on real accounts are the owner's (below) | PXU1 and PXU2 share one PR |
+| PXU1 — Direct uploads | ⚠️ Built; the checks on real accounts are the owner's (below) | PXU1 to PXU4 share one PR, on top of placement |
 | PXU2 — Chunked through the Worker | ⚠️ Built; the check on a real Dropbox is the owner's (below) | the same PR |
-| PXU3 — RUFH and upstream | ⚠️ Built; the run against stage and the message to Immich are the owner's (below) | PXU3's PR |
-| PXU4 — Side door and large video processing | ⚠️ Built; needs a real cloud account, and a home agent, to be seen whole (below) | this PR |
+| PXU3 — RUFH and upstream | ⚠️ Built; the run against stage and the message to Immich are the owner's (below) | the same PR |
+| PXU4 — Side door and large video processing | ⚠️ Built; needs a real cloud account, and a home agent, to be seen whole (below) | the same PR |
 
 ## As built
 - **PXU-1, the upload.** `photos/uploads` in photos-worker, an UploadSession Durable Object in storage-hub-worker, `sdk.photoUploads`, and `packages/upload-client` for browsers and the CLI. `pixelroll photos upload` uses it for files over 50 MB. The same file started twice is one upload, and a file the library has already is not sent. Fifty unfinished uploads per person.
@@ -41,6 +41,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXU-8: a phone's camera upload.** Turn it on in OneDrive or Dropbox, add the folder, and send a video over 100 MB. It needs the accounts of PXH-5 and PXH-6 with full access. Look at whether the cloud's app keeps the original bytes: if it does, the Immich app stops trying to send that video.
 - **PXU-9: a real thumbnail** needs the home agent (PXG-7).
 - **PXU-8: writing over on real accounts.** Dropbox's `add`, Box's answer to a commit under a taken name, and Nextcloud's `Overwrite: F` for chunks follow the documentation or our reading of it, and were not tried on the real thing.
+- **Files over 4 GB are not read again.** Decide whether reading them in pieces, over several alarms, is worth building (see the departures). Until then nobody should be promised that PixelRoll reads such a file to check it.
 - **PXU-7: tell Immich and tus-js-client.** `upstream.md` has the text for each. Nothing was sent.
 
 ## Departures from the design
@@ -69,6 +70,6 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **A small window remains** where a storage ignores the request not to overwrite. That can be an S3-compatible service (Backblaze B2 does not document the header) or a plain WebDAV server. PixelRoll looks at the name right before the last request, and a file that appears between the two would be written over.
 - A multipart upload whose very first answer is lost is known to the bucket alone. It holds no bytes. R2 ends it after a week; S3 only with a lifecycle rule, which the bucket's owner sets.
 - **An encrypted library takes no file over 95 MB.** Its apps would have to encrypt in parts, and what they sent could be checked only once it was whole. PXP-13's format allows it; nobody asked for it yet.
-- **A file over 4 GB is not read again to check it.** Reading one has to end in one alarm. Its provider's size and checksum are still compared in every weekly run; damage the provider does not report would not be seen. A run that reads everything takes 4 GB a page.
-- **A file over 2 GB is not cut into shards**, because that reads it several times in one alarm. Where its policy asks for shards alone it is kept whole, on two connections.
+- **A file over 4 GB is not read again to check it.** Reading one has to end in one alarm. Its provider's size and checksum are still compared in every weekly run; damage the provider does not report would not be seen. Emptying a connection of such files relies on that checksum too, for the last copy as well, and an ETag says only that nobody wrote to the file. Where a storage gives no checksum, the copies stay and the drain waits. Reading them in pieces over several alarms would settle both; it is not built. A run that reads everything takes 4 GB a page.
+- **A file over 2 GB is not cut into shards**, because that reads it several times in one alarm. Where its policy asks for shards alone it is kept whole, on two connections, and so takes more room than the rule says. A dry run of the policy shows it.
 - On pCloud a copy that meets a taken name lands beside it under another name for a moment, and is then deleted.

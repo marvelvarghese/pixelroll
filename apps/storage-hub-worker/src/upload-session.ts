@@ -749,7 +749,11 @@ export class UploadSession extends DurableObject<Env> {
     await this.running?.catch(() => undefined);
     this.halt = false;
     if ((s.phase as UploadPhase) === "failed") return;
-    if (s.stored && (await indexScope(this.env, await this.context(s)).count("photos_replica", { connection_id: s.who.connectionId, path: s.stored.path })) > 0) return this.letGo(s);
+    if (s.stored) {
+      // Named by a photo, or by one that was deleted a moment ago and whose file has its days in the trash.
+      const [index, at] = [indexScope(this.env, await this.context(s)), { connection_id: s.who.connectionId, path: s.stored.path }];
+      for (const table of ["photos_replica", "photos_trash_file"] as const) if ((await index.count(table, at)) > 0) return this.letGo(s);
+    }
     await this.giveUp(s, "upload_cancelled", "This upload was cancelled");
   }
 
