@@ -328,41 +328,66 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
       expect(Array.from(replayBytes)).toEqual(Array.from(bytes));
     });
 
-    it("identity-agnostic key → same path + same idempotency-key collides regardless of caller actor", async () => {
-      const kv = createFakeKv();
-      let downstreamCalls = 0;
-      const downstream = () => {
-        downstreamCalls += 1;
-        return Promise.resolve(Response.json({ data: { n: downstreamCalls } }));
-      };
+    describe("a stored answer goes back only to who got it, for the same request", () => {
+      const ORG = "https://api.example.com/v1/organizations/org_abc";
+      const post = (url: string, auth?: string, method = "POST", body = "{}") =>
+        new Request(url, { method, headers: { "idempotency-key": VALID_KEY_A, ...(auth ? { authorization: auth } : {}) }, body });
 
-      // Two requests, same path + same key, "different actors" (we don't pass actor —
-      // this asserts the cache key derivation does not depend on identity headers).
-      const r1 = new Request("https://api.example.com/v1/organizations/org_abc/invitations", {
-        method: "POST",
-        headers: {
-          "idempotency-key": VALID_KEY_A,
-          authorization: "Bearer caller-A",
-        },
-        body: "{}",
-      });
-      const r2 = new Request("https://api.example.com/v1/organizations/org_abc/invitations", {
-        method: "POST",
-        headers: {
-          "idempotency-key": VALID_KEY_A,
-          authorization: "Bearer caller-B",
-        },
-        body: "{}",
+      /** Sends both with one key; says whether the second was answered from the store. */
+      async function both(first: Request, second: Request, family: Parameters<typeof replayOrExecute>[3] = "org") {
+        const kv = createFakeKv();
+        let calls = 0;
+        const downstream = () => Promise.resolve(Response.json({ data: { n: ++calls } }));
+        await replayOrExecute(first, "req_a", makeEnv(kv.binding), family, downstream);
+        const res = await replayOrExecute(second, "req_b", makeEnv(kv.binding), family, downstream);
+        const n = ((await res.json()) as { data: { n: number } }).data.n;
+        return { replayed: res.headers.get("x-saas-replay-source") !== null, n, kv };
+      }
+
+      it("answers the same caller's second try from the store", async () => {
+        expect(await both(post(`${ORG}/invitations`, "Bearer A"), post(`${ORG}/invitations`, "Bearer A"))).toMatchObject({ replayed: true, n: 1 });
       });
 
-      const env = makeEnv(kv.binding);
-      const first = await replayOrExecute(r1, "req_a", env, "org", downstream);
-      const second = await replayOrExecute(r2, "req_b", env, "org", downstream);
+      it.each([
+        ["another caller", post(`${ORG}/invitations`, "Bearer B")],
+        ["nobody", post(`${ORG}/invitations`)],
+        ["another resource", post(`${ORG}/projects/prj_22222222`, "Bearer A")],
+        ["another method", post(`${ORG}/invitations`, "Bearer A", "DELETE")],
+        ["another query", post(`${ORG}/invitations?dryRun=1`, "Bearer A")],
+      ])("does not give it to %s", async (_who, second) => {
+        expect(await both(post(`${ORG}/invitations`, "Bearer A"), second)).toMatchObject({ replayed: false, n: 2 });
+      });
 
-      expect(first.status).toBe(200);
-      expect(second.status).toBe(200);
-      expect(downstreamCalls).toBe(1);
-      expect(second.headers.get("x-saas-replay-source")).toBe("edge-idempotency");
+      it("does not take two resources for one", async () => {
+        const out = await both(post(`${ORG}/projects/prj_11111111`, "Bearer A", "DELETE"), post(`${ORG}/projects/prj_22222222`, "Bearer A", "DELETE"));
+        expect(out).toMatchObject({ replayed: false, n: 2 });
+      });
+
+      it("stores nothing for a request without a credential, and does not read its body", async () => {
+        const kv = createFakeKv();
+        const req = post(`${ORG}/photos/assets`);
+        await replayOrExecute(req, "req_a", makeEnv(kv.binding), "photos", () => Promise.resolve(Response.json({}, { status: 401 })));
+        expect(kv.putCalls.filter((c) => c.key.startsWith("idem:"))).toHaveLength(0);
+        expect(req.bodyUsed).toBe(false);
+      });
+
+      it("tells two people's sign-ins with one key apart", async () => {
+        const start = "https://api.example.com/v1/auth/login/start";
+        expect(await both(post(start, undefined, "POST", '{"email":"a@test.com"}'), post(start, undefined, "POST", '{"email":"b@test.com"}'), "auth")).toMatchObject({ replayed: false, n: 2 });
+      });
+
+      it("never stores a completed sign-in, or an answer marked no-store", async () => {
+        const kv = createFakeKv();
+        const done = post("https://api.example.com/v1/auth/login/complete", undefined, "POST", '{"code":"123456"}');
+        await replayOrExecute(done, "req_a", makeEnv(kv.binding), "auth", () => Promise.resolve(Response.json({ data: { token: "t" } })));
+        await replayOrExecute(post(`${ORG}/keys`, "Bearer A"), "req_b", makeEnv(kv.binding), "org", () => Promise.resolve(Response.json({}, { headers: { "cache-control": "no-store" } })));
+        expect(kv.putCalls.filter((c) => c.key.startsWith("idem:"))).toHaveLength(0);
+      });
+
+      it("keeps no credential in the key", async () => {
+        const { kv } = await both(post(`${ORG}/invitations`, "Bearer sps_secret"), post(`${ORG}/invitations`, "Bearer sps_secret"));
+        expect(kv.putCalls.find((c) => c.key.startsWith("idem:"))!.key).toMatch(/^idem:v2:org_abc:[0-9a-f]{64}$/);
+      });
     });
   });
 });

@@ -26,6 +26,7 @@ import {
   GitBranch,
   Images,
   HardDrive,
+  Sparkles,
   Smartphone,
   type LucideIcon,
 } from "lucide-react";
@@ -57,6 +58,7 @@ const ICONS: Record<string, LucideIcon> = {
   GitBranch,
   Images,
   HardDrive,
+  Sparkles,
   Smartphone,
 };
 

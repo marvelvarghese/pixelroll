@@ -1,4 +1,4 @@
-import { tiffOf, type EmbeddedJpeg, type MediaMetadata } from "@saas/media";
+import { bytesSource, readMetadata, tiffOf, type EmbeddedJpeg, type MediaMetadata } from "@saas/media";
 import type { Env } from "./env.js";
 import type { Original } from "./original.js";
 
@@ -42,6 +42,38 @@ function refusal(err: unknown): NoStill | null {
   return typeof code === "number" && REFUSED.has(code) ? `refused_${code}` : null;
 }
 
+/**
+ * What a made file must not say, since it is shown to people who are not told
+ * where and when a photo was taken. A WebP keeps such words in chunks of their
+ * own, which are taken out here whatever Images left in.
+ */
+export function bareWebp(b: Uint8Array): Uint8Array {
+  const word = (at: number) => String.fromCharCode(...b.subarray(at, at + 4));
+  if (b.length < 20 || word(0) !== "RIFF" || word(8) !== "WEBP") return b;
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const out = new Uint8Array(b.length);
+  out.set(b.subarray(0, 12));
+  let to = 12;
+  for (let at = 12; at + 8 <= b.length; ) {
+    const size = Math.min(8 + v.getUint32(at + 4, true) + (v.getUint32(at + 4, true) & 1), b.length - at);
+    if (!/^(EXIF|XMP )$/.test(word(at))) {
+      out.set(b.subarray(at, at + size), to);
+      // The first chunk of an extended file says which others follow.
+      if (word(at) === "VP8X") out[to + 8] = out[to + 8]! & ~0x0c;
+      to += size;
+    }
+    at += size;
+  }
+  new DataView(out.buffer).setUint32(4, to - 8, true);
+  return out.slice(0, to);
+}
+
+/** Whether a made video says where, when or with what it was taken. */
+async function tells(b: Uint8Array, original: MediaMetadata | null): Promise<boolean> {
+  const m = await readMetadata(bytesSource(b), "video/mp4");
+  return Boolean(m && (m.gps || m.make || m.model || m.title || m.description || m.contentId || (m.takenAt !== undefined && m.takenAt === original?.takenAt)));
+}
+
 const streamOf = (b: Uint8Array): ReadableStream<Uint8Array> => new Blob([new Uint8Array(b)]).stream();
 
 type Turn = Pick<ImageTransform, "rotate" | "flip">;
@@ -60,7 +92,13 @@ async function picture(o: Original, meta: MediaMetadata | null): Promise<{ bytes
   if (meta?.kind !== "raw") {
     // A motion photo's video comes after the picture and is not needed.
     const length = meta?.motion ? meta.motion.offset : o.size;
-    if (length <= MAX_IMAGE_BYTES) return { bytes: await o.bytes(0, length) };
+    if (length <= MAX_IMAGE_BYTES) {
+      const bytes = await o.bytes(0, length);
+      // In a HEIC the video is in a box of its own: without its 8-byte head too,
+      // which would promise more than is there, and Images refuses such a file.
+      const boxed = meta?.motion && String.fromCharCode(...bytes.subarray(-4)) === "mpvd";
+      return { bytes: boxed ? bytes.subarray(0, -8) : bytes };
+    }
   }
   const p = bestPreview(meta?.previews);
   if (p) {
@@ -106,7 +144,7 @@ export async function makeStills(env: Env, o: Original, meta: MediaMetadata | nu
     for (const s of STILLS) {
       const input = env.IMAGES.input(streamOf(bytes));
       const out = await (turn ? input.transform(turn) : input).transform({ width: s.size, height: s.size, fit: "scale-down" }).output({ format: "image/webp", quality: s.quality });
-      const file = new Uint8Array(await out.response().arrayBuffer());
+      const file = bareWebp(new Uint8Array(await out.response().arrayBuffer()));
       const dims = await env.IMAGES.info(streamOf(file));
       files.push({ kind: s.kind, mime: "image/webp", width: "width" in dims ? dims.width : s.size, height: "height" in dims ? dims.height : s.size, bytes: file });
     }
@@ -139,7 +177,12 @@ export async function makeClip(env: Env, o: Original, meta: MediaMetadata): Prom
       .transform({ width: CLIP_EDGE, height: CLIP_EDGE, fit: "scale-down" })
       .output({ mode: "video", time: "0s", duration: `${Math.max(1, Math.ceil(meta.durationMs! / 1000))}s`, audio: true })
       .response();
-    return { kind: "video_preview", mime: "video/mp4", width: Math.round(w * scale), height: Math.round(h * scale), bytes: new Uint8Array(await res.arrayBuffer()) };
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (await tells(bytes, meta)) {
+      console.error(JSON.stringify({ level: "error", msg: "photos.preview_tells", assetType: o.type }));
+      return null;
+    }
+    return { kind: "video_preview", mime: "video/mp4", width: Math.round(w * scale), height: Math.round(h * scale), bytes };
   } catch (err) {
     if (refusal(err)) return null;
     throw err;

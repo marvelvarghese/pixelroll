@@ -1,4 +1,4 @@
-import { readMetadata, typeOf } from "@saas/media";
+import { bytesSource, readMetadata, typeOf } from "@saas/media";
 import type { InspectedFile } from "@saas/contracts/photos";
 import { makeClip, makeStills, needsClip } from "./derive.js";
 import type { Env } from "./env.js";
@@ -18,6 +18,13 @@ const base64 = (b: Uint8Array): string => {
   return btoa(s);
 };
 
+/** What a made file still says of its origin, beside its size and codec: nothing, it is hoped. */
+async function said(b: Uint8Array): Promise<string[]> {
+  const plain = new Set(["container", "kind", "width", "height", "durationMs", "fps", "videoCodec", "audioCodec", "orientation"]);
+  const m = await readMetadata(bytesSource(b));
+  return Object.entries(m ?? {}).filter(([k, v]) => v !== undefined && !plain.has(k)).map(([k, v]) => `${k}: ${JSON.stringify(v).slice(0, 100)}`);
+}
+
 export async function handleInspect(request: Request, env: Env, requestId: string): Promise<Response> {
   const type = typeOf(request.headers.get("content-type") ?? "", filenameOf(request.headers));
   if (!type) return errorResponse("unsupported_media_type", "Not a photo or video type PixelRoll takes", 415, requestId);
@@ -36,13 +43,14 @@ export async function handleInspect(request: Request, env: Env, requestId: strin
       thumbnail: stills.still,
       reason: stills.still === "icon" ? stills.reason : null,
       playback: type.startsWith("video/") ? (clip ? "preview" : "original") : null,
-      made: [...stills.files, ...(clip ? [clip] : [])].map((f) => ({ kind: f.kind, mime: f.mime, width: f.width, height: f.height, sizeBytes: f.bytes.byteLength })),
+      made: await Promise.all([...stills.files, ...(clip ? [clip] : [])].map(async (f) => ({ kind: f.kind, mime: f.mime, width: f.width, height: f.height, sizeBytes: f.bytes.byteLength, says: await said(f.bytes) }))),
       thumbnailData: thumb ? `data:${thumb.mime};base64,${base64(thumb.bytes)}` : null,
     };
     return successResponse(data, requestId);
   } catch (err) {
     const code = (err as { code?: unknown } | null)?.code;
-    console.warn(JSON.stringify({ level: "warn", msg: "photos.inspect_failed", requestId, type, code: typeof code === "number" ? code : null }));
-    return errorResponse("media_unavailable", "The media service did not answer; try again", 502, requestId, typeof code === "number" ? { serviceCode: code } : {});
+    const message = (err instanceof Error ? err.message : String(err)).slice(0, 200);
+    console.warn(JSON.stringify({ level: "warn", msg: "photos.inspect_failed", requestId, type, code: typeof code === "number" ? code : null, error: message }));
+    return errorResponse("media_unavailable", "The media service did not answer; try again", 502, requestId, { ...(typeof code === "number" ? { serviceCode: code } : {}), serviceMessage: message });
   }
 }

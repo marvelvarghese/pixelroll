@@ -1,5 +1,6 @@
 import type { Env } from "./env.js";
 import { handleMintCredential, handleOAuthCallback, handleOAuthStart, handleRevokeCredential, handleStoreCredential } from "./storage-custody.js";
+import { handleAiCustody } from "./ai-custody.js";
 import { oauthProvider } from "./storage-oauth-providers.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleGithubSetupCallback } from "./handlers/setup.js";
@@ -105,6 +106,9 @@ export async function route(request: Request, env: Env): Promise<Response> {
       ? handleMintCredential(credentialAction[1]!, request, env, requestId)
       : handleRevokeCredential(credentialAction[1]!, request, env, requestId);
   }
+
+  const ai = await handleAiCustody(pathname, request, env, requestId);
+  if (ai) return ai;
 
   if (pathname === GITHUB_SETUP_PATH) {
     if (request.method !== "GET") return methodNotAllowed(requestId);
