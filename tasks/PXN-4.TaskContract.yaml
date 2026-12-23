@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-4
+  title: "The listing and the closed test"
+spec:
+  goal: "Anyone can install PixelRoll from the Play Store."
+  affects:
+    - "apps/mobile/**"
+    - "tests/mobile/**"
+    - "apps/web-console-next/**"
+    - ".github/workflows/**"
+    - "docs/**"
+    - "NOTICE"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "The forms for data safety, photos and services match what the app does, each answer with the code it rests on."
+    - "The privacy policy is public, and the owner has read it."
+    - "Reviewers can sign in without a code by email, to an account with sample photos only."
+    - "A release is built from a tag, and the app and the store page link to that source."
+    - "Nothing in the app, its package or its listing uses Immich's name or logo, or suggests Google; with A, the notices the licence asks for are the exception."
+    - "The closed test has run as Play asks and production access is granted."
+  gates:
+    - "The owner has a Play developer account and has agreed to each step that makes something public."
+    - "PXN-1 is on prod."

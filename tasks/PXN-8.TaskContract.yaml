@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-8
+  title: "Sending in pieces"
+spec:
+  goal: "A file of any size reaches the library, across cuts."
+  affects:
+    - "apps/mobile/**"
+    - "tests/mobile/**"
+    - "packages/upload-client/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "A 4 GB video arrives identical while the network is cut at random, the app is stopped and the phone is restarted."
+    - "Bytes go straight to the storage where the server says so, and through PixelRoll where not."
+    - "Where to go on is asked of the server every time; no upload address is stored or logged."
+    - "It holds one part in memory, and stops within a few seconds when it is told to."
+    - "The cases recorded from packages/upload-client pass here too."
+    - "Files the library has are not sent, and one that changed while it was sent is started again."
+  gates:
+    - "The owner has chosen B, an app of our own (PXN-A)."
+    - "Large uploads were checked with a real bucket (PXN-C)."

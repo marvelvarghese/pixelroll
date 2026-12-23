@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-11
+  title: "The timeline"
+spec:
+  goal: "Photos on the phone and in the library are one wall."
+  affects:
+    - "apps/mobile/**"
+    - "tests/mobile/**"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "A photo that is in both is shown once, and one that is only on the phone is marked."
+    - "It scrolls to any month at once, and 50,000 photos stay smooth."
+    - "Loading, empty, failing and offline each have their page, in few words."
+  gates:
+    - "The owner has chosen B, an app of our own (PXN-A)."

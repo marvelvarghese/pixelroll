@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-7
+  title: "Folders and what is new in them"
+spec:
+  goal: "The app knows which photos on the phone are to be backed up."
+  affects:
+    - "apps/mobile/**"
+    - "tests/mobile/**"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "The permission is asked for when folders are chosen; all, some and none each lead somewhere sensible."
+    - "Folders are listed with a picture and counts, and the camera's is on."
+    - "New, changed and removed files are found without reading everything again, 50,000 of them too."
+    - "A file is known by its SHA-1, worked out in the background and kept until the file changes."
+    - "A photo is read with its place in it, or the person is told that places will be missing."
+  gates:
+    - "The owner has chosen B, an app of our own (PXN-A)."

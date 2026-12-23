@@ -1,0 +1,30 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-1
+  title: "Deleting an account"
+spec:
+  goal: "Anyone can delete their PixelRoll account, in the console and from the app."
+  affects:
+    - "apps/identity-worker/**"
+    - "apps/membership-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/immich-gateway-worker/**"
+    - "apps/api-edge/**"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "A person confirms with a fresh sign-in, reads what goes and what stays, and the account is deleted: sessions, keys, phones, memberships and what PixelRoll knows of their photos."
+    - "Files on their own storage stay, and the page says so before and after."
+    - "A workspace others are in is handed over first, or ends with the account after a warning that names it."
+    - "A public page explains it and leads to it without the app."
+    - "It can be cut off at any step and finishes; signing in with the same address afterwards starts anew."
+    - "A test asks every table that holds a person's id and finds none left, but for what design.md or the audit log keeps on purpose."
+  gates: []

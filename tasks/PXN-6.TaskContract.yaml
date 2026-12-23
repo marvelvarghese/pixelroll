@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-6
+  title: "Signing in on the phone"
+spec:
+  goal: "A person signs in once and stays signed in."
+  affects:
+    - "apps/mobile/**"
+    - "tests/mobile/**"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "An email code, and Google and GitHub where the server offers them."
+    - "The session is in Android's Keystore, and not in the phone's own backup or any log."
+    - "Without storage or a library the app says so in one line and opens the console there."
+    - "Another server's address can be set, for people who run their own."
+    - "Signing out ends the session on the server and removes what the app kept, never a photo on the phone."
+  gates:
+    - "The owner has chosen B, an app of our own (PXN-A)."
+    - "PXN-2 is on stage."
