@@ -327,20 +327,168 @@ describe("on the way in", () => {
     expect(on[0]!.library_id).not.toBe(w.libraryId);
   });
 
-  it("a plain photo that was left in one is taken out by the daily sweep, and the encrypted ones stay", async () => {
+  /** Stops the PUT that encrypts the owner's library right after its row is written, with `then` done at that moment. */
+  const cutOff = async (w: Awaited<ReturnType<typeof world>>, key: LibraryKey, then: () => Promise<unknown>) => {
+    const db = w.env.DB_IDX_00 as D1Database;
+    let counts = 0;
+    let gone = false;
+    const wrap = (q: string, s: D1PreparedStatement): D1PreparedStatement =>
+      new Proxy(s, {
+        get: (t, k) => {
+          const f = t[k as keyof D1PreparedStatement] as (...a: unknown[]) => unknown;
+          if (k === "bind") return (...a: unknown[]) => wrap(q, f.apply(t, a) as D1PreparedStatement);
+          if (typeof f !== "function") return f;
+          return async (...a: unknown[]) => {
+            // First it counts none; the second count is after its row was written.
+            if (/count\(\*\)/i.test(q) && /FROM photos_asset /.test(q) && ++counts === 2) gone = true;
+            if (gone) throw new Error("the Worker is gone");
+            const out = await f.apply(t, a);
+            if (counts === 1 && !gone) {
+              counts = 1.5;
+              w.env.DB_IDX_00 = db;
+              await then();
+              w.env.DB_IDX_00 = watched;
+              counts = 1;
+            }
+            return out;
+          };
+        },
+      });
+    const watched = { prepare: (q: string) => wrap(q, db.prepare(q)), batch: (s: D1PreparedStatement[]) => db.batch(s) } as unknown as D1Database;
+    w.env.DB_IDX_00 = watched;
+    const res = await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify({ ...(await key.wrap(WORDS)), recoveryKeySaved: true }) }).then((r) => r.status, () => "cut");
+    w.env.DB_IDX_00 = db;
+    expect(gone).toBe(true);
+    return res;
+  };
+  const sweep = async (w: Awaited<ReturnType<typeof world>>, now?: number) => (await import("@photos-worker/encryption")).sweepUnencrypted(w.env as never, now);
+  const encryptedNow = async (w: Awaited<ReturnType<typeof world>>) => (await w.photos(`/libraries/${w.libraryId}/encryption`)).status === 200;
+
+  it("a photo its owner was told is stored is still there after the daily sweep, and the library is not encrypted", async () => {
+    const w = await world();
+    const key = await newLibraryKey();
+    let id = "";
+    await cutOff(w, key, async () => {
+      if (!id) id = await w.photo();
+    });
+    expect(await encryptedNow(w)).toBe(true);
+    expect(await sweep(w)).toEqual({ withdrawn: 1, trashed: 0 });
+    expect(await encryptedNow(w)).toBe(false);
+    await w.settle();
+    expect(await w.rows("SELECT id, trashed_at FROM photos_asset")).toEqual([{ id, trashed_at: null }]);
+    expect((await w.photos(`/assets/${id}/original`)).status).toBe(200);
+    expect((await w.vouched()).get(id)).toBe(2);
+    expect((await w.events()).map((e) => e.type)).toContain("photos.library.encryption_withdrawn");
+    expect(await sweep(w)).toEqual({ withdrawn: 0, trashed: 0 });
+    // It takes plain photos again, and can be encrypted once it is empty.
+    await w.photo();
+    const again = await newLibraryKey();
+    const put = async () => w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify({ ...(await again.wrap(WORDS)), recoveryKeySaved: true }) });
+    expect(await errorCode(await put())).toEqual([409, "library_not_empty"]);
+    const all = (await w.rows<{ id: string }>("SELECT id FROM photos_asset")).map((r) => r.id);
+    await w.post("/assets:trash", { assetIds: all });
+    await w.post("/assets:delete", { assetIds: all });
+    expect((await put()).status).toBe(201);
+    expect((await w.mine.libraryEncryption(ORG, w.libraryId)).keyId).toBe(again.keyId);
+  });
+
+  it("asked again after an answer that never came, the library says that a photo was first", async () => {
+    const w = await world();
+    const key = await newLibraryKey();
+    let id = "";
+    await cutOff(w, key, async () => {
+      if (!id) id = await w.photo();
+    });
+    expect(await errorCode(await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify({ ...(await key.wrap(WORDS)), recoveryKeySaved: true }) }))).toEqual([409, "library_not_empty"]);
+    expect(await encryptedNow(w)).toBe(false);
+    expect((await w.photos(`/assets/${id}/original`)).status).toBe(200);
+  });
+
+  it("with encrypted photos beside it, a plain one goes to the photo trash, where its owner can take it out", async () => {
     const w = await world();
     const plain = await w.photo();
     const { key, lib } = await w.library();
     const { asset } = await w.mine.uploadEncrypted(ORG, lib.id, key, photo());
     await w.settle();
-    // As it is when the Worker stops between storing it and seeing that the library was encrypted.
     await w.rows("UPDATE photos_asset SET library_id = ? WHERE id = ? RETURNING id", lib.id, plain);
-    const { sweepUnencrypted } = await import("@photos-worker/encryption");
-    expect(await sweepUnencrypted(w.env as never)).toBe(1);
-    expect(await w.rows("SELECT id FROM photos_asset")).toEqual([{ id: asset.id }]);
+    expect(await sweep(w)).toEqual({ withdrawn: 0, trashed: 1 });
+    expect(await w.mine.libraryEncryption(ORG, lib.id)).toMatchObject({ keyId: key.keyId });
+    expect((await w.json<{ id: string }[]>("/trash")).map((a) => a.id)).toEqual([plain]);
+    expect((await w.events()).some((e) => e.type === "photos.asset.trashed" && e.payload.includes("not_encrypted") && e.payload.includes(plain))).toBe(true);
     await w.settle();
-    expect(w.on("a").filter((k) => k.includes(plain))).toEqual([]);
-    expect(await sweepUnencrypted(w.env as never)).toBe(0);
+    expect((await w.vouched()).get(plain)).toBe(2);
+    expect((await w.photos(`/assets/${plain}/original`)).status).toBe(200);
+    expect((await w.vouched()).get(asset.id)).toBe(2);
+    expect(await sweep(w)).toEqual({ withdrawn: 0, trashed: 0 });
+    // Taken out by its owner, it is let be once the library is a week old.
+    await w.post("/assets:restore", { assetIds: [plain] });
+    expect(await sweep(w, Date.now() + 8 * 86_400_000)).toEqual({ withdrawn: 0, trashed: 0 });
+  });
+
+  it("an encrypted photo that comes in while the library is taken back is never left without its key", async () => {
+    let kept = 0;
+    let refused = 0;
+    for (let at = 1; at <= 12; at++) {
+      const w = await world();
+      const key = await newLibraryKey();
+      let id = "";
+      await cutOff(w, key, async () => {
+        if (!id) id = await w.photo();
+      });
+      // At each call the sweep makes to the photos' database, before and after it sets the key aside.
+      let n = 0;
+      let up: { ok: true; id: string } | { ok: false } | undefined;
+      const db = w.env.DB_IDX_00 as D1Database;
+      const wrap = (s: D1PreparedStatement): D1PreparedStatement =>
+        new Proxy(s, {
+          get: (t, k) => {
+            const f = t[k as keyof D1PreparedStatement] as (...a: unknown[]) => unknown;
+            if (k === "bind") return (...a: unknown[]) => wrap(f.apply(t, a) as D1PreparedStatement);
+            if (k !== "all" && k !== "first" && k !== "run") return f;
+            return async (...a: unknown[]) => {
+              if (++n === at) {
+                w.env.DB_IDX_00 = db;
+                up = await w.mine.uploadEncrypted(ORG, w.libraryId, key, photo(at)).then((u) => ({ ok: true as const, id: u.asset.id }), () => ({ ok: false as const }));
+              }
+              return f.apply(t, a);
+            };
+          },
+        });
+      w.env.DB_IDX_00 = { prepare: (q: string) => wrap(db.prepare(q)), batch: (s: D1PreparedStatement[]) => db.batch(s) } as unknown as D1Database;
+      await sweep(w);
+      w.env.DB_IDX_00 = db;
+      if (!up) break;
+      // The plain one is there in any case.
+      expect((await w.photos(`/assets/${id}/original`)).status).toBe(200);
+      if (up.ok) {
+        kept++;
+        expect([at, (await w.mine.libraryEncryption(ORG, w.libraryId)).keyId]).toEqual([at, key.keyId]);
+        expect(await w.mine.encryptedFile(ORG, key, await w.mine.asset(ORG, up.id), "original")).toHaveLength(JPEG.byteLength + 1);
+      } else refused++;
+      restoreGlobals();
+    }
+    expect(kept).toBeGreaterThan(0);
+    expect(refused).toBeGreaterThan(0);
+  });
+
+  it("a key that was set aside when the sweep was cut off is in use again after the next one, if a photo needs it", async () => {
+    const w = await world();
+    const { key, lib } = await w.library();
+    const { asset } = await w.mine.uploadEncrypted(ORG, lib.id, key, photo());
+    await (w.env.DB_CONTROL as D1Database).prepare("UPDATE photos_library_encryption SET withdrawn_at = 1, created_at = 1 WHERE library_id = ?").bind(lib.id).run();
+    await expect(w.mine.libraryEncryption(ORG, lib.id)).rejects.toMatchObject({ status: 404 });
+    expect(await sweep(w)).toEqual({ withdrawn: 0, trashed: 0 });
+    expect((await openWithPassphrase(await w.mine.libraryEncryption(ORG, lib.id), WORDS)).keyId).toBe(key.keyId);
+    expect(await w.mine.encryptedFile(ORG, key, asset, "original")).toHaveLength(JPEG.byteLength + 1);
+  });
+
+  it("of two devices that encrypt a library at once, one is refused and does not take the other's key away", async () => {
+    const w = await world();
+    const [one, two] = [await newLibraryKey(), await newLibraryKey()];
+    const put = async (k: LibraryKey) => w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify({ ...(await k.wrap(WORDS)), recoveryKeySaved: true }) });
+    const res = await Promise.all([put(one), put(two)]);
+    expect(res.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect((await w.mine.libraryEncryption(ORG, w.libraryId)).keyId).toBe((res[0]!.status === 201 ? one : two).keyId);
   });
 
   it("no library becomes encrypted before its owner said that the recovery key is saved", async () => {

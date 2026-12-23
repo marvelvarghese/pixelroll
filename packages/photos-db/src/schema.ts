@@ -4,7 +4,7 @@
 
 export const CONTROL_TABLES = {
   photos_library: ["id", "tenant_id", "name", "policy_id", "home_connection_id", "ai_optin", "created_at"],
-  photos_library_encryption: ["library_id", "tenant_id", "key_id", "key_check", "kdf", "wrapped_key", "created_by", "created_at", "updated_at"],
+  photos_library_encryption: ["library_id", "tenant_id", "key_id", "key_check", "kdf", "wrapped_key", "created_by", "created_at", "updated_at", "withdrawn_at"],
   photos_library_member: ["tenant_id", "library_id", "user_id", "role"],
   photos_shared_link: [
     "id", "tenant_id", "owner_id", "kind", "album_id", "key_hash", "password_hash", "description", "allow_upload", "allow_download",

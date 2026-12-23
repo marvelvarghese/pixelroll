@@ -207,7 +207,9 @@ describe("the trash on each service", () => {
     await w.settle();
     expect(trash(w, "b")).toHaveLength(1);
     pass(2 * 60_000);
-    expect((await w.call(`/storage/connections/${b2.id}`, "DELETE")).status).toBe(200);
+    // Its owner is told, and it is on record.
+    expect(await data<unknown>(await w.call(`/storage/connections/${b2.id}`, "DELETE"))).toMatchObject({ id: b2.id, state: "removed", filesLeft: { files: 1 } });
+    expect((await w.events()).find((e) => e.type === "storage.connection.removed")!.payload).toContain('"filesLeft":1');
     pass(20 * DAY);
     await w.settle();
     expect(trash(w, "b")).toHaveLength(1);
@@ -232,4 +234,120 @@ it("names a file in the trash so that people know it and no provider minds", () 
   expect(trashKey('../..\\a:b*?"<>|.png', id)).toBe(".photos/trash/a_b_-12345678.png");
   expect(trashKey("..", id)).toBe(".photos/trash/file-12345678");
   expect(trashKey(`${"é".repeat(300)}.jpg`, id)).toBe(`.photos/trash/${"é".repeat(60)}-12345678.jpg`);
+});
+
+describe("a photo that somebody wants rid of", () => {
+  const world = async () => {
+    const w = await placementWorld();
+    const cons = [await w.bucket("a", "primary"), await w.bucket("b", "backup")];
+    const [id, stays] = [await w.photo(), await w.photo()];
+    await w.run();
+    await w.settle();
+    return { ...w, cons, id, stays };
+  };
+  type W = Awaited<ReturnType<typeof world>>;
+  const act = <T>(w: W, body: Record<string, unknown>, path = "/assets:delete") => w.post<T>(path, body);
+  const bin = (w: W, id: string) => w.post("/assets:trash", { assetIds: [id] });
+  const put = (w: W, id: string, text: string, query = "", actor?: string) => w.photos(`/assets/${id}/original${query}`, { method: "PUT", body: new TextEncoder().encode(text), headers: { "content-type": "image/jpeg" }, ...(actor ? { actor } : {}) });
+  /** Files that hold these words, wherever they are. */
+  const holding = (w: W, words: string) => [...w.buckets.values()].flatMap((b) => [...b.objects].filter(([, o]) => new TextDecoder().decode(o.body) === words).map(([k]) => k));
+
+  it("leaves no file on any storage once the keeper has looked, and none in the trash", async () => {
+    const w = await world();
+    await bin(w, w.id);
+    expect(await act(w, { assetIds: [w.id], deleteFilesNow: true })).toEqual({ changed: [w.id], refused: [] });
+    await w.settled();
+    await w.settle();
+    expect(holding(w, "photo number 1")).toEqual([]);
+    for (const n of ["a", "b"]) expect(w.on(n).some((k) => k.includes(w.id) || k.includes("trash"))).toBe(false);
+    expect(await w.rows("SELECT * FROM photos_trash_file")).toEqual([]);
+    expect((await w.vouched()).get(w.stays)).toBe(2);
+    // Emptying the photo trash takes the same wish.
+    await bin(w, w.stays);
+    expect(await act(w, { deleteFilesNow: true }, "/trash:empty")).toEqual({ changed: 1, more: false });
+    await w.settled();
+    await w.settle();
+    expect([...w.on("a"), ...w.on("b")]).toEqual([]);
+  });
+
+  it("is asked for: without it, or with anything but yes, the days stand", async () => {
+    const w = await world();
+    await bin(w, w.id);
+    for (const deleteFilesNow of ["true", 1, null]) {
+      expect(await errorCode(await w.photos("/assets:delete", { method: "POST", body: JSON.stringify({ assetIds: [w.id], deleteFilesNow }) }))).toEqual([400, "validation_failed"]);
+      expect(await errorCode(await w.photos("/trash:empty", { method: "POST", body: JSON.stringify({ deleteFilesNow }) }))).toEqual([400, "validation_failed"]);
+    }
+    expect(await errorCode(await put(w, w.stays, "x", "?deleteFilesNow=yes"))).toEqual([400, "validation_failed"]);
+    await act(w, { assetIds: [w.id], deleteFilesNow: false });
+    await w.settled();
+    await w.settle();
+    expect(holding(w, "photo number 1")).toHaveLength(2);
+  });
+
+  it("whose file is replaced: the old one goes, the new one and the photo stay", async () => {
+    const w = await world();
+    expect((await put(w, w.id, "without the address", "?deleteFilesNow=true")).status).toBe(200);
+    await w.settled();
+    await w.settle();
+    expect(holding(w, "photo number 1")).toEqual([]);
+    expect(holding(w, "without the address")).toHaveLength(2);
+    expect((await put(w, w.stays, "a better one")).status).toBe(200);
+    await w.settled();
+    await w.settle();
+    expect(holding(w, "photo number 2")).toHaveLength(2);
+  });
+
+  it("goes from a storage that did not answer when that does, and also where it was thought to be missing", async () => {
+    const w = await world();
+    w.buckets.get("b.test")!.down = true;
+    const onA = (await w.copies(w.id)).find((c) => c.connection_id === w.cons[0]!.id)!;
+    await w.rows("UPDATE photos_replica SET state = 'missing' WHERE id = ? RETURNING id", onA.id);
+    await bin(w, w.id);
+    await act(w, { assetIds: [w.id], deleteFilesNow: true });
+    await w.settled();
+    await w.settle();
+    expect(holding(w, "photo number 1")).toHaveLength(1);
+    w.buckets.get("b.test")!.down = false;
+    await w.settleFor(4);
+    expect(holding(w, "photo number 1")).toEqual([]);
+    expect(await w.rows("SELECT * FROM photos_trash_file")).toEqual([]);
+  });
+
+  it("stays where its provider has it locked, which the answer says, and goes on the day it may", async () => {
+    const w = await world();
+    const until = Date.now() + 20 * DAY;
+    const lock = (id: string) => w.rows("UPDATE photos_replica SET locked_until = ? WHERE asset_id = ? AND connection_id = ? RETURNING id", until, id, w.cons[1]!.id);
+    await lock(w.id);
+    await lock(w.stays);
+    await bin(w, w.id);
+    expect(await act(w, { assetIds: [w.id], deleteFilesNow: true })).toEqual({ changed: [w.id], refused: [], filesLocked: { files: 1, until: new Date(until).toISOString() } });
+    expect(((await (await put(w, w.stays, "another", "?deleteFilesNow=true")).json()) as { data: unknown }).data).toMatchObject({ filesLocked: { files: 1, until: new Date(until).toISOString() } });
+    await w.settled();
+    await w.settle();
+    expect([holding(w, "photo number 1").length, holding(w, "photo number 2").length]).toEqual([1, 1]);
+    pass(21 * DAY);
+    await w.settle();
+    expect([holding(w, "photo number 1").length, holding(w, "photo number 2").length]).toEqual([0, 0]);
+  });
+
+  it("cannot be got rid of by someone who may not delete it, and nobody's other files go with it", async () => {
+    const w = await world();
+    await w.share("usr_admin");
+    await erase(w, w.stays);
+    await w.settle();
+    await bin(w, w.id);
+    // An editor of the library: may put it in the trash, not delete another person's photo for good.
+    expect(await w.post("/assets:delete", { assetIds: [w.id], deleteFilesNow: true }, "usr_admin")).toEqual({ changed: [], refused: [w.id] });
+    expect(await w.post("/trash:empty", { deleteFilesNow: true }, "usr_admin")).toEqual({ changed: 0, more: false });
+    await w.post("/assets:restore", { assetIds: [w.id] });
+    expect((await put(w, w.id, "mine now", "?deleteFilesNow=true", "usr_admin")).status).toBe(403);
+    await w.settle();
+    expect(holding(w, "photo number 1")).toHaveLength(2);
+    await bin(w, w.id);
+    await act(w, { assetIds: [w.id], deleteFilesNow: true });
+    await w.settled();
+    await w.settle();
+    // What was deleted before without that wish keeps its days.
+    expect([holding(w, "photo number 1").length, holding(w, "photo number 2").length]).toEqual([0, 2]);
+  });
 });

@@ -170,6 +170,19 @@ export interface StorageConnectionDetail extends StorageConnection {
   trash: { days: number; files: number; bytes: number };
 }
 
+/** DELETE …/storage/connections/{con} */
+export interface RemovedConnection {
+  id: string;
+  state: "removed";
+  /**
+   * Files of photos that were deleted for good and had not yet been deleted from
+   * this storage. PixelRoll cannot delete them any more: they stay in its owner's
+   * account, most of them in `.photos/trash`. Empty the trash before removing the
+   * connection (`…/trash:empty`, and wait for `trash.files` to be 0) to leave none.
+   */
+  filesLeft: { files: number; bytes: number };
+}
+
 export interface FileIndexStatus {
   /** `waiting` before the first look; `listing` during a full listing, when the index may be incomplete. */
   state: "waiting" | "listing" | "ready";
@@ -361,6 +374,32 @@ export interface UploadedAsset {
   asset: PhotoAsset;
   duplicate: boolean;
   failed?: { connectionId: string; error: string }[];
+  /** Of a photo whose file was replaced: old files that cannot be deleted yet. */
+  filesLocked?: LockedFiles;
+}
+
+/**
+ * POST …/photos/assets:delete {assetIds, deleteFilesNow?}; `trash:empty` takes
+ * `deleteFilesNow` too, and replacing a file has it in the query.
+ *
+ * Without it the photo's own files stay in `.photos/trash` on each storage for
+ * that connection's days. With it PixelRoll deletes them from every storage as
+ * soon as it answers, and cannot bring them back.
+ *
+ * What the storage service itself keeps is not in PixelRoll's hands: Dropbox,
+ * OneDrive, Box, pCloud and some WebDAV servers have a bin of their own, and a
+ * bucket with versions (every one with Object Lock) keeps the old version. To be
+ * rid of a file there too, its owner empties that bin or removes the version.
+ */
+export interface DeletePhotosInput {
+  assetIds: string[];
+  deleteFilesNow?: boolean;
+}
+
+/** Files under Object Lock: their provider deletes them for nobody before `until`, the last of them. They go then. */
+export interface LockedFiles {
+  files: number;
+  until: string;
 }
 
 /** POST …/photos/libraries/{lib}/uploads: a file too large for one request. */

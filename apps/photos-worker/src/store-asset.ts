@@ -121,7 +121,7 @@ export interface NewAsset {
  * the copies are then the caller's to take away, as they are when the library
  * became encrypted meanwhile and this file is not (`sealed`).
  */
-export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a: NewAsset, requestId: string): Promise<UploadedAsset | "hidden" | "sealed"> {
+export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a: NewAsset, requestId: string): Promise<UploadedAsset | "hidden" | "sealed" | "unsealed"> {
   const { about, libraryId, ownerId } = a;
   const encrypted = a.encrypted ?? null;
   const now = Date.now();
@@ -162,10 +162,11 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
     if (other) return other;
     throw err;
   }
-  if (!encrypted && (await encryptedOf(env, ctx, [libraryId])).has(libraryId)) {
-    // The library became encrypted while this was on its way (encryption.ts): it is not kept.
+  if (((await encryptedOf(env, ctx, [libraryId])).get(libraryId) ?? null) !== (encrypted?.keyId ?? null)) {
+    // The library became encrypted while this was on its way (encryption.ts): it is not kept. Or the
+    // other way round: it did not after all, and nobody could look up the key to this photo.
     await erase(env, ctx, s, [a.id], requestId, undefined, undefined, { unwanted: true, files: "caller" });
-    return "sealed";
+    return encrypted ? "unsealed" : "sealed";
   }
   if (a.clip) await joinLivePhoto(s, { id: a.id, library_id: libraryId, owner_id: ownerId, kind, mime: about.mime, taken_at: about.takenAt }, a.clip, now);
   if (!encrypted) await startPipeline(env, ctx.tenantId, a.id);
@@ -209,9 +210,10 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   if (typeof done !== "string" && !done.duplicate) return { ...done, failed: stored.failed };
   // The same file came twice at once, and the other one is kept; or the library became encrypted, and this one was not.
   await s.atomically(fileDeletes(s, stored.copies.map((c) => ({ connection_id: c.connectionId, path: c.path, size_bytes: c.sizeBytes })), Date.now()));
-  if (done === "sealed") {
+  if (done === "sealed" || done === "unsealed") {
     await deleteFiles(env, ctx, s, 20, requestId);
-    return errorResponse(SEALED.code, SEALED.message, 409, requestId);
+    if (done === "sealed") return errorResponse(SEALED.code, SEALED.message, 409, requestId);
+    return errorResponse("conflict", "This library is not encrypted: a photo was added to it before it could be. Look at it again", 409, requestId);
   }
   return done === "hidden" ? hiddenFile(requestId) : done;
 }

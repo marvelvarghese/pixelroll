@@ -1,13 +1,14 @@
 import type { EncryptedUpload, LibraryEncryption } from "@saas/contracts/photos";
-import { contextForTenant, controlScope, editableAssets, indexScope, listTenantIds, newId, parseAiOptin, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { contextForTenant, controlScope, editableAssets, indexScope, listTenantIds, newId, parseAiOptin, plainAssets, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { sourcesOf, type AssetRow } from "./assets.js";
 import { access, change } from "./changes.js";
 import type { Env } from "./env.js";
+import { emit } from "./events.js";
 import { errorResponse, successResponse } from "./http.js";
 import { bodyOf, open, openLibrary } from "./open.js";
 import { derivativeRows, writeMade } from "./pipeline.js";
 import { StorageCallError } from "./storage-client.js";
-import { deleteFiles, erase } from "./trash.js";
+import { move } from "./trash.js";
 import { readUpload } from "./upload.js";
 
 // Libraries that are encrypted in people's own apps (placement design §4;
@@ -87,7 +88,7 @@ export async function handleEncryption(request: Request, env: Env, org: string, 
   const o = await openLibrary(env, org, lib, actorId, requestId);
   if (o instanceof Response) return o;
   const c = controlScope(env, o.ctx);
-  const row = await c.first<EncryptionRow>("photos_library_encryption", { library_id: lib });
+  const row = await c.first<EncryptionRow>("photos_library_encryption", { library_id: lib, withdrawn_at: null });
   // Everyone in the library may have it: they need it to open the library, and it is worth nothing without the passphrase.
   if (request.method === "GET") return row ? successResponse(wire(row), requestId) : errorResponse("not_found", "This library is not encrypted", 404, requestId);
   if (o.viewer.libraries.get(lib) !== "owner") return errorResponse("library_forbidden", "Only the library's owner can change this", 403, requestId);
@@ -95,52 +96,89 @@ export async function handleEncryption(request: Request, env: Env, org: string, 
   const given = readEncryption(sent);
   if (typeof given === "string") return errorResponse("validation_failed", given, 400, requestId);
   const now = Date.now();
+  const photos = () => o.s.count("photos_asset", { library_id: lib });
+  const notEmpty = () => errorResponse("library_not_empty", "Only a library without photos can become encrypted: what is on your storage already would stay readable. Make a new library for them", 409, requestId);
   if (row) {
     // Another key would leave every photo that is there unreadable.
     if (row.key_id !== given.keyId || row.key_check !== given.keyCheck) return errorResponse("conflict", "This library is encrypted with another key, and its photos need that one", 409, requestId);
+    // Asked again after an answer that never came: a photo may have been first after all.
+    if ((await photos()) > 0 && (await takeBack(env, o.ctx, o.s, lib))) return notEmpty();
     await c.update("photos_library_encryption", { library_id: lib, key_id: given.keyId }, { kdf: JSON.stringify(given.kdf), wrapped_key: given.wrappedKey, updated_at: now });
     return successResponse(given, requestId);
   }
-  const photos = () => o.s.count("photos_asset", { library_id: lib });
-  const notEmpty = () => errorResponse("library_not_empty", "Only a library without photos can become encrypted: what is on your storage already would stay readable. Make a new library for them", 409, requestId);
   if ((await photos()) > 0) return notEmpty();
   const ai = await c.first<{ ai_optin: string }>("photos_library", { id: lib }, { columns: ["ai_optin"] });
   if (parseAiOptin(ai?.ai_optin).optedIn) return errorResponse("conflict", "AI is on for this library, and could not read encrypted photos; turn it off first", 409, requestId);
   if ((await c.count("immich_server_library", { library_id: lib })) > 0) return errorResponse("encrypted", "This library is on an Immich server, which could not show encrypted photos", 409, requestId);
   if (recoveryKeySaved !== true) return notSaved(requestId);
-  await encryptionStatement(env, o.ctx, lib, given, actorId, now).run();
-  // A photo that was on its way got in before this was written, or finds it written (store-asset.ts).
-  if ((await photos()) > 0) {
-    await c.delete("photos_library_encryption", { library_id: lib });
-    return notEmpty();
+  // A key that was set aside makes way. One that is in use never does: of two devices that do this at once, one is refused.
+  const anew = { key_id: given.keyId, key_check: given.keyCheck, kdf: JSON.stringify(given.kdf), wrapped_key: given.wrappedKey, created_by: actorId, created_at: now, updated_at: now, withdrawn_at: null };
+  if ((await c.update("photos_library_encryption", { library_id: lib, withdrawn_at: { not: null } }, anew)) === 0) {
+    try {
+      await encryptionStatement(env, o.ctx, lib, given, actorId, now).run();
+    } catch (err) {
+      if (/UNIQUE/i.test(String(err))) return errorResponse("conflict", "This library was encrypted at the same moment from somewhere else; look at it again", 409, requestId);
+      throw err;
+    }
   }
+  // A photo that was on its way got in before this was written, or finds it written (store-asset.ts).
+  if ((await photos()) > 0 && (await takeBack(env, o.ctx, o.s, lib))) return notEmpty();
   await o.s.atomically([access(o.s, actorId, "library", lib, "upsert", now)]);
   return successResponse(given, requestId, 201);
 }
 
 /**
- * Once a day: a photo that is not encrypted, in a library that is. Both were
- * under way at one time, and whoever was to take it back stopped before that.
+ * The library did not become encrypted after all. False when it did: an encrypted
+ * photo is there, and needs the key that is kept here. So the key is never
+ * deleted, only set aside: after a stop between the two steps it is still there,
+ * and the sweep below looks again. An upload that comes between them looks for
+ * the key once its photo is written, and is refused when it is not in use
+ * (store-asset.ts).
  */
-export async function sweepUnencrypted(env: Env): Promise<number> {
-  let n = 0;
+async function takeBack(env: Env, ctx: TenantContext, s: IndexScope, libraryId: string): Promise<boolean> {
+  const c = controlScope(env, ctx);
+  const sealed = () => s.count("photos_asset_encryption", { library_id: libraryId });
+  if ((await sealed()) > 0) return false;
+  await c.update("photos_library_encryption", { library_id: libraryId, withdrawn_at: null }, { withdrawn_at: Date.now() });
+  if ((await sealed()) === 0) return true;
+  await c.update("photos_library_encryption", { library_id: libraryId }, { withdrawn_at: null });
+  return false;
+}
+
+const DAY = 24 * 60 * 60_000;
+/** A library is empty when it becomes encrypted, so a plain photo in it is from about that time. Later, what its owner took out of the trash again is let be. */
+const LOOK_FOR = 7 * DAY;
+
+/**
+ * Once a day: libraries that are encrypted and have photos that are not, because
+ * both were under way at one time and one of them was cut off. Whoever added
+ * such a photo may have been told that it is stored, so it is never deleted here:
+ *   - with no encrypted photo beside it, the library did not become encrypted
+ *   - otherwise it goes to the trash, where its owner finds it for 30 days
+ */
+export async function sweepUnencrypted(env: Env, now = Date.now()): Promise<{ withdrawn: number; trashed: number }> {
+  const done = { withdrawn: 0, trashed: 0 };
   for (const tenantId of await listTenantIds(env)) {
     const ctx = await contextForTenant(env, tenantId, "cron:encryption");
     if (!ctx) continue;
-    const libs = await controlScope(env, ctx).select<{ library_id: string; created_at: number }>("photos_library_encryption", {}, { columns: ["library_id", "created_at"] });
-    if (libs.length === 0) continue;
+    const c = controlScope(env, ctx);
+    const libs = await c.select<{ library_id: string; created_at: number; withdrawn_at: number | null }>("photos_library_encryption", {}, { columns: ["library_id", "created_at", "withdrawn_at"] });
     const s = indexScope(env, ctx);
-    for (const lib of libs) {
-      // A library is empty when it becomes encrypted, so only what was added around that moment can be plain.
-      const rows = await s.select<{ id: string }>("photos_asset", { library_id: lib.library_id, created_at: { lt: lib.created_at + 24 * 60 * 60_000 } }, { columns: ["id"], limit: 1000 });
-      const sealed = await encryptedAssets(s, rows.map((r) => r.id));
-      const plain = rows.map((r) => r.id).filter((id) => !sealed.has(id)).slice(0, 100);
-      const requestId = `plain_${tenantId}`;
-      n += (await erase(env, ctx, s, plain, requestId, undefined, undefined, { unwanted: true })).length;
-      if (plain.length) await deleteFiles(env, ctx, s, 300, requestId);
+    const requestId = `plain_${tenantId}`;
+    for (const { library_id: lib, created_at, withdrawn_at } of libs) {
+      if (withdrawn_at !== null) {
+        if ((await s.count("photos_asset_encryption", { library_id: lib })) === 0) continue;
+        await c.update("photos_library_encryption", { library_id: lib }, { withdrawn_at: null });
+      } else if (created_at < now - LOOK_FOR) continue;
+      const plain = await plainAssets<AssetRow>(env, ctx, lib, 500);
+      if (plain.length === 0) continue;
+      if (await takeBack(env, ctx, s, lib)) {
+        done.withdrawn++;
+        await emit(env, ctx, "photos.library.encryption_withdrawn", { kind: "photos_library", id: lib }, { libraryId: lib, photos: plain.length }, requestId);
+      } else done.trashed += (await move({ env, ctx, s, requestId }, plain.filter((r) => r.trashed_at === null), true, "not_encrypted")).length;
     }
   }
-  return n;
+  return done;
 }
 
 const MAGIC = "PXENC001";

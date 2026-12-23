@@ -18,6 +18,14 @@ export async function recheck(env: Env, ctx: TenantContext, s: IndexScope, asset
   return [s.insertManyStatement("photos_repair", assets.map((a) => ({ asset_id: a.id, library_id: a.library_id, risk: CHECK_RISK, reason: "check", updated_at: now })), { skip: true }), s.updateStatement("photos_repair", { asset_id: { in: assets.map((a) => a.id) } }, { not_before: 0, updated_at: now })];
 }
 
+/** Of the albums a photo is in, those that a policy names. The others decide nothing, and there can be hundreds. */
+export async function albumsThatCount(env: Env, ctx: TenantContext, s: IndexScope, assetId: string): Promise<string[]> {
+  const policies = await controlScope(env, ctx).select<{ rules: string }>("storage_policy", {}, { columns: ["rules"] });
+  if (policies.length === 0) return [];
+  const albums = await s.select<{ album_id: string }>("photos_album_asset", { asset_id: assetId }, { columns: ["album_id"] });
+  return albums.map((a) => a.album_id).filter((id) => policies.some((p) => p.rules.includes(id)));
+}
+
 /** Photos put in an album, or taken out of it, where a policy names the album. */
 export async function recheckInAlbum(env: Env, ctx: TenantContext, s: IndexScope, albumId: string, assetIds: string[], now: number): Promise<D1PreparedStatement[]> {
   if (assetIds.length === 0) return [];

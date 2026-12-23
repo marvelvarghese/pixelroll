@@ -14,7 +14,7 @@ export { AiResults, aiResults, searchWords } from "./ai-results.js";
 export type { AiHit, AiModelCount } from "./ai-results.js";
 export { FileIndex, fileIndex } from "./file-index.js";
 export type { FolderLine, IndexedFile } from "./file-index.js";
-export { editableAssets, editingOf, encryptedOf, ensureLibrary, leaveLibrary, readableAssets, viewerOf } from "./library-access.js";
+export { editableAssets, editingOf, encryptedOf, ensureLibrary, leaveLibrary, plainAssets, readableAssets, viewerOf } from "./library-access.js";
 export type { LibraryRole, Viewer } from "./library-access.js";
 export { Albums, sharedLinkByKey, takeLinkTry, takeLinkUpload } from "./albums.js";
 export type { AlbumRole, AlbumRow, SharedLinkRow } from "./albums.js";

@@ -1,4 +1,4 @@
-import { controlScope, ensureLibrary, newId, resolveTenant, viewerOf, type ControlScope, type Scalar, type TenantContext } from "@saas/photos-db";
+import { controlScope, encryptedOf, ensureLibrary, newId, resolveTenant, viewerOf, type ControlScope, type Scalar, type TenantContext } from "@saas/photos-db";
 import { standingOf } from "./access.js";
 import type { Env } from "./env.js";
 import { audit } from "./events.js";
@@ -172,9 +172,8 @@ const bodyOf = async (request: Request): Promise<Record<string, unknown>> => {
 };
 
 /** Of these libraries, those whose photos an Immich app can show. */
-async function unencrypted(c: ControlScope, ids: string[]): Promise<string[]> {
-  if (ids.length === 0) return [];
-  const sealed = new Set((await c.select<{ library_id: string }>("photos_library_encryption", { library_id: { in: ids } }, { columns: ["library_id"] })).map((r) => r.library_id));
+async function unencrypted(env: Env, ctx: TenantContext, ids: string[]): Promise<string[]> {
+  const sealed = await encryptedOf(env, ctx, ids);
   return ids.filter((id) => !sealed.has(id));
 }
 
@@ -198,7 +197,7 @@ async function choices(env: Env, ctx: TenantContext, b: Record<string, unknown>,
     const mine = (await viewerOf(env, ctx)).libraries;
     const ids = [...new Set(given as string[])];
     if (ids.some((id) => !mine.has(id) && !had.libraryIds.includes(id))) return errorResponse("library_not_in_workspace", "Pick libraries you are in", 400, requestId);
-    if ((await unencrypted(controlScope(env, ctx), ids)).length < ids.length) return errorResponse("encrypted", "An encrypted library cannot be on an Immich server: its apps could not show the photos", 409, requestId);
+    if ((await unencrypted(env, ctx, ids)).length < ids.length) return errorResponse("encrypted", "An encrypted library cannot be on an Immich server: its apps could not show the photos", 409, requestId);
     out.libraryIds = ids;
   }
   if (b.members !== undefined) {
@@ -238,7 +237,7 @@ export async function handleServers(request: Request, env: Env, org: string, ask
   if ((await c.count("immich_server", { state: { not: "deleted" } })) >= MAX_SERVERS) return errorResponse("quota_exceeded", `A workspace has up to ${MAX_SERVERS} Immich servers; delete one first`, 409, requestId);
   if (!chosen.libraryIds) await ensureLibrary(env, ctx, { id: newId("lib"), name: "Photos", now: Date.now() });
   // Not one that is encrypted: the Immich apps have no key for it.
-  const libraryIds = chosen.libraryIds ?? (await unencrypted(c, [...(await viewerOf(env, ctx)).libraries.keys()])).slice(0, MAX_LIBRARIES);
+  const libraryIds = chosen.libraryIds ?? (await unencrypted(env, ctx, [...(await viewerOf(env, ctx)).libraries.keys()])).slice(0, MAX_LIBRARIES);
   if (libraryIds.length === 0) return errorResponse("library_not_in_workspace", "Pick libraries you are in", 400, requestId);
 
   const now = Date.now();

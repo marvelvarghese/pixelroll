@@ -334,7 +334,7 @@ export async function bring(env: Env, o: Opened, row: UploadRow, known?: Session
     // The video may have gone meanwhile; the photo is worth keeping without it.
     clip: clip instanceof Response ? null : clip,
   }, requestId);
-  if (made === "hidden" || made === "sealed") {
+  if (typeof made === "string") {
     const failed = await end("failed", { error: made === "hidden" ? HIDDEN : SEALED });
     await drop();
     return failed;
