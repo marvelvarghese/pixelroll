@@ -39,6 +39,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
   - Made pictures are stripped of EXIF and XMP by our own code, whatever Images leaves in, and a made video that says where or when is not kept. A visitor's page cursor is a photo's id, not its time.
   - Every request checks the link again from the start.
 - **Partners**, one way each, and whether their photos are among one's own is the other person's choice.
+- **Someone who leaves the workspace** is out of everything shared: their links are deleted, partners end both ways, and they leave other people's albums and libraries. No photo is deleted, and coming back brings none of it back. membership-worker reports it (`POST /v1/internal/organizations/{org}/members/{usr}:ended`), and the 04:00 UTC cron looks for people it did not hear of (`apps/photos-worker/src/member-ended.ts`). What they own and shared, an album or a library, stays shared: whether it should is the owner's to say.
 - **Timeline** across a person's libraries: `…/photos/timeline/buckets`.
 - **The Immich gateway** shows each person the libraries they are in; someone new on a server gets their own.
 - **Schema:** `photos_index_021` and `photos_control_020`.

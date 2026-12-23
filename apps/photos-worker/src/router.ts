@@ -1,4 +1,5 @@
 import type { PhotosHealth } from "@saas/contracts/photos";
+import { memberEnded } from "./member-ended.js";
 import { requireMember } from "./access.js";
 import { AI_ROUTES } from "./ai/routes.js";
 import type { Env } from "./env.js";
@@ -75,6 +76,11 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
   // Someone with a shared link: no actor, and none is looked at.
   if (url.pathname.startsWith("/v1/public/")) {
     return (await visit(request, env, url.pathname, requestId)) ?? errorResponse("not_found", "Route not found", 404, requestId);
+  }
+
+  // From membership-worker, over its binding: nobody is acting here.
+  if (url.pathname.startsWith("/v1/internal/")) {
+    return (await memberEnded(request, env, url.pathname, requestId)) ?? errorResponse("not_found", "Route not found", 404, requestId);
   }
 
   // Reached only through api-edge, which authenticates and sets the actor.
