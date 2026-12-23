@@ -41,6 +41,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   search: "Search",
   albums: "Albums",
   sharing: "Sharing",
+  people: "People",
   storage: "Storage",
   files: "Files",
   transfers: "Transfers",

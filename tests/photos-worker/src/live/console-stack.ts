@@ -62,7 +62,12 @@ const worker = (route: (r: Request, e: never) => Promise<Response>, e: Record<st
     fetch: (u: RequestInfo, i?: RequestInit) => route(new Request(u, { ...i, ...(i?.body ? { duplex: "half" } : {}) } as RequestInit), e as never).catch((err: unknown) => (console.error(u, err), Promise.reject(err))),
   }) as unknown as Fetcher;
 const POLICY_WORKER = worker(policy, { ENVIRONMENT: "local" });
-env.MEMBERSHIP_WORKER = worker(membership, { ENVIRONMENT: "local", PLATFORM_DB: platform, POLICY_WORKER, DEBUG_DELIVERY: "true" });
+const SOLO_MODE = process.env.SOLO_MODE ?? "true";
+/** The Free plan: five people. */
+const BILLING_WORKER = { fetch: async () => Response.json({ data: { orgId: ORG, entitlementKey: "limit.members", allowed: true, reason: "enabled", enabled: true, valueType: "quantity", limitValue: 5 }, meta: { requestId: "r", cursor: null } }) } as unknown as Fetcher;
+env.MEMBERSHIP_WORKER = worker(membership, { ENVIRONMENT: "local", PLATFORM_DB: platform, POLICY_WORKER, BILLING_WORKER, SOLO_MODE,
+  PHOTOS_WORKER: { fetch: (u: string, i?: RequestInit) => photosRoute(new Request(u, i), env as never, waiting) } as unknown as Fetcher,
+});
 env.INTEGRATIONS_WORKER = worker(custody, {
   ENVIRONMENT: "local", PLATFORM_DB: platform, STORAGE_CREDENTIALS_KEY: "a".repeat(64), PUBLIC_API_URL: `http://localhost:${PORT}`, CONSOLE_URL: CONSOLE,
   GOOGLE_DRIVE_CLIENT_ID: "local", GOOGLE_DRIVE_CLIENT_SECRET: "local",
@@ -229,17 +234,50 @@ let held: "all" | "transfers" | null = null;
 const waiting = { waitUntil: () => undefined } as unknown as ExecutionContext;
 const { route: photosRoute } = await import("@photos-worker/router");
 const { route: hubRoute } = await import("@storage-hub-worker/router");
+/**
+ * Signing in, as the identity worker answers it, with one made-up thing: a
+ * person's token is their id, and any code will do. Somebody new gets an
+ * account and a workspace of their own, as they do live.
+ */
+interface Row { id: string; email: string; display_name: string | null; last_org_slug: string | null }
+const HEX_RE = /^usr_(.{8})(.{4})(.{4})(.{4})(.{12})$/;
+/** As it is kept: the made-up people by their token, new ones by their UUID. */
+const kept = (token: string) => (token.length === 36 ? token.replace(HEX_RE, "$1-$2-$3-$4-$5") : token);
+const personOf = async (token: string) => {
+  const row = await platform.prepare("SELECT * FROM identity_users WHERE id = ?").bind(kept(token)).first<Row>();
+  return row && { ...row, stored: row.id, id: token };
+};
+const answer = (data: unknown, status = 200) => Response.json({ data, meta: { requestId: "r", cursor: null } }, { status });
 const identity = {
   fetch: async (u: string, i?: RequestInit) => {
-    const token = (new Headers(i?.headers).get("authorization") ?? "").replace("Bearer ", "");
-    const p = PEOPLE.find((x) => x.id === token);
+    const path = new URL(u).pathname;
+    const body = i?.body ? ((await new Response(i.body as never).json()) as Record<string, string>) : {};
+    if (path.endsWith("/login/start")) return answer({ challengeId: `chl_${Buffer.from(body.email!.toLowerCase()).toString("hex")}`, expiresAt: new Date(Date.now() + 600_000).toISOString(), delivery: { mode: "local_debug", emailHint: body.email, code: "123456" } });
+    if (path.endsWith("/login/complete")) {
+      const email = Buffer.from(body.challengeId!.slice(4), "hex").toString();
+      const known = await platform.prepare("SELECT * FROM identity_users WHERE email_lower = ?").bind(email).first<Row>();
+      let row = known && (await personOf(/^usr_/.test(known.id) ? known.id : `usr_${known.id.replace(/-/g, "")}`));
+      if (!row) {
+        const id = `usr_${crypto.randomUUID().replace(/-/g, "")}`;
+        await platform.prepare("INSERT INTO identity_users (id, email, email_lower) VALUES (?, ?, ?)").bind(kept(id), email, email).run();
+        await (env.MEMBERSHIP_WORKER as Fetcher).fetch("https://membership.internal/v1/organizations", { method: "POST", headers: { "content-type": "application/json", "x-actor-subject-id": id, "x-actor-subject-type": "user", "x-actor-email": email }, body: JSON.stringify({ name: email.split("@")[0], slug: `personal-${id.replace("_", "-")}` }) });
+        row = (await personOf(id))!;
+      }
+      return answer({ token: row.id, tokenType: "bearer", expiresAt: new Date(Date.now() + 86_400_000).toISOString(), user: { id: row.id, email: row.email, displayName: row.display_name } });
+    }
+    if (path.includes("/oauth/")) return answer({ providers: [] });
+    const p = await personOf((new Headers(i?.headers).get("authorization") ?? "").replace("Bearer ", ""));
     if (!p) return Response.json({ error: { code: "unauthenticated", message: "Sign in again" } }, { status: 401 });
-    const user = { id: p.id, email: p.email, displayName: p.name, lastOrgSlug: null };
-    return Response.json({ data: new URL(u).pathname.endsWith("/profile") ? { user } : { actor: { actorType: "user", actorId: p.id, email: p.email }, user }, meta: { requestId: "r", cursor: null } });
+    if (path.endsWith("/profile") && i?.method === "PATCH") {
+      if (body.displayName !== undefined) await platform.prepare("UPDATE identity_users SET display_name = ? WHERE id = ?").bind((p.display_name = body.displayName), p.stored).run();
+      if (body.lastOrgSlug !== undefined) await platform.prepare("UPDATE identity_users SET last_org_slug = ? WHERE id = ?").bind((p.last_org_slug = body.lastOrgSlug), p.stored).run();
+    }
+    const user = { id: p.id, email: p.email, displayName: p.display_name, lastOrgSlug: p.last_org_slug };
+    return answer(path.endsWith("/profile") ? { user } : { actor: { actorType: "user", actorId: p.id, email: p.email }, user });
   },
 } as unknown as Fetcher;
 const edgeEnv = {
-  ENVIRONMENT: "local", SOLO_MODE: process.env.SOLO_MODE ?? "true", IDENTITY_WORKER: identity, MEMBERSHIP_WORKER: env.MEMBERSHIP_WORKER, INTEGRATIONS_WORKER: env.INTEGRATIONS_WORKER,
+  ENVIRONMENT: "local", SOLO_MODE, IDENTITY_WORKER: identity, MEMBERSHIP_WORKER: env.MEMBERSHIP_WORKER, INTEGRATIONS_WORKER: env.INTEGRATIONS_WORKER,
   PHOTOS_WORKER: worker((r, e) => photosRoute(r, e, waiting), env), STORAGE_HUB_WORKER: worker(hubRoute, env),
 };
 const THUMB = /\/photos\/assets\/ast_(\d{26})\/(?:thumbnail|preview)$/;

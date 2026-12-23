@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import type { PublicOrganization } from "@saas/contracts/membership";
 import { useOrgBySlug } from "@/lib/use-org";
 import { readLastOrgSlug, clearLastOrgSlug } from "@/lib/last-org";
+import { SOLO_MODE } from "@/lib/solo-mode";
 import { buildBreadcrumbs } from "./breadcrumbs";
 import { AlertTriangle, ChevronRight } from "lucide-react";
 
@@ -73,9 +74,9 @@ export function OrgScope({
     return (
       <EmptyState
         icon={AlertTriangle}
-        title="Organization not found"
-        description={`No org matches slug “${slug}”. It may have been archived or you no longer have access.`}
-        primaryAction={{ label: "Back to organizations", href: "/orgs" }}
+        {...(SOLO_MODE
+          ? { title: "You are not in this workspace", description: "You may have left it, or somebody removed you. Your own workspace is still there.", primaryAction: { label: "Go to my photos", href: "/onboarding" } }
+          : { title: "Organization not found", description: `No org matches slug “${slug}”. It may have been archived or you no longer have access.`, primaryAction: { label: "Back to organizations", href: "/orgs" } })}
       />
     );
   }

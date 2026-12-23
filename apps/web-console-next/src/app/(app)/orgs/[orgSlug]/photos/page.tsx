@@ -7,12 +7,11 @@ import type { PhotoAsset } from "@saas/contracts/photos";
 import { useAlbumActs } from "@/components/photos/album-acts";
 import { MemoriesStrip, useMemories } from "@/components/photos/memories-strip";
 import { MonthPicker, useMonths } from "@/components/photos/month-picker";
-import { LoadError } from "@/components/photos/page-parts";
 import { usePeople } from "@/components/photos/people";
 import { useSource } from "@/components/photos/photo-grid";
 import { MonthSource } from "@/components/photos/photo-source";
 import { PhotosHead, PhotosPage } from "@/components/photos/photos-page";
-import { GridSkeleton, PhotosView, useWho } from "@/components/photos/photos-view";
+import { PhotosView } from "@/components/photos/photos-view";
 import { canManage } from "@/components/photos/problems";
 import { useConnections, usePhotosQuery, useTenant } from "@/components/photos/storage-data";
 import { useUpload } from "@/components/photos/upload-button";
@@ -30,7 +29,6 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
   const router = useRouter();
   const params = useSearchParams();
   const tenant = useTenant(orgId);
-  const who = useWho(orgId);
   const people = usePeople(orgId);
   const connections = useConnections(orgId);
   const partners = usePhotosQuery(orgId, ["library", "partners"], () => client.partners.list(orgId));
@@ -92,40 +90,32 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
         {!noStorage && upload.button}
       </PhotosHead>
       {upload.slot}
-      {tenant.error && !tenant.data ? (
-        <LoadError what="your photos" error={tenant.error} onRetry={tenant.reload} />
-      ) : !who.userId && tenant.loading ? (
-        <GridSkeleton />
-      ) : (
-        <>
-          {everything && memories.data && source.status() === "ready" && source.sections().length > 0 && <MemoriesStrip orgId={orgId} memories={memories.data} onOpen={(m) => router.push(`/orgs/${slug}/photos/memories/${m.day}`)} />}
-          <PhotosView
-            orgId={orgId}
-            slug={slug}
-            source={source}
-            view={partnerId ? "partner" : "all"}
-            label="Photos"
-            ready={!everything || !memories.loading}
-            toolbar={<MonthPicker source={source} months={months} />}
-            gridRef={months.grid}
-            onSection={months.setAt}
-            act={albums.act}
-            empty={
-              partnerId || (libraryId && !into) ? (
-                <EmptyState icon={Images} title="No photos here yet" description="They show up here when they are added." />
-              ) : noStorage ? (
-                manage ? (
-                  <EmptyState icon={Images} title="First, connect your storage" description="PixelRoll keeps your photos on storage that is yours: a bucket, Google Drive, Dropbox and others. Then you can upload." primaryAction={{ label: "Add storage", href: `/orgs/${slug}/storage/new` }} />
-                ) : (
-                  <EmptyState icon={Images} title="No storage yet" description="Ask an owner or admin of this workspace to connect storage. Then you can upload." />
-                )
-              ) : (
-                <EmptyState icon={Images} title="No photos yet" description="Upload your first ones. Each is copied to the storage you chose." primaryAction={{ label: "Upload photos", onClick: upload.open }} />
-              )
-            }
-          />
-        </>
-      )}
+      {everything && memories.data && source.status() === "ready" && source.sections().length > 0 && <MemoriesStrip orgId={orgId} memories={memories.data} onOpen={(m) => router.push(`/orgs/${slug}/photos/memories/${m.day}`)} />}
+      <PhotosView
+        orgId={orgId}
+        slug={slug}
+        source={source}
+        view={partnerId ? "partner" : "all"}
+        label="Photos"
+        ready={!everything || !memories.loading}
+        toolbar={<MonthPicker source={source} months={months} />}
+        gridRef={months.grid}
+        onSection={months.setAt}
+        act={albums.act}
+        empty={
+          partnerId || (libraryId && !into) ? (
+            <EmptyState icon={Images} title="No photos here yet" description="They show up here when they are added." />
+          ) : noStorage ? (
+            manage ? (
+              <EmptyState icon={Images} title="First, connect your storage" description="PixelRoll keeps your photos on storage that is yours: a bucket, Google Drive, Dropbox and others. Then you can upload." primaryAction={{ label: "Add storage", href: `/orgs/${slug}/storage/new` }} />
+            ) : (
+              <EmptyState icon={Images} title="No storage yet" description="Ask an owner or admin of this workspace to connect storage. Then you can upload." />
+            )
+          ) : (
+            <EmptyState icon={Images} title="No photos yet" description="Upload your first ones. Each is copied to the storage you chose." primaryAction={{ label: "Upload photos", onClick: upload.open }} />
+          )
+        }
+      />
       {albums.dialogs}
     </div>
   );

@@ -14,7 +14,7 @@ import {
 import { useSession } from "@/lib/session";
 import { wrap } from "@/lib/api";
 import { useApiQuery, qk } from "@/lib/query";
-import { SOLO_MODE } from "@/lib/solo-mode";
+import { SOLO_MODE, orgHomePath } from "@/lib/solo-mode";
 
 /**
  * Org switcher anchored at the top of the sidebar (Vercel's team-switcher
@@ -44,10 +44,10 @@ export function SidebarOrgSwitcher({ onNavigate }: { onNavigate?: () => void } =
   const label = current?.name ?? orgSlug ?? (SOLO_MODE ? "Account" : "Select organization");
   const seed = (label.trim()[0] ?? "S").toUpperCase();
 
-  // Solo profile: there is exactly one (invisible) workspace, so there is no
-  // switching, no "view all", and no "create org". Render a static account
-  // chip instead of the switcher dropdown.
-  if (SOLO_MODE) {
+  // Solo profile: somebody has one workspace of their own, and with it alone
+  // there is nothing to switch. Whoever was let into another one (PXC-12) goes
+  // between them here. Nobody makes a second.
+  if (SOLO_MODE && (orgs?.length ?? 0) <= 1) {
     return (
       <div className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left">
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-gradient-to-br from-primary to-primary/40 text-xs font-bold text-primary-foreground">
@@ -60,7 +60,7 @@ export function SidebarOrgSwitcher({ onNavigate }: { onNavigate?: () => void } =
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <DropdownMenuTrigger aria-label={`Workspace: ${label}`} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-gradient-to-br from-primary to-primary/40 text-xs font-bold text-primary-foreground">
           {seed}
         </span>
@@ -68,21 +68,26 @@ export function SidebarOrgSwitcher({ onNavigate }: { onNavigate?: () => void } =
         <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-[240px]">
-        <DropdownMenuLabel>Organizations</DropdownMenuLabel>
+        <DropdownMenuLabel>{SOLO_MODE ? "Workspaces" : "Organizations"}</DropdownMenuLabel>
         {orgs?.map((o) => (
-          <DropdownMenuItem key={o.id} onSelect={() => go(`/orgs/${o.slug}/projects`)}>
+          <DropdownMenuItem key={o.id} onSelect={() => go(orgHomePath(o.slug))}>
             <Building2 className="h-4 w-4 opacity-70" />
             <span className="truncate">{o.name}</span>
+            {SOLO_MODE && o.slug.startsWith("personal-") && <span className="text-xs text-muted-foreground">Your own</span>}
             {o.slug === orgSlug && <Check className="ml-auto h-4 w-4" />}
           </DropdownMenuItem>
         ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => go("/orgs")}>
-          View all organizations…
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => go("/orgs")}>
-          <Plus className="h-4 w-4 opacity-70" /> Create organization
-        </DropdownMenuItem>
+        {!SOLO_MODE && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => go("/orgs")}>
+              View all organizations…
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => go("/orgs")}>
+              <Plus className="h-4 w-4 opacity-70" /> Create organization
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

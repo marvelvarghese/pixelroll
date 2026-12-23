@@ -15,7 +15,7 @@ export interface Person {
 
 /** The names of everyone in the workspace; the API may not say more than their ids. */
 export function peopleOf(members: PublicMember[], me: Person | null): Person[] {
-  return members.filter((m) => m.subjectType === "user" && m.status === "active").map((m) => (m.subjectId === me?.id ? me : { id: m.subjectId, name: (m as { displayName?: string | null }).displayName?.trim() || `Member ${m.subjectId.slice(-4)}` }));
+  return members.filter((m) => m.subjectType === "user" && m.status === "active").map((m) => (m.subjectId === me?.id ? me : { id: m.subjectId, name: m.displayName?.trim() || `Member ${m.subjectId.slice(-4)}` }));
 }
 
 export function usePeople(orgId: string) {
