@@ -9,7 +9,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXK2: the Immich surface over the core | ⏳ Built; not deployed yet | |
 | PXK3: sync and multi-device | ⏳ Built; not deployed yet | |
 | PXK4: conformance, flags and version gate | ⏳ Built; not deployed yet | |
-| PXK5: major upgrade playbook | | |
+| PXK5: major upgrade playbook | ⏳ Written, and rehearsed without a release candidate | |
 
 ## PXK1 as built
 - **Several servers.** A workspace has up to 20. Its owners and admins make and change them; anyone else sees only the servers they may sign in to, and is told there is no other.
@@ -66,6 +66,10 @@ Each group is translated onto the native API; nothing keeps a second copy of any
 - **An app of another major** (PXK-13) is told so where the app shows it. On the sign-in page the app only shows its own warning, which comes when the server is two majors behind it, or ahead of it; so an app that is ahead is told a version two behind its own. After that, everything but backing up answers 400 with a sentence the app shows. It is never signed out, which would empty it. `ALSO_APP_MAJORS` lets a major in without a change to the code.
 - **A shared link** made without saying so shows metadata and lets people download, as the pinned API says; it took PixelRoll's own default before.
 
+## PXK5 as built
+- **[The playbook](upgrade-playbook.md)**, and the tools it uses: `compare.mjs` says what another release changes for this gateway, `checkout.mjs` fetches any release, `contracts.mjs` writes again what is kept of Immich's API description. CI checks that the last is up to date.
+- **The rehearsal** was against Immich's `main` two days after v4.0.1, because no newer release candidate exists. Its findings are in the playbook. One was a real problem and is fixed: the next app throws away photos in a shared library by someone who has left it.
+
 ## Different on purpose
 - **An app one major ahead keeps backing up.** The design refuses it altogether. Phones update apps by themselves, and photos that silently stop being copied are worse than screens that say why. Immich itself lets its app be one major ahead of its server; PixelRoll does so only after it was tried.
 - **Who may do what follows PixelRoll:** only its owner renames an album; whoever cannot see a photo is told the same as if there were none.
@@ -93,6 +97,7 @@ Each group is translated onto the native API; nothing keeps a second copy of any
 - **For the photos API (PXA):** the time zone in Sony's maker notes is not read, so those photos can be hours off.
 - **People by hand:** marking a face the models missed, and removing one (`POST` and `DELETE /faces`), are not built. The people in one photo are told only on its own page, not in lists (`withPeople`).
 - **The app shows a person's own photos only** on their page; photos of them that someone else added to a shared library are in PixelRoll's web app.
+- **The playbook with a real release candidate** of the next major: when there is one.
 - **The version message** has been checked against the app's code, not on a phone with a newer app: there is none yet.
 - **The owner's:** the app on a phone against two servers; Cloudflare for SaaS (a zone with nothing else on it, a token, the CNAME target; see `docs/self-host/`) and a first real domain. The code was tested against a fake made from Cloudflare's documentation.
 - **For the console (PXC):** people who have not signed in to a server are listed by their id. The workspace's member list has no names or addresses to show.

@@ -22,7 +22,8 @@ const empty = () => ({
   persons: new Map<string, { name: string; isHidden: boolean; ownerId: string }>(), faces: new Map<string, { assetId: string; personId: string | null }>(),
 });
 
-export function phone(w: ImmichWorld, slug: string, token: string) {
+/** `prunes`: as the app after v4.0.1 does, which throws away what is no one's it knows of after each sync. */
+export function phone(w: ImmichWorld, slug: string, token: string, opts: { prunes?: boolean } = {}) {
   const p = {
     ...empty(),
     /** Photos whose copy on the phone itself an Android app would have put in the trash. */
@@ -65,10 +66,17 @@ export function phone(w: ImmichWorld, slug: string, token: string) {
     if (!map.has(id)) throw new Error(`${what} ${id} is not known here`);
   };
   const drop = (set: Set<string> | Map<string, unknown>, match: (k: string) => boolean) => [...set.keys()].filter(match).forEach((k) => set.delete(k));
+  let me = "";
+  function prune(): void {
+    const mine = new Set([me, ...[...p.partners.keys()].flatMap((k) => (k.endsWith(` ${me}`) ? [k.split(" ")[0]!] : []))]);
+    for (const a of [...p.assets.values()]) if (p.users.has(a.ownerId) && !mine.has(a.ownerId) && ![...p.albumAssets].some((k) => k.endsWith(` ${a.id}`))) p.assets.delete(a.id);
+  }
   function take(type: string, d: Row): void {
     const s = d as Record<string, string>;
     switch (type) {
-      case "AuthUserV2": case "SyncAckV1": case "SyncCompleteV1": return;
+      case "SyncAckV1": return;
+      case "AuthUserV2": return void (me = s.id!);
+      case "SyncCompleteV1": return opts.prunes ? prune() : undefined;
       case "SyncResetV1":
         Object.assign(p, empty());
         p.resets++;

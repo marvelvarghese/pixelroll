@@ -195,17 +195,23 @@ class Sync {
   private async meet(): Promise<void> {
     const { r, u } = this;
     this.calls += 4;
-    const [roles, p] = await Promise.all([rolesOn(r, u), this.ask<PhotoPartners>("/photos/partners")]);
+    const [roles, p, added] = await Promise.all([
+      rolesOn(r, u), this.ask<PhotoPartners>("/photos/partners"),
+      this.ask<{ value: string }[]>("/photos/search:values", sending("POST", { field: "owner", whose: "others", visibility: "unlocked", trashed: "any" })),
+    ]);
     this.roles = roles;
     this.sharers = new Set(p.sharedBy.map((x) => x.userId));
     this.partners = [...p.sharedWith.map((x) => ({ by: u.userId, with: x.userId, inTimeline: false })), ...p.sharedBy.map((x) => ({ by: x.userId, with: u.userId, inTimeline: x.inTimeline }))];
     this.alone = new Set();
+    // The app shows only one's own photos and partners', and from v4.1 on throws the rest away: whoever adds
+    // to a library they share is a partner there, and so is whoever has left it and whose photos stayed.
+    const others = new Set(added.map((x) => x.value));
     for (const [lib, role] of roles) {
-      const others = (await this.ask<{ userId: string; role: string }[]>(`/photos/libraries/${lib}/members`)).filter((m) => m.userId !== u.userId && m.role !== "viewer");
-      if (others.length === 0 && role === "owner") this.alone.add(lib);
-      // The app shows only one's own photos and partners': whoever adds to a library they share is one, there.
-      for (const m of others) if (!this.partners.some((x) => x.by === m.userId && x.with === u.userId && x.inTimeline)) this.partners = [...this.partners.filter((x) => x.by !== m.userId || x.with !== u.userId), { by: m.userId, with: u.userId, inTimeline: true }];
+      const adding = (await this.ask<{ userId: string; role: string }[]>(`/photos/libraries/${lib}/members`)).filter((m) => m.userId !== u.userId && m.role !== "viewer");
+      if (adding.length === 0 && role === "owner") this.alone.add(lib);
+      for (const m of adding) others.add(m.userId);
     }
+    this.partners = [...this.partners.filter((x) => x.with !== u.userId || !others.has(x.by)), ...[...others].sort().map((by) => ({ by, with: u.userId, inTimeline: true }))];
   }
 
   // ── small things, whole ───────────────────────────────────────────────────

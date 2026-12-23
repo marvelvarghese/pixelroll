@@ -68,7 +68,9 @@ jobs:
       - name: Immich at the pinned tag
         run: node tooling/immich/checkout.mjs .immich
       - name: What the pinned API says of each operation is what we have
-        run: node tooling/immich/operations.mjs .immich --check
+        run: |
+          node tooling/immich/operations.mjs .immich --check
+          node tooling/immich/contracts.mjs .immich --check
       - name: Immich's e2e API suite
         run: node tests/immich-conformance/e2e/suite.mjs .immich
       - name: Every line of a sync fits the pinned schemas

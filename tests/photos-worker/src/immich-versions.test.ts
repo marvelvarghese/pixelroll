@@ -1,4 +1,5 @@
 import pin from "../../../tooling/immich/pin.json";
+import { contextForTenant, controlScope } from "@saas/photos-db";
 import { PINNED } from "@immich-gateway-worker/immich/versions";
 import { restoreGlobals } from "./hub-world";
 import { immichWorld, OWNER } from "./immich-world";
@@ -25,6 +26,12 @@ async function home() {
 describe("an app of another version", () => {
   it("is what the pin says", () => {
     expect(`v${PINNED.major}.${PINNED.minor}.${PINNED.patch}`).toBe(pin.tag);
+  });
+
+  it("is what every server says, also one made under an older pin", async () => {
+    const { w, server } = await home();
+    await controlScope(w.env as never, (await contextForTenant(w.env as never, w.tenantId, "test"))!).update("immich_server", { id: server.id }, { app_major_pinned: "v3.4.3" });
+    expect((await w.platform<{ appVersion: string }>(OWNER, `/${server.id}`)).body.data.appVersion).toBe(pin.tag);
   });
 
   it("one ahead, or behind, warns on its sign-in page", async () => {

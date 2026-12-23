@@ -119,7 +119,8 @@ async function wire(env: Env, ctx: TenantContext, r: Row, asker: Asker): Promise
     slug: r.slug,
     url: serverUrl(env, r.slug, own),
     state: r.state === "paused" ? "paused" : "active",
-    appVersion: r.app_major_pinned,
+    // What this gateway speaks now, not what it did when the server was made.
+    appVersion: PINNED_IMMICH,
     access: everyone ? "everyone" : "members",
     libraryIds: ids,
     libraries: ids.map((id) => ({ id, name: names.get(id) ?? null })),

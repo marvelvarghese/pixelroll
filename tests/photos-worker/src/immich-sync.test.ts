@@ -1,4 +1,5 @@
 import { fromImmichId } from "@saas/contracts/immich-ids";
+import { contextForTenant, indexScope } from "@saas/photos-db";
 import { restoreGlobals } from "./hub-world";
 import { phone } from "./immich-phone";
 import { ANN, BEN, immichWorld, OWNER, uuidOf, type ImmichWorld } from "./immich-world";
@@ -129,6 +130,24 @@ describe("sync", () => {
     // Not only out of the timeline: gone from the phone.
     expect([...owner.phone.assets.keys()]).toEqual([his]);
     expect([...owner.phone.trashedLocally]).toEqual([]);
+  });
+
+  it("keeps the photos of someone who has left a shared library", async () => {
+    const { w, server, owner, ann } = await home();
+    const lib = await w.libraryOf(ANN);
+    await w.letIn(ANN, OWNER, "editor");
+    const [his, hers] = [await owner.add(), await ann.add()];
+    // He added it to Ann's library, and then left.
+    await indexScope(w.env as never, (await contextForTenant(w.env as never, w.tenantId, "test"))!).update("photos_asset", { id: ast(his) }, { library_id: lib });
+    await w.native(ANN, `/libraries/${lib}/members/${OWNER}`, { method: "DELETE" });
+    for (const p of [ann.phone, phone(w, "home", await w.signIn(ANN, server, "home"), { prunes: true })]) {
+      await p.sync();
+      expect(p.timeline(uuidOf(ANN))).toEqual([his, hers].sort());
+    }
+    // Who else has photos is not told to someone who is in none of their libraries.
+    await owner.phone.sync();
+    expect([...owner.phone.partners.keys()]).toEqual([]);
+    expect(owner.phone.assets.has(hers)).toBe(false);
   });
 
   it("starts again when the server's libraries change, or the app or a person says so", async () => {

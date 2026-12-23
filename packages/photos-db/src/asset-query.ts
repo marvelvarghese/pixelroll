@@ -77,7 +77,7 @@ export interface AssetFilter {
 }
 
 /** Columns a person can ask the values of. */
-export const SUGGEST = { make: "a.exif ->> '$.make'", model: "a.exif ->> '$.model'", lensModel: "a.exif ->> '$.lensModel'", city: "l.city", state: "l.state", country: "l.country" } as const;
+export const SUGGEST = { make: "a.exif ->> '$.make'", model: "a.exif ->> '$.model'", lensModel: "a.exif ->> '$.lensModel'", city: "l.city", state: "l.state", country: "l.country", owner: "a.owner_id" } as const;
 export type SuggestField = keyof typeof SUGGEST;
 
 export interface PlaceCount {

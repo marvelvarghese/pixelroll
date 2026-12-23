@@ -45,7 +45,7 @@ async function play(seed: number, turns: number) {
   };
   const people = await Promise.all([OWNER, ANN].map(async (user, i) => {
     const token = await w.signIn(user, server, "home");
-    const phones = [phone(w, "home", token), ...(i === 0 ? [phone(w, "home", await w.signIn(user, server, "home"))] : [])];
+    const phones = [phone(w, "home", token, { prunes: i === 1 }), ...(i === 0 ? [phone(w, "home", await w.signIn(user, server, "home"), { prunes: true })] : [])];
     const app = async <T>(path: string, method = "GET", body?: unknown) => {
       const r = await w.app<T>("home", token, path, { method, ...(body === undefined ? {} : { body }) });
       if (r.status >= 500) throw new Error(`${method} ${path}: ${r.status}`);
