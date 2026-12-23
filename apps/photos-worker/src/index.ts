@@ -4,6 +4,7 @@ import { scheduledAi } from "./ai/enqueue.js";
 import { scheduledScrub } from "./scrub-workflow.js";
 
 export { AiRunner } from "./ai/ai-runner.js";
+export { PeopleIndex } from "./ai/people-index.js";
 export { AssetPipeline } from "./pipeline.js";
 export { ScrubWorkflow } from "./scrub-workflow.js";
 

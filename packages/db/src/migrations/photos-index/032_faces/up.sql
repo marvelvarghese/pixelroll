@@ -4,6 +4,7 @@
 -- compared exactly, in memory, by its PeopleIndex Durable Object, which reads
 -- them by `seq`. `placed` is 0 while a face waits to be compared; `by_user` is
 -- 1 when a person decided whose face it is, which clustering never changes.
+-- `name_key` is the name as it is searched: lower case, no accents.
 -- No foreign key: deleting a photo must not wait for this table.
 -- Written idempotently.
 -- Owner: photos bounded context
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS photos_person (
   tenant_id      TEXT NOT NULL,
   library_id     TEXT NOT NULL,
   name           TEXT NOT NULL DEFAULT '' CHECK (length(name) <= 200),
+  name_key       TEXT NOT NULL DEFAULT '',
   birth_date     TEXT CHECK (birth_date IS NULL OR birth_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
   hidden         INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)),
   favourite      INTEGER NOT NULL DEFAULT 0 CHECK (favourite IN (0, 1)),

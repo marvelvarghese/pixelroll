@@ -1,7 +1,7 @@
 // Pure helpers for the AI page (ai-integrations design §3). No React, so they
 // are unit-tested in tests/web-console-next.
 
-import { AI_TASKS, type AiConnection, type AiLibrarySettings, type AiProviderField, type AiProviderManifest, type AiTask } from "@saas/contracts/photos-ai";
+import { AI_TASKS, type AiConnection, type AiLibrarySettings, type AiProviderField, type AiProviderManifest, type AiTask, type Person } from "@saas/contracts/photos-ai";
 
 export const TASK_LABEL: Record<AiTask, string> = { caption: "Captions and tags", ocr: "Text in photos", faces: "People" };
 export const TASK_HELP: Record<AiTask, string> = {
@@ -101,4 +101,13 @@ export function aiErrorMessage(e: { code?: string | undefined; message: string; 
 export function modelName(modelId: string): string {
   const at = modelId.indexOf(":");
   return at < 0 ? modelId : `${modelId.slice(at + 1)} (${modelId.slice(0, at)})`;
+}
+
+export const personLabel = (p: Pick<Person, "name">): string => p.name || "someone without a name";
+
+/** What a merge does; the first one picked is kept. */
+export function mergeText(people: Pick<Person, "name">[]): string {
+  const name = people.map((p) => p.name).find(Boolean);
+  const other = people[0]?.name && people.slice(1).some((p) => p.name && p.name !== people[0]!.name);
+  return `All their photos will be together${name ? ` under “${name}”` : ""}.${other ? " The other names are dropped." : ""} This cannot be undone.`;
 }

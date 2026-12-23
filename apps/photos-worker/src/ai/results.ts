@@ -1,5 +1,5 @@
 import { AI_TASKS, isAiTask, type AiModelResults, type AiResult, type AiSearchHit } from "@saas/contracts/photos-ai";
-import { aiResults, controlScope, indexScope, plainText, searchWords } from "@saas/photos-db";
+import { aiPeople, aiResults, controlScope, indexScope, plainText, searchWords } from "@saas/photos-db";
 import { errorResponse, successResponse } from "../http.js";
 import { tenantOf } from "./connections.js";
 import { refuseLibrary, type LibraryNeed } from "./library-access.js";
@@ -11,7 +11,7 @@ import type { AiRequest } from "./routes.js";
 
 const PAGE = 50;
 const MODEL_RE = /^[\w-]{1,40}:[\w@][\w@./:+-]{0,199}$/;
-const CURSOR_RE = /^(\d{1,15})\.(ast_[0-9A-HJKMNP-TV-Z]{26})$/;
+const CURSOR_RE = /^(-?\d{1,15})\.(ast_[0-9A-HJKMNP-TV-Z]{26})$/;
 const AROUND = 60;
 
 async function libraryOf(r: AiRequest, need: LibraryNeed = "see") {
@@ -57,15 +57,20 @@ export async function modelResults(r: AiRequest): Promise<Response> {
   const l = await libraryOf(r, r.request.method === "GET" ? "see" : "own");
   if (l instanceof Response) return l;
   const results = aiResults(r.env, l.ctx);
+  const people = aiPeople(r.env, l.ctx);
   if (r.request.method === "GET") {
-    const data: AiModelResults[] = (await results.models(l.libraryId)).map((m) => ({ task: m.task, modelId: m.model_id, count: m.n, latestAt: new Date(m.latest).toISOString() }));
+    const found = [...(await results.models(l.libraryId)), ...(await people.models(l.libraryId)).map((m) => ({ ...m, task: "faces" as const }))];
+    const data: AiModelResults[] = found.map((m) => ({ task: m.task, modelId: m.model_id, count: m.n, latestAt: new Date(m.latest).toISOString() }));
     return successResponse(data, r.requestId);
   }
   const model = r.url.searchParams.get("model") ?? "";
   const task = r.url.searchParams.get("task");
   if (!MODEL_RE.test(model)) return errorResponse("validation_failed", "model: one of those the results list names", 400, r.requestId);
   if (task !== null && !isAiTask(task)) return errorResponse("validation_failed", `task is ${AI_TASKS.join(", ")}`, 400, r.requestId);
-  return successResponse({ deleted: await results.deleteModel(l.libraryId, model, task) }, r.requestId);
+  let deleted = 0;
+  if (task === null || task === "faces") deleted += await people.deleteModel(l.libraryId, model, Date.now());
+  if (task !== "faces") deleted += await results.deleteModel(l.libraryId, model, task);
+  return successResponse({ deleted }, r.requestId);
 }
 
 /** GET …/photos/assets/{ast}/ai */
