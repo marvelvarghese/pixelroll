@@ -85,6 +85,9 @@ test("photos chosen together go to the trash, come back with Undo, and only a ye
   await page.getByRole("button", { name: "Delete for good" }).click();
   const ask = page.getByRole("dialog", { name: "Delete this photo for good?" });
   await ask.getByText(/cannot be undone.*\.photos\/trash.*within 7 days/).waitFor();
+  await ask.getByRole("checkbox", { name: "Delete the files from my storage now" }).click();
+  await ask.getByText(/a bin of its own/).waitFor();
+  assert.equal(await ask.getByText(/within 7 days/).count(), 0);
   await ask.getByRole("button", { name: "Cancel" }).click();
   assert.equal((await call("GET", "/photos/trash")).length, 2);
   await page.getByRole("button", { name: "Delete for good" }).click();

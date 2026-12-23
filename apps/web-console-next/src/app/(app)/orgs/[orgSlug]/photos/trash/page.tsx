@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import type { LockedFiles } from "@saas/contracts/photos";
 import { Trash2 } from "lucide-react";
 import { ListSource } from "@/components/photos/photo-source";
 import { useSource } from "@/components/photos/photo-grid";
@@ -8,10 +9,9 @@ import { PhotosHead, PhotosPage } from "@/components/photos/photos-page";
 import { PhotosView, useWho } from "@/components/photos/photos-view";
 import { photosErrorMessage } from "@/components/photos/photos";
 import { mayErase } from "@/components/photos/photo-rules";
-import { erasedText, plural } from "@/components/photos/storage";
-import { useTrashDays } from "@/components/photos/storage-data";
+import { plural } from "@/components/photos/storage";
+import { EraseDialog, lockedIn, lockedText } from "@/components/photos/erase-dialog";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useToast } from "@/components/ui/toast";
 import { wrap } from "@/lib/api";
@@ -28,24 +28,25 @@ function Trash({ orgId, slug }: { orgId: string; slug: string }) {
   const source = React.useMemo(() => new ListSource({ page: (cursor) => client.photoLibrary.trashed(orgId, cursor), keep: (a) => a.trashedAt !== null }), [client, orgId]);
   useSource(source);
   const [asking, setAsking] = React.useState(false);
-  const trashDays = useTrashDays(orgId, asking);
   const [busy, setBusy] = React.useState(false);
   const count = source.sections()[0]?.count ?? 0;
   const erasable = Array.from({ length: Math.min(count, 200) }, (_, index) => source.at({ section: 0, index })).some((a) => a && mayErase(a, who));
 
   // The API does so many in one call, and says when there are more.
-  const all = async (how: "emptyTrash" | "restoreTrash") => {
+  const all = async (how: "emptyTrash" | "restoreTrash", deleteFilesNow = false) => {
     setBusy(true);
     let n = 0;
+    const locked: (LockedFiles | undefined)[] = [];
     const r = await wrap(async () => {
       for (let more = true; more; ) {
-        const did = await client.photoLibrary[how](orgId);
+        const did: Awaited<ReturnType<typeof client.photoLibrary.emptyTrash>> = how === "emptyTrash" ? await client.photoLibrary.emptyTrash(orgId, { deleteFilesNow }) : await client.photoLibrary.restoreTrash(orgId);
+        locked.push(did.filesLocked);
         n += did.changed;
         more = did.more && did.changed > 0;
       }
     });
     setBusy(false);
-    if (r.ok) toast({ kind: "success", title: how === "emptyTrash" ? `${plural(n, "photo")} deleted` : `${plural(n, "photo")} restored` });
+    if (r.ok) toast({ kind: "success", title: how === "emptyTrash" ? `${plural(n, "photo")} deleted` : `${plural(n, "photo")} restored`, ...(lockedIn(locked) ? { description: lockedText(lockedIn(locked)) } : {}) });
     else toast({ kind: "error", title: n ? `Stopped after ${plural(n, "photo")}` : "That did not work", description: photosErrorMessage(r.error.code, "Try again in a moment.") });
     await source.reload();
   };
@@ -67,14 +68,7 @@ function Trash({ orgId, slug }: { orgId: string; slug: string }) {
         )}
       </PhotosHead>
       <PhotosView orgId={orgId} slug={slug} source={source} view="trash" label="Trash" empty={<EmptyState icon={Trash2} title="The trash is empty" description="Photos you delete come here first." />} />
-      <ConfirmDialog
-        open={asking}
-        onOpenChange={setAsking}
-        title="Empty the trash?"
-        description={`Every photo in it that is yours to delete is forgotten by PixelRoll at once, and this cannot be undone here. ${erasedText(trashDays)}`}
-        confirmLabel="Empty trash"
-        onConfirm={() => all("emptyTrash")}
-      />
+      <EraseDialog orgId={orgId} open={asking} onOpenChange={setAsking} title="Empty the trash?" what="PixelRoll forgets every photo in it that is yours to delete, at once." confirmLabel="Empty trash" onErase={(now) => all("emptyTrash", now)} />
     </div>
   );
 }

@@ -52,7 +52,8 @@ async function suite(name, n) {
     const began = Date.now();
     let text = "";
     const code = await new Promise((done) => {
-      const run = spawn(process.execPath, [join(HERE, `${name}.test.mjs`)], { env: { ...process.env, ...at } });
+      // Without it a browser saves a file whose name is not plain ASCII as "download".
+      const run = spawn(process.execPath, [join(HERE, `${name}.test.mjs`)], { env: { LC_ALL: "C.UTF-8", ...process.env, ...at } });
       for (const s of [run.stdout, run.stderr]) s.on("data", (d) => (text += d));
       run.on("close", done);
     });

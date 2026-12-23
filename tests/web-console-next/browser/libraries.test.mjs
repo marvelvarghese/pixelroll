@@ -111,3 +111,16 @@ test("a policy is read, not changed, by a member", async () => {
   await page.getByText(/Every photo: 2 copies in All storage/).waitFor();
   assert.equal(await page.getByRole("button", { name: "Save" }).count(), 0);
 });
+
+test("a library's owner downloads everything in it", async () => {
+  const mine = (await (await fetch(`${API}/v1/organizations/${ORG}/photos/tenants`, { method: "POST", headers: { authorization: "Bearer usr_owner" } })).json()).data.libraries.find((l) => l.role === "owner");
+  const page = await open(browser);
+  await page.goto(`${AT}/libraries/${mine.id}`);
+  await page.getByRole("button", { name: "Prepare the files" }).click();
+  const files = page.getByRole("list", { name: "Files to download" });
+  await files.getByText(/^File 1 of/).waitFor();
+  const [zip] = await Promise.all([page.waitForEvent("download"), files.getByRole("button", { name: "Download file 1", exact: true }).click()]);
+  assert.match(zip.suggestedFilename(), /\.zip$/);
+  await files.getByText("Downloaded").waitFor();
+  assert.deepEqual(page.problems, []);
+});

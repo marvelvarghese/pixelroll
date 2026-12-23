@@ -126,6 +126,14 @@ test("whoever is removed is out at once; the last owner has no way to leave", as
   await say("usr_viewer", "PUT", `/photos/albums/${lins.id}/members/usr_owner`, { role: "viewer" });
   assert.equal((await api("/photos/albums", "usr_viewer")).data.length, 2);
 
+  // Before leaving, their library is there to take along.
+  await lin.goto(`${AT}/people`);
+  await lin.getByRole("button", { name: "Leave" }).click();
+  await lin.getByRole("link", { name: "Download your library first" }).click();
+  await lin.waitForURL(/libraries\/lib_.*#download/);
+  await lin.getByRole("button", { name: "Prepare the files" }).click();
+  await lin.getByText("There are no photos in this library.").waitFor();
+
   const page = await open(browser);
   await page.goto(`${AT}/people`);
   assert.equal(await page.getByRole("button", { name: "Leave" }).count(), 0);
@@ -150,7 +158,7 @@ test("a full plan says so in plain words", async () => {
   const page = await open(browser);
   await page.goto(`${AT}/people`);
   await page.getByText("Asha Menon (you)").waitFor();
-  for (let n = (await api("/members")).data.members.length + (await api("/invitations")).data.invitations.filter((i) => i.status === "pending").length; n < 5; n++) await invite(page);
+  for (let n = (await api("/members")).data.members.length + (await api("/invitations")).data.invitations.filter((i) => i.status === "pending").length; n < 6; n++) await invite(page);
   await page.getByRole("button", { name: "Invite" }).click();
   await page.getByRole("button", { name: "Make link" }).click();
   await page.getByText("Your plan has no room for another person.").waitFor();

@@ -3,17 +3,17 @@
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PhotoAsset } from "@saas/contracts/photos";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { EditDialog } from "./edit-dialog";
+import { EraseDialog, lockedIn, lockedText } from "./erase-dialog";
 import { photosErrorMessage } from "./photos";
 import { doneText, fits, inPieces, mayEdit, type PhotoAct, type Who } from "./photo-rules";
 import type { PhotoSource } from "./photo-source";
 import { saveBlob } from "./save-file";
-import { erasedText, plural } from "./storage";
-import { photosKeys, useTrashDays } from "./storage-data";
+import { plural } from "./storage";
+import { photosKeys } from "./storage-data";
 import { TagDialog } from "./tag-dialog";
 
 type Asking = { act: "erase" | "tag" | "edit"; photos: PhotoAsset[] } | null;
@@ -138,21 +138,23 @@ export function usePhotoActions({ orgId, source, who, onDone }: { orgId: string;
   );
 
   const erase = asking?.act === "erase" ? asking.photos : null;
-  const trashDays = useTrashDays(orgId, erase !== null);
   const dialogs = (
     <>
-      <ConfirmDialog
+      <EraseDialog
+        orgId={orgId}
         open={erase !== null}
         onOpenChange={(open) => !open && setAsking(null)}
         title={erase?.length === 1 ? "Delete this photo for good?" : `Delete ${plural(erase?.length ?? 0, "photo")} for good?`}
-        description={`PixelRoll forgets ${erase?.length === 1 ? "it" : "them"} at once, and this cannot be undone here. ${erasedText(trashDays)}`}
+        what={`PixelRoll forgets ${erase?.length === 1 ? "it" : "them"} at once.`}
         confirmLabel="Delete for good"
-        onConfirm={() =>
+        onErase={(deleteFilesNow) =>
           attempt("Deleting", async () => {
-            const { done: all, error } = await inPieces(erase!.map((a) => a.id), 100, (some) => client.photoLibrary.deleteForever(orgId, some));
+            const { done: all, error } = await inPieces(erase!.map((a) => a.id), 100, (some) => client.photoLibrary.deleteForever(orgId, some, { deleteFilesNow }));
             const changed = all.flatMap((r) => r.changed);
             source.remove(changed);
-            toast(said(doneText("erase", changed.length, all.flatMap((r) => r.refused).length), error));
+            const told = said(doneText("erase", changed.length, all.flatMap((r) => r.refused).length), error);
+            const locked = lockedText(lockedIn(all.map((r) => r.filesLocked)));
+            toast({ ...told, ...(locked ? { description: [told.description, locked].filter(Boolean).join(" ") } : {}) });
             finish("erase", changed);
           })
         }

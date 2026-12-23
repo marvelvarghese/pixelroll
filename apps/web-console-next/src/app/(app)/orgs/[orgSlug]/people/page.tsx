@@ -13,6 +13,7 @@ import { photosErrorMessage } from "@/components/photos/photos";
 import { PhotosPage } from "@/components/photos/photos-page";
 import { givable, mayManage, PERSON_ROLE, roleFrom, roleOf, STORED, type PersonRole } from "@/components/photos/roles";
 import { plural } from "@/components/photos/storage";
+import { useTenant } from "@/components/photos/storage-data";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -63,6 +64,7 @@ function Members({ org, mine }: { org: PublicOrganization; mine: PersonRole }) {
   const [asking, setAsking] = React.useState<PublicMember | null>(null);
   const [crowning, setCrowning] = React.useState<PublicMember | null>(null);
   const [less, setLess] = React.useState<{ m: PublicMember; role: PersonRole } | null>(null);
+  const own = useTenant(org.id).data?.libraries.find((l) => l.role === "owner");
   const self = asking?.subjectId === people.me?.id;
   const sharing = useApiQuery(["member-sharing", org.id, asking?.id ?? null], () => wrap(() => client.memberships.memberSharing(org.id, asking!.id)), { enabled: asking !== null, staleTime: 0 });
   const everyone = members.data?.filter((m) => m.subjectType === "user");
@@ -137,7 +139,7 @@ function Members({ org, mine }: { org: PublicOrganization; mine: PersonRole }) {
         open={asking !== null}
         onOpenChange={(on) => !on && setAsking(null)}
         title={self ? `Leave ${org.name}?` : `Remove ${asking ? people.name(asking.subjectId) : ""}?`}
-        description={<Leaving self={self} sharing={sharing.data} failed={sharing.error !== null} nameOf={people.name} />}
+        description={<Leaving self={self} downloads={own ? `/orgs/${org.slug}/libraries/${own.id}#download` : null} sharing={sharing.data} failed={sharing.error !== null} nameOf={people.name} />}
         confirmLabel={self ? "Leave workspace" : "Remove"}
         onConfirm={async () => {
           const ok = await run(() => client.memberships.removeMember(org.id, asking!.id), self ? `You left ${org.name}` : "Removed");
@@ -170,13 +172,25 @@ function Members({ org, mine }: { org: PublicOrganization; mine: PersonRole }) {
 }
 
 /** What a person's going means, and what it ends. */
-function Leaving({ self, sharing, failed, nameOf }: { self: boolean; sharing: MemberSharing | null; failed: boolean; nameOf: (id: string) => string }) {
+function Leaving({ self, downloads, sharing, failed, nameOf }: { self: boolean; /** Where somebody downloads their own library. */ downloads: string | null; sharing: MemberSharing | null; failed: boolean; nameOf: (id: string) => string }) {
   const [they, their] = self ? ["You", "your"] : ["They", "their"];
   const ends = sharing && [sharing.links ? plural(sharing.links, "link") : null, sharing.ownAlbums ? plural(sharing.ownAlbums, "shared album") : null, sharing.partners ? plural(sharing.partners, "partner") : null].filter(Boolean);
   return (
     <span className="block space-y-2">
       <span className="block">
-        {they} lose access at once, to {their} own photos here too.{self && " Download what you want to keep first."}
+        {they} lose access at once, to {their} own photos here too.{self ? (
+          downloads && (
+            <>
+              {" "}
+              <Link className="font-medium text-foreground underline underline-offset-4" href={downloads}>
+                Download your library first
+              </Link>
+              : it cannot be done afterwards.
+            </>
+          )
+        ) : (
+          " They cannot download anything afterwards, so let them do that first if they want to keep their photos."
+        )}
       </span>
       <span className="block">
         No photo is deleted: {self ? "yours" : "theirs"} stay on this workspace&apos;s storage, and nobody else can open them unless they are shared in a library or an album of somebody else&apos;s.
