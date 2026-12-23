@@ -6,7 +6,7 @@ import { audit } from "./alerts.js";
 import type { Env } from "./env.js";
 import { saveHealth } from "./health.js";
 import { indexer } from "./file-indexer.js";
-import { chooseFolder } from "./home-agent.js";
+import { chooseFolder, HOME_AGENT } from "./home-agent.js";
 import { errorResponse, successResponse } from "./http.js";
 import { wakeKeeper } from "./keeper.js";
 import { overLimit } from "./limits.js";
@@ -103,6 +103,7 @@ export function toWire(r: ConnectionRow, h: HealthRow | null = null, u: Connecti
     label: r.label,
     // Without a name for the account the domain holds a credential ref, which is nobody's to see.
     account: domain.account && !domain.account.startsWith("isc_") ? domain.account : null,
+    ...(r.provider === HOME_AGENT ? { agentId: r.integration_ref } : {}),
     access: oauth ? (domain.access ?? "app") : null,
     rootPath: FOLDER_BY_ID.has(r.provider) ? "" : r.root_path,
     mode: r.mode,

@@ -79,6 +79,8 @@ export interface StorageConnection {
   label: string;
   /** The connected account, where the provider names one. */
   account: string | null;
+  /** A folder at home: the agent it is reached through. */
+  agentId?: string;
   /** `full` also reads files PixelRoll did not create; `app` (or null, for keys) does not. */
   access: string | null;
   rootPath: string;

@@ -50,6 +50,11 @@ export function usePolicies(orgId: string) {
   const { client } = useSession();
   return usePhotosQuery(orgId, ["storage", "policies"], () => client.storagePlacement.policies(orgId));
 }
+/** The computers at home. `every`: asked again after so many ms, for a page that shows whether they are there. */
+export function useAgents(orgId: string, every?: number) {
+  const { client } = useSession();
+  return usePhotosQuery(orgId, ["storage", "agents"], () => client.photos.agents(orgId), every ? { poll: () => every } : {});
+}
 export function useScrubs(orgId: string) {
   const { client } = useSession();
   return usePhotosQuery(orgId, ["storage", "scrubs"], () => client.storagePlacement.scrubs(orgId), { poll: (all) => (all?.some((s) => !s.finishedAt) ? 4000 : false) });

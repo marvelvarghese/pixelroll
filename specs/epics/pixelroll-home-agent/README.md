@@ -9,9 +9,9 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 ## Status
 | Field | Value |
 |-------|-------|
-| Status | Draft |
+| Status | Built; see `IMPLEMENTATION-STATUS.md` |
 | Cluster | **PXG** (PXG0–PXG3) |
-| Owner(s) | `apps/agent` (the agent binary, Go or Rust, decided in the first milestone) · `apps/storage-hub-worker` (agent adapter, AgentSession DO) · `apps/integrations` (`home-agent` manifest) |
+| Owner(s) | `apps/agent` (the agent binary, in Go) · `apps/storage-hub-worker` (agent adapter, AgentSession DO) · `apps/photos-worker` (the model at home, jobs for videos) · `apps/api-edge` (the agent's own routes) |
 | Builds on | `cirrus baseline-vN` and the adapter interface (PXH), AI routing (PXI) and large-video routing (PXU) |
 | Changes | Adds the home agent area described in `design.md`; baseline contexts are reused, not changed. |
 | Decisions locked | (1) Outbound only; no inbound ports. (2) One token per agent, revocable from the console. (3) The agent is user-run software, not platform infrastructure (no containers on our side). |

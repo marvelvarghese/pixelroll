@@ -92,7 +92,10 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
       connection={c}
       manifest={manifest}
       busy={busy}
+      orgId={orgId}
+      slug={slug}
       onSignIn={() => void signIn()}
+      onFolder={async (choice) => (setChecked(null), await run(() => client.photos.reconnect(orgId, id, choice), (x) => `${x.label} is connected again.`)).ok}
       onKeys={async (credentials) => (await run(() => client.photos.reconnect(orgId, id, { credentials }), (x) => `${x.label} is connected again.`)).ok}
     />
   );
@@ -126,8 +129,13 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
       {checked && !problem && <Notice tone={checked.ok ? "success" : "error"}>{checked.text}</Notice>}
       {con.error && <LoadError what="this connection" error={con.error} onRetry={con.reload} stale />}
       {lost && !problem && (
-        <Notice tone="error" live={false} title={`${c.label} no longer lets PixelRoll in`}>
+        <Notice tone="error" live={false} title={c.agentId ? `The agent for ${c.label} was revoked` : `${c.label} no longer lets PixelRoll in`}>
           {manage ? "Reconnect it below. Until then its photos are read from your other connections." : "An owner or admin has to reconnect it. Until then its photos are read from the other connections."}
+        </Notice>
+      )}
+      {c.agentId && !lost && c.breaker !== "closed" && (
+        <Notice tone="warning" title="That computer is not connected">
+          It may be off or asleep. Its copies wait for it, and photos with another copy still open. If it stays away for a week, PixelRoll makes copies elsewhere.
         </Notice>
       )}
       {c.state === "paused" && <Notice>It is paused: nothing new is stored here. Photos already on it can still be opened.</Notice>}

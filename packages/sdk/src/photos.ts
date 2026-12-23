@@ -250,7 +250,7 @@ export class PhotosClient {
    * POST …/storage/connections/:con:reauth: a new credential for the same
    * storage. For keys, fields left out that are not secret stay as they were.
    */
-  reconnect(orgId: string, connectionId: string, input: { credentials: Record<string, string> } | { integrationRef: string }, opts: RequestOptions = {}): Promise<StorageConnection> {
+  reconnect(orgId: string, connectionId: string, input: { credentials: Record<string, string> } | { integrationRef: string } | { agentId: string; folder: string; rootPath?: string }, opts: RequestOptions = {}): Promise<StorageConnection> {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}:reauth`, body: input }, opts);
   }
 

@@ -70,7 +70,7 @@ If you run [Immich's machine-learning container](https://docs.immich.app/guides/
 pixelroll-agent ml set http://192.168.1.20:3003
 ```
 
-and add it in PixelRoll under **AI**, as **Immich machine learning at home**. PixelRoll sends previews of the photos in libraries for which you turn it on. Locked photos are never sent.
+and add it in PixelRoll under **AI → Connect a model**, as **Immich machine learning at home**. PixelRoll sends previews of the photos in libraries for which you turn it on. Locked photos are never sent.
 
 ### Large videos
 
@@ -123,4 +123,4 @@ pixelroll-agent service remove
 
 then run the command it shows, and delete the program and its settings folder. If you cannot get at the computer, choose **Revoke** in **Storage → Agents**: from that moment the agent can do nothing more.
 
-Your folders and the files in them stay as they are. Before you remove an agent for good, move the copies on it elsewhere with **Empty this storage** in PixelRoll, or keep the folder for another agent: pair the new computer and choose **Reconnect** on the storage.
+Your folders and the files in them stay as they are. Before you remove an agent for good, move the copies on it elsewhere: open the storage in PixelRoll and choose **Empty it**. Or keep the folder for another agent: pair the new computer, add the folder there, and choose it under **Reconnect** on the storage's page.

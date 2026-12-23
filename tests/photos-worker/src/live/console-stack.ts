@@ -11,6 +11,7 @@ import { route as policy } from "../../../../apps/policy-worker/src/router";
 import { fakeDrive } from "../../../storage-adapters/src/fakes/drive";
 import { orgUuid, ORG, pass } from "../hub-world";
 import { placementWorld, type Bucket } from "../placement-world";
+import { agentWorld } from "../agent-world";
 import { fakeS3 } from "../../../storage-adapters/src/fakes/s3";
 
 // The whole API for the console, on one port of this machine: the real edge,
@@ -202,6 +203,16 @@ async function large(count: number): Promise<void> {
   ids.push(first);
 }
 
+/** Computers at home, each with a folder in memory. Their agents answer pings by themselves, as sockets do. */
+const homes = await agentWorld(w);
+type Home = Awaited<ReturnType<typeof homes.atHome>>;
+const machines = new Map<string, Home>();
+const agentHere = async (name: string, hello = {}) => {
+  const home = await homes.atHome(name, hello);
+  machines.set(name, home);
+  return home;
+};
+
 if (SCENE === "demo") await demo(Number(process.env.PHOTOS ?? 60));
 if (SCENE === "large") await large(Number(process.env.PHOTOS ?? 50_000));
 
@@ -222,6 +233,14 @@ const acts: Record<string, (b: Record<string, string>) => unknown> = {
   },
   /** What moves copies stops (`transfers`), or all that works by itself (`all`), so that what is under way can be looked at. */
   hold: (b) => void (held = b.what === "all" || b.what === "transfers" ? b.what : null),
+  /** Computers at home: one is paired (`code`, or without asking anybody), comes or leaves. */
+  agent: async (b) => {
+    const known = machines.get(b.name!);
+    if (b.what === "leave") return void (await known!.end.leaves());
+    if (b.what === "come") return void (known!.end = await known!.comes());
+    if (b.code) return (await homes.redeem(b.code)).status;
+    return (await agentHere(b.name!, { ml: b.ml === "true", transcode: b.transcode === "true" })).agentId;
+  },
   /** Time goes by at once. */
   pass: (b) => pass(Number(b.ms)),
   slow: (b) => void (slow.ms = Number(b.ms)),
@@ -318,6 +337,7 @@ createServer((req, res) => {
 // Time passes here as it does outside: alarms ring, and new photos get their thumbnails.
 for (;;) {
   await new Promise((r) => setTimeout(r, 100));
+  for (const m of machines.values()) if (m.end.socket.readyState === 1) m.end.pings();
   await w.run();
   const until = performance.now() + 200;
   for (let rang = 1; rang > 0 && performance.now() < until; await new Promise((r) => setImmediate(r))) {

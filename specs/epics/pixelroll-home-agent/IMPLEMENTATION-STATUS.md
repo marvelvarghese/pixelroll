@@ -4,10 +4,58 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 
 | Milestone | State | PR |
 |---|---|---|
-| PXG0 — the spec | | |
-| PXG1 — Agent and pairing | | |
-| PXG2 — Home storage | | |
-| PXG3 — ML proxy and transcode | | |
+| PXG0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
+| PXG1 — Agent and pairing | Built; not yet on stage | |
+| PXG2 — Home storage | Built; not yet on stage | |
+| PXG3 — ML proxy and transcode | Built; not yet on stage | |
+
+For people: [`docs/home-agent.md`](../../../docs/home-agent.md) says how to install, pair, run and remove the agent.
+
+## As built
+- **PXG-1, the program.** `apps/agent`, in Go: one static file, cross-compiled for seven systems, the same bytes from the same commit. It updates itself only to a newer version whose list of checksums is signed with the key built into it, never to an older one, and its user can switch that off. A build without a key, which is every build today, never updates. The release workflow starts by hand, for the repository's owner on `main`, and publishes nothing unless told to. CI builds and tests the agent only when it changed, on one system.
+- **PXG-2, pairing and the channel.** `POST …/storage/agents:pair` gives a code that works once, for ten minutes; tries are limited to ten a minute by address. The token it is traded for is kept here as a hash, and on the machine in a file only its user can read. The agent opens one WebSocket to a Durable Object of its own, which sleeps while nothing happens. Bytes go in HTTPS requests that the agent makes, joined there to the request that waits for them, so a slow side slows the other down. Work has a time limit, a size limit and at most eight pieces at once. A machine that goes without a word is noticed within 75 seconds, and it comes back by itself, waiting between tries. Revoking ends the channel, the work, and bytes that are on their way, at once.
+- **PXG-3, the console.** Storage → Agents: pair with a code, see what is there and what each offers, rename, revoke after reading what that does to the photos on it. Add storage has "Folder at home", a connection can be moved to another agent, and AI offers the computers that have a machine-learning server.
+- **PXG-4, folders.** On the machine, on SMB (version 2 and up, signed or encrypted) and SFTP (with the server's key confirmed when the folder is added). A path cannot leave its folder, nor can a link lead out of it. A file is written beside its name and renamed when it is whole. A disk that is not there is told from an empty folder (risk PXG-C).
+- **PXG-5, home storage.** Provider `home-agent`, tier cold. It passes the conformance suite that every provider passes. While the machine is away its copies are neither lost nor bad: they count for seven days, then photos get another copy elsewhere until it is back.
+- **PXG-6, a model at home.** Provider `immich-ml-home`, for faces and text: the question goes to the one address its user set, and the address is never told to us. Locked photos are not sent, as with every model.
+- **PXG-7, large videos.** The agent takes the jobs that PXU-9 left waiting, and gives back a picture and a copy of at most 95 MB that plays everywhere, without the place it was filmed. ffmpeg gets fixed arguments, one local file and no network, with limits on time and, on Linux, memory and what it writes.
+
+## How it was tested
+With the agent as a process of its own against the real Workers in Cloudflare's runtime on one machine (`tests/photos-worker/e2e/agent.mjs`):
+
+| What | Against what |
+|---|---|
+| Pairing, revoking, a line that goes dead, a restart | real |
+| Folders: the conformance suite on each kind | a local disk, a real Samba server, a real OpenSSH server |
+| A 2 GB file up and down, the agent killed half way | real; 44 MB of memory at most, no half file, the upload went on |
+| Faces and text | the real Immich machine-learning container, v4.0.1, and a stand-in for its failures |
+| A 2.2 GB video, the agent killed half way | real ffmpeg; the video was generated |
+| The console | a real browser, axe on every page; the agents there are in memory |
+
+An independent review of the code looked for ways around its promises. What it found was put right, each with a test: an unplugged disk could look empty for five seconds, bytes on their way outlived a revoked agent, an agent could send more than it was asked for, a full disk used up every video's tries, and a kill during an overwrite on SMB could leave a file without its name.
+
+## Not verified
+- **macOS and Windows.** The programs compile and are vetted; nobody ran them. Neither did anyone run the start-up files for launchd and the Task Scheduler.
+- **A real update.** Signing, checking and swapping are tested with a throwaway key, not between two published releases.
+- **A real home.** No NAS, no Wi-Fi, no months of running.
+
+## Open for the owner
+- **The signing key.** Make it as `apps/agent/docs/runbook.md` says, keep it offline, and put it in the `agent-release` environment. Until then updates are off.
+- **The first release**, by starting the workflow with `publish`. Until then people build the program themselves.
+- **Certificates.** macOS and Windows warn about a program from an unknown developer. Apple's and Microsoft's certificates cost money.
 
 ## Departures from the design
-None yet.
+- **The channel carries words, not bytes.** The design had `read` and `write` in it. A WebSocket through a Durable Object has no way to say "slow down", and a message has a size limit.
+- **A WebSocket only,** no long-poll beside it. HTTPS on port 443 is what a home network lets out.
+- **The Durable Object decides whether a token is good,** and the database is for people to look at. Revoking then needs no cache to run out.
+- **A place on the agent is a folder's name,** never a path. What is behind it is known on the machine alone.
+- **Videos are asked for, not sent.** The agent polls for jobs (PXU-9) while its channel is open. A job is a lease of fifteen minutes; an agent that is gone loses it.
+- **Only `/predict`** of the machine-learning server is reached, and only for faces and text. Captions need another kind of model.
+- **ffmpeg has no limit on memory or file size on macOS and Windows,** where there is no simple one; the limit on time holds.
+
+## Known limits
+- A photo that waited for a model at home may go on up to three hours after the machine is back, unless somebody presses the check button beside the model.
+- An SMB server resolves links by its own settings; one that hides them from its clients hides them from the agent.
+- Without POSIX rename (SMB, some SFTP servers), a file that is replaced steps aside for a moment. If the agent is killed just then, the old file gets its name back the next time anyone looks.
+- When a backup at home is away for more than a week and there is no spare, the photo is shown as short of a copy: the other connections already hold theirs.
+- An unmounted read-only folder that is not empty underneath cannot be told from the real one.
