@@ -57,6 +57,8 @@ export const REPAIR_REASONS: Record<RepairReason, { label: string; help: string;
   copy_wanted: { label: "Waiting for another copy", help: "Photos are copied a few at a time.", needsYou: false },
   thumbnails: { label: "Only a thumbnail lacks a copy", help: "The photos themselves are safe.", needsYou: false },
   copy_moving: { label: "A copy is moving", help: "The old one goes once the new one has been checked.", needsYou: false },
+  lock_wanted: { label: "Waiting to be locked", help: "Trial only.", needsYou: false },
+  shards_wanted: { label: "Waiting to be cut into pieces", help: "Trial only.", needsYou: false },
   check: { label: "About to be looked at", help: "They changed, and may need another copy.", needsYou: false },
 };
 export const REASON_ORDER = Object.keys(REPAIR_REASONS) as RepairReason[];

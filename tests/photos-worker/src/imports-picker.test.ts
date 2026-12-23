@@ -4,6 +4,7 @@ import { LIMITS } from "@photos-worker/imports/bring";
 import { movie } from "../../media/src/build";
 import { d1 } from "./d1-sqlite";
 import { errorCode, pass, restoreGlobals } from "./hub-world";
+import { FILES, google, googlePhotos } from "./google-picker";
 import { importsWorld, shot } from "./imports-world";
 
 // Choosing in Google Photos, from the sign-in to the photos: the real custody
@@ -14,22 +15,10 @@ afterEach(() => {
   LIMITS.small = small;
   restoreGlobals();
 });
-const FILES = "lh3.googleusercontent.com";
-
-interface Theirs {
-  id: string;
-  name: string;
-  body: Uint8Array;
-  video?: boolean;
-  status?: string;
-  created?: string;
-  base?: string;
-}
-
 async function world(over: { configured?: boolean } = {}) {
   const w = await importsWorld();
   await w.bucket("a", "primary");
-  const g = { chosen: false, gone: false, revoked: false, items: [] as Theirs[], page: 100, sentTo: new Set<string>(), sessions: [] as string[], ended: [] as string[], hop: false, ranges: true };
+  const g = googlePhotos();
   const platform = d1({ version: 1, migrations: [{ id: "200", path: "200_integrations_storage_credentials/up.sql" }, { id: "210", path: "210_integrations_storage_grants/up.sql" }].map((m) => ({ ...m, context: "integrations", checksum: "", description: "" })) } as never);
   const env = { ENVIRONMENT: "t", PLATFORM_DB: platform, STORAGE_CREDENTIALS_KEY: "ab".repeat(32), PUBLIC_API_URL: "https://api.test", CONSOLE_URL: "https://console.test", ...(over.configured === false ? {} : { GOOGLE_PHOTOS_CLIENT_ID: "id", GOOGLE_PHOTOS_CLIENT_SECRET: "secret" }) } as never;
   const storage = w.env.INTEGRATIONS_WORKER as Fetcher;
@@ -44,39 +33,7 @@ async function world(over: { configured?: boolean } = {}) {
     },
   };
   const buckets = globalThis.fetch;
-  globalThis.fetch = (async (u: string, init?: RequestInit) => {
-    const url = new URL(u);
-    const h = new Headers(init?.headers);
-    if (h.get("authorization")?.includes("ya29")) g.sentTo.add(url.host);
-    if (url.host === "oauth2.googleapis.com") {
-      if (g.revoked) return Response.json({ error: "invalid_grant" }, { status: 400 });
-      return Response.json({ access_token: "ya29", refresh_token: "1//refresh", expires_in: 3600, scope: "https://www.googleapis.com/auth/photospicker.mediaitems.readonly openid email", id_token: `x.${btoa(JSON.stringify({ email: "ann@example.com" }))}.x` });
-    }
-    if (url.host === "photospicker.googleapis.com") {
-      if (h.get("authorization") !== "Bearer ya29") return Response.json({}, { status: 401 });
-      const [, , what, id] = url.pathname.split("/");
-      if (g.gone && (id || what === "mediaItems")) return Response.json({ error: { status: "NOT_FOUND" } }, { status: 404 });
-      const session = (x: string) => ({ id: x, pickerUri: `https://photos.google.com/picker/${x}`, mediaItemsSet: g.chosen, ...(g.chosen ? {} : { pollingConfig: { pollInterval: "5.5s", timeoutIn: "1800s" } }) });
-      if (what === "sessions" && init?.method === "POST") return g.sessions.push("s-1"), Response.json(session("s-1"));
-      if (what === "sessions" && init?.method === "DELETE") return g.ended.push(id!), Response.json({});
-      if (what === "sessions") return Response.json(session(id!));
-      if (!g.chosen) return Response.json({ error: { status: "FAILED_PRECONDITION" } }, { status: 400 });
-      const at = Number(url.searchParams.get("pageToken") ?? 0);
-      const items = g.items.slice(at, at + g.page).map((i) => ({ id: i.id, createTime: i.created ?? "2019-03-02T08:00:00Z", type: i.video ? "VIDEO" : "PHOTO", mediaFile: { baseUrl: i.base ?? `https://${FILES}/${i.id}`, mimeType: i.video ? "video/quicktime" : "image/jpeg", filename: i.name, mediaFileMetadata: i.video ? { videoMetadata: { fps: 30, processingStatus: i.status ?? "READY" } } : {} } }));
-      return Response.json({ mediaItems: items, ...(at + g.page < g.items.length ? { nextPageToken: String(at + g.page) } : {}) });
-    }
-    if (url.host === FILES) {
-      if (h.get("authorization") !== "Bearer ya29") return new Response(null, { status: 403 });
-      if (g.hop && !url.pathname.startsWith("/hop")) return new Response(null, { status: 302, headers: { location: `/hop${url.pathname}` } });
-      const [id, how] = url.pathname.replace("/hop", "").slice(1).split("=");
-      const i = g.items.find((x) => x.id === id);
-      if (!i || how !== (i.video ? "dv" : "d")) return new Response(null, { status: 404 });
-      const r = g.ranges ? /^bytes=(\d+)-(\d+)$/.exec(h.get("range") ?? "") : null;
-      const body = r ? i.body.slice(Number(r[1]), Number(r[2]) + 1) : i.body;
-      return new Response(body as BodyInit, { status: r ? 206 : 200, headers: { "content-length": String(body.byteLength) } });
-    }
-    return buckets(u, init);
-  }) as typeof fetch;
+  globalThis.fetch = (async (u: string, init?: RequestInit) => (await google(g, u, init)) ?? buckets(u, init)) as typeof fetch;
 
   const connect = (actor = "usr_owner") => w.photos("/imports:connect", { method: "POST", body: JSON.stringify({ returnTo: "/orgs/x/import" }), actor });
   /** Signs in as someone and comes back with what the console gets. */
