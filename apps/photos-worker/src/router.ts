@@ -170,7 +170,7 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
     [FOLDERS_RE, ["GET"], (m) => handleFolders(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [TRASH_ACT_RE, ["POST"], (m) => handleTrashAct(request, env, wait, m[1]!, m[2]!, actor.id, requestId)],
     [TRASH_RE, ["GET"], (m) => handleTrash(request, env, m[1]!, actor.id, requestId)],
-    [TRASH_ALL_RE, ["POST"], (m) => handleTrashAll(env, wait, m[1]!, m[2]!, actor.id, requestId)],
+    [TRASH_ALL_RE, ["POST"], (m) => handleTrashAll(request, env, wait, m[1]!, m[2]!, actor.id, requestId)],
     [PLAN_RE, ["POST"], (m) => handlePlan(request, env, m[1]!, actor.id, requestId)],
     [ARCHIVE_RE, ["POST"], (m) => handleArchive(request, env, m[1]!, actor.id, requestId)],
     [INSPECT_RE, ["POST"], () => handleInspect(request, env, requestId)],
