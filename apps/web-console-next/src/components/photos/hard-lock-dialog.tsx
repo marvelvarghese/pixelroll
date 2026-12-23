@@ -1,14 +1,14 @@
 "use client";
 
 import * as React from "react";
-import type { StoragePool } from "@saas/contracts/placement";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { dayHere } from "./describe";
-import type { HardLock } from "./policy";
-import { plural } from "./storage";
+import { ruleText, type HardLock } from "./policy";
+import { usePolicyNames } from "./policy-names";
 
 /** The question before photos are locked in a way nobody can take back. */
-export function HardLockDialog({ locks, pools, onClose, onConfirm }: { /** Null while nothing is asked. */ locks: HardLock[] | null; pools: StoragePool[]; onClose: () => void; onConfirm: () => void | Promise<void> }) {
+export function HardLockDialog({ orgId, locks, onClose, onConfirm }: { orgId: string; /** Null while nothing is asked. */ locks: HardLock[] | null; onClose: () => void; onConfirm: () => void | Promise<void> }) {
+  const names = usePolicyNames(orgId);
   return (
     <ConfirmDialog
       open={locks !== null}
@@ -18,10 +18,10 @@ export function HardLockDialog({ locks, pools, onClose, onConfirm }: { /** Null 
         <span className="block space-y-2">
           {(locks ?? []).map((l, x) => (
             <span key={x} className="block">
-              The copies in {pools.find((p) => p.id === l.pool)?.name ?? "that pool"} are locked for {plural(l.days, "day")}. One that is locked today cannot be deleted before {dayHere(new Date(Date.now() + l.days * 86_400_000).toISOString())}.
+              {ruleText(l, names)} One that is locked today cannot be deleted before {dayHere(new Date(Date.now() + l.lock.days * 86_400_000).toISOString())}.
             </span>
           ))}
-          <span className="block">This is also for photos you have already. Nobody can take this back, you and PixelRoll included, and deleting the policy does not end it. The space has to be paid for until then, for photos you delete too.</span>
+          <span className="block">This is also for photos you have already. The first rule that fits a photo decides. You and PixelRoll included, nobody can end a lock, and deleting the policy does not end it. The space has to be paid for until then, for photos you delete too.</span>
         </span>
       }
       confirmLabel="Lock them"

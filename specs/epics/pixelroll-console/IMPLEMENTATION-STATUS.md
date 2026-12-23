@@ -19,13 +19,13 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **A shared link** (`/share`) opens without an account. Its secret stays in the part of the address after `#`, which browsers do not send.
 - **People.** Owners and admins make a link that lets in one person, once, for 7 days. The person sees the workspace, their role and the account they are in before they say yes. Someone in more than one workspace goes between them in the sidebar. Removing someone, or leaving, says first what ends; it ends at once and deletes no photo.
 - **Uploads** go on while one moves between pages, three at a time, and say what happened to each file. A file over 32 MB goes in pieces through `packages/upload-client`, straight to the storage where that lets a web page in. One that was cut off is listed above the timeline: the person chooses the file again, as a page may not open it by itself, and it goes on from where it was. Giving one up leaves nothing on the storage.
-- **Locks and pieces** are part of a policy's rule. A lock says who can take it off and until when it holds; one that nobody can take off is saved only after a second yes, also when its rule changes in any way. A photo says until when it is locked, and so does the dialog that deletes it.
-- **Encrypted libraries.** A person makes one on a page of its own: told first that there is no reset, then shown the recovery key, which has to be typed back. Photos are encrypted in the browser, with their name, camera and place, and a small picture made there. The passphrase or the recovery key opens the library for as long as the tab is open. Keys are only in the page's memory; what the browser keeps is the key's id. By that id a server that says the library is not encrypted any more, or names another key, is not believed: nothing is sent until the owner says so.
+- **Locks and pieces** are part of a policy's rule. A lock says who can take it off and until when it holds; one that nobody can take off comes only after a second yes. That is asked whenever more photos could reach it: when any rule, their order or the default changes, when a library is given the policy, and when the lock's pool changes. A photo says until when it is locked, and so does the dialog that deletes it.
+- **Encrypted libraries.** A person makes one on a page of its own: told first that there is no reset, then shown the recovery key, which has to be typed back. Photos are encrypted in the browser, with their name, camera and place, and a small picture made there. The passphrase or the recovery key opens the library for as long as the tab is open. Keys are only in the page's memory; what the browser keeps is the key's id. By that id a server that says the library is not encrypted any more, or names another key, is not believed: nothing is sent until the owner says so. Whoever has used an encrypted library in this browser is asked once for each library that is not encrypted before anything goes there. New ones are offered only where the server says so, which it does not on stage and prod until somebody from outside has reviewed the encryption.
 - **Camera folders** are set up on a connection's page, for videos the Immich app cannot send.
 
 ## How it was tested
 - Unit tests in `tests/web-console-next/src`, and for the Workers in `tests/{membership-worker,api-edge,policy-engine,db,config-worker}`.
-- **In a browser**, `tests/web-console-next/browser`: 66 tests on a production build of the console against the real edge, membership, photos and storage Workers on SQLite, with S3 servers in memory. They cover storage, libraries, photos, sharing, people and uploads; each list page empty, loading, failing, partly failing and without permission; and axe on every new page, light and dark, wide and at phone width, with no fault of any severity. How to run them is in `tests/web-console-next/docs/runbook.md`.
+- **In a browser**, `tests/web-console-next/browser`: 72 tests on a production build of the console against the real edge, membership, photos and storage Workers on SQLite, with S3 servers in memory. They cover storage, libraries, photos, sharing, people and uploads; each list page empty, loading, failing, partly failing and without permission; and axe on every new page, light and dark, wide and at phone width, with no fault of any severity. How to run them is in `tests/web-console-next/docs/runbook.md`.
 - **50,000 photos**, production build, headless Chromium: a frame took 17 ms in the middle and none over 50 ms while scrolling; with the processor slowed four times, 16 to 23 ms. A jump across nine years reads one page, in 0.2 to 1 second.
 - Every page was looked at in light and dark, wide and at phone width.
 
@@ -57,6 +57,19 @@ Two readers who had not written it, one for who can see and do what and one for 
 - **Cancelled uploads went on**, and an album that did not take its photos said so for one of them only.
 - **Numbers that could not be counted** were shown as 0. The API now answers null, and the pages say that it could not be checked.
 - **Late answers** could reopen the viewer, bring back a selection, or post a comment on the next photo.
+
+A third reader went through the encryption and the locks (PXC-13). Fixed, with tests unless it says otherwise:
+
+- **Photos dropped on an encrypted library one may only look at went to one's own, not encrypted.** Now they go nowhere. Where some libraries are encrypted and some are not, the person says which.
+- **A permanent lock could reach more photos without a question**, by moving or removing another rule, the default, a library's policy or a pool. The console also told the server "accepted" without having asked.
+- **An encrypted library shown by the server under another id** took photos in the clear. So did one whose mark the browser had lost while its key was open.
+- **Photos that are not encrypted, in a library that is,** looked like the others. They are marked now. No picture is shown as a kind of file that could carry a script.
+- **The server could have a thumbnail encrypted for another photo** than the one that was sent. The SDK refuses that answer.
+- **The recovery key could be "typed back" from the page itself.** It is hidden while it is typed. A lost answer no longer leads to a second library with the same key (read, not tested).
+- **Signing out in one tab** left the library open in the others, and logging out from the menus did not end the session on the server (the latter not tested).
+- **Locking a library** did not stop what was being uploaded to it, and cancelling left the photo there.
+
+Not done: a Content-Security-Policy for the console, which would limit what a script could do if one ever got in.
 
 The password of a shared link opened a pass that stood in the address of its videos and downloads. Now each of those has a ticket for that one file, good for minutes (PXA-7), and the pass goes in a header only. The link's own key is in those addresses still; the page sends no referrer.
 

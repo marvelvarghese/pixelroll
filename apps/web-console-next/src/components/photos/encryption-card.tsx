@@ -56,7 +56,7 @@ export function WhatIsKnown() {
     <details className="text-sm">
       <summary className="cursor-pointer font-medium">What PixelRoll still knows, and what does not work</summary>
       <div className="mt-2 space-y-2 text-muted-foreground">
-        <p>PixelRoll knows that there is a photo, when it was taken, whether it is a video, its size, and what you do with it here: albums, tags, favourites, and any title, date or place you type in yourself.</p>
+        <p>PixelRoll knows the library’s name, who is in it, and that there is a photo: who added it, when it was taken, whether it is a video and how long, its size in bytes and in pixels, and whether the same file was added twice. It also knows what you do with it here: albums, tags, favourites, and any title, description, date or place you type in yourself.</p>
         <p>It does not know the picture, its name, its camera or its place. So search by those, the map, memories of a place and AI do not work for these photos. Nor do shared links and the Immich app, as whoever opens those has no key.</p>
         <p>Files can be up to 95 MB. For videos, RAW files and HEIC photos most browsers cannot make a small picture, so these show as an icon.</p>
         <p>Whoever you let into the library needs the passphrase from you. Taking them out again does not take back what they know.</p>

@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 export function Topbar() {
-  const { token, target, isLocked, setToken } = useSession();
+  const { token, target, isLocked, signOut } = useSession();
   const palette = usePalette();
   const router = useRouter();
   const { theme, setTheme } = useTheme();
@@ -97,7 +97,7 @@ export function Topbar() {
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() => {
-                  setToken(null);
+                  signOut();
                   router.push("/login");
                 }}
               >

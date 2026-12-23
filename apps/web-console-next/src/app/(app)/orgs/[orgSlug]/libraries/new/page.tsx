@@ -16,7 +16,7 @@ import { WhatIsKnown } from "@/components/photos/encryption-card";
 import { ChoiceCards, Field, Notice, PageHeader } from "@/components/photos/page-parts";
 import { photosErrorMessage } from "@/components/photos/photos";
 import { saveBlob } from "@/components/photos/save-file";
-import { offersEncryption } from "@/components/photos/encryption";
+import { offersEncryption, sayPlain } from "@/components/photos/encryption";
 import { photosKeys, useTenant } from "@/components/photos/storage-data";
 import { encryptionProblem, usePassphrase } from "@/components/photos/unlock";
 import { useVault } from "@/components/photos/vault";
@@ -55,6 +55,8 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
   const [made, setMade] = React.useState<Made | null>(null);
   const [typed, setTyped] = React.useState("");
   const [wrong, setWrong] = React.useState<string | null>(null);
+  // The key is not on the page while it is typed, or typing it would prove nothing.
+  const [checking, setChecking] = React.useState(false);
   const [understood, setUnderstood] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
@@ -62,9 +64,27 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
   useUnsavedChangesGuard(made !== null && !done);
   const list = `/orgs/${slug}/libraries`;
 
+  // An answer was lost, so the library may be there: it is known by its key.
+  const unsure = React.useRef(false);
   const create = async (more: { encryption: LibraryEncryption; recoveryKeySaved: true } | null): Promise<PhotosLibrary | null> => {
     setProblem(null);
+    const look = async (): Promise<PhotosLibrary | null> => {
+      const now = await wrap(() => client.photos.current(orgId));
+      unsure.current = !now.ok;
+      return (now.ok && now.data.libraries.find((l) => l.encryption?.keyId === more?.encryption.keyId)) || null;
+    };
+    const lost = () => (setProblem("PixelRoll could not be reached, so it is not known whether the library was made. Try again: if it was, you are taken to it."), null);
+    if (more && unsure.current) {
+      const there = await look();
+      if (there) return there;
+      if (unsure.current) return lost();
+    }
     const r = await wrap(() => client.photos.createLibrary(orgId, { name: name.trim(), ...(more ?? {}) }));
+    if (!r.ok && more && r.error.code === "network_error") {
+      const there = await look();
+      if (there) return there;
+      if (unsure.current) return lost();
+    }
     if (!r.ok) {
       setProblem(r.error.code === "feature_off" ? "This PixelRoll does not offer encrypted libraries." : r.error.code === "quota_exceeded" ? "You have as many libraries as one person can have." : photosErrorMessage(r.error.code, "The library was not made. Try again in a moment."));
       return null;
@@ -85,7 +105,10 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
     setBusy(true);
     if (kind === "plain") {
       const library = await create(null);
-      if (library) await leave(library);
+      if (library) {
+        sayPlain(library.id);
+        await leave(library);
+      }
     } else {
       try {
         const key = await newLibraryKey();
@@ -105,7 +128,7 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
     try {
       await openWithRecoveryKey(typed, made.kept);
     } catch (err) {
-      return setWrong(encryptionProblem(err) ?? "That is not the recovery key above.");
+      return setWrong(encryptionProblem(err) ?? "That is not this library’s recovery key.");
     }
     if (!understood) return;
     setBusy(true);
@@ -125,10 +148,10 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
         <Notice tone="warning" title="There is no reset">
           If you lose both the passphrase and this key, your photos are gone. PixelRoll cannot open them, and neither can the services they are stored on.
         </Notice>
-        <Card id="recovery">
+        {!checking && <Card id="recovery">
           <CardHeader>
             <CardTitle>Recovery key for {name.trim()}</CardTitle>
-            <CardDescription>It opens the library when the passphrase is forgotten, also without PixelRoll. Whoever finds it can see every photo, so keep it where you keep your passport. It is shown only now.</CardDescription>
+            <CardDescription>It opens the library when the passphrase is forgotten, also without PixelRoll. Whoever finds it can see every photo, so keep it where you keep your passport. It is shown only now, and you type it in next.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <p data-testid="recovery-key" className="select-all break-words rounded-md border bg-muted/50 p-4 font-mono text-sm leading-7">
@@ -143,9 +166,12 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
               </Button>
               <CopyButton value={made.recovery} label="Copy" />
             </div>
+            <Button type="button" className="print:hidden" onClick={() => (setTyped(""), setWrong(null), setChecking(true))}>
+              I have saved it
+            </Button>
           </CardContent>
-        </Card>
-        <form noValidate className="space-y-5 print:hidden" onSubmit={(e) => void finish(e)}>
+        </Card>}
+        {checking && <form noValidate className="space-y-5 print:hidden" onSubmit={(e) => void finish(e)}>
           <Field id="recovery-again" label="Type it from what you saved" error={wrong ?? undefined} hint="This makes sure that your copy is right. Capitals and dashes do not matter.">
             {(p) => <Textarea {...p} rows={3} autoComplete="off" spellCheck={false} className="font-mono" value={typed} onChange={(e) => setTyped(e.target.value)} />}
           </Field>
@@ -156,10 +182,15 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
             </label>
           </div>
           {problem && <Notice tone="error">{problem}</Notice>}
-          <Button type="submit" loading={busy} disabled={!understood || !typed.trim()}>
-            Make the library
-          </Button>
-        </form>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" loading={busy} disabled={!understood || !typed.trim()}>
+              Make the library
+            </Button>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => (setTyped(""), setChecking(false))}>
+              Show the key again
+            </Button>
+          </div>
+        </form>}
       </div>
     );
   }

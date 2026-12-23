@@ -195,13 +195,13 @@ export function ruleText(rule: PolicyRule, names: Names): string {
   const what = said.length ? said.join(", ") : "every photo";
   const copies = rule.copies.map((c, i) => `${c.count}${i === 0 ? ` ${c.count === 1 ? "copy" : "copies"}` : ""} in ${names.pool(c.pool)}`).join(", ");
   const pieces = rule.erasure ? `pieces in ${names.pool(rule.erasure.pool)}, any ${rule.erasure.k} of ${rule.erasure.k + rule.erasure.m} enough` : "";
-  const lock = rule.lock ? `. The copy in ${names.pool(rule.lock.pool)} is locked for ${rule.lock.days === 1 ? "1 day" : `${rule.lock.days.toLocaleString("en-US")} days`}` : "";
+  const lock = rule.lock ? `. The copy in ${names.pool(rule.lock.pool)} is locked for ${rule.lock.days === 1 ? "1 day" : `${rule.lock.days.toLocaleString("en-US")} days`}${rule.lock.mode === "compliance" ? ", and nobody can take that back" : ""}` : "";
   return `${what.charAt(0).toUpperCase()}${what.slice(1)}: ${[copies, pieces].filter(Boolean).join("; ")}${lock}.`;
 }
 
-export type HardLock = NonNullable<PolicyRule["lock"]>;
-/** The locks nobody can take off that these rules set. */
-export const hardLocks = (rules: PolicyRule[]): HardLock[] => rules.flatMap((r) => (r.lock?.mode === "compliance" ? [r.lock] : []));
+export type HardLock = PolicyRule & { lock: NonNullable<PolicyRule["lock"]> };
+/** The rules with a lock nobody can take off. */
+export const hardLocks = (rules: PolicyRule[]): HardLock[] => rules.filter((r): r is HardLock => r.lock?.mode === "compliance");
 
 /**
  * The locks a person says yes to before a policy is saved. The first rule that
@@ -213,7 +213,7 @@ export const locksToAccept = (now: { rules: PolicyRule[]; isDefault: boolean }, 
 
 /** The locks nobody can take off whose copies a changed pool would put somewhere else. */
 export const locksOfPool = (policies: { rules: PolicyRule[] }[], pool: StoragePool, next: { strategy: string; connectionIds: string[] }): HardLock[] =>
-  next.strategy === pool.strategy && [...next.connectionIds].sort().join() === [...pool.connectionIds].sort().join() ? [] : policies.flatMap((p) => hardLocks(p.rules)).filter((l) => l.pool === pool.id);
+  next.strategy === pool.strategy && [...next.connectionIds].sort().join() === [...pool.connectionIds].sort().join() ? [] : policies.flatMap((p) => hardLocks(p.rules)).filter((r) => r.lock.pool === pool.id);
 
 export interface Preset {
   id: "one" | "two" | "three";

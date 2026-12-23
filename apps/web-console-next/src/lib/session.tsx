@@ -37,6 +37,8 @@ interface SessionCtx {
   target: ApiTarget;
   token: string | null;
   setToken: (t: string | null) => void;
+  /** Ends the session here and on the server, whether or not that answers. */
+  signOut: () => void;
   setTarget: (t: ApiTarget) => void;
   availableTargets: ApiTarget[];
   isLocked: boolean;
@@ -77,6 +79,25 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const signOut = React.useCallback(() => {
+    if (token) void client.auth.logout().catch(() => undefined);
+    setToken(null);
+  }, [client, token, setToken]);
+
+  // Signed out in another tab, or somebody else signed in there: so it is here.
+  React.useEffect(() => {
+    const follow = (e: StorageEvent) => {
+      if (e.key !== tokenKey() && e.key !== null) return;
+      const now = readStoredToken();
+      if (now === token) return;
+      setTokenState(now);
+      // What this page has read is the other person's.
+      if (now && token) window.location.reload();
+    };
+    window.addEventListener("storage", follow);
+    return () => window.removeEventListener("storage", follow);
+  }, [token]);
+
   const setTarget = React.useCallback((t: ApiTarget) => {
     setTargetState(t);
     if (typeof window !== "undefined") {
@@ -94,12 +115,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       target,
       token,
       setToken,
+      signOut,
       setTarget,
       availableTargets: apiTargets(),
       isLocked: isLocked(),
       deployEnv: deployEnv(),
     }),
-    [client, target, token, setToken, setTarget],
+    [client, target, token, setToken, signOut, setTarget],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

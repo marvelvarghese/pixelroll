@@ -7,10 +7,11 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { plainUnsaid, sayPlain } from "./encryption";
 import { formatBytes, photosErrorMessage, UPLOAD_TYPES } from "./photos";
 import { plural } from "./storage";
-import { usePhotosQuery } from "./storage-data";
-import { useUploadsHere } from "./uploads";
+import { usePhotosQuery, useTenant } from "./storage-data";
+import { PlainDialog, useUploadsHere } from "./uploads";
 
 /**
  * Large files that were cut off, by a closed tab or a lost line. A page may not
@@ -33,6 +34,8 @@ export function UnfinishedUploads({ orgId }: { orgId: string }) {
   const input = React.useRef<HTMLInputElement>(null);
   const [wanted, setWanted] = React.useState<PhotoUpload | null>(null);
   const [asking, setAsking] = React.useState<PhotoUpload | null>(null);
+  const libraries = useTenant(orgId).data?.libraries;
+  const [plain, setPlain] = React.useState<{ file: File; libraryId: string } | null>(null);
   const left = all.data?.filter((u) => !going.has(u.id)) ?? [];
   if (left.length === 0) return null;
 
@@ -40,6 +43,7 @@ export function UnfinishedUploads({ orgId }: { orgId: string }) {
     if (!file || !wanted) return;
     // Another file would start from nothing, and leave this one where it is.
     if (file.size !== wanted.sizeBytes) return toast({ kind: "warning", title: "That is another file", description: `Choose ${wanted.filename ?? "the same file"}, ${formatBytes(wanted.sizeBytes)}.` });
+    if (plainUnsaid(wanted.libraryId)) return setPlain({ file, libraryId: wanted.libraryId });
     add([file], { orgId, libraryId: wanted.libraryId });
   };
   return (
@@ -84,6 +88,15 @@ export function UnfinishedUploads({ orgId }: { orgId: string }) {
         onChange={(e) => {
           take(e.target.files?.[0]);
           e.target.value = "";
+        }}
+      />
+      <PlainDialog
+        name={plain ? (libraries?.find((l) => l.id === plain.libraryId)?.name ?? "A library you cannot see") : null}
+        onClose={() => setPlain(null)}
+        onYes={() => {
+          if (!plain) return;
+          sayPlain(plain.libraryId);
+          add([plain.file], { orgId, libraryId: plain.libraryId });
         }}
       />
       <ConfirmDialog

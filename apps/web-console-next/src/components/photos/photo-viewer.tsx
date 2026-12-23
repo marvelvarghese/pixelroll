@@ -15,7 +15,7 @@ import { step, type GridPlace } from "./grid-layout";
 import { LoadError } from "./page-parts";
 import { PhotoDetails } from "./photo-details";
 import { useSource } from "./photo-grid";
-import { safeType } from "./encryption";
+import { isBare, safeType } from "./encryption";
 import { PhotoImage, pictureOf } from "./photo-image";
 import { ACT_LABEL, actsFor, type PhotoAct, type PhotoView } from "./photo-rules";
 import type { PhotoSource } from "./photo-source";
@@ -140,6 +140,7 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
                   "Photo"
                 )}
               </DialogPrimitive.Title>
+              {opened && isBare(opened) && <p className="truncate text-xs text-warning-text">Not encrypted, though its library is</p>}
               {(sealed?.name || opened?.originalName) && <p className="hidden truncate text-xs text-muted-foreground sm:block">{sealed?.name ?? opened?.originalName}</p>}
             </div>
             {opened && !isVideo && opened.motion && <Bar label={moving ? "Stop" : "Play the live photo"} onClick={() => setMoving(!moving)} icon={moving ? Square : Play} />}

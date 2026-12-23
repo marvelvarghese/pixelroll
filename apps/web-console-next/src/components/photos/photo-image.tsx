@@ -4,7 +4,7 @@ import * as React from "react";
 import { ImageOff, Lock } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
-import { LockedError, openFile } from "./encryption";
+import { asPicture, LockedError, openFile } from "./encryption";
 import { pictures } from "./picture-memory";
 import { useVault } from "./vault";
 
@@ -44,9 +44,9 @@ export function PhotoImage({ orgId, assetId, part = "thumbnail", alt, className,
       pictures.want(
         key,
         async (signal) => {
-          if (from) return from.load(assetId, part, signal);
+          if (from) return asPicture(await from.load(assetId, part, signal));
           try {
-            return await openFile(await client.photos.file(orgId, assetId, part, { signal, version }), part, (id) => byId.current(id), fileId);
+            return asPicture(await openFile(await client.photos.file(orgId, assetId, part, { signal, version }), part, (id) => byId.current(id), fileId));
           } catch (e) {
             if (e instanceof LockedError) setLocked(key);
             throw e;

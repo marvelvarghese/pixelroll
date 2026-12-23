@@ -155,7 +155,7 @@ test("a lock nobody can take off asks first, and is then on the photos; pieces s
   assert.deepEqual(await faults(page), []);
   await page.getByRole("button", { name: "Save" }).click();
   const ask = page.getByRole("dialog", { name: "Lock photos so that nobody can delete them?" });
-  await ask.getByText(/are locked for 2 days/).waitFor();
+  await ask.getByText(/is locked for 2 days/).waitFor();
   await ask.getByRole("button", { name: "Cancel" }).click();
   assert.equal((await api("/storage/policies"))[0].version, policy.version, "nothing is locked without a yes");
   await page.getByRole("button", { name: "Save" }).click();
@@ -173,7 +173,7 @@ test("a lock nobody can take off asks first, and is then on the photos; pieces s
   assert.ok(same.rules.length > 1);
   await page.getByRole("button", { name: "Remove rule 1" }).click();
   await page.getByRole("button", { name: "Save" }).click();
-  await ask.getByText(/are locked for 2 days/).waitFor();
+  await ask.getByText(/is locked for 2 days/).waitFor();
   await ask.getByRole("button", { name: "Cancel" }).click();
   assert.deepEqual((await api("/storage/policies"))[0], same);
   await page.reload();
@@ -214,7 +214,7 @@ test("the ways around a policy that bring photos to such a lock ask too", async 
   const ask = page.getByRole("dialog", { name: "Lock photos so that nobody can delete them?" });
   await page.goto(`${AT}/libraries/${(await mine()).id}`);
   await choose(page, "Policy", locked.name);
-  await ask.getByText(/are locked for 2 days/).waitFor();
+  await ask.getByText(/is locked for 2 days/).waitFor();
   await settle(page);
   assert.deepEqual(await faults(page), []);
   await ask.getByRole("button", { name: "Cancel" }).click();

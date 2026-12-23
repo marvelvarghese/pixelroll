@@ -105,7 +105,7 @@ describe("locks and pieces", () => {
   it("a lock nobody can take off is asked about whenever other photos could get it", () => {
     const [hard, other]: PolicyRule[] = [locked(30), { match: { kind: "video" }, copies: [{ pool: POOLS[1]!, count: 1 }] }];
     const was = { rules: [other!, hard!], isDefault: false };
-    expect(locksToAccept({ rules: [hard!], isDefault: false }, null)).toEqual([hard!.lock]);
+    expect(locksToAccept({ rules: [hard!], isDefault: false }, null)).toEqual([hard!]);
     expect(locksToAccept(was, was)).toEqual([]);
     const asked = (rules: PolicyRule[], isDefault = false) => locksToAccept({ rules, isDefault }, was).length;
     expect(asked([other!, locked(31)])).toBe(1);
@@ -128,7 +128,8 @@ describe("locks and pieces", () => {
 
   it("are said in the sentence", () => {
     const names = { pool: (id: string) => (id === POOLS[0] ? "Ours" : "Off site"), album: () => "", person: () => "" };
-    expect(ruleText(locked(30), names)).toBe("Every photo: 1 copy in Ours. The copy in Ours is locked for 30 days.");
+    expect(ruleText(locked(30), names)).toBe("Every photo: 1 copy in Ours. The copy in Ours is locked for 30 days, and nobody can take that back.");
+    expect(ruleText(locked(30, "governance"), names)).toBe("Every photo: 1 copy in Ours. The copy in Ours is locked for 30 days.");
     expect(ruleText(sharded, names)).toBe("Videos: pieces in Off site, any 4 of 6 enough.");
   });
 });

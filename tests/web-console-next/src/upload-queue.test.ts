@@ -124,3 +124,15 @@ test("a restored photo that does not get into its album says so", async () => {
   await tick();
   expect(w.states()).toEqual(["a failed"]);
 });
+
+test("those of a library that is locked stop, and can be tried again", async () => {
+  const w = world();
+  w.queue.add([file("a"), file("b"), file("c"), file("d")], { ...TO, keyId: "k" });
+  w.queue.add([file("e")], TO);
+  w.queue.stop((i) => i.target.keyId === "k", "library_locked");
+  await tick();
+  expect(w.states()).toEqual(["a failed", "b failed", "c failed", "d failed", "e sending"]);
+  expect(new Set(w.queue.items().map((i) => i.code))).toEqual(new Set(["library_locked", undefined]));
+  w.queue.retry();
+  expect(w.states()).toEqual(["a sending", "b waiting", "c waiting", "d waiting", "e sending"]);
+});

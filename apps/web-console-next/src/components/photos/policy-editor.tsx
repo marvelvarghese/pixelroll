@@ -56,7 +56,7 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
     setWrong({});
   };
   React.useEffect(() => {
-    if (now && policy && now.version > policy.version && !changed) take(now);
+    if (now && policy && !changed && (now.version > policy.version || (now.version === policy.version && now.isDefault !== policy.isDefault))) take(now);
   }, [now, policy, changed]);
 
   const list = `/orgs/${slug}/storage/policies`;
@@ -94,7 +94,8 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
   };
   /** `accepted` only after a person said yes: it is what the server takes for their word. */
   const store = async (rules: PolicyRule[], accepted: boolean) => {
-    const input = { name: name.trim(), isDefault, ...(accepted ? { acceptCompliance: true } : {}) };
+    // The default may have become another since: it is changed only by somebody who touched the switch.
+    const input = { name: name.trim(), ...(isDefault === (policy?.isDefault ?? false) ? {} : { isDefault }), ...(accepted ? { acceptCompliance: true } : {}) };
     const r = await run(() => (policy ? client.storagePlacement.updatePolicy(orgId, policy.id, { ...input, ...(sameRules(rules, policy.rules) ? {} : { rules }), version: policy.version }) : client.storagePlacement.createPolicy(orgId, { ...input, rules })), "Saved. PixelRoll now sees to it that every photo has these copies.");
     if (!r.ok) {
       // The dialog that asked closes itself after this: only a save nobody was asked about asks now.
@@ -263,7 +264,7 @@ export function PolicyEditor({ orgId, slug, policy: now, pools, connections }: {
         <PolicyTrial orgId={orgId} slug={slug} rules={form.length ? rules : null} connections={connections} />
       </div>
 
-      <HardLockDialog locks={locking} pools={pools} onClose={() => setLocking(null)} onConfirm={() => (rules ? store(rules, true) : undefined)} />
+      <HardLockDialog orgId={orgId} locks={locking} onClose={() => setLocking(null)} onConfirm={() => (rules ? store(rules, true) : undefined)} />
       {policy && <ConfirmDialog open={asking} onOpenChange={setAsking} title="Delete this policy?" description="No photo is moved or deleted. A policy that is in use cannot be deleted." resourceName={policy.name} confirmLabel="Delete" onConfirm={remove} />}
     </form>
   );

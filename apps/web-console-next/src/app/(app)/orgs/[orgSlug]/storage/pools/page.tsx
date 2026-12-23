@@ -124,8 +124,8 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
 
       {editing !== null && cons && <PoolDialog key={editing === "new" ? "new" : editing.id} pool={editing === "new" ? null : editing} connections={cons} busy={busy} problem={problem?.text ?? null} onClose={() => setEditing(null)} onSave={save} />}
       <HardLockDialog
+        orgId={orgId}
         locks={locking?.locks ?? null}
-        pools={pools.data ?? []}
         onClose={() => {
           locking?.answer(false);
           setLocking(null);

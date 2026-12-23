@@ -5,7 +5,7 @@ import type { LibraryKey, SealedMetadata } from "@saas/sdk";
 import { openMetadata } from "@saas/sdk";
 import type { PhotoAsset, PhotosLibrary } from "@saas/contracts/photos";
 import { useSession } from "@/lib/session";
-import { gateOf, knownKey, rememberKey, type Gate } from "./encryption";
+import { gateOf, knownKey, rememberKey, sayPlain, type Gate } from "./encryption";
 import { forgetPictures } from "./picture-memory";
 
 export interface Vault {
@@ -54,10 +54,19 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       acceptPlain: (id) => {
         keys.current.delete(id);
         rememberKey(id, null);
+        sayPlain(id);
         next();
       },
     };
   }, [round]);
+  // Signed out, or gone from these pages: neither the keys nor what was opened with them stay.
+  React.useEffect(
+    () => () => {
+      keys.current = new Map();
+      forgetPictures();
+    },
+    [token],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 export const useVault = (): Vault => React.useContext(Ctx);
@@ -73,6 +82,15 @@ export function useGate(library: PhotosLibrary | undefined): Gate {
     setKnown(knownKey(id));
   }, [id, keyId, vault.round]);
   return library ? gateOf(library, known, vault.of(library.id)) : { at: "plain" };
+}
+
+/** The same for any library, at the moment a person does something with it. */
+export function useGateNow(): (library: PhotosLibrary) => Gate {
+  const vault = useVault();
+  return (library) => {
+    if (library.encryption && !knownKey(library.id)) rememberKey(library.id, library.encryption.keyId);
+    return gateOf(library, knownKey(library.id), vault.of(library.id));
+  };
 }
 
 /** What an encrypted photo's name, type and camera are. Null: it is not encrypted, or not open. */

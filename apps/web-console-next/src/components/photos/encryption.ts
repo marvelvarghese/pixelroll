@@ -10,30 +10,57 @@
 
 import { readMetadata, type MediaMetadata } from "@saas/media";
 import { browserStills, decryptFile, encryptedSize, PhotoEncryptionError, readEncryptedHeader, type EncryptedUploadMeta, type LibraryKey, type PhotoPart } from "@saas/sdk";
-import type { PhotosLibrary } from "@saas/contracts/photos";
+import type { PhotoAsset, PhotosLibrary } from "@saas/contracts/photos";
 
 /** Whether new encrypted libraries can be made here. The server says so; an answer without it means no. */
 export const offersEncryption = (tenant: object | null): boolean => (tenant as { encryptedLibraries?: unknown } | null)?.encryptedLibraries === true;
 
-const mark = (libraryId: string) => `pixelroll.encrypted.${libraryId}`;
+// Kept in the page as well: a browser that keeps nothing, or whose storage was
+// cleared meanwhile, does not make an encrypted library look like another.
+const page = new Map<string, string>();
+const [ENCRYPTED, PLAIN] = ["pixelroll.encrypted.", "pixelroll.plain."];
+const kept = (name: string): string | null => {
+  try {
+    return localStorage.getItem(name) ?? page.get(name) ?? null;
+  } catch {
+    return page.get(name) ?? null;
+  }
+};
+function keep(name: string, value: string | null): void {
+  if (value) page.set(name, value);
+  else page.delete(name);
+  try {
+    if (value) localStorage.setItem(name, value);
+    else localStorage.removeItem(name);
+  } catch {
+    /* only for as long as the page is open, then */
+  }
+}
 
 /** The key this browser knows a library by; null: it has never seen it encrypted. */
-export function knownKey(libraryId: string): string | null {
-  try {
-    return localStorage.getItem(mark(libraryId));
-  } catch {
-    return null;
-  }
-}
+export const knownKey = (libraryId: string): string | null => kept(ENCRYPTED + libraryId);
 /** With null, its owner said that it is not encrypted any more. */
-export function rememberKey(libraryId: string, keyId: string | null): void {
+export const rememberKey = (libraryId: string, keyId: string | null): void => keep(ENCRYPTED + libraryId, keyId);
+
+function knowsEncrypted(): boolean {
+  if ([...page.keys()].some((k) => k.startsWith(ENCRYPTED))) return true;
   try {
-    if (keyId) localStorage.setItem(mark(libraryId), keyId);
-    else localStorage.removeItem(mark(libraryId));
+    return Object.keys(localStorage).some((k) => k.startsWith(ENCRYPTED));
   } catch {
-    /* a browser that keeps nothing: the server's word is all there is */
+    return false;
   }
 }
+/**
+ * The server chooses libraries' ids, so it could show an encrypted one as another
+ * that is not. Whoever has used an encrypted library here is therefore asked once
+ * for each library that is not, before anything goes there.
+ */
+export const plainUnsaid = (libraryId: string): boolean => knowsEncrypted() && !kept(PLAIN + libraryId);
+/** The person knows that this library is not encrypted. */
+export const sayPlain = (libraryId: string): void => keep(PLAIN + libraryId, "yes");
+
+/** In a library this browser knows as encrypted, a photo that is not: the server can see it, and could have put it there. */
+export const isBare = (a: Pick<PhotoAsset, "libraryId" | "encrypted">): boolean => !a.encrypted && knownKey(a.libraryId) !== null;
 
 export type Gate =
   | { at: "plain" }
@@ -46,7 +73,8 @@ export type Gate =
 
 export function gateOf(library: Pick<PhotosLibrary, "encryption">, known: string | null, key: LibraryKey | null): Gate {
   const said = library.encryption?.keyId ?? null;
-  if (!said) return known ? { at: "withdrawn" } : { at: "plain" };
+  // A key that is open here is proof enough, whatever the browser remembers.
+  if (!said) return known || key ? { at: "withdrawn" } : { at: "plain" };
   if (known && known !== said) return { at: "changed" };
   return key?.keyId === said ? { at: "open", key } : { at: "locked" };
 }
@@ -74,7 +102,10 @@ export async function openFile(sealed: Blob, part: PhotoPart, keyOf: (keyId: str
 }
 
 /** What a file's name and its own words say it is, for showing it: a picture or a video, or nothing a browser would run. */
-export const safeType = (mime: string | undefined): string => (mime && /^(image\/(?!svg)|video\/)[\w.+-]+$/.test(mime) ? mime : "application/octet-stream");
+export const safeType = (mime: string | undefined): string => (mime && /^(image\/(?!svg)|video\/)[\w.+-]+$/i.test(mime) ? mime : "application/octet-stream");
+
+/** A picture of a kind that cannot carry a script. Everything shown is made one of these, whatever the server calls it. */
+export const asPicture = (b: Blob): Blob => (/^image\/(jpeg|png|webp|gif|avif|bmp)$/.test(b.type) ? b : new Blob([b], { type: "application/octet-stream" }));
 
 /** The most the API takes in one request, and an encrypted photo goes in one. */
 const MOST = 95 * 1024 * 1024;

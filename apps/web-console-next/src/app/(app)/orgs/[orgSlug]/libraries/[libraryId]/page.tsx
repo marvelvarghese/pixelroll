@@ -17,7 +17,7 @@ import { Field, LoadError, Notice, PageHeader } from "@/components/photos/page-p
 import { HardLockDialog } from "@/components/photos/hard-lock-dialog";
 import { hardLocks, ruleText } from "@/components/photos/policy";
 import { usePolicyNames } from "@/components/photos/policy-names";
-import { photosKeys, usePhotosQuery, usePolicies, usePools, useStorageAction, useTenant } from "@/components/photos/storage-data";
+import { photosKeys, usePhotosQuery, usePolicies, useStorageAction, useTenant } from "@/components/photos/storage-data";
 import { useSession } from "@/lib/session";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -51,7 +51,6 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
   const { busy, problem, run } = useStorageAction(orgId);
   const policies = usePolicies(orgId);
   const names = usePolicyNames(orgId);
-  const pools = usePools(orgId);
   /** The policy that was chosen, while its locks are asked about. */
   const [locking, setLocking] = React.useState<{ policyId: string | null; locks: ReturnType<typeof hardLocks> } | null>(null);
   const ai = usePhotosQuery(orgId, ["ai", library.id], () => client.photosAi.settings(orgId, library.id));
@@ -80,7 +79,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
         </Button>
       </PageHeader>
       {problem && <Notice tone="error">{problem.text}</Notice>}
-      <HardLockDialog locks={locking?.locks ?? null} pools={pools.data ?? []} onClose={() => setLocking(null)} onConfirm={() => (locking ? follow(locking.policyId) : undefined)} />
+      <HardLockDialog orgId={orgId} locks={locking?.locks ?? null} onClose={() => setLocking(null)} onConfirm={() => (locking ? follow(locking.policyId) : undefined)} />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className="space-y-6">
           {mine && (

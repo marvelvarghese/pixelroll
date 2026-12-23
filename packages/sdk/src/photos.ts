@@ -25,7 +25,7 @@ import type {
   TimelineBucket,
 } from "@saas/contracts/photos";
 
-import { decryptFile, encryptFile, newFileId, sealMetadata, type LibraryKey } from "./photo-encryption.js";
+import { decryptFile, encryptFile, newFileId, PhotoEncryptionError, sealMetadata, type LibraryKey } from "./photo-encryption.js";
 import type { Transport, RequestOptions } from "./transport.js";
 
 export type { StorageManifestField, StorageProviderManifest, StorageProviderPreset, UpdateConnectionInput } from "@saas/contracts/photos";
@@ -180,6 +180,8 @@ export class PhotosClient {
     opts.signal?.throwIfAborted();
     const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/assets`, { body: new Blob([sealed]), headers, ...(opts.signal ? { signal: opts.signal } : {}) });
     const out = ((await res.json()) as { data: UploadResult }).data;
+    // What the server answers names the photo that the thumbnail is encrypted for: only the one that was just sent.
+    if (!out.duplicate && (out.asset.encrypted?.fileId !== fileId || out.asset.encrypted.keyId !== key.keyId)) throw new PhotoEncryptionError("damaged", "The server answered with another photo");
     // A photo that was there before has its own, made with its own file id.
     if (!out.duplicate) for (const still of meta.stills ?? []) await this.uploadEncryptedStill(orgId, key, out.asset, still, opts);
     return out;

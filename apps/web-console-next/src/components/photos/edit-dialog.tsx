@@ -81,6 +81,7 @@ function Form({ orgId, photo, onClose, onDone }: { orgId: string; photo: PhotoAs
 
   return (
     <form onSubmit={(e) => void save(e)} className="space-y-4" noValidate>
+      {photo.encrypted && <Notice tone="warning">The photo is encrypted, but what you write here is not. PixelRoll can read it.</Notice>}
       <Field id="photo-title" label="Title">
         {(p) => <Input {...p} value={f.title} maxLength={500} onChange={set("title")} />}
       </Field>

@@ -50,9 +50,10 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
   const months = useMonths(source);
   const albums = useAlbumActs(orgId, slug);
   const libraries = tenant.data?.libraries ?? [];
-  // To one's own library, or to the one that is looked at if it may be added to.
-  const into = libraries.find((l) => l.id === libraryId && l.role !== "viewer") ?? libraries.find((l) => l.role === "owner");
-  const upload = useUpload({ target: into ? { orgId, libraryId: into.id } : null, into, onArrive: () => void source.reload() });
+  // To the library that is looked at, and to no other in its place; otherwise to one's own.
+  const into = libraries.filter((l) => (libraryId ? l.id === libraryId && l.role !== "viewer" : l.role === "owner"));
+  const upload = useUpload({ orgId, to: into, onArrive: () => void source.reload() });
+  const onlySee = libraryId !== null && tenant.data !== null && into.length === 0;
   const sharing = partners.data?.sharedBy ?? [];
   const noStorage = connections.data !== null && connections.data.length === 0;
 
@@ -89,7 +90,7 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
         title="Photos"
       >
         {filter}
-        {!noStorage && upload.button}
+        {!noStorage && !onlySee && upload.button}
       </PhotosHead>
       {!partnerId && <UnfinishedUploads orgId={orgId} />}
       {!partnerId && libraries.filter((l) => !libraryId || l.id === libraryId).map((l) => <UnlockNotice key={l.id} orgId={orgId} libraryId={l.id} />)}
@@ -106,7 +107,7 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
         onSection={months.setAt}
         act={albums.act}
         empty={
-          partnerId || (libraryId && !into) ? (
+          partnerId || onlySee ? (
             <EmptyState icon={Images} title="No photos here yet" description="They show up here when they are added." />
           ) : noStorage ? (
             manage ? (

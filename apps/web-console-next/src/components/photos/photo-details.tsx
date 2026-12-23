@@ -13,10 +13,11 @@ import type { AsyncState } from "@/lib/query";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
 import { cameraText, dayHere, dayOf, exposureText, fileText, placeText, takenText } from "./describe";
-import { LoadError } from "./page-parts";
+import { LoadError, Notice } from "./page-parts";
 import { isTheirs, mayEdit, type Who } from "./photo-rules";
 import { copiesLabel, copiesTone, photosErrorMessage } from "./photos";
 import { REPAIR_REASONS } from "./storage";
+import { isBare } from "./encryption";
 import { photosKeys, useConnections } from "./storage-data";
 import { useSealed } from "./vault";
 import type { SealedMetadata } from "@saas/sdk";
@@ -51,6 +52,11 @@ export function PhotoDetails({ orgId, slug, asset, detail, who, onEdit, onTag }:
         {d?.description && <p className="whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{d.description}</p>}
       </div>
 
+      {isBare(asset) && (
+        <Notice tone="warning" title="This photo is not encrypted">
+          Its library is. PixelRoll’s server can see this photo, and it may not have come from you or the people in the library.
+        </Notice>
+      )}
       {detail.error && !detail.data ? (
         <LoadError what="the details" error={detail.error} onRetry={detail.reload} />
       ) : (

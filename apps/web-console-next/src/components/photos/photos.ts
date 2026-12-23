@@ -381,6 +381,8 @@ export function uploadErrorMessage(code: string | undefined): string {
       return "This library is encrypted. Load the page again, open it with its passphrase, and try again.";
     case "encryption_doubtful":
       return "This library was encrypted, and PixelRoll’s server says it is not. Nothing was sent. See the notice on the library.";
+    case "plain_unsaid":
+      return "This library is not encrypted, and nobody said yet that this is right. Choose the files again to be asked.";
     case "encrypted_too_large":
       return "An encrypted library takes files of up to 95 MB.";
     default:
