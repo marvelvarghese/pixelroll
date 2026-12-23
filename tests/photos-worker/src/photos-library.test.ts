@@ -351,6 +351,17 @@ describe("the trash", () => {
     expect(await w.rows("photos_asset")).toBe(1);
   });
 
+  it("lets an editor trash and restore, and not destroy what someone else added", async () => {
+    const w = await world();
+    await w.share(BEN, "editor");
+    const [anas, bens] = [await w.addPhoto(), await w.add(photo(), "image/jpeg", {}, BEN)];
+    expect((await w.photos(`/assets/${anas}/original`, { method: "PUT", body: photo() as never, headers: { "content-type": "image/jpeg" }, actor: BEN })).status).toBe(403);
+    expect(await w.post("/assets:trash", { assetIds: [anas, bens] }, BEN)).toMatchObject({ refused: [] });
+    expect(await w.post("/trash:empty", {}, BEN)).toEqual({ changed: 0, more: false });
+    expect(await w.post("/assets:delete", { assetIds: [anas, bens] }, BEN)).toEqual({ changed: [bens], refused: [anas] });
+    expect(await w.post("/assets:restore", { assetIds: [anas] }, BEN)).toEqual({ changed: [anas], refused: [] });
+  });
+
   it("deletes for good: every row, then every file, with a live photo's video", async () => {
     const w = await world();
     const clip = await w.add(movie({ brand: "qt  ", created: Date.UTC(2023, 4, 1) }), "video/quicktime");

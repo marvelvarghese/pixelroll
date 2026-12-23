@@ -11,7 +11,7 @@ import { originalKey } from "./original-key.js";
 import { PIPELINE } from "./pipeline.js";
 import { sha } from "./store-asset.js";
 import { StorageCallError, storeOriginal, type StoreResult } from "./storage-client.js";
-import { deleteFiles, fileDeletes, type Wait } from "./trash.js";
+import { deleteFiles, fileDeletes, mayErase, type Wait } from "./trash.js";
 import { filenameOf, readUpload } from "./upload.js";
 
 // A new file for a photo (PXA-12): one edited elsewhere takes the place of its
@@ -30,6 +30,7 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   const { s, ctx } = o;
   const [row] = await editableAssets<AssetRow>(env, ctx, o.viewer, [assetId]);
   if (!row || row.trashed_at !== null) return errorResponse("asset_not_found", "No such asset", 404, requestId);
+  if (!mayErase(o, row)) return errorResponse("library_forbidden", "Only whoever added a photo, or its library's owner, can replace its file", 403, requestId);
   const name = filenameOf(request.headers) ?? row.original_name;
   const mime = typeOf(request.headers.get("content-type") ?? "", name);
   if (!mime || isVideoType(mime) !== isVideoType(row.mime)) return errorResponse("unsupported_media_type", "A photo is replaced by a photo, and a video by a video", 415, requestId);
