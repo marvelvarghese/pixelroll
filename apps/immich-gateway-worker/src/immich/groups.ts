@@ -2,7 +2,6 @@ import { controlScope, libraryFeatures } from "@saas/photos-db";
 import { sourceUrl } from "@saas/contracts/source";
 import { authenticate, sha256Hex, startSession, userUuid, verifyPassword, type AppUser } from "./auth.js";
 import { immichError, immichJson } from "./http.js";
-import { serverLibraries } from "./native.js";
 import { on, type ServerRequest } from "./surface.js";
 
 // PX-19: the groups the pinned app needs to sign in and look around (immich-
@@ -53,7 +52,11 @@ on("GET", "/server/about", (r) => {
 });
 
 /** What the server's libraries can do with the models connected to them (PXI-3). */
-export const aiFeatures = async (r: ServerRequest) => libraryFeatures(controlScope(r.env, r.ctx), await serverLibraries(r));
+export const aiFeatures = async (r: ServerRequest) => {
+  const control = controlScope(r.env, r.ctx);
+  const on = await control.select<{ library_id: string }>("immich_server_library", { server_id: r.server.id }, { columns: ["library_id"] });
+  return libraryFeatures(control, on.map((l) => l.library_id));
+};
 
 on("GET", "/server/features", async (r) => {
   const ai = await aiFeatures(r);
