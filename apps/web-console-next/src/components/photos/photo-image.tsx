@@ -44,9 +44,12 @@ export function PhotoImage({ orgId, assetId, part = "thumbnail", alt, className,
     [key, client, from, orgId, assetId, part, version],
   );
   const now = shown?.key === key ? shown : null;
-  if (now?.url) return <img src={now.url} alt={alt} draggable={false} decoding="async" className={cn(fit === "cover" ? "object-cover" : "object-contain", "bg-muted", className)} />;
+  // A picture that comes in while a button is being pressed would take the press
+  // with it: the browser gives no click when what was pressed is gone.
+  const still = alt ? "" : "pointer-events-none";
+  if (now?.url) return <img src={now.url} alt={alt} draggable={false} decoding="async" className={cn(fit === "cover" ? "object-cover" : "object-contain", "bg-muted", still, className)} />;
   return (
-    <div className={cn("flex items-center justify-center bg-muted text-muted-foreground", className)} {...(alt ? { role: "img", "aria-label": now ? `${alt} (no picture yet)` : alt } : {})}>
+    <div className={cn("flex items-center justify-center bg-muted text-muted-foreground", still, className)} {...(alt ? { role: "img", "aria-label": now ? `${alt} (no picture yet)` : alt } : {})}>
       {now && <ImageOff className="h-5 w-5" aria-hidden />}
     </div>
   );
