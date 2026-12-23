@@ -394,6 +394,8 @@ export interface SharedLink {
    * Visitors see names and dates, and get files that say where and with what they
    * were taken. Off, they get only pictures and videos PixelRoll made, which say
    * none of that: no downloads, and a video plays only if a preview was made.
+   * An asset's id still tells when it was uploaded, so don't promise that a link
+   * hides when a photo was taken.
    */
   showMetadata: boolean;
   /** Photos visitors have added. */
