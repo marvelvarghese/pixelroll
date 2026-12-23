@@ -1,18 +1,19 @@
 import type { StoragePool } from "@saas/contracts/placement";
-import { controlScope, newId, type TenantContext } from "@saas/photos-db";
+import { agreed, complianceDays, controlScope, newId, type CompliancePolicy, type TenantContext } from "@saas/photos-db";
 import { audit } from "./alerts.js";
 import { tenant, type Actor } from "./connections.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { wakeKeeper } from "./keeper.js";
 import { limitsOf } from "./limits.js";
-import { STRATEGIES, type PolicyRules, type Strategy } from "./placement.js";
+import { CANNOT_LOCK, canLock } from "./lock.js";
+import { layoutOf, STRATEGIES, type PolicyRules, type Strategy } from "./placement.js";
 
 // Pools (placement design §2): connections a policy's rule can name together,
 // and how one is chosen among them. A connection can be in several.
 //
 //   GET|POST            …/storage/pools
-//   GET|PATCH|DELETE    …/storage/pools/{pol}   {name, strategy, connectionIds, acceptCompliance?}
+//   GET|PATCH|DELETE    …/storage/pools/{pol}   {name, strategy, connectionIds, acceptCompliance?, acceptedPolicies?}
 //
 // Changing a pool moves nothing by itself. What a rule then still lacks is
 // copied; what it no longer names stays until a rebalance.
@@ -42,13 +43,14 @@ async function wire(env: Env, ctx: TenantContext, where: { id?: string } = {}): 
   }));
 }
 
-/** The policies whose rules name a pool: for copies, for shards or to lock in. `locksForGood`: with a lock there that nobody can take off. */
-async function usedBy(env: Env, ctx: TenantContext, poolId: string): Promise<{ id: string; name: string; locksForGood: boolean }[]> {
-  const rows = await controlScope(env, ctx).select<{ id: string; name: string; rules: string }>("storage_policy", {}, { columns: ["id", "name", "rules"] });
-  return rows.flatMap(({ id, name, rules: json }) => {
+/** The policies whose rules name a pool: for copies, for shards or to lock in. */
+async function usedBy(env: Env, ctx: TenantContext, poolId: string): Promise<{ id: string; name: string; locks: boolean; /** For so many days there nobody can take it off. */ compliance: CompliancePolicy | null }[]> {
+  const rows = await controlScope(env, ctx).select<{ id: string; name: string; version: number; rules: string }>("storage_policy", {}, { columns: ["id", "name", "version", "rules"] });
+  return rows.flatMap(({ id, name, version, rules: json }) => {
     const { rules } = JSON.parse(json) as PolicyRules;
     if (!rules.some((x) => x.copies.some((c) => c.pool === poolId) || x.erasure?.pool === poolId || x.lock?.pool === poolId)) return [];
-    return [{ id, name, locksForGood: rules.some((x) => x.lock?.pool === poolId && x.lock.mode === "compliance") }];
+    const days = complianceDays(json, poolId);
+    return [{ id, name, locks: rules.some((x) => x.lock?.pool === poolId), compliance: days === null ? null : { id, name, version, days } }];
   });
 }
 
@@ -125,10 +127,19 @@ export async function handlePool(request: Request, env: Env, org: string, id: st
   if ("fields" in v) return errorResponse("validation_failed", "Invalid pool", 400, requestId, { fields: v.fields });
   // Where photos go decides which of them are locked, and in which bucket.
   const elsewhere = (v.strategy !== undefined && v.strategy !== pool.strategy) || (v.connectionIds !== undefined && [...v.connectionIds].sort().join() !== [...pool.connectionIds].sort().join());
-  if (elsewhere && b.acceptCompliance !== true) {
-    const policies = (await usedBy(env, ctx, id)).filter((p) => p.locksForGood).map((p) => ({ id: p.id, name: p.name }));
-    if (policies.length) {
-      return errorResponse("confirmation_required", `${policies.map((p) => `"${p.name}"`).join(", ")} locks photos in "${pool.name}" so that nobody can delete them before their days are over, and this changes which photos and where. The storage has to be paid for until then. Send acceptCompliance: true if that is what you want`, 409, requestId, { policies });
+  if (elsewhere) {
+    const locking = (await usedBy(env, ctx, id)).filter((p) => p.locks);
+    const names = (list: { name: string }[]) => list.map((p) => `"${p.name}"`).join(", ");
+    // A lock must not end without a word: photos added from now on would have none.
+    if (locking.length && v.connectionIds) {
+      const can = await canLock(env, ctx, await layoutOf(env, ctx), v.connectionIds, requestId);
+      if (can !== "yes") return errorResponse("policy_invalid", `${names(locking)} locks photos in "${pool.name}", and ${CANNOT_LOCK[can]}`, 400, requestId, { problems: [{ at: "connectionIds", problem: CANNOT_LOCK[can] }], policies: locking.map((p) => ({ id: p.id, name: p.name })) });
+    }
+    const policies = locking.flatMap((p) => p.compliance ?? []);
+    const said = agreed(b, policies);
+    if (said === "changed") return errorResponse("conflict", "What these policies lock was changed meanwhile; look at it again", 409, requestId, { policies });
+    if (said === "ask") {
+      return errorResponse("confirmation_required", `${names(policies)} locks photos in "${pool.name}" so that nobody can delete them before their days are over, and this changes which photos and where. The storage has to be paid for until then. Send acceptCompliance: true if that is what you want`, 409, requestId, { policies });
     }
   }
   const patch = { ...(v.name === undefined ? {} : { name: v.name }), ...(v.strategy === undefined ? {} : { strategy: v.strategy }) };

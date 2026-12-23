@@ -273,6 +273,8 @@ const MAX_LIBRARIES = 20;
 export async function createLibrary(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<{ id: string; ctx: TenantContext } | Response> {
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
+  // A request about some libraries only, as an Immich server's are, makes no other.
+  if (o.viewer.scope) return errorResponse("library_forbidden", "This request is about some libraries only", 403, requestId);
   const b = await bodyOf(request);
   const name = typeof b.name === "string" ? b.name.trim() : "";
   if (!name || name.length > 200) return errorResponse("validation_failed", "name: 1 to 200 characters", 400, requestId);

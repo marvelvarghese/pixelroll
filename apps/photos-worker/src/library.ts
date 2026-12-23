@@ -1,7 +1,6 @@
 import type { LibraryMember, PhotoAssetDetail, PhotosSetup, TimelineBucket } from "@saas/contracts/photos";
-import type { PolicyRule } from "@saas/contracts/placement";
 import { isVideoType } from "@saas/media";
-import { encryptedOf, AssetQuery, controlScope, createTenant, ensureLibrary, leaveLibrary, newId, readableAssets, resolveTenant, viewerOf, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { agreed, complianceDays, encryptedOf, AssetQuery, controlScope, createTenant, ensureLibrary, leaveLibrary, newId, readableAssets, resolveTenant, viewerOf, type CompliancePolicy, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { isMember } from "./access.js";
 import { assetViews, detailOf, partOf, type AssetPart, type AssetRow } from "./assets.js";
 import { access } from "./changes.js";
@@ -73,23 +72,26 @@ export async function handleCurrentTenant(env: Env, org: string, actorId: string
   return successResponse(await tenantView(env, ctx), requestId);
 }
 
-/** Whether a library that follows this policy from now on (null: the workspace's default) comes under rules that nobody can take back, and did not follow them before. */
-async function comesUnderCompliance(env: Env, ctx: TenantContext, libraryId: string, policyId: string | null): Promise<boolean> {
+/** The policy a library comes under with this change (null: the workspace's default), if it locks so that nobody can take it back and the library did not follow it before. */
+async function comesUnderCompliance(env: Env, ctx: TenantContext, libraryId: string, policyId: string | null): Promise<CompliancePolicy[]> {
   const c = controlScope(env, ctx);
   const [setting, library] = await Promise.all([c.first<{ default_policy_id: string | null }>("storage_setting"), c.first<{ policy_id: string | null }>("photos_library", { id: libraryId }, { columns: ["policy_id"] })]);
   const usual = setting?.default_policy_id ?? null;
   const next = policyId ?? usual;
-  if (next === null || next === (library?.policy_id ?? usual)) return false;
-  const row = await c.first<{ rules: string }>("storage_policy", { id: next }, { columns: ["rules"] });
-  return row !== null && (JSON.parse(row.rules) as { rules: PolicyRule[] }).rules.some((r) => r.lock?.mode === "compliance");
+  if (next === null || next === (library?.policy_id ?? usual)) return [];
+  const row = await c.first<{ id: string; name: string; version: number; rules: string }>("storage_policy", { id: next }, { columns: ["id", "name", "version", "rules"] });
+  const days = row && complianceDays(row.rules);
+  return row && days ? [{ id: row.id, name: row.name, version: row.version, days }] : [];
 }
 
 /**
- * PATCH …/libraries/{lib} {name?, policyId?, acceptCompliance?}: by its owner. Which of the
+ * PATCH …/libraries/{lib} {name?, policyId?, acceptCompliance?, acceptedPolicies?}: by its owner. Which of the
  * workspace's storage policies its photos follow; null for the workspace's
  * default. Photos already in it are looked at again. The library's owner need not
- * be somebody who runs the storage, so they are asked themselves before the
- * library comes under rules that lock its photos for good.
+ * be somebody who runs the storage, so they are asked themselves when they choose
+ * a policy that locks its photos for good. They are not when a library of theirs
+ * is new and follows the workspace's default: that was agreed to by whoever made
+ * it the default.
  */
 export async function handleLibrary(request: Request, env: Env, org: string, lib: string, actorId: string, requestId: string): Promise<Response> {
   const o = await openLibrary(env, org, lib, actorId, requestId);
@@ -106,8 +108,11 @@ export async function handleLibrary(request: Request, env: Env, org: string, lib
   if (b.policyId !== undefined) {
     if (b.policyId !== null && !(typeof b.policyId === "string" && (await c.first("storage_policy", { id: b.policyId })))) return errorResponse("validation_failed", "policyId: a storage policy of this workspace, or null", 400, requestId);
     patch.policy_id = b.policyId as string | null;
-    if (b.acceptCompliance !== true && (await comesUnderCompliance(env, o.ctx, lib, patch.policy_id))) {
-      return errorResponse("confirmation_required", "This policy locks photos so that nobody can delete them before their days are over, and the storage has to be paid for until then. Send acceptCompliance: true if that is what you want", 409, requestId);
+    const policies = await comesUnderCompliance(env, o.ctx, lib, patch.policy_id);
+    const said = agreed(b, policies);
+    if (said === "changed") return errorResponse("conflict", "What this policy locks was changed meanwhile; look at it again", 409, requestId, { policies });
+    if (said === "ask") {
+      return errorResponse("confirmation_required", "This policy locks photos so that nobody can delete them before their days are over, and the storage has to be paid for until then. Send acceptCompliance: true if that is what you want", 409, requestId, { policies });
     }
   }
   if (Object.keys(patch).length === 0) return errorResponse("validation_failed", "nothing to change", 400, requestId);

@@ -265,7 +265,7 @@ export class PlacementKeeper extends DurableObject<Env> {
       let locked: "done" | "unreachable" | null = null;
       if (l.lock) {
         budget.left -= 10;
-        locked = await lockCopy(this.env, ctx, layout, l.lock.copy, l.lock.rule, `keeper_${id}`, now);
+        locked = await lockCopy(this.env, ctx, layout, l.lock, `keeper_${id}`, now);
       }
       const asked = this.copies(layout, l);
       if (asked.length) {

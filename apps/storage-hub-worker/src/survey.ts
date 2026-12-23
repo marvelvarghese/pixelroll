@@ -44,7 +44,7 @@ export interface Look {
   /** Copies a rebalance wants somewhere else, or gone (`photos_copy_move`). */
   moves: { replicaId: string; to: string | null; rebalanceId: string }[];
   /** The copy that is to be locked at its provider, and how; none when it is, or cannot be. */
-  lock: { copy: CopyRow; rule: LockRule } | null;
+  lock: { copy: CopyRow; rule: LockRule; /** The photo was locked before: this copy only for what is left of that. */ until?: number } | null;
   /** When it is kept as shards, or is to be (shards.ts). */
   shards: Shards | null;
   /** A made file no copy is left of: the pipeline makes it again. */
@@ -147,18 +147,23 @@ function shardsOf(layout: Layout, asset: AssetRow, by: { erasure?: ErasureRule; 
   };
 }
 
+/** What a photo's lock in a pool is, from when it was first set. */
+type AssetLock = { asset_id: string; pool_id: string; locked_until: number; mode: LockRule["mode"] };
+
 /**
  * One copy in the rule's pool is locked, once. It counts from when it was locked,
- * so days that were changed since are for photos locked from then on. A copy that
- * was made anew is locked anew.
+ * so days that were changed since are for photos locked from then on. A copy made
+ * later, because one was damaged or moved, is locked until the date the photo's
+ * lock had (`photos_asset_lock`) and not at all after it: nobody agreed to more.
  */
-function toLock(layout: Layout, assetId: string, copies: CopyRow[], rule: LockRule | undefined): Look["lock"] {
+function toLock(layout: Layout, assetId: string, copies: CopyRow[], rule: LockRule | undefined, before: AssetLock | undefined, now: number): Look["lock"] {
   const members = rule ? (layout.pools.get(rule.pool)?.members ?? []) : [];
   const there = copies.filter((c) => members.includes(c.connection_id));
   if (!rule || there.some((c) => c.locked_until !== null && c.state === "ok")) return null;
+  if (before && before.locked_until <= now) return null;
   const may = layout.conns.filter((c) => c.state === "active" && (c.mode === "rw" || c.mode === "append") && layout.lockable.get(c.id) !== false && there.some((r) => r.connection_id === c.id && r.state === "ok"));
   const first = rank(assetId, may)[0];
-  return first ? { copy: there.find((r) => r.connection_id === first.id)!, rule } : null;
+  return first ? { copy: there.find((r) => r.connection_id === first.id)!, rule: before ? { ...rule, mode: before.mode } : rule, ...(before ? { until: before.locked_until } : {}) } : null;
 }
 
 export async function albumsOf(s: IndexScope, layout: Layout, assetIds: string[]): Promise<(assetId: string) => string[]> {
@@ -172,12 +177,13 @@ export async function look(env: Env, ctx: TenantContext, layout: Layout, assets:
   if (assets.length === 0) return [];
   const s = indexScope(env, ctx);
   const ids: Condition = { in: assets.map((a) => a.id) };
-  const [originals, derived, albums, shards, cuts] = await Promise.all([
+  const [originals, derived, albums, shards, cuts, locks] = await Promise.all([
     s.select<CopyRow>("photos_replica", { asset_id: ids }, { columns: COPY_COLUMNS }),
     s.select<{ id: string; asset_id: string; kind: string; mime: string | null }>("photos_derivative", { asset_id: ids }, { columns: ["id", "asset_id", "kind", "mime"] }),
     albumsOf(s, layout, assets.map((a) => a.id)),
     s.select<ShardRow>("photos_shard", { asset_id: ids }, { columns: SHARD_COLUMNS }),
     s.select<ErasureRow>("photos_erasure", { asset_id: ids }),
+    [...layout.policies.values()].some((p) => p.rules.some((r) => r.lock)) ? s.select<AssetLock>("photos_asset_lock", { asset_id: ids }, { columns: ["asset_id", "pool_id", "locked_until", "mode"] }) : [],
   ]);
   const moves = await s.select<{ replica_id: string; asset_id: string; to_connection_id: string | null; rebalance_id: string }>("photos_copy_move", { asset_id: ids }, { columns: ["replica_id", "asset_id", "to_connection_id", "rebalance_id"] });
   const files = derived.length ? await s.select<CopyRow>("photos_replica", { derivative_id: { in: derived.map((d) => d.id) } }, { columns: COPY_COLUMNS }) : [];
@@ -199,7 +205,7 @@ export async function look(env: Env, ctx: TenantContext, layout: Layout, assets:
       const m = madeGroups(layout, asset, albums(asset.id), original, rows, by.erasure, now);
       return { derivative: { id: d.id, kind: d.kind, mime: d.mime ?? "application/octet-stream" }, copies: rows, groups: m.groups, spread: m.spread, e: evaluate(asset.id, rows[0]!.size_bytes, held(rows), layout.conns, m.groups, m.spread, now), leaving: rows.filter((c) => c.state === "draining" || c.state === "trashed") };
     });
-    return { asset, original, lock: toLock(layout, asset.id, copies, by.lock), shards: sharded, moves: mine, made: made.filter((x) => x.e.state !== "lost"), remake: made.some((x) => x.e.state === "lost") && original.e.state !== "lost" };
+    return { asset, original, lock: toLock(layout, asset.id, copies, by.lock, locks.find((x) => x.asset_id === asset.id && x.pool_id === by.lock?.pool), now), shards: sharded, moves: mine, made: made.filter((x) => x.e.state !== "lost"), remake: made.some((x) => x.e.state === "lost") && original.e.state !== "lost" };
   });
 }
 

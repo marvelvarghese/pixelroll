@@ -28,3 +28,4 @@ export { AiPeople, aiPeople } from "./ai-people.js";
 export type { FaceRow, NewFace, PersonRow, WaitingFace } from "./ai-people.js";
 export { outdatedAssets } from "./outdated.js";
 export { noteMadeStatement } from "./file-deletes.js";
+export { agreed, complianceDays, type CompliancePolicy } from "./compliance.js";

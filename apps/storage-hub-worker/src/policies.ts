@@ -6,7 +6,7 @@ import type { Env } from "./env.js";
 import { ASSET_COLUMNS, factsOf, type AssetRow } from "./facts.js";
 import { planOf } from "./dry-run.js";
 import { errorResponse, successResponse } from "./http.js";
-import { lockable } from "./lock.js";
+import { CANNOT_LOCK, canLock } from "./lock.js";
 import { wakeKeeper } from "./keeper.js";
 import { groupsFor, layoutOf, parsePolicy, warnings, type Layout, type PolicyRules } from "./placement.js";
 
@@ -44,9 +44,16 @@ interface PolicyRow {
   created_at: number;
 }
 
+/** Rules that lock where nothing can lock any more: a bucket was removed, or is being emptied. */
+const unlocked = (policy: PolicyRules, l: Layout) =>
+  policy.rules.flatMap((r, i) => {
+    const there = (l.pools.get(r.lock?.pool ?? "")?.members ?? []).filter((id) => ["active", "paused"].includes(l.conns.find((c) => c.id === id)?.state ?? ""));
+    return r.lock && there.every((id) => l.lockable.get(id) === false) ? [{ at: `rules[${i}].lock`, problem: "the pool has no bucket with Object Lock any more, so photos are not locked" }] : [];
+  });
+
 const wire = (r: PolicyRow, l: Layout): StoragePolicy => {
   const policy = JSON.parse(r.rules) as PolicyRules;
-  return { id: r.id, name: r.name, version: r.version, rules: policy.rules, isDefault: l.defaultPolicyId === r.id, warnings: warnings(policy, l.pools, l.conns), createdAt: new Date(r.created_at).toISOString() };
+  return { id: r.id, name: r.name, version: r.version, rules: policy.rules, isDefault: l.defaultPolicyId === r.id, warnings: [...warnings(policy, l.pools, l.conns), ...unlocked(policy, l)], createdAt: new Date(r.created_at).toISOString() };
 };
 const bodyOf = async (request: Request): Promise<Record<string, unknown>> => {
   const b: unknown = await request.json().catch(() => null);
@@ -65,14 +72,8 @@ async function lockRefused(env: Env, ctx: TenantContext, policy: PolicyRules, la
   const locks = policy.rules.flatMap((r, i) => (r.lock ? [{ at: `rules[${i}].lock`, ...r.lock }] : []));
   const problems: { at: string; problem: string }[] = [];
   for (const l of locks) {
-    let [able, asked] = [false, true];
-    for (const id of layout.pools.get(l.pool)?.members ?? []) {
-      if (layout.conns.find((c) => c.id === id)?.state !== "active") continue;
-      const on = await lockable(env, ctx, id, requestId).catch(() => null);
-      if (on === null) asked = false;
-      else if (on) able = true;
-    }
-    if (!able) problems.push({ at: `${l.at}.pool`, problem: asked ? "none of its connections is a bucket with Object Lock switched on" : "whether its connections have Object Lock could not be asked; try again when they answer" });
+    const can = await canLock(env, ctx, layout, layout.pools.get(l.pool)?.members ?? [], requestId);
+    if (can !== "yes") problems.push({ at: `${l.at}.pool`, problem: CANNOT_LOCK[can] });
   }
   if (problems.length) return invalidRules(problems, requestId);
   if (locks.some((l) => l.mode === "compliance") && accepted !== true) {
