@@ -73,6 +73,7 @@ export function buildNavSections(scope: NavScope, soloMode: boolean = SOLO_MODE)
       links: [
         { href: `${orgBase}/people`, label: "People", icon: "Users" },
         { href: `${orgBase}/libraries`, label: "Libraries", icon: "Library" },
+        { href: `${orgBase}/import`, label: "Import", icon: "Import" },
         { href: `${orgBase}/storage`, label: "Storage", icon: "HardDrive" },
         { href: `${orgBase}/ai`, label: "AI", icon: "Sparkles" },
         { href: `${orgBase}/apps`, label: "Apps", icon: "Blocks", also: [`${orgBase}/immich`] },
