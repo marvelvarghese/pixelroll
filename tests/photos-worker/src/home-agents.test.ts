@@ -1,36 +1,14 @@
-import type { AgentPaired, AgentPairing, AgentWork, HomeAgent } from "@saas/contracts/agents";
-import { agentLink } from "@storage-hub-worker/agent-link";
+import type { AgentPaired, AgentWork, HomeAgent } from "@saas/contracts/agents";
 import { plainCode } from "@storage-hub-worker/agents";
 import { readHello } from "@storage-hub-worker/agent-session";
-import { route as hub } from "@storage-hub-worker/router";
-import { data, errorCode, hubWorld, ORG, OTHER_ORG, pass, restoreGlobals } from "./hub-world";
-import { agentEnd, type FakeSocket } from "./sockets";
+import { agentWorld, HELLO, type AgentWorld } from "./agent-world";
+import { data, errorCode, OTHER_ORG, pass, restoreGlobals } from "./hub-world";
+import type { FakeSocket } from "./sockets";
 
 // Home agents (PXG-2): pairing, the channel, work over it, and revoking. The
 // agent here is the test; the real one is in e2e/agent.mjs.
 
-const HELLO = { type: "hello", protocol: 1, version: "1.0.0", system: "linux-arm64", folders: [{ name: "nas", kind: "smb", readOnly: false }], ml: true, transcode: false };
-
-async function agentWorld() {
-  const w = await hubWorld();
-  const env = w.env as never;
-  const side = (method: string, path: string, token?: string, init: RequestInit & { duplex?: "half" } = {}) =>
-    hub(new Request(`https://h/v1/agents${path}`, { ...init, method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(init.headers as Record<string, string>) } }), env);
-  const code = async (name = "NAS") => (await data<AgentPairing>(await w.call("/storage/agents:pair", "POST", { name }))).code;
-  const redeem = (c: string) => side("POST", ":pair", undefined, { body: JSON.stringify({ code: c, version: "1.0.0", system: "linux-arm64" }) });
-  const pair = async (name = "NAS") => data<AgentPaired>(await redeem(await code(name)));
-  const open = async (a: AgentPaired, hello: unknown = HELLO) => {
-    const res = await side("GET", "/channel", a.token, { headers: { upgrade: "websocket" } });
-    expect(res.status).toBe(101);
-    const end = agentEnd((res as unknown as { webSocket: FakeSocket }).webSocket, () => w.sessions.all.get(a.agentId)!.object as never);
-    if (hello) await end.says(hello);
-    return end;
-  };
-  const list = async (org = ORG) => data<HomeAgent[]>(await w.call("/storage/agents", "GET", undefined, "usr_owner", org));
-  const link = (a: AgentPaired) => agentLink(w.env.AGENT_SESSION as DurableObjectNamespace, a.agentId);
-  return { ...w, side, code, redeem, pair, open, list, link };
-}
-type World = Awaited<ReturnType<typeof agentWorld>>;
+type World = AgentWorld;
 /** The work an agent was sent, once there is some. */
 const workOf = async (s: FakeSocket): Promise<AgentWork> => {
   for (;;) {

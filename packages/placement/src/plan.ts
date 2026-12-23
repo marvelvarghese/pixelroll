@@ -40,7 +40,7 @@ export function hasRoom(c: PlacementConnection, bytes: number): boolean {
 }
 
 export function canTake(c: PlacementConnection, bytes: number): boolean {
-  if (c.state !== "active" || c.breaker === "open") return false;
+  if (c.state !== "active" || c.breaker === "open" || c.away) return false;
   if (c.mode !== "rw" && c.mode !== "append") return false;
   return hasRoom(c, bytes);
 }
@@ -50,7 +50,7 @@ export function whyNot(pool: PlacementConnection[], bytes: number): Unplaced {
   if (live.length === 0) return "no_connection";
   const writable = live.filter((c) => c.mode === "rw" || c.mode === "append");
   if (writable.length === 0) return "connections_read_only";
-  const answering = writable.filter((c) => c.state === "active" && c.breaker !== "open");
+  const answering = writable.filter((c) => c.state === "active" && c.breaker !== "open" && !c.away);
   if (answering.length === 0) return "connections_unavailable";
   return answering.every((c) => !hasRoom(c, bytes)) ? "connections_full" : "no_connection";
 }
@@ -183,10 +183,14 @@ export function evaluate(assetId: string, sizeBytes: number, copies: HeldCopy[],
   // Each place once: two connections to one folder show one file twice.
   const good = new Map<string, HeldCopy>();
   const leaving: HeldCopy[] = [];
+  // On a connection that has been away for too long: another copy is made, and
+  // these are there again when it is back.
+  let away = 0;
   for (const c of copies) {
     const conn = byId.get(c.connectionId);
     if (c.state !== "ok" || !conn || conn.state === "removed") continue;
-    if (conn.state === "draining") leaving.push(c);
+    if (conn.away) away++;
+    else if (conn.state === "draining") leaving.push(c);
     else if (!good.has(placeKey(conn))) good.set(placeKey(conn), c);
   }
   const free = new Set([...good.values()].sort((a, b) => Number(a.going ?? false) - Number(b.going ?? false)));
@@ -244,8 +248,11 @@ export function evaluate(assetId: string, sizeBytes: number, copies: HeldCopy[],
     for (const c of leaving) extra.push({ copyId: c.id, connectionId: c.connectionId, why: "draining" });
     for (const c of free) if (may(c)) extra.push({ copyId: c.id, connectionId: c.connectionId, why: byId.get(c.connectionId)!.role === "spare" ? "spare" : "outside" });
   }
-  // What is on a connection being emptied is still a copy until it is gone.
-  return { wanted, held: good.size, missing, extra, state: replicaState(good.size + leaving.length, wanted) };
+  // What is on a connection being emptied is still a copy until it is gone. What
+  // is on one that is away is too, but is not enough to call the photo safe.
+  const seen = good.size + leaving.length;
+  const state = replicaState(seen + away, wanted);
+  return { wanted, held: good.size, missing, extra, state: state === "ok" && seen < wanted ? (seen + away === 1 ? "last_copy" : "under") : state };
 }
 
 export interface Move {
@@ -275,7 +282,7 @@ export function moveFor(assetId: string, sizeBytes: number, copies: HeldCopy[], 
   if (e.missing.length || copies.some((c) => c.going)) return null;
   const byId = new Map(conns.map((c) => [c.id, c]));
   const at = new Map(copies.filter((c) => c.state === "ok").map((c) => [c.connectionId, c]));
-  const free = (c: HeldCopy | undefined): c is HeldCopy => c !== undefined && !(c.lockedUntil && c.lockedUntil > now) && byId.get(c.connectionId)?.mode === "rw";
+  const free = (c: HeldCopy | undefined): c is HeldCopy => c !== undefined && !(c.lockedUntil && c.lockedUntil > now) && byId.get(c.connectionId)?.mode === "rw" && !byId.get(c.connectionId)!.away;
   const room = (c: PlacementConnection) => canTake(c, sizeBytes) && (fillOf(c) ?? 0) + (c.capBytes ? sizeBytes / c.capBytes : 0) < LOW_WATER;
   const places = new Set([...at.keys()].map((id) => byId.get(id)).filter((c) => c !== undefined).map(placeKey));
   /** Domains of the other copies: a move must not put two together that were apart. */

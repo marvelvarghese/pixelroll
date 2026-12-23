@@ -46,7 +46,7 @@ func code(err error) string {
 
 func put(t *testing.T, f *Folder, name string, b []byte) *Facts {
 	t.Helper()
-	got, err := f.Put(ctx, name, bytes.NewReader(b), int64(len(b)), hexSum(b))
+	got, err := f.Put(ctx, name, bytes.NewReader(b), int64(len(b)), hexSum(b), false)
 	if err != nil {
 		t.Fatalf("put %s: %v", name, err)
 	}
@@ -176,10 +176,28 @@ func TestFiles(t *testing.T) {
 		if _, err := f.Stat(ctx, "2024/06", true); code(err) != channel.NotFound {
 			t.Fatal("a folder is no file:", err)
 		}
-		if _, err := f.Put(ctx, "2024/06", strings.NewReader(""), 0, hexSum(nil)); code(err) != channel.Conflict {
+		for _, theirs := range []string{"2024/写真.heic", "2024/06"} {
+			if _, err := f.Put(ctx, theirs, strings.NewReader("mine"), 4, hexSum([]byte("mine")), true); code(err) != channel.Conflict {
+				t.Fatal("not alone:", err)
+			}
+		}
+		id, _ := f.OpenPart(ctx, "2024/写真.heic", 4)
+		f.WritePart(ctx, "2024/写真.heic", id, 0, []byte("mine"))
+		if _, err := f.FinishPart(ctx, "2024/写真.heic", id, 4, "", true); code(err) != channel.Conflict {
+			t.Fatal("not alone, in parts:", err)
+		}
+		f.DropPart(ctx, "2024/写真.heic", id)
+		if _, err := f.Put(ctx, "alone", strings.NewReader("mine"), 4, hexSum([]byte("mine")), true); err != nil {
+			t.Fatal(err)
+		}
+		f.Delete(ctx, "alone")
+		if string(read(t, f, "2024/写真.heic")) != "other" {
+			t.Fatal("written over")
+		}
+		if _, err := f.Put(ctx, "2024/06", strings.NewReader(""), 0, hexSum(nil), false); code(err) != channel.Conflict {
 			t.Fatal("a file in a folder's place:", err)
 		}
-		if _, err := f.Put(ctx, "empty/x", strings.NewReader(""), 0, hexSum(nil)); err == nil {
+		if _, err := f.Put(ctx, "empty/x", strings.NewReader(""), 0, hexSum(nil), false); err == nil {
 			t.Fatal("a file in a file")
 		}
 
@@ -220,20 +238,20 @@ func TestNothingHalf(t *testing.T) {
 		put(t, f, "a/x.jpg", []byte("good"))
 		b := random(1 << 20)
 		cut := io.MultiReader(bytes.NewReader(b[:1000]), errReader{})
-		if _, err := f.Put(ctx, "a/x.jpg", cut, int64(len(b)), hexSum(b)); err == nil {
+		if _, err := f.Put(ctx, "a/x.jpg", cut, int64(len(b)), hexSum(b), false); err == nil {
 			t.Fatal("half a file")
 		}
-		if _, err := f.Put(ctx, "a/x.jpg", bytes.NewReader(b[:1000]), int64(len(b)), hexSum(b)); code(err) != channel.Unavailable {
+		if _, err := f.Put(ctx, "a/x.jpg", bytes.NewReader(b[:1000]), int64(len(b)), hexSum(b), false); code(err) != channel.Unavailable {
 			t.Fatal("a short one:", err)
 		}
-		if _, err := f.Put(ctx, "a/x.jpg", bytes.NewReader(b), int64(len(b)-1), hexSum(b[:len(b)-1])); code(err) != channel.Unavailable {
+		if _, err := f.Put(ctx, "a/x.jpg", bytes.NewReader(b), int64(len(b)-1), hexSum(b[:len(b)-1]), false); code(err) != channel.Unavailable {
 			t.Fatal("a long one:", err)
 		}
-		if _, err := f.Put(ctx, "a/x.jpg", bytes.NewReader(b), int64(len(b)), hexSum(b[1:])); code(err) != channel.Unavailable {
+		if _, err := f.Put(ctx, "a/x.jpg", bytes.NewReader(b), int64(len(b)), hexSum(b[1:]), false); code(err) != channel.Unavailable {
 			t.Fatal("another one:", err)
 		}
 		called, off := context.WithCancel(ctx)
-		if _, err := f.Put(called, "a/x.jpg", readerFunc(func(p []byte) (int, error) { off(); return copy(p, "abc"), nil }), 1<<30, ""); err == nil {
+		if _, err := f.Put(called, "a/x.jpg", readerFunc(func(p []byte) (int, error) { off(); return copy(p, "abc"), nil }), 1<<30, "", false); err == nil {
 			t.Fatal("called off")
 		}
 		if string(read(t, f, "a/x.jpg")) != "good" {
@@ -281,7 +299,7 @@ func TestParts(t *testing.T) {
 					f = opened(t, c)
 				}
 				if i < 2 {
-					if _, err := f.FinishPart(ctx, name, id, int64(len(b)), ""); code(err) != channel.Invalid {
+					if _, err := f.FinishPart(ctx, name, id, int64(len(b)), "", false); code(err) != channel.Invalid {
 						t.Fatal("finished early:", err)
 					}
 				}
@@ -289,11 +307,11 @@ func TestParts(t *testing.T) {
 			if got := names(t, f, "v/", 10); slices.Contains(got, name) {
 				t.Fatal("seen before it was whole", got)
 			}
-			if _, err := f.FinishPart(ctx, name, id, int64(len(b)), hexSum(b[1:])); code(err) != channel.Conflict {
+			if _, err := f.FinishPart(ctx, name, id, int64(len(b)), hexSum(b[1:]), false); code(err) != channel.Conflict {
 				t.Fatal("other bytes:", err)
 			}
 			for range 2 {
-				if done, err := f.FinishPart(ctx, name, id, int64(len(b)), hexSum(b)); err != nil || done.SHA256 != hexSum(b) {
+				if done, err := f.FinishPart(ctx, name, id, int64(len(b)), hexSum(b), false); err != nil || done.SHA256 != hexSum(b) {
 					t.Fatal(done, err)
 				}
 			}
@@ -380,7 +398,7 @@ func TestStaysInside(t *testing.T) {
 			f.WritePart(ctx, name, newID(), 0, []byte("x"))
 		}
 		for _, name := range []string{"out/new", "out/deep/new", "up/new"} {
-			if _, err := f.Put(ctx, name, strings.NewReader("x"), 1, hexSum([]byte("x"))); err == nil {
+			if _, err := f.Put(ctx, name, strings.NewReader("x"), 1, hexSum([]byte("x")), false); err == nil {
 				t.Errorf("wrote %s", name)
 			}
 			if _, err := f.OpenPart(ctx, name, 1); err == nil {
@@ -391,7 +409,7 @@ func TestStaysInside(t *testing.T) {
 			}
 		}
 		// A link itself may be replaced; what it points to may not be touched.
-		f.Put(ctx, "leaf", strings.NewReader("x"), 1, hexSum([]byte("x")))
+		f.Put(ctx, "leaf", strings.NewReader("x"), 1, hexSum([]byte("x")), false)
 		if got := onDisk(outside); !slices.Equal(got, []string{"secret"}) {
 			t.Errorf("outside is now %v", got)
 		}
@@ -427,11 +445,11 @@ func TestReadOnly(t *testing.T) {
 		if err := f.Check(ctx); err != nil {
 			t.Fatal(err)
 		}
-		_, p := f.Put(ctx, "x", strings.NewReader(""), 0, hexSum(nil))
+		_, p := f.Put(ctx, "x", strings.NewReader(""), 0, hexSum(nil), false)
 		_, m := f.Move(ctx, "theirs", "mine")
 		_, o := f.OpenPart(ctx, "x", 1)
 		_, w := f.WritePart(ctx, "x", newID(), 0, nil)
-		_, fin := f.FinishPart(ctx, "x", newID(), 0, "")
+		_, fin := f.FinishPart(ctx, "x", newID(), 0, "", false)
 		for i, err := range []error{p, m, o, w, fin, f.Delete(ctx, "theirs"), f.DropPart(ctx, "x", newID())} {
 			if code(err) != channel.Refused {
 				t.Error(i, err)
@@ -442,7 +460,7 @@ func TestReadOnly(t *testing.T) {
 		}
 		// An empty mount point is not a folder whose files are gone.
 		os.Remove(filepath.Join(dir, "theirs"))
-		f.hereAt = time.Time{}
+
 		if _, err := f.Stat(ctx, "theirs", false); code(err) != channel.Unavailable {
 			t.Error(err)
 		}
@@ -455,13 +473,14 @@ func TestTheDiskIsUnplugged(t *testing.T) {
 		put(t, f, "x", []byte("x"))
 		os.Remove(filepath.Join(dir, "x"))
 		os.Remove(filepath.Join(dir, Marker))
-		f.hereAt = time.Time{}
+
 		_, s := f.Stat(ctx, "x", false)
 		_, r := f.Read(ctx, "x", 0, 1, nil)
-		_, p := f.Put(ctx, "x", strings.NewReader(""), 0, hexSum(nil))
+		_, p := f.Put(ctx, "x", strings.NewReader(""), 0, hexSum(nil), false)
 		_, l := f.List(ctx, "", "", 10)
-		_ = l
-		for i, err := range []error{s, r, p, f.Delete(ctx, "x")} {
+		_, in := f.List(ctx, "a/", "", 10)
+		_, h := f.HeldPart(ctx, "y", strings.Repeat("0", 32), 1)
+		for i, err := range []error{s, r, p, f.Delete(ctx, "x"), l, in, h} {
 			if code(err) != channel.Unavailable {
 				t.Error(i, err)
 			}
@@ -473,9 +492,110 @@ func TestTheDiskIsUnplugged(t *testing.T) {
 	f := opened(t, config.Folder{Name: "nas", Kind: config.Local, Path: t.TempDir()})
 	f.b.(*local).root.Close()
 	f.b = newLocal(filepath.Join(t.TempDir(), "gone"))
-	f.hereAt = time.Time{}
+
 	if _, err := f.Stat(ctx, "x", false); code(err) != channel.Unavailable {
 		t.Error(err)
+	}
+}
+
+// The disk goes between the first byte and the last, or is back a moment later:
+// nothing learned from the empty directory is kept.
+func TestTheDiskGoesMeanwhile(t *testing.T) {
+	each(t, func(t *testing.T, c config.Folder, dir string) {
+		f := opened(t, c)
+		put(t, f, "a/x", []byte("x"))
+		away := func(yes bool) {
+			from, to := filepath.Join(dir, Marker), filepath.Join(dir, "elsewhere")
+			if !yes {
+				from, to = to, from
+			}
+			if err := os.Rename(from, to); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := f.Put(ctx, "new", io.MultiReader(strings.NewReader("ab"), readerFunc(func([]byte) (int, error) { away(true); return 0, io.EOF })), 2, hexSum([]byte("ab")), false)
+		if code(err) != channel.Unavailable {
+			t.Error("put", err)
+		}
+		if got := onDisk(dir); slices.Contains(got, "new") || len(got) != 2 {
+			t.Error("left", got)
+		}
+		if _, err := f.List(ctx, "", "", 10); code(err) != channel.Unavailable {
+			t.Error("list", err)
+		}
+		away(false)
+		if got := names(t, f, "", 10); !slices.Equal(got, []string{"a/x"}) {
+			t.Error(got)
+		}
+	})
+}
+
+// Killed between the old file's stepping aside and the new one's taking its name.
+func TestAFileThatSteppedAside(t *testing.T) {
+	each(t, func(t *testing.T, c config.Folder, dir string) {
+		if c.Kind == config.Local {
+			t.Skip("it never steps aside there")
+		}
+		f := opened(t, c)
+		aside := func() {
+			f.stale("a/x")
+			if err := os.Rename(filepath.Join(dir, "a/x"), filepath.Join(dir, "a/x"+oldSuffix)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		put(t, f, "a/x", []byte("old"))
+		aside()
+		if got := string(read(t, f, "a/x")); got != "old" {
+			t.Error(got)
+		}
+		aside()
+		if got := names(t, f, "", 10); !slices.Equal(got, []string{"a/x"}) {
+			t.Error("listed", got)
+		}
+		aside()
+		if _, err := f.Put(ctx, "a/x", strings.NewReader(""), 0, hexSum(nil), true); code(outward(err)) != channel.Conflict {
+			t.Error("exclusive", err)
+		}
+		aside()
+		f.sweep(ctx, ".")
+		if got := onDisk(dir); !slices.Equal(got, []string{"a/x"}) {
+			t.Error("swept", got)
+		}
+		// What was deleted does not come back.
+		os.WriteFile(filepath.Join(dir, "a/x"+oldSuffix), []byte("older"), 0o666)
+		if err := f.Delete(ctx, "a/x"); err != nil {
+			t.Error(err)
+		}
+		if _, err := f.Stat(ctx, "a/x", false); code(outward(err)) != channel.NotFound {
+			t.Error("came back", err)
+		}
+	})
+}
+
+func TestAMoveThatWasCutOff(t *testing.T) {
+	dir := t.TempDir()
+	f := opened(t, config.Folder{Name: "nas", Kind: config.Local, Path: dir})
+	put(t, f, "a", []byte("x"))
+	if err := os.Link(filepath.Join(dir, "a"), filepath.Join(dir, "b")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := f.Move(ctx, "a", "b"); err != nil {
+		t.Error(err)
+	}
+	if got := onDisk(dir); !slices.Equal(got, []string{"b"}) {
+		t.Error(got)
+	}
+}
+
+func TestAFailureDropsItsOwnConnection(t *testing.T) {
+	n, closed := 0, make(chan int, 3)
+	d := &dialed[int]{dial: func(context.Context) (int, error) { n++; return n, nil }, close: func(c int) { closed <- c }}
+	one, _, _ := d.get(ctx)
+	d.drop(one)
+	two, _, _ := d.get(ctx)
+	d.drop(one)
+	if again, fresh, _ := d.get(ctx); fresh || again != two || <-closed != one || len(closed) != 0 {
+		t.Error("the connection in use was dropped")
 	}
 }
 

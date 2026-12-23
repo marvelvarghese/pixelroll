@@ -17,7 +17,7 @@ export interface HeldShard {
 export interface ShardPlan {
   /** Different shards that are right, each in a place of its own and not on a connection being emptied. */
   good: number;
-  /** Different shards the photo could be made from now, those on their way out included. */
+  /** Different shards the photo could be made from, those on their way out and on a computer that is away included. */
   readable: number;
   missing: { index: number; target: string | null; replaces: string | null; reason: Unplaced | null }[];
   /** Shards that could go: another holds the same one. */
@@ -38,6 +38,8 @@ export function planShards(assetId: string, bytes: number, total: number, held: 
       continue;
     }
     readable.add(h.index);
+    // A computer that has been off for days: the shard is not lost, and not relied on. When it is back there are two, and one goes.
+    if (c.away) continue;
     // Two in one place would be lost together: the second is to go somewhere else.
     if (c.state === "draining" || good.has(h.index) || places.has(placeKey(c))) extra.push(h);
     else {
@@ -76,7 +78,7 @@ export function withShards(e: Evaluation, copies: HeldCopy[], conns: PlacementCo
   const complete = s.wanted ? s.plan.missing.length === 0 : true;
   const alone = s.wanted && !s.wholeToo;
   const missing = alone ? [] : e.missing;
-  const extra = alone ? (complete ? copies.filter((c) => c.state === "bad" || !c.lockedUntil || c.lockedUntil <= now || byId.get(c.connectionId)?.state === "draining").map((c) => ({ copyId: c.id, connectionId: c.connectionId, why: "sharded" as const })) : []) : complete ? e.extra : s.unfit ? e.extra.filter((x) => x.why === "draining" || x.why === "bad") : [];
+  const extra = alone ? (complete ? copies.filter((c) => !byId.get(c.connectionId)?.away).filter((c) => c.state === "bad" || !c.lockedUntil || c.lockedUntil <= now || byId.get(c.connectionId)?.state === "draining").map((c) => ({ copyId: c.id, connectionId: c.connectionId, why: "sharded" as const })) : []) : complete ? e.extra : s.unfit ? e.extra.filter((x) => x.why === "draining" || x.why === "bad") : [];
   const left = lossesLeft(whole, s.plan.readable, s.k);
   const done = complete && missing.length === 0;
   return {

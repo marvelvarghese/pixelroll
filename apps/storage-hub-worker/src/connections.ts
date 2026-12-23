@@ -6,6 +6,7 @@ import { audit } from "./alerts.js";
 import type { Env } from "./env.js";
 import { saveHealth } from "./health.js";
 import { indexer } from "./file-indexer.js";
+import { chooseFolder } from "./home-agent.js";
 import { errorResponse, successResponse } from "./http.js";
 import { wakeKeeper } from "./keeper.js";
 import { overLimit } from "./limits.js";
@@ -193,8 +194,14 @@ export async function handleConnections(request: Request, env: Env, org: string,
   let ref: string | undefined;
   let rootPath = "";
   let failureDomain: Domain;
+  let atHome: Awaited<ReturnType<typeof chooseFolder>> | null = null;
   try {
-    if (m.connect === "keys") {
+    if (m.connect === "agent") {
+      atHome = await chooseFolder(env, ctx, b, "pixelroll");
+      ref = atHome.ref;
+      rootPath = atHome.rootPath;
+      failureDomain = atHome.domain;
+    } else if (m.connect === "keys") {
       const stored = await storeCredential(env.INTEGRATIONS_WORKER, m.id, org, actorId, (b.credentials ?? {}) as Record<string, unknown>, requestId);
       ref = stored.ref;
       rootPath = typeof b.rootPath === "string" ? b.rootPath.replace(/^\/+|\/+$/g, "").slice(0, 200) : "pixelroll";
@@ -213,18 +220,20 @@ export async function handleConnections(request: Request, env: Env, org: string,
       failureDomain = domainOf(m.id, minted.facts, ref);
     }
     // Prove it: write and delete a small file.
-    const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);
-    const adapter = adapterForRow(minted, { id: label, provider: m.id, root_path: rootPath });
-    const mark = `${CHECK_KEY}-${crypto.randomUUID()}`;
-    const probe = await adapter.put(mark, new TextEncoder().encode(`pixelroll ${new Date().toISOString()}`), "text/plain");
-    const { same, silent } = await sharing(env, ctx, m.id, mark, requestId);
-    await adapter.delete(probe.path);
-    if (same) throw new CustodyError(409, "same_place", `That is the folder "${same}" already uses. Two connections to one folder keep one copy, not two`);
-    if (silent && b.separate !== true) throw new CustodyError(409, "place_unknown", `"${silent}" does not answer, so PixelRoll cannot tell whether this is the same storage. Try again when it does, or confirm that this is another place`);
+    const adapter = atHome?.adapter ?? adapterForRow(await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId), { id: label, provider: m.id, root_path: rootPath });
+    if (atHome?.readOnly) await adapter.list({ limit: 1 });
+    else {
+      const mark = `${CHECK_KEY}-${crypto.randomUUID()}`;
+      const probe = await adapter.put(mark, new TextEncoder().encode(`pixelroll ${new Date().toISOString()}`), "text/plain");
+      const { same, silent } = await sharing(env, ctx, m.id, mark, requestId);
+      await adapter.delete(probe.path);
+      if (same) throw new CustodyError(409, "same_place", `That is the folder "${same}" already uses. Two connections to one folder keep one copy, not two`);
+      if (silent && b.separate !== true) throw new CustodyError(409, "place_unknown", `"${silent}" does not answer, so PixelRoll cannot tell whether this is the same storage. Try again when it does, or confirm that this is another place`);
+    }
   } catch (err) {
     // A credential stored for a connection that never came to be is revoked,
     // not left in custody. (A Drive grant is revoked too: the user reconnects.)
-    if (ref) await revokeCredential(env.INTEGRATIONS_WORKER, org, ref, requestId).catch(() => undefined);
+    if (ref && !atHome) await revokeCredential(env.INTEGRATIONS_WORKER, org, ref, requestId).catch(() => undefined);
     return fail(err, requestId);
   }
   if (!ref) return errorResponse("internal_error", "No credential", 500, requestId);
@@ -241,6 +250,8 @@ export async function handleConnections(request: Request, env: Env, org: string,
     cap_bytes: capBytes,
     priority,
     failure_domain: JSON.stringify(failureDomain),
+    // Read last: a line at home is slow, and the machine may be off.
+    ...(atHome ? { tier: "cold", mode: atHome.readOnly ? "ro" : "rw" } : {}),
     created_at: now,
     updated_at: now,
   });
