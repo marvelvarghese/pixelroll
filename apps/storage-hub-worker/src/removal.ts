@@ -69,18 +69,18 @@ async function sameFolder(layout: Layout, a: string, b: string, open: (id: strin
 
 type By = { groups: CopyGroup[]; spread: Spread | null };
 
-/** Whether these copies are all that a photo should have, asked of their providers now. If it is only one, its bytes are read. */
+/** Whether these copies are all that a photo should have, asked of their providers now. If only one answers and is good, its bytes are read. */
 async function standing(env: Env, ctx: TenantContext, layout: Layout, id: string, copies: CopyRow[], size: number, by: By, open: (connectionId: string) => Promise<StorageAdapter>, now: number): Promise<"ok" | "copies_missing" | "unreachable"> {
   const s = indexScope(env, ctx);
   const e = evaluate(id, size, held(copies), layout.conns, by.groups, by.spread, now);
   if (e.missing.length || copies.length === 0) return "copies_missing";
-  let good = 0;
+  const good: { r: CopyRow; read: boolean }[] = [];
   let silent = false;
   let changed = false;
-  for (const r of copies) {
+  const check = async (r: CopyRow, read: boolean): Promise<void> => {
     try {
-      const v = await verifyCopy(await open(r.connection_id), { path: r.path, providerChecksum: r.provider_checksum, sizeBytes: r.size_bytes, sha256: r.sha256 }, { read: copies.length === 1 });
-      if (v.state === "ok") good++;
+      const v = await verifyCopy(await open(r.connection_id), { path: r.path, providerChecksum: r.provider_checksum, sizeBytes: r.size_bytes, sha256: r.sha256 }, { read });
+      if (v.state === "ok") good.push({ r, read: read || v.read });
       else {
         changed = true;
         await s.update("photos_replica", { id: r.id, state: "ok", path: r.path }, { state: v.state === "missing" ? "missing" : "suspect" });
@@ -88,8 +88,12 @@ async function standing(env: Env, ctx: TenantContext, layout: Layout, id: string
     } catch {
       silent = true;
     }
-  }
-  if (good >= e.wanted) return "ok";
+  };
+  for (const r of copies) await check(r, copies.length === 1);
+  // The others did not answer, or are bad: the photo would rest on this one, as if it were the only one.
+  const alone = good.length === 1 && good.length >= e.wanted && !good[0]!.read ? good.pop() : undefined;
+  if (alone) await check(alone.r, true);
+  if (good.length >= e.wanted) return "ok";
   return changed || !silent ? "copies_missing" : "unreachable";
 }
 
