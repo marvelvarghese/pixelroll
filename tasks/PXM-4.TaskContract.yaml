@@ -15,7 +15,7 @@ spec:
     - "tasks/**"
   doneWhen:
     - "A Takeout export imports with correct dates and album membership, also when it is spread over several ZIPs."
-    - "Archives are read by range, and no file over 24 MB is held in memory."
+    - "Archives are read by range, and no file over 16 MB is held in memory."
     - "Sidecars are found under every known form of their names: cut, numbered, of edited copies, of live photos."
     - "A hostile or damaged archive harms nothing, and what could not be read is listed with why."
     - "An import killed at any database call or request ends as if it had not been."

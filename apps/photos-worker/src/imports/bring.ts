@@ -57,9 +57,9 @@ export type Did =
   | { later: ImportItemReason };
 
 const MB = 1024 * 1024;
-/** Files up to this are held whole; a Worker has 128 MB for everything. A test makes it less. */
-export const LIMITS = { small: 24 * MB };
-const HELD = 48 * MB;
+/** Files up to this are held whole, and so much at once: sent on, a file is there twice, and a Worker has 128 MB for everything. A test makes it less. */
+export const LIMITS = { small: 16 * MB };
+const HELD = 32 * MB;
 const AT_ONCE = 4;
 /** Files taken in one step, and bytes of a large one sent in it. */
 const ITEMS = 24;
@@ -76,17 +76,22 @@ async function refused(j: Job, code: string): Promise<Did> {
   return { later: code === "large_upload_unsupported" ? "too_large" : "storage_unavailable" };
 }
 
-async function held(res: Response, most: number): Promise<Uint8Array | null> {
+/** A body whole; null when it is more than it may be. `said`: how long it is, where that is known. */
+async function held(res: Response, most: number, said = NaN): Promise<Uint8Array | null> {
+  const room = said <= most ? new Uint8Array(said) : null;
   const out: Uint8Array[] = [];
   let size = 0;
   try {
     for await (const c of (res.body ?? new Blob([]).stream()) as unknown as AsyncIterable<Uint8Array>) {
-      if ((size += c.byteLength) > most) return null;
-      out.push(c);
+      if (size + c.byteLength > (room ? said : most)) return null;
+      if (room) room.set(c, size);
+      else out.push(c);
+      size += c.byteLength;
     }
   } catch {
     throw new SourceError("unavailable");
   }
+  if (room) return room.subarray(0, size);
   const all = new Uint8Array(size);
   let at = 0;
   for (const c of out) (all.set(c, at), (at += c.byteLength));
@@ -141,7 +146,7 @@ async function fetched(j: Job, item: ItemRow, d: Detail, remote: Remote, clip: (
     await update(j, item, { size_bytes: size });
     return large(j, { ...item, size_bytes: size }, d, mime, remote, clip);
   }
-  const bytes = await held(res, LIMITS.small);
+  const bytes = await held(res, LIMITS.small, size);
   if (!bytes || (Number.isFinite(size) && bytes.byteLength !== size)) return { later: "source_unavailable" };
   return small(j, item, d, mime, bytes, clip);
 }
