@@ -192,7 +192,7 @@ describe("AuthClient", () => {
 
   it("lists the phones that are signed in, and ends one", async () => {
     const { fetch, calls } = captureFetch(jsonResponse(envelope([])));
-    const sdk = new PixelRoll({ baseUrl: "https://api.test", token: "t", fetch });
+    const sdk = new PixelRoll({ baseUrl: "https://api.test", fetch });
     await sdk.auth.devices();
     await sdk.auth.endDevice("dev_1");
     expect(calls.map((c) => [c.init.method, c.url])).toEqual([

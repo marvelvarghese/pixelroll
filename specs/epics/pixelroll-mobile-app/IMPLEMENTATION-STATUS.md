@@ -20,7 +20,7 @@ Nothing is published. No account, release key or listing was made, and no code o
 - **No foreground service type** is declared: before Android 14 none is needed, and from then on the app uses none.
 
 ## Departures from the design
-- Signing in with Google or GitHub is not in the app. The server's part (phones that stay signed in, and the way back into an app) is built and tested against real SQLite, on this branch and not deployed; the app does not use it yet (PXN-3).
+- Signing in with Google or GitHub is not in the app. The server's part (phones that stay signed in, and the way back into an app) is built and tested against real SQLite, on this branch and not deployed. The app renews its session and tells of a copied sign-in when the server can; with a server that cannot, it keeps its session of 30 days. The app's sign-in code and the real api-edge and identity-worker were run against each other on 2026-12-23: renewal with 20 requests at once, a cut line, a copied token, ending a phone from another, signing out (PXN-3).
 - The tabs Albums, Sharing and Search are not shown until they do something.
 - Videos play in Android's own player, which knows less than a modern one.
 

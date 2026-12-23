@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-10
+  title: "What is safe"
+spec:
+  goal: "A person sees what is safe and what is only on this phone."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "Safe means proven copies, as many as the library wants; the rule and its order have a test for each case."
+    - "What could not be checked is said as that, and never counted as safe or as 0."
+    - "Every photo that is only on this phone can be found, with the reason."
+  gates: []
