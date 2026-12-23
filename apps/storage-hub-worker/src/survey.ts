@@ -1,5 +1,5 @@
 import type { RepairReason } from "@saas/contracts/placement";
-import { indexScope, type Condition, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { adoptedAmong, indexScope, type Condition, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { shardBytes } from "@saas/storage-adapters";
 import type { Env } from "./env.js";
 import { ASSET_COLUMNS, factsOf, type AssetRow } from "./facts.js";
@@ -22,6 +22,8 @@ export interface CopyRow {
   size_bytes: number;
   state: "pending" | "ok" | "suspect" | "missing" | "draining" | "trashed";
   locked_until: number | null;
+  /** The person's own file, which was there before PixelRoll: counted as a copy, never touched. Set by `look`. */
+  adopted?: boolean;
 }
 export const COPY_COLUMNS = ["id", "asset_id", "derivative_id", "connection_id", "path", "provider_checksum", "sha256", "size_bytes", "state", "locked_until"];
 
@@ -151,7 +153,8 @@ function shardsOf(layout: Layout, asset: AssetRow, by: { erasure?: ErasureRule; 
  */
 function toLock(layout: Layout, assetId: string, copies: CopyRow[], rule: LockRule | undefined): Look["lock"] {
   const members = rule ? (layout.pools.get(rule.pool)?.members ?? []) : [];
-  const there = copies.filter((c) => members.includes(c.connection_id));
+  // The person's own file is not ours to lock: they could not delete it any more.
+  const there = copies.filter((c) => members.includes(c.connection_id) && !c.adopted);
   if (!rule || there.some((c) => c.locked_until !== null && c.state === "ok")) return null;
   const may = layout.conns.filter((c) => c.state === "active" && (c.mode === "rw" || c.mode === "append") && layout.lockable.get(c.id) !== false && there.some((r) => r.connection_id === c.id && r.state === "ok"));
   const first = rank(assetId, may)[0];
@@ -164,20 +167,22 @@ export async function albumsOf(s: IndexScope, layout: Layout, assetIds: string[]
   return (id) => rows.filter((r) => r.asset_id === id).map((r) => r.album_id);
 }
 
-/** Looks at these photos as they are now. Three or four queries, however many there are. */
+/** Looks at these photos as they are now. A few queries, however many there are. */
 export async function look(env: Env, ctx: TenantContext, layout: Layout, assets: AssetRow[], now = Date.now()): Promise<Look[]> {
   if (assets.length === 0) return [];
   const s = indexScope(env, ctx);
   const ids: Condition = { in: assets.map((a) => a.id) };
-  const [originals, derived, albums, shards, cuts] = await Promise.all([
+  const [originals, derived, albums, shards, cuts, adopted] = await Promise.all([
     s.select<CopyRow>("photos_replica", { asset_id: ids }, { columns: COPY_COLUMNS }),
     s.select<{ id: string; asset_id: string; kind: string; mime: string | null }>("photos_derivative", { asset_id: ids }, { columns: ["id", "asset_id", "kind", "mime"] }),
     albumsOf(s, layout, assets.map((a) => a.id)),
     s.select<ShardRow>("photos_shard", { asset_id: ids }, { columns: SHARD_COLUMNS }),
     s.select<ErasureRow>("photos_erasure", { asset_id: ids }),
+    adoptedAmong(s, assets.map((a) => a.id)),
   ]);
   const moves = await s.select<{ replica_id: string; asset_id: string; to_connection_id: string | null; rebalance_id: string }>("photos_copy_move", { asset_id: ids }, { columns: ["replica_id", "asset_id", "to_connection_id", "rebalance_id"] });
   const files = derived.length ? await s.select<CopyRow>("photos_replica", { derivative_id: { in: derived.map((d) => d.id) } }, { columns: COPY_COLUMNS }) : [];
+  for (const r of originals) if (adopted(r)) r.adopted = true;
   return assets.map((asset) => {
     const by = groupsFor(layout.policyOf(asset.library_id), factsOf(asset, albums(asset.id)), layout.pools, layout.conns, now);
     const copies = originals.filter((r) => r.asset_id === asset.id);

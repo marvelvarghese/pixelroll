@@ -113,6 +113,9 @@ export const INDEX_TABLES = {
   photos_device_cursor: ["tenant_id", "user_id", "device_id", "stream_type", "cursor", "acked_at"],
   storage_file: ["tenant_id", "connection_id", "ref", "name", "size_bytes", "checksum", "checksum_kind", "modified_at", "scan"],
   photos_camera_file: ["tenant_id", "folder_id", "ref", "version", "upload_id", "attempts", "retry_at", "at"],
+  photos_adopted_file: ["tenant_id", "connection_id", "path", "asset_id", "import_id", "adopted_at"],
+  photos_import: ["id", "tenant_id", "library_id", "user_id", "kind", "source", "options", "state", "phase", "cursor", "run", "waits", "problem", "created_at", "updated_at", "finished_at"],
+  photos_import_item: ["tenant_id", "import_id", "ref", "name", "size_bytes", "state", "reason", "asset_id", "attempts", "detail", "updated_at"],
   storage_file_entry: ["id", "tenant_id", "connection_id", "path", "size", "provider_checksum", "mtime", "seen_at"],
 } as const;
 

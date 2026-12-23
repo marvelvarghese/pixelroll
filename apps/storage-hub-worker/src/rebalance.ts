@@ -113,6 +113,8 @@ export async function rebalanceStep(env: Env, ctx: TenantContext, layout: Layout
     if (reasonOf(l) !== null && reasonOf(l) !== "thumbnails") continue;
     const m = moveFor(l.asset.id, l.asset.size_bytes, held(l.original.copies), conns, l.original.groups, l.original.spread, job.connection_id ? { relieve: job.connection_id } : { spread: true, pool: job.pool_id }, now);
     if (!m) continue;
+    // Moving the person's own file would free nothing: it stays where it is.
+    if (l.original.copies.find((x) => x.id === m.copyId)?.adopted) continue;
     moves.push({ look: l, row: l.original.copies.find((x) => x.id === m.copyId)!, to: m.to });
     shift(m.from, m.to, l.asset.size_bytes);
   }

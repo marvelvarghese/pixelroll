@@ -8,7 +8,7 @@ import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { bodyOf } from "./open.js";
 import { heldOriginal } from "./original.js";
-import { derivativeRows, writeMade, type Loaded } from "./pipeline.js";
+import { besideOf, derivativeRows, writable, writeMade, type Loaded } from "./pipeline.js";
 import { makePlain } from "./plain-mp4.js";
 import { serve } from "./serve.js";
 import type { Sources } from "./storage-client.js";
@@ -92,7 +92,7 @@ async function claim(request: Request, s: IndexScope, requestId: string, now: nu
 const lost = (requestId: string): Response => errorResponse("lease_lost", "This job is no longer yours", 409, requestId);
 
 /** The asset, for whoever holds its job; a file that was replaced or thrown away meanwhile is nobody's job. */
-async function held(s: IndexScope, assetId: string, lease: unknown, requestId: string, now: number): Promise<(Loaded & { from: Sources }) | Response> {
+async function held(env: Env, s: IndexScope, assetId: string, lease: unknown, requestId: string, now: number): Promise<(Loaded & { from: Sources }) | Response> {
   const gone = () => lost(requestId);
   if (typeof lease !== "string" || !LEASE_RE.test(lease)) return gone();
   const job = await s.first<JobRow>("photos_media_job", { ...key(assetId), state: "running", lease });
@@ -101,7 +101,7 @@ async function held(s: IndexScope, assetId: string, lease: unknown, requestId: s
   if (!asset) return gone();
   const from = (await sourcesOf(s, [assetId])).get(assetId)!;
   if (from.replicas.length === 0 && !from.shards) return errorResponse("not_found", "No copy of this video can be read now", 404, requestId);
-  return { asset, from, beside: [...new Set((from.replicas.length ? from.replicas : from.shards!.pieces.slice(0, 2)).map((r) => r.connectionId))] };
+  return { asset, from, beside: await writable(env, s.ctx, besideOf(from)) };
 }
 
 export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecArray, requestId: string, now = Date.now()): Promise<Response> {
@@ -116,7 +116,7 @@ export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecA
 
   if (act) {
     const { lease, reason, final } = await bodyOf(request);
-    const l = await held(s, assetId, lease, requestId, now);
+    const l = await held(env, s, assetId, lease, requestId, now);
     if (l instanceof Response) return l;
     const mine = { ...key(assetId), lease: lease as string };
     if (act === "extend") {
@@ -135,7 +135,7 @@ export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecA
   }
 
   const lease = new URL(request.url).searchParams.get("lease");
-  const l = await held(s, assetId, lease, requestId, now);
+  const l = await held(env, s, assetId, lease, requestId, now);
   if (l instanceof Response) return l;
   if (part === "original") {
     const res = await serve(request, env, tenantId, { ...l.from, size: l.asset.size_bytes, type: l.asset.mime }, requestId);
@@ -149,7 +149,7 @@ export async function handleMediaJobs(request: Request, env: Env, m: RegExpExecA
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (bytes.byteLength > limit) return tooLarge();
   // Sending it took a while: what is written next goes over the files that are there.
-  const again = await held(s, assetId, lease, requestId, Date.now());
+  const again = await held(env, s, assetId, lease, requestId, Date.now());
   if (again instanceof Response) return again;
   const kind = sniff(bytes.subarray(0, 64));
   const wrong = (message: string) => errorResponse("unsupported_media_type", message, 415, requestId);

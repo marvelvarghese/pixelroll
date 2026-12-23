@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { contextForTenant, controlScope, fileIndex, indexScope, newId, nextTransfer, replicaChecksumKind, trashStatements, type QueuedTransfer, type TenantContext, type Where } from "@saas/photos-db";
+import { adoptStatement, contextForTenant, controlScope, fileIndex, indexScope, isAdopted, newId, nextTransfer, replicaChecksumKind, trashStatements, type QueuedTransfer, type TenantContext, type Where } from "@saas/photos-db";
 import { AdapterError, copyFile, digestOf, fileFromShards, left, readHashes, removeOurs, removeSource, shardFile, ShardsLost, shardSums, streamOf, TransferError, writeStream, type Coding, type Copied, type Piece, type StorageAdapter, type StoredObject } from "@saas/storage-adapters";
 import { typeOf } from "@saas/media";
 import { audit } from "./alerts.js";
@@ -379,12 +379,14 @@ export class TransferQueue extends DurableObject<Env> {
     const table = shard ? "photos_shard" : "photos_replica";
     const old = t.replaces ? await s.first<{ path: string; size_bytes: number; state: string }>(table, { id: t.replaces, state: { in: ["missing", "suspect"] } }) : null;
     const id = newId(shard ? "shd" : "rep", now);
+    // What someone made of their own file is not ours to clear away.
+    const theirs = !shard && old !== null && (await isAdopted(s, t.to_connection_id, old.path));
     const [written] = await s.atomically([
       shard
         ? s.insertWhenStatement("photos_shard", { id, asset_id: t.asset_id, shard_index: t.shard_index, ...here, ...what }, { exists: [...exists, ["photos_erasure", { asset_id: t.asset_id, checksum_sha1: t.checksum_sha1 }]], absent: [["photos_shard", { asset_id: t.asset_id, shard_index: t.shard_index, connection_id: t.to_connection_id, state: "ok" }]] })
         : s.insertWhenStatement("photos_replica", { id, asset_id: t.asset_id, ...here, ...what }, { exists, absent: [["photos_replica", { asset_id: t.asset_id, connection_id: t.to_connection_id, state: "ok" }]] }),
       ...(old ? [s.deleteStatement(table, { id: t.replaces, state: { in: ["missing", "suspect"] } })] : []),
-      ...(old?.state === "suspect" ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, created_at: now })] : []),
+      ...(old?.state === "suspect" && !theirs ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, created_at: now })] : []),
       s.insertStatement("photos_change", { id: newId("chg", now), entity: "replica", entity_id: id, op: "upsert", at: now }),
     ]);
     if (written === 0) {
@@ -413,6 +415,8 @@ export class TransferQueue extends DurableObject<Env> {
     if (t.from_connection_id === t.to_connection_id) throw new Refused("validation_failed", "both ends are the same connection");
 
     const replicas = indexScope(env, ctx);
+    // One that was the person's own before it was a photo takes none of the room PixelRoll is given.
+    const theirs = moves && (await isAdopted(replicas, t.from_connection_id, t.source_ref));
     // The photo's record, when this file is a copy PixelRoll keeps.
     const held = moves ? await replicas.select<ReplicaRow>("photos_replica", { connection_id: t.from_connection_id, path: t.source_ref }) : [];
     for (const r of held) {
@@ -445,7 +449,7 @@ export class TransferQueue extends DurableObject<Env> {
         return { ...c, sizeBytes: c.stored.sizeBytes };
       },
       // One that was there before is counted already, unless we were cut off before we could.
-      { counted: (c) => !c.already || (Boolean(t.began) && !t.target_ref), other: !t.asset_id && held.length === 0 },
+      { counted: (c) => !c.already || (Boolean(t.began) && !t.target_ref), other: !t.asset_id && (held.length === 0 || theirs) },
     );
     await this.arrived(ctx, t, copied, held, to.adapter, touched, false);
     if (moves) await this.removal(ctx, t, copied, held.length > 0, from.adapter);
@@ -474,7 +478,7 @@ export class TransferQueue extends DurableObject<Env> {
         id: t.id, targetRef: t.target_ref, name: t.target_name, nameKey: nameOf(t), contentType: typeOf("", t.source_name) ?? "application/octet-stream",
         from: { connectionId: t.from_connection_id, ref: t.source_ref, adapter: from },
         to: { connectionId: t.to_connection_id, adapter: to },
-        other: !t.asset_id && held.length === 0,
+        other: !t.asset_id && (held.length === 0 || (await isAdopted(indexScope(env, ctx), t.from_connection_id, t.source_ref))),
         sha1,
         begin: async () => void (await controlScope(env, ctx).update("storage_transfer_file", { transfer_id: t.id }, { began: 1 })),
         refuse: (code, message) => new Refused(code, message),
@@ -508,7 +512,7 @@ export class TransferQueue extends DurableObject<Env> {
 
   private async removal(ctx: TenantContext, t: QueuedTransfer, copied: Copied, photo: boolean, from: StorageAdapter): Promise<void> {
     await removeSource(from, t.source_ref, copied.source);
-    if (photo) await giveBack(this.env, ctx, t.from_connection_id, copied.source.sizeBytes);
+    if (photo && !(await isAdopted(indexScope(this.env, ctx), t.from_connection_id, t.source_ref))) await giveBack(this.env, ctx, t.from_connection_id, copied.source.sizeBytes);
     // The next listing says the same.
     await fileIndex(this.env, ctx, t.from_connection_id).forget([{ path: t.source_ref }]).catch(() => undefined);
   }
@@ -549,6 +553,8 @@ export class TransferQueue extends DurableObject<Env> {
     if (from.sha256 && from.sha256 !== copied.sha256) return undo(new TransferError("source_damaged", "this copy is not the photo that was uploaded"));
     const old = t.replaces ? await s.first<{ path: string; size_bytes: number; state: string; locked_until: number | null }>("photos_replica", { id: t.replaces, state: { in: ["missing", "suspect"] } }) : null;
     const id = newId("rep", now);
+    // A photo its owner edited in their own app is no copy any more, and theirs all the same.
+    const theirs = old !== null && (await isAdopted(s, t.to_connection_id, old.path));
     const [written] = await s.atomically([
       s.insertWhenStatement(
         "photos_replica",
@@ -557,7 +563,7 @@ export class TransferQueue extends DurableObject<Env> {
       ),
       ...(old ? [s.deleteStatement("photos_replica", { id: t.replaces, state: { in: ["missing", "suspect"] } })] : []),
       // The damaged file is still there. Little use to anyone, but it is somebody's photo: it goes by way of the trash.
-      ...(old?.state === "suspect" ? [...(t.derivative_id ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, created_at: now })] : trashStatements(s, [{ connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, provider_checksum: null, locked_until: old.locked_until }], now))] : []),
+      ...(old?.state === "suspect" && !theirs ? [...(t.derivative_id ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, created_at: now })] : trashStatements(s, [{ connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, provider_checksum: null, locked_until: old.locked_until }], now))] : []),
       s.insertStatement("photos_change", { id: newId("chg", now), entity: "replica", entity_id: id, op: "upsert", at: now }),
     ]);
     if (written === 0) return undo(new TransferError("source_changed", "the photo was deleted or changed meanwhile"));
@@ -577,6 +583,10 @@ export class TransferQueue extends DurableObject<Env> {
     if (held.some((r) => r.sha256 !== null && r.sha256 !== copied.sha256)) return undo(new TransferError("source_damaged", "this copy is not the photo that was uploaded"));
     const scope = indexScope(this.env, ctx);
     const now = Date.now();
+    // Moved because its owner asked: it is as much theirs where it is now. Said before
+    // the photo's record names it, so that it is never taken for one of ours.
+    const mine = await scope.first<{ asset_id: string; import_id: string }>("photos_adopted_file", { connection_id: t.from_connection_id, path: t.source_ref });
+    if (mine) await scope.atomically([adoptStatement(scope, { connectionId: t.to_connection_id, path: copied.stored.path, assetId: mine.asset_id, importId: mine.import_id }, now)]);
     const changed = await scope.update("photos_replica", { connection_id: t.from_connection_id, path: t.source_ref }, {
       connection_id: t.to_connection_id,
       path: copied.stored.path,

@@ -380,6 +380,8 @@ export interface UploadedAsset {
   failed?: { connectionId: string; error: string }[];
   /** Of a photo whose file was replaced: old files that cannot be deleted yet. */
   filesLocked?: LockedFiles;
+  /** Of a replaced file: it was on the person's storage before it was a photo, and is still there. */
+  filesLeft?: number;
 }
 
 /**

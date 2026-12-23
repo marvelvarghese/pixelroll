@@ -88,6 +88,11 @@
           "class_name": "AssetPipeline"
         },
         {
+          "name": "pixelroll-import-stage",
+          "binding": "IMPORTS",
+          "class_name": "ImportWorkflow"
+        },
+        {
           "name": "pixelroll-scrub-stage",
           "binding": "SCRUB",
           "class_name": "ScrubWorkflow"
@@ -180,6 +185,11 @@
           "name": "pixelroll-asset-pipeline-prod",
           "binding": "ASSET_PIPELINE",
           "class_name": "AssetPipeline"
+        },
+        {
+          "name": "pixelroll-import-prod",
+          "binding": "IMPORTS",
+          "class_name": "ImportWorkflow"
         },
         {
           "name": "pixelroll-scrub-prod",

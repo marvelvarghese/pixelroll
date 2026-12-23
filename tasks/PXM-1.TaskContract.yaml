@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXM-1
+  title: "Folder adoption Workflow"
+spec:
+  goal: "Photos in a folder on a connection become photos in a library where they are, and stay their owner's files."
+  affects:
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-import/**"
+    - "tasks/**"
+  doneWhen:
+    - "A folder of photos on a connection appears in the timeline, each photo by its own date, with nothing moved, renamed, changed or copied but for thumbnails."
+    - "An adopted file counts as one copy, and the keeper makes the others its policy wants."
+    - "Deleting, emptying the trash, replacing, draining, rebalancing, repairing and undoing never delete, move or overwrite an adopted file."
+    - "An import can be cancelled, resumed, run twice and killed at any database call without a duplicate photo or a lost one."
+    - "Every file that was not added is listed with why."
+    - "Only an owner or admin of the workspace who may add to the library can start one, and only they see it."
+    - "Migration photos_index_070 is applied on stage and prod."
+  gates: []
