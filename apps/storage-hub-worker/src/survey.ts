@@ -112,12 +112,12 @@ export async function look(env: Env, ctx: TenantContext, layout: Layout, assets:
     const by = groupsFor(layout.policyOf(asset.library_id), factsOf(asset, albums(asset.id)), layout.pools, layout.conns, now);
     const copies = originals.filter((r) => r.asset_id === asset.id);
     const mine = moves.filter((m) => m.asset_id === asset.id && copies.some((c) => c.id === m.replica_id)).map((m) => ({ replicaId: m.replica_id, to: m.to_connection_id, rebalanceId: m.rebalance_id }));
-    const original: Item = { derivative: null, copies, groups: by.groups, spread: by.spread, e: evaluate(asset.id, asset.size_bytes, held(copies, new Set(mine.map((m) => m.replicaId))), layout.conns, by.groups, by.spread, now), leaving: copies.filter((c) => c.state === "draining") };
+    const original: Item = { derivative: null, copies, groups: by.groups, spread: by.spread, e: evaluate(asset.id, asset.size_bytes, held(copies, new Set(mine.map((m) => m.replicaId))), layout.conns, by.groups, by.spread, now), leaving: copies.filter((c) => c.state === "draining" || c.state === "trashed") };
     const theirs = derived.filter((d) => d.asset_id === asset.id && files.some((f) => f.derivative_id === d.id));
     const made = theirs.map((d): Item => {
       const rows = files.filter((f) => f.derivative_id === d.id);
       const m = madeGroups(layout, asset, albums(asset.id), original, rows, now);
-      return { derivative: { id: d.id, kind: d.kind, mime: d.mime ?? "application/octet-stream" }, copies: rows, groups: m.groups, spread: m.spread, e: evaluate(asset.id, rows[0]!.size_bytes, held(rows), layout.conns, m.groups, m.spread, now), leaving: rows.filter((c) => c.state === "draining") };
+      return { derivative: { id: d.id, kind: d.kind, mime: d.mime ?? "application/octet-stream" }, copies: rows, groups: m.groups, spread: m.spread, e: evaluate(asset.id, rows[0]!.size_bytes, held(rows), layout.conns, m.groups, m.spread, now), leaving: rows.filter((c) => c.state === "draining" || c.state === "trashed") };
     });
     return { asset, original, moves: mine, made: made.filter((x) => x.e.state !== "lost"), remake: made.some((x) => x.e.state === "lost") && original.e.state !== "lost" };
   });
@@ -126,7 +126,8 @@ export async function look(env: Env, ctx: TenantContext, layout: Layout, assets:
 /**
  * Writes down what was seen: who is in the queue, who is out of it, and each
  * photo's state. `fresh` also ends any waiting: what a photo waited for may be
- * what changed.
+ * what changed. `now` is from before the photos were read: a photo that was put
+ * in the queue since then stays there, whatever it looked like.
  */
 export async function note(s: IndexScope, looks: Look[], now: number, opts: { fresh?: boolean; gone?: string[] } = {}): Promise<void> {
   const rows: Record<string, string | number>[] = [];
@@ -141,7 +142,7 @@ export async function note(s: IndexScope, looks: Look[], now: number, opts: { fr
   }
   const statements = [
     ...(rows.length ? [s.upsertManyStatement("photos_repair", ["asset_id"], rows)] : []),
-    ...(fine.length ? [s.deleteStatement("photos_repair", { asset_id: { in: fine } })] : []),
+    ...(fine.length ? [s.deleteStatement("photos_repair", { asset_id: { in: fine }, updated_at: { lte: now } })] : []),
     ...[...states].map(([state, ids]) => s.updateStatement("photos_asset", { id: { in: ids } }, { replica_state: state })),
   ];
   if (statements.length) await s.atomically(statements);

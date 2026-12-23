@@ -25,4 +25,4 @@ export type { TrashFile } from "./trash.js";
 export { bytesByConnection, nextTransfer, repairCounts, repairCountsOn } from "./transfers.js";
 export type { QueuedTransfer, TransferKind } from "./transfers.js";
 export { outdatedAssets } from "./outdated.js";
-export { noteOriginalsStatement } from "./file-deletes.js";
+export { noteMadeStatement } from "./file-deletes.js";

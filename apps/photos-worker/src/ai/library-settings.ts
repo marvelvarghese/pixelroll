@@ -48,7 +48,7 @@ async function wire(r: AiRequest, l: Loaded): Promise<AiLibrarySettings> {
     const p = (progress[c.task as AiTask] ??= { queued: 0, done: 0, failed: 0, skipped: 0 });
     p[c.state === "running" ? "queued" : (c.state as keyof AiTaskProgress)] += c.n;
   }
-  const routes = Object.fromEntries(Object.entries(l.optin.routes).map(([t, ids]) => [t, ids.filter((id) => l.connections.has(id))]));
+  const routes = Object.fromEntries(Object.entries(l.optin.routes).map(([t, ids]) => [t, (ids ?? []).filter((id) => l.connections.has(id))]));
   return { libraryId: l.libraryId, optedIn: l.optin.optedIn, routes, consents: l.optin.consents, features: featuresOf([l.optin], l.connections), progress };
 }
 
@@ -70,7 +70,7 @@ export async function librarySettings(r: AiRequest): Promise<Response> {
     if (unable) return errorResponse("task_not_supported", `${l.connections.get(unable)!.label} did not pass its check for ${t}`, 409, r.requestId, { connectionId: unable, task: t });
     if (ids.length) routes[t] = ids as string[];
   }
-  const used = [...new Set(Object.values(routes).flat())];
+  const used = [...new Set(Object.values(routes).flatMap((ids) => ids ?? []))];
   const acknowledged = Array.isArray(b.acknowledged) ? (b.acknowledged as unknown[]) : [];
   const unread = used.filter((id) => !acknowledged.includes(id));
   if (b.optedIn && unread.length) {

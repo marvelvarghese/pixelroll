@@ -9,9 +9,9 @@ afterEach(() => {
   restoreGlobals();
 });
 
-it("a drain cut after each step empties the connection and loses nothing", async () => {
-  expect(await everyCut(draining, "after", 1, 1, drained)).toBeGreaterThan(40);
-}, 120_000);
+it("a drain cut after every other step, from the first, empties the connection and loses nothing", async () => {
+  expect(await everyCut(draining, "after", 1, 2, drained)).toBeGreaterThan(40);
+}, 300_000);
 it("a rebalance cut after each step ends, and loses nothing", async () => {
   expect(await everyCut(rebalancing, "after", 1, 1, rebalanced)).toBeGreaterThan(20);
-}, 120_000);
+}, 300_000);

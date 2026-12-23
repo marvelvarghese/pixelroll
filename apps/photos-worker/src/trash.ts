@@ -1,4 +1,4 @@
-import { aiResults, AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, editingOf, indexScope, listTenantIds, newId, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { aiResults, AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, editingOf, indexScope, listTenantIds, newId, noteMadeStatement, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
 import { albumAssetId, changes } from "./changes.js";
@@ -114,15 +114,14 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
   if (all.length === 0) return [];
   const ids = { in: all.map((r) => r.id) };
   const made = { in: (await s.select<{ id: string }>("photos_derivative", { asset_id: ids }, { columns: ["id"] })).map((d) => d.id) };
-  // The photo's own files go to the trash of the storage they are on; what was made from them goes at once.
-  const previews = await s.select<File>("photos_replica", { derivative_id: made }, { columns: ["connection_id", "path", "size_bytes"] });
   // People who saw it only in an album hear that the album has it no more.
   const placed = await s.select<{ album_id: string; asset_id: string }>("photos_album_asset", { asset_id: ids }, { columns: ["album_id", "asset_id"] });
   // In the control shard, so not in the same batch: first, because a link must not outlive its photo.
   await controlScope(env, ctx).delete("photos_shared_link_asset", { asset_id: ids });
   await s.atomically([
+    // The photo's own files go to the trash of the storage they are on; what was made from them goes at once.
     s.trashOriginals(ids.in, now),
-    ...fileDeletes(s, previews, now),
+    noteMadeStatement(env, ctx, ids.in, now),
     s.deleteStatement("photos_replica", { derivative_id: made }),
     s.deleteStatement("photos_derivative", { id: made }),
     s.deleteStatement("photos_replica", { asset_id: ids }),
@@ -224,7 +223,7 @@ export async function sweepTrash(env: Env, now = Date.now()): Promise<{ photos: 
     if (!ctx) continue;
     const s = indexScope(env, ctx);
     const requestId = `trash_${tenantId}_${now}`;
-    const had = photos;
+    const already = photos;
     // A bounded piece a day; what is left waits for tomorrow.
     const before = now - TRASH_DAYS * 86_400_000;
     for (let i = 0; i < 10; i++) {
@@ -232,8 +231,8 @@ export async function sweepTrash(env: Env, now = Date.now()): Promise<{ photos: 
       photos += (await erase(env, ctx, s, old.map((r) => r.id), requestId, before)).length;
       if (old.length < BATCH) break;
     }
-    if (photos > had) await askKeeper(env, ctx, requestId);
-    files += await deleteFiles(env, ctx, s, 500, requestId, now);
+    if (photos > already) await askKeeper(env, ctx, requestId);
+    files += await deleteFiles(env, ctx, s, 200, requestId, now);
   }
   return { photos, files };
 }
