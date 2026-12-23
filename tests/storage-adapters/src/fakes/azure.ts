@@ -64,6 +64,15 @@ export function fakeAzure(opts: { account: string; container: string; key: strin
       blocks.delete(name);
       return new Response(null, { status: 201 });
     }
+    const source = h.get("x-ms-copy-source");
+    if (method === "PUT" && source) {
+      const s = new URL(source);
+      if (opts.sig && u.searchParams.has("sig") && s.searchParams.get("sig") !== opts.sig) return fail(403, "CannotVerifyCopySource");
+      const from = blobs.get(s.pathname.split("/").slice(2).map(decodeURIComponent).join("/"));
+      if (!from) return fail(404, "BlobNotFound");
+      blobs.set(name, { ...from });
+      return new Response(null, { status: 202, headers: { "x-ms-copy-status": "success" } });
+    }
     if (method === "PUT") {
       if (h.get("x-ms-blob-type") !== "BlockBlob") return fail(400, "MissingRequiredHeader");
       blobs.set(name, { body, md5: md5(body) });

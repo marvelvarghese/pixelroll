@@ -22,7 +22,10 @@ export type StorageEvent =
   | "storage.pool.updated"
   | "storage.pool.removed"
   | "storage.pool.high_water"
-  | "storage.policy.updated";
+  | "storage.policy.updated"
+  | "storage.rebalance.requested"
+  | "photos.replica.lost"
+  | "photos.replica.repaired";
 
 /** What an event is about: a connection, unless it says otherwise. */
 export interface Subject {
@@ -69,22 +72,23 @@ export async function audit(
   }
 }
 
-/** "Reconnect …": the provider refuses the credential, and only a person can give a new one. */
-export async function askToReconnect(env: Env, ctx: TenantContext, connection: { id: string; label: string }, to: { email: string; userId: string | null }, trippedAt: number): Promise<boolean> {
+async function mail(env: Env, ctx: TenantContext, templateKey: string, to: { email: string }, templateData: Record<string, string | number>, once: string[]): Promise<boolean> {
   const org = orgUuid(ctx.orgId);
   if (!org) return false;
   const r = await enqueueNotification(
     env,
     { internalActor: "storage-hub-worker", actorSubjectType: "system", actorSubjectId: "storage-hub-worker", requestId: `hub_${id()}` },
-    {
-      orgId: org,
-      category: "product",
-      templateKey: "storage.connection.reconnect",
-      templateData: { label: connection.label, trippedAt: new Date(trippedAt).toISOString() },
-      recipient: { channel: "email", address: to.email.toLowerCase() },
-      // Once per outage, however many calls notice it.
-      idempotencyKey: buildIdempotencyKey("storage.connection.reconnect", connection.id, String(trippedAt)),
-    },
+    { orgId: org, category: "product", templateKey, templateData, recipient: { channel: "email", address: to.email.toLowerCase() }, idempotencyKey: buildIdempotencyKey(templateKey, ...once) },
   );
   return r.ok;
+}
+
+/** "Reconnect …": the provider refuses the credential, and only a person can give a new one. Once per outage, however many calls notice it. */
+export function askToReconnect(env: Env, ctx: TenantContext, connection: { id: string; label: string }, to: { email: string; userId: string | null }, trippedAt: number): Promise<boolean> {
+  return mail(env, ctx, "storage.connection.reconnect", to, { label: connection.label, trippedAt: new Date(trippedAt).toISOString() }, [connection.id, String(trippedAt)]);
+}
+
+/** Copies on a connection were found missing or damaged. Once for each scrub. */
+export function sayDamaged(env: Env, ctx: TenantContext, connection: { id: string; label: string }, to: { email: string; userId: string | null }, found: { runId: string; copies: number; lost: number }): Promise<boolean> {
+  return mail(env, ctx, "storage.copies.damaged", to, { label: connection.label, copies: found.copies, lost: found.lost }, [found.runId, connection.id]);
 }

@@ -262,6 +262,11 @@ describe("a copy that does not land", () => {
     await w.post("/assets:trash", { assetIds: [id] });
     await w.post("/assets:delete", { assetIds: [id] });
     await w.settled();
+    await w.settle();
+    // The photo's own file waits in the trash, and counts.
+    expect([w.on("a").length, await used()]).toEqual([1, "photo number 1".length]);
+    await w.call(`/storage/connections/${a.id}/trash:empty`, "POST");
+    await w.settle();
     expect(w.on("a")).toEqual([]);
     expect(await used()).toBe(0);
   });

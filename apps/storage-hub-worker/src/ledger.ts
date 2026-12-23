@@ -45,6 +45,8 @@ interface Entry {
   /** Counts and times changes, so that a recount can tell it was overtaken. */
   changes?: number;
   changedAt?: number;
+  /** When a file last landed on it. */
+  wroteAt?: number;
 }
 
 export interface ConnectionUsage {
@@ -60,6 +62,7 @@ export interface ConnectionUsage {
   /** It has just gone over the high-water mark: said once, until it is well below it again. */
   crossed?: true;
   changes: number;
+  wroteAt: number | null;
 }
 
 export class LedgerError extends Error {
@@ -110,6 +113,7 @@ export class Ledger {
       quotaTotal: e.quota?.total ?? null,
       full: (e.fullUntil ?? 0) > this.now(),
       changes: e.changes ?? 0,
+      wroteAt: e.wroteAt ?? null,
     };
   }
 
@@ -127,7 +131,7 @@ export class Ledger {
     const hour = String(Math.floor(this.now() / HOUR));
     // Without a reading there is nothing to add to.
     const fresh = e.quota ? { ...e.fresh, [hour]: (e.fresh?.[hour] ?? 0) + bytes } : e.fresh;
-    return { ...e, usedBytes: e.usedBytes + bytes, ...(other ? { otherBytes: (e.otherBytes ?? 0) + bytes } : {}), ...(fresh ? { fresh } : {}), changes: (e.changes ?? 0) + 1, changedAt: this.now() };
+    return { ...e, usedBytes: e.usedBytes + bytes, ...(other ? { otherBytes: (e.otherBytes ?? 0) + bytes } : {}), ...(fresh ? { fresh } : {}), changes: (e.changes ?? 0) + 1, changedAt: this.now(), wroteAt: this.now() };
   }
 
   /** The owner's limit; and what is used, where that is known better than here. */

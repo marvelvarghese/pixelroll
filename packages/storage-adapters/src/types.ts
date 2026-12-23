@@ -126,6 +126,14 @@ export interface StorageAdapter {
   delete(path: string): Promise<void>;
   /** Replaces the bytes at an existing path (repair, and the scrub drill). */
   overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject>;
+  /**
+   * Gives a file another key on the same connection (the trash), without its
+   * bytes coming here. Null when it is not there. Where a file is known by an
+   * id, its path stays the same, and `find` need not know the new key. A file
+   * the provider cannot move fails with `invalid`, and is where it was. Stopped
+   * half way it may be in both places, and can be done again.
+   */
+  move(path: string, key: string): Promise<StoredObject | null>;
   /** Files only, recursively, in no promised order. */
   list(opts?: ListOptions): Promise<ListPage>;
   /** Null when the provider does not report one. */

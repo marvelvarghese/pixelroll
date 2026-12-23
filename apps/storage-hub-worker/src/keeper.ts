@@ -1,13 +1,17 @@
 import { DurableObject } from "cloudflare:workers";
 import { extensionOf } from "@saas/media";
 import { bytesByConnection, contextForTenant, controlScope, indexScope, type TenantContext } from "@saas/photos-db";
+import { audit } from "./alerts.js";
 import type { Env } from "./env.js";
-import { ASSET_COLUMNS, factsOf, type AssetRow } from "./facts.js";
+import { ASSET_COLUMNS, type AssetRow } from "./facts.js";
 import type { ConnectionUsage } from "./ledger.js";
-import { DEFAULT_POOL, groupsFor, layoutOf, type Layout } from "./placement.js";
+import { DEFAULT_POOL, layoutOf, type Layout } from "./placement.js";
 import { ledgerFor } from "./pool-ledger.js";
+import { dropMoves, movedOne, rebalanceStep } from "./rebalance.js";
 import { removeCopy } from "./removal.js";
-import { albumsOf, assetPage, look, makeable, note, reasonOf, removable, type CopyRow, type Item, type Look } from "./survey.js";
+import { healed, scrubPage, type ScrubJob } from "./scrub.js";
+import { assetPage, look, makeable, note, reasonOf, removable, unmade, type CopyRow, type Item, type Look } from "./survey.js";
+import { trashDueAt, trashStep } from "./trash.js";
 import { wakeTransfers } from "./transfer-queue.js";
 import { enqueue, type NewTransfer } from "./transfers.js";
 
@@ -33,6 +37,8 @@ export interface Wake {
   survey?: string;
   /** A connection answers again: photos in the queue that may have waited for it are due. */
   retry?: string;
+  /** A scrub to see through (scrub.ts). */
+  scrub?: ScrubJob;
 }
 
 /** What a connection that answers again may set going at once. */
@@ -69,7 +75,7 @@ export class PlacementKeeper extends DurableObject<Env> {
   private nudged = false;
 
   async fetch(request: Request): Promise<Response> {
-    const { tenantId, survey, retry } = (await request.json()) as Wake & { tenantId: string };
+    const { tenantId, survey, retry, scrub } = (await request.json()) as Wake & { tenantId: string };
     await this.ctx.storage.put("tenant", tenantId);
     if (survey) {
       const n = ((await this.ctx.storage.get<number>("surveys")) ?? 0) + 1;
@@ -77,6 +83,7 @@ export class PlacementKeeper extends DurableObject<Env> {
       await this.ctx.storage.put("survey", { after: "", why: survey, seen: 0, n } satisfies Survey);
     }
     if (retry) await this.ctx.storage.put("retry", retry);
+    if (scrub) await this.ctx.storage.put(`scrub:${scrub.runId}`, scrub);
     await this.ctx.storage.put("woken", true);
     // A running alarm looks again before it ends.
     if (!this.working) await this.ctx.storage.setAlarm(Date.now());
@@ -104,14 +111,34 @@ export class PlacementKeeper extends DurableObject<Env> {
       const [due] = await s.select<{ not_before: number }>("photos_repair", {}, { columns: ["not_before"], orderBy: [["not_before", "asc"]], limit: 1 });
       // While the transfer queue is full it says when there is room; a minute is for when it cannot.
       if (due) next.push(Math.max(due.not_before, now + 60_000));
+      const trash = await trashDueAt(this.env, ctx, await layoutOf(this.env, ctx));
+      if (trash !== null) next.push(Math.max(trash, now + 60_000));
       const count = await this.ctx.storage.get<number>("recountAt");
       if (count !== undefined) next.push(Math.max(count, now + 60_000));
     }
     await this.ctx.storage.setAlarm(Math.max(now, Math.min(...next)));
   }
 
+  /** A page of a scrub, if there is one to see through. It takes most of what one alarm may do, so it has every other one. */
+  private async scrub(ctx: TenantContext): Promise<boolean> {
+    const [job] = [...(await this.ctx.storage.list<ScrubJob>({ prefix: "scrub:" })).values()];
+    const turn = (await this.ctx.storage.get<boolean>("scrubbed")) !== true;
+    await this.ctx.storage.put("scrubbed", job !== undefined && turn);
+    if (!job || !turn) return false;
+    const { after, counts } = await scrubPage(this.env, ctx, job);
+    if (after === null) {
+      await this.ctx.storage.delete(`scrub:${job.runId}`);
+      // What it found to be gone takes no room.
+      await this.ctx.storage.put("recountAt", 0);
+    }
+    else await this.ctx.storage.put(`scrub:${job.runId}`, { ...job, after, counts });
+    return true;
+  }
+
   /** True when there is more to do at once. */
   private async work(ctx: TenantContext): Promise<boolean> {
+    if (await this.scrub(ctx)) return true;
+    const scrubs = (await this.ctx.storage.list({ prefix: "scrub:" })).size > 0;
     const s = indexScope(this.env, ctx);
     const layout = await layoutOf(this.env, ctx);
     const until = Date.now() + WORK_FOR_MS;
@@ -132,10 +159,15 @@ export class PlacementKeeper extends DurableObject<Env> {
       const mended = await this.mend(ctx, layout, budget);
       const survey = await this.ctx.storage.get<Survey>("survey");
       if (survey) await this.page(ctx, layout, survey, budget);
+      // Everything has its copies before any is moved for the sake of order.
+      const moving = !survey && mended !== "more" && (await rebalanceStep(this.env, ctx, layout));
+      const trash = await trashStep(this.env, ctx, layout);
+      budget.left -= (moving ? 12 : 1) + 4 + 9 * trash.did;
       // After its last page too: that page may have put photos in the queue.
-      if (!survey && mended !== "more") {
+      if (!survey && mended !== "more" && !moving && !trash.more) {
+        await this.drained(ctx);
         await this.recount(ctx, layout);
-        return false;
+        return scrubs;
       }
       if (budget.left <= 0 || Date.now() > until) return true;
     }
@@ -214,6 +246,7 @@ export class PlacementKeeper extends DurableObject<Env> {
         more = true;
         break;
       }
+      await dropMoves(this.env, ctx, layout, l);
       const asked = this.copies(layout, l);
       if (asked.length) {
         wanted.push(...asked);
@@ -256,6 +289,8 @@ export class PlacementKeeper extends DurableObject<Env> {
   private copies(layout: Layout, l: Look): NewTransfer[] {
     const at = new Map(layout.conns.map((c) => [c.id, c]));
     const sourceOf = (i: Item): CopyRow | undefined => this.sources(layout, i).filter((r) => at.get(r.connection_id)!.breaker !== "open").sort((a, b) => (at.get(a.connection_id)!.latencyMs ?? 1e9) - (at.get(b.connection_id)!.latencyMs ?? 1e9))[0];
+    const { asset, original } = l;
+    const hurt = original.copies.some((c) => c.state === "missing" || c.state === "suspect");
     const of = (i: Item, name: string, priority: number): NewTransfer[] => {
       const from = sourceOf(i);
       if (!from) return [];
@@ -265,38 +300,51 @@ export class PlacementKeeper extends DurableObject<Env> {
         // A name nobody has: nothing is written over, and a file still waiting to be deleted takes nothing with it.
         const unique = crypto.randomUUID().slice(0, 8);
         return {
-          kind: "repair" as const, priority, from: from.connection_id, to: m.target!, ref: from.path, name, targetName: name.replace(/(\.[a-z0-9]+)?$/, (ext) => `-${unique}${ext}`), sizeBytes: from.size_bytes,
+          kind: hurt || !l.original.copies.some((c) => c.state === "ok" && at.get(c.connection_id)?.state === "draining") ? ("repair" as const) : ("drain" as const), priority, from: from.connection_id, to: m.target!, ref: from.path, name, targetName: name.replace(/(\.[a-z0-9]+)?$/, (ext) => `-${unique}${ext}`), sizeBytes: from.size_bytes,
           copy: { assetId: l.asset.id, derivativeId: i.derivative?.id ?? null, replaces: m.replaces, checksumSha1: l.asset.checksum_sha1 },
         };
       });
     };
-    const { asset, original } = l;
+    const d = new Date(asset.taken_at);
+    const name = `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${asset.id}${extensionOf(asset.mime)}`;
     if (makeable(original).length) {
-      const d = new Date(asset.taken_at);
-      const name = `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${asset.id}${extensionOf(asset.mime)}`;
-      const hurt = original.copies.some((c) => c.state === "missing" || c.state === "suspect");
       return of(original, name, hurt ? (original.e.held <= 1 ? 4 : 5) : 8);
     }
+    const moves = unmade(l);
+    // The next copy, before the one it is instead of goes.
+    if (moves.length) return of({ ...original, e: { ...original.e, missing: moves.map((m) => ({ target: m.to, replaces: null, spilled: false, reason: null })) } }, name, 9).map((t) => ({ ...t, kind: "rebalance" as const }));
     return l.made.flatMap((m) => of(m, `.photos/${asset.id}/${m.derivative!.kind}${m.derivative!.mime === "video/mp4" ? ".mp4" : ".webp"}`, 9));
+  }
+
+  /** Emptied connections, said once each. */
+  private async drained(ctx: TenantContext): Promise<void> {
+    const c = controlScope(this.env, ctx);
+    for (const d of await c.select<{ connection_id: string }>("storage_drain", { finished_at: null }, { columns: ["connection_id"] })) {
+      if ((await indexScope(this.env, ctx).count("photos_replica", { connection_id: d.connection_id, state: { in: ["ok", "suspect", "missing", "pending", "draining"] } })) > 0) continue;
+      if ((await c.update("storage_drain", { connection_id: d.connection_id, finished_at: null }, { finished_at: Date.now() })) === 0) continue;
+      const row = await c.first<{ id: string; label: string; provider: string }>("storage_connection", { id: d.connection_id, state: "draining" });
+      if (row) await audit(this.env, ctx, "storage.connection.drained", row, `Storage connection "${row.label}" holds no photos any more and can be removed`);
+    }
   }
 
   /** Removes what is too much, one copy at a time and each with a new look at the others. */
   private async clear(ctx: TenantContext, layout: Layout, l: Look, budget: { left: number }): Promise<Cleared> {
     const now = Date.now();
-    const albums = await albumsOf(indexScope(this.env, ctx), layout, [l.asset.id]);
-    const facts = factsOf(l.asset, albums(l.asset.id));
     let outcome: Cleared = "stuck";
     // What was made from a photo goes with the copy it is beside, before it.
     for (const i of [...l.made, l.original]) {
-      const ids = new Set(removable(i).map((x) => x.copyId));
+      const ids = new Set(removable(i, i.derivative ? [] : l.moves).map((x) => x.copyId));
       const go = [...i.leaving, ...i.copies.filter((c) => ids.has(c.id))];
       for (const row of go) {
         budget.left -= 25;
         // One made file is as good as another, and can be made again: any one left will do.
-        const by = i.derivative ? { groups: [], spread: null } : groupsFor(layout.policyOf(l.asset.library_id), facts, layout.pools, layout.conns, now);
+        const by = i.derivative ? { groups: [], spread: null } : { groups: i.groups, spread: i.spread };
         const r = await removeCopy(this.env, ctx, layout, row, row.size_bytes, by, `keeper_${l.asset.id}`, now);
         if (!r.done) return r.why === "copies_missing" ? "again" : r.why === "unreachable" ? "unreachable" : outcome;
         outcome = "removed";
+        if (row.state !== "ok") await healed(this.env, ctx, row.id);
+        const move = l.moves.find((m) => m.replicaId === row.id);
+        if (move) await movedOne(this.env, ctx, move.rebalanceId, row);
       }
     }
     return outcome;

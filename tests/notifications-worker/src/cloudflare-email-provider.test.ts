@@ -199,6 +199,18 @@ describe("email templates", () => {
     expect(reconnect.html).not.toContain("<b>Drive");
     expect(reconnect.text).toContain("Tue, 22 Dec 2026 10:00:00 GMT");
   });
+
+  test("says how many copies are damaged, and plainly when a photo is lost", () => {
+    const some = renderEmailTemplate("storage.copies.damaged", { label: "Drive\r\nBcc: x", copies: 3, lost: 0 })!;
+    expect(some.subject).toBe("3 copies of your photos on Drive Bcc: x are missing or damaged");
+    expect(some.text).toContain("put back from your other copies");
+    expect(some.text).not.toContain("no good copy");
+    const lost = renderEmailTemplate("storage.copies.damaged", { label: "<i>B2</i>", copies: 1, lost: 1 })!;
+    expect(lost.subject).toContain("1 copy of your photos");
+    expect(lost.text).toContain("For 1 photo no good copy is left");
+    expect(lost.text).not.toContain("put back");
+    expect(lost.html).toContain("&lt;i&gt;B2");
+  });
 });
 
 describe("resolveProvider cloudflare-email wiring", () => {

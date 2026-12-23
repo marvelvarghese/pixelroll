@@ -156,6 +156,10 @@ export function fakeOneDrive(opts: { token: string; total?: number; access?: "ap
     if (!id) return fail(404, "itemNotFound");
     const item = items.get(id)!;
     if (rest === "/content") return new Response(null, { status: 302, headers: { location: `https://files.1drv.test/d?id=${encodeURIComponent(id)}` } });
+    if (rest === "/children" && method === "POST") {
+      const { name } = JSON.parse(String(init!.body)) as { name: string };
+      return child(id, name) ? fail(409, "nameAlreadyExists") : Response.json(wire(items.get(add(name, id))!), { status: 201 });
+    }
     if (rest === "/children") return page([...items.values()].filter((i) => i.parent === id).map(wire), u, Number(u.searchParams.get("$top") ?? 200));
     if (rest === "/delta") {
       const token = u.searchParams.get("token")!;
@@ -168,6 +172,16 @@ export function fakeOneDrive(opts: { token: string; total?: number; access?: "ap
       const value = slice.filter((x) => gone.has(x) || under(x, id!)).map((x) => (items.has(x) ? wire(items.get(x)!) : { id: x, deleted: {} }));
       const to = at + slice.length;
       return Response.json({ value, ...(to < log.length ? { "@odata.nextLink": link(to) } : { "@odata.deltaLink": link(to) }) });
+    }
+    if (method === "PATCH") {
+      const { name, parentReference } = JSON.parse(String(init!.body)) as { name: string; parentReference: { id: string } };
+      if (/["*:<>?\\|]/.test(name)) return fail(400, "invalidRequest");
+      if (!items.has(parentReference.id)) return fail(404, "itemNotFound");
+      const there = child(parentReference.id, name);
+      if (there && there.id !== id) return fail(409, "nameAlreadyExists");
+      Object.assign(item, { name, parent: parentReference.id });
+      log.push(id);
+      return Response.json(wire(item));
     }
     if (method === "DELETE") return remove(id), new Response(null, { status: 204 });
     return Response.json(wire(item));

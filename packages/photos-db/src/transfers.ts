@@ -44,10 +44,10 @@ export async function nextTransfer(env: ShardEnv, ctx: TenantContext, now: numbe
   return { transfer: null, dueAt: due?.at ?? null };
 }
 
-/** Bytes on each connection by the photos' own rows: what the capacity ledger should say. A copy that is missing takes none. */
+/** Bytes on each connection by the photos' own rows and what is in its trash: what the capacity ledger should say. A copy that is missing takes none. */
 export async function bytesByConnection(env: ShardEnv, ctx: TenantContext): Promise<Map<string, number>> {
   const rows = await indexDb(env, ctx.shardId)
-    .prepare("SELECT connection_id, sum(size_bytes) AS n FROM photos_replica WHERE tenant_id = ? AND state <> 'missing' GROUP BY connection_id")
+    .prepare("SELECT connection_id, sum(n) AS n FROM (SELECT connection_id, sum(size_bytes) AS n FROM photos_replica WHERE tenant_id = ?1 AND state <> 'missing' GROUP BY connection_id UNION ALL SELECT connection_id, sum(size_bytes) AS n FROM photos_trash_file WHERE tenant_id = ?1 GROUP BY connection_id) GROUP BY connection_id")
     .bind(ctx.tenantId)
     .all<{ connection_id: string; n: number }>();
   return new Map(rows.results.map((r) => [r.connection_id, r.n]));
@@ -56,5 +56,14 @@ export async function bytesByConnection(env: ShardEnv, ctx: TenantContext): Prom
 /** How many photos are in the repair queue, by why. */
 export async function repairCounts(env: ShardEnv, ctx: TenantContext): Promise<Record<string, number>> {
   const rows = await indexDb(env, ctx.shardId).prepare("SELECT reason, count(*) AS n FROM photos_repair WHERE tenant_id = ? GROUP BY reason").bind(ctx.tenantId).all<{ reason: string; n: number }>();
+  return Object.fromEntries(rows.results.map((r) => [r.reason, r.n]));
+}
+
+/** Why photos with a copy on this connection are waiting in the repair queue, and how many. */
+export async function repairCountsOn(env: ShardEnv, ctx: TenantContext, connectionId: string): Promise<Record<string, number>> {
+  const rows = await indexDb(env, ctx.shardId)
+    .prepare("SELECT q.reason, count(DISTINCT q.asset_id) AS n FROM photos_replica r JOIN photos_repair q ON q.asset_id = r.asset_id AND q.tenant_id = r.tenant_id WHERE r.tenant_id = ? AND r.connection_id = ? AND r.state IN ('ok', 'suspect', 'missing') GROUP BY q.reason")
+    .bind(ctx.tenantId, connectionId)
+    .all<{ reason: string; n: number }>();
   return Object.fromEntries(rows.results.map((r) => [r.reason, r.n]));
 }

@@ -1,4 +1,4 @@
-import type { PolicyDryRun, PolicyRule, RepairQueue, RepairReason, StoragePolicy, StoragePolicyInput, StoragePool, StoragePoolInput } from "@saas/contracts/placement";
+import type { PolicyDryRun, PolicyRule, Rebalance, RepairQueue, RepairReason, ScrubInput, ScrubRun, ScrubRunDetail, StoragePolicy, StoragePolicyInput, StoragePool, StoragePoolInput } from "@saas/contracts/placement";
 
 import type { RequestOptions, Transport } from "./transport.js";
 
@@ -59,6 +59,36 @@ export class StoragePlacementClient {
   /** Photos without the copies they should have, most urgent first, of the libraries this person is in; `meta.cursor` is the next page's. */
   repairs(orgId: string, query: { reason?: RepairReason; cursor?: string } = {}, opts: RequestOptions = {}): Promise<{ data: RepairQueue; meta: { cursor?: string | null } }> {
     return this.transport.requestWithEnvelope({ method: "GET", path: `/v1/organizations/${enc(orgId)}/storage/repairs`, query: { reason: query.reason, cursor: query.cursor } }, opts);
+  }
+
+  /** The last 50 scrubs, newest first. */
+  scrubs(orgId: string, opts: RequestOptions = {}): Promise<ScrubRun[]> {
+    return this.transport.request({ method: "GET", path: `/v1/organizations/${enc(orgId)}/storage/scrubs` }, opts);
+  }
+
+  /** One of them, with the copies it found missing or damaged. */
+  scrub(orgId: string, scrubId: string, opts: RequestOptions = {}): Promise<ScrubRunDetail> {
+    return this.transport.request({ method: "GET", path: `/v1/organizations/${enc(orgId)}/storage/scrubs/${enc(scrubId)}` }, opts);
+  }
+
+  /** Checks every copy now, or those on one connection. */
+  startScrub(orgId: string, input: ScrubInput = {}, opts: RequestOptions = {}): Promise<ScrubRun> {
+    return this.transport.request({ method: "POST", path: `/v1/organizations/${enc(orgId)}/storage/scrubs`, body: input }, opts);
+  }
+
+  /** The last 50 times copies were moved to where they belong, newest first. */
+  rebalances(orgId: string, opts: RequestOptions = {}): Promise<Rebalance[]> {
+    return this.transport.request({ method: "GET", path: `/v1/organizations/${enc(orgId)}/storage/rebalances` }, opts);
+  }
+
+  /** Moves copies to where their pools' strategies would put them now; with a pool, only copies in it. */
+  rebalance(orgId: string, input: { poolId?: string } = {}, opts: RequestOptions = {}): Promise<Rebalance> {
+    return this.transport.request({ method: "POST", path: `/v1/organizations/${enc(orgId)}/storage/rebalances`, body: input }, opts);
+  }
+
+  /** What has not begun to move stays where it is. */
+  cancelRebalance(orgId: string, rebalanceId: string, opts: RequestOptions = {}): Promise<Rebalance> {
+    return this.transport.request({ method: "POST", path: `/v1/organizations/${enc(orgId)}/storage/rebalances/${enc(rebalanceId)}:cancel` }, opts);
   }
 
   /** Where the newest photos of this person's libraries would go; with `rules`, by those in place of the saved ones. */

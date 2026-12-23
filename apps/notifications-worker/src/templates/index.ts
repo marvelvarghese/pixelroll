@@ -187,11 +187,33 @@ const renderStorageReconnect: TemplateRenderer = (data, opts) => {
   return { subject, html, text };
 };
 
+const renderCopiesDamaged: TemplateRenderer = (data, opts) => {
+  const count = (key: string) => (typeof data[key] === "number" ? (data[key] as number) : 0);
+  const label = str(data, "label") || "a storage connection";
+  const [copies, lost] = [count("copies"), count("lost")];
+  const brand = opts.brandName ?? "";
+  const n = `${copies} ${copies === 1 ? "copy" : "copies"}`;
+  const subject = `${n} of your photos on ${label.replace(/[\r\n]+/g, " ").slice(0, 80)} ${copies === 1 ? "is" : "are"} missing or damaged`;
+  const lines = [
+    `A check of ${label} found ${n} of your photos missing or damaged there.`,
+    lost < copies ? "They are being put back from your other copies. You need not do anything." : "",
+    lost > 0 ? `For ${lost} ${lost === 1 ? "photo" : "photos"} no good copy is left. If you still have ${lost === 1 ? "it" : "them"} somewhere, or can restore the files on ${label}, do that before you change anything else there.` : "",
+    "Open Storage in your workspace to see which photos these are.",
+  ].filter((l) => l.length > 0);
+  const html = htmlShell(
+    lost > 0 ? "Some photos may be lost" : "Copies are being repaired",
+    lines.map((line) => `<p style="margin:0 0 16px;font-size:14px;">${escapeHtml(line)}</p>`).join(""),
+    escapeHtml(brand ? `Sent by ${brand}` : "This is an automated email."),
+  );
+  return { subject, html, text: lines.join("\n\n") };
+};
+
 const TEMPLATES: Record<string, TemplateRenderer> = {
   "auth.magic_link": renderMagicLink,
   "invitation.created": renderInvitationCreated,
   "invitation.accepted": renderInvitationAccepted,
   "storage.connection.reconnect": renderStorageReconnect,
+  "storage.copies.damaged": renderCopiesDamaged,
 };
 
 /**

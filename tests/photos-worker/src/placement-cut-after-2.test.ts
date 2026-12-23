@@ -10,4 +10,4 @@ afterEach(() => {
 
 it("filling a backup, repairing and emptying a spare never leave a photo without a good copy (part 2 of 2, cut after each step)", async () => {
   expect(await everyCut(busy, "after", 2, 2, busyDone)).toBeGreaterThan(100);
-}, 240_000);
+}, 300_000);

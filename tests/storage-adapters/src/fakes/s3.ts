@@ -98,6 +98,14 @@ export function fakeS3(opts: { bucket: string; accessKeyId: string; secretAccess
       uploads.delete(uploadId);
       return new Response(`<?xml version="1.0"?><CompleteMultipartUploadResult><Key>${esc(key)}</Key><ETag>&quot;${etag}&quot;</ETag></CompleteMultipartUploadResult>`);
     }
+    const source = h.get("x-amz-copy-source");
+    if (method === "PUT" && source) {
+      const from = objects.get(decodeURIComponent(source).replace(`/${opts.bucket}/`, ""));
+      if (!from) return xmlError(404, "NoSuchKey");
+      // A copy is one object however its source was sent, so its ETag can be another.
+      objects.set(key, { ...from, etag: md5(from.body), at: now() });
+      return new Response(`<?xml version="1.0"?><CopyObjectResult><ETag>&quot;${md5(from.body)}&quot;</ETag></CopyObjectResult>`);
+    }
     if (method === "PUT") {
       const body = new Uint8Array(init!.body as Uint8Array);
       objects.set(key, { body, etag: md5(body), meta, at: now() });

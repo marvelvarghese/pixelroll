@@ -30,6 +30,8 @@ export interface CopyGroup {
   /** Which connections may hold this copy. */
   from: string[];
   count: number;
+  /** The pool its connections are; none when they are a role's. */
+  pool?: string;
   /** How its connections are ranked; rendezvous when left out. */
   strategy?: Strategy;
 }

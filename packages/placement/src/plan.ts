@@ -1,6 +1,6 @@
 import { domainKey, placeKey, roleGroups } from "./policy.js";
 import { fillOf, rank } from "./rank.js";
-import { HIGH_WATER, type CopyGroup, type PlacementConnection, type Spread } from "./types.js";
+import { HIGH_WATER, LOW_WATER, type CopyGroup, type PlacementConnection, type Spread } from "./types.js";
 
 // Where a new photo's copies go (`place`), and what an existing photo is
 // missing or has too much of (`evaluate`). Pure: the ledger reserves the bytes
@@ -140,6 +140,8 @@ export interface HeldCopy {
   /** ok: it was there and right when last looked at. bad: missing or damaged. */
   state: "ok" | "bad";
   lockedUntil?: number | null;
+  /** It is to go once another takes its place: it fills one only when nothing else does. */
+  going?: boolean;
 }
 
 export interface Missing {
@@ -187,7 +189,7 @@ export function evaluate(assetId: string, sizeBytes: number, copies: HeldCopy[],
     if (conn.state === "draining") leaving.push(c);
     else if (!good.has(placeKey(conn))) good.set(placeKey(conn), c);
   }
-  const free = new Set([...good.values()]);
+  const free = new Set([...good.values()].sort((a, b) => Number(a.going ?? false) - Number(b.going ?? false)));
   for (const c of free) picker.use(byId.get(c.connectionId)!);
 
   // Fill the rule's places with the copies there are; one copy may have to give
@@ -243,6 +245,75 @@ export function evaluate(assetId: string, sizeBytes: number, copies: HeldCopy[],
   }
   // What is on a connection being emptied is still a copy until it is gone.
   return { wanted, held: good.size, missing, extra, state: replicaState(good.size + leaving.length, wanted) };
+}
+
+export interface Move {
+  copyId: string;
+  from: string;
+  /** Null: no rule puts a copy there, so it only has to go. */
+  to: string | null;
+}
+
+/** A move has to be worth it: this much of a connection's space, between the two. */
+const WORTH = 0.05;
+
+/**
+ * Whether one of a photo's copies would be better somewhere else in its group.
+ *
+ * `relieve`: off this connection, which is too full, to one that is not.
+ * `spread`: to where its pool's strategy would put it now. For rendezvous that
+ * is the photo's own first choices, so that a new connection gets its share and
+ * the same photos would move again never; for the others it is judged by what
+ * they go by, with a margin, so that two connections do not trade photos back
+ * and forth. Copies that no rule asks for go.
+ *
+ * One move at a time for a photo, and none while it lacks a copy.
+ */
+export function moveFor(assetId: string, sizeBytes: number, copies: HeldCopy[], conns: PlacementConnection[], groups: CopyGroup[], spread: Spread | null, want: { relieve: string } | { spread: true; pool?: string | null }, now = Date.now()): Move | null {
+  const e = evaluate(assetId, sizeBytes, copies, conns, groups, spread, now);
+  if (e.missing.length || copies.some((c) => c.going)) return null;
+  const byId = new Map(conns.map((c) => [c.id, c]));
+  const at = new Map(copies.filter((c) => c.state === "ok").map((c) => [c.connectionId, c]));
+  const free = (c: HeldCopy | undefined): c is HeldCopy => c !== undefined && !(c.lockedUntil && c.lockedUntil > now) && byId.get(c.connectionId)?.mode === "rw";
+  const room = (c: PlacementConnection) => canTake(c, sizeBytes) && (fillOf(c) ?? 0) + (c.capBytes ? sizeBytes / c.capBytes : 0) < LOW_WATER;
+  const places = new Set([...at.keys()].map((id) => byId.get(id)).filter((c) => c !== undefined).map(placeKey));
+  /** Domains of the other copies: a move must not put two together that were apart. */
+  const apart = (from: string, to: PlacementConnection) => {
+    if (!spread) return true;
+    const others = [...at.keys()].filter((id) => id !== from).map((id) => domainKey(byId.get(id)!, spread));
+    return !others.includes(domainKey(to, spread)) || others.includes(domainKey(byId.get(from)!, spread));
+  };
+
+  if ("relieve" in want) {
+    const copy = at.get(want.relieve);
+    const from = byId.get(want.relieve);
+    if (!free(copy) || !from) return null;
+    for (const g of groups.filter((x) => x.from.includes(from.id))) {
+      const to = rank(assetId, members(g, byId), g.strategy).find((c) => !places.has(placeKey(c)) && room(c) && apart(from.id, c));
+      if (to) return { copyId: copy.id, from: from.id, to: to.id };
+    }
+    return null;
+  }
+
+  const outside = e.extra.find((x) => x.why === "outside" && free(at.get(x.connectionId)));
+  if (outside && !want.pool) return { copyId: outside.copyId, from: outside.connectionId, to: null };
+  for (const g of groups) {
+    if (want.pool && g.pool !== want.pool) continue;
+    const strategy = g.strategy ?? "rendezvous";
+    const order = rank(assetId, members(g, byId).filter((c) => at.has(c.id) || (room(c) && !places.has(placeKey(c)))), strategy);
+    const better = (from: PlacementConnection, to: PlacementConnection): boolean => {
+      if (strategy === "rendezvous") return true; // it is ahead in the photo's own order
+      if (strategy === "priority_fill") return to.priority > from.priority;
+      return strategy !== "latency" && (fillOf(from) ?? 0) - (fillOf(to) ?? 0) > WORTH;
+    };
+    // The first it is not on, for the last it is on that comes after it.
+    for (const [i, to] of order.entries()) {
+      if (at.has(to.id)) continue;
+      const from = order.slice(i + 1).reverse().find((c) => free(at.get(c.id)) && apart(c.id, to) && better(c, to));
+      if (from) return { copyId: at.get(from.id)!.id, from: from.id, to: to.id };
+    }
+  }
+  return null;
 }
 
 /** The replica state an asset is in, from how many verified copies it has. */

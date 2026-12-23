@@ -169,6 +169,9 @@ describe("a photo that could not get all its copies", () => {
     expect(deleted).toBe(true);
     expect(await w.rows("SELECT * FROM photos_replica WHERE connection_id = ?", b2.id)).toEqual([]);
     expect(w.on("b2")).toEqual([]);
+    expect(w.on("r2")).toEqual([expect.stringContaining("/.photos/trash/")]);
+    pass(8 * 24 * 60 * 60 * 1000);
+    await w.settle();
     expect(w.on("r2")).toEqual([]);
     expect(await w.waiting()).toEqual([]);
   });

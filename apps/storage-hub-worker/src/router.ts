@@ -10,12 +10,14 @@ import { handleStore, STORE_RE } from "./store.js";
 import { CONNECTIONS_RE, handleConnections } from "./connections.js";
 import { FILES_RE, handleFiles, handleRefresh, REFRESH_RE } from "./files.js";
 import { overLimit } from "./limits.js";
-import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, REAUTH_RE } from "./manage.js";
+import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, handleTrashEmpty, REAUTH_RE, TRASH_EMPTY_RE } from "./manage.js";
 import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
 import { handleTransferAction, handleTransfers, TRANSFER_ACTION_RE, TRANSFERS_RE } from "./transfers.js";
 import { handlePool, handlePools, POOL_RE, POOLS_RE } from "./pools.js";
 import { handlePolicies, handlePolicy, handlePolicyDryRun, NEW_POLICY_DRY_RUN_RE, POLICIES_RE, POLICY_DRY_RUN_RE, POLICY_RE } from "./policies.js";
+import { handleRebalanceCancel, handleRebalances, POOL_REBALANCE_RE, REBALANCE_CANCEL_RE, REBALANCES_RE } from "./rebalance.js";
 import { handleRepairs, REPAIRS_RE } from "./repairs.js";
+import { handleScrub, handleScrubPage, handleScrubs, SCRUB_PAGE_RE, SCRUB_RE, SCRUBS_RE } from "./scrub.js";
 import { wakeKeeper } from "./keeper.js";
 import type { Actor } from "./connections.js";
 import type { Env } from "./env.js";
@@ -36,6 +38,12 @@ const PLACEMENT: [RegExp, Record<string, "read" | "manage">, Handler][] = [
   [POLICY_RE, { GET: "read", PATCH: "manage", DELETE: "manage" }, handlePolicy],
   [POLICY_DRY_RUN_RE, { POST: "read" }, handlePolicyDryRun],
   [NEW_POLICY_DRY_RUN_RE, { POST: "read" }, (r, env, org, _id, actor, rid) => handlePolicyDryRun(r, env, org, null, actor, rid)],
+  [SCRUBS_RE, { GET: "read", POST: "manage" }, (r, env, org, _id, actor, rid) => handleScrubs(r, env, org, actor, rid)],
+  [SCRUB_RE, { GET: "read" }, (_r, env, org, id, actor, rid) => handleScrub(env, org, id, actor, rid)],
+  [REBALANCES_RE, { GET: "read", POST: "manage" }, handleRebalances],
+  [POOL_REBALANCE_RE, { POST: "manage" }, handleRebalances],
+  [REBALANCE_CANCEL_RE, { POST: "manage" }, (_r, env, org, id, actor, rid) => handleRebalanceCancel(env, org, id, actor, rid)],
+  [TRASH_EMPTY_RE, { POST: "manage" }, (_r, env, org, id, actor, rid) => handleTrashEmpty(env, org, id, actor, rid)],
   [REPAIRS_RE, { GET: "read" }, (r, env, org, _id, actor, rid) => handleRepairs(r, env, org, actor, rid)],
 ];
 const CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/([a-z0-9-]{1,40}):connect$/;
@@ -112,6 +120,11 @@ export async function route(request: Request, env: Env): Promise<Response> {
       const { survey } = ((await request.json().catch(() => null)) ?? {}) as { survey?: unknown };
       await wakeKeeper(env, wake[1]!, typeof survey === "string" ? { survey } : {});
       return successResponse({ woken: true }, requestId);
+    }
+    const scrub = SCRUB_PAGE_RE.exec(url.pathname);
+    if (scrub) {
+      if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+      return handleScrubPage(request, env, scrub[1]!, requestId);
     }
     const rf = READ_FIRST_RE.exec(url.pathname);
     if (rf) {

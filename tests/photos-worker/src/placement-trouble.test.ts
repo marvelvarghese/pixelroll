@@ -306,6 +306,24 @@ describe("what the repair queue tells", () => {
   });
 });
 
+describe("what a scrub tells", () => {
+  it("does not name a photo that its owner locked, to anybody else", async () => {
+    const w = await placementWorld();
+    await w.bucket("a", "primary");
+    const b = await w.bucket("b", "backup");
+    await w.share("usr_admin");
+    const [mine, shown] = [await w.photo(), await w.photo()];
+    await w.settle();
+    await w.rows("UPDATE photos_asset SET visibility = 'locked' WHERE id = ? RETURNING id", mine);
+    for (const id of [mine, shown]) w.buckets.get("b.test")!.objects.delete((await w.copies(id)).find((c) => c.connection_id === b.id)!.path);
+    const run = await data<{ id: string }>(await w.call("/storage/scrubs", "POST", {}));
+    await w.settleFor(1);
+    const as = async (who: string) => (await data<{ findings: { assetId: string }[] }>(await route(new Request(`https://h/v1/organizations/${ORG}/storage/scrubs/${run.id}`, { headers: { "x-actor-subject-id": who, "x-actor-subject-type": "user" } }), w.env as never))).findings.map((f) => f.assetId);
+    expect((await as("usr_owner")).sort()).toEqual([mine, shown].sort());
+    expect(await as("usr_admin")).toEqual([shown]);
+  });
+});
+
 describe("rules that are not saved yet", () => {
   it("can be tried before there is any policy", async () => {
     const w = await placementWorld();

@@ -100,3 +100,18 @@ export async function deleteObject(hub: Fetcher, tenantId: string, connectionId:
 export async function wakeKeeper(hub: Fetcher | undefined, tenantId: string, requestId: string, survey?: string): Promise<void> {
   await hub?.fetch(`${BASE}/v1/internal/tenants/${tenantId}/placement:wake`, { method: "POST", headers: headers(requestId, { "content-type": "application/json" }), body: JSON.stringify(survey ? { survey } : {}) }).catch(() => undefined);
 }
+
+export interface ScrubCounts {
+  checked: number;
+  ok: number;
+  missing: number;
+  mismatch: number;
+  errors: number;
+}
+
+/** Looks at a page of a tenant's copies; `after` is null when it was the last. */
+export async function scrubPage(hub: Fetcher, tenantId: string, job: { runId: string; kind: "full" | "sample"; after: string; counts: ScrubCounts }, requestId: string): Promise<{ after: string | null; counts: ScrubCounts }> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/scrubs:page`, { method: "POST", headers: headers(requestId, { "content-type": "application/json" }), body: JSON.stringify(job) });
+  if (!res.ok) return fail(res);
+  return ((await res.json()) as { data: { after: string | null; counts: ScrubCounts } }).data;
+}

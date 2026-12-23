@@ -65,6 +65,7 @@ export function fakeWebDav(o: DavOptions) {
       case "MOVE": {
         const to = decodeURIComponent(new URL(h.get("destination")!).pathname.slice(base.length + 1));
         if (!f) return new Response(null, { status: 404 });
+        if (!folders.has(parent(to))) return new Response(null, { status: 409 });
         files.set(to, f);
         files.delete(path);
         return new Response(null, { status: 201 });
