@@ -4,18 +4,23 @@ import * as React from "react";
 import { useParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChevronDown, ChevronUp, Clock, Loader2, RotateCcw, Trash2, Upload, X, XCircle } from "lucide-react";
+import type { PhotosLibrary } from "@saas/contracts/photos";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { wrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
-import { Meter } from "./page-parts";
+import { plainUnsaid, sayPlain } from "./encryption";
+import { ChoiceCards, Meter } from "./page-parts";
 import { UPLOAD_TYPES, formatBytes, photosErrorMessage, uploadErrorMessage } from "./photos";
 import { allPieces } from "./photo-rules";
 import { sendWith } from "./send-file";
 import { plural } from "./storage";
 import { photosKeys } from "./storage-data";
+import { UnlockDialog } from "./unlock";
+import { useGateNow, useVault } from "./vault";
 import { isOver, UploadQueue, type Target, type UploadItem } from "./upload-queue";
 
 interface Uploads {
@@ -32,6 +37,9 @@ const Ctx = React.createContext<Uploads | null>(null);
 export function UploadsProvider({ children }: { children: React.ReactNode }) {
   const { client } = useSession();
   const qc = useQueryClient();
+  const vault = useVault();
+  const keys = React.useRef(vault.of);
+  keys.current = vault.of;
   const value = React.useMemo<Uploads>(() => {
     const told = new Set<(t: Target) => void>();
     const into = new Map<string, { ids: string[]; done: Promise<Set<string>> }>();
@@ -49,7 +57,7 @@ export function UploadsProvider({ children }: { children: React.ReactNode }) {
         return () => void told.delete(fn);
       },
       queue: new UploadQueue({
-        send: sendWith(client),
+        send: sendWith(client, (id) => keys.current(id)),
         arrived: async (i) => {
           last = i.target;
           const { orgId, albumId } = i.target;
@@ -74,6 +82,8 @@ export function UploadsProvider({ children }: { children: React.ReactNode }) {
       }),
     };
   }, [client, qc]);
+  // Locked: what was going there stops, and can be tried again once it is open.
+  React.useEffect(() => value.queue.stop((i) => i.target.keyId !== undefined && vault.byId(i.target.keyId) === null, "library_locked"), [value, vault]);
   // Somebody else signs in, or this one out: nothing more goes in their name.
   React.useEffect(() => () => value.queue.leave(), [value]);
   return (
@@ -105,18 +115,86 @@ export function useUploadsHere() {
   };
 }
 
-/** A button that takes files, and `open` for another way to it. Files dropped on the page are taken too. */
-export function useUpload({ target, onArrive }: { target: Target | null; onArrive: () => void }) {
+/** Before the first photo goes in the clear, from somebody who also has encrypted ones. */
+export function PlainDialog({ name, onClose, onYes }: { /** Of the library; null while nothing is asked. */ name: string | null; onClose: () => void; onYes: () => void }) {
+  return (
+    <ConfirmDialog
+      open={name !== null}
+      onOpenChange={(on) => !on && onClose()}
+      title={`${name ?? "This library"} is not encrypted`}
+      description="PixelRoll and the services your photos are stored on can see what you add to it. If you expected this library to be encrypted, stop here: the server may be showing you another one. You are asked once for each library, and again if its name changes."
+      confirmLabel="Add them without encryption"
+      onConfirm={onYes}
+    />
+  );
+}
+
+/** Which library, where some are encrypted and some are not. */
+function WhichLibrary({ libraries, onClose, onChoose }: { libraries: PhotosLibrary[]; onClose: () => void; onChoose: (l: PhotosLibrary) => void }) {
+  const [id, setId] = React.useState("");
+  const chosen = libraries.find((l) => l.id === id);
+  return (
+    <Dialog open onOpenChange={(on) => !on && onClose()}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Which library?</DialogTitle>
+          <DialogDescription>Not all of yours are encrypted.</DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (chosen) onChoose(chosen);
+          }}
+        >
+          <ChoiceCards legend="Add the photos to" name="upload-library" value={id} onChange={setId} choices={libraries.map((l) => ({ value: l.id, label: l.name, help: l.encryption ? "Encrypted: only those with the passphrase can see them." : "Not encrypted: PixelRoll and the services they are stored on can see them." }))} />
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!chosen}>
+              Upload
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * A button that takes files, and `open` for another way to it. Files dropped on
+ * the page are taken too. They go to the first of `to`; where some of these are
+ * encrypted and some are not, the person says which.
+ */
+export function useUpload({ orgId, to, albumId, onArrive }: { orgId: string; to: PhotosLibrary[]; albumId?: string; onArrive: () => void }) {
   const { queue, onArrive: listen } = useUploads();
   const input = React.useRef<HTMLInputElement>(null);
   const arrive = React.useRef(onArrive);
   arrive.current = onArrive;
-  const library = target?.libraryId;
+  const ids = to.map((l) => l.id).join();
   const slug = useParams<{ orgSlug?: string }>()?.orgSlug;
-  React.useEffect(() => listen((t) => t.libraryId === library && arrive.current()), [listen, library]);
-  const take = (files: File[]) => {
-    if (target && files.length) queue.add(files, slug ? { ...target, slug } : target);
+  React.useEffect(() => listen((t) => ids.split(",").includes(t.libraryId) && arrive.current()), [listen, ids]);
+  const { toast } = useToast();
+  const gateNow = useGateNow();
+  // Files a person has chosen, while something is asked about them.
+  const [asking, setAsking] = React.useState<{ what: "which" } & { files: File[] } | { what: "key" | "plain"; files: File[]; library: PhotosLibrary } | null>(null);
+  const add = (files: File[], library: PhotosLibrary, keyId?: string) => queue.add(files, { orgId, libraryId: library.id, libraryName: library.name, ...(albumId ? { albumId } : {}), ...(slug ? { slug } : {}), ...(keyId ? { keyId } : {}) });
+  const send = (files: File[], library: PhotosLibrary) => {
+    const gate = gateNow(library);
+    setAsking(null);
+    if (gate.at === "plain") return plainUnsaid(library.id, library.name) ? setAsking({ what: "plain", files, library }) : add(files, library);
+    if (gate.at === "open") return add(files, library, gate.key.keyId);
+    if (gate.at === "locked") return setAsking({ what: "key", files, library });
+    toast({ kind: "error", title: "Nothing was uploaded", description: uploadErrorMessage("encryption_doubtful") });
   };
+  const mixed = to.some((l) => gateNow(l).at !== "plain");
+  const take = (files: File[]) => {
+    if (!to[0] || files.length === 0) return;
+    if (to.length > 1 && mixed) setAsking({ what: "which", files });
+    else send(files, to[0]);
+  };
+  const drop = !to[0] ? "" : to.length > 1 ? (mixed ? "Drop photos to upload them" : `Drop photos to add them to ${to[0].name}`) : `Drop photos to add them to ${to[0].name}${to[0].encryption ? ", encrypted" : ""}`;
   return {
     open: () => input.current?.click(),
     button: (
@@ -135,10 +213,31 @@ export function useUpload({ target, onArrive }: { target: Target | null; onArriv
             e.target.value = "";
           }}
         />
-        <Button disabled={!target} onClick={() => input.current?.click()}>
+        <Button disabled={!to[0]} onClick={() => input.current?.click()}>
           <Upload aria-hidden /> Upload
         </Button>
-        {target && <DropZone onFiles={take} />}
+        {to[0] && <DropZone text={drop} onFiles={take} />}
+        {asking?.what === "which" && (
+          <WhichLibrary
+            libraries={to}
+            onClose={() => setAsking(null)}
+            onChoose={(l) => {
+              // The choice said that it is not encrypted.
+              if (!l.encryption) sayPlain(l.id, l.name);
+              send(asking.files, l);
+            }}
+          />
+        )}
+        <PlainDialog
+          name={asking?.what === "plain" ? asking.library.name : null}
+          onClose={() => setAsking(null)}
+          onYes={() => {
+            if (asking?.what !== "plain") return;
+            sayPlain(asking.library.id, asking.library.name);
+            send(asking.files, asking.library);
+          }}
+        />
+        {asking?.what === "key" && <UnlockDialog orgId={orgId} library={asking.library} onClose={() => setAsking(null)} onOpen={() => add(asking.files, asking.library, asking.library.encryption!.keyId)} />}
       </>
     ),
   };
@@ -147,7 +246,7 @@ export function useUpload({ target, onArrive }: { target: Target | null; onArriv
 const holdsFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
 
 /** The whole window takes files while this is on the page. */
-function DropZone({ onFiles }: { onFiles: (files: File[]) => void }) {
+function DropZone({ text, onFiles }: { /** Says where they go. */ text: string; onFiles: (files: File[]) => void }) {
   const [over, setOver] = React.useState(false);
   const take = React.useRef(onFiles);
   take.current = onFiles;
@@ -178,11 +277,12 @@ function DropZone({ onFiles }: { onFiles: (files: File[]) => void }) {
   if (!over) return null;
   return (
     <div aria-hidden className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-background/85 text-lg font-semibold">
-      <Upload className="mr-3 h-6 w-6 text-primary" /> Drop photos to upload them
+      <Upload className="mr-3 h-6 w-6 shrink-0 text-primary" /> <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
     </div>
   );
 }
 
+const why = (i: UploadItem) => uploadErrorMessage(i.code, i.maxBytes);
 const MARK: Record<UploadItem["state"], { icon: typeof Clock; tone: string; text: string }> = {
   waiting: { icon: Clock, tone: "text-muted-foreground", text: "Waiting" },
   reading: { icon: Loader2, tone: "text-primary motion-safe:animate-spin", text: "Getting it ready" },
@@ -204,6 +304,8 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
   const { toast } = useToast();
   const [open, setOpen] = React.useState(false);
   const [asking, setAsking] = React.useState(false);
+  /** Nobody has said yet that this library is right without encryption. */
+  const [plain, setPlain] = React.useState<Target | null>(null);
   // Files of another workspace are not named here, nor anything done about them.
   const slug = useParams<{ orgSlug?: string }>()?.orgSlug;
   const here = (i: UploadItem) => i.target.slug === slug;
@@ -279,8 +381,12 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
       )}
       {t.by.failed > 0 && !busy && (
         <div className="flex items-center gap-3 border-t px-4 py-3 text-sm">
-          <p className="flex-1">{uploadErrorMessage(items.find((i) => i.state === "failed")!.code)}</p>
-          <Button variant="outline" size="sm" onClick={() => queue.retry(here)}>
+          <p className="flex-1">{why(items.find((i) => i.state === "failed")!)}</p>
+          <Button variant="outline" size="sm" onClick={() => {
+              const unsaid = items.find((i) => i.state === "failed" && i.code === "plain_unsaid");
+              if (unsaid) setPlain(unsaid.target);
+              else queue.retry(here);
+            }}>
             <RotateCcw aria-hidden /> Try again
           </Button>
         </div>
@@ -294,7 +400,7 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
                 <Icon className={cn("h-4 w-4 shrink-0", tone)} aria-hidden />
                 <div className="min-w-0 flex-1">
                   <p className="truncate">{i.file.name}</p>
-                  <p className="text-xs text-muted-foreground">{i.state === "failed" ? uploadErrorMessage(i.code) : i.state === "sending" && i.bytes > 0 ? `${formatBytes(i.bytes)} of ${formatBytes(i.file.size)}` : i.state === "reading" && i.bytes > 0 ? `${text}, ${Math.floor((100 * i.bytes) / i.file.size)}%` : text}</p>
+                  <p className="text-xs text-muted-foreground">{i.state === "failed" ? why(i) : i.state === "sending" && i.bytes > 0 ? `${formatBytes(i.bytes)} of ${formatBytes(i.file.size)}` : i.state === "reading" && i.bytes > 0 ? `${text}, ${Math.floor((100 * i.bytes) / i.file.size)}%` : text}</p>
                 </div>
                 {!isOver(i) && (
                   <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`Cancel ${i.file.name}`} onClick={() => queue.cancel((x) => x.id === i.id)}>
@@ -307,6 +413,15 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
           {items.length > ROWS && <li className="px-4 py-2 text-xs text-muted-foreground">And {(items.length - ROWS).toLocaleString("en-US")} more.</li>}
         </ul>
       )}
+      <PlainDialog
+        name={plain ? (plain.libraryName ?? "This library") : null}
+        onClose={() => setPlain(null)}
+        onYes={() => {
+          if (!plain) return;
+          sayPlain(plain.libraryId, plain.libraryName ?? "");
+          queue.retry(here);
+        }}
+      />
       <ConfirmDialog open={asking} onOpenChange={setAsking} title="Cancel the uploads?" description={`${plural(t.files - t.over, "file")} would not be uploaded. What is uploaded already stays, and one that is almost there may still arrive.`} cancelLabel="Keep uploading" confirmLabel="Cancel uploads" onConfirm={() => queue.cancel(here)} />
     </section>
   );

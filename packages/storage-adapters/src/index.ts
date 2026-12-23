@@ -9,6 +9,7 @@ export { DriveAdapter, DRIVE_CAPABILITIES, createDriveFolder, type DriveConfig }
 export { DropboxAdapter, DROPBOX_CAPABILITIES, headerJson, type DropboxConfig } from "./dropbox.js";
 export { OneDriveAdapter, ONEDRIVE_CAPABILITIES, type OneDriveConfig } from "./onedrive.js";
 export { WebDavAdapter, WEBDAV_CAPABILITIES, type WebDavConfig } from "./webdav.js";
+export { PIECES_MAX_BYTES } from "./pieces.js";
 export { WEBDAV_PRESETS, type WebDavPreset } from "./webdav-presets.js";
 export { readHedged, writeCopies, type HedgedRead, type HedgeOptions, type ReadSource, type ReplicaResult } from "./copies.js";
 export { scrubAll, scrubReplica, type ExpectedReplica, type ScrubResult, type ScrubState } from "./scrub.js";
@@ -21,3 +22,4 @@ export { AzureBlobAdapter, AZURE_CAPABILITIES, isSas, type AzureConfig } from ".
 export { AZURE_PRESETS } from "./azure-presets.js";
 export { combine, factorsFor, gfInv, gfMul } from "./reed-solomon.js";
 export { fileFromShards, payloadBytes, readShardHeader, SHARD_HEADER, shardBytes, shardFile, shardHeader, shardPayload, shardPiece, shardSums, ShardsLost, streamOf, wholePieces, type Coding, type Piece } from "./shards.js";
+export { HomeAgentAdapter, HOME_AGENT_CAPABILITIES, type HomeAgentAnswer, type HomeAgentConfig, type HomeAgentLink } from "./home-agent.js";

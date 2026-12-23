@@ -1,7 +1,8 @@
 import { createEncryptionAdapter, type CiphertextEnvelope, type EncryptionAdapter } from "./encryption.js";
 import { errorResponse, successResponse } from "./http.js";
 import type { Env } from "./env.js";
-import { oauthProvider, type OAuthProvider, type TokenAnswer } from "./storage-oauth-providers.js";
+import type { OAuthAvailability } from "@saas/contracts/photos";
+import { OAUTH_PROVIDERS, oauthProvider, type OAuthProvider, type TokenAnswer } from "./storage-oauth-providers.js";
 
 // Storage credential custody (photos design §4, PX-12). storage-hub-worker
 // stores a credential once, gets an opaque ref (isc_…), and mints a usable
@@ -27,6 +28,7 @@ interface Row {
   access_expires_at: number | null;
   version: number;
   status: string;
+  created_by: string;
 }
 
 function newRef(): string {
@@ -196,7 +198,7 @@ export async function handleMintCredential(ref: string, request: Request, env: E
       ? errorResponse("connection_tripped", `${provider.displayName} refused the stored grant; reconnect it`, 409, requestId)
       : errorResponse("provider_unavailable", `${provider.displayName} did not answer`, 503, requestId);
   }
-  return successResponse({ kind: "oauth", provider: row.provider, facts, accessToken: token.accessToken, expiresIn: Math.max(1, Math.round((token.expiresAt - Date.now()) / 1000)) }, requestId);
+  return successResponse({ kind: "oauth", provider: row.provider, facts, accessToken: token.accessToken, createdBy: row.created_by, expiresIn: Math.max(1, Math.round((token.expiresAt - Date.now()) / 1000)) }, requestId);
 }
 
 function notConfigured(name: string, requestId: string): Response {
@@ -278,7 +280,8 @@ export async function handleRevokeCredential(ref: string, request: Request, env:
   const body = (await request.json().catch(() => null)) as { orgId?: unknown } | null;
   if (!REF_RE.test(ref) || typeof body?.orgId !== "string") return errorResponse("validation_failed", "ref and orgId are required", 400, requestId);
   const r = await env.PLATFORM_DB.prepare(
-    "UPDATE integrations_storage_grants SET status = 'revoked', access_envelope = NULL, access_expires_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND org_id = ? AND status = 'active'",
+    // A sign-in for an import is over with it, so nothing of it stays.
+    "UPDATE integrations_storage_grants SET status = 'revoked', envelope = CASE provider WHEN 'google-photos' THEN '{}' ELSE envelope END, access_envelope = NULL, access_expires_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND org_id = ? AND status = 'active'",
   )
     .bind(ref, body.orgId)
     .run();
@@ -291,6 +294,17 @@ const scopeName = (s: string): string => s.replace(/^https:\/\/graph\.microsoft\
 const redirectUri = (env: Env, provider: OAuthProvider): string => `${env.PUBLIC_API_URL!.replace(/\/+$/, "")}/ingress/${provider.id}/callback`;
 
 const base64url = (b: Uint8Array): string => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/**
+ * POST /v1/internal/storage-oauth/available: which access levels of each
+ * provider can be signed in to. Only when all that a sign-in needs is there, on
+ * the way out and back; what is missing is nobody's business but the owner's.
+ */
+export function handleOAuthAvailable(env: Env, requestId: string): Response {
+  const able = Boolean(env.PLATFORM_DB && env.STORAGE_CREDENTIALS_KEY && env.PUBLIC_API_URL && env.CONSOLE_URL);
+  const data: OAuthAvailability = Object.fromEntries(Object.values(OAUTH_PROVIDERS).map((p) => [p.id, able ? Object.keys(p.access).filter((a) => p.client(env, a) !== null) : []]));
+  return successResponse(data, requestId);
+}
 
 /** POST /v1/internal/storage-oauth/{provider}/start {orgId, actorId, access?, returnTo}: the consent URL. */
 export async function handleOAuthStart(providerId: string, request: Request, env: Env, requestId: string): Promise<Response> {

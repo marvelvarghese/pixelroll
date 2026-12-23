@@ -47,5 +47,5 @@ const AXE = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 export async function faults(page) {
   await page.evaluate(AXE);
   const { violations } = await page.evaluate(() => globalThis.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"], resultTypes: ["violations"] }));
-  return violations.flatMap((v) => v.nodes.map((n) => `${v.id} (${v.impact}): ${n.target.join(" ")} — ${n.html.slice(0, 140)}`));
+  return violations.flatMap((v) => v.nodes.map((n) => `${v.id} (${v.impact}): ${n.target.join(" ")} — ${n.html.slice(0, 140)}${v.id === "color-contrast" ? ` ${n.any[0]?.message}` : ""}`));
 }

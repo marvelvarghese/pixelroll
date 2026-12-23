@@ -28,7 +28,7 @@ export function EditDialog({ orgId, photo, onClose, onDone }: { orgId: string; p
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Edit date and details</DialogTitle>
-          <DialogDescription>PixelRoll shows and sorts the photo by these. The file on your storage stays as it is.</DialogDescription>
+          <DialogDescription>The file itself is not changed.</DialogDescription>
         </DialogHeader>
         {detail.data ? <Form orgId={orgId} photo={detail.data} onClose={onClose} onDone={onDone} /> : detail.error ? <LoadError what="this photo" error={detail.error} onRetry={detail.reload} /> : <Skeleton className="h-64 w-full" />}
       </DialogContent>
@@ -81,6 +81,7 @@ function Form({ orgId, photo, onClose, onDone }: { orgId: string; photo: PhotoAs
 
   return (
     <form onSubmit={(e) => void save(e)} className="space-y-4" noValidate>
+      {photo.encrypted && <Notice tone="warning">The photo is encrypted, but what you write here is not. PixelRoll can read it.</Notice>}
       <Field id="photo-title" label="Title">
         {(p) => <Input {...p} value={f.title} maxLength={500} onChange={set("title")} />}
       </Field>
@@ -95,7 +96,7 @@ function Form({ orgId, photo, onClose, onDone }: { orgId: string; photo: PhotoAs
           {(p) => <Input {...p} value={f.zone} onChange={set("zone")} />}
         </Field>
       </div>
-      <Field id="photo-place" label="Place" error={wrong.place} hint="Latitude and longitude. Empty: no place.">
+      <Field id="photo-place" label="Place" error={wrong.place} hint="Latitude, longitude">
         {(p) => <Input {...p} value={f.place} onChange={set("place")} autoComplete="off" />}
       </Field>
       {problem && <Notice tone="error">{problem}</Notice>}

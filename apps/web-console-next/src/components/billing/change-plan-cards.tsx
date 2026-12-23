@@ -17,6 +17,9 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { LoadError } from "@/components/photos/page-parts";
+import { cn } from "@/lib/cn";
+import { SOLO_MODE } from "@/lib/solo-mode";
 import { useSession } from "@/lib/session";
 import { useToast } from "@/components/ui/toast";
 import { useApiQuery, qk } from "@/lib/query";
@@ -165,9 +168,23 @@ export function ChangePlanCards({ orgId, orgSlug }: { orgId: string; orgSlug: st
     return (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-72 w-full rounded-lg" />
+          <Skeleton key={i} className="h-36 w-full rounded-xl" />
         ))}
       </div>
+    );
+  }
+
+  const failed = plansQ.error ?? summaryQ.error;
+  if (failed) {
+    return (
+      <LoadError
+        what="the plans"
+        error={failed}
+        onRetry={() => {
+          plansQ.reload();
+          summaryQ.reload();
+        }}
+      />
     );
   }
 
@@ -191,27 +208,25 @@ export function ChangePlanCards({ orgId, orgSlug }: { orgId: string; orgSlug: st
               key={p.code}
               type="button"
               disabled={isCurrent}
+              aria-pressed={isSelected}
               onClick={() => setSelected(p.code)}
-              className={[
-                "flex flex-col rounded-lg border p-5 text-left transition-colors",
-                isCurrent ? "cursor-default opacity-80" : "hover:border-foreground/30",
-                isSelected ? "border-primary ring-1 ring-primary" : "border-border",
-              ].join(" ")}
+              className={cn(
+                "flex flex-col rounded-xl border p-5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                isCurrent ? "cursor-default bg-muted" : isSelected ? "border-primary bg-primary/10 ring-1 ring-primary" : "border-field hover:border-foreground",
+              )}
             >
               <div className="flex items-center justify-between">
                 <span className="font-semibold">{p.name}</span>
                 {isCurrent ? (
                   <Badge variant="secondary">Current</Badge>
-                ) : p.code === "business" ? (
-                  <Badge variant="success">Popular</Badge>
                 ) : null}
               </div>
-              {p.description ? <p className="mt-1 text-sm text-muted-foreground">{p.description}</p> : null}
+              {p.description && !SOLO_MODE ? <p className="mt-1 text-sm text-muted-foreground">{p.description}</p> : null}
               <div className="mt-4 text-2xl font-semibold">{priceLabel(p)}</div>
               <ul className="mt-4 space-y-1.5">
                 {planFeatureLines(p.code).map((f) => (
                   <li key={f} className="flex items-start gap-2 text-sm text-muted-foreground">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-success-text" aria-hidden />
                     {f}
                   </li>
                 ))}
@@ -251,7 +266,7 @@ function priceLabel(p: PublicPlan): string {
 }
 
 function continueLabel(action: PlanChangeAction | null): string {
-  if (action === "cancel") return "Continue";
+  if (action === null || action === "cancel" || action === "change") return "Continue";
   if (action === "contact") return "Contact sales";
   return "Continue to checkout";
 }
@@ -265,7 +280,7 @@ function confirmTitle(action: PlanChangeAction | null, plan: PublicPlan | null):
 function confirmBody(action: PlanChangeAction | null, plan: PublicPlan | null): string {
   const name = plan?.name ?? "this plan";
   if (action === "cancel") return "You'll move to the Free plan. Paid features will be removed.";
-  if (action === "contact") return `We'll open your email to contact our sales team about ${name}.`;
+  if (action === "contact") return `Your email opens, with a message to us about ${name}.`;
   if (action === "change") return `Your plan will switch to ${name} and your billing is adjusted (prorated) automatically.`;
   return `You'll complete checkout to add a payment method and start your ${name} subscription.`;
 }

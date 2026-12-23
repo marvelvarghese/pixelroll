@@ -1,6 +1,6 @@
 import type { UploadedAsset } from "@saas/contracts/photos";
 import { isRawType, isVideoType, typeOf } from "@saas/media";
-import { aiPeople, aiResults, editableAssets, heldBack, newId, replicaChecksumKind } from "@saas/photos-db";
+import { aiPeople, aiResults, editableAssets, filesLeft, heldBack, newId, replicaChecksumKind } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { change } from "./changes.js";
 import { editsOf, placing, withEdits } from "./edits.js";
@@ -64,6 +64,7 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   // For the rules that say where it goes; whether it is still a live photo is looked at again below.
   const rough = isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : row.kind === "live" ? "live" : "image";
   const albumIds = await albumsThatCount(env, ctx, s, assetId);
+  const left = await filesLeft(s, [assetId]);
   let stored: StoreResult;
   try {
     stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, { libraryId: row.library_id, kind: rough, mime, ownerId: row.owner_id, takenAt: row.taken_at, favourite: row.favourite === 1, albumIds }, requestId);
@@ -123,5 +124,5 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   // For what it lacks, and for the old file on its way to the trash.
   wait(askKeeper(env, ctx, requestId));
   const [asset] = await assetViews(s, (await s.select<AssetRow>("photos_asset", { id: assetId })), o.viewer);
-  return successResponse({ asset: asset!, duplicate: false, failed: stored.failed, ...(locked.filesLocked ? { filesLocked: locked.filesLocked } : {}) } satisfies UploadedAsset, requestId);
+  return successResponse({ asset: asset!, duplicate: false, failed: stored.failed, ...(locked.filesLocked ? { filesLocked: locked.filesLocked } : {}), ...(left ? { filesLeft: left } : {}) } satisfies UploadedAsset, requestId);
 }

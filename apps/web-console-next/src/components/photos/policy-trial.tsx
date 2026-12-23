@@ -55,11 +55,11 @@ export function PolicyTrial({ orgId, slug, rules, connections }: { orgId: string
     <Card className="xl:sticky xl:top-20">
       <CardHeader>
         <CardTitle>What it would do</CardTitle>
-        <CardDescription>Your newest photos, as if they were added now. Nothing is moved.</CardDescription>
+        <CardDescription>Nothing is moved.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5" aria-busy={busy}>
         {!text ? (
-          <p className="text-sm text-muted-foreground">Finish the rules to see where photos would go.</p>
+          <p className="text-sm text-muted-foreground">Finish the rules first.</p>
         ) : error ? (
           <Notice
             tone="error"
@@ -74,7 +74,7 @@ export function PolicyTrial({ orgId, slug, rules, connections }: { orgId: string
         ) : !result ? (
           <Skeleton className="h-40" />
         ) : result.assets.length === 0 ? (
-          <p className="text-sm text-muted-foreground">You have no photos yet to try it on.</p>
+          <p className="text-sm text-muted-foreground">No photos yet.</p>
         ) : (
           <div className={busy ? "space-y-5 opacity-60" : "space-y-5"}>
             <p className="text-sm" role="status">
@@ -107,7 +107,7 @@ export function PolicyTrial({ orgId, slug, rules, connections }: { orgId: string
                     <PhotoImage orgId={orgId} assetId={a.assetId} alt="Photo" className="h-10 w-10 rounded" />
                   </Link>
                   <div className="min-w-0 flex-1">
-                    <p className="break-words">{a.targets.length ? a.targets.map(label).join(", ") : "Nowhere"}</p>
+                    <p className="break-words">{[a.targets.map(label).join(", "), a.shards ? `${a.shards.filter((x) => x !== null).length} of ${plural(a.shards.length, "piece")}: ${a.shards.filter((x) => x !== null).map(label).join(", ")}` : ""].filter(Boolean).join("; ") || "Nowhere"}</p>
                     <p className="text-xs text-muted-foreground">
                       {a.rule === null ? "No rule: by role" : `Rule ${a.rule + 1}`}
                       {why(a)}

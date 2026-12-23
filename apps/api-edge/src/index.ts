@@ -21,6 +21,7 @@ import {
   handleIntegrationsRoute,
   handleIntegrationsIngressRoute,
 } from "./integrations-facade";
+import { handleAgentRoute, isAgentRoute } from "./agents-facade";
 import { isSoloMode, isSoloSuppressed } from "./solo-mode";
 
 // Durable Object class backing the PERF5 Stage B rate-limit counters. Must be
@@ -37,6 +38,8 @@ export default {
     if (preflight) return preflight;
 
     const requestId = resolveRequestId(request);
+    // Not a browser, so no CORS; and a WebSocket's answer must be passed on as it is.
+    if (isAgentRoute(url.pathname)) return handleAgentRoute(request, env, requestId, url.pathname);
 
     let response: Response;
 

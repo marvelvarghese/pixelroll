@@ -144,7 +144,7 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
         empty
       ) : (
         <>
-          <div className="sticky top-12 z-20 -mx-4 flex min-h-[3.25rem] items-center gap-2 border-b bg-background/95 px-4 py-1.5 backdrop-blur md:-mx-8 md:px-8">
+          <div className="sticky top-14 z-20 -mx-4 flex min-h-[3.25rem] items-center gap-2 border-b bg-background px-4 py-1.5 md:top-0 md:-ml-3 md:-mr-8 md:pl-3 md:pr-8">
             {toolbar}
             <p className="ml-auto whitespace-nowrap text-xs tabular-nums text-muted-foreground">
               {plural(total, "photo")}
@@ -152,7 +152,7 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
             </p>
             <Button variant={selection.on ? "secondary" : "outline"} size="sm" className="h-9 shrink-0" aria-pressed={selection.on} onClick={() => (selection.on ? clear() : selection.set(() => new Map(), true))}>
               <CheckSquare aria-hidden />
-              Choose
+              <span className="max-[379px]:sr-only">Choose</span>
             </Button>
           </div>
           {source.error() != null && <LoadError stale what={label.toLowerCase()} error={asProblem(source.error())} onRetry={() => void source.reload()} />}
@@ -183,9 +183,9 @@ const asProblem = (e: unknown): { code: string; message: string } => ({ code: (e
 
 export function GridSkeleton() {
   return (
-    <div role="status" aria-label="Loading photos" className="grid grid-cols-3 gap-1 pt-16 sm:grid-cols-5 lg:grid-cols-7">
+    <div role="status" aria-label="Loading photos" className="grid grid-cols-3 gap-1 pt-16 max-sm:-mx-4 sm:grid-cols-5 lg:grid-cols-7">
       {Array.from({ length: 21 }, (_, i) => (
-        <Skeleton key={i} className="aspect-square w-full rounded-sm" />
+        <Skeleton key={i} className="aspect-square w-full rounded-none" />
       ))}
     </div>
   );

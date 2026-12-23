@@ -1,0 +1,6 @@
+{
+  "$comment": "The Immich release a virtual server speaks for. What moves when it does: docs in specs/epics/pixelroll-immich-server.",
+  "repository": "https://github.com/immich-app/immich",
+  "tag": "v4.0.1",
+  "commit": "276e3c4d6ad2090ae82fbd530a3cef6912ecae1a"
+}

@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXC-13
+  title: "Pages for locks, pieces and encrypted libraries"
+spec:
+  goal: "People lock copies, keep photos in pieces and encrypt a library in the browser, and know beforehand what cannot be undone."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/sdk/**"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/src/live/**"
+    - "specs/epics/pixelroll-console/**"
+    - "tasks/**"
+  doneWhen:
+    - "A policy rule locks a copy or keeps photos in pieces; a lock nobody can take off says until when and asks first."
+    - "Nobody's library is encrypted before they were told that a lost key means lost photos and typed the recovery key back."
+    - "Photos of an encrypted library are encrypted before they leave the browser, and shown and downloaded after its passphrase opened it there."
+    - "A passphrase or key is in no address, log, storage of the browser or request."
+    - "A library this browser knows as encrypted is never sent a photo in the clear on the server's word alone."
+  gates:
+    - "PXP5 is live."

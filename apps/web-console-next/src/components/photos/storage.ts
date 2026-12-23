@@ -2,8 +2,8 @@
 // in words. No React, so tests/web-console-next can hold them to it.
 
 import type { StorageConnection, StorageConnectionDetail, StorageHealth, StorageProviderManifest, StorageTransfer } from "@saas/contracts/photos";
-import type { DrainProgress, PlacementStrategy, Rebalance, RepairReason, ScrubRun, StoragePool } from "@saas/contracts/placement";
-import { formatBytes } from "./photos";
+import type { DrainProgress, PlacementStrategy, Rebalance, RepairReason, ScrubRun, StoragePolicy, StoragePool } from "@saas/contracts/placement";
+import { formatBytes, limitBytes } from "./photos";
 import type { SectionTab } from "./tabs";
 
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
@@ -16,6 +16,7 @@ export const storageTabs = (slug: string): SectionTab[] => {
     { href: `${at}/policies`, label: "Policies" },
     { href: `${at}/pools`, label: "Pools" },
     { href: `${at}/transfers`, label: "Transfers" },
+    { href: `${at}/agents`, label: "Agents" },
   ];
 };
 
@@ -33,33 +34,56 @@ export interface Safety {
 
 export function safetyOf(h: Pick<StorageHealth, "replicas">, connections: StorageConnection[] | null): Safety {
   // Not counted is not none.
-  if (!h.replicas) return { lastCopy: 0, missing: 0, lost: 0, tone: "warning", unknown: true, text: "PixelRoll could not check just now whether every photo has its copies. It tries again by itself." };
+  if (!h.replicas) return { lastCopy: 0, missing: 0, lost: 0, tone: "warning", unknown: true, text: "Could not check just now. Trying again." };
   const { lastCopy, underReplicated: missing, lost } = h.replicas;
   const base = { lastCopy, missing, lost };
   if (lost > 0) return { ...base, tone: "destructive", text: `${plural(lost, "photo has", "photos have")} no good copy that PixelRoll can reach.` };
-  if (lastCopy > 0) return { ...base, tone: "destructive", text: "They have one good copy left, and should have more. PixelRoll copies them first." };
-  if (missing > 0) return { ...base, tone: "warning", text: "Every photo has two copies or more, but some should have another." };
+  if (lastCopy > 0) return { ...base, tone: "destructive", text: "They are copied first." };
+  if (missing > 0) return { ...base, tone: "warning", text: "Some should have another copy." };
   // Nothing is owed, but one copy is all that was asked for.
   const keepers = connections?.filter((c) => c.role !== "spare" && (c.state === "active" || c.state === "paused"));
-  if (keepers && keepers.length > 0 && !keepers.some((c) => c.role === "backup")) return { ...base, tone: "warning", text: "Every photo has the copies you asked for, which is one unless a rule says more. Add a backup to be safe if that storage fails." };
+  if (keepers && keepers.length > 0 && !keepers.some((c) => c.role === "backup")) return { ...base, tone: "warning", text: "Every photo has only one copy. Add a backup." };
   return { ...base, tone: "success", text: "Every photo has the copies it should have." };
+}
+
+/** How the photos are kept, for the line in the menu that is there on every page. */
+export interface Stand {
+  text: string;
+  /** Only what a person has to do something about is not quiet. */
+  tone: "quiet" | "warn" | "bad";
+}
+/** null: it could not be read, which is never taken for safe. */
+export function standOf(h: Pick<StorageHealth, "replicas" | "repairs"> | null, connections: StorageConnection[] | null, policies: StoragePolicy[] | null): Stand {
+  const used = connections?.filter((c) => c.state !== "removed");
+  if (used?.length === 0) return { text: "No storage yet", tone: "warn" };
+  if (!h?.replicas || !used) return { text: "Could not be checked", tone: "quiet" };
+  const safety = safetyOf(h as StorageHealth, used);
+  if (safety.lost > 0 || safety.lastCopy > 0) return { text: "Storage needs you", tone: "bad" };
+  const waits = Object.keys(h.repairs?.byReason ?? {}) as RepairReason[];
+  const asks = waits.some((r) => (h.repairs!.byReason[r] ?? 0) > 0 && REPAIR_REASONS[r]?.needsYou);
+  if (asks || used.some((c) => (c.breaker !== "closed" && c.breakerReason === "auth") || (c.nearlyFull && c.state === "active"))) return { text: "Storage needs you", tone: "warn" };
+  if (safety.missing > 0) return { text: "Making copies", tone: "quiet" };
+  if (safety.tone !== "success") return { text: "One copy each", tone: "warn" };
+  // One main copy, and one on each backup. A policy may want another number, and for some photos only: then none is said.
+  const copies = 1 + used.filter((c) => c.role === "backup" && c.state === "active").length;
+  return { text: policies?.length === 0 && copies > 1 ? `All safe, ${copies} copies` : "All safe", tone: "quiet" };
 }
 
 /** Why photos wait for a copy, and what a person can do about it, most pressing first. */
 export const REPAIR_REASONS: Record<RepairReason, { label: string; help: string; needsYou: boolean }> = {
-  lost: { label: "No good copy left", help: "Reconnect or repair the storage they were on. If you have the files elsewhere, upload them again.", needsYou: true },
-  no_connection: { label: "No storage to copy to", help: "Add storage, or change what your connections are used for.", needsYou: true },
-  connections_full: { label: "Storage is full", help: "Free some space, raise a limit, or add storage.", needsYou: true },
-  connections_unavailable: { label: "Storage does not answer", help: "It is tried again by itself. If a connection says it needs reconnecting, do that.", needsYou: true },
-  connections_read_only: { label: "Storage takes no new files", help: "Let PixelRoll write to one of these connections, in its settings.", needsYou: true },
-  copy_missing: { label: "A copy is missing", help: "It is being made again from another copy.", needsYou: false },
-  copy_damaged: { label: "A copy is damaged", help: "It is being replaced from a good one.", needsYou: false },
-  copy_wanted: { label: "Waiting for another copy", help: "Photos are copied a few at a time.", needsYou: false },
+  lost: { label: "No good copy left", help: "Reconnect that storage, or upload them again.", needsYou: true },
+  no_connection: { label: "No storage to copy to", help: "Add storage.", needsYou: true },
+  connections_full: { label: "Storage is full", help: "Free some space or add storage.", needsYou: true },
+  connections_unavailable: { label: "Storage does not answer", help: "Tried again by itself.", needsYou: true },
+  connections_read_only: { label: "Storage takes no new files", help: "Allow new files in its settings.", needsYou: true },
+  copy_missing: { label: "A copy is missing", help: "Being made again.", needsYou: false },
+  copy_damaged: { label: "A copy is damaged", help: "Being replaced.", needsYou: false },
+  copy_wanted: { label: "Waiting for another copy", help: "Copied a few at a time.", needsYou: false },
   lock_wanted: { label: "Waiting to be locked", help: "A rule locks these copies against deletion, and that is still to be done.", needsYou: false },
   shards_wanted: { label: "Waiting to be split up", help: "A rule spreads these photos in parts over several connections, and that is still to be done.", needsYou: false },
-  thumbnails: { label: "Only a thumbnail lacks a copy", help: "The photos themselves are safe.", needsYou: false },
+  thumbnails: { label: "Only a thumbnail lacks a copy", help: "The photos are safe.", needsYou: false },
   copy_moving: { label: "A copy is moving", help: "The old one goes once the new one has been checked.", needsYou: false },
-  check: { label: "About to be looked at", help: "They changed, and may need another copy.", needsYou: false },
+  check: { label: "About to be looked at", help: "They changed.", needsYou: false },
 };
 export const REASON_ORDER = Object.keys(REPAIR_REASONS) as RepairReason[];
 
@@ -166,18 +190,20 @@ export interface StorageOption {
   name: string;
   provider: StorageProviderManifest;
   preset: string | null;
-  group: "drive" | "cloud" | "own";
+  group: "drive" | "cloud" | "own" | "home";
 }
 export const OPTION_GROUPS: Record<StorageOption["group"], { title: string; help: string }> = {
-  drive: { title: "Cloud drives", help: "You sign in there. PixelRoll never sees your password." },
-  cloud: { title: "Cloud storage", help: "A bucket you rent, connected with a key." },
-  own: { title: "Your own server", help: "Reachable from the internet over https." },
+  drive: { title: "Cloud drives", help: "" },
+  cloud: { title: "Cloud storage", help: "" },
+  own: { title: "Your own server", help: "Reachable over https" },
+  home: { title: "At home", help: "Through the PixelRoll agent" },
 };
 const OWN = new Set(["minio", "garage", "ceph", "other", "nextcloud", "owncloud", "synology"]);
 
 export function storageOptions(providers: StorageProviderManifest[]): StorageOption[] {
   return providers.flatMap((p): StorageOption[] => {
     if (p.connect === "oauth") return [{ id: p.id, name: p.displayName, provider: p, preset: null, group: "drive" }];
+    if (p.connect === "agent") return [{ id: p.id, name: p.displayName, provider: p, preset: null, group: "home" }];
     if (p.presets.length === 0) return [{ id: p.id, name: p.displayName, provider: p, preset: null, group: "own" }];
     return p.presets.map((x) => ({
       id: `${p.id}.${x.id}`,
@@ -188,6 +214,13 @@ export function storageOptions(providers: StorageProviderManifest[]): StorageOpt
     }));
   });
 }
+/** "Takes files of up to 2 GB.", where the server gives a limit low enough to matter. */
+export function fileLimit(o: Pick<StorageOption, "provider" | "preset">): string | null {
+  const most = o.provider.presets.find((p) => p.id === o.preset)?.maxFileBytes ?? o.provider.maxFileBytes;
+  return most ? `Takes files of up to ${limitBytes(most)}.` : null;
+}
+/** The server says when a service cannot be signed in to here. When it says nothing, it can be tried. */
+export const canChoose = (o: Pick<StorageOption, "provider">): boolean => o.provider.available !== false;
 export const findOptions = (all: StorageOption[], typed: string): StorageOption[] => {
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
   return all.filter((o) => words.every((w) => `${o.name} ${o.provider.displayName}`.toLowerCase().includes(w)));

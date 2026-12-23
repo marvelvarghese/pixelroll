@@ -87,7 +87,7 @@ orun preview stop
 - **Per-target `ApiClient` instance** constructed by `SessionProvider`, not a module singleton.
 - **Error envelope preserves `meta.requestId`** on the failure branch so `PreconditionInsight` can always surface request IDs.
 - **`NEXT_PUBLIC_DEPLOY_ENV`** mirrors the old `VITE_DEPLOY_ENV` build-time lock — when set, the target switcher is hidden.
-- **`/demo`** is a token-free showcase route used for verifier screenshots.
+- **`/demo`** is a token-free showcase route for local work (`next dev`); a deployed console answers 404.
 - **`ZodForm`** is the canonical contracts→form proof: a single Zod schema feeds validation, types, and the rendered fields.
 
 ## Designed `precondition_failed` UX

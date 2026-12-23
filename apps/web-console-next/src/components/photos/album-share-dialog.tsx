@@ -54,7 +54,7 @@ export function AlbumShareDialog({ orgId, slug, album, onClose, onChange }: { or
       <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Share this album</DialogTitle>
-          <DialogDescription>Only the photos in it are shown, also those you add later. The rest of your library stays yours.</DialogDescription>
+          <DialogDescription>Only its photos, also those you add later.</DialogDescription>
         </DialogHeader>
         <section className="space-y-3">
           <h3 className="text-sm font-semibold">People</h3>
@@ -93,13 +93,13 @@ export function AlbumShareDialog({ orgId, slug, album, onClose, onChange }: { or
               Make a link
             </Button>
           </div>
-          {links.error && !links.data ? <LoadError what="its links" error={links.error} onRetry={links.reload} /> : links.data ? links.data.length > 0 ? <LinksList orgId={orgId} slug={slug} links={links.data} onChange={links.reload} /> : <p className="text-sm text-muted-foreground">No links. With one, anybody can open the album without an account.</p> : <Skeleton className="h-16" />}
+          {links.error && !links.data ? <LoadError what="its links" error={links.error} onRetry={links.reload} /> : links.data ? links.data.length > 0 ? <LinksList orgId={orgId} slug={slug} links={links.data} onChange={links.reload} /> : <p className="text-sm text-muted-foreground">No links</p> : <Skeleton className="h-16" />}
         </section>
         <ConfirmDialog
           open={removing !== null}
           onOpenChange={(on) => !on && setRemoving(null)}
           title={`Stop sharing with ${removing ? people.name(removing) : ""}?`}
-          description="They no longer see this album. Photos they added to it stay in it."
+          description="Photos they added stay in it."
           confirmLabel="Stop sharing"
           onConfirm={async () => {
             await run(() => client.albums.removeMember(orgId, album.id, removing!), "Removed");

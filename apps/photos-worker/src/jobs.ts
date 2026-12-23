@@ -1,4 +1,4 @@
-import { contextForTenant, indexScope, listTenantIds, outdatedAssets, type IndexScope } from "@saas/photos-db";
+import { AssetQuery, contextForTenant, indexScope, listTenantIds, outdatedAssets, type IndexScope } from "@saas/photos-db";
 import type { PhotosJobs } from "@saas/contracts/photos";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
@@ -13,6 +13,7 @@ import { PIPELINE } from "./pipeline.js";
 
 export const JOBS_RE = /^\/v1\/organizations\/([^/]+)\/photos\/jobs$/;
 export const JOBS_RETRY_RE = /^\/v1\/organizations\/([^/]+)\/photos\/jobs:retry$/;
+export const USAGE_RE = /^\/v1\/organizations\/([^/]+)\/photos\/server-usage$/;
 const LIBRARY_RE = /^lib_[0-9A-HJKMNP-TV-Z]{26}$/;
 const ASSET_RE = /^ast_[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -63,6 +64,22 @@ export async function handleJobs(request: Request, env: Env, org: string, actorI
     failures: rows.map((r) => ({ assetId: r.asset_id, libraryId: r.library_id, originalName: nameOf.get(r.asset_id) ?? null, reason: r.reason ?? "internal_error", attempts: r.attempts, at: new Date(r.updated_at).toISOString() })),
   };
   return successResponse(data, requestId);
+}
+
+/**
+ * GET …/photos/server-usage: how much each person has in the libraries of a
+ * virtual server, and its pipeline. Counts only, and not limited to what the
+ * asker sees: the Immich gateway asks, for an admin of that server. It says
+ * which libraries (`scoped` in router.ts), which api-edge never passes on.
+ */
+export async function handleServerUsage(env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
+  if (!env.LIBRARY_SCOPE) return errorResponse("not_found", "Route not found", 404, requestId);
+  const o = await open(env, org, actorId, requestId);
+  if (o instanceof Response) return o;
+  const libraryIds = [...env.LIBRARY_SCOPE];
+  const where = { kind: PIPELINE, library_id: { in: libraryIds } };
+  const [people, pending, running, failed] = await Promise.all([new AssetQuery(env, o.ctx).usage(libraryIds), ...(["pending", "running", "failed"] as const).map((state) => o.s.count("photos_job", { ...where, state }))]);
+  return successResponse({ people: people.map((r) => ({ userId: r.owner, photos: r.photos, videos: r.videos, photoBytes: r.photo_bytes, videoBytes: r.video_bytes })), pipeline: { pending, running, failed } }, requestId);
 }
 
 /** Starts the pipeline again for jobs that failed or are stuck; returns how many started. */

@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { Check, Heart, ImageOff, Layers, Loader2, Play, ShieldAlert, ShieldX, Zap } from "lucide-react";
+import { Check, Heart, ImageOff, Layers, LockOpen, Loader2, Play, ShieldAlert, ShieldX, Zap } from "lucide-react";
 import type { PhotoAsset } from "@saas/contracts/photos";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { lengthOf, photoName } from "./describe";
 import { HEADING, layoutOf, move, rowAt, rowsBetween, sectionAt, stretch, type GridLayout, type GridMove, type GridPlace } from "./grid-layout";
+import { useBare } from "./vault";
 import { PhotoImage, pictureOf } from "./photo-image";
 import type { PhotoSource } from "./photo-source";
 import { copiesLabel, copiesTone } from "./photos";
@@ -280,7 +281,7 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
       aria-label={label}
       aria-colcount={layout.columns}
       aria-multiselectable={selection ? true : undefined}
-      className="relative w-full select-none"
+      className="relative select-none max-sm:-mx-4"
       style={{ height: layout.height }}
       onKeyDown={onKeyDown}
       onFocus={() => setInside(true)}
@@ -334,7 +335,7 @@ function allChosen(source: PhotoSource, section: number, count: number, chosen: 
 
 function Heading({ id, top, label, count, columns, broken, onRetry, all, onAll }: { id: string; top: number; label: string; count: number; columns: number; broken: boolean; onRetry: () => void; all?: boolean; onAll?: (on: boolean) => void }) {
   return (
-    <div role="row" className="absolute left-0 flex w-full items-end gap-3 pb-2" style={{ top, height: HEADING }}>
+    <div role="row" className="absolute left-0 flex w-full items-end gap-3 pb-2 max-sm:px-4" style={{ top, height: HEADING }}>
       <div role="rowheader" aria-colspan={columns} className="flex min-w-0 items-baseline gap-2">
         <h2 id={headerId(id)} className="truncate text-sm font-semibold">
           {label}
@@ -366,6 +367,7 @@ function Heading({ id, top, label, count, columns, broken, onRetry, all, onAll }
 const Tile = React.memo(function Tile({ orgId, asset, section, index, size, active, chosen, choosing, canChoose, broken, press, nameOf }: { nameOf: (asset: PhotoAsset) => string; orgId: string; asset: PhotoAsset | undefined; section: number; index: number; size: number; active: boolean; chosen: boolean; choosing: boolean; canChoose: boolean; broken: boolean; press: (a: PhotoAsset, p: GridPlace, e: { shiftKey: boolean }, tick: boolean) => void }) {
   const place = { section, index };
   const tone = asset ? copiesTone(asset.copies) : "ok";
+  const bare = useBare(asset);
   return (
     <div role="gridcell" aria-selected={canChoose ? chosen : undefined} className="group relative shrink-0" style={{ width: size, height: size }}>
       <button
@@ -373,10 +375,10 @@ const Tile = React.memo(function Tile({ orgId, asset, section, index, size, acti
         data-photo={asset?.id ?? ""}
         data-active={active}
         tabIndex={active ? 0 : -1}
-        aria-label={asset ? `${nameOf(asset)}${asset.thumbnail === "pending" ? ", getting ready" : ""}` : broken ? "Could not load this photo" : "Loading"}
+        aria-label={asset ? `${nameOf(asset)}${bare ? ", not encrypted" : ""}${asset.thumbnail === "pending" ? ", getting ready" : ""}` : broken ? "Could not load this photo" : "Loading"}
         aria-disabled={asset ? undefined : true}
         onClick={(e) => asset && press(asset, place, e, false)}
-        className="absolute inset-0 overflow-hidden rounded-sm bg-muted outline-none [&>*]:pointer-events-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="absolute inset-0 overflow-hidden bg-muted outline-none [&>*]:pointer-events-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         {asset ? (
           asset.thumbnail === "pending" ? (
@@ -385,7 +387,7 @@ const Tile = React.memo(function Tile({ orgId, asset, section, index, size, acti
               Getting ready
             </span>
           ) : (
-            <PhotoImage orgId={orgId} assetId={asset.id} version={pictureOf(asset)} alt="" className={cn("h-full w-full transition-transform duration-150", chosen && "scale-[0.86] rounded-md")} />
+            <PhotoImage orgId={orgId} assetId={asset.id} version={pictureOf(asset)} fileId={asset.encrypted?.fileId} alt="" className={cn("h-full w-full transition-transform duration-150", chosen && "scale-[0.86] rounded-md")} />
           )
         ) : (
           broken && <ImageOff className="mx-auto h-4 w-4 text-muted-foreground" aria-hidden />
@@ -393,29 +395,29 @@ const Tile = React.memo(function Tile({ orgId, asset, section, index, size, acti
         {asset && (
           <span aria-hidden className="pointer-events-none absolute inset-0">
             <span className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-1 p-1.5">
-              <span className="flex gap-1">{asset.favourite && <Heart className="h-4 w-4 fill-white text-white drop-shadow-[0_0_2px_rgba(0,0,0,.8)]" />}</span>
+              <span className="flex gap-1">{bare && <span className="rounded bg-warning p-0.5 text-warning-foreground"><LockOpen className="h-3 w-3" /></span>}{asset.favourite && <Heart className="h-4 w-4 fill-on-photo text-on-photo drop-shadow-[0_0_2px_rgba(0,0,0,.8)]" />}</span>
               {tone !== "ok" && (
-                <span className={cn("flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium", tone === "bad" ? "bg-destructive text-destructive-foreground" : "bg-amber-300 text-black")}>
+                <span className={cn("flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium", tone === "bad" ? "bg-destructive text-destructive-foreground" : "bg-on-photo text-destructive-on-photo")}>
                   {tone === "bad" ? <ShieldX className="h-3 w-3" /> : <ShieldAlert className="h-3 w-3" />}
                   {copiesLabel(asset.copies).replace(/ cop(y|ies)$/, "")}
                 </span>
               )}
             </span>
-            <span className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded text-[11px] font-medium text-white">
+            <span className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded text-xs font-medium text-scrim-foreground">
               {asset.stack && (
-                <span className="flex items-center gap-0.5 rounded bg-black/65 px-1 py-0.5">
+                <span className="flex items-center gap-0.5 rounded bg-scrim px-1 py-0.5">
                   <Layers className="h-3 w-3" />
                   {asset.stack.count}
                 </span>
               )}
               {asset.playback !== null ? (
-                <span className="flex items-center gap-0.5 rounded bg-black/65 px-1 py-0.5 tabular-nums">
+                <span className="flex items-center gap-0.5 rounded bg-scrim px-1 py-0.5 tabular-nums">
                   <Play className="h-3 w-3 fill-current" />
                   {lengthOf(asset.durationMs)}
                 </span>
               ) : (
                 asset.motion && (
-                  <span className="rounded bg-black/65 p-0.5">
+                  <span className="rounded bg-scrim p-0.5">
                     <Zap className="h-3 w-3" />
                   </span>
                 )
@@ -433,7 +435,7 @@ const Tile = React.memo(function Tile({ orgId, asset, section, index, size, acti
           onClick={(e) => press(asset, place, e, true)}
           className={cn("absolute left-0 top-0 z-10 flex h-9 w-9 items-start justify-start p-1.5", choosing || chosen ? "opacity-100" : "opacity-0 group-hover:opacity-100 [@media(hover:none)]:hidden")}
         >
-          <span className={cn("flex h-5 w-5 items-center justify-center rounded-full border-2 border-white shadow-[0_0_3px_rgba(0,0,0,.6)]", chosen ? "bg-primary text-primary-foreground" : "bg-black/35")}>{chosen && <Check className="h-3 w-3" strokeWidth={3} aria-hidden />}</span>
+          <span className={cn("flex h-5 w-5 items-center justify-center rounded-full border-2 border-on-photo shadow-[0_0_3px_rgba(0,0,0,.6)]", chosen ? "bg-primary text-primary-foreground" : "bg-scrim")}>{chosen && <Check className="h-3 w-3" strokeWidth={3} aria-hidden />}</span>
         </button>
       )}
     </div>

@@ -194,11 +194,20 @@ describe("in the Immich app", () => {
     expect([second.items[0]!.id, second.nextPage]).toEqual([toImmichId(ids.wifi!), null]);
   });
 
-  it("refuses what it cannot search by, and smart search", async () => {
-    const { w } = await library();
+  it("narrows text by anything else, and refuses smart search", async () => {
+    const { w, ids, tenantId, libraryId } = await library();
     const phone = await w.phone();
-    expect((await phone("POST", "/search/metadata", { ocr: "blue", city: "Lisbon" })).status).toBe(400);
-    expect((await phone("POST", "/search/metadata", {})).status).toBe(400);
+    const count = async (b: Record<string, unknown>) => (await phone<Found>("POST", "/search/metadata", b)).json.assets.count;
+    expect(await count({ ocr: "blue", city: "Lisbon" })).toBe(0);
+    await (await w.index(tenantId)).insert("photos_asset_place", { asset_id: ids.wifi!, library_id: libraryId, city: "Lisbon", state: null, country: "PT" });
+    expect(await count({ ocr: "blue", city: "Lisbon" })).toBe(1);
+    // Two letters are not in the text index and are looked for by hand; punctuation alone is no word.
+    expect(await count({ ocr: "bl" })).toBe(await count({ ocr: "blue" }));
+    expect(await count({ ocr: "?!" })).toBe(0);
+    expect((await phone<{ total: number }>("POST", "/search/statistics", { ocr: "blue" })).json.total).toBe(2);
+    // Off this server, its text is not here to be found.
+    await (await w.control(tenantId)).delete("immich_server_library", { library_id: libraryId });
+    expect(await count({ ocr: "blue" })).toBe(0);
     expect((await phone("POST", "/search/smart", { query: "a beach" })).status).toBe(400);
     expect((await w.app("/search/metadata", { method: "POST", body: '{"ocr":"blue"}' })).status).toBe(401);
   });

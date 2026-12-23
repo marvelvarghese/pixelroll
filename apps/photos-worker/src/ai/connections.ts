@@ -3,6 +3,7 @@ import { aiJobs, controlScope, newId, parseAiConnection, resolveTenant, type AiC
 import type { Env } from "../env.js";
 import { errorResponse, successResponse } from "../http.js";
 import { aiRunner, type Usage } from "./ai-runner.js";
+import { agentAt, sendsTo, whyNot, withHome } from "./at-home.js";
 import { AiCustodyError, mintAiSecrets, revokeAiSecrets, storeAiSecrets } from "./custody.js";
 import { ModelError } from "./model-calls.js";
 import { probeTask, type StoredStatus } from "./probe.js";
@@ -27,7 +28,7 @@ export function toWire(c: AiConnectionView, usage: Usage): AiConnection {
     id: c.id,
     provider: c.provider,
     label: c.label,
-    sendsTo: new URL(c.endpoint).host,
+    sendsTo: sendsTo(c),
     models: c.models,
     tasks: Object.fromEntries(Object.entries(c.tasks).map(([t, s]) => [t, { ok: s.ok, model: s.model, latencyMs: s.latencyMs, error: s.error, at: s.at }])),
     state: c.state === "paused" ? "paused" : "active",
@@ -51,7 +52,7 @@ const labelOf = (v: unknown): string | null => (typeof v === "string" && v.trim(
 /** Tries every task the provider could do, side by side. */
 async function probeAll(env: Env, ctx: TenantContext, p: Provider, v: { id: string; endpoint: string; secrets: Record<string, string>; models: Partial<Record<AiTask, string>>; cap: number | null }) {
   const spend = async () => (await aiRunner<{ ok: boolean }>(env, ctx.tenantId, { op: "admit", connectionId: v.id, cap: v.cap })).ok;
-  const found = await Promise.all(p.manifest.tasks.map(async (t) => [t, await probeTask(p, v.endpoint, v.secrets, v.models[t]!, t, spend)] as const));
+  const found = await Promise.all(p.manifest.tasks.map(async (t) => [t, await probeTask(p, v.endpoint, v.secrets, v.models[t]!, t, spend, withHome(env, ctx.tenantId))] as const));
   const tasks = Object.fromEntries(found.map(([t, f]) => [t, f.status])) as Partial<Record<AiTask, StoredStatus>>;
   const errors = found.flatMap(([, f]) => (f.error ? [f.error] : []));
   const ok = found.some(([, f]) => f.status.ok);
@@ -85,6 +86,9 @@ export async function connections(r: AiRequest): Promise<Response> {
   if (rows.length >= MAX_CONNECTIONS) return errorResponse("limit_reached", `A workspace can have ${MAX_CONNECTIONS} AI connections`, 409, r.requestId);
   const read = readFields(p, b.fields);
   if ("problems" in read) return errorResponse("validation_failed", "Check what was typed in", 400, r.requestId, { fields: read.problems });
+  const agentId = agentAt(read.endpoint);
+  const problem = agentId && (await whyNot(r.env, ctx.tenantId, agentId));
+  if (problem) return errorResponse("validation_failed", problem, 400, r.requestId, { fields: { agentId: [problem] } });
   const models = readModels(p, b.models);
   if (!models) return errorResponse("validation_failed", "That is not a model name", 400, r.requestId, { fields: { models: ["Not a model name"] } });
   const cap = capOf(b.monthlyCallCap ?? null);

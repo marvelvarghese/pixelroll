@@ -5,12 +5,15 @@ import { AI_TASKS, type AiConnection, type AiLibrarySettings, type AiProviderFie
 
 export const TASK_LABEL: Record<AiTask, string> = { caption: "Captions and tags", ocr: "Text in photos", faces: "People" };
 export const TASK_HELP: Record<AiTask, string> = {
-  caption: "A sentence about each photo, and words to find it by.",
-  ocr: "Reads signs, receipts and screenshots, so you can search for what they say.",
-  faces: "Finds faces and groups the photos of each person.",
+  caption: "A sentence about each photo.",
+  ocr: "Makes text in photos searchable.",
+  faces: "Groups photos by person.",
 };
 
 export const KIND_LABEL: Record<AiProviderManifest["kind"], string> = { self_hosted: "Your own server", hosted: "Hosted model", rented_gpu: "Rented GPU" };
+
+/** The field of a provider at home: which agent reaches it. Chosen from those there are, and not typed. */
+export const AGENT_FIELD = "agentId";
 
 export interface AiForm {
   label: string;
@@ -38,6 +41,7 @@ export function aiRequest(m: AiProviderManifest, f: AiForm): { fields: Record<st
   for (const x of visibleFields(m, f.values)) {
     const v = fieldValue(x, f.values).trim();
     if (v) fields[x.key] = v;
+    else if (x.required && x.key === AGENT_FIELD) problems.push("Choose the computer that runs the server.");
     else if (x.required) problems.push(`Enter the ${/^[A-Z]{2}/.test(x.label) ? x.label : x.label.charAt(0).toLowerCase() + x.label.slice(1)}.`);
   }
   if (fields.url && !/^https:\/\//i.test(fields.url)) problems.push("The address must start with https://.");

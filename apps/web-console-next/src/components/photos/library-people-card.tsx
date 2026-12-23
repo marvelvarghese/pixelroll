@@ -35,7 +35,7 @@ export function LibraryPeopleCard({ orgId, library }: { orgId: string; library: 
     <Card>
       <CardHeader>
         <CardTitle>People</CardTitle>
-        <CardDescription>They see every photo in it, also those added before they came. To show only some photos, share an album instead.</CardDescription>
+        <CardDescription>They see every photo in it.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         {problem && <Notice tone="error">{problem.text}</Notice>}

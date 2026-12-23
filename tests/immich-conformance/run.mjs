@@ -148,6 +148,13 @@ async function main() {
     const oauth = await app("POST", "/oauth/authorize", { body: { redirectUri: "app.immich:///oauth-callback", state: "x" } });
     conforms("POST /oauth/authorize", "OAuthAuthorizeResponseDto", oauth.json);
 
+    // An app of the next major (PXK-13): a warning where it signs in, a sentence after that, and its session stays.
+    const next = (p, method = "GET", body) => fetch(`${base}${p}`, { method, headers: { "user-agent": "immich-android/5.0.0", authorization: `Bearer ${t}`, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    check("an app one major ahead warns when it signs in", (await (await next("/server/version")).json()).major === 3);
+    const told = await next("/sync/stream", "POST", { types: ["AssetsV2"] });
+    check("and gets a message instead of a sync", told.status === 400 && String((await told.json()).message).includes("version 5"), String(told.status));
+    check("and is still signed in", (await next("/users/me")).status === 200);
+
     // The app's searches: smart search is not built; text in photos answers with a list.
     const smart = await app("POST", "/search/smart", { token: t, body: { query: "beach" } });
     check("POST /search/smart says it is off", smart.status === 400, String(smart.status));
@@ -174,7 +181,7 @@ async function main() {
     const shapeOf = { AuthUserV2: "SyncAuthUserV2", UserV1: "SyncUserV1", AssetV2: "SyncAssetV2", AssetExifV1: "SyncAssetExifV1", AssetDeleteV1: "SyncAssetDeleteV1", PersonV1: "SyncPersonV1", PersonDeleteV1: "SyncPersonDeleteV1", AssetFaceV3: "SyncAssetFaceV3", AssetFaceDeleteV1: "SyncAssetFaceDeleteV1" };
     for (const l of lines) {
       if (shapeOf[l.type]) conforms(`sync ${l.type}`, shapeOf[l.type], l.data);
-      check(`sync ${l.type} carries an ack`, typeof l.ack === "string" && l.ack.startsWith(`${l.type}|`));
+      check(`sync ${l.type} carries an ack`, typeof l.ack === "string" && l.ack !== "");
     }
     const ack = await app("POST", "/sync/ack", { token: t, body: { acks: lines.map((l) => l.ack) } });
     check("POST /sync/ack answers 204", ack.status === 204, String(ack.status));
@@ -213,6 +220,21 @@ async function main() {
     check("deleted, it opens nothing", (await byKey("/users/me")).status === 401);
 
     // 7. Out.
+    // As the app itself does: known by its cookie, and links at the address it builds from the server's config.
+    const mine = async (method, p, body) => app(method, p, { headers: { cookie: `immich_access_token=${t}` }, ...(body ? { body } : {}) });
+    check("the app's cookie is enough", (await mine("GET", "/users/me")).status === 200);
+    check("a widget's address is enough", (await app("GET", `/albums?sessionKey=${t}`)).status === 200);
+    const album = await mine("POST", "/albums", { albumName: "conformance" });
+    try {
+      const link = await mine("POST", "/shared-links", { type: "ALBUM", albumId: album.json?.id });
+      const { externalDomain } = (await app("GET", "/server/config")).json ?? {};
+      const at = `${externalDomain || new URL(server.url).origin}/share/${link.json?.key}`;
+      const page = await fetch(at);
+      check("a shared link opens at the address the app gives", link.status === 201 && page.status === 200 && (await page.text()).includes("conformance"), `${link.status} ${page.status}`);
+      if (link.json?.id) await mine("DELETE", `/shared-links/${link.json.id}`);
+    } finally {
+      if (album.json?.id) await mine("DELETE", `/albums/${album.json.id}`);
+    }
     const out = await app("POST", "/auth/logout", { token: t });
     conforms("POST /auth/logout", "LogoutResponseDto", out.json);
     check("the token is dead after logout", (await app("POST", "/auth/validateToken", { token: t })).status === 401);

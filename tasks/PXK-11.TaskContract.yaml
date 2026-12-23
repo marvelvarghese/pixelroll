@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-11
+  title: "Immich's full e2e suite in CI, with an expected-fail list and a report"
+spec:
+  goal: "Every test of the pinned Immich release's e2e API suite is run for each change, and is a pass, an expected fail with its reason, or a fail."
+  affects:
+    - ".github/workflows/immich-conformance.yml"
+    - ".gitignore"
+    - "pnpm-lock.yaml"
+    - "apps/immich-gateway-worker/**"
+    - "tests/immich-conformance/**"
+    - "tooling/immich/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "The suite runs unmodified, from a checkout at the pinned commit, on pull requests that touch what is behind it, and on main."
+    - "A failure without a reason, and a pass with one, fail the run."
+    - "The report lists every test."
+  gates: []

@@ -154,6 +154,8 @@ export interface StorageConnection {
   label: string;
   /** The connected account, where the provider names one. */
   account: string | null;
+  /** A folder at home: the agent it is reached through. */
+  agentId?: string;
   /** `full` also reads files PixelRoll did not create; `app` (or null, for keys) does not. */
   access: string | null;
   rootPath: string;
@@ -330,6 +332,8 @@ export interface StorageProviderCapabilities {
   uploadSession: boolean;
   delta: boolean;
   maxPartBytes: number | null;
+  /** It may be off for days: its copies are relied on for this many without an answer. */
+  awayDays?: number;
   rateLimitHint: { requestsPerSecond: number; concurrency: number };
 }
 
@@ -343,21 +347,39 @@ export interface StorageProviderPreset {
   region: string;
   variables: { key: string; label: string; placeholder: string }[];
   notes: string;
+  /** The largest file it takes from PixelRoll. Only where that is low enough to matter to somebody with videos. */
+  maxFileBytes?: number;
 }
 
 /** GET …/storage/providers */
 export interface StorageProviderManifest {
   id: string;
   displayName: string;
-  /** keys: fields typed into the console; oauth: a consent redirect. */
-  connect: "keys" | "oauth";
+  /** keys: fields typed into the console; oauth: a consent redirect; agent: a folder of a home agent (`agentId`, `folder`). */
+  connect: "keys" | "oauth" | "agent";
   fields: StorageManifestField[];
   capabilities: StorageProviderCapabilities;
   presets: StorageProviderPreset[];
   /** What an oauth connect can ask for; the first is the default. Empty for keys. */
-  access: { id: string; label: string; notes: string }[];
+  access: { id: string; label: string; notes: string; available?: boolean }[];
   notes: string;
+  /** As in a preset, for a provider without any. */
+  maxFileBytes?: number;
+  /**
+   * Whether an oauth provider can be signed in to here: false until this
+   * deployment's owner has registered an app with it. An `access` entry says it
+   * for itself, as some providers want an app for each. Left out when it is not
+   * known, and for providers that need no app; then the sign-in itself tells.
+   */
+  available?: boolean;
 }
+
+/**
+ * POST /v1/internal/storage-oauth/available on integrations-worker: for each
+ * oauth provider the access levels that can be signed in to. Which setting is
+ * missing is not said.
+ */
+export type OAuthAvailability = Record<string, string[]>;
 
 export interface PhotoAsset {
   id: string;
@@ -399,6 +421,8 @@ export interface UploadedAsset {
   failed?: { connectionId: string; error: string }[];
   /** Of a photo whose file was replaced: old files that cannot be deleted yet. */
   filesLocked?: LockedFiles;
+  /** Of a replaced file: it was on the person's storage before it was a photo, and is still there. */
+  filesLeft?: number;
 }
 
 /**
@@ -628,6 +652,8 @@ export interface SharedLink {
   expiresAt: string | null;
   expired: boolean;
   createdAt: string;
+  /** A link to single photos, asked for with `?assets=true`: which they are. */
+  assetIds?: string[];
   /** Only in the answer that makes or renews the link: it is not kept. */
   key?: string;
 }
@@ -771,6 +797,10 @@ export interface PhotoSearch {
   country?: string;
   /** This tag, or one under it. */
   tag?: string;
+  /** Everyone of these is in it: ids of people (AI), in your own libraries. */
+  personIds?: string[];
+  /** Words a connected model read in the picture itself. */
+  textInPhoto?: string;
   folder?: string;
   /** At least so many stars. */
   rating?: number;
@@ -811,9 +841,12 @@ export interface DownloadPlan {
 /** One thing that changed, as this person sees it now. A delete: gone, or no longer theirs to see. */
 export type PhotoChange = { at: string } & (
   | { kind: "asset"; id: string; op: "upsert"; asset: PhotoAsset }
-  | { kind: "asset"; id: string; op: "delete" }
+  /** With `detail`: the library it was in, and whether it is deleted for good or only no longer this person's to see. */
+  | { kind: "asset"; id: string; op: "delete"; libraryId?: string | null; gone?: boolean }
   /** An album new to a device: its photos are at …/albums/{id}/assets. */
-  | { kind: "album"; id: string; op: "upsert"; album: PhotoAlbum }
+  | { kind: "album"; id: string; op: "upsert"; album: PhotoAlbum; joined?: boolean }
+  /** With `detail`: someone else is no longer in the album. */
+  | { kind: "album_member"; albumId: string; userId: string; op: "delete" }
   | { kind: "album"; id: string; op: "delete" }
   /** The album shows this photo, or no longer does: taken out, trashed or locked. */
   | { kind: "album_asset"; albumId: string; assetId: string; op: "upsert"; asset: PhotoAsset }

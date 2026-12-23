@@ -26,9 +26,11 @@ import type {
   TimelineBucket,
 } from "@saas/contracts/photos";
 
-import { decryptFile, encryptFile, newFileId, sealMetadata, type LibraryKey } from "./photo-encryption.js";
+import { decryptFile, encryptFile, newFileId, PhotoEncryptionError, sealMetadata, type LibraryKey } from "./photo-encryption.js";
+import type { AgentPairing, HomeAgent } from "@saas/contracts/agents";
 import type { Transport, RequestOptions } from "./transport.js";
 
+export type { AgentFolder, AgentPairing, HomeAgent } from "@saas/contracts/agents";
 export type { StorageManifestField, StorageProviderManifest, StorageProviderPreset, UpdateConnectionInput } from "@saas/contracts/photos";
 
 export interface CreateConnectionInput {
@@ -40,6 +42,9 @@ export interface CreateConnectionInput {
   credentials?: Record<string, string>;
   /** OAuth providers: the ref the OAuth callback returned to the console */
   integrationRef?: string;
+  /** home-agent: which agent, and which of the folders it offers. */
+  agentId?: string;
+  folder?: string;
   rootPath?: string;
   capBytes?: number | null;
   priority?: number;
@@ -166,8 +171,9 @@ export class PhotosClient {
    * type and `details` go along encrypted; when it was taken, its kind and its
    * size in pixels do not, for the timeline.
    */
-  async uploadEncrypted(orgId: string, libraryId: string, key: LibraryKey, file: Blob, meta: EncryptedUploadMeta = {}): Promise<UploadResult> {
+  async uploadEncrypted(orgId: string, libraryId: string, key: LibraryKey, file: Blob, meta: EncryptedUploadMeta = {}, opts: Pick<RequestOptions, "signal"> = {}): Promise<UploadResult> {
     const fileId = newFileId();
+    opts.signal?.throwIfAborted();
     const sealed = await encryptFile(key, fileId, "original", file);
     const kind = meta.kind ?? (file.type.startsWith("video/") ? "video" : "image");
     const details = { ...meta.details, ...(meta.filename ? { name: meta.filename } : {}), ...(file.type ? { mime: file.type } : {}) };
@@ -177,18 +183,23 @@ export class PhotosClient {
     };
     const headers: Record<string, string> = { "content-type": "application/octet-stream", "x-pixelroll-encryption": btoa(JSON.stringify(about)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") };
     if (meta.takenAt) headers["x-pixelroll-taken-at"] = meta.takenAt;
-    const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/assets`, { body: new Blob([sealed]), headers });
+    opts.signal?.throwIfAborted();
+    const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/assets`, { body: new Blob([sealed]), headers, ...(opts.signal ? { signal: opts.signal } : {}) });
     const out = ((await res.json()) as { data: UploadResult }).data;
+    // What the server answers names the photo that the thumbnail is encrypted for: only the one that was just sent.
+    if (!out.duplicate && (out.asset.encrypted?.fileId !== fileId || out.asset.encrypted.keyId !== key.keyId)) throw new PhotoEncryptionError("damaged", "The server answered with another photo");
     // A photo that was there before has its own, made with its own file id.
-    if (!out.duplicate) for (const still of meta.stills ?? []) await this.uploadEncryptedStill(orgId, key, out.asset, still);
+    if (!out.duplicate) for (const still of meta.stills ?? []) await this.uploadEncryptedStill(orgId, key, out.asset, still, opts);
     return out;
   }
 
   /** PUT …/photos/assets/:ast/encrypted/thumbnail | preview, encrypted here. Also to make one again that was lost. */
-  async uploadEncryptedStill(orgId: string, key: LibraryKey, asset: Pick<PhotoAsset, "id" | "encrypted">, still: PhotoStill): Promise<void> {
+  async uploadEncryptedStill(orgId: string, key: LibraryKey, asset: Pick<PhotoAsset, "id" | "encrypted">, still: PhotoStill, opts: Pick<RequestOptions, "signal"> = {}): Promise<void> {
     if (!asset.encrypted) throw new TypeError("this photo is not encrypted");
+    opts.signal?.throwIfAborted();
     const sealed = await encryptFile(key, asset.encrypted.fileId, still.part, still.image);
-    await this.transport.raw("PUT", `${this.org(orgId)}/photos/assets/${encodeURIComponent(asset.id)}/encrypted/${still.part}?width=${still.width}&height=${still.height}`, { body: new Blob([sealed]), headers: { "content-type": "application/octet-stream" } });
+    opts.signal?.throwIfAborted();
+    await this.transport.raw("PUT", `${this.org(orgId)}/photos/assets/${encodeURIComponent(asset.id)}/encrypted/${still.part}?width=${still.width}&height=${still.height}`, { body: new Blob([sealed]), headers: { "content-type": "application/octet-stream" }, ...(opts.signal ? { signal: opts.signal } : {}) });
   }
 
   /** One of an encrypted photo's files, decrypted here. */
@@ -280,6 +291,26 @@ export class PhotosClient {
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/providers` }, opts);
   }
 
+  /** GET …/storage/agents: the programs people run at home for this workspace. */
+  agents(orgId: string, opts: RequestOptions = {}): Promise<HomeAgent[]> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/agents` }, opts);
+  }
+
+  /** POST …/storage/agents:pair: a code to type in at home, shown this once. */
+  pairAgent(orgId: string, input: { name: string }, opts: RequestOptions = {}): Promise<AgentPairing> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/agents:pair`, body: input }, opts);
+  }
+
+  /** PATCH …/storage/agents/:agt */
+  renameAgent(orgId: string, agentId: string, input: { name: string }, opts: RequestOptions = {}): Promise<HomeAgent> {
+    return this.transport.request({ method: "PATCH", path: `${this.org(orgId)}/storage/agents/${encodeURIComponent(agentId)}`, body: input }, opts);
+  }
+
+  /** DELETE …/storage/agents/:agt: it can do nothing more from this moment. */
+  revokeAgent(orgId: string, agentId: string, opts: RequestOptions = {}): Promise<{ id: string; revoked: true }> {
+    return this.transport.request({ method: "DELETE", path: `${this.org(orgId)}/storage/agents/${encodeURIComponent(agentId)}` }, opts);
+  }
+
   /** GET …/storage/connections */
   connections(orgId: string, opts: RequestOptions = {}): Promise<StorageConnection[]> {
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/connections` }, opts);
@@ -304,7 +335,7 @@ export class PhotosClient {
    * POST …/storage/connections/:con:reauth: a new credential for the same
    * storage. For keys, fields left out that are not secret stay as they were.
    */
-  reconnect(orgId: string, connectionId: string, input: { credentials: Record<string, string> } | { integrationRef: string }, opts: RequestOptions = {}): Promise<StorageConnection> {
+  reconnect(orgId: string, connectionId: string, input: { credentials: Record<string, string> } | { integrationRef: string } | { agentId: string; folder: string; rootPath?: string; /** A person says that it is another place than the connection that does not answer. */ separate?: boolean }, opts: RequestOptions = {}): Promise<StorageConnection> {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}:reauth`, body: input }, opts);
   }
 

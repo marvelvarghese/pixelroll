@@ -1,5 +1,6 @@
 import { controlScope, type TenantContext } from "@saas/photos-db";
 import { groupsFor, WHOLE_COPIES, type CopyGroup, type PlacementConnection, type PolicyRules, type Pool, type Strategy } from "@saas/placement";
+import { awaySince } from "./away.js";
 import type { Env } from "./env.js";
 import { usageOf } from "./connections.js";
 
@@ -13,6 +14,7 @@ export const DEFAULT_POOL = "default";
 
 interface ConnRow {
   id: string;
+  provider: string;
   role: PlacementConnection["role"];
   state: PlacementConnection["state"];
   mode: PlacementConnection["mode"];
@@ -39,10 +41,12 @@ export async function liveConnections(env: Env, ctx: TenantContext): Promise<Pla
   const scope = controlScope(env, ctx);
   const [rows, health, used] = await Promise.all([
     scope.select<ConnRow>("storage_connection", { state: { not: "removed" } }),
-    scope.select<{ connection_id: string; latency_ms: number | null }>("storage_connection_health", {}, { columns: ["connection_id", "latency_ms"] }),
+    scope.select<{ connection_id: string; latency_ms: number | null; tripped_at: number | null }>("storage_connection_health", {}, { columns: ["connection_id", "latency_ms", "tripped_at"] }),
     usageOf(env, ctx),
   ]);
   const latency = new Map(health.map((h) => [h.connection_id, h.latency_ms]));
+  const tripped = new Map(health.map((h) => [h.connection_id, h.tripped_at]));
+  const now = Date.now();
   return rows.map((r) => ({
     id: r.id,
     role: r.role,
@@ -58,6 +62,7 @@ export async function liveConnections(env: Env, ctx: TenantContext): Promise<Pla
     quotaTotal: used.get(r.id)?.quotaTotal ?? (used.get(r.id)?.full ? 1 : null),
     latencyMs: latency.get(r.id) ?? null,
     rootPath: r.root_path,
+    ...(r.breaker === "open" && awaySince(r.provider, tripped.get(r.id) ?? null, now) !== null ? { away: true } : {}),
   }));
 }
 

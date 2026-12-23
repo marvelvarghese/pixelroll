@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { LoadError } from "@/components/photos/page-parts";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { PublicOrganization } from "@saas/contracts/membership";
@@ -25,7 +26,7 @@ export function OrgScope({
   slug: string;
   children: (org: PublicOrganization) => React.ReactNode;
 }) {
-  const { org, loading, error } = useOrgBySlug(slug);
+  const { org, loading, error, reload } = useOrgBySlug(slug);
 
   // Self-heal the remembered-org hint: if this slug resolves to nothing (org
   // archived or access revoked), drop it so the default landing falls back to
@@ -58,24 +59,17 @@ export function OrgScope({
 
   if (error) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-destructive flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4" />
-            Failed to load organization
-          </CardTitle>
-          <CardDescription>{error.message}</CardDescription>
-        </CardHeader>
-      </Card>
+      <LoadError what={SOLO_MODE ? "this workspace" : "this organization"} error={error} onRetry={reload} />
     );
   }
 
   if (!org) {
     return (
       <EmptyState
+        level={1}
         icon={AlertTriangle}
         {...(SOLO_MODE
-          ? { title: "You are not in this workspace", description: "You may have left it, or somebody removed you. Your own workspace is still there.", primaryAction: { label: "Go to my photos", href: "/onboarding" } }
+          ? { title: "You are not in this workspace", description: "Your own workspace is still there.", primaryAction: { label: "Go to my photos", href: "/onboarding" } }
           : { title: "Organization not found", description: `No org matches slug “${slug}”. It may have been archived or you no longer have access.`, primaryAction: { label: "Back to organizations", href: "/orgs" } })}
       />
     );
@@ -96,6 +90,9 @@ export function OrgScope({
 function OrgBreadcrumbs({ orgSlug, orgName }: { orgSlug: string; orgName: string }) {
   const pathname = usePathname();
   const crumbs = buildBreadcrumbs({ orgSlug, orgName, pathname });
+  // A page of the first level is named by its heading, and the way home is beside it.
+  // One of the tabs of the photos is marked among them.
+  if (crumbs.length <= 2 || /\/photos\/(favourites|archive|locked|trash)$/.test(pathname)) return null;
 
   return (
     <nav aria-label="Breadcrumb">
@@ -105,7 +102,7 @@ function OrgBreadcrumbs({ orgSlug, orgName }: { orgSlug: string; orgName: string
           return (
             <li key={`${crumb.label}-${i}`} className="flex min-w-0 items-center gap-1">
               {i > 0 && (
-                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" aria-hidden />
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
               )}
               {crumb.href && !last ? (
                 <Link

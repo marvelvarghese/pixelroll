@@ -220,6 +220,15 @@ export const manifest: MigrationManifest = {
         "The Free plan lets in six people — rows of existing workspaces that came from that plan and still say five",
     },
     {
+      id: "280_integrations_import_grants",
+      context: "integrations",
+      path: "280_integrations_import_grants/up.sql",
+      checksum:
+        "7a8ad36c4cdf6dd4282f6d4af9dc2b871e1c8c5b44bb7105cbb7dd6247009f16",
+      description:
+        "Import credential custody — the encrypted key of a server photos are imported from, erased when the import is over",
+    },
+    {
       id: "300_identity_devices",
       context: "identity",
       path: "300_identity_devices/up.sql",

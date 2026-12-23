@@ -78,7 +78,7 @@ export function AiLibraryCard({ orgId, library, connections, onSay }: { orgId: s
     <Card>
       <CardHeader>
         <CardTitle>{library.name}: what AI is used for</CardTitle>
-        <CardDescription>Everything is off until you choose a model for it.</CardDescription>
+        <CardDescription>Off until you choose a model.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         {AI_TASKS.map((t) => {

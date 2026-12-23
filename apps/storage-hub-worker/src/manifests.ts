@@ -2,11 +2,11 @@
 // manifests"). What a provider is, how it connects, what it guarantees. The
 // console builds its "Add connection" form from these; storage-hub builds an
 // adapter from a manifest plus a credential minted from custody.
-import type { StorageProviderManifest } from "@saas/contracts/photos";
-import { AZURE_CAPABILITIES, AZURE_PRESETS, BOX_CAPABILITIES, DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, ONEDRIVE_CAPABILITIES, PCLOUD_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS, WEBDAV_CAPABILITIES, WEBDAV_PRESETS } from "@saas/storage-adapters";
+import type { OAuthAvailability, StorageProviderManifest } from "@saas/contracts/photos";
+import { AZURE_CAPABILITIES, AZURE_PRESETS, BOX_CAPABILITIES, DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, HOME_AGENT_CAPABILITIES, ONEDRIVE_CAPABILITIES, PCLOUD_CAPABILITIES, PIECES_MAX_BYTES, S3_CAPABILITIES, S3_PRESETS, WEBDAV_CAPABILITIES, WEBDAV_PRESETS } from "@saas/storage-adapters";
 
 export interface StorageManifest extends StorageProviderManifest {
-  id: "s3-compatible" | "google-drive" | "dropbox" | "onedrive" | "box" | "pcloud" | "azure-blob" | "webdav";
+  id: "s3-compatible" | "google-drive" | "dropbox" | "onedrive" | "box" | "pcloud" | "azure-blob" | "webdav" | "home-agent";
 }
 
 export const MANIFESTS: StorageManifest[] = [
@@ -90,6 +90,7 @@ export const MANIFESTS: StorageManifest[] = [
       { id: "full", label: "Read the whole pCloud", notes: "PixelRoll can also list and read the photos already in the pCloud. It writes only to its own folder, but the permission pCloud gives allows more." },
     ],
     notes: "Accounts in the United States and in Europe. New files go to a PixelRoll folder.",
+    maxFileBytes: PIECES_MAX_BYTES,
   },
   {
     id: "azure-blob",
@@ -120,8 +121,27 @@ export const MANIFESTS: StorageManifest[] = [
     access: [],
     notes: "Nextcloud, ownCloud, Synology, Koofr and other WebDAV servers. Files go to a pixelroll folder.",
   },
+  {
+    id: "home-agent",
+    displayName: "Folder at home",
+    connect: "agent",
+    fields: [],
+    capabilities: HOME_AGENT_CAPABILITIES,
+    presets: [],
+    access: [],
+    notes: "A folder on your own computer or NAS, through the PixelRoll agent you run there. No port is opened. While the machine is off, its copies wait for it.",
+  },
 ];
 
 export function manifest(id: string): StorageManifest | null {
   return MANIFESTS.find((m) => m.id === id) ?? null;
+}
+
+/** The providers with whether each can be signed in to; as they are where nothing is known about one. */
+export function withAvailability(all: StorageManifest[], can: OAuthAvailability | null): StorageManifest[] {
+  return all.map((m) => {
+    const levels = m.connect === "oauth" && can && Object.hasOwn(can, m.id) ? can[m.id] : undefined;
+    if (!Array.isArray(levels)) return m;
+    return { ...m, available: m.access.some((a) => levels.includes(a.id)), access: m.access.map((a) => ({ ...a, available: levels.includes(a.id) })) };
+  });
 }

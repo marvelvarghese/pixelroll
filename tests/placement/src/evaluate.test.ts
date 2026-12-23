@@ -32,6 +32,30 @@ describe("what a photo is missing", () => {
     expect(look([ok("r2-1"), ok("google-1")], [two[0]!, { ...two[1]!, breaker: "open" }]).missing).toEqual([]);
   });
 
+  it("a computer that has been away for days is not relied on, and its copies are not lost", () => {
+    const away = { ...two[1]!, breaker: "open" as const, away: true };
+    const b2 = conn("b2-1", { role: "backup" });
+    // One copy on the bucket, and one on either of the others.
+    const either: CopyGroup[] = [{ from: ["r2-1"], count: 1 }, { from: ["google-1", "b2-1"], count: 1 }];
+    expect(look([ok("r2-1"), ok("google-1")], [two[0]!, away])).toMatchObject({ held: 1, state: "under", extra: [], missing: [{ target: null, reason: "connections_unavailable" }] });
+    expect(look([ok("r2-1"), ok("google-1")], [two[0]!, away, b2], either)).toMatchObject({ held: 1, state: "under", extra: [], missing: [{ target: "b2-1" }] });
+    // Even the only copy: it is one, and it is at risk.
+    expect(look([ok("google-1")], [two[0]!, away])).toMatchObject({ held: 0, state: "last_copy", missing: [{ target: "r2-1" }, { target: null }] });
+    expect(look([ok("google-1")], [{ ...away, role: "primary" }]).state).toBe("last_copy");
+    // Two connections to one folder there show one file twice.
+    const same = { failureDomain: { provider: "home", account: "disk" }, rootPath: "disk/pixelroll" };
+    expect(look([ok("google-1"), ok("google-2")], [{ ...away, ...same }, { ...away, ...same, id: "google-2" }]).state).toBe("last_copy");
+    // It got its other copy: safe without the one that is away, which stays.
+    expect(look([ok("r2-1"), ok("google-1"), ok("b2-1")], [two[0]!, away, b2], either)).toMatchObject({ held: 2, state: "ok", missing: [], extra: [] });
+    // Unless it is emptied, because it will never be back; and then only once the photo is safe without it.
+    const gone = { ...away, state: "draining" as const };
+    expect(look([ok("r2-1"), ok("google-1"), ok("b2-1")], [two[0]!, gone, b2], either)).toMatchObject({ state: "ok", extra: [{ connectionId: "google-1", why: "draining" }] });
+    expect(look([ok("r2-1"), ok("google-1")], [two[0]!, gone, b2], either)).toMatchObject({ state: "under", extra: [], missing: [{ target: "b2-1" }] });
+    expect(look([ok("google-1")], [gone])).toMatchObject({ state: "last_copy", extra: [] });
+    // Nothing is taken from elsewhere for its sake.
+    expect(look([ok("r2-1", { state: "ok" }), ok("google-1")], [{ ...two[0]!, state: "draining" }, away])).toMatchObject({ held: 0, extra: [] });
+  });
+
   it("says why there is nowhere to put it", () => {
     const why = (over: Partial<PlacementConnection>) => look([ok("r2-1")], [two[0]!, { ...two[1]!, ...over }]).missing;
     expect(why({ capBytes: 5 })).toEqual([{ target: null, replaces: null, spilled: false, reason: "connections_full" }]);

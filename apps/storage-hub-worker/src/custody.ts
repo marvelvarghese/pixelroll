@@ -1,3 +1,4 @@
+import type { OAuthAvailability } from "@saas/contracts/photos";
 import { AzureBlobAdapter, BoxAdapter, DriveAdapter, DropboxAdapter, OneDriveAdapter, PCloudAdapter, S3Adapter, WebDavAdapter, type StorageAdapter } from "@saas/storage-adapters";
 
 // The custody client: storage-hub stores and mints credentials through
@@ -48,6 +49,24 @@ export function revokeCredential(integrations: Fetcher | undefined, orgId: strin
 
 export function startOAuth(integrations: Fetcher | undefined, provider: string, orgId: string, actorId: string, opts: { returnTo: string; access?: string }, requestId: string) {
   return call<{ url: string }>(integrations, `/v1/internal/storage-oauth/${provider}/start`, { orgId, actorId, ...opts }, requestId);
+}
+
+/** The longest that the list of providers waits to hear which can be signed in to. */
+export const AVAILABLE_WAIT = { ms: 1500 };
+
+/** The access levels of each provider that can be signed in to here; null when that cannot be found out, or not soon. */
+export async function oauthAvailable(integrations: Fetcher | undefined, requestId: string): Promise<OAuthAvailability | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      call<OAuthAvailability>(integrations, "/v1/internal/storage-oauth/available", {}, requestId),
+      new Promise<null>((r) => (timer = setTimeout(() => r(null), AVAILABLE_WAIT.ms))),
+    ]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Providers that know PixelRoll's folder by an id, kept where the others keep a path. */

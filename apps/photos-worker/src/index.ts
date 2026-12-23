@@ -2,6 +2,7 @@ import type { Env } from "./env.js";
 import { route } from "./router.js";
 import { scheduledAi } from "./ai/enqueue.js";
 import { CRON_CAMERA, sweepCameraFolders } from "./camera-folders.js";
+import { sweepImports } from "./imports/engine.js";
 import { sweepJobs } from "./jobs.js";
 import { sweepUnencrypted } from "./encryption.js";
 import { sweepMembers } from "./member-ended.js";
@@ -11,6 +12,7 @@ import { CRON_UPLOADS, sweepUploads } from "./uploads.js";
 
 export { AiRunner } from "./ai/ai-runner.js";
 export { PeopleIndex } from "./ai/people-index.js";
+export { ImportWorkflow } from "./imports/engine.js";
 export { AssetPipeline } from "./pipeline.js";
 export { ScrubWorkflow } from "./scrub-workflow.js";
 
@@ -27,6 +29,7 @@ export default {
       ctx.waitUntil(sweepTrash(env));
       ctx.waitUntil(sweepUnencrypted(env));
       ctx.waitUntil(sweepMembers(env));
+      ctx.waitUntil(sweepImports(env));
       ctx.waitUntil(scheduledAi(env));
     }
   },

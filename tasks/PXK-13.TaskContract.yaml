@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-13
+  title: "The version gate"
+spec:
+  goal: "An app of a major this server does not speak gets a message it shows, instead of broken screens."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "An app one major ahead or behind sees a warning where it signs in, and a sentence instead of each answer after that."
+    - "It is not signed out, and it goes on backing up."
+    - "Another major can be let in by configuration."
+  gates: []

@@ -1,53 +1,28 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { buttonVariants } from "@/components/ui/button";
 
-/**
- * Root segment error boundary — catches errors that escape the app shell
- * (e.g. thrown by `(app)/layout.tsx` itself). Rendered inside the root layout,
- * so the app's styles are available. Keeps a single page fault from
- * white-screening the whole console.
- */
-export default function RootError({
-  error,
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
-  const router = useRouter();
+/** For errors that escape the console's own boundary. Inside the root layout, so the look is there. */
+export default function RootError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   React.useEffect(() => {
     console.error("Root error boundary:", error);
   }, [error]);
-
   return (
-    <div className="grid min-h-screen place-items-center px-4">
-      <div className="w-full max-w-md space-y-4 text-center">
-        <h1 className="text-lg font-semibold tracking-tight">Something went wrong</h1>
-        <p className="text-sm text-muted-foreground">
-          The console hit an unexpected error. Retry, or return to your organizations.
-        </p>
-        {error.digest && (
-          <p className="font-mono text-[11px] text-muted-foreground/70">ref: {error.digest}</p>
-        )}
-        <div className="flex items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => reset()}
-            className="inline-flex h-9 items-center rounded-md border px-4 text-sm hover:bg-accent"
-          >
+    <main className="grid min-h-dvh place-items-center px-4">
+      <div className="w-full max-w-md space-y-5">
+        <h1 className="text-3xl font-semibold leading-tight tracking-tight">Something went wrong</h1>
+        <p className="text-muted-foreground">This page stopped working. Your photos are not affected. Try again, or go back to the start.</p>
+        {error.digest && <p className="font-mono text-xs text-muted-foreground">ref: {error.digest}</p>}
+        <div className="flex flex-wrap gap-3">
+          <button type="button" onClick={() => reset()} className={buttonVariants()}>
             Try again
           </button>
-          <button
-            type="button"
-            onClick={() => router.push("/orgs")}
-            className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm text-primary-foreground hover:bg-primary/90"
-          >
-            Back to organizations
-          </button>
+          <a href="/" className={buttonVariants({ variant: "outline" })}>
+            Go to the start
+          </a>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

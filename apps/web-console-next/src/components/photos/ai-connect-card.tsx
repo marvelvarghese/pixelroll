@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import type { AiProviderManifest } from "@saas/contracts/photos-ai";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,12 +10,15 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import { EMPTY_AI_FORM, KIND_LABEL, TASK_LABEL, aiErrorMessage, aiRequest, fieldValue, visibleFields, worksFor, type AiForm } from "./ai";
+import { AGENT_FIELD, EMPTY_AI_FORM, KIND_LABEL, TASK_LABEL, aiErrorMessage, aiRequest, fieldValue, visibleFields, worksFor, type AiForm } from "./ai";
+import { agentsPath } from "./agents";
+import { LoadError } from "./page-parts";
+import { useAgents } from "./storage-data";
 
 type Say = (v: { error?: string; notice?: string }) => void;
 
 /** "Connect a model": a form built from the provider's manifest. */
-export function AiConnectCard({ orgId, providers, onSay, onConnected }: { orgId: string; providers: AiProviderManifest[]; onSay: Say; onConnected: () => Promise<void> }) {
+export function AiConnectCard({ orgId, slug, providers, onSay, onConnected }: { orgId: string; slug: string; providers: AiProviderManifest[]; onSay: Say; onConnected: () => Promise<void> }) {
   const { client } = useSession();
   const [provider, setProvider] = React.useState("");
   const [form, setForm] = React.useState<AiForm>(EMPTY_AI_FORM);
@@ -41,7 +45,7 @@ export function AiConnectCard({ orgId, providers, onSay, onConnected }: { orgId:
     <Card>
       <CardHeader>
         <CardTitle>Connect a model</CardTitle>
-        <CardDescription>PixelRoll tries it on two test pictures of its own before saving it.</CardDescription>
+        <CardDescription>Tried on two test pictures first.</CardDescription>
       </CardHeader>
       <CardContent>
         <form className="max-w-xl space-y-3" onSubmit={(e) => void submit(e)}>
@@ -70,7 +74,9 @@ export function AiConnectCard({ orgId, providers, onSay, onConnected }: { orgId:
           {visibleFields(m, form.values).map((f) => (
             <div key={f.key} className="space-y-1">
               <Label htmlFor={`ai-${f.key}`}>{f.label}</Label>
-              {f.options ? (
+              {f.key === AGENT_FIELD ? (
+                <AgentSelect id={`ai-${f.key}`} orgId={orgId} slug={slug} value={form.values[f.key] ?? ""} onChange={(v) => setForm({ ...form, values: { ...form.values, [f.key]: v } })} />
+              ) : f.options ? (
                 <Select value={fieldValue(f, form.values)} onValueChange={(v) => setForm({ ...form, values: { ...form.values, [f.key]: v } })}>
                   <SelectTrigger id={`ai-${f.key}`}>
                     <SelectValue />
@@ -117,7 +123,7 @@ export function AiConnectCard({ orgId, providers, onSay, onConnected }: { orgId:
           <div className="space-y-1">
             <Label htmlFor="ai-cap">Most calls a month</Label>
             <Input id="ai-cap" inputMode="numeric" autoComplete="off" placeholder="No limit" value={form.cap} onChange={(e) => setForm({ ...form, cap: e.target.value })} />
-            <p className="text-xs text-muted-foreground">Each photo takes one call per task. Work past the limit waits for the next month.</p>
+            <p className="text-xs text-muted-foreground">One call per photo and task.</p>
           </div>
           <div className="space-y-1">
             <Label htmlFor="ai-label">Name</Label>
@@ -129,5 +135,36 @@ export function AiConnectCard({ orgId, providers, onSay, onConnected }: { orgId:
         </form>
       </CardContent>
     </Card>
+  );
+}
+
+/** The computers whose agent can reach a machine-learning server; the others say why not. */
+function AgentSelect({ id, orgId, slug, value, onChange }: { id: string; orgId: string; slug: string; value: string; onChange: (v: string) => void }) {
+  const agents = useAgents(orgId, 10_000);
+  if (agents.error && !agents.data) return <LoadError what="your computers" error={agents.error} onRetry={agents.reload} />;
+  if (agents.data?.length === 0) {
+    return (
+      <p id={id} className="text-sm">
+        No computer is paired yet.{" "}
+        <Link className="rounded underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={agentsPath(slug)}>
+          Pair one first
+        </Link>
+      </p>
+    );
+  }
+  return (
+    <Select value={value} onValueChange={onChange} disabled={!agents.data}>
+      <SelectTrigger id={id}>
+        <SelectValue placeholder="Choose a computer" />
+      </SelectTrigger>
+      <SelectContent>
+        {(agents.data ?? []).map((a) => (
+          <SelectItem key={a.id} value={a.id} disabled={!a.online || !a.ml}>
+            {a.name}
+            {!a.online ? " · not connected" : !a.ml ? " · no server set there" : ""}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }

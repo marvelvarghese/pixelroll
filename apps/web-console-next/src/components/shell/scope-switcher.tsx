@@ -88,7 +88,7 @@ function ScopeSwitcherInner() {
               {orgs.map((o) => (
                 <DropdownMenuItem key={o.id} onSelect={() => router.push(`/orgs/${o.slug}/projects`)}>
                   <Building2 className="h-4 w-4 opacity-70" /> {o.name}
-                  <span className="ml-auto text-[10px] text-muted-foreground">{o.slug}</span>
+                  <span className="ml-auto text-xs text-muted-foreground">{o.slug}</span>
                 </DropdownMenuItem>
               ))}
               <DropdownMenuSeparator />
@@ -101,7 +101,7 @@ function ScopeSwitcherInner() {
       {orgSlug && (
         <div className="hidden min-w-0 items-center md:flex">
           {/* Separator only needed to the org crumb, which is mobile-only. */}
-          <Slash className="mx-0.5 h-3 w-3 text-muted-foreground/60 md:hidden" />
+          <Slash className="mx-0.5 h-3 w-3 text-muted-foreground md:hidden" />
           <Crumb
             icon={<FolderKanban className="h-3.5 w-3.5" />}
             label={currentProject?.name ?? projectSlug ?? "Select project"}
@@ -118,7 +118,7 @@ function ScopeSwitcherInner() {
                     }
                   >
                     <FolderKanban className="h-4 w-4 opacity-70" /> {p.name}
-                    <span className="ml-auto text-[10px] text-muted-foreground">{p.slug}</span>
+                    <span className="ml-auto text-xs text-muted-foreground">{p.slug}</span>
                   </DropdownMenuItem>
                 ))}
                 <DropdownMenuSeparator />
@@ -133,7 +133,7 @@ function ScopeSwitcherInner() {
 
       {orgSlug && projectSlug && (
         <div className="hidden min-w-0 items-center md:flex">
-          <Slash className="h-3 w-3 text-muted-foreground/60 mx-0.5" />
+          <Slash className="h-3 w-3 text-muted-foreground mx-0.5" />
           <Crumb
             icon={<Boxes className="h-3.5 w-3.5" />}
             label={envs?.find((e) => e.slug === envSlug)?.name ?? envSlug ?? "All environments"}
@@ -150,7 +150,7 @@ function ScopeSwitcherInner() {
                     }
                   >
                     <Boxes className="h-4 w-4 opacity-70" /> {e.name}
-                    <span className="ml-auto text-[10px] text-muted-foreground">{e.slug}</span>
+                    <span className="ml-auto text-xs text-muted-foreground">{e.slug}</span>
                   </DropdownMenuItem>
                 ))}
                 <DropdownMenuSeparator />

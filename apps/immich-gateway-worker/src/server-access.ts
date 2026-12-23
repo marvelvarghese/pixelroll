@@ -52,5 +52,5 @@ export async function giveLibrary(env: Env, ctx: TenantContext, c: ControlScope,
 /** Statements that end everything these people have on a server: devices, passwords, keys and codes not used yet. */
 export function signOut(c: ControlScope, serverId: string, userIds?: string[]): D1PreparedStatement[] {
   const who = { server_id: serverId, ...(userIds ? { user_id: { in: userIds } } : {}) };
-  return (["immich_session", "immich_session_device", "immich_api_key", "immich_app_password", "immich_oauth_code"] as const).map((t) => c.deleteStatement(t, who));
+  return (["immich_sync_ack", "immich_session", "immich_session_device", "immich_api_key", "immich_app_password", "immich_oauth_code"] as const).map((t) => c.deleteStatement(t, who));
 }

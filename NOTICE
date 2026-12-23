@@ -71,6 +71,51 @@ Data from others
     positions are rounded to a hundredth of a degree.
 
 
+Fonts, icons and pictures of the console
+========================================
+
+  apps/web-console-next/src/fonts/mona-sans-latin.woff2
+  apps/web-console-next/src/fonts/mona-sans-latin-ext.woff2
+    Mona Sans (https://github.com/github/mona-sans), Copyright 2022 The Mona
+    Sans Project Authors, with Reserved Font Name "Mona". SIL Open Font License
+    1.1, in apps/web-console-next/src/fonts/OFL.txt. The files are those of
+    @fontsource-variable/mona-sans 5.3.1, unchanged.
+
+  Icons: Lucide (https://lucide.dev), ISC licence, from the package lucide-react.
+
+  PixelRoll's mark, apps/web-console-next/src/app/icon.svg and the icons made
+  from it were drawn for this project and are under its licence.
+
+  apps/web-console-next/public/wall/, public/preview.jpg
+    Photographs by Carol M. Highsmith, from the Carol M. Highsmith Archive in
+    the Library of Congress, Prints and Photographs Division. The Library's
+    record of each says "No known restrictions on publication." Made smaller,
+    and cropped to a square in the files that end in -s; preview.jpg puts
+    several together. No people can be recognised in them.
+      pier           https://www.loc.gov/item/2020724246/
+      snapdragons    https://www.loc.gov/item/2011634320/
+      balloon        https://www.loc.gov/item/2010640804/
+      fair           https://www.loc.gov/item/2013633377/
+      barn           https://www.loc.gov/item/2017884499/
+      garden         https://www.loc.gov/item/2023698119/
+      sunset         https://www.loc.gov/item/2013631707/
+      lighthouse     https://www.loc.gov/item/2011630354/
+      red-bridge     https://www.loc.gov/item/2019690829/
+      carousel       https://www.loc.gov/item/2010640549/
+      headland       https://www.loc.gov/item/2011630340/
+      beach          https://www.loc.gov/item/2020724247/
+      wheel          https://www.loc.gov/item/2017881025/
+      night-fair     https://www.loc.gov/item/2015634080/
+      palms          https://www.loc.gov/item/2011630336/
+      harbour        https://www.loc.gov/item/2017882504/
+      coast          https://www.loc.gov/item/2011634263/
+      autumn-bridge  https://www.loc.gov/item/2012631589/
+      pony           https://www.loc.gov/item/2016632453/
+      old-bridge     https://www.loc.gov/item/2011631716/
+      dusk           https://www.loc.gov/item/2013631464/
+      burner         https://www.loc.gov/item/2010640742/
+
+
 Built on
 ========
 

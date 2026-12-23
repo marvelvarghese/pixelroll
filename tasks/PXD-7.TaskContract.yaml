@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-7
+  title: "Home"
+spec:
+  goal: "After signing in, a person sees whether their photos are safe, and their photos."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "It leads by the order of design.md §5.3; a count that could not be made says so and is never 0 or 'all is well'."
+    - "Recent photos, memories, storage used and what needs the person load and fail each by itself."
+    - "It is useful with no storage, with no photos, and to somebody who may only look."
+    - "Signing in, the switcher and 'back to app' lead there."
+    - "No new route and no migration."
+  gates: []

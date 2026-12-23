@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-10
+  title: "Accessibility, states and browser tests"
+spec:
+  goal: "It works for everybody, and stays that way."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/**"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "axe finds nothing on any page, light and dark, wide and at phone width."
+    - "Keyboard, focus, reduced motion and 320 px are tested on the pages this epic makes."
+    - "Each page this epic makes was tested empty, loading, failing, partly failing and without permission."
+    - "The status file says what was not tested."
+  gates: []

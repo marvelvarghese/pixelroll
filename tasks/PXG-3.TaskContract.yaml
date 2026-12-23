@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXG-3
+  title: "Agents console page"
+spec:
+  goal: "People pair an agent, see that it is there and what it can do, and revoke it, in the console."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "docs/**"
+    - "specs/epics/pixelroll-home-agent/**"
+    - "tasks/**"
+  doneWhen:
+    - "An agent paired with a code from the page appears with its version, system, folders and abilities, without a reload."
+    - "Revoking asks first and says what stops working."
+    - "A user guide covers installing, pairing, running at start-up and removing the agent."
+  gates: []

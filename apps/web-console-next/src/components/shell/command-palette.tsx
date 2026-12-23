@@ -34,6 +34,18 @@ import {
   ShieldCheck,
   User2,
   Webhook,
+  House,
+  Images,
+  FolderHeart,
+  Share2,
+  Search,
+  HardDrive,
+  Import,
+  Library,
+  Sparkles,
+  Blocks,
+  Plug,
+  Smartphone,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -43,6 +55,7 @@ import {
   type CommandContext,
   type CommandDescriptor,
 } from "./command-registry";
+import { useNavSlug } from "./use-nav-slug";
 
 // Icon-name → component resolver. Keeps `command-registry.ts` pure (string
 // names only) while the renderer owns the concrete icon set.
@@ -66,6 +79,18 @@ const ICONS: Record<string, LucideIcon> = {
   ShieldCheck,
   User2,
   Webhook,
+  House,
+  Images,
+  FolderHeart,
+  Share2,
+  Search,
+  HardDrive,
+  Import,
+  Library,
+  Sparkles,
+  Blocks,
+  Plug,
+  Smartphone,
 };
 
 // --- Registration context --------------------------------------------------
@@ -99,6 +124,7 @@ export function CommandPaletteProvider({ children }: { children: React.ReactNode
   const [extra, setExtra] = React.useState<CommandDescriptor[]>([]);
   const router = useRouter();
   const params = useParams<{ orgSlug?: string; projectSlug?: string }>();
+  const navSlug = useNavSlug();
   const { signOut, target, availableTargets, setTarget, isLocked } = useSession();
   const { toast } = useToast();
 
@@ -122,12 +148,12 @@ export function CommandPaletteProvider({ children }: { children: React.ReactNode
 
   const ctx: CommandContext = React.useMemo(
     () => ({
-      orgSlug: params?.orgSlug ?? null,
+      orgSlug: navSlug,
       projectSlug: params?.projectSlug ?? null,
       isLocked,
       targets: availableTargets.map((t) => ({ name: t.name })),
     }),
-    [params?.orgSlug, params?.projectSlug, isLocked, availableTargets],
+    [navSlug, params?.projectSlug, isLocked, availableTargets],
   );
 
   const groups = React.useMemo(

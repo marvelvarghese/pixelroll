@@ -23,15 +23,15 @@ export const SOLO_MODE: boolean =
 
 /**
  * An org's landing page under the active profile: its projects in the
- * baseline, its photos in Solo, where projects are
+ * baseline, its home page (PXD-7) in Solo, where projects are
  * suppressed at the edge and the projects page could only show
  * "Route not found: /v1/organizations/<id>/projects". Every link that means
  * "this org's home" goes through here, never a hard-coded `/projects`.
  */
 export function orgHomePath(orgSlug: string, soloMode: boolean = SOLO_MODE): string {
-  return soloMode ? `/orgs/${orgSlug}/photos` : `/orgs/${orgSlug}/projects`;
+  return soloMode ? `/orgs/${orgSlug}/home` : `/orgs/${orgSlug}/projects`;
 }
 
 /** The tenant noun shown in user-facing copy under the active profile. In Solo
- *  the user IS the tenant, so the organization reads as their "Account". */
-export const TENANT_NOUN: string = SOLO_MODE ? "Account" : "Organization";
+ *  it is a workspace, as everywhere else on its pages; "Account" is the person's own. */
+export const TENANT_NOUN: string = SOLO_MODE ? "Workspace" : "Organization";

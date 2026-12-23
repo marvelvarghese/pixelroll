@@ -1,7 +1,7 @@
 // axe over every page and dialog of the photos console, in a wide light window
 // and a dark phone (PXC-10). It finds what a machine can find; keyboard, focus
 // and words are in the other files.
-//   SCENE=demo PHOTOS=12
+//   SCENE=demo PHOTOS=12     SHOTS=<folder> for pictures
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { API, AT, CONSOLE, DESKTOP, PHONE, act, chromium, faults, open, settle } from "./lib.mjs";
@@ -27,12 +27,22 @@ before(async () => {
   const { token } = await say("POST", "/invitations", { role: "builder" });
   const { connections, libraryId } = await act("state");
   const [policy] = await say("GET", "/storage/policies");
-  made = { ids, album, link, locked, token, con: connections.r2.id, libraryId, policy };
+  const { id: importId } = await say("POST", `/photos/libraries/${libraryId}/imports`, { kind: "folder", connectionId: connections.r2.id, folder: "Old camera" });
+  const server = await say("POST", "/immich-servers", { name: "Family photos", libraryIds: [libraryId], access: "everyone" });
+  made = { server, ids, album, link, locked, token, con: connections.r2.id, libraryId, policy, importId };
 });
 after(() => browser.close());
 
 const PAGES = {
   "signing in": () => `${CONSOLE}/login`,
+  "no such page": () => `${CONSOLE}/nothing/here`,
+  "no such workspace": () => `${CONSOLE}/orgs/nothing-here/photos`,
+  "the app asks to sign in": (m) => `${CONSOLE}/immich/authorize?server=${m.server.slug}&redirect_uri=app.immich%3A%2F%2F%2Foauth-callback&state=s`,
+  "the app asks for no server": () => `${CONSOLE}/immich/authorize`,
+  "an Immich server": (m) => `${AT}/immich/${m.server.id}`,
+  "new library": () => `${AT}/libraries/new`,
+  "Immich servers": () => `${AT}/immich`,
+  AI: () => `${AT}/ai`,
   timeline: () => `${AT}/photos`,
   photo: (m) => `${AT}/photos?photo=${m.ids[0]}`,
   favourites: () => `${AT}/photos/favourites`,
@@ -43,6 +53,8 @@ const PAGES = {
   "search, found": () => `${AT}/search?kind=image&q=ridge`,
   albums: () => `${AT}/albums`,
   album: (m) => `${AT}/albums/${m.album.id}`,
+  import: () => `${AT}/import`,
+  "one import": (m) => `${AT}/import/${m.importId}`,
   sharing: () => `${AT}/sharing`,
   people: () => `${AT}/people`,
   libraries: () => `${AT}/libraries`,
@@ -54,6 +66,8 @@ const PAGES = {
   health: () => `${AT}/storage/health`,
   pools: () => `${AT}/storage/pools`,
   transfers: () => `${AT}/storage/transfers`,
+  agents: () => `${AT}/storage/agents`,
+  "folder at home": () => `${AT}/storage/new?with=home-agent`,
   policies: () => `${AT}/storage/policies`,
   policy: (m) => `${AT}/storage/policies/${m.policy?.id ?? "new"}`,
   apps: () => `${AT}/apps`,
@@ -77,6 +91,7 @@ for (const [look, how] of Object.entries(LOOKS)) {
           await page.goto(next[1](made));
           await page.locator("h1, [role=dialog] h2").first().waitFor();
           await settle(page);
+          if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${next[0].replace(/\W+/g, "-")}-${look === "wide and light" ? "desktop-light" : "phone-dark"}.png`, fullPage: true });
           const wrong = await faults(page);
           const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
           if (wide > 0) wrong.push(`${wide}px wider than the window`);
@@ -94,6 +109,7 @@ for (const [look, how] of Object.entries(LOOKS)) {
     const check = async (name) => {
       await page.getByRole("dialog").last().waitFor();
       await settle(page);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/d-${name.replace(/\W+/g, "-")}-${look === "wide and light" ? "desktop-light" : "phone-dark"}.png` });
       const wrong = await faults(page);
       if (wrong.length) found[name] = wrong;
       // Closed by Escape, and the focus is somewhere on the page again.
@@ -137,3 +153,47 @@ for (const [look, how] of Object.entries(LOOKS)) {
     assert.deepEqual(found, {});
   });
 }
+
+/** Goes through a page with the Tab key and says where the focus could not be seen. */
+const unseen = async (page) => {
+  const found = new Set();
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.press("Tab");
+    const at = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return null;
+      // A field in a label or a card may show the focus around itself; look two up.
+      const marked = (e) => {
+        if (!e) return false;
+        const c = getComputedStyle(e);
+        return (c.outlineStyle !== "none" && parseFloat(c.outlineWidth) > 0) || /(?:^|,)\s*(?:rgba?\([^)]*\)|oklab\([^)]*\)|hsla?\([^)]*\)) 0px 0px 0px [1-9]/.test(c.boxShadow);
+      };
+      const box = el.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) return `nothing to see: ${el.outerHTML.slice(0, 120)}`;
+      return marked(el) || marked(el.parentElement) || marked(el.parentElement?.parentElement) || [...el.children].some(marked) ? null : `no ring: ${el.outerHTML.slice(0, 120)}`;
+    });
+    if (at) found.add(at);
+  }
+  return [...found];
+};
+
+test("every page at 320 px, and with the Tab key", async () => {
+  const found = {};
+  const queue = Object.entries(PAGES);
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      const page = await open(browser, { viewport: { width: 320, height: 640 }, isMobile: false, hasTouch: false });
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        await page.goto("about:blank");
+        await page.goto(next[1](made));
+        await page.locator("h1, [role=dialog] h2").first().waitFor();
+        await settle(page);
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        const wrong = await unseen(page);
+        if (wide > 0) wrong.push(`${wide}px wider than the window`);
+        if (wrong.length) found[next[0]] = wrong;
+      }
+    }),
+  );
+  assert.deepEqual(found, {});
+});

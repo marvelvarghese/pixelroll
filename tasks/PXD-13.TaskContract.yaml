@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-13
+  title: "A menu of four places"
+spec:
+  goal: "The menu is calm: the photos and who sees them, one line that says whether they are safe, and the rest behind Settings."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "The menu and a phone's tabs hold Home, Photos, Albums and Sharing, and nothing else; there is no drawer."
+    - "Every place that left the menu keeps its address, is on the page of settings, and is found by the command palette."
+    - "The line about storage never says safe where it could not be checked."
+    - "From home, uploading, sharing an album, connecting storage, inviting a person and finding a photo each take two presses or fewer, before one says which album; a browser test counts them."
+  gates: []

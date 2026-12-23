@@ -7,9 +7,9 @@ export type PersonRole = "owner" | "admin" | "member";
 export const STORED: Record<PersonRole, "owner" | "admin" | "builder"> = { owner: "owner", admin: "admin", member: "builder" };
 
 export const PERSON_ROLE: Record<PersonRole, { label: string; help: string }> = {
-  owner: { label: "Owner", help: "Decides everything, and can make others owner." },
-  admin: { label: "Admin", help: "Also invites and removes people, and looks after the storage." },
-  member: { label: "Member", help: "Keeps their own photos here, and sees what others share with them." },
+  owner: { label: "Owner", help: "Decides everything." },
+  admin: { label: "Admin", help: "Also manages people and storage." },
+  member: { label: "Member", help: "Own photos, and what others share." },
 };
 
 export const roleFrom = (stored: string | undefined): PersonRole => (stored === "owner" || stored === "admin" ? stored : "member");

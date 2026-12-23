@@ -1,4 +1,4 @@
-import { indexScope, newId, fileIndex, trashStatements, type TenantContext } from "@saas/photos-db";
+import { indexScope, isAdopted, newId, fileIndex, trashStatements, type TenantContext } from "@saas/photos-db";
 import type { StorageAdapter } from "@saas/storage-adapters";
 import { CHECK_KEY } from "./connections.js";
 import { checkCopy } from "./check.js";
@@ -17,7 +17,8 @@ import { COPY_COLUMNS, held, type CopyRow } from "./survey.js";
 //      too by now, and of two that begin at once, neither counts the other's.
 //   3. Ask each provider that is to keep a copy, now. Every copy the photo
 //      should have must be there and be right; if only one is left to rely on,
-//      its bytes are read.
+//      its bytes are read. One on a computer that has been away for too long is
+//      neither asked nor relied on.
 //   4. Say that this was found: the row becomes `trashed`. Until then its
 //      connection still holds a copy, and cannot be taken away (manage.ts).
 //   5. Delete the file, unless it is not the one we wrote.
@@ -26,6 +27,9 @@ import { COPY_COLUMNS, held, type CopyRow } from "./survey.js";
 // A photo that is to be kept as shards is safe without a whole copy only when all
 // of its shards are there and are what it was cut into (shards.ts): then the
 // last whole copy goes too.
+//
+// The person's own file, adopted where it was, is not deleted either: once the
+// others are found to be there the photo forgets it, and it stays theirs (PXM-1).
 //
 // A file its provider holds (Object Lock) is not deleted in step 5 but noted, to
 // be deleted when it may.
@@ -110,7 +114,7 @@ async function anyGood(env: Env, ctx: TenantContext, copies: CopyRow[], open: (c
 /** Whether a photo is whole wherever its rule wants it, so that its shards can go (shards.ts). */
 export async function wholeStand(env: Env, ctx: TenantContext, layout: Layout, assetId: string, size: number, by: By, requestId: string, now = Date.now()): Promise<boolean> {
   const at = new Map(layout.conns.map((c) => [c.id, c]));
-  const rows = (await indexScope(env, ctx).select<CopyRow>("photos_replica", { asset_id: assetId, state: "ok" }, { columns: COPY_COLUMNS })).filter((r) => at.get(r.connection_id) && at.get(r.connection_id)!.state !== "draining");
+  const rows = (await indexScope(env, ctx).select<CopyRow>("photos_replica", { asset_id: assetId, state: "ok" }, { columns: COPY_COLUMNS })).filter((r) => at.get(r.connection_id) && at.get(r.connection_id)!.state !== "draining" && !at.get(r.connection_id)!.away);
   return (await standing(env, ctx, layout, assetId, rows, size, by, async (id) => (await connectionAdapter(env, ctx, id, requestId, { priority: 8 })).adapter, now)) === "ok";
 }
 
@@ -151,17 +155,21 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
     const c = at.get(r.connection_id);
     return c && c.state !== "draining" && placeKey(c) !== placeKey(own);
   });
+  // A copy on a computer that is away is not relied on, so it is no reason to read less of the others.
+  const relied = elsewhere.filter((r) => !at.get(r.connection_id)!.away);
   if (by.shards && row.asset_id) {
     // Without another whole copy the photo will rest on them, so every byte is read. One whose
     // provider does not say it is there is none; where whole copies are wanted too, `standing` asks.
-    const other = by.shards.alone ? await anyGood(env, ctx, elsewhere, open) : elsewhere.length > 0;
+    const other = by.shards.alone ? await anyGood(env, ctx, relied, open) : relied.length > 0;
     const st = await shardsStand(env, ctx, layout, row.asset_id, row.sha256, { read: !other }, open);
     if (!st.complete) return keep(st.silent ? "unreachable" : "copies_missing");
   }
   if (!by.shards?.alone) {
-    const stand = await standing(env, ctx, layout, row.asset_id ?? row.derivative_id!, elsewhere, size, by, open, now);
+    const stand = await standing(env, ctx, layout, row.asset_id ?? row.derivative_id!, relied, size, by, open, now);
     if (stand !== "ok") return keep(stand);
   }
+  if (await isAdopted(s, row.connection_id, row.path)) return void (await s.atomically(forget)), { done: true };
+  // Those that are away too: one of them may be this very folder.
   let unsure = false;
   for (const r of elsewhere.filter((x) => x.path === row.path)) {
     const same = await sameFolder(layout, row.connection_id, r.connection_id, open);

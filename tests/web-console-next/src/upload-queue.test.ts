@@ -124,3 +124,38 @@ test("a restored photo that does not get into its album says so", async () => {
   await tick();
   expect(w.states()).toEqual(["a failed"]);
 });
+
+test("those of a library that is locked stop, and can be tried again", async () => {
+  const w = world();
+  w.queue.add([file("a"), file("b"), file("c"), file("d")], { ...TO, keyId: "k" });
+  w.queue.add([file("e")], TO);
+  w.queue.stop((i) => i.target.keyId === "k", "library_locked");
+  await tick();
+  expect(w.states()).toEqual(["a failed", "b failed", "c failed", "d failed", "e sending"]);
+  expect(new Set(w.queue.items().map((i) => i.code))).toEqual(new Set(["library_locked", undefined]));
+  w.queue.retry();
+  expect(w.states()).toEqual(["a sending", "b waiting", "c waiting", "d waiting", "e sending"]);
+});
+
+test("one tried again before it had stopped can still be stopped", async () => {
+  const going: { signal: AbortSignal; fail: () => void }[] = [];
+  const queue = new UploadQueue({ send: (_f, _t, { signal }) => new Promise((_ok, no) => going.push({ signal, fail: () => no(new Error("stopped")) })) });
+  queue.add([file("a")], { ...TO, keyId: "k" });
+  queue.stop(() => true, "library_locked");
+  queue.retry();
+  going[0]!.fail();
+  await tick();
+  queue.stop(() => true, "library_locked");
+  expect(going.map((g) => g.signal.aborted)).toEqual([true, true]);
+});
+
+test("a file its storage does not take keeps the limit the storage gave, until it is tried again", async () => {
+  const no = Object.assign(new Error("no"), { code: "large_upload_unsupported", details: { maxBytes: 2 * 1024 ** 3 } });
+  let tries = 0;
+  const queue = new UploadQueue({ send: () => (tries++ ? new Promise(() => undefined) : Promise.reject(no)) });
+  queue.add([file("film")], TO);
+  await tick();
+  expect(queue.items()[0]).toMatchObject({ state: "failed", code: "large_upload_unsupported", maxBytes: 2 * 1024 ** 3 });
+  queue.retry();
+  expect(queue.items()[0]).not.toHaveProperty("maxBytes");
+});

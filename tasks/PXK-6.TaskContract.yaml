@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-6
+  title: "The Immich surface: tags, stacks and memories"
+spec:
+  goal: "The pinned Immich app can use tags, stacks and memories on a virtual server, with PixelRoll's own data behind them."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "Tags, stacks and memories work through the Immich API, onto the native ones, and a photo names its tags and its stack."
+    - "Nobody reaches the tags, stacks or memories of someone else."
+    - "Immich's own e2e tests for these groups pass, but for the differences listed in IMPLEMENTATION-STATUS.md."
+  gates: []

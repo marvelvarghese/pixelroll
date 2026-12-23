@@ -1,4 +1,5 @@
 import {
+  uploadErrorMessage,
   destinations,
   transferDetail,
   fileName,
@@ -22,7 +23,7 @@ import {
   readConnectReturn,
   totalPhotos,
 } from "@web-console-next/components/photos/photos";
-import { buildNavSections } from "@web-console-next/components/shell/nav-items";
+import { buildNavSections, settingsPlaces } from "@web-console-next/components/shell/nav-items";
 import type { ConnectionProbe, ConnectionProbeReport, StorageConnection, StorageProviderManifest, StorageTransfer } from "@saas/contracts/photos";
 
 const conn = (role: StorageConnection["role"], state: StorageConnection["state"] = "active") => ({ role, state }) as StorageConnection;
@@ -67,11 +68,12 @@ describe("photos page helpers", () => {
 });
 
 describe("Photos in the sidebar", () => {
-  it.each([true, false])("leads with Photos, then what keeps them (solo: %s)", (solo: boolean) => {
+  it.each([true, false])("leads with home and Photos, then albums and sharing (solo: %s)", (solo: boolean) => {
     const s = buildNavSections({ orgSlug: "acme" }, solo);
     expect(s[0]!.id).toBe("photos");
-    expect(s[0]!.links[0]!.href).toBe("/orgs/acme/photos");
-    expect(s[1]!.links.map((l) => l.href)).toEqual(["/orgs/acme/people", "/orgs/acme/libraries", "/orgs/acme/storage", "/orgs/acme/ai", "/orgs/acme/apps"]);
+    expect(s[0]!.links.map((l) => l.href)).toEqual(["/orgs/acme/home", "/orgs/acme/photos", "/orgs/acme/albums", "/orgs/acme/sharing"]);
+    const { first, more } = settingsPlaces("acme", solo);
+    expect([...first, ...more].slice(0, 6).map((l) => l.href)).toEqual(["/orgs/acme/storage", "/orgs/acme/people", "/orgs/acme/import", "/orgs/acme/libraries", "/orgs/acme/ai", "/orgs/acme/apps"]);
   });
 });
 
@@ -125,13 +127,26 @@ describe("an Immich server's form (PXK-4)", () => {
     expect(leftOut(open, { ...formOf(open), access: "members" })).toBe(1);
   });
 
-  it("names people, libraries and devices in words", async () => {
-    const { deviceLabel, libraryLabel, peopleChoices, serverSummary } = await import("@web-console-next/components/photos/immich");
+  it("names people and libraries in words", async () => {
+    const { libraryLabel, peopleChoices } = await import("@web-console-next/components/photos/immich");
     const role = (r: string) => [{ role: r, scopeKind: "organization" }];
     expect(peopleChoices([{ subjectId: "usr_1", subjectType: "user", status: "active", roles: role("owner") }, { subjectId: "sp_1", subjectType: "service_principal", status: "active", roles: [] }, { subjectId: "usr_2", subjectType: "user", status: "removed", roles: [] }], server.members)).toEqual([{ userId: "usr_1", label: "a@x.org", role: "owner" }]);
     expect(peopleChoices([{ subjectId: "usr_1", subjectType: "user", status: "active", roles: role("owner") }], [], "usr_1")[0]!.label).toBe("You");
     expect(libraryLabel({ name: "Photos", role: "owner" })).toBe("Photos (yours)");
     expect(libraryLabel({ name: "Photos", role: "viewer" })).toBe("Photos (shared with you, to look at)");
+    const named = { subjectId: "usr_2", subjectType: "user", status: "active", roles: role("viewer"), displayName: "Lin" };
+    expect(peopleChoices([named, { ...named, displayName: null }, { ...named, subjectId: "usr_9", displayName: null }], [{ userId: "usr_2", role: "user", chosen: true, email: "b@x.org" }]).map((p) => p.label)).toEqual(["Lin", "b@x.org", "usr_9"]);
+  });
+
+  it("does not choose an encrypted library for a new server, and says why", async () => {
+    const { libraryLabel, newServerForm } = await import("@web-console-next/components/photos/immich");
+    const papers = { id: "lib_b", name: "Papers", role: "owner" as const, encryption: { keyId: "0".repeat(16) } };
+    expect(newServerForm([{ id: "lib_a", encryption: null }, papers]).libraryIds).toEqual(["lib_a"]);
+    expect(libraryLabel(papers)).toBe("Papers (yours). Encrypted, so the Immich app cannot show it");
+  });
+
+  it("names devices and sums a server up", async () => {
+    const { deviceLabel, serverSummary } = await import("@web-console-next/components/photos/immich");
     expect(deviceLabel({ deviceType: "Pixel 9", deviceOs: "Android", appVersion: "4.0.1" })).toBe("Pixel 9, Android, app 4.0.1");
     expect(deviceLabel({ deviceType: null, deviceOs: null, appVersion: null })).toBe("Device");
     expect(serverSummary(server)).toBe("1 library · 2 people · 1 device");
@@ -311,4 +326,13 @@ it("builds an Azure account's address from its name", () => {
   const f = { label: "", preset: "global", variables: {}, role: "backup" as const };
   expect(keysCredentials(m, { ...f, values: { account: " acc ", container: "photos", accountKey: "k" } })).toEqual({ credentials: { url: "https://acc.blob.core.windows.net", account: "acc", container: "photos", accountKey: "k" } });
   expect(keysCredentials(m, { ...f, values: {} })).toEqual({ problems: { account: "Enter the storage account.", container: "Enter the container.", accountKey: "Enter the SAS token or account key." } });
+});
+
+describe("a file refused for its size", () => {
+  it("is told the limit, and what to do instead", () => {
+    expect(uploadErrorMessage("large_upload_unsupported", 2 * 1024 ** 3)).toBe("Your storage takes files of up to 2 GB from PixelRoll. Add storage that takes larger ones, then try again.");
+    expect(uploadErrorMessage("large_upload_unsupported")).toMatch(/takes no file this large.*Add storage/);
+    expect(uploadErrorMessage("payload_too_large")).toMatch(/95 MB.*Load the page again/);
+    expect(photosErrorMessage("payload_too_large", "")).toMatch(/4 GB.*by itself/);
+  });
 });

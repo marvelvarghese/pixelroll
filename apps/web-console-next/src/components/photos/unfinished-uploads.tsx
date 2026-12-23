@@ -7,10 +7,11 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { plainUnsaid, sayPlain } from "./encryption";
 import { formatBytes, photosErrorMessage, UPLOAD_TYPES } from "./photos";
 import { plural } from "./storage";
-import { usePhotosQuery } from "./storage-data";
-import { useUploadsHere } from "./uploads";
+import { usePhotosQuery, useTenant } from "./storage-data";
+import { PlainDialog, useUploadsHere } from "./uploads";
 
 /**
  * Large files that were cut off, by a closed tab or a lost line. A page may not
@@ -33,6 +34,8 @@ export function UnfinishedUploads({ orgId }: { orgId: string }) {
   const input = React.useRef<HTMLInputElement>(null);
   const [wanted, setWanted] = React.useState<PhotoUpload | null>(null);
   const [asking, setAsking] = React.useState<PhotoUpload | null>(null);
+  const libraries = useTenant(orgId).data?.libraries;
+  const [plain, setPlain] = React.useState<{ file: File; target: { orgId: string; libraryId: string; libraryName: string } } | null>(null);
   const left = all.data?.filter((u) => !going.has(u.id)) ?? [];
   if (left.length === 0) return null;
 
@@ -40,12 +43,15 @@ export function UnfinishedUploads({ orgId }: { orgId: string }) {
     if (!file || !wanted) return;
     // Another file would start from nothing, and leave this one where it is.
     if (file.size !== wanted.sizeBytes) return toast({ kind: "warning", title: "That is another file", description: `Choose ${wanted.filename ?? "the same file"}, ${formatBytes(wanted.sizeBytes)}.` });
-    add([file], { orgId, libraryId: wanted.libraryId });
+    const libraryName = libraries?.find((l) => l.id === wanted.libraryId)?.name ?? "A library you cannot see";
+    const target = { orgId, libraryId: wanted.libraryId, libraryName };
+    if (plainUnsaid(wanted.libraryId, libraryName)) return setPlain({ file, target });
+    add([file], target);
   };
   return (
     <section aria-label="Unfinished uploads" className="rounded-lg border px-4 py-3 text-sm">
       <h2 className="font-medium">{plural(left.length, "upload")} not finished</h2>
-      <p className="text-muted-foreground">Choose the same file again and it goes on from where it was. It may also be going on in another tab or device.</p>
+      <p className="text-muted-foreground">Choose the same file again to go on.</p>
       <ul className="mt-2 divide-y">
         {left.map((u) => (
           <li key={u.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
@@ -84,6 +90,15 @@ export function UnfinishedUploads({ orgId }: { orgId: string }) {
         onChange={(e) => {
           take(e.target.files?.[0]);
           e.target.value = "";
+        }}
+      />
+      <PlainDialog
+        name={plain?.target.libraryName ?? null}
+        onClose={() => setPlain(null)}
+        onYes={() => {
+          if (!plain) return;
+          sayPlain(plain.target.libraryId, plain.target.libraryName);
+          add([plain.file], plain.target);
         }}
       />
       <ConfirmDialog

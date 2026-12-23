@@ -28,6 +28,14 @@ export function searchWords(q: string): string[] {
   return [...new Set(plain(q).replace(/["\u0000]/g, " ").split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)))].slice(0, 10);
 }
 
+/** Full-text terms and what has to be checked by hand, for words that must all be there in one of these libraries. */
+export function textMatch(libraryIds: string[], words: string[]): { match: string; short: string } {
+  // A trigram index cannot look up a word under three characters, so those are
+  // checked on the libraries' rows instead.
+  const indexed = words.filter((w) => [...w].length >= 3);
+  return { match: [`scope : (${libraryIds.map((id) => `"${scopeOf(id)}"`).join(" OR ")})`, ...indexed.map((w) => `body : "${w}"`)].join(" AND "), short: JSON.stringify(words.filter((w) => !indexed.includes(w))) };
+}
+
 /** The random end of a library's id: short, and shared by no other library. */
 const scopeOf = (libraryId: string): string => libraryId.slice(-12).toLowerCase();
 
@@ -67,11 +75,7 @@ export class AiResults {
   /** Photos whose text has every word, newest first; `before` is the last hit of the page before. */
   async search(libraryId: string, words: string[], tasks: string[], opts: { limit: number; before?: { takenAt: number; id: string } | null }): Promise<AiHit[]> {
     if (words.length === 0) return [];
-    // A trigram index cannot look up a word under three characters, so those are
-    // checked on the library's rows instead.
-    const indexed = words.filter((w) => [...w].length >= 3);
-    const match = [`scope : "${scopeOf(libraryId)}"`, ...indexed.map((w) => `body : "${w}"`)].join(" AND ");
-    const short = words.filter((w) => !indexed.includes(w));
+    const { match, short } = textMatch([libraryId], words);
     const res = await this.bind(
       `SELECT a.id AS asset_id, a.taken_at, r.task, r.model_id, r.body, max(r.created_at) AS at
        FROM photos_ai_text t
@@ -85,7 +89,7 @@ export class AiResults {
       match,
       libraryId,
       JSON.stringify(tasks),
-      JSON.stringify(short),
+      short,
       opts.before?.takenAt ?? null,
       opts.before?.id ?? null,
       opts.limit,

@@ -9,16 +9,16 @@ export interface ApiProblem {
 export function loadProblem(e: ApiProblem, what: string): { title: string; text: string; retry: boolean } {
   switch (e.code) {
     case "network_error":
-      return { title: `Could not load ${what}`, text: "PixelRoll could not be reached. Check your connection.", retry: true };
+      return { title: `Could not load ${what}`, text: "Check your connection.", retry: true };
     case "unauthenticated":
       return { title: "You are signed out", text: "Sign in again to go on.", retry: false };
     case "forbidden":
-      return { title: `You cannot see ${what}`, text: "Ask an owner or admin of this workspace.", retry: false };
+      return { title: `You cannot see ${what}`, text: "Ask an owner or admin.", retry: false };
     case "not_found":
     case "asset_not_found":
-      return { title: `Could not find ${what}`, text: "It may have been removed, or it is not yours to see.", retry: false };
+      return { title: `Could not find ${what}`, text: "It may have been removed.", retry: false };
     case "rate_limited":
-      return { title: `Could not load ${what}`, text: "That was a lot of requests at once. Wait a moment.", retry: true };
+      return { title: `Could not load ${what}`, text: "Too many requests. Wait a moment.", retry: true };
     default:
       return { title: `Could not load ${what}`, text: "Something went wrong on our side.", retry: true };
   }

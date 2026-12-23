@@ -25,6 +25,9 @@ export function copiesTone(c: PhotoAsset["copies"]): "ok" | "warn" | "bad" {
   return c.verified >= c.wanted ? "ok" : "warn";
 }
 
+/** A limit as people say it: 2 GB, not 2.0 GB. */
+export const limitBytes = (n: number): string => formatBytes(n).replace(".0 ", " ");
+
 export function formatBytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return "—";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -48,7 +51,7 @@ export function totalPhotos(buckets: TimelineBucket[]): number {
 }
 
 /** Names for a provider id, where its manifest is not at hand. */
-export const PROVIDER_NAMES: Record<string, string> = { "s3-compatible": "S3-compatible", "google-drive": "Google Drive", dropbox: "Dropbox", onedrive: "OneDrive", box: "Box", pcloud: "pCloud", "azure-blob": "Azure Blob", webdav: "WebDAV" };
+export const PROVIDER_NAMES: Record<string, string> = { "s3-compatible": "S3-compatible", "google-drive": "Google Drive", dropbox: "Dropbox", onedrive: "OneDrive", box: "Box", pcloud: "pCloud", "azure-blob": "Azure Blob", webdav: "WebDAV", "home-agent": "Folder at home" };
 
 /** The role a new connection gets by default: primary first, then backup. */
 export function defaultRole(existing: StorageConnection[]): StorageConnection["role"] {
@@ -133,6 +136,8 @@ export function keysCredentials(m: StorageProviderManifest, f: KeysForm): { cred
 export function connectionStatus(c: StorageConnection): { label: string; tone: "secondary" | "destructive" | "warning" | "success" } {
   if (c.state === "draining") return { label: "Being emptied", tone: "warning" };
   if (c.state === "paused") return { label: "Paused", tone: "secondary" };
+  // A computer at home is off at times, and its copies wait for it.
+  if (c.agentId && c.breaker !== "closed" && c.breakerReason !== "auth") return { label: "Not connected", tone: "warning" };
   if (c.breaker === "open") return c.breakerReason === "auth" ? { label: "Needs reconnecting", tone: "destructive" } : { label: "Not responding", tone: "destructive" };
   if (c.breaker === "half_open") return { label: "Trying again", tone: "warning" };
   return c.healthScore < 0.6 ? { label: "Unreliable", tone: "warning" } : { label: "Healthy", tone: "success" };
@@ -261,7 +266,8 @@ export const settingsOf = (c: StorageConnection): SettingsForm => ({
   tier: c.tier,
   capGb: c.capBytes === null ? "" : String(Math.round((c.capBytes / GB) * 100) / 100),
   priority: String(c.priority),
-  location: c.failureDomain.location ?? "",
+  // Until somebody says where it is, a folder at home has its agent's id there.
+  location: c.agentId && c.failureDomain.location === `home:${c.agentId}` ? "" : (c.failureDomain.location ?? ""),
 });
 
 /** Only what was changed, or what is wrong with it. */
@@ -340,10 +346,18 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
       return "Another connection already uses that very folder, so a copy there would not be a second one. Choose another folder or service.";
     case "place_unknown":
       return "Another connection does not answer, so PixelRoll cannot tell whether this is the same storage.";
+    case "agent_offline":
+      return "That computer is not connected now. Start the agent there and try again.";
+    case "agent_limit_reached":
+      return "You have paired as many computers as a workspace can have. Revoke one you no longer use.";
     case "pool_in_use":
       return "A policy uses this pool. Change the policy first.";
     case "not_in_album":
       return "Uploaded to your library, but not added to the album. Try again to add it.";
+    case "library_locked":
+      return "This library is encrypted and locked. Enter its passphrase first.";
+    case "encrypted":
+      return "This does not work with encrypted photos.";
     case "network_error":
       return "PixelRoll could not be reached. Check your connection and try again.";
     case "internal_error":
@@ -353,20 +367,25 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
     case "unsupported_media_type":
       return "That file type isn't supported yet.";
     case "payload_too_large":
-      return "This file is too large to upload in one go.";
+      return "This is over 4 GB, too large for one download. Open the photo or video and download it by itself.";
     default:
       return fallback;
   }
 }
 
-/** Why a file did not get into a library. */
-export function uploadErrorMessage(code: string | undefined): string {
+/** The most the API takes in one request. */
+export const MOST_WHOLE = 95 * 1024 * 1024;
+
+/** Why a file did not get into a library. `maxBytes`: the largest that the storage takes, where it said so. */
+export function uploadErrorMessage(code: string | undefined, maxBytes?: number): string {
   switch (code) {
+    case "payload_too_large":
+      return "This file is over 95 MB and has to go in parts. Load the page again, then upload it once more.";
     case "forbidden":
     case "library_forbidden":
       return "You may not add photos to this library.";
     case "large_upload_unsupported":
-      return "Your storage takes no file this large from PixelRoll. Add other storage, or let that service's own app upload it.";
+      return `${maxBytes ? `Your storage takes files of up to ${limitBytes(maxBytes)} from PixelRoll` : "Your storage takes no file this large from PixelRoll"}. Add storage that takes larger ones, then try again.`;
     case "too_many_uploads":
       return "You have 50 uploads that are not finished. Finish or drop some first.";
     case "quota_exceeded":
@@ -374,7 +393,13 @@ export function uploadErrorMessage(code: string | undefined): string {
     case "checksum_mismatch":
       return "The file changed while it was uploaded, or did not arrive whole. Try again.";
     case "encryption_required":
-      return "This library is encrypted, and takes only files that were encrypted on your device.";
+      return "This library is encrypted. Load the page again, open it with its passphrase, and try again.";
+    case "encryption_doubtful":
+      return "This library was encrypted, and PixelRoll’s server says it is not. Nothing was sent. See the notice on the library.";
+    case "plain_unsaid":
+      return "This library is not encrypted, and nobody said yet that this is right. Try again to be asked.";
+    case "encrypted_too_large":
+      return "An encrypted library takes files of up to 95 MB.";
     default:
       return photosErrorMessage(code, "It could not be uploaded.");
   }

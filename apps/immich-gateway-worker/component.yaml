@@ -126,7 +126,11 @@ spec:
     typecheckCommand: pnpm exec turbo run typecheck --filter=@saas/immich-gateway-worker
     dryRunCommand: pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --env prod
     deployCommand: pnpm exec wrangler deploy --config wrangler.jsonc --env prod
-    preDeployCommand: "echo 'No pre-deploy step configured.'"
+    # The key that shared links' keys are encrypted with (PXK-5). Made only when
+    # Cloudflare says there is none; when it cannot be asked, the deploy stops
+    # (tooling/deploy/secret-ensure.mjs). It goes straight to Cloudflare and is
+    # never logged.
+    preDeployCommand: node ../../tooling/deploy/secret-ensure.mjs IMMICH_LINKS_KEY
     migrationCommand: "echo 'No migrations configured.'"
     smokeCommand: "echo 'No smoke test configured.'"
   labels:

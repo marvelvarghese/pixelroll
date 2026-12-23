@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-14
+  title: "The upgrade playbook and one rehearsal"
+spec:
+  goal: "Moving a virtual server to the next Immich major is a list of steps that has been tried once, with tools that say what changed and checks that notice a step left out."
+  affects:
+    - ".github/workflows/immich-conformance.yml"
+    - "apps/immich-gateway-worker/**"
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "tests/**"
+    - "tooling/immich/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "The playbook says how to see what changed, try it, move the pin, release and go back."
+    - "It has been rehearsed, and what was found is recorded and fixed."
+    - "A rehearsal against a release candidate of the next major: when there is one."
+  gates: []

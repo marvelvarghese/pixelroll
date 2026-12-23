@@ -146,3 +146,19 @@ describe("hasMoreSecurityEvents", () => {
     expect(hasMoreSecurityEvents(EMPTY_SECURITY_EVENTS)).toBe(false);
   });
 });
+
+describe("security events in words", () => {
+  it("names what happened, and leaves what it does not know as it is", async () => {
+    const { securityEventLabel } = await import("../../../apps/web-console-next/src/components/security/security-events");
+    expect(securityEventLabel("session.created")).toBe("Signed in");
+    expect(securityEventLabel("something.new")).toBe("something.new");
+  });
+  it("names the browser and the device", async () => {
+    const { deviceLabel } = await import("../../../apps/web-console-next/src/components/security/security-events");
+    expect(deviceLabel("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")).toBe("Chrome on Mac");
+    expect(deviceLabel("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36 Edg/140.0")).toBe("Edge on Windows");
+    expect(deviceLabel("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1")).toBe("Safari on iPhone");
+    expect(deviceLabel("pixelroll-cli/1.2")).toBe("pixelroll-cli/1.2");
+    expect(deviceLabel(null)).toBe("Unknown device");
+  });
+});

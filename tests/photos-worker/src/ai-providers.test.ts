@@ -179,6 +179,6 @@ describe("what is typed in", () => {
 
   it("no provider offers an embedding task or smart search, which are paused", () => {
     expect(new Set(AI_MANIFESTS.flatMap((m) => m.tasks))).toEqual(new Set(["caption", "ocr", "faces"]));
-    expect(AI_MANIFESTS.map((m) => m.id).sort()).toEqual(["anthropic", "huggingface", "immich-ml", "modal", "openai", "openai-compatible", "openrouter", "runpod", "vast-ai", "workers-ai"]);
+    expect(AI_MANIFESTS.map((m) => m.id).sort()).toEqual(["anthropic", "huggingface", "immich-ml", "immich-ml-home", "modal", "openai", "openai-compatible", "openrouter", "runpod", "vast-ai", "workers-ai"]);
   });
 });

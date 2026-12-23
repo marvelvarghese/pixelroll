@@ -15,12 +15,20 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../../..");
 /** What each starts from. */
 const SUITES = {
+  site: { PHOTOS: "6" },
+  home: { PHOTOS: "24" },
+  menu: { PHOTOS: "12", SOLO_MODE: "false" },
+  settings: { PHOTOS: "3" },
   storage: { PHOTOS: "6" },
-  libraries: { PHOTOS: "6" },
+  libraries: { LOCKS: "b2", PHOTOS: "6" },
   photos: { PHOTOS: "40" },
   sharing: { PHOTOS: "20", SOLO_MODE: "false" },
   people: { PHOTOS: "6" },
   uploads: { PHOTOS: "6" },
+  encryption: { ENCRYPTED_LIBRARIES: "true", PHOTOS: "6" },
+  immich: { ENCRYPTED_LIBRARIES: "true", PHOTOS: "6" },
+  import: { PHOTOS: "3" },
+  agents: { PHOTOS: "12" },
   states: { PHOTOS: "12" },
   a11y: { PHOTOS: "12" },
 };

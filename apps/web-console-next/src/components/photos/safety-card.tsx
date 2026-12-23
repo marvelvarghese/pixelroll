@@ -42,10 +42,10 @@ export function SafetyCard({ health, connections, error, onRetry, detailsHref }:
         </dl>
         {(waiting > 0 || detailsHref || error) && (
           <p className="basis-full text-sm" aria-live="polite">
-            {error ? "Could not refresh; this is how it was a moment ago. " : waiting > 0 ? `PixelRoll is working on ${plural(waiting, "photo")}. ` : ""}
+            {error ? "Could not refresh. " : waiting > 0 ? `Working on ${plural(waiting, "photo")}. ` : ""}
             {detailsHref && (
               <Link className="rounded underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={detailsHref}>
-                See the details
+                Details
               </Link>
             )}
           </p>

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PhotoAsset } from "@saas/contracts/photos";
+import { openMetadata } from "@saas/sdk";
 import { useToast } from "@/components/ui/toast";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -11,10 +12,13 @@ import { EraseDialog, lockedIn, lockedText } from "./erase-dialog";
 import { photosErrorMessage } from "./photos";
 import { doneText, fits, inPieces, mayEdit, type PhotoAct, type Who } from "./photo-rules";
 import type { PhotoSource } from "./photo-source";
+import { LockedError, safeType } from "./encryption";
 import { saveBlob } from "./save-file";
 import { plural } from "./storage";
 import { photosKeys } from "./storage-data";
 import { TagDialog } from "./tag-dialog";
+import { useReadFile } from "./use-read-file";
+import { useVault } from "./vault";
 
 type Asking = { act: "erase" | "tag" | "edit"; photos: PhotoAsset[] } | null;
 
@@ -42,6 +46,8 @@ export function usePhotoActions({ orgId, source, who, onDone }: { orgId: string;
   const { client } = useSession();
   const { toast } = useToast();
   const qc = useQueryClient();
+  const read = useReadFile(orgId);
+  const vault = useVault();
   const [busy, setBusy] = React.useState<string | null>(null);
   const [asking, setAsking] = React.useState<Asking>(null);
 
@@ -124,8 +130,19 @@ export function usePhotoActions({ orgId, source, who, onDone }: { orgId: string;
           });
         case "download":
           return void attempt("Preparing the download", async () => {
-            if (mine.length === 1) return saveBlob(await client.photos.file(orgId, ids[0]!, "original"), mine[0]!.originalName ?? "photo");
-            const { archives } = await library.planDownload(orgId, { assetIds: ids });
+            // Encrypted ones are opened here, each a file of its own; no server could put them in a ZIP.
+            const sealed = mine.filter((a) => a.encrypted);
+            for (const [i, a] of sealed.entries()) {
+              if (sealed.length > 1) setBusy(`Downloading photo ${i + 1} of ${sealed.length}`);
+              const key = vault.byId(a.encrypted!.keyId);
+              if (!key) throw new LockedError("locked");
+              const said = a.encrypted!.metadata ? await openMetadata(key, a.encrypted!.fileId, a.encrypted!.metadata) : {};
+              saveBlob(await read(a, "original", { type: safeType(said.mime) }), said.name ?? "photo");
+            }
+            const open = mine.filter((a) => !a.encrypted);
+            if (open.length === 0) return;
+            if (open.length === 1) return saveBlob(await client.photos.file(orgId, open[0]!.id, "original"), open[0]!.originalName ?? "photo");
+            const { archives } = await library.planDownload(orgId, { assetIds: open.map((a) => a.id) });
             for (const [i, a] of archives.entries()) {
               if (archives.length > 1) setBusy(`Downloading file ${i + 1} of ${archives.length}`);
               const name = archives.length > 1 ? `Photos ${i + 1}` : "Photos";
@@ -134,7 +151,7 @@ export function usePhotoActions({ orgId, source, who, onDone }: { orgId: string;
           });
       }
     },
-    [attempt, client, finish, orgId, source, toast, who],
+    [attempt, client, finish, orgId, read, source, toast, vault, who],
   );
 
   const erase = asking?.act === "erase" ? asking.photos : null;
@@ -146,6 +163,7 @@ export function usePhotoActions({ orgId, source, who, onDone }: { orgId: string;
         onOpenChange={(open) => !open && setAsking(null)}
         title={erase?.length === 1 ? "Delete this photo for good?" : `Delete ${plural(erase?.length ?? 0, "photo")} for good?`}
         what={`PixelRoll forgets ${erase?.length === 1 ? "it" : "them"} at once.`}
+        locked={lockedIn((erase ?? []).map((a) => (a.copies.lockedUntil ? { files: 1, until: a.copies.lockedUntil } : undefined)))}
         confirmLabel="Delete for good"
         onErase={(deleteFilesNow) =>
           attempt("Deleting", async () => {
