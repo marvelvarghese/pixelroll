@@ -282,7 +282,7 @@ test("an encrypted library that the server shows as another, or fills with photo
   await photo.click();
   await page.getByText("Not encrypted, though its library is").waitFor();
   await page.keyboard.press("Escape");
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 
   // The same library by another id, and not encrypted.
   const id = `lib_${"0".repeat(26)}`;
@@ -348,7 +348,7 @@ test("a library whose answer was lost is found again, and not made twice", async
   });
   await page.getByRole("button", { name: "Make the library" }).click();
   await page.getByText(/it is not known whether the library was made/).waitFor();
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   page.on("request", (r) => r.method() === "POST" && /\/photos\/libraries$/.test(r.url()) && made++);
   await page.getByRole("button", { name: "Make the library" }).click();
   await page.getByRole("heading", { level: 1, name: "Lost" }).waitFor();

@@ -28,7 +28,8 @@ before(async () => {
   const { connections, libraryId } = await act("state");
   const [policy] = await say("GET", "/storage/policies");
   const { id: importId } = await say("POST", `/photos/libraries/${libraryId}/imports`, { kind: "folder", connectionId: connections.r2.id, folder: "Old camera" });
-  made = { ids, album, link, locked, token, con: connections.r2.id, libraryId, policy, importId };
+  const server = await say("POST", "/immich-servers", { name: "Family photos", libraryIds: [libraryId], access: "everyone" });
+  made = { server, ids, album, link, locked, token, con: connections.r2.id, libraryId, policy, importId };
 });
 after(() => browser.close());
 
@@ -36,7 +37,9 @@ const PAGES = {
   "signing in": () => `${CONSOLE}/login`,
   "no such page": () => `${CONSOLE}/nothing/here`,
   "no such workspace": () => `${CONSOLE}/orgs/nothing-here/photos`,
-  "the app asks to sign in": () => `${CONSOLE}/immich/authorize?client_id=x&redirect_uri=app.immich%3A%2F%2F%2Foauth-callback&state=s`,
+  "the app asks to sign in": (m) => `${CONSOLE}/immich/authorize?server=${m.server.slug}&redirect_uri=app.immich%3A%2F%2F%2Foauth-callback&state=s`,
+  "the app asks for no server": () => `${CONSOLE}/immich/authorize`,
+  "an Immich server": (m) => `${AT}/immich/${m.server.id}`,
   "new library": () => `${AT}/libraries/new`,
   "Immich servers": () => `${AT}/immich`,
   AI: () => `${AT}/ai`,

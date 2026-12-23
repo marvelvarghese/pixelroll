@@ -79,7 +79,7 @@ test("somebody new signs up, connects storage, and adds their first photo", asyn
   await page.getByRole("link", { name: "Google Drive", exact: true }).click();
   await page.getByRole("button", { name: "Sign in to Google Drive" }).click();
   await page.getByRole("button", { name: "Add Google Drive" }).click();
-  await page.getByRole("heading", { level: 1, name: "Google Drive" }).waitFor();
+  await page.getByRole("heading", { level: 1, name: "Google Drive", exact: true }).waitFor();
   await page.getByRole("link", { name: "Home" }).first().click();
   await page.getByRole("heading", { name: "Your photos will be here", exact: true }).waitFor();
   await page.getByRole("heading", { name: /^Connect your first storage ?: done$/ }).waitFor();
