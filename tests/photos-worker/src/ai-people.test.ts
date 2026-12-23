@@ -564,6 +564,38 @@ describe("in the Immich app", () => {
     expect(await search({ personIds: [a], ocr: "anything" })).toEqual([]);
   });
 
+  it("a locked photo's faces, and whoever is only in it, leave everyone else's phone and come back", async () => {
+    const { w, tenantId, libraryId, photos, faces } = await family(two);
+    await (await w.control(tenantId)).insert("photos_library_member", { library_id: libraryId, user_id: VIEWER, role: "viewer" });
+    const face = (await faces(photos[5]!))[0]!;
+    const secret = (await w.api<Person>("POST", `/libraries/${libraryId}/people`, { name: "Secret" })).data;
+    await w.api("PUT", `/faces/${face.id}`, { personId: secret.id });
+    const [P, F] = [toImmichId(secret.id), toImmichId(face.id)];
+    const mine = await w.phone();
+    const theirs = await w.phone({ actor: VIEWER, email: "them@example.com" });
+    /** What a phone is told since last time about that person and that face; it acks everything, as the app does. */
+    const news = async (phone: typeof mine, reset = false) => {
+      const text = (await phone("POST", "/sync/stream", { types: ["PeopleV1", "AssetFacesV3"], reset })).text;
+      const lines = text.trim().split("\n").map((l) => JSON.parse(l) as Line);
+      expect((await phone("POST", "/sync/ack", { acks: lines.map((l) => l.ack) })).status).toBe(204);
+      expect(lines.at(-1)!.type).toBe("SyncCompleteV1");
+      return lines.filter((l) => [l.data.id, l.data.personId, l.data.assetFaceId].some((id) => id === P || id === F)).map((l) => l.type).sort();
+    };
+    const [there, gone] = [["AssetFaceV3", "PersonV1"], ["AssetFaceDeleteV1", "PersonDeleteV1"]];
+    expect([await news(mine), await news(theirs)]).toEqual([there, there]);
+    const lock = (visibility: string) => w.api("POST", "/assets:update", { assetIds: [photos[5]], visibility });
+    await lock("locked");
+    expect([await news(mine), await news(theirs)]).toEqual([there, gone]);
+    expect([await news(mine), await news(theirs)]).toEqual([[], []]);
+    expect((await theirs("GET", `/people/${P}`)).status).toBe(404);
+    expect((await theirs<{ people: P[] }>("GET", "/people?withHidden=true")).json.people.map((p) => p.id)).not.toContain(P);
+    expect((await mine("GET", `/people/${P}`)).status).toBe(200);
+    // A phone that starts over is not told either.
+    expect(await news(theirs, true)).toEqual(gone);
+    await lock("timeline");
+    expect([await news(mine), await news(theirs)]).toEqual([there, there]);
+  });
+
   it("streams people and faces, then only what changed, and turns the People page on", async () => {
     const { w, tenantId, libraryId, list } = await family(two);
     const phone = await w.phone();

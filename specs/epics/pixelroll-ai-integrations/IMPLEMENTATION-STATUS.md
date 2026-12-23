@@ -31,6 +31,10 @@ Smart search was paused by the owner on 2026-12-22, and in-browser CLIP (PXI-13)
 - Grouping, with the real `buffalo_l` model: 306 photos of the public LFW set, 25 people with 8 to 12 photos each and 40 people seen once. All 25 were found, nobody was split, no face was in a wrong group and no stranger was grouped, in three different orders; 6 of 266 faces were left out.
 - Everything else on fakes written from each provider's documentation.
 
+## Not tested
+- A real AI model on stage or prod (below).
+- How long the people queries take on D1. On local SQLite, with 60,000 photos, 100,000 faces and 2,000 people: the list 190 ms, the count 193 ms, 1,000 people for the feed 78 ms.
+
 ## Open for the owner
 Each needs a model of the owner's. In the console open AI, connect it, choose it for a library, and upload a photo.
 - **An Immich ML server through a Cloudflare Tunnel.** Run `ghcr.io/immich-app/immich-machine-learning:v4.0.1`, publish port 3003 through a tunnel at a host name, and protect that name with Cloudflare Access and a service token (policy action Service Auth). Connect it with "Cloudflare Access service token".
