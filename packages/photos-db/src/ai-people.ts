@@ -41,6 +41,8 @@ export interface PersonRow {
   favourite: number;
   color: string | null;
   cover_face_id: string | null;
+  /** The cover, unless its photo is locked away from whoever asks. */
+  shown_cover: string | null;
   created_at: number;
   updated_at: number;
   /** Photos of them that can be shown. */
@@ -60,6 +62,8 @@ const SAME_FACE = 0.5;
 const NEW = "fac_~";
 const DONE = `SELECT model_id, asset_id, updated_at AS at FROM photos_ai_job WHERE tenant_id = ?1 AND library_id = ?2 AND task = 'faces' AND state = 'done'
   UNION ALL SELECT model_id, asset_id, created_at FROM photos_face WHERE tenant_id = ?1 AND library_id = ?2`;
+/** Is a face in a locked photo of someone other than `me`? It is not there for them. */
+const lockedAway = (face: string, me: string): string => `EXISTS (SELECT 1 FROM photos_asset la WHERE la.id = ${face}.asset_id AND la.tenant_id = ?1 AND la.visibility = 'locked' AND la.owner_id <> ${me})`;
 const TICK = "(tenant_id, library_id, entity, entity_id, op, at)";
 
 function overlap(a: FaceRow, b: NewFace, w: number, h: number): number {
@@ -234,35 +238,39 @@ export class AiPeople {
 
   // ── reading ───────────────────────────────────────────────────────────────
 
-  private readonly counted = `SELECT p.*, count(DISTINCT a.id) AS n FROM photos_person p
+  /** People, with how many photos of them can be shown; `me` is the parameter that says who asks. */
+  private counted(me: string): string {
+    return `SELECT p.*, CASE WHEN EXISTS (SELECT 1 FROM photos_face c WHERE c.id = p.cover_face_id AND ${lockedAway("c", me)}) THEN NULL ELSE p.cover_face_id END AS shown_cover,
+      count(DISTINCT a.id) AS n FROM photos_person p
     LEFT JOIN photos_face f ON f.tenant_id = p.tenant_id AND f.person_id = p.id
     LEFT JOIN photos_asset a ON a.id = f.asset_id AND a.tenant_id = p.tenant_id AND ${SHOWABLE}`;
+  }
 
   /** People with a photo to show, or a name: favourites first, then named, then by how many photos. */
   async people(libraryId: string, opts: { hidden: boolean; limit: number; offset: number; name?: string }): Promise<PersonRow[]> {
     const res = await this.bind(
-      `${this.counted} WHERE p.tenant_id = ?1 AND p.library_id = ?2 AND (?3 = 1 OR p.hidden = 0) AND (?6 IS NULL OR instr(p.name_key, ?6) > 0)
+      `${this.counted("?7")} WHERE p.tenant_id = ?1 AND p.library_id = ?2 AND (?3 = 1 OR p.hidden = 0) AND (?6 IS NULL OR instr(p.name_key, ?6) > 0)
        GROUP BY p.id HAVING n > 0 OR p.name <> ''
        ORDER BY p.favourite DESC, p.name <> '' DESC, n DESC, p.id LIMIT ?4 OFFSET ?5`,
-      libraryId, opts.hidden ? 1 : 0, opts.limit, opts.offset, opts.name ? plain(opts.name) : null,
+      libraryId, opts.hidden ? 1 : 0, opts.limit, opts.offset, opts.name ? plain(opts.name) : null, this.ctx.actorId,
     ).all<PersonRow>();
     return res.results;
   }
 
   async counts(libraryId: string): Promise<{ total: number; hidden: number }> {
     const row = await this.bind(
-      `SELECT count(*) AS total, coalesce(sum(hidden), 0) AS hidden FROM (${this.counted} WHERE p.tenant_id = ?1 AND p.library_id = ?2 GROUP BY p.id HAVING n > 0 OR p.name <> '')`,
-      libraryId,
+      `SELECT count(*) AS total, coalesce(sum(hidden), 0) AS hidden FROM (${this.counted("?3")} WHERE p.tenant_id = ?1 AND p.library_id = ?2 GROUP BY p.id HAVING n > 0 OR p.name <> '')`,
+      libraryId, this.ctx.actorId,
     ).first<{ total: number; hidden: number }>();
     return row ?? { total: 0, hidden: 0 };
   }
 
   async person(id: string): Promise<PersonRow | null> {
-    return this.bind(`${this.counted} WHERE p.tenant_id = ?1 AND p.id = ?2 GROUP BY p.id`, id).first<PersonRow>();
+    return this.bind(`${this.counted("?3")} WHERE p.tenant_id = ?1 AND p.id = ?2 GROUP BY p.id`, id, this.ctx.actorId).first<PersonRow>();
   }
 
   async peopleById(ids: string[]): Promise<PersonRow[]> {
-    return (await this.bind(`${this.counted} WHERE p.tenant_id = ?1 AND p.id IN (SELECT value FROM json_each(?2)) GROUP BY p.id`, JSON.stringify(ids)).all<PersonRow>()).results;
+    return (await this.bind(`${this.counted("?3")} WHERE p.tenant_id = ?1 AND p.id IN (SELECT value FROM json_each(?2)) GROUP BY p.id`, JSON.stringify(ids), this.ctx.actorId).all<PersonRow>()).results;
   }
 
   /** Their photos, newest first. */
@@ -292,12 +300,27 @@ export class AiPeople {
     return (await this.bind(`SELECT ${FACE} FROM photos_face WHERE tenant_id = ?1 AND asset_id = ?2 ORDER BY x1`, assetId).all<FaceRow>()).results;
   }
 
+  /** Those of these faces the person asking may know of. */
   async facesById(ids: string[]): Promise<FaceRow[]> {
-    return (await this.bind(`SELECT ${FACE} FROM photos_face WHERE tenant_id = ?1 AND id IN (SELECT value FROM json_each(?2))`, JSON.stringify(ids)).all<FaceRow>()).results;
+    return (await this.bind(`SELECT ${FACE} FROM photos_face WHERE tenant_id = ?1 AND id IN (SELECT value FROM json_each(?2)) AND NOT ${lockedAway("photos_face", "?3")}`, JSON.stringify(ids), this.ctx.actorId).all<FaceRow>()).results;
   }
 
   async face(id: string): Promise<(FaceRow & { library_id: string }) | null> {
-    return this.bind(`SELECT ${FACE}, library_id FROM photos_face WHERE tenant_id = ?1 AND id = ?2`, id).first<FaceRow & { library_id: string }>();
+    return this.bind(`SELECT ${FACE}, library_id FROM photos_face WHERE tenant_id = ?1 AND id = ?2 AND NOT ${lockedAway("photos_face", "?3")}`, id, this.ctx.actorId).first<FaceRow & { library_id: string }>();
+  }
+
+  /**
+   * For when photos are locked away or brought back, in the same batch: their
+   * faces, and the people they are the picture of, are news again to everyone
+   * who follows. What each then reads depends on whether the photo is theirs.
+   */
+  lockingStatements(assetIds: string[], now: number): D1PreparedStatement[] {
+    const ids = JSON.stringify(assetIds);
+    const theirs = "f.tenant_id = ?1 AND f.asset_id IN (SELECT value FROM json_each(?2))";
+    return [
+      this.bind(`REPLACE INTO photos_people_change ${TICK} SELECT ?1, f.library_id, 'face', f.id, 'upsert', ?3 FROM photos_face f WHERE ${theirs}`, ids, now),
+      this.bind(`REPLACE INTO photos_people_change ${TICK} SELECT ?1, p.library_id, 'person', p.id, 'upsert', ?3 FROM photos_face f JOIN photos_person p ON p.cover_face_id = f.id AND p.tenant_id = ?1 WHERE ${theirs}`, ids, now),
+    ];
   }
 
   /** Changes to one kind of thing after `after`, in order. */
