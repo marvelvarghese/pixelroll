@@ -1,6 +1,6 @@
 import type { LibraryMember, PhotoAssetDetail, PhotosLibrary, PhotosTenant, TimelineBucket } from "@saas/contracts/photos";
 import { isVideoType } from "@saas/media";
-import { AssetQuery, controlScope, createTenant, ensureLibrary, leaveLibrary, newId, readableAssets, resolveTenant, viewerOf, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { encryptedOf, AssetQuery, controlScope, createTenant, ensureLibrary, leaveLibrary, newId, readableAssets, resolveTenant, viewerOf, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { isMember } from "./access.js";
 import { assetViews, detailOf, partOf, type AssetPart, type AssetRow } from "./assets.js";
 import { access } from "./changes.js";
@@ -12,7 +12,7 @@ import { badCursor, bodyOf, cursorAfter, iso, open, openLibrary, pageResponse, r
 import { serve } from "./serve.js";
 import { wakeKeeper } from "./storage-client.js";
 import { storeAsset } from "./store-asset.js";
-import { createLibrary, encryptedLibraries } from "./encryption.js";
+import { createLibrary } from "./encryption.js";
 
 // The native photos API (design §2.1, PX-16): the workspace's tenant, a
 // person's libraries and who else is in them, uploads, a library's month
@@ -48,7 +48,7 @@ async function tenantView(env: Env, ctx: TenantContext): Promise<{ tenant: Photo
     viewer = await viewerOf(env, ctx);
   }
   const libs = await controlScope(env, ctx).select<LibraryRow>("photos_library", { id: { in: [...viewer.libraries.keys()] } }, { orderBy: [["created_at", "asc"]] });
-  const encrypted = await encryptedLibraries(env, ctx, libs.map((l) => l.id));
+  const encrypted = await encryptedOf(env, ctx, libs.map((l) => l.id));
   // Their own first: the one an upload goes to when nobody says otherwise.
   const mine = (l: LibraryRow) => (viewer.libraries.get(l.id) === "owner" ? 0 : 1);
   return {
@@ -182,9 +182,9 @@ export async function handleAsset(request: Request, env: Env, org: string, asset
 }
 
 /** One of an asset's files, for a caller who has checked that it may be seen. */
-export async function assetFile(request: Request, env: Env, ctx: TenantContext, s: IndexScope, row: AssetRow, part: AssetPart, requestId: string): Promise<Response> {
+export async function assetFile(request: Request, env: Env, ctx: TenantContext, s: IndexScope, row: AssetRow, part: AssetPart, requestId: string, madeOnly = false): Promise<Response> {
   const media = (await mediaOf(s, [row.id])).get(row.id);
-  const file = await partOf(s, row, media, part);
+  const file = await partOf(s, row, media, part, madeOnly);
   if (file === "icon") return iconResponse(isVideoType(row.mime) ? "video" : "photo");
   if (file === "not_ready") return errorResponse("not_ready", "The thumbnail is still being made", 404, requestId);
   if (file === "not_found") return errorResponse("not_found", part === "motion" ? "Not a live photo" : "Not a video", 404, requestId);

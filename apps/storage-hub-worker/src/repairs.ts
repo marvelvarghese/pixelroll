@@ -1,5 +1,5 @@
 import type { RepairItem, RepairQueue, RepairReason } from "@saas/contracts/placement";
-import { indexScope, repairCounts, viewerOf } from "@saas/photos-db";
+import { indexScope, readableAssets, repairCounts, viewerOf } from "@saas/photos-db";
 import { tenant, type Actor } from "./connections.js";
 import type { Env } from "./env.js";
 import { errorResponse } from "./http.js";
@@ -21,7 +21,8 @@ export async function handleRepairs(request: Request, env: Env, org: string, act
   const [reason, given] = [q.get("reason"), q.get("cursor")];
   const after = given === null ? null : CURSOR_RE.exec(given);
   if ((given !== null && !after) || (reason !== null && !REASON_RE.test(reason))) return errorResponse("validation_failed", "reason: one of the queue's reasons; cursor: from the page before", 400, requestId);
-  const libraries = [...(await viewerOf(env, ctx)).libraries.keys()];
+  const viewer = await viewerOf(env, ctx);
+  const libraries = [...viewer.libraries.keys()];
   const [rows, counts] = await Promise.all([
     indexScope(env, ctx).select<{ asset_id: string; library_id: string; risk: number; held: number; missing: number; reason: RepairReason; attempts: number; not_before: number }>(
       "photos_repair",
@@ -30,9 +31,11 @@ export async function handleRepairs(request: Request, env: Env, org: string, act
     ),
     repairCounts(env, ctx),
   ]);
+  // Someone's locked photo is theirs alone, even as an id in a list.
+  const seen = new Set((await readableAssets<{ id: string }>(env, ctx, viewer, rows.map((r) => r.asset_id))).map((a) => a.id));
   const now = Date.now();
   const data: RepairQueue = {
-    items: rows.map((r): RepairItem => ({ assetId: r.asset_id, libraryId: r.library_id, held: r.held, missing: r.missing, reason: r.reason, attempts: r.attempts, nextTryAt: r.not_before > now ? new Date(r.not_before).toISOString() : null })),
+    items: rows.filter((r) => seen.has(r.asset_id)).map((r): RepairItem => ({ assetId: r.asset_id, libraryId: r.library_id, held: r.held, missing: r.missing, reason: r.reason, attempts: r.attempts, nextTryAt: r.not_before > now ? new Date(r.not_before).toISOString() : null })),
     counts,
   };
   const last = rows.length === PAGE ? rows.at(-1)! : null;

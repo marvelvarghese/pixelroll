@@ -11,7 +11,7 @@ import { ledgerFor } from "./pool-ledger.js";
 import { lockCopy, recoverLocked } from "./lock.js";
 import { dropMoves, movedOne, rebalanceStep } from "./rebalance.js";
 import { removeCopy, wholeStand } from "./removal.js";
-import { removeShard } from "./shards.js";
+import { goingShard, removeShard } from "./shards.js";
 import { healed, scrubPage, type ScrubJob } from "./scrub.js";
 import { assetPage, look, makeable, note, reasonOf, removable, unmade, type CopyRow, type Item, type Look } from "./survey.js";
 import { trashDueAt, trashStep } from "./trash.js";
@@ -38,12 +38,16 @@ import { enqueue, type NewTransfer } from "./transfers.js";
 export interface Wake {
   /** Go over every photo, and why. */
   survey?: string;
-  /** Photos in the queue that waited for something that has now changed. */
+  /** A connection answers again: photos in the queue that may have waited for it are due. */
   retry?: string;
   /** A scrub to see through (scrub.ts). */
   scrub?: ScrubJob;
 }
 
+/** What a connection that answers again may set going at once. */
+const WAITED = { in: ["connections_unavailable", "copy_wanted", "copy_missing", "copy_damaged", "copy_moving", "shards_wanted", "lock_wanted", "thumbnails"] };
+/** Of these, kept for photos that lost a copy: a source that is slow to fail must not hold them up. */
+const URGENT = { risk: 20, extra: 20 };
 /** Copies on their way at one time. Few enough that a photo down to its last copy is not behind a backlog. */
 const UNDER_WAY = 60;
 const PAGE = 100;
@@ -112,6 +116,8 @@ export class PlacementKeeper extends DurableObject<Env> {
       if (due) next.push(Math.max(due.not_before, now + 60_000));
       const trash = await trashDueAt(this.env, ctx, await layoutOf(this.env, ctx));
       if (trash !== null) next.push(Math.max(trash, now + 60_000));
+      const count = await this.ctx.storage.get<number>("recountAt");
+      if (count !== undefined) next.push(Math.max(count, now + 60_000));
     }
     await this.ctx.storage.setAlarm(Math.max(now, Math.min(...next)));
   }
@@ -123,7 +129,11 @@ export class PlacementKeeper extends DurableObject<Env> {
     await this.ctx.storage.put("scrubbed", job !== undefined && turn);
     if (!job || !turn) return false;
     const { after, counts } = await scrubPage(this.env, ctx, job);
-    if (after === null) await this.ctx.storage.delete(`scrub:${job.runId}`);
+    if (after === null) {
+      await this.ctx.storage.delete(`scrub:${job.runId}`);
+      // What it found to be gone takes no room.
+      await this.ctx.storage.put("recountAt", 0);
+    }
     else await this.ctx.storage.put(`scrub:${job.runId}`, { ...job, after, counts });
     return true;
   }
@@ -139,7 +149,7 @@ export class PlacementKeeper extends DurableObject<Env> {
 
     const retry = await this.ctx.storage.get<string>("retry");
     if (retry) {
-      await s.update("photos_repair", { reason: retry }, { not_before: 0 });
+      await s.update("photos_repair", { reason: WAITED }, { not_before: 0 });
       await this.ctx.storage.delete("retry");
     }
     const surveyAt = await this.ctx.storage.get<number>("surveyAt");
@@ -159,6 +169,7 @@ export class PlacementKeeper extends DurableObject<Env> {
       // After its last page too: that page may have put photos in the queue.
       if (!survey && mended !== "more" && !moving && !trash.more) {
         await this.drained(ctx);
+        await this.recount(ctx, layout);
         return scrubs;
       }
       if (budget.left <= 0 || Date.now() > until) return true;
@@ -176,18 +187,35 @@ export class PlacementKeeper extends DurableObject<Env> {
     if ((await this.ctx.storage.get<Survey>("survey"))?.n !== survey.n) return;
     if (assets.length === PAGE) return this.ctx.storage.put("survey", { ...survey, after: assets.at(-1)!.id, seen: survey.seen + assets.length });
     const byAge = [...layout.policies.values()].some((p) => p.rules.some((r) => r.match.age_gt_days !== undefined));
-    if (survey.why === "regular") await this.recount(ctx, layout);
+    await this.ctx.storage.put("recountAt", 0);
     await this.ctx.storage.delete("survey");
     await this.ctx.storage.put("surveyAt", now + (byAge ? SURVEY_EVERY.byAge : SURVEY_EVERY.else));
   }
 
-  /** The ledger's count of what is used, put right from the rows: a call that was lost would otherwise count for ever. */
+  /**
+   * The ledger's count of what is used, put right from the rows after every
+   * survey: a call that was lost would otherwise count for ever, and a workspace
+   * older than the ledger's rules begins with a count that left thumbnails out.
+   * Files known to be gone take no room. While files are being written the count
+   * is not taken, and is tried again.
+   */
   private async recount(ctx: TenantContext, layout: Layout): Promise<void> {
-    if (!this.env.POOL_LEDGER) return;
+    const at = await this.ctx.storage.get<number>("recountAt");
+    if (!this.env.POOL_LEDGER || at === undefined || at > Date.now()) return;
     const ledger = ledgerFor(this.env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL);
-    const before = await ledger.call<ConnectionUsage[]>({ op: "all" });
+    const before = new Map((await ledger.call<ConnectionUsage[]>({ op: "all" })).map((u) => [u.connectionId, u]));
     const rows = await bytesByConnection(this.env, ctx);
-    for (const u of before.filter((x) => layout.conns.some((c) => c.id === x.connectionId))) await ledger.call({ op: "recount", connectionId: u.connectionId, usedBytes: rows.get(u.connectionId) ?? 0, changes: u.changes });
+    let all = true;
+    let freed = false;
+    for (const c of layout.conns) {
+      const u = before.get(c.id);
+      const { taken } = await ledger.call<{ taken: boolean }>({ op: "recount", connectionId: c.id, usedBytes: rows.get(c.id) ?? 0, changes: u?.changes ?? 0 });
+      all &&= taken;
+      if (taken && u && (await ledger.call<ConnectionUsage>({ op: "usage", connectionId: c.id })).usedBytes < u.usedBytes) freed = true;
+    }
+    if (freed) await indexScope(this.env, ctx).update("photos_repair", { reason: "connections_full" }, { not_before: 0 });
+    if (all) await this.ctx.storage.delete("recountAt");
+    else await this.ctx.storage.put("recountAt", Date.now() + WAIT.again);
   }
 
   /** Takes the most urgent photos that are due. `more` when there are others it can go on with. */
@@ -198,9 +226,10 @@ export class PlacementKeeper extends DurableObject<Env> {
     // Asked for before we were cut off, perhaps, and the queue never told.
     if (underWay.size && !this.nudged) await wakeTransfers(this.env, ctx.tenantId);
     this.nudged = true;
-    const room = UNDER_WAY - underWay.size;
+    const urgent = underWay.size >= UNDER_WAY;
+    const room = UNDER_WAY + (urgent ? URGENT.extra : 0) - underWay.size;
     if (room <= 0) return "done";
-    const queued = await s.select<{ asset_id: string }>("photos_repair", { not_before: { lte: now } }, { columns: ["asset_id"], orderBy: [["risk", "asc"], ["asset_id", "asc"]], limit: room + underWay.size });
+    const queued = await s.select<{ asset_id: string }>("photos_repair", { not_before: { lte: now }, ...(urgent ? { risk: { lt: URGENT.risk } } : {}) }, { columns: ["asset_id"], orderBy: [["risk", "asc"], ["asset_id", "asc"]], limit: room + underWay.size });
     budget.left -= 4;
     const ids = queued.map((q) => q.asset_id).filter((id) => !underWay.has(id)).slice(0, room);
     if (ids.length === 0) return "done";
@@ -245,6 +274,11 @@ export class PlacementKeeper extends DurableObject<Env> {
         later(id, WAIT.underWay);
         continue;
       }
+      // Nothing to copy from until a connection answers, which starts it again.
+      if ([l.original, ...l.made].some((i) => makeable(i).length && this.silent(layout, i))) {
+        later(id, WAIT.unreachable);
+        continue;
+      }
       if (l.remake && makeable(l.original).length === 0) await this.remake(ctx, l, now);
       const outcome = await this.clear(ctx, layout, l, budget);
       if (locked === "done") {
@@ -259,7 +293,7 @@ export class PlacementKeeper extends DurableObject<Env> {
       if (outcome === "removed") more = true;
       else later(id, outcome === "stuck" ? (l.original.e.state === "lost" ? WAIT.lost : WAIT.stuck) : WAIT[outcome]);
     }
-    for (const [ms, held] of wait) await s.update("photos_repair", { asset_id: { in: held } }, { not_before: now + ms });
+    for (const [ms, held] of wait) await s.update("photos_repair", { asset_id: { in: held }, updated_at: { lte: now } }, { not_before: now + ms });
     if (wanted.length) {
       await enqueue(this.env, ctx, wanted, "placement");
       budget.left -= 3;
@@ -267,12 +301,22 @@ export class PlacementKeeper extends DurableObject<Env> {
     return more ? "more" : "done";
   }
 
+  /** Copies that others can be made from; not one that is paused, which its owner wants left alone. */
+  private sources(layout: Layout, i: Item): CopyRow[] {
+    const usable = new Set(layout.conns.filter((c) => c.state !== "paused").map((c) => c.id));
+    return i.copies.filter((r) => r.state === "ok" && usable.has(r.connection_id));
+  }
+
+  /** There are copies to copy from, and none of them is on a connection that answers. */
+  private silent(layout: Layout, i: Item): boolean {
+    const from = this.sources(layout, i);
+    return from.length > 0 && from.every((r) => layout.conns.find((c) => c.id === r.connection_id)!.breaker === "open");
+  }
+
   /** The copies to ask for now: the photo's own first, and what was made from it once those are there. */
   private copies(layout: Layout, l: Look): NewTransfer[] {
     const at = new Map(layout.conns.map((c) => [c.id, c]));
-    // From one that answers; not from one that is paused, which its owner wants left alone.
-    const sourceOf = (i: Item): CopyRow | undefined =>
-      i.copies.filter((r) => r.state === "ok" && at.get(r.connection_id) && at.get(r.connection_id)!.state !== "paused").sort((a, b) => Number(at.get(a.connection_id)!.breaker === "open") - Number(at.get(b.connection_id)!.breaker === "open") || (at.get(a.connection_id)!.latencyMs ?? 1e9) - (at.get(b.connection_id)!.latencyMs ?? 1e9))[0];
+    const sourceOf = (i: Item): CopyRow | undefined => this.sources(layout, i).filter((r) => at.get(r.connection_id)!.breaker !== "open").sort((a, b) => (at.get(a.connection_id)!.latencyMs ?? 1e9) - (at.get(b.connection_id)!.latencyMs ?? 1e9))[0];
     const { asset, original } = l;
     const hurt = original.copies.some((c) => c.state === "missing" || c.state === "suspect");
     const of = (i: Item, name: string, priority: number): NewTransfer[] => {
@@ -307,7 +351,7 @@ export class PlacementKeeper extends DurableObject<Env> {
   private pieces(layout: Layout, l: Look, name: string, hurt: boolean): NewTransfer[] {
     const { asset, original, shards } = l;
     if (!shards) return [];
-    const usable = new Map(layout.conns.filter((c) => c.state !== "paused").map((c) => [c.id, c]));
+    const usable = new Map(layout.conns.filter((c) => c.state !== "paused" && c.breaker !== "open").map((c) => [c.id, c]));
     const whole = original.copies.find((c) => c.state === "ok" && usable.has(c.connection_id));
     const readable = shards.rows.filter((r) => r.state === "ok" && usable.has(r.connection_id));
     const enough = shards.cut !== null && new Set(readable.map((r) => r.shard_index)).size >= shards.k;
@@ -320,7 +364,7 @@ export class PlacementKeeper extends DurableObject<Env> {
       return { kind, priority, from: base.from, ref: base.ref, to: target, name: targetName, targetName, sizeBytes, copy: { ...base.copy, replaces }, shard: { index, k: shards.k, m: shards.m } };
     };
     // A whole copy from a whole copy is a plain copy, and is made as any other.
-    if (original.e.missing.length) return whole ? [] : makeable(original).map((m) => make(m.target!, null, name.replace(/(\.[a-z0-9]+)?$/, (ext) => `-${unique()}${ext}`), asset.size_bytes, m.replaces, "repair", 4));
+    if (makeable(original).length) return whole ? [] : makeable(original).map((m) => make(m.target!, null, name.replace(/(\.[a-z0-9]+)?$/, (ext) => `-${unique()}${ext}`), asset.size_bytes, m.replaces, "repair", 4));
     const bad = hurt || shards.rows.some((r) => r.state === "missing" || r.state === "suspect");
     const leaving = shards.rows.some((r) => usable.get(r.connection_id)?.state === "draining");
     const wanted = shards.plan.missing.filter((m) => m.target);
@@ -332,8 +376,8 @@ export class PlacementKeeper extends DurableObject<Env> {
   private async drained(ctx: TenantContext): Promise<void> {
     const c = controlScope(this.env, ctx);
     for (const d of await c.select<{ connection_id: string }>("storage_drain", { finished_at: null }, { columns: ["connection_id"] })) {
-      if ((await indexScope(this.env, ctx).count("photos_replica", { connection_id: d.connection_id, state: { in: ["ok", "suspect", "missing", "pending"] } })) > 0) continue;
-      if ((await indexScope(this.env, ctx).count("photos_shard", { connection_id: d.connection_id, state: { not: "draining" } })) > 0) continue;
+      if ((await indexScope(this.env, ctx).count("photos_replica", { connection_id: d.connection_id, state: { in: ["ok", "suspect", "missing", "pending", "draining"] } })) > 0) continue;
+      if ((await indexScope(this.env, ctx).count("photos_shard", { connection_id: d.connection_id, state: { not: "trashed" } })) > 0) continue;
       if ((await c.update("storage_drain", { connection_id: d.connection_id, finished_at: null }, { finished_at: Date.now() })) === 0) continue;
       const row = await c.first<{ id: string; label: string; provider: string }>("storage_connection", { id: d.connection_id, state: "draining" });
       if (row) await audit(this.env, ctx, "storage.connection.drained", row, `Storage connection "${row.label}" holds no photos any more and can be removed`);
@@ -352,7 +396,7 @@ export class PlacementKeeper extends DurableObject<Env> {
       for (const row of go) {
         budget.left -= 25;
         // One made file is as good as another, and can be made again: any one left will do.
-        const by = i.derivative ? { groups: [], spread: null } : { groups: i.groups, spread: i.spread, ...(l.shards?.wanted ? { shards: { alone: l.shards.alone } } : {}) };
+        const by = i.derivative ? { groups: [], spread: null } : { groups: i.groups, spread: i.spread, ...(l.shards?.wanted && !l.shards.unfit ? { shards: { alone: l.shards.alone } } : {}) };
         const r = await removeCopy(this.env, ctx, layout, row, row.size_bytes, by, `keeper_${l.asset.id}`, now);
         if (!r.done && r.why === "copies_missing") return "again";
         if (!r.done) {
@@ -369,11 +413,11 @@ export class PlacementKeeper extends DurableObject<Env> {
     if (l.shards) {
       const { shards } = l;
       let gone = 0;
-      const go = [...shards.rows.filter((r) => r.state === "draining"), ...shards.extra];
+      const go = [...shards.rows.filter(goingShard), ...shards.extra];
       for (const row of go) {
         budget.left -= 15;
         const whole = () => wholeStand(this.env, ctx, layout, l.asset.id, l.asset.size_bytes, { groups: l.original.groups, spread: l.original.spread }, `keeper_${l.asset.id}`, now);
-        const r = await removeShard(this.env, ctx, layout, row, { kept: shards.wanted, whole, last: !shards.wanted && gone === shards.rows.length - 1 }, `keeper_${l.asset.id}`, now);
+        const r = await removeShard(this.env, ctx, layout, row, { kept: shards.wanted && !shards.unfit, whole, last: !shards.wanted && gone === shards.rows.length - 1 }, `keeper_${l.asset.id}`, now);
         if (!r.done && r.why === "copies_missing") return "again";
         if (!r.done) {
           silent = true;

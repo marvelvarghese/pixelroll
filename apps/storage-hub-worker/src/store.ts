@@ -5,6 +5,7 @@ import { readFacts } from "./facts.js";
 import { errorResponse, successResponse } from "./http.js";
 import { connectionAdapter } from "./objects.js";
 import { evaluate, groupsFor, layoutOf, roleGroups, wantedOf, type Missing } from "./placement.js";
+import { WHOLE_COPIES } from "./survey.js";
 import { isFull, withRoom } from "./space.js";
 
 // Storing an asset's original copies (design §1.3, PX-16): placement by its
@@ -44,7 +45,7 @@ export async function handleStore(request: Request, env: Env, tenantId: string, 
   const by = about ? groupsFor(layout.policyOf(about.libraryId), about.facts, layout.pools, layout.conns, Date.now()) : { groups: roleGroups(layout.conns), spread: "provider" as const, lock: undefined, erasure: undefined };
   // It is cut into shards afterwards (shards.ts). Until then it is as safe as any
   // other photo: two whole copies, on connections that will have shards of it.
-  const groups = by.erasure && by.groups.length === 0 ? [{ from: layout.pools.get(by.erasure.pool)?.members ?? [], count: 2, pool: by.erasure.pool }] : by.groups;
+  const groups = by.erasure && by.groups.length === 0 ? [{ from: layout.pools.get(by.erasure.pool)?.members ?? [], count: WHOLE_COPIES, pool: by.erasure.pool }] : by.groups;
 
   // What is known of the connections changes as they answer: one that is full or
   // does not take the file is passed over, and its copy goes to the next, or to

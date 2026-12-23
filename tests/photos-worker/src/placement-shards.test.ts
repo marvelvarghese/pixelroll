@@ -104,7 +104,7 @@ describe("a photo kept as shards", () => {
     // Two providers are dead: nothing can be read from them or deleted there.
     const dead = [w.cons[1]!, w.cons[4]!];
     for (const c of dead) w.buckets.get(`${c.label}.test`)!.down = true;
-    const fresh = [await w.bucket("n1", "primary"), await w.bucket("n2", "primary")];
+    const fresh = [await w.bucket("n1", "primary", { separate: true }), await w.bucket("n2", "primary", { separate: true })];
     w.cons.push(...fresh);
     await w.call(`/storage/pools/${w.pool.id}`, "PATCH", { connectionIds: w.cons.map((c) => c.id) });
     for (const c of dead) await w.call(`/storage/connections/${c.id}/drain`, "POST");
@@ -292,4 +292,87 @@ it("rules for shards are checked, and a dry run says where they would go", async
   for (const [i, c] of w.cons.entries()) await w.patch(c, { failureDomain: { provider: i < 3 ? "x" : "y" } });
   const [p] = await data<StoragePolicy[]>(await w.call("/storage/policies"));
   expect(p!.warnings).toEqual([{ at: "rules[0].erasure", problem: "3 shards would be with one provider, and only 2 may be lost" }]);
+});
+
+describe("shards that cannot all be placed", () => {
+  const lose = async (w: World, id: string, table: "photos_replica" | "photos_shard", row: { id: string; connection_id: string; path: string }, name?: string) => {
+    w.buckets.get(`${name ?? w.nameOf(row.connection_id)}.test`)!.objects.delete(row.path);
+    await w.rows(`UPDATE ${table} SET state = 'missing' WHERE id = ? RETURNING id`, row.id);
+    await w.rows("INSERT INTO photos_repair (tenant_id, asset_id, library_id, risk, reason, updated_at) VALUES (?, ?, ?, 1, 'check', 0) ON CONFLICT DO UPDATE SET not_before = 0 RETURNING asset_id", w.tenantId, id, w.libraryId);
+  };
+  const again = (w: World) => w.patch(w.cons[0]!, { failureDomain: { location: crypto.randomUUID().slice(0, 8) } });
+  const good = (rows: { state: string }[]) => rows.filter((r) => r.state === "ok");
+
+  it("keep the photo whole on two connections, also when one of those is lost, and when one is emptied", async () => {
+    const w = await sharding(3, 4, 2);
+    const id = await w.photo();
+    await w.settle();
+    expect(good(await w.copies(id))).toHaveLength(2);
+    await lose(w, id, "photos_replica", (await w.copies(id))[0]!);
+    await again(w);
+    await w.settleFor(2);
+    expect(good(await w.copies(id))).toHaveLength(2);
+    const from = (await w.copies(id))[0]!.connection_id;
+    await w.call(`/storage/connections/${from}/drain`, "POST");
+    await w.settleFor(3);
+    const left = await w.copies(id);
+    expect(good(left)).toHaveLength(2);
+    expect(left.map((c) => c.connection_id)).not.toContain(from);
+    expect((await data<StorageConnectionDetail>(await w.call(`/storage/connections/${from}`))).copies).toBe(0);
+    // With room for all six, it is cut, and only then are the whole copies gone.
+    await w.patch(w.cons.find((c) => c.id === from)!, { state: "active" });
+    for (const n of ["x", "y", "z"]) w.cons.push(await w.bucket(n, "primary"));
+    await w.call(`/storage/pools/${w.pool.id}`, "PATCH", { connectionIds: w.cons.map((c) => c.id) });
+    await w.settleFor(8);
+    await whole(w, id);
+    expect(await w.copies(id)).toEqual([]);
+  });
+
+  it("are repaired while the whole copy the rule asks for has nowhere to go", async () => {
+    const w = await sharding(4, 2, 1);
+    const own = await w.bucket("own", "primary");
+    const pool = await data<StoragePool>(await w.call("/storage/pools", "POST", { name: "Own", connectionIds: [own.id] }));
+    await w.call(`/storage/policies/${w.policy.id}`, "PATCH", { rules: [{ ...w.rules[0]!, copies: [{ pool: pool.id, count: 1 }] }] });
+    const id = await w.photo();
+    await w.settle();
+    expect([(await w.copies(id)).length, (await w.shards(id)).length]).toEqual([1, 3]);
+    await lose(w, id, "photos_replica", (await w.copies(id))[0]!, "own");
+    await w.patch(own, { capBytes: 1 });
+    await w.settleFor(1);
+    await lose(w, id, "photos_shard", (await w.shards(id))[0]!);
+    await again(w);
+    await w.settleFor(8);
+    expect(good(await w.shards(id))).toHaveLength(3);
+    expect((await w.read(id))[0]).toBe(200);
+  });
+
+  it("are cut anew when the rule is changed to one that fits", async () => {
+    const w = await sharding(5, 4, 2);
+    const id = await w.photo();
+    await w.settle();
+    expect(good(await w.copies(id))).toHaveLength(2);
+    await w.call(`/storage/policies/${w.policy.id}`, "PATCH", { rules: [{ ...w.rules[0]!, erasure: { pool: w.pool.id, k: 3, m: 2 } }] });
+    await w.settleFor(8);
+    await whole(w, id, 5);
+    expect(await w.copies(id)).toEqual([]);
+    expect(await w.waiting()).toEqual([]);
+    expect((await w.read(id))[0]).toBe(200);
+  });
+
+  it("are counted when the write of one was cut off", async () => {
+    const w = await sharding(3, 2, 1);
+    await w.photo();
+    let cut = false;
+    w.hook.before = (_host, method, key) => {
+      if (method !== "PUT" || !key.includes("/shards/") || cut) return;
+      cut = true;
+      w.hook.after = () => {
+        w.hook.after = undefined;
+        throw new TypeError("cut");
+      };
+    };
+    await w.settleFor(3);
+    expect(cut).toBe(true);
+    for (const c of w.cons) expect((await w.connection(c.id)).usedBytes).toBe(w.on(c.label).reduce((n, k) => n + w.buckets.get(`${c.label}.test`)!.objects.get(k)!.body.byteLength, 0));
+  });
 });

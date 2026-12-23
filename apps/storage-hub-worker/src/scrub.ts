@@ -1,5 +1,5 @@
 import type { ScrubRun } from "@saas/contracts/placement";
-import { contextForTenant, controlScope, indexScope, newId, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { contextForTenant, controlScope, indexScope, newId, readableAssets, viewerOf, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { verifyCopy, type StorageAdapter } from "@saas/storage-adapters";
 import { audit, sayDamaged } from "./alerts.js";
 import { tenant, type Actor, type ConnectionRow } from "./connections.js";
@@ -228,8 +228,8 @@ export async function handleScrubs(request: Request, env: Env, org: string, acto
   return successResponse(wire((await c.first<RunRow>("storage_scrub_run", { id }))!, { connection_id: connection?.id ?? null, reason: "asked" }), requestId, 202);
 }
 
-/** A run with the copies it found, of photos in the libraries this person is in. */
-export async function handleScrub(env: Env, org: string, id: string, actor: Actor, libraries: (ctx: TenantContext) => Promise<string[]>, requestId: string): Promise<Response> {
+/** A run with the copies it found, of photos this person may see: someone's locked photo is theirs alone, even as an id in a list. */
+export async function handleScrub(env: Env, org: string, id: string, actor: Actor, requestId: string): Promise<Response> {
   const ctx = await tenant(env, org, actor.id, requestId);
   if (ctx instanceof Response) return ctx;
   const c = controlScope(env, ctx);
@@ -237,7 +237,7 @@ export async function handleScrub(env: Env, org: string, id: string, actor: Acto
   if (!run) return errorResponse("not_found", "No such run", 404, requestId);
   const scope = await c.first<{ connection_id: string | null; reason: string }>("storage_scrub_scope", { run_id: id });
   const found = await c.select<{ replica_id: string; connection_id: string; asset_id: string | null; state: "missing" | "damaged"; repaired_at: number | null }>("storage_scrub_finding", { run_id: id }, { orderBy: [["replica_id", "asc"]], limit: 1000 });
-  const seen = new Set((await indexScope(env, ctx).select<{ id: string }>("photos_asset", { id: { in: found.flatMap((f) => f.asset_id ?? []) }, library_id: { in: await libraries(ctx) } }, { columns: ["id"] })).map((a) => a.id));
+  const seen = new Set((await readableAssets<{ id: string }>(env, ctx, await viewerOf(env, ctx), found.flatMap((f) => f.asset_id ?? []))).map((a) => a.id));
   const findings = found.filter((f) => f.asset_id && seen.has(f.asset_id)).map((f) => ({ assetId: f.asset_id!, connectionId: f.connection_id, state: f.state, repairedAt: f.repaired_at === null ? null : iso(f.repaired_at) }));
   return successResponse({ ...wire(run, scope ?? undefined), findings }, requestId);
 }

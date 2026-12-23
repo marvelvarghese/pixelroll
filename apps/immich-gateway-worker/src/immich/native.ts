@@ -1,4 +1,4 @@
-import { controlScope, viewerOf } from "@saas/photos-db";
+import { controlScope, encryptedOf, viewerOf } from "@saas/photos-db";
 import type { AppUser } from "./auth.js";
 import type { ServerRequest } from "./surface.js";
 
@@ -31,10 +31,18 @@ export async function nativeJson<T>(r: ServerRequest, u: AppUser, path: string, 
   return body.data;
 }
 
+/** Every library on the server, whoever asks. Only for what says nothing about any one of them. */
+export async function librariesOn(r: ServerRequest): Promise<string[]> {
+  const on = (await controlScope(r.env, r.ctx).select<{ library_id: string }>("immich_server_library", { server_id: r.server.id }, { columns: ["library_id"] })).map((x) => x.library_id);
+  const sealed = await encryptedOf(r.env, r.ctx, on);
+  return on.filter((id) => !sealed.has(id));
+}
+
 /**
  * The server's libraries this person is a member of, the one uploads go to
  * first. Being let onto a server does not show anyone else's photos: the
- * native API would refuse them, and signing in gave each person a library.
+ * native API would refuse them, and signing in gave each person a library. Nor
+ * one that is encrypted, however it came to be here: the apps have no key.
  */
 export async function serverLibraries(r: ServerRequest, u: AppUser): Promise<string[]> {
   const c = controlScope(r.env, r.ctx);
@@ -45,5 +53,6 @@ export async function serverLibraries(r: ServerRequest, u: AppUser): Promise<str
   const role = (id: string) => viewer.libraries.get(id);
   // Uploads need a library they may add to; their own before one shared with them.
   const rank = (id: string) => ["owner", "editor", "viewer"].indexOf(role(id)!);
-  return on.map((x) => x.library_id).filter((id) => role(id)).sort((a, b) => rank(a) - rank(b));
+  const sealed = await encryptedOf(r.env, r.ctx, on.map((x) => x.library_id));
+  return on.map((x) => x.library_id).filter((id) => role(id) && !sealed.has(id)).sort((a, b) => rank(a) - rank(b));
 }

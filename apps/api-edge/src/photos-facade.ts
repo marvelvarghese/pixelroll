@@ -19,7 +19,7 @@ const SHARE_HEADERS = ["content-type", "range", "x-share-pass", "x-pixelroll-fil
 // What an upload says about its file (photos-api design §2), and a player's ranges.
 const FORWARDED_HEADERS = [
   "content-type", "traceparent", "idempotency-key", "range",
-  "x-pixelroll-filename", "x-pixelroll-taken-at", "x-pixelroll-device-id", "x-pixelroll-device-asset-id", "x-pixelroll-favourite", "x-pixelroll-live-video", "x-pixelroll-folder",
+  "x-pixelroll-filename", "x-pixelroll-taken-at", "x-pixelroll-device-id", "x-pixelroll-device-asset-id", "x-pixelroll-favourite", "x-pixelroll-live-video", "x-pixelroll-folder", "x-pixelroll-encryption",
 ];
 const ALLOWED_METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"];
 

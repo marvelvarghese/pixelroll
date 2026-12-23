@@ -19,8 +19,11 @@ export interface AssetFilter {
   visibility?: "timeline" | "archive" | "hidden" | "locked";
   /** Not the moving half of a live photo; always so for `locked`, where it is locked with its still. */
   shown?: boolean;
-  /** In the trash, or not (the default). */
-  trashed?: boolean;
+  /**
+   * In the trash, and not elsewhere: of these libraries, which are those the
+   * person may change, and their own photos in any. Left out: not in the trash.
+   */
+  trashed?: string[];
   favourite?: boolean;
   kinds?: string[];
   takenFrom?: number;
@@ -100,7 +103,7 @@ export class AssetQuery {
     if (f.visibility) parts.push(`a.visibility = ${p(f.visibility)}`);
     if (f.shown) parts.push("a.visibility <> 'hidden'");
     if (f.shown || f.visibility === "locked") parts.push(`(a.visibility <> 'locked' OR NOT EXISTS (SELECT 1 FROM photos_asset_media m WHERE m.tenant_id = ${p(this.ctx.tenantId)} AND m.motion_asset_id = a.id))`);
-    parts.push(f.trashed ? "a.trashed_at IS NOT NULL" : "a.trashed_at IS NULL");
+    parts.push(f.trashed ? `a.trashed_at IS NOT NULL AND (a.owner_id = ${p(f.userId)} OR a.library_id IN ${list(f.trashed)})` : "a.trashed_at IS NULL");
     if (f.favourite !== undefined) parts.push(`a.favourite = ${p(f.favourite ? 1 : 0)}`);
     if (f.kinds?.length) parts.push(`a.kind IN ${list(f.kinds)}`);
     if (f.takenFrom !== undefined) parts.push(`a.taken_at >= ${p(f.takenFrom)}`);

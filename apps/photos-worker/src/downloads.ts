@@ -59,12 +59,10 @@ export function split(all: Bundle[]): Bundle[][] {
 
 export const planOf = (archives: Bundle[][]) => archives.map((a) => ({ count: a.length, sizeBytes: a.reduce((n, b) => n + sizeOf(b), 0) }));
 
-/** An archive's ZIP. `named` false calls the files photo-001 and so on, for a link that shows no names. */
-export async function archive(env: Env, ctx: TenantContext, s: IndexScope, items: Bundle[], name: string, named: boolean, requestId: string): Promise<Response> {
-  const files = items.flatMap(({ row, clip }, i) => {
-    const plain = `photo-${String(i + 1).padStart(3, "0")}`;
-    const own = named ? row.original_name : null;
-    const still = own ?? `${named ? row.id : plain}${extensionOf(row.mime) || ".pxe"}`;
+/** An archive's ZIP: originals under their own names, so only for someone who may know what they say. */
+export async function archive(env: Env, ctx: TenantContext, s: IndexScope, items: Bundle[], name: string, requestId: string): Promise<Response> {
+  const files = items.flatMap(({ row, clip }) => {
+    const still = row.original_name ?? `${row.id}${extensionOf(row.mime) || ".pxe"}`;
     const stem = still.replace(/\.[^.]*$/, "");
     return [{ row, name: still }, ...(clip ? [{ row: clip, name: `${stem}${extensionOf(clip.mime)}` }] : [])];
   });
@@ -74,7 +72,7 @@ export async function archive(env: Env, ctx: TenantContext, s: IndexScope, items
   const body = zipStream(
     files.map(({ row }, i) => ({
       name: names[i]!,
-      at: row.taken_at + (named && row.tz ? (offsetMinutes(row.tz) ?? 0) * 60_000 : 0),
+      at: row.taken_at + (row.tz ? (offsetMinutes(row.tz) ?? 0) * 60_000 : 0),
       open: async () => {
         const from = sources.get(row.id)!;
         return from.replicas.length || from.shards ? ((await readFirst(env.STORAGE_HUB_WORKER!, ctx.tenantId, from, requestId)).body as ReadableStream<Uint8Array> | null) : null;
@@ -133,5 +131,5 @@ export async function handleArchive(request: Request, env: Env, org: string, act
   const parts = split(await bundles(o.s, rows));
   if (parts.length > 1) return errorResponse("payload_too_large", "More than one archive holds; ask downloads:plan how to split it", 413, requestId);
   const name = typeof b.name === "string" ? b.name.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]/g, "").trim().slice(0, 100) : "";
-  return archive(env, o.ctx, o.s, parts[0]!, name || "PixelRoll", true, requestId);
+  return archive(env, o.ctx, o.s, parts[0]!, name || "PixelRoll", requestId);
 }

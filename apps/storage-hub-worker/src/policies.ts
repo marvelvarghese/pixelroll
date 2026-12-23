@@ -18,6 +18,7 @@ import { groupsFor, layoutOf, parsePolicy, warnings, type Layout, type PolicyRul
 //   GET|POST            …/storage/policies
 //   GET|PATCH|DELETE    …/storage/policies/{plc}
 //   POST                …/storage/policies/{plc}:dry-run   {rules?, libraryId?, sample?}
+//   POST                …/storage/policies:dry-run         {rules, libraryId?, sample?}, before there is one
 //
 // A change is written over the old rules, with a higher version. Photos already
 // stored are looked at again: copies a rule now asks for are made; copies it no
@@ -26,6 +27,7 @@ import { groupsFor, layoutOf, parsePolicy, warnings, type Layout, type PolicyRul
 export const POLICIES_RE = /^\/v1\/organizations\/([^/]+)\/storage\/policies$/;
 export const POLICY_RE = /^\/v1\/organizations\/([^/]+)\/storage\/policies\/(plc_[0-9A-HJKMNP-TV-Z]{26})$/;
 export const POLICY_DRY_RUN_RE = /^\/v1\/organizations\/([^/]+)\/storage\/policies\/(plc_[0-9A-HJKMNP-TV-Z]{26}):dry-run$/;
+export const NEW_POLICY_DRY_RUN_RE = /^\/v1\/organizations\/([^/]+)\/storage\/policies:dry-run$/;
 const MAX_POLICIES = 50;
 const SAMPLE = 100;
 
@@ -154,15 +156,15 @@ export async function handlePolicy(request: Request, env: Env, org: string, id: 
  * or with other rules. It names photos, so it looks only at libraries the person
  * asking is a member of: running the workspace's storage does not open them.
  */
-export async function handlePolicyDryRun(request: Request, env: Env, org: string, id: string, actor: Actor, requestId: string): Promise<Response> {
+export async function handlePolicyDryRun(request: Request, env: Env, org: string, id: string | null, actor: Actor, requestId: string): Promise<Response> {
   const ctx = await tenant(env, org, actor.id, requestId);
   if (ctx instanceof Response) return ctx;
   const layout = await layoutOf(env, ctx);
-  const saved = layout.policies.get(id);
-  if (!saved) return errorResponse("not_found", "No such policy", 404, requestId);
+  const saved = id === null ? null : layout.policies.get(id);
+  if (saved === undefined) return errorResponse("not_found", "No such policy", 404, requestId);
   const b = await bodyOf(request);
   let policy = saved;
-  if (b.rules !== undefined) {
+  if (b.rules !== undefined || !policy) {
     const read = parsePolicy({ rules: b.rules }, layout.pools);
     if ("problems" in read) return invalidRules(read.problems, requestId);
     policy = read.policy;

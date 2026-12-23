@@ -3,6 +3,11 @@ import type { StoragePool } from "@saas/contracts/placement";
 import { decryptFile, newFileId, newLibraryKey, openMetadata, openWithPassphrase, openWithRecoveryKey, PixelRoll, encryptFile, type LibraryKey } from "@saas/sdk";
 import { route } from "@photos-worker/router";
 import { route as immich } from "@immich-gateway-worker/router";
+import { handlePhotosRoute } from "@api-edge/photos-facade";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { data, errorCode, ORG, OTHER_ORG, pass, restoreGlobals } from "./hub-world";
 import { placementWorld } from "./placement-world";
 
@@ -229,10 +234,12 @@ describe("what the server cannot do for it", () => {
     const open = await w.photo();
     expect(await errorCode(await w.photos("/shared-links", { method: "POST", body: JSON.stringify({ assetIds: [open, asset.id] }) }))).toEqual([409, "encrypted"]);
     const album = await w.post<{ id: string }>("/albums", { name: "Both", assetIds: [open, asset.id] });
-    const link = await w.post<SharedLink & { key: string }>("/shared-links", { albumId: album.id, allowUpload: true, allowDownload: true });
+    const link = await w.post<SharedLink & { key: string }>("/shared-links", { albumId: album.id, allowUpload: true, allowDownload: true, showMetadata: true });
     const visit = (path: string, init: RequestInit = {}) => route(new Request(`https://p/v1/public/photos/shares/${link.key}${path}`, init), w.env as never);
     expect((await data<{ id: string }[]>(await visit("/assets"))).map((a) => a.id)).toEqual([open]);
     expect((await visit(`/assets/${asset.id}/original`)).status).toBe(404);
+    // Nor that there is another.
+    expect(await data<unknown>(await visit(""))).toMatchObject({ assetCount: 1, coverAssetId: open });
     // What a visitor adds goes to a library that can take it.
     expect((await visit("/assets", { method: "POST", body: photo(9), headers: { "content-type": "image/jpeg" } })).status).toBe(201);
     expect((await w.rows<{ library_id: string }>("SELECT library_id FROM photos_asset WHERE mime = 'image/jpeg'")).every((r) => r.library_id === w.libraryId)).toBe(true);
@@ -284,4 +291,100 @@ it("a library is its people's: who is not in it does not get its wrapped key, no
   expect(((await w.json<{ libraries: PhotosLibrary[] }>("/tenants/current")).libraries.map((l) => l.name))[0]).toBe("Photos");
   const seen = await w.json<PhotoAsset[]>("/trash");
   expect(seen).toEqual([]);
+});
+
+describe("on the way in", () => {
+  it("an encrypted photo gets through the public API, whose edge passes on only what it knows", async () => {
+    const w = await world();
+    const { key, lib } = await w.library();
+    const caches = (globalThis as { caches?: unknown }).caches;
+    (globalThis as { caches?: unknown }).caches = { default: { match: async () => undefined, put: async () => undefined } };
+    try {
+      const env = {
+        ...w.env,
+        PHOTOS_WORKER: { fetch: (u: string, i: RequestInit) => route(new Request(u, { ...i, duplex: "half" } as RequestInit), w.env as never) },
+        IDENTITY_WORKER: { fetch: async () => Response.json({ data: { actor: { actorId: "usr_owner", actorType: "user" }, user: { id: "usr_owner", email: "o@example.com" } } }) },
+      };
+      const app = new PixelRoll({ baseUrl: "https://api.test", auth: { kind: "bearer", token: "sps_ses_x" }, fetch: (async (u: string, i: RequestInit) => handlePhotosRoute(new Request(u, i), env as never, "req_1", new URL(u).pathname)) as unknown as typeof fetch }).photos;
+      const { asset } = await app.uploadEncrypted(ORG, lib.id, key, photo());
+      expect(asset.encrypted).toMatchObject({ keyId: key.keyId });
+    } finally {
+      (globalThis as { caches?: unknown }).caches = caches;
+    }
+  });
+
+  it("the Immich apps are given a library they can read, never the encrypted one", async () => {
+    const w = await world();
+    const gateway = (path: string, body: unknown, who = "usr_owner") => immich(new Request(`https://immich-gateway.internal/v1/organizations/${ORG}${path}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", "x-actor-subject-id": who, "x-actor-subject-type": "user", "x-actor-email": `${who}@example.com` } }), { ...w.env, PUBLIC_GATEWAY_URL: "https://gw.test" } as never);
+    await w.photos("/tenants/current", { actor: "usr_admin" });
+    const server = await data<{ id: string }>(await gateway("/immich-servers", { name: "Home" }, "usr_admin"));
+    // Their only library, which they had encrypted before they signed in.
+    const key = await newLibraryKey();
+    expect((await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify(await key.wrap(WORDS)) })).status).toBe(201);
+    expect((await gateway(`/immich-servers/${server.id}/app-passwords`, { label: "phone" })).status).toBe(201);
+    const on = (await (w.env.DB_CONTROL as D1Database).prepare("SELECT l.library_id, m.user_id FROM immich_server_library l JOIN photos_library_member m ON m.library_id = l.library_id WHERE m.user_id = 'usr_owner'").all<{ library_id: string }>()).results;
+    expect(on).toHaveLength(1);
+    expect(on[0]!.library_id).not.toBe(w.libraryId);
+  });
+
+  it("a plain photo that was left in one is taken out by the daily sweep, and the encrypted ones stay", async () => {
+    const w = await world();
+    const plain = await w.photo();
+    const { key, lib } = await w.library();
+    const { asset } = await w.mine.uploadEncrypted(ORG, lib.id, key, photo());
+    await w.settle();
+    // As it is when the Worker stops between storing it and seeing that the library was encrypted.
+    await w.rows("UPDATE photos_asset SET library_id = ? WHERE id = ? RETURNING id", lib.id, plain);
+    const { sweepUnencrypted } = await import("@photos-worker/encryption");
+    expect(await sweepUnencrypted(w.env as never)).toBe(1);
+    expect(await w.rows("SELECT id FROM photos_asset")).toEqual([{ id: asset.id }]);
+    await w.settle();
+    expect(w.on("a").filter((k) => k.includes(plain))).toEqual([]);
+    expect(await sweepUnencrypted(w.env as never)).toBe(0);
+  });
+
+  it("AI and encryption are not on together", async () => {
+    const w = await world();
+    const { lib } = await w.library();
+    expect(await errorCode(await w.photos(`/libraries/${lib.id}/ai`, { method: "PUT", body: JSON.stringify({ optedIn: true }) }))).toEqual([409, "encrypted"]);
+    await (w.env.DB_CONTROL as D1Database).prepare(`UPDATE photos_library SET ai_optin = '{"optedIn":true}' WHERE id = ?`).bind(w.libraryId).run();
+    expect(await errorCode(await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: JSON.stringify(await (await newLibraryKey()).wrap(WORDS)) }))).toEqual([409, "conflict"]);
+  });
+});
+
+it("the recovery key and the files are enough, also for photos kept in pieces, and a piece too few is said", async () => {
+  const w = await world();
+  const { key, lib } = await w.library();
+  const third = await w.bucket("c", "backup");
+  const pool = await data<StoragePool>(await w.call("/storage/pools", "POST", { name: "All", connectionIds: [...w.cons, third].map((c) => c.id) }));
+  await w.call("/storage/policies", "POST", { name: "S", isDefault: true, rules: [{ match: { any: true }, copies: [], erasure: { pool: pool.id, k: 2, m: 1 } }] });
+  const ids = [await w.mine.uploadEncrypted(ORG, lib.id, key, photo(1), { stills: [still("thumbnail")] }), await w.mine.uploadEncrypted(ORG, lib.id, key, photo(2))].map((u) => u.asset.id);
+  await w.settle();
+  expect(await w.copies(ids[0]!)).toEqual([]);
+  const dir = mkdtempSync(join(tmpdir(), "pxe-shards-"));
+  try {
+    const download = (names: string[], to: string) => {
+      for (const n of names) {
+        for (const [k, o] of w.buckets.get(`${n}.test`)!.objects) {
+          mkdirSync(dirname(join(dir, to, n, k)), { recursive: true });
+          writeFileSync(join(dir, to, n, k), o.body);
+        }
+      }
+    };
+    const kit = await key.recoveryKey();
+    const run = (from: string, to: string) => spawnSync(process.execPath, [join(process.cwd(), "../../packages/sdk/decrypt-photos.mjs"), join(dir, from), join(dir, to)], { input: `${kit}\n`, encoding: "utf8" });
+    // Two of the three services are enough.
+    download(["b", "c"], "two");
+    const r = run("two", "out");
+    expect([r.status, r.stdout.trim()]).toEqual([0, "2 photos decrypted."]);
+    for (const [i, id] of ids.entries()) expect(new Uint8Array(readFileSync(join(dir, "out", `${id}.jpg`)))).toEqual(new Uint8Array(await photo(i + 1).arrayBuffer()));
+    download(["a"], "one");
+    const one = run("one", "none");
+    expect([one.status, one.stdout.trim(), readdirSync(join(dir, "none"))]).toEqual([1, "0 photos decrypted, 2 not.", []]);
+    expect(one.stderr).toContain("needs 2 of them; there are 1");
+    mkdirSync(join(dir, "empty"));
+    expect(run("empty", "nothing").status).toBe(1);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });

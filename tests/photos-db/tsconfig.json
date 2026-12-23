@@ -13,6 +13,9 @@
     "declarationMap": false,
     "baseUrl": ".",
     "paths": {
+      "@saas/contracts/*": [
+        "../../packages/contracts/src/*.ts"
+      ],
       "@saas/photos-db": [
         "../../packages/photos-db/src/index.ts"
       ],

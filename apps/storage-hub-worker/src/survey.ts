@@ -5,7 +5,7 @@ import type { Env } from "./env.js";
 import { ASSET_COLUMNS, factsOf, type AssetRow } from "./facts.js";
 import { canTake, evaluate, groupsFor, rank, planShards, riskOf, ruleFor, watches, withShards, type ErasureRule, type LockRule, type ShardPlan, type CopyGroup, type Evaluation, type HeldCopy, type Layout, type Spread } from "./placement.js";
 
-import { heldShards, SHARD_COLUMNS, type ErasureRow, type ShardRow } from "./shards.js";
+import { goingShard, heldShards, SHARD_COLUMNS, type ErasureRow, type ShardRow } from "./shards.js";
 
 // Looking at photos: which copies each has, against those it should have
 // (packages/placement, `evaluate`), and what that means for the repair queue
@@ -51,6 +51,9 @@ export interface Look {
   remake: boolean;
 }
 
+/** Of a photo that is to be kept as shards alone, until it is. */
+export const WHOLE_COPIES = 2;
+
 export interface Shards {
   rows: ShardRow[];
   /** How it is cut; null: not yet. */
@@ -61,6 +64,10 @@ export interface Shards {
   wanted: boolean;
   /** And for no whole copy beside them. */
   alone: boolean;
+  /** There are too few connections for all of them: until there are more, the photo is kept whole as it was when it was added. */
+  unfit: boolean;
+  /** Where its whole copies belong. */
+  groups: CopyGroup[];
   plan: ShardPlan;
   /** Shards to take away: another holds the same one, or the photo is kept whole now. */
   extra: ShardRow[];
@@ -91,7 +98,7 @@ export function reasonOf(l: Look): RepairReason | null {
   if (l.shards) {
     const { plan, extra, rows } = l.shards;
     if (l.shards.wanted && plan.missing.length) return plan.missing.every((m) => m.target === null) ? (plan.missing[0]!.reason ?? "no_connection") : "shards_wanted";
-    if (extra.length || rows.some((r) => r.state === "draining")) return "shards_wanted";
+    if (extra.length || rows.some(goingShard)) return "shards_wanted";
   }
   if (l.lock) return "lock_wanted";
   if (l.moves.length || removable(l.original).length || l.original.leaving.length) return "copy_moving";
@@ -121,14 +128,23 @@ function madeGroups(layout: Layout, asset: AssetRow, albums: readonly string[], 
   return { groups: beside.length ? [{ from: beside, count: beside.length }] : [], spread: null };
 }
 
-function shardsOf(layout: Layout, asset: AssetRow, by: { erasure?: ErasureRule; groups: CopyGroup[]; spread: Spread }, rows: ShardRow[], cut: ErasureRow | null): Shards | null {
+function shardsOf(layout: Layout, asset: AssetRow, by: { erasure?: ErasureRule; groups: CopyGroup[]; spread: Spread }, rows: ShardRow[], cut: ErasureRow | null, whole: number): Shards | null {
   if (!by.erasure && rows.length === 0) return null;
+  const other = cut !== null && by.erasure !== undefined && (cut.k !== by.erasure.k || cut.m !== by.erasure.m);
   // One that was cut stays as it was cut.
-  const { k, m } = cut ?? by.erasure ?? { k: 2, m: 1 };
+  const { k, m } = (other && rows.length === 0 ? null : cut) ?? by.erasure ?? { k: 2, m: 1 };
   const pool = by.erasure ? layout.pools.get(by.erasure.pool) : undefined;
   const plan = planShards(asset.id, shardBytes({ k, sizeBytes: asset.size_bytes }), k + m, heldShards(rows), layout.conns, pool ?? { members: [] }, by.spread);
-  const wanted = by.erasure !== undefined;
-  return { rows, cut, k, m, wanted, alone: wanted && by.groups.length === 0, plan, extra: wanted ? rows.filter((r) => plan.extra.includes(r.id)) : [] };
+  // Not all of its shards have a place, and it is whole still.
+  const stuck = by.erasure !== undefined && whole > 0 && plan.missing.some((x) => x.target === null);
+  // Cut in a way that does not fit, under rules that say another now: it is kept whole while its shards go, and is then cut anew.
+  const wanted = by.erasure !== undefined && !(stuck && other && rows.length > 0);
+  const alone = by.erasure !== undefined && by.groups.length === 0;
+  return {
+    rows, cut, k, m, wanted, alone: wanted && alone && !stuck, unfit: wanted && stuck, plan, // While it rests on its whole copies, a shard with nowhere to move to need not keep a connection from being emptied.
+    extra: wanted ? rows.filter((r) => plan.extra.includes(r.id) || (stuck && !goingShard(r) && layout.conns.some((c) => c.id === r.connection_id && c.state === "draining"))) : [],
+    groups: alone && stuck ? [{ from: pool?.members ?? [], count: WHOLE_COPIES, pool: by.erasure!.pool }] : by.groups,
+  };
 }
 
 /**
@@ -169,18 +185,19 @@ export async function look(env: Env, ctx: TenantContext, layout: Layout, assets:
     const by = groupsFor(layout.policyOf(asset.library_id), factsOf(asset, albums(asset.id)), layout.pools, layout.conns, now);
     const copies = originals.filter((r) => r.asset_id === asset.id);
     const mine = moves.filter((m) => m.asset_id === asset.id && copies.some((c) => c.id === m.replica_id)).map((m) => ({ replicaId: m.replica_id, to: m.to_connection_id, rebalanceId: m.rebalance_id }));
-    const original: Item = { derivative: null, copies, groups: by.groups, spread: by.spread, e: evaluate(asset.id, asset.size_bytes, held(copies, new Set(mine.map((m) => m.replicaId))), layout.conns, by.groups, by.spread, now), leaving: copies.filter((c) => c.state === "draining") };
-    const sharded = shardsOf(layout, asset, by, shards.filter((r) => r.asset_id === asset.id), cuts.find((c) => c.asset_id === asset.id) ?? null);
+    const sharded = shardsOf(layout, asset, by, shards.filter((r) => r.asset_id === asset.id), cuts.find((c) => c.asset_id === asset.id) ?? null, copies.filter((c) => c.state === "ok" && layout.conns.some((x) => x.id === c.connection_id)).length);
+    const groups = sharded?.groups ?? by.groups;
+    const original: Item = { derivative: null, copies, groups, spread: by.spread, e: evaluate(asset.id, asset.size_bytes, held(copies, new Set(mine.map((m) => m.replicaId))), layout.conns, groups, by.spread, now), leaving: copies.filter((c) => c.state === "draining" || c.state === "trashed") };
     if (sharded) {
-      original.e = withShards(original.e, held(copies), layout.conns, { k: sharded.k, plan: sharded.plan, wanted: sharded.wanted, wholeToo: !sharded.alone }, now);
+      original.e = withShards(original.e, held(copies), layout.conns, { k: sharded.k, plan: sharded.plan, wanted: sharded.wanted, wholeToo: !sharded.alone, unfit: sharded.unfit }, now);
       // Kept whole again: they go when all of its copies are there.
-      if (!sharded.wanted && original.e.missing.length === 0 && original.e.held > (sharded.plan.readable >= sharded.k ? 1 : 0)) sharded.extra = sharded.rows.filter((r) => r.state !== "draining");
+      if (!sharded.wanted && original.e.missing.length === 0 && original.e.held > (sharded.plan.readable >= sharded.k ? 1 : 0)) sharded.extra = sharded.rows.filter((r) => !goingShard(r));
     }
     const theirs = derived.filter((d) => d.asset_id === asset.id && files.some((f) => f.derivative_id === d.id));
     const made = theirs.map((d): Item => {
       const rows = files.filter((f) => f.derivative_id === d.id);
       const m = madeGroups(layout, asset, albums(asset.id), original, rows, by.erasure, now);
-      return { derivative: { id: d.id, kind: d.kind, mime: d.mime ?? "application/octet-stream" }, copies: rows, groups: m.groups, spread: m.spread, e: evaluate(asset.id, rows[0]!.size_bytes, held(rows), layout.conns, m.groups, m.spread, now), leaving: rows.filter((c) => c.state === "draining") };
+      return { derivative: { id: d.id, kind: d.kind, mime: d.mime ?? "application/octet-stream" }, copies: rows, groups: m.groups, spread: m.spread, e: evaluate(asset.id, rows[0]!.size_bytes, held(rows), layout.conns, m.groups, m.spread, now), leaving: rows.filter((c) => c.state === "draining" || c.state === "trashed") };
     });
     return { asset, original, lock: toLock(layout, asset.id, copies, by.lock), shards: sharded, moves: mine, made: made.filter((x) => x.e.state !== "lost"), remake: made.some((x) => x.e.state === "lost") && original.e.state !== "lost" };
   });
@@ -189,7 +206,8 @@ export async function look(env: Env, ctx: TenantContext, layout: Layout, assets:
 /**
  * Writes down what was seen: who is in the queue, who is out of it, and each
  * photo's state. `fresh` also ends any waiting: what a photo waited for may be
- * what changed.
+ * what changed. `now` is from before the photos were read: a photo that was put
+ * in the queue since then stays there, whatever it looked like.
  */
 export async function note(s: IndexScope, looks: Look[], now: number, opts: { fresh?: boolean; gone?: string[] } = {}): Promise<void> {
   const rows: Record<string, string | number>[] = [];
@@ -204,7 +222,7 @@ export async function note(s: IndexScope, looks: Look[], now: number, opts: { fr
   }
   const statements = [
     ...(rows.length ? [s.upsertManyStatement("photos_repair", ["asset_id"], rows)] : []),
-    ...(fine.length ? [s.deleteStatement("photos_repair", { asset_id: { in: fine } })] : []),
+    ...(fine.length ? [s.deleteStatement("photos_repair", { asset_id: { in: fine }, updated_at: { lte: now } })] : []),
     ...[...states].map(([state, ids]) => s.updateStatement("photos_asset", { id: { in: ids } }, { replica_state: state })),
   ];
   if (statements.length) await s.atomically(statements);

@@ -115,7 +115,7 @@ describe("asset pipeline", () => {
     expect(await s.first("photos_asset_media", { asset_id: assetId })).toMatchObject({ still: "icon", reason: "unavailable", playback: "original" });
   });
 
-  it("runs load, metadata, stills and commit as durable steps", async () => {
+  it("runs load, metadata, stills, commit and ai as durable steps", async () => {
     const { env, assetId, tenantId } = await seed();
     const steps: string[] = [];
     const wf = new AssetPipeline({} as never, env as never);
@@ -123,7 +123,7 @@ describe("asset pipeline", () => {
       { payload: { tenantId, assetId }, timestamp: new Date(), instanceId: "i1" } as never,
       { do: async (name: string, a: unknown, b?: unknown) => (steps.push(name), (typeof a === "function" ? a : b) as () => Promise<unknown>)() } as never,
     );
-    expect(steps).toEqual(["load", "metadata", "stills", "commit"]);
+    expect(steps).toEqual(["load", "metadata", "stills", "commit", "ai"]);
     expect(out).toMatchObject({ assetId, derivatives: 2 });
   });
 });

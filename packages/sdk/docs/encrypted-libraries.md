@@ -17,7 +17,7 @@ The recovery key is the library's key itself. Whoever finds the paper can read e
 |---|---|
 | the passphrase | open the library on any device |
 | the recovery key | open the library on any device, and give it a new passphrase |
-| the recovery key and the files, but no PixelRoll | read every photo with `decrypt-photos.mjs`, which needs only Node |
+| the recovery key and the files, but no PixelRoll | read every photo with `decrypt-photos.mjs`, which needs only Node. Download everything in PixelRoll's folder on each service, `.photos/` too: photos that are kept in pieces are there, and the script puts them together |
 | neither | nothing |
 
 A forgotten passphrase is therefore no loss while the recovery key is there. A new passphrase does not change the recovery key, and changes no file.
@@ -36,7 +36,7 @@ What it does not know: the picture, its name, its file type, the camera, the pla
 - Replacing a photo's file. Add the new one and delete the old.
 - Encrypting a library that has photos already: they would still be readable on your storage. Make a new library and move them.
 
-Someone else in the library needs its passphrase from you. Taking them out of the library does not take back what they know: they could still read files they can get at on the storage.
+Someone else in the library needs its passphrase from you. Taking them out of the library does not take back what they know: they could still read files they can get at on the storage. A new passphrase does not shut them out either, if they kept the old one and what the server gave them with it: it wraps the same key.
 
 ## How it is made
 
@@ -44,4 +44,12 @@ Someone else in the library needs its passphrase from you. Taking them out of th
 - Files are Tink's streaming AEAD, `AES256_GCM_HKDF_1MB`, after a header of 40 bytes that is authenticated with them. A changed, swapped or shortened file is refused, and a video can be read from the middle.
 - The server takes nothing into an encrypted library that has not that header and exactly the size it should have, and refuses a request that holds a passphrase or a bare key.
 
-A server that wanted to cheat could still withhold photos, or show an old one for a date. And an app that was itself tampered with could give the key away: the encryption is as trustworthy as the app that does it.
+## What a server that cheats could still do
+
+The files cannot be read or changed by it. But:
+
+- It could say that the library is **not encrypted**, so that an app sends the next photo as it is. An app must remember on the device that a library is encrypted, and never upload to it any other way, whatever the server says.
+- It could give out **another library's key** in place of this one's, if both have the same passphrase; the other library's members could then read new photos. Remember the `keyId` on the device and give it to `openWithPassphrase`, and use a passphrase for one library only.
+- It could withhold photos, or show an old one for a date.
+
+And an app that was itself tampered with could give the key away: the encryption is as trustworthy as the app that does it.

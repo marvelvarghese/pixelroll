@@ -70,13 +70,13 @@ export function planShards(assetId: string, bytes: number, total: number, held: 
 export const lossesLeft = (whole: number, readable: number, k: number): number => whole + Math.max(0, readable - k + 1);
 
 /** What a photo's copies come to, when it has shards or should have them. */
-export function withShards(e: Evaluation, copies: HeldCopy[], conns: PlacementConnection[], s: { k: number; plan: ShardPlan; /** Its rule asks for them. */ wanted: boolean; /** The rule asks for whole copies too. */ wholeToo: boolean }, now = Date.now()): Evaluation {
+export function withShards(e: Evaluation, copies: HeldCopy[], conns: PlacementConnection[], s: { k: number; plan: ShardPlan; /** Its rule asks for them. */ wanted: boolean; /** It is to have whole copies too. */ wholeToo: boolean; /** Not all of its shards have a place, so it rests on its whole copies. */ unfit?: boolean }, now = Date.now()): Evaluation {
   const byId = new Map(conns.map((c) => [c.id, c]));
   const whole = copies.filter((c) => c.state === "ok" && byId.has(c.connectionId) && byId.get(c.connectionId)!.state !== "removed").length;
   const complete = s.wanted ? s.plan.missing.length === 0 : true;
   const alone = s.wanted && !s.wholeToo;
   const missing = alone ? [] : e.missing;
-  const extra = alone ? (complete ? copies.filter((c) => c.state === "bad" || !c.lockedUntil || c.lockedUntil <= now || byId.get(c.connectionId)?.state === "draining").map((c) => ({ copyId: c.id, connectionId: c.connectionId, why: "sharded" as const })) : []) : complete ? e.extra : [];
+  const extra = alone ? (complete ? copies.filter((c) => c.state === "bad" || !c.lockedUntil || c.lockedUntil <= now || byId.get(c.connectionId)?.state === "draining").map((c) => ({ copyId: c.id, connectionId: c.connectionId, why: "sharded" as const })) : []) : complete ? e.extra : s.unfit ? e.extra.filter((x) => x.why === "draining" || x.why === "bad") : [];
   const left = lossesLeft(whole, s.plan.readable, s.k);
   const done = complete && missing.length === 0;
   return {

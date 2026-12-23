@@ -47,6 +47,8 @@ export interface MediaMetadata {
 
   /** The camera's wall clock when it was taken: "YYYY-MM-DDTHH:MM:SS". */
   dateTimeOriginal?: string;
+  /** Milliseconds past that second, where the camera says. */
+  subSecond?: number;
   /** "+05:30": written by the camera, or worked out from its GPS clock. */
   offsetTimeOriginal?: string;
   /** Epoch ms. Without an offset the wall clock is read as UTC. */

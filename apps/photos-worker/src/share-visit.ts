@@ -1,14 +1,15 @@
 import type { SharedAsset, SharedView } from "@saas/contracts/photos";
-import { Albums, contextForTenant, controlScope, editableAssets, indexScope, sharedLinkByKey, takeLinkTry, takeLinkUpload, viewerOf, type AlbumRow, type IndexScope, type SharedLinkRow, type TenantContext } from "@saas/photos-db";
+import { encryptedOf, Albums, contextForTenant, controlScope, editableAssets, indexScope, sharedLinkByKey, takeLinkTry, takeLinkUpload, viewerOf, type AlbumRow, type IndexScope, type SharedLinkRow, type TenantContext } from "@saas/photos-db";
 import { isMember } from "./access.js";
 import { assetViews, type AssetPart, type AssetRow } from "./assets.js";
 import { albumAssetId, change } from "./changes.js";
 import { albumPhotos, archive, bundles, planOf, split } from "./downloads.js";
-import { encryptedAssets, encryptedLibraries } from "./encryption.js";
+import { encryptedAssets } from "./encryption.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { assetFile } from "./library.js";
-import { badCursor, bodyOf, cursorAfter, iso, pageResponse, readCursor } from "./open.js";
+import { mediaOf } from "./media.js";
+import { ASSET_ID_RE, badCursor, bodyOf, iso, pageResponse } from "./open.js";
 import { askKeeper, recheckInAlbum } from "./placement.js";
 import { KEY_RE, newPass, sha256Hex, validPass, verifyPassword } from "./passwords.js";
 import { storeAsset } from "./store-asset.js";
@@ -28,7 +29,9 @@ import { storeAsset } from "./store-asset.js";
 // expired, its maker must still belong to the workspace and still own the
 // album (or be able to share the photos), and each photo must be in it, not in
 // the trash and not locked. A visitor learns only what the link shares: no
-// names, dates or places unless it shows them, and never who owns what.
+// names, dates or places unless it shows them, and never who owns what. An
+// original says all of that itself, so where details are not shown no byte of
+// one leaves: not as a download, not as a video to play.
 
 const KEY = "\\/v1\\/public\\/photos\\/shares\\/([^/:]{1,64})";
 export const VISIT_RE = new RegExp(`^${KEY}$`);
@@ -105,19 +108,41 @@ async function shared(v: Visit, ids?: string[]): Promise<AssetRow[]> {
   return (await readable(v, rows)).filter((r) => r.trashed_at === null && r.visibility !== "locked").sort((a, b) => b.taken_at - a.taken_at || (a.id < b.id ? 1 : -1));
 }
 
+/** Names, dates, and what the files say of themselves. */
+const details = (v: Visit): boolean => v.link.show_metadata === 1;
+const downloads = (v: Visit): boolean => details(v) && v.link.allow_download === 1;
+
+/** Of these photos and videos, those whose video there is a made copy of. */
+async function madeVideos(v: Visit, rows: AssetRow[]): Promise<Set<string>> {
+  const media = await mediaOf(v.s, rows.map((r) => r.id));
+  const of = new Map(rows.map((r) => [media.get(r.id)?.motion_asset_id ?? r.id, r.id]));
+  const made = of.size ? await v.s.select<{ asset_id: string }>("photos_derivative", { asset_id: { in: [...of.keys()] }, kind: "video_preview" }, { columns: ["asset_id"] }) : [];
+  return new Set(made.map((d) => of.get(d.asset_id)!));
+}
+
 async function wire(v: Visit, rows: AssetRow[]): Promise<SharedAsset[]> {
-  const words = v.link.show_metadata === 1;
+  const words = details(v);
+  const plays = words ? null : await madeVideos(v, rows);
   return (await assetViews(v.s, rows)).map((a) => ({
-    id: a.id, kind: a.kind, width: a.width, height: a.height, durationMs: a.durationMs, thumbnail: a.thumbnail, playback: a.playback, motion: a.motion,
-    ...(v.link.allow_download === 1 ? { mime: a.mime, sizeBytes: a.sizeBytes } : {}),
+    id: a.id, kind: a.kind, width: a.width, height: a.height, durationMs: a.durationMs, thumbnail: a.thumbnail, playback: plays && !plays.has(a.id) ? null : a.playback, motion: a.motion && (!plays || plays.has(a.id)),
+    ...(downloads(v) ? { mime: a.mime, sizeBytes: a.sizeBytes } : {}),
     ...(words ? { name: a.originalName, takenAt: a.takenAt } : {}),
   }));
 }
 
+/** How many photos a visitor finds in the album, and the one on its cover: of those they can see. */
+async function albumFace(v: Visit, album: NonNullable<Visit["album"]>): Promise<{ n: number; cover: string | null }> {
+  if ((await controlScope(v.env, v.ctx).count("photos_library_encryption")) === 0) return { n: album.n, cover: album.chosen ?? album.newest };
+  const rows = await readable(v, await albumPhotos(v.env, v.ctx, album));
+  const newest = [...rows].sort((a, b) => b.taken_at - a.taken_at)[0];
+  return { n: rows.length, cover: rows.some((r) => r.id === album.chosen) ? album.chosen : (newest?.id ?? null) };
+}
+
 async function view(v: Visit): Promise<Response> {
+  const face = v.album && (await albumFace(v, v.album));
   const data: SharedView = {
-    kind: v.link.kind, title: v.album?.name ?? null, description: v.link.description ?? (v.album?.description || null), assetCount: v.album ? v.album.n : (await shared(v)).length,
-    coverAssetId: v.album ? (v.album.chosen ?? v.album.newest) : null, allowUpload: v.link.allow_upload === 1, allowDownload: v.link.allow_download === 1, showMetadata: v.link.show_metadata === 1,
+    kind: v.link.kind, title: v.album?.name ?? null, description: v.link.description ?? (v.album?.description || null), assetCount: face ? face.n : (await shared(v)).length,
+    coverAssetId: face ? face.cover : null, allowUpload: v.link.allow_upload === 1, allowDownload: downloads(v), showMetadata: details(v),
     expiresAt: v.link.expires_at === null ? null : iso(v.link.expires_at),
   };
   return successResponse(data, v.requestId);
@@ -144,13 +169,13 @@ async function unlock(request: Request, env: Env, key: string, requestId: string
 
 /** Everything the link shares, as ZIP files: which there are, or one of them. */
 async function archives(v: Visit, n: number | null): Promise<Response> {
-  if (v.link.allow_download !== 1) return errorResponse("share_forbidden", "This link does not allow downloads", 403, v.requestId);
+  if (!downloads(v)) return errorResponse("share_forbidden", "This link does not allow downloads", 403, v.requestId);
   const parts = split(await bundles(v.s, v.album ? await readable(v, await albumPhotos(v.env, v.ctx, v.album)) : await shared(v)));
   if (n === null) return successResponse(planOf(parts), v.requestId);
   const part = parts[n - 1];
   if (!part) return errorResponse("not_found", "There is no such archive", 404, v.requestId);
   const title = (v.album?.name ?? "Photos").replace(/[\u0000-\u001f\u007f/\\:*?"<>|]/g, " ").trim().slice(0, 100) || "Photos";
-  return archive(v.env, v.ctx, v.s, part, parts.length > 1 ? `${title} ${n}` : title, v.link.show_metadata === 1, v.requestId);
+  return archive(v.env, v.ctx, v.s, part, parts.length > 1 ? `${title} ${n}` : title, v.requestId);
 }
 
 /** A visitor's photo goes to the album owner's own library, and into the album. */
@@ -160,7 +185,7 @@ async function upload(request: Request, v: Visit): Promise<Response> {
   const viewer = await viewerOf(env, ctx);
   const own = [...viewer.libraries].filter(([, role]) => role === "owner").map(([id]) => id);
   // A visitor's browser has no key to encrypt with.
-  const sealed = await encryptedLibraries(env, ctx, own);
+  const sealed = await encryptedOf(env, ctx, own);
   const library = own.find((id) => !sealed.has(id));
   if (!library) return errorResponse("share_forbidden", "This link does not take photos", 403, requestId);
   if (!(await takeLinkUpload(env, ctx, link.id, LINK_UPLOADS))) return errorResponse("quota_exceeded", "This link has taken all the photos it can", 409, requestId);
@@ -219,10 +244,13 @@ async function answer(request: Request, env: Env, pathname: string, requestId: s
     if (v instanceof Response) return v;
     if (request.method === "POST") return upload(request, v);
     if (!v.album) return pageResponse(await wire(v, await shared(v)), null, requestId);
-    const after = readCursor(new URL(request.url).searchParams.get("cursor"));
-    if (after === "bad") return badCursor(requestId);
+    // A page's cursor for a visitor is the photo alone: ours has the moment it was taken.
+    const given = new URL(request.url).searchParams.get("cursor");
+    const last = given && ASSET_ID_RE.test(given) ? await v.s.first<AssetRow>("photos_asset", { id: given }) : null;
+    if (given !== null && !(last && (await v.s.first("photos_album_asset", { album_id: v.album.id, asset_id: last.id })))) return badCursor(requestId);
+    const after = last && { takenAt: last.taken_at, id: last.id };
     const rows = await new Albums(env, v.ctx).assets<AssetRow>(v.album.id, { limit: PAGE, order: v.album.sort, after });
-    return pageResponse(await wire(v, await readable(v, rows)), cursorAfter(rows, PAGE), requestId);
+    return pageResponse(await wire(v, await readable(v, rows)), rows.length === PAGE ? rows.at(-1)!.id : null, requestId);
   }
   const zip = VISIT_ARCHIVES_RE.exec(pathname);
   if (zip) {
@@ -237,7 +265,7 @@ async function answer(request: Request, env: Env, pathname: string, requestId: s
   if (v instanceof Response) return v;
   const [row] = await shared(v, [file[2]!]);
   if (!row) return errorResponse("asset_not_found", "That photo is not shared here", 404, requestId);
-  if (file[3] === "original" && v.link.allow_download !== 1) return errorResponse("share_forbidden", "This link does not allow downloads", 403, requestId);
-  const res = await assetFile(request, env, v.ctx, v.s, v.link.show_metadata === 1 ? row : { ...row, original_name: null }, file[3] as AssetPart, requestId);
+  if (file[3] === "original" && !downloads(v)) return errorResponse("share_forbidden", "This link does not allow downloads", 403, requestId);
+  const res = await assetFile(request, env, v.ctx, v.s, details(v) ? row : { ...row, original_name: null }, file[3] as AssetPart, requestId, !details(v));
   return res;
 }

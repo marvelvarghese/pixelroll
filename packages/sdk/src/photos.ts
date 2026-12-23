@@ -42,6 +42,8 @@ export interface CreateConnectionInput {
   rootPath?: string;
   capBytes?: number | null;
   priority?: number;
+  /** After `place_unknown`: a connection that may reach the same storage does not answer, and a person says this is another place. */
+  separate?: boolean;
 }
 
 export interface UploadResult {

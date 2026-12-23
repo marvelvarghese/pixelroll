@@ -1,5 +1,5 @@
 import type { StorageHealth } from "@saas/contracts/photos";
-import { controlScope, indexScope, pingDb, repairCounts, resolveTenant, viewerOf } from "@saas/photos-db";
+import { controlScope, indexScope, pingDb, repairCounts, resolveTenant } from "@saas/photos-db";
 import { requireMember } from "./access.js";
 import { CustodyError, startOAuth } from "./custody.js";
 import { manifest, MANIFESTS } from "./manifests.js";
@@ -15,7 +15,7 @@ import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, h
 import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
 import { handleTransferAction, handleTransfers, TRANSFER_ACTION_RE, TRANSFERS_RE } from "./transfers.js";
 import { handlePool, handlePools, POOL_RE, POOLS_RE } from "./pools.js";
-import { handlePolicies, handlePolicy, handlePolicyDryRun, POLICIES_RE, POLICY_DRY_RUN_RE, POLICY_RE } from "./policies.js";
+import { handlePolicies, handlePolicy, handlePolicyDryRun, NEW_POLICY_DRY_RUN_RE, POLICIES_RE, POLICY_DRY_RUN_RE, POLICY_RE } from "./policies.js";
 import { handleRebalanceCancel, handleRebalances, POOL_REBALANCE_RE, REBALANCE_CANCEL_RE, REBALANCES_RE } from "./rebalance.js";
 import { handleRepairs, REPAIRS_RE } from "./repairs.js";
 import { handleScrub, handleScrubPage, handleScrubs, SCRUB_PAGE_RE, SCRUB_RE, SCRUBS_RE } from "./scrub.js";
@@ -38,8 +38,9 @@ const PLACEMENT: [RegExp, Record<string, "read" | "manage">, Handler][] = [
   [POLICIES_RE, { GET: "read", POST: "manage" }, (r, env, org, _id, actor, rid) => handlePolicies(r, env, org, actor, rid)],
   [POLICY_RE, { GET: "read", PATCH: "manage", DELETE: "manage" }, handlePolicy],
   [POLICY_DRY_RUN_RE, { POST: "read" }, handlePolicyDryRun],
+  [NEW_POLICY_DRY_RUN_RE, { POST: "read" }, (r, env, org, _id, actor, rid) => handlePolicyDryRun(r, env, org, null, actor, rid)],
   [SCRUBS_RE, { GET: "read", POST: "manage" }, (r, env, org, _id, actor, rid) => handleScrubs(r, env, org, actor, rid)],
-  [SCRUB_RE, { GET: "read" }, (_r, env, org, id, actor, rid) => handleScrub(env, org, id, actor, async (ctx) => [...(await viewerOf(env, ctx)).libraries.keys()], rid)],
+  [SCRUB_RE, { GET: "read" }, (_r, env, org, id, actor, rid) => handleScrub(env, org, id, actor, rid)],
   [REBALANCES_RE, { GET: "read", POST: "manage" }, handleRebalances],
   [POOL_REBALANCE_RE, { POST: "manage" }, handleRebalances],
   [REBALANCE_CANCEL_RE, { POST: "manage" }, (_r, env, org, id, actor, rid) => handleRebalanceCancel(env, org, id, actor, rid)],

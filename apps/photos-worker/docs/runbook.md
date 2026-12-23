@@ -31,6 +31,10 @@ An icon is not a failure: `details.iconReason` on the asset says why there is no
 
 `photos_file_delete` on the tenant's index shard has a row for each file still to be deleted, with the last `error` and when it is tried next (`not_before`). The 04:00 UTC cron tries again, up to 30 times. `connection_read_only` means the connection was made read-only: its files stay until it is writable. After 30 tries the row stays and is not tried again; set `attempts` to 0 once the cause is gone.
 
+## AI jobs do not run
+
+`GET /v1/organizations/{org}/photos/libraries/{lib}/ai` shows what waits and what failed; `GET …/photos/ai/connections` shows each model's last check, its calls this month and whether it is resting (`tripped`). A model at its monthly cap waits for the next month or a higher cap. Photos of a paused model, or one that failed its last check, wait for it; nothing of theirs is read meanwhile. `POST …/photos/ai/connections/{aic}:probe` checks a model and wakes the jobs. The daily cron wakes them too.
+
 ## Redeploy
 
 Merge a change under `apps/photos-worker/`; or the CI workflow's manual run with `component=photos-worker`.

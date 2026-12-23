@@ -449,7 +449,13 @@ export interface SharedLink {
   hasPassword: boolean;
   allowUpload: boolean;
   allowDownload: boolean;
-  /** Visitors see names, and when each photo was taken. */
+  /**
+   * Visitors see names and dates, and get files that say where and with what they
+   * were taken. Off, they get only pictures and videos PixelRoll made, which say
+   * none of that: no downloads, and a video plays only if a preview was made.
+   * An asset's id still tells when it was uploaded, so don't promise that a link
+   * hides when a photo was taken.
+   */
   showMetadata: boolean;
   /** Photos visitors have added. */
   uploads: number;
@@ -590,6 +596,7 @@ export interface PhotoSearch {
   notInAlbum?: boolean;
   /** Default: timeline. */
   visibility?: "timeline" | "archive" | "locked";
+  /** In the trash: of libraries this person may change, and their own photos in any. */
   trashed?: boolean;
   /** Only this person's own photos that are in a library they are no longer in. */
   leftBehind?: boolean;
@@ -671,7 +678,8 @@ export interface InspectedFile {
   thumbnail: "ready" | "icon";
   reason: string | null;
   playback: "preview" | "original" | null;
-  made: { kind: string; mime: string; width: number; height: number; sizeBytes: number }[];
+  /** `says`: what a made file still tells of where, when and with what it was taken. It should be nothing. */
+  made: { kind: string; mime: string; width: number; height: number; sizeBytes: number; says: string[] }[];
   thumbnailData: string | null;
 }
 

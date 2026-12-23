@@ -2,7 +2,7 @@ import type { PhotoAsset, PhotoAssetDetail } from "@saas/contracts/photos";
 import type { RepairReason } from "@saas/contracts/placement";
 import { isVideoType, offsetMinutes } from "@saas/media";
 import type { IndexScope, Viewer } from "@saas/photos-db";
-import { mediaOf, type MediaRow } from "./media.js";
+import { mediaOf, ofOldFile, type MediaRow } from "./media.js";
 import { iso } from "./open.js";
 import type { Served } from "./serve.js";
 import type { Sources } from "./storage-client.js";
@@ -129,24 +129,30 @@ export async function assetViews(s: IndexScope, rows: AssetRow[], viewer?: Viewe
 
 export type AssetPart = "thumbnail" | "preview" | "original" | "playback" | "motion";
 
-/** The file behind one of an asset's parts; a string says why there is none. */
-export async function partOf(s: IndexScope, row: AssetRow, media: MediaRow | undefined, part: AssetPart): Promise<Served | "icon" | "not_ready" | "not_found"> {
+/**
+ * The file behind one of an asset's parts; a string says why there is none.
+ * With `madeOnly`, never the original nor a piece of it, which say where and
+ * when they were taken: only what the pipeline made, which does not.
+ */
+export async function partOf(s: IndexScope, row: AssetRow, media: MediaRow | undefined, part: AssetPart, madeOnly = false): Promise<Served | "icon" | "not_ready" | "not_found"> {
   const at = async (where: Record<string, string>) => (await s.select<{ connection_id: string; path: string }>("photos_replica", { ...where, state: "ok" }, { columns: ["connection_id", "path"] })).map((r) => ({ connectionId: r.connection_id, path: r.path }));
   const original = async (r: AssetRow): Promise<Served> => ({ ...(await sourcesOf(s, [r.id])).get(r.id)!, type: r.mime, size: r.size_bytes, filename: r.original_name });
-  const made = async (id: string, kind: string): Promise<Served | null> => {
-    const d = await s.first<{ id: string; mime: string; size_bytes: number }>("photos_derivative", { asset_id: id, kind });
+  const made = async (r: AssetRow, about: MediaRow | undefined, kind: string): Promise<Served | null> => {
+    if (ofOldFile(r.pipeline_state, about)) return null;
+    const d = await s.first<{ id: string; mime: string; size_bytes: number }>("photos_derivative", { asset_id: r.id, kind });
     return d && { replicas: await at({ derivative_id: d.id }), type: d.mime, size: d.size_bytes };
   };
-  if (part === "original") return original(row);
-  if (part === "playback") return isVideoType(row.mime) ? ((await made(row.id, "video_preview")) ?? original(row)) : "not_found";
+  if (part === "original") return madeOnly ? "not_found" : original(row);
+  if (part === "playback") return isVideoType(row.mime) ? ((await made(row, media, "video_preview")) ?? (madeOnly ? "not_found" : original(row))) : "not_found";
   if (part === "motion") {
     if (media?.motion_asset_id) {
       const clip = await s.first<AssetRow>("photos_asset", { id: media.motion_asset_id });
-      return clip ? ((await made(clip.id, "video_preview")) ?? original(clip)) : "not_found";
+      return clip ? ((await made(clip, (await mediaOf(s, [clip.id])).get(clip.id), "video_preview")) ?? (madeOnly ? "not_found" : original(clip))) : "not_found";
     }
+    if (madeOnly) return "not_found";
     if (!media?.motion_length) return "not_found";
     return { ...(await sourcesOf(s, [row.id])).get(row.id)!, type: "video/mp4", size: media.motion_length, offset: media.motion_offset! };
   }
-  const still = await made(row.id, part === "thumbnail" ? "thumb" : "preview");
+  const still = await made(row, media, part === "thumbnail" ? "thumb" : "preview");
   return still ?? (media?.still === "icon" || row.pipeline_state === "failed" ? "icon" : "not_ready");
 }
