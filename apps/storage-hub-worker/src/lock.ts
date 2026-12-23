@@ -4,8 +4,8 @@ import { CustodyError } from "./custody.js";
 import { checkCopy, READ_MOST } from "./check.js";
 import type { Env } from "./env.js";
 import { connectionAdapter } from "./objects.js";
-import type { Layout, LockRule } from "./placement.js";
-import type { CopyRow } from "./survey.js";
+import type { Layout } from "./placement.js";
+import type { CopyRow, Look } from "./survey.js";
 
 // Object Lock (placement design §4; PXP-11): one copy of a photo that its
 // provider will not delete before a date, whoever asks: a thief with the key, a
@@ -26,8 +26,29 @@ export async function lockable(env: Env, ctx: TenantContext, connectionId: strin
   return on;
 }
 
+/**
+ * Whether any of these connections is a bucket that can lock. `unasked`: none that
+ * is known to, and one did not answer. A paused bucket counts if it could before.
+ */
+export async function canLock(env: Env, ctx: TenantContext, layout: Layout, connectionIds: readonly string[], requestId: string): Promise<"yes" | "no" | "unasked"> {
+  let [able, asked] = [false, true];
+  for (const id of connectionIds) {
+    const state = layout.conns.find((c) => c.id === id)?.state;
+    if (state === "paused" && layout.lockable.get(id)) able = true;
+    if (state !== "active") continue;
+    const on = await lockable(env, ctx, id, requestId).catch(() => null);
+    if (on === null) asked = false;
+    else if (on) able = true;
+  }
+  return able ? "yes" : asked ? "no" : "unasked";
+}
+export const CANNOT_LOCK = {
+  no: "none of its connections is a bucket with Object Lock switched on",
+  unasked: "whether its connections have Object Lock could not be asked; try again when they answer",
+};
+
 /** done: locked; or it cannot be, or is no good copy, and the photo is to be looked at again. */
-export async function lockCopy(env: Env, ctx: TenantContext, layout: Layout, copy: CopyRow, rule: LockRule, requestId: string, now = Date.now()): Promise<"done" | "unreachable"> {
+export async function lockCopy(env: Env, ctx: TenantContext, layout: Layout, { copy, rule, until }: NonNullable<Look["lock"]>, requestId: string, now = Date.now()): Promise<"done" | "unreachable"> {
   const s = indexScope(env, ctx);
   try {
     if (!layout.lockable.has(copy.connection_id)) layout.lockable.set(copy.connection_id, await lockable(env, ctx, copy.connection_id, requestId));
@@ -40,8 +61,13 @@ export async function lockCopy(env: Env, ctx: TenantContext, layout: Layout, cop
     }
     // Locked before a stop, or by the bucket's own rule: that is what holds.
     const held = await adapter.lock!.get(copy.path);
-    const lock = held && held.until > now ? held : await adapter.lock!.set(copy.path, now + rule.days * DAY, rule.mode);
-    await s.update("photos_replica", { id: copy.id, path: copy.path }, { locked_until: lock.until });
+    const lock = held && held.until > now ? held : await adapter.lock!.set(copy.path, until ?? now + rule.days * DAY, rule.mode);
+    const at = { id: copy.id, path: copy.path };
+    await s.atomically([
+      // Written with the first lock and left alone from then on. A bucket's own rule may hold a file for longer; that is not the photo's date.
+      ...(until === undefined ? [s.insertWhenStatement("photos_asset_lock", { asset_id: copy.asset_id, pool_id: rule.pool, locked_until: Math.min(lock.until, now + rule.days * DAY), mode: rule.mode, created_at: now }, { exists: [["photos_replica", at]], absent: [["photos_asset_lock", { asset_id: copy.asset_id, pool_id: rule.pool }]] })] : []),
+      s.updateStatement("photos_replica", at, { locked_until: lock.until }),
+    ]);
     return "done";
   } catch (err) {
     if (err instanceof AdapterError || err instanceof CustodyError) return "unreachable";

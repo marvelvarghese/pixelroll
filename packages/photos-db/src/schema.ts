@@ -84,6 +84,7 @@ export const INDEX_TABLES = {
     "id", "tenant_id", "asset_id", "derivative_id", "connection_id", "path", "provider_checksum", "checksum_kind",
     "sha256", "size_bytes", "state", "locked_until", "shard_index", "encrypted", "verified_at", "created_at",
   ],
+  photos_asset_lock: ["asset_id", "pool_id", "tenant_id", "locked_until", "mode", "created_at"],
   photos_ai_job: [
     "tenant_id", "library_id", "asset_id", "task", "state", "priority", "attempts", "not_before", "error", "model_id",
     "created_at", "updated_at",

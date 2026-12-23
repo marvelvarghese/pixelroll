@@ -26,3 +26,4 @@ export { bytesByConnection, nextTransfer, repairCounts, repairCountsOn } from ".
 export type { QueuedTransfer, TransferKind } from "./transfers.js";
 export { outdatedAssets } from "./outdated.js";
 export { noteMadeStatement } from "./file-deletes.js";
+export { agreed, complianceDays, type CompliancePolicy } from "./compliance.js";

@@ -18,8 +18,19 @@ export interface StoragePoolInput {
   name: string;
   strategy?: PlacementStrategy;
   connectionIds: string[];
-  /** With PATCH: needed when a policy locks in this pool with `compliance`, and its strategy or connections change. */
+  /** With PATCH: needed when a policy locks in this pool with `compliance`, and its strategy or connections change. Its last bucket that can lock is not to be taken out while a policy locks there (400 `policy_invalid`). */
   acceptCompliance?: boolean;
+  /** With `acceptCompliance`: what the person saw (`details.policies`). The change is refused (`conflict`) if one of them is no longer that version. */
+  acceptedPolicies?: Pick<CompliancePolicy, "id" | "version">[];
+}
+
+/** A policy that locks so that nobody can take it off, in `details.policies` of `confirmation_required` and `conflict`. */
+export interface CompliancePolicy {
+  id: string;
+  name: string;
+  version: number;
+  /** For how many days: the most of its rules, for a pool of those that lock in it. */
+  days: number;
 }
 
 export interface PolicyMatch {
@@ -52,7 +63,12 @@ export interface PolicyRule {
    * rules come to count for other photos: PATCH …/storage/policies/{plc} with
    * `rules` or `isDefault: true`, PATCH …/storage/pools/{pol} with another
    * `strategy` or other `connectionIds`, and PATCH …/photos/libraries/{lib} with
-   * `policyId`. They answer 409 `confirmation_required`.
+   * `policyId`. They answer 409 `confirmation_required`, the last two with the
+   * policies in question (`details.policies`, `CompliancePolicy`).
+   *
+   * The days count from when the photo was first locked in this pool. A copy made
+   * later in its place, by a repair or when a connection is emptied, is locked
+   * until the same date and not at all after it.
    */
   lock?: { pool: string; days: number; mode: "governance" | "compliance" } | null;
   /**

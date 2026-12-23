@@ -85,6 +85,8 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
       s.deleteStatement("photos_replica", { asset_id: assetId }),
       s.deleteStatement("photos_shard", { asset_id: assetId }),
       s.deleteStatement("photos_erasure", { asset_id: assetId }),
+      // Another file, locked as a new one is.
+      s.deleteStatement("photos_asset_lock", { asset_id: assetId }),
       s.updateStatement("photos_asset", { id: assetId }, {
         checksum_sha1: sha1, mime, kind: isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : media?.motion_asset_id ? "live" : "image", size_bytes: bytes.byteLength, original_name: name,
         width: null, height: null, duration_ms: null, replica_state: verified >= stored.wanted ? "ok" : verified === 1 ? "last_copy" : "under", pipeline_state: "pending", updated_at: now,

@@ -103,6 +103,8 @@ export interface UpdateLibraryInput {
   policyId?: string | null;
   /** Needed when the library comes under a policy with a `compliance` lock (`confirmation_required`): nobody can delete those photos before their days are over. */
   acceptCompliance?: boolean;
+  /** With it: the policy the person saw (`details.policies`). Refused (`conflict`) if it is no longer that version, or another. */
+  acceptedPolicies?: { id: string; version: number }[];
 }
 
 /** POST …/photos/libraries: another library of one's own; with `encryption`, an encrypted one from the start. */
