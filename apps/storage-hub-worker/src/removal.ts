@@ -114,12 +114,15 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
     }
   }
   if (good < e.wanted) return keep(changed || !silent ? "copies_missing" : "unreachable");
+  let unsure = false;
   for (const r of elsewhere.filter((x) => x.path === row.path)) {
     const same = await sameFolder(layout, row.connection_id, r.connection_id, open);
-    if (same === null) return keep("unreachable");
     if (same) return void (await s.atomically(forget)), { done: true };
+    unsure ||= same === null;
   }
   if ((await s.update("photos_replica", { id: row.id, state: "draining" }, { state: "trashed" })) === 0) return { done: false, why: "copies_missing" };
+  // Not deleted before that is known. The connection may go, with its files.
+  if (unsure) return { done: false, why: "unreachable" };
 
   try {
     const { adapter, row: connection } = await connectionAdapter(env, ctx, row.connection_id, requestId, { priority: 8 });
