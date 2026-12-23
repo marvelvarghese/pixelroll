@@ -3,6 +3,7 @@
 - `main.go`, `cmd_*.go`: the command line, a file for each command.
 - `internal/config`: `config.json` (what the user set up) and `identity.json` (the token). Both are readable by their owner only, and nothing the server sends can change them.
 - `internal/channel`: the connection to PixelRoll. The messages are in `packages/contracts/src/agents.ts`.
+- `internal/folder`: the user's folders. `local.go`, `smb.go` and `sftp.go` are the three kinds; `folder.go` is what is the same for all, `ops.go` what PixelRoll can ask for, `sums.go` the checksums that are known.
 - `internal/update`: installs a newer release that is signed with the key built into the binary.
 - `internal/version`: set by the release build.
 - `scripts/go.mjs`: runs Go for turbo. `scripts/release.mjs`: builds a release.
@@ -14,6 +15,14 @@ One WebSocket, opened by the agent to `GET /v1/agents/channel`. The agent says h
 Bytes never go over the WebSocket, which has no way to say "slower". For each piece of work with bytes the agent makes a request of its own, `GET` or `PUT /v1/agents/streams/{work id}`, and the ordinary flow control of HTTP does the rest.
 
 An error that goes to PixelRoll is a code and words that name nothing on the machine. The details stay in the agent's log, which never holds the token.
+
+## Files
+
+- **Whole or not at all.** A file is written as `.<random>.pxr-part` in the folder it will be in, compared with its checksum, and renamed. A large one arrives in pieces of 8 MiB, each with its checksum, and goes on after an interruption from what is there. What a killed agent leaves is a hidden part, taken away once it is eight days old. SMB, and SFTP servers without OpenSSH's rename, cannot rename over a file: the old one steps aside as `<name>.pxr-old` for that moment.
+- **Inside the folder.** On this machine the operating system keeps every access below the folder (Go's `os.Root`). On a share or a server each part of a name is looked at for links first, since servers follow them by themselves; what a Samba server resolves without showing it is that server's own setting ("wide links" is off unless somebody turned it on).
+- **An unplugged disk is not an empty one.** A folder that PixelRoll may write to holds `.pixelroll-folder`. While that file is not there, everything is answered with "unavailable", never "not found": otherwise PixelRoll would think that all copies were lost, and write new ones into the empty mount point.
+- **Checksums** are SHA-256, worked out by the agent. They are kept with the file's size and time in `checksums.jsonl`, for thirty days; then a file is read again when it is asked about, which is how a disk that loses bits is found.
+- **Not shown:** what NAS systems keep beside files (`@eaDir`, `#recycle` and the like), links, and names that PixelRoll could not ask for.
 
 ## What the agent does not trust
 
