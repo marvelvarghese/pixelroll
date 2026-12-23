@@ -256,6 +256,16 @@ describe("api-edge rate limiter (Task 0097)", () => {
       expect(denied.kind).toBe("denied");
     });
 
+    it("a made-up token is no new bucket for sign-in codes, and is one for an account", async () => {
+      const env = makeEnv(createFakeKv().binding);
+      const { auth, account } = __rateLimitConfigForTest;
+      const ask = (i: number, family: RouteFamily) => enforceRateLimit(makeRequest({ ip: "7.7.7.7", bearer: `made-up-${i}` }), `r${i}`, env, family);
+      for (let i = 0; i < auth.identity.limit; i++) expect((await ask(i, "auth")).kind).toBe("allowed");
+      expect((await ask(99, "auth")).kind).toBe("denied");
+      expect((await ask(99, "account")).kind).toBe("allowed");
+      expect(account.identity.limit).toBeGreaterThanOrEqual(120);
+    });
+
     it("different IPs do NOT share the same bucket", async () => {
       const kv = createFakeKv();
       const env = makeEnv(kv.binding);

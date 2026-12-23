@@ -379,7 +379,8 @@ describe("IdentityRepository", () => {
 
       expect(queries[0]!.text).toContain("code_hash = $2");
       expect(queries[0]!.text).toContain("consumed_at IS NULL");
-      expect(queries[0]!.params).toEqual(["ch-001", "sha256-hashed-code", NOW.toISOString()]);
+      expect(queries[0]!.text).toContain("expires_at > $3");
+      expect(queries[0]!.params.slice(0, 3)).toEqual(["ch-001", "sha256-hashed-code", NOW.toISOString()]);
     });
 
     it("returns already_consumed when no rows affected", async () => {

@@ -49,6 +49,7 @@ import type { Env } from "./env.js";
 
 export type RouteFamily =
   | "auth"
+  | "account"
   | "org"
   | "invite"
   | "project"
@@ -81,7 +82,7 @@ interface FamilyConfig {
  * Per-route-family caps. Picked to absorb legitimate burstiness while still
  * blunting abuse. Tunable; no per-tenant overrides yet (B5 territory).
  *
- *   - `auth`: tighter — login/logout flows are the brute-force target.
+ *   - `auth`: tighter — sign-in codes are the brute-force target.
  *   - everything else (writes/reads): 60/300 per minute identity/org.
  *   - `audit` is read-only and trusted further; raised to 120/600.
  */
@@ -115,9 +116,16 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 240, windowSec: 60 },
     org: { limit: 1200, windowSec: 60 },
   },
+  // Asking for a sign-in code and trying one, by address.
   auth: {
     identity: { limit: 10, windowSec: 60 },
     org: { limit: 60, windowSec: 60 },
+  },
+  // The rest of /v1/auth: every page load reads the profile and notes the
+  // workspace, and nothing here can be guessed.
+  account: {
+    identity: { limit: 120, windowSec: 60 },
+    org: { limit: 600, windowSec: 60 },
   },
   org: {
     identity: { limit: 60, windowSec: 60 },
@@ -598,8 +606,8 @@ async function deriveIdentityKey(
   request: Request,
   routeFamily: RouteFamily,
 ): Promise<string> {
-  // Nobody checks a visitor's token, so a new made-up one must not be a new bucket.
-  const auth = routeFamily === "share" || routeFamily === "agent-pair" ? null : request.headers.get("authorization");
+  // Nobody checks a token on these, so a new made-up one must not be a new bucket.
+  const auth = routeFamily === "auth" || routeFamily === "share" || routeFamily === "agent-pair" ? null : request.headers.get("authorization");
   if (auth && auth.startsWith("Bearer ")) {
     const token = auth.slice("Bearer ".length).trim();
     if (token.length > 0) {

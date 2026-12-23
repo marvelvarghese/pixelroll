@@ -219,7 +219,7 @@ describe("Auth Service", () => {
       expect("error" in result).toBe(true);
       if (!("error" in result)) return;
       expect(result.error).toBe("precondition_failed");
-      expect(result.message).toContain("already been used");
+      expect(result.message).toContain("no longer good");
     });
 
     it("returns error for expired challenge", async () => {

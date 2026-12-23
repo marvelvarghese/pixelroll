@@ -31,8 +31,8 @@ Nothing is published. No account, release key or listing was made, and no code o
 Found while looking for that cause: a file that had failed was due again after some minutes, and nothing woke the app then. `Wakes.kt` now says, for every way a file can wait, what comes back to it. Android 15 has not been tried again since.
 
 ## Departures from the design
-- Signing in with Google or GitHub is not in the app. The server's part (phones that stay signed in, and the way back into an app) is built and tested against real SQLite, on this branch and not deployed. The app renews its session and tells of a copied sign-in when the server can; with a server that cannot, it keeps its session of 30 days. The app's sign-in code and the real api-edge and identity-worker were run against each other on 2026-12-23: renewal with 20 requests at once, a cut line, a copied token, ending a phone from another, signing out (PXN-3).
-- The tabs Albums, Sharing and Search are not shown until they do something.
+- Signing in with Google or GitHub is not in the app. The server's part (phones that stay signed in, and the way back into an app) is on `main` since #77. The app renews its session and tells of a copied sign-in when the server can; with a server that cannot, it keeps its session of 30 days. The app's sign-in code and the real api-edge and identity-worker were run against each other on 2026-12-23: renewal with 20 requests at once, a cut line, a copied token, ending a phone from another, signing out (PXN-3).
+- The tabs Sharing and Search are not shown until they do something.
 - Videos play in Android's own player, which knows less than a modern one.
 
 ## Not tested

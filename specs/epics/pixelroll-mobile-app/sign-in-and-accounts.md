@@ -1,6 +1,6 @@
 # pixelroll-mobile-app: sign-in for phones, and deleting an account
 
-**Sections 2 and 3 are built and tested on this branch, not merged; the console's list of phones and section 4 are not.** It covers PXN-3 (sessions for phones, and Google and GitHub) and PXN-2 (deleting an account). Read against `identity-worker` at 1ef8e86.
+**Sections 2 and 3 are built (#77); the console's list of phones and section 4 are not.** It covers PXN-3 (sessions for phones, and Google and GitHub) and PXN-2 (deleting an account). Read against `identity-worker` at 1ef8e86.
 
 ## 1. As it is
 - One session token, good for 30 days from signing in, used or not. Its hash is in `identity_sessions`. There is no list of sessions and no way to end another one.

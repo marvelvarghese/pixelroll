@@ -150,7 +150,7 @@ function sourceRefusal(c: Extract<Checked, { ok: false }>, requestId: string): R
 /** The server a request names, asked who the key is for. */
 async function immichOf(b: Record<string, unknown>, requestId: string): Promise<{ url: string; apiKey: string; checked: Extract<Checked, { ok: true }> } | Response> {
   const at = immichAddress(typeof b.url === "string" ? b.url.slice(0, 2000) : "");
-  if (!at.ok) return errorResponse("validation_failed", `url: ${at.problem}`, 400, requestId);
+  if (!at.ok) return errorResponse("validation_failed", `The server's address ${at.problem.replace(/^M/, "m")}`, 400, requestId);
   const apiKey = typeof b.apiKey === "string" ? b.apiKey.trim() : "";
   if (!KEY_RE.test(apiKey)) return errorResponse("validation_failed", "apiKey: a key made in Immich", 400, requestId);
   const checked = await checkImmich(at.url, apiKey);

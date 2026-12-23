@@ -5,9 +5,9 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXG0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXG1 — Agent and pairing | Built; not yet on stage | |
-| PXG2 — Home storage | Built; not yet on stage | |
-| PXG3 — ML proxy and transcode | Built; not yet on stage | |
+| PXG1 — Agent and pairing | ✅ Shipped; a real agent paired on stage. The program itself is not published | [#74](https://github.com/marvelvarghese/pixelroll/pull/74) |
+| PXG2 — Home storage | ✅ Shipped; an empty folder was storage on stage, without photos | [#74](https://github.com/marvelvarghese/pixelroll/pull/74) |
+| PXG3 — ML proxy and transcode | ✅ Shipped; not tried on stage | [#74](https://github.com/marvelvarghese/pixelroll/pull/74) |
 
 For people: [`docs/home-agent.md`](../../../docs/home-agent.md) says how to install, pair, run and remove the agent.
 
@@ -33,11 +33,16 @@ With the agent as a process of its own against the real Workers in Cloudflare's 
 | A person's own files, taken in as photos (PXM-1) | the real Workers' code in Jest, the agent in memory: the photo deleted, the storage emptied, removed, evened out or no longer needed, also after a move and with two connections in one folder |
 | The console | a real browser, axe on every page; the agents there are in memory |
 
+On stage (`tests/photos-worker/stage/agents.mjs`), after the deploy: a real agent was paired, killed and started again, its empty folder was added as storage and removed, and the agent was revoked. On prod only that nobody gets in without a token.
+
+**That found what the runs above could not.** They reach the Workers over plain HTTP. Over HTTPS the agent of #74 offered HTTP/2, which it does not speak, and Cloudflare took the offer: it could not even pair. It offers only HTTP/1.1 now, and a test has it talk to a server that knows both. An agent built from #74's code has to be built again; none was published.
+
 An independent review of the code looked for ways around its promises. What it found was put right, most of it with a test: an unplugged disk could look empty for five seconds, bytes on their way outlived a revoked agent, an agent could send more than it was asked for, a full disk used up every video's tries, and a kill during an overwrite on SMB could leave a file without its name. Further reading by the sessions of the other epics found more, also put right with tests: a rename that changed only the case of a name, or went through a linked folder, could delete the file; a photo's last good copy could go unread because one on a computer that was away was counted; a called-off delete could land after a newer write.
 
 ## Not verified
 - **macOS and Windows.** The programs compile and are vetted; nobody ran them. Neither did anyone run the start-up files for launchd and the Task Scheduler.
 - **A real update.** Signing, checking and swapping are tested with a throwaway key, not between two published releases.
+- **Photos, faces and videos on stage.** No photo went to a home folder there, and neither a model nor a video was asked for. Large files have not passed through Cloudflare's network, only through its runtime on one machine.
 - **A real home.** No NAS, no Wi-Fi, no months of running.
 
 ## Open for the owner

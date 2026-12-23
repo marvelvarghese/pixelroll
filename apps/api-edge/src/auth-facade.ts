@@ -5,6 +5,9 @@ import { cacheApiStore, bearerToken } from "./actor-cache";
 
 const LOGOUT_PATH = "/v1/auth/logout";
 
+/** Where a sign-in code is asked for and tried: these are counted by address, and tightly. */
+const LOGIN_ROUTES: ReadonlySet<string> = new Set(["/v1/auth/login/start", "/v1/auth/login/complete"]);
+
 const AUTH_ROUTES: Record<string, string> = {
   "/v1/auth/login/start": "POST",
   "/v1/auth/login/complete": "POST",
@@ -78,7 +81,7 @@ export async function handleAuthRoute(
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
-  return replayOrExecute(request, requestId, env, "auth", async () => {
+  return replayOrExecute(request, requestId, env, LOGIN_ROUTES.has(pathname) ? "auth" : "account", async () => {
     if (!env.IDENTITY_WORKER) {
       return errorResponse(
         "internal_error",

@@ -199,6 +199,8 @@ describe("the server and its key", () => {
     for (const url of ["http://immich.test", "https://127.0.0.1", "https://[::1]", "https://localhost", "https://nas.local", "https://u:p@immich.test", "https://2130706433", "https://immich.test?x=1", "ftp://immich.test", ""]) {
       expect([url, ...(await errorCode(await w.start({ url })))]).toEqual([url, 400, "validation_failed"]);
     }
+    const said = (await (await w.start({ url: "https://127.0.0.1" })).json()) as { error: { message: string } };
+    expect(said.error.message).toBe("The server's address must be a host name, not an IP address");
     expect(w.server.calls).toEqual([]);
     w.server.hook.answer = () => new Response(null, { status: 302, headers: { location: "http://169.254.169.254/" } });
     expect(await errorCode(await w.start())).toEqual([422, "source_unsupported"]);

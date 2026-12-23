@@ -50,6 +50,10 @@ function mapAuthIdentity(row: Record<string, unknown>): AuthIdentity {
   };
 }
 
+/** How often one sign-in code may be tried, and how often in an hour a person's codes may be tried wrongly. */
+const LOGIN_TRIES = 5;
+const LOGIN_TRIES_AN_HOUR = 30;
+
 function mapLoginChallenge(row: Record<string, unknown>): LoginChallenge {
   return {
     id: row.id as string,
@@ -302,17 +306,21 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
 
     async consumeLoginChallenge(id: string, codeHash: string, consumedAt: Date): Promise<IdentityResult<LoginChallenge>> {
       try {
+        // Counting the try and using the code are one statement: tries sent at
+        // the same moment would otherwise all see the count from before.
         const result = await executor.execute<Record<string, unknown>>(
           `UPDATE identity_login_challenges
-           SET consumed_at = $3
-           WHERE id = $1 AND code_hash = $2 AND consumed_at IS NULL
+           SET tries = tries + 1, consumed_at = CASE WHEN code_hash = $2 THEN $3 END
+           WHERE id = $1 AND consumed_at IS NULL AND expires_at > $3 AND tries < $4
+             AND (SELECT COALESCE(SUM(c.tries - (c.consumed_at IS NOT NULL)), 0) FROM identity_login_challenges c
+                  WHERE c.user_id = identity_login_challenges.user_id AND c.created_at > $5) < $6
            RETURNING *`,
-          [id, codeHash, consumedAt.toISOString()],
+          [id, codeHash, consumedAt.toISOString(), LOGIN_TRIES, new Date(consumedAt.getTime() - 3_600_000).toISOString(), LOGIN_TRIES_AN_HOUR],
         );
-        if (result.rowCount === 0) {
-          return { ok: false, error: { kind: "already_consumed" } };
-        }
-        return { ok: true, value: mapLoginChallenge(result.rows[0]!) };
+        const row = result.rows[0];
+        if (!row) return { ok: false, error: { kind: "already_consumed" } };
+        if (row.consumed_at === null) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: mapLoginChallenge(row) };
       } catch {
         return safeError("Failed to consume login challenge");
       }

@@ -84,7 +84,7 @@ const NEVER_STORED_PATHS: ReadonlySet<string> = new Set(["/v1/auth/login/complet
 function mayStore(request: Request, routeFamily: RouteFamily): boolean {
   if (NEVER_STORED_PATHS.has(new URL(request.url).pathname)) return false;
   // Nobody to keep it for, and the body may be a whole photo.
-  return routeFamily === "auth" || request.headers.has("authorization");
+  return routeFamily === "auth" || routeFamily === "account" || request.headers.has("authorization");
 }
 
 /**

@@ -105,4 +105,16 @@ class LiveSignInTest {
         p.isOut()
         assertNull(p.held!!.renewal)
     }
+
+    @Test fun `a code is over after some wrong tries, and a new one works`() = runBlocking<Unit> {
+        val api = Api(server, http) { null }
+        val first = api.loginStart(email)
+        val right = first.delivery!!.code!!
+        val wrong = if (right == "000000") "000001" else "000000"
+        val said = (1..6).map { assertThrows(ApiError::class.java) { runBlocking { api.loginComplete(first.challengeId, wrong, "Pixel") } }.code }
+        assertEquals("not_found", said.first())
+        assertEquals("precondition_failed", said.last())
+        assertEquals("precondition_failed", assertThrows(ApiError::class.java) { runBlocking { api.loginComplete(first.challengeId, right, "Pixel") } }.code)
+        signIn().works()
+    }
 }
