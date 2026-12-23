@@ -1,12 +1,14 @@
 import type { AiTask } from "@saas/contracts/photos-ai";
 import {
-  aiJobs, aiResults, aiRoute, aiWorks, contextForTenant, controlScope, indexScope, parseAiConnection, parseAiOptin,
+  aiJobs, aiPeople, aiResults, aiRoute, aiWorks, contextForTenant, controlScope, indexScope, parseAiConnection, parseAiOptin,
   type AiConnectionRow, type AiConnectionView, type AiJobRow, type TenantContext,
 } from "@saas/photos-db";
 import type { Env } from "../env.js";
+import { pack } from "./cluster.js";
 import { AiCustodyError, mintAiSecrets } from "./custody.js";
 import { admit, report, restsUntil, type CallOutcome, type GovernorState } from "./governor.js";
 import { askModel, ModelError, type Answer, type FetchLike } from "./model-calls.js";
+import { wakePeople } from "./people-index.js";
 import { NoPreview, previewJpeg } from "./preview.js";
 import { explain, type StoredStatus } from "./probe.js";
 import { aiProvider, modelId, targetOf } from "./providers.js";
@@ -69,16 +71,19 @@ async function keep(r: Round, j: AiJobRow, c: AiConnectionView, model: string, a
   const jobs = aiJobs(r.env, r.ctx);
   const results = aiResults(r.env, r.ctx);
   const base = { libraryId: j.library_id, assetId: j.asset_id, modelId: model, connectionId: c.id };
-  const save = (): D1PreparedStatement[] => {
+  const save = (): D1PreparedStatement[] | Promise<D1PreparedStatement[]> => {
     if (a.task === "caption") return results.saveStatements({ ...base, task: a.task, body: a.caption, tags: a.tags }, now);
     if (a.task === "ocr") return results.saveStatements({ ...base, task: a.task, body: a.text, tags: [] }, now);
-    throw new Error(`nowhere to keep ${a.task}`);
+    const faces = a.faces.map(({ embedding, ...f }) => ({ ...f, embedding: pack(embedding) }));
+    return aiPeople(r.env, r.ctx).saveFacesStatements({ ...base, imageWidth: a.imageWidth, imageHeight: a.imageHeight, faces }, now);
   };
   try {
-    await results.run([jobs.stillRunningStatement(j), ...save(), jobs.settleStatement(j, { state: "done", modelId: model }, now)]);
+    await results.run([jobs.stillRunningStatement(j), ...(await save()), jobs.settleStatement(j, { state: "done", modelId: model }, now)]);
   } catch (err) {
     if (await jobs.isRunning(j)) throw err;
+    return;
   }
+  if (a.task === "faces" && a.faces.length) await wakePeople(r.env, r.ctx.tenantId, j.library_id);
 }
 
 /** Who may be asked about this photo at this moment; a string is why nobody ever will be. */

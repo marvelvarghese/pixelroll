@@ -2,7 +2,7 @@ import type { AiConnection, AiFeatures, AiTask, AiTaskStatus } from "@saas/contr
 import type { ControlScope } from "./scope.js";
 
 /** The tasks whose results have somewhere to go. */
-export const BUILT_TASKS: readonly AiTask[] = ["caption", "ocr"];
+export const BUILT_TASKS: readonly AiTask[] = ["caption", "ocr", "faces"];
 
 // Which AI features a library has (ai-integrations design §2). One rule, used
 // by photos-worker to run tasks and by the Immich gateway to tell the app: a

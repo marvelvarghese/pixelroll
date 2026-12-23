@@ -64,6 +64,12 @@ export const INDEX_TABLES = {
     "created_at", "updated_at",
   ],
   photos_ai_result: ["seq", "id", "tenant_id", "library_id", "asset_id", "task", "model_id", "connection_id", "body", "tags", "created_at"],
+  photos_face: [
+    "seq", "id", "tenant_id", "library_id", "asset_id", "model_id", "image_width", "image_height", "x1", "y1", "x2", "y2", "score",
+    "embedding", "person_id", "placed", "by_user", "created_at",
+  ],
+  photos_person: ["id", "tenant_id", "library_id", "name", "birth_date", "hidden", "favourite", "color", "cover_face_id", "created_at", "updated_at"],
+  photos_people_change: ["seq", "tenant_id", "library_id", "entity", "entity_id", "op", "at"],
   photos_album: ["id", "tenant_id", "owner_id", "name", "description", "cover_asset_id", "shared", "created_at", "updated_at"],
   photos_album_asset: ["tenant_id", "album_id", "asset_id", "added_by", "added_at"],
   photos_change: ["seq", "id", "tenant_id", "library_id", "entity", "entity_id", "op", "at"],
