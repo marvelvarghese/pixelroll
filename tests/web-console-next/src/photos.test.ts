@@ -244,3 +244,14 @@ describe("transfers", () => {
     expect(destinations(all[0]!, all).map((x) => x.id)).toEqual(["b", "e"]);
   });
 });
+
+it("builds an Azure account's address from its name", () => {
+  const m = {
+    id: "azure-blob", displayName: "Azure Blob container", connect: "keys", access: [], notes: "", capabilities: {} as never,
+    fields: [{ key: "url", label: "Address", secret: false, required: true }, { key: "account", label: "Storage account", secret: false, required: true }, { key: "container", label: "Container", secret: false, required: true }, { key: "accountKey", label: "SAS token or account key", secret: true, required: true }],
+    presets: [{ id: "global", label: "Azure", endpoint: "https://{account}.blob.core.windows.net", region: "", variables: [], notes: "" }],
+  } as StorageProviderManifest;
+  const f = { label: "", preset: "global", variables: {}, role: "backup" as const };
+  expect(keysCredentials(m, { ...f, values: { account: " acc ", container: "photos", accountKey: "k" } })).toEqual({ credentials: { url: "https://acc.blob.core.windows.net", account: "acc", container: "photos", accountKey: "k" } });
+  expect(keysCredentials(m, { ...f, values: {} })).toEqual({ problems: ["Enter the storage account.", "Enter the container.", "Enter the SAS token or account key."] });
+});
