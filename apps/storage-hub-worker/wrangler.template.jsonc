@@ -31,6 +31,10 @@
           {
             "name": "FILE_INDEXER",
             "class_name": "FileIndexer"
+          },
+          {
+            "name": "TRANSFER_QUEUE",
+            "class_name": "TransferQueue"
           }
         ]
       },
@@ -51,6 +55,12 @@
           "tag": "v3",
           "new_sqlite_classes": [
             "FileIndexer"
+          ]
+        },
+        {
+          "tag": "v4",
+          "new_sqlite_classes": [
+            "TransferQueue"
           ]
         }
       ]
@@ -121,6 +131,10 @@
           {
             "name": "FILE_INDEXER",
             "class_name": "FileIndexer"
+          },
+          {
+            "name": "TRANSFER_QUEUE",
+            "class_name": "TransferQueue"
           }
         ]
       },
@@ -141,6 +155,12 @@
           "tag": "v3",
           "new_sqlite_classes": [
             "FileIndexer"
+          ]
+        },
+        {
+          "tag": "v4",
+          "new_sqlite_classes": [
+            "TransferQueue"
           ]
         }
       ]
@@ -211,6 +231,10 @@
           {
             "name": "FILE_INDEXER",
             "class_name": "FileIndexer"
+          },
+          {
+            "name": "TRANSFER_QUEUE",
+            "class_name": "TransferQueue"
           }
         ]
       },
@@ -231,6 +255,12 @@
           "tag": "v3",
           "new_sqlite_classes": [
             "FileIndexer"
+          ]
+        },
+        {
+          "tag": "v4",
+          "new_sqlite_classes": [
+            "TransferQueue"
           ]
         }
       ]

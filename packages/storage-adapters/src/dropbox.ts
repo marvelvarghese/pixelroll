@@ -218,6 +218,10 @@ export class DropboxAdapter implements StorageAdapter {
     return rangedResponse(res, opts.range);
   }
 
+  async find(key: string): Promise<StoredObject | null> {
+    return this.head(this.pathFor(key));
+  }
+
   async head(path: string): Promise<StoredObject | null> {
     const res = await this.rpc("files/get_metadata", { path: this.checkPath(path) });
     if (!res.ok) {

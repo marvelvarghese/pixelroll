@@ -161,8 +161,9 @@ export function fakeDrive(opts: { token: string; limit?: number; scope?: "app" |
       const q = u.searchParams.get("q") ?? "";
       const parent = /'([^']+)' in parents/.exec(q)?.[1];
       const mime = /mimeType (!?=) '([^']+)'/.exec(q);
+      const props = [...q.matchAll(/appProperties has \{ key='((?:[^'\\]|\\.)*)' and value='((?:[^'\\]|\\.)*)' \}/g)].map((m) => [m[1]!, m[2]!].map((v) => v.replace(/\\(.)/g, "$1")) as [string, string]);
       const all = [...files.values()].filter(
-        (f) => visible(f) && !(q.includes("trashed = false") && f.trashed) && (!parent || f.parents.includes(parent)) && (!mime || (f.mimeType === mime[2]) === (mime[1] === "=")),
+        (f) => visible(f) && !(q.includes("trashed = false") && f.trashed) && (!parent || f.parents.includes(parent)) && props.every(([k, v]) => f.appProperties[k] === v) && (!mime || (f.mimeType === mime[2]) === (mime[1] === "=")),
       );
       const from = Number(u.searchParams.get("pageToken") ?? 0);
       const size = Number(u.searchParams.get("pageSize") ?? 100);

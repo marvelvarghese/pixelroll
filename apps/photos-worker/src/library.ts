@@ -1,4 +1,4 @@
-import { isVideoType, isRawType, extensionOf, typeOf } from "@saas/media";
+import { isRawType, isVideoType, typeOf } from "@saas/media";
 import { bucketOf, controlScope, createTenant, indexScope, newId, resolveTenant, type IndexScope, type TenantContext } from "@saas/photos-db";
 import type { PhotoAsset, PhotoAssetDetail, PhotosLibrary, PhotosTenant, TimelineBucket } from "@saas/contracts/photos";
 import type { Env } from "./env.js";
@@ -168,7 +168,7 @@ export async function handleUpload(request: Request, env: Env, org: string, lib:
   if (live && !clip) return errorResponse("validation_failed", "x-pixelroll-live-video: a video of yours in this library", 400, requestId);
 
   const assetId = newId("ast", now);
-  const key = originalKey(assetId, takenAt, extensionOf(mime));
+  const key = originalKey(assetId, takenAt, mime);
   let stored;
   try {
     stored = await storeOriginal(env.STORAGE_HUB_WORKER!, ctx.tenantId, assetId, key, bytes, mime, requestId);

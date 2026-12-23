@@ -28,8 +28,9 @@ async function fail(res: Response): Promise<never> {
   throw new StorageCallError(res.status, b?.error?.code ?? "upstream_error");
 }
 
-export async function putObject(hub: Fetcher, tenantId: string, connectionId: string, key: string, body: Uint8Array, contentType: string, requestId: string, priority?: StoragePriority): Promise<StoredObject> {
-  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/objects?key=${encodeURIComponent(key)}`, {
+/** Writes a file under `key`; with `replace`, over the one at that path when it is still there. */
+export async function putObject(hub: Fetcher, tenantId: string, connectionId: string, key: string, body: Uint8Array, contentType: string, requestId: string, priority?: StoragePriority, replace?: string): Promise<StoredObject> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/objects?key=${encodeURIComponent(key)}${replace ? `&path=${encodeURIComponent(replace)}` : ""}`, {
     method: "PUT",
     headers: headers(requestId, { "content-type": contentType, ...pace(priority) }),
     body: new Uint8Array(body),

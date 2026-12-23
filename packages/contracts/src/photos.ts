@@ -130,6 +130,36 @@ export interface ConnectionFiles {
   index: FileIndexStatus;
 }
 
+export type TransferState = "queued" | "running" | "done" | "failed" | "canceled";
+
+/** One file being copied or moved between two connections (`trf_…`). */
+export interface StorageTransfer {
+  id: string;
+  kind: "copy" | "move" | "repair" | "rebalance" | "drain";
+  state: TransferState;
+  from: { connectionId: string; ref: string; name: string };
+  to: { connectionId: string; name: string };
+  sizeBytes: number;
+  attempts: number;
+  /** A code and what went wrong; also while it waits to be tried again. */
+  error: string | null;
+  /** How the copy was proven: by the destination's own checksum, or by reading it back. */
+  verifiedBy: "provider" | "reading" | null;
+  createdAt: string;
+  finishedAt: string | null;
+  nextTryAt: string | null;
+}
+
+/** POST …/storage/transfers: up to 100 files, each by the `ref` its connection's file list gives. */
+export interface CreateTransfersInput {
+  /** A move removes the file from the first connection once the copy is proven. */
+  kind: "copy" | "move";
+  fromConnectionId: string;
+  toConnectionId: string;
+  /** `name`: where to put it on the other connection; the same path when left out. */
+  files: { ref: string; name?: string }[];
+}
+
 /** PATCH …/storage/connections/{con}: only what is to change. */
 export interface UpdateConnectionInput {
   label?: string;

@@ -8,7 +8,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXH1 — Adapter contract and S3 at full breadth | ⚠️ Shipped 2026-12-22; the check on real R2 and B2 buckets is the owner's (below) | [#41](https://github.com/marvelvarghese/pixelroll/pull/41), [#42](https://github.com/marvelvarghese/pixelroll/pull/42) |
 | PXH2 — Drive, Dropbox, OneDrive, WebDAV | ⚠️ Built; the checks on real accounts are the owner's (below) | [#43](https://github.com/marvelvarghese/pixelroll/pull/43), [#44](https://github.com/marvelvarghese/pixelroll/pull/44), [#45](https://github.com/marvelvarghese/pixelroll/pull/45), [#46](https://github.com/marvelvarghese/pixelroll/pull/46) |
 | PXH3 — Governor, health and management | Built; not yet on stage | [#47](https://github.com/marvelvarghese/pixelroll/pull/47), [#48](https://github.com/marvelvarghese/pixelroll/pull/48), [#49](https://github.com/marvelvarghese/pixelroll/pull/49) |
-| PXH4 — File index and transfers | In progress: the file index (PXH-11) built | this PR |
+| PXH4 — File index and transfers | Built; not yet on stage, and not measured on real accounts | [#50](https://github.com/marvelvarghese/pixelroll/pull/50), and this PR |
 | PXH5 — Second-wave providers | | |
 
 ## As built
@@ -24,6 +24,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXH-9, health.** A score from 0 to 1 from recent checks, pace, latency and free space. Each governor's alarm checks its connection every six hours, or when an open breaker's next trial is due, so a connection comes back by itself after an outage. A lost credential sends one email to whoever connected it. Connection events are in the workspace's audit trail.
 - **PXH-10, management.** Each connection has a page: health, space, recent checks, settings (limit, priority, mode, tier, place), pause, reconnect, stop adding photos, remove. A new credential must reach the copies the connection holds before it replaces the old one, so signing in to the wrong account cannot lose them. 50 connections per person and 20 per pool, set by two Worker variables. Resuming a paused connection checks it.
 - **PXH-11, the file index.** One Durable Object per connection lists it in resumable pages, then follows the provider's change list (Drive, Dropbox, OneDrive) every 15 minutes; S3 and WebDAV are listed daily. The console browses a connection by folder. Tested with 50,000 files on the Drive fake: later changes take one request, not a listing. Not measured on a real Drive.
+- **PXH-12, transfers.** Copy or move files between any two connections, from the console's file list or the API. Each copy is checked against the destination's own checksum, or read back where there is none, before it counts. A move removes the source last, and a photo's record follows its copy. Tested by cutting a move off at every request and database call: the photo's record always names a file that holds the photo.
+- **Fixed on the way.** Repair wrote a copy under its path as if that were a key, which put it in the wrong folder of a bucket and gave it a meaningless name in Drive. It now replaces the file where it is, or writes it under its original key when it is gone.
 
 ## Open for the owner
 - **PXH1: R2 and B2 on stage.** On the console's Storage page add one R2 and one B2 bucket with a cap set, then press Check on each. R2 needs the account ID and an R2 API token with Object Read & Write on the bucket; B2 needs the region and an application key. No secret or redirect URI has to be set up first.
@@ -48,4 +50,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - Draining (`/drain`) sets the state, stops new copies and stops counting the connection towards the copies a photo should have. Moving what it holds is PXP-8, on the transfer engine of PXH-12.
 - The file index is a new table, `storage_file`, keyed by the provider's id for a file. The planned `storage_file_entry` knew files by path, which is not unique in Drive; nothing ever wrote to it, and it is left. There is no `fil_` id: the connection and the provider's id name a file.
 - Browsing files needs an owner or admin, where reading storage health needs any member: with full access, the index holds the name of everything in a person's Drive.
+- The plan orders uploads, repair, then rebalance and scrub. Copies and moves a person asks for come between repair and rebalance. Uploads and scrub do not pass through the queue; the governor orders their requests.
+- Transfers take files up to 2 GB: one alarm has to be able to finish a file. Larger ones need the resumable uploads of the large-upload epic.
+- What a transfer moves is in a table beside `storage_transfer`, for the reason given for the credentials table.
+- A move refuses a destination that already has a file of that name, even with the same bytes: through a second connection to one bucket, that file can be the source itself.
 - The design's `connection.health_changed` webhook goes out as `storage.connection.tripped` and `storage.connection.restored`: the webhooks worker sends every event in the log to matching subscriptions, so the storage events need no second name. Delivery to a real endpoint has not been tried.

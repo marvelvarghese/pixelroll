@@ -89,16 +89,25 @@ export async function metadataStep(env: Env, p: PipelineParams, l: Loaded, reque
   return readMetadata(originalOf(env, p, l, requestId).source, l.asset.mime);
 }
 
+/** Where a file made before is on each connection, by kind: run again, the new one is written over it. */
+async function madeBefore(env: Env, p: PipelineParams): Promise<(kind: string, connectionId: string) => string | undefined> {
+  const s = await scopeFor(env, p.tenantId);
+  const made = await s.select<{ id: string; kind: string }>("photos_derivative", { asset_id: p.assetId }, { columns: ["id", "kind"] });
+  const copies = made.length ? await s.select<{ derivative_id: string; connection_id: string; path: string }>("photos_replica", { derivative_id: { in: made.map((d) => d.id) } }, { columns: ["derivative_id", "connection_id", "path"] }) : [];
+  return (kind, connectionId) => copies.find((c) => c.connection_id === connectionId && made.some((d) => d.id === c.derivative_id && d.kind === kind))?.path;
+}
+
 /** Writes made files beside every copy of the original. One copy written is enough to go on. */
 async function store(env: Env, p: PipelineParams, l: Loaded, files: MadeFile[], requestId: string): Promise<WrittenFile[]> {
   const out: WrittenFile[] = [];
+  const before = await madeBefore(env, p);
   for (const f of files) {
     const key = `.photos/${p.assetId}/${f.kind}${f.mime === "video/mp4" ? ".mp4" : ".webp"}`;
     const copies: WrittenFile["copies"] = [];
     let failed: unknown;
     for (const { connectionId } of l.replicas) {
       try {
-        const s = await putObject(env.STORAGE_HUB_WORKER!, p.tenantId, connectionId, key, f.bytes, f.mime, requestId, "background");
+        const s = await putObject(env.STORAGE_HUB_WORKER!, p.tenantId, connectionId, key, f.bytes, f.mime, requestId, "background", before(f.kind, connectionId));
         copies.push({ connectionId, path: s.path, providerChecksum: s.providerChecksum, checksumKind: s.checksumKind });
       } catch (err) {
         failed = err;

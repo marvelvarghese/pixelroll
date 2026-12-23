@@ -9,6 +9,9 @@ import type {
   PhotosLibrary,
   PhotosTenant,
   ConnectionFiles,
+  CreateTransfersInput,
+  StorageTransfer,
+  TransferState,
   FileIndexStatus,
   StorageConnection,
   StorageConnectionDetail,
@@ -182,6 +185,22 @@ export class PhotosClient {
   /** POST …/storage/connections/:con/files:refresh: look for changes now, or list everything again. */
   refreshFiles(orgId: string, connectionId: string, input: { full?: boolean } = {}, opts: RequestOptions = {}): Promise<FileIndexStatus> {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/files:refresh`, body: input }, opts);
+  }
+
+  /** POST …/storage/transfers: copies or moves files between two connections, in the background. */
+  createTransfers(orgId: string, input: CreateTransfersInput, opts: RequestOptions = {}): Promise<StorageTransfer[]> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/transfers`, body: input }, opts);
+  }
+
+  /** GET …/storage/transfers, newest first. */
+  transfers(orgId: string, query: { state?: TransferState; limit?: number } = {}, opts: RequestOptions = {}): Promise<StorageTransfer[]> {
+    const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString();
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/transfers${q ? `?${q}` : ""}` }, opts);
+  }
+
+  /** POST …/storage/transfers/:trf:cancel (one that has not started) or :retry (one that failed). */
+  transferAction(orgId: string, transferId: string, action: "cancel" | "retry", opts: RequestOptions = {}): Promise<StorageTransfer> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/transfers/${encodeURIComponent(transferId)}:${action}` }, opts);
   }
 
   /** POST …/storage/connections/:con:probe: checks its credential, quota, speed and a write. */
