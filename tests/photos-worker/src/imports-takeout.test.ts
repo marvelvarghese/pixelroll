@@ -251,8 +251,9 @@ describe("an archive nobody should trust", () => {
       // Two of its files are said to be where nothing is; the same photo in good.zip still comes.
       "outside.zip": zipOf([{ ...good, lie: { at: 4_000_000 } }, { name: `${P}/Photos from 2019/far.jpg`, body: shot(3), lie: { at: 4_000_000 } }, { name: `${P}/Photos from 2019/near.jpg`, body: shot(4) }]),
     });
-    const { "good.jpg": _, ...rest } = await outcome(w, w.id);
-    expect(rest).toEqual({ "cut.zip": "damaged", "text.zip": "damaged", "far.jpg": "damaged", "near.jpg": "added", "other.zip": "not_takeout", "old.tgz": "unsupported_type" });
+    const all = await outcome(w, w.id);
+    delete all["good.jpg"];
+    expect(all).toEqual({ "cut.zip": "damaged", "text.zip": "damaged", "far.jpg": "damaged", "near.jpg": "added", "other.zip": "not_takeout", "old.tgz": "unsupported_type" });
     expect((await w.items(w.id)).filter((i) => i.name.endsWith("good.jpg")).map((i) => i.reason ?? i.state).sort()).toEqual(["added", "damaged"]);
   });
 
