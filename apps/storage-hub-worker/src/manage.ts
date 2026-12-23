@@ -1,5 +1,6 @@
 import type { StorageConnection, StorageConnectionDetail } from "@saas/contracts/photos";
-import { controlScope, indexScope, type TenantContext } from "@saas/photos-db";
+import type { DrainProgress } from "@saas/contracts/placement";
+import { controlScope, indexScope, repairCountsOn, type TenantContext } from "@saas/photos-db";
 import { audit } from "./alerts.js";
 import { CHECK_KEY, domainOf, domainOfRow, fail, healthOf, ROLES, tenant, toWire, usageOf, type Actor, type ConnectionRow, type Domain } from "./connections.js";
 import { adapterForRow, CustodyError, mintCredential, revokeCredential, storeCredential } from "./custody.js";
@@ -30,6 +31,8 @@ export const DRAIN_RE = new RegExp(`^/v1/organizations/([^/]+)/storage/connectio
 
 const MODES = ["rw", "ro", "append", "import"] as const;
 const TIERS = ["hot", "warm", "cold"] as const;
+/** From a file's bytes being counted to its photo's row being there, with room to spare. */
+const LANDING_MS = 60_000;
 
 async function find(env: Env, org: string, connectionId: string, actor: Actor, requestId: string): Promise<{ ctx: TenantContext; row: ConnectionRow } | Response> {
   const ctx = await tenant(env, org, actor.id, requestId);
@@ -47,7 +50,14 @@ async function wire(env: Env, ctx: TenantContext, connectionId: string): Promise
 }
 
 async function detail(env: Env, ctx: TenantContext, connectionId: string): Promise<StorageConnectionDetail> {
-  return { ...(await wire(env, ctx, connectionId)), copies: await copiesOn(env, ctx, connectionId) };
+  const [con, copies, d] = await Promise.all([
+    wire(env, ctx, connectionId),
+    copiesOn(env, ctx, connectionId),
+    controlScope(env, ctx).first<{ copies: number; started_at: number; finished_at: number | null }>("storage_drain", { connection_id: connectionId }),
+  ]);
+  const iso = (at: number) => new Date(at).toISOString();
+  const drain: DrainProgress | null = d && con.state === "draining" ? { startedAt: iso(d.started_at), finishedAt: d.finished_at === null ? null : iso(d.finished_at), copies: d.copies, left: copies, waiting: copies ? await repairCountsOn(env, ctx, connectionId) : {} } : null;
+  return { ...con, copies, drain };
 }
 
 /** Is there another primary that new photos can still go to? */
@@ -119,6 +129,8 @@ async function change(request: Request, env: Env, ctx: TenantContext, row: Conne
     return errorResponse("policy_invalid", "A library keeps at least one primary", 409, requestId);
   }
   if (patch.state === "paused" && row.state === "draining") return errorResponse("policy_invalid", "This connection is being drained; stop that first", 409, requestId);
+  // Taken back into use before it was empty.
+  if (row.state === "draining" && patch.state === "active") await controlScope(env, ctx).delete("storage_drain", { connection_id: row.id });
   const changed = Object.keys(patch);
   if (changed.length) {
     await controlScope(env, ctx).update("storage_connection", { id: row.id }, { ...patch, updated_at: Date.now() });
@@ -146,7 +158,21 @@ async function remove(env: Env, ctx: TenantContext, org: string, row: Connection
   if (row.role === "primary" && !(await anotherPrimary(env, ctx, row.id)) && (await scope.count("storage_connection", { id: { not: row.id }, state: { not: "removed" } })) > 0) {
     return errorResponse("policy_invalid", "Make another connection primary first", 409, requestId);
   }
+  // An upload that began before this can still land here, and its photo's row is
+  // written a moment after its bytes: so new ones are stopped first, and then
+  // the last to land is waited for.
+  if (row.state === "active") await scope.update("storage_connection", { id: row.id, state: "active" }, { state: "draining", updated_at: Date.now() });
+  const back = async (response: Response): Promise<Response> => {
+    if (row.state === "active") await scope.update("storage_connection", { id: row.id, state: "draining" }, { state: "active", updated_at: Date.now() });
+    return response;
+  };
+  const u = env.POOL_LEDGER ? await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call<ConnectionUsage>({ op: "usage", connectionId: row.id }).catch(() => null) : null;
+  if (u && (u.reservedBytes > 0 || (u.wroteAt ?? 0) > Date.now() - LANDING_MS)) return back(errorResponse("not_drained", "Files were still being written to this connection a moment ago; try again in a minute", 409, requestId, { copies: 0 }));
+  const late = await copiesOn(env, ctx, row.id);
+  if (late > 0) return back(errorResponse("not_drained", `This connection still holds ${late} copies; drain it first`, 409, requestId, { copies: late }));
   await scope.update("storage_connection", { id: row.id }, { state: "removed", updated_at: Date.now() });
+  // What is left are copies known to be gone, and those that could not be deleted because it did not answer.
+  await indexScope(env, ctx).delete("photos_replica", { connection_id: row.id });
   await scope.delete("storage_pool_member", { connection_id: row.id });
   await revokeCredential(env.INTEGRATIONS_WORKER, org, row.integration_ref, requestId).catch(() => undefined);
   await indexer(env, ctx, row.id, { op: "stop" });
@@ -157,9 +183,10 @@ async function remove(env: Env, ctx: TenantContext, org: string, row: Connection
 }
 
 /**
- * Starts emptying a connection: nothing new is placed on it, and it can be
- * removed once it holds no copy. Moving the copies is the placement epic's
- * drain (PXP-8), which works on what is in this state.
+ * Starts emptying a connection (PXP-8): nothing new is placed on it, and the
+ * keeper gives each photo on it a copy elsewhere, checks that copy at its
+ * provider, and only then deletes the one here. It can be removed once it holds
+ * none. Setting it to active again stops that.
  */
 export async function handleDrain(env: Env, org: string, connectionId: string, actor: Actor, requestId: string): Promise<Response> {
   const found = await find(env, org, connectionId, actor, requestId);
@@ -167,7 +194,12 @@ export async function handleDrain(env: Env, org: string, connectionId: string, a
   const { ctx, row } = found;
   if (row.role === "primary" && !(await anotherPrimary(env, ctx, connectionId))) return errorResponse("policy_invalid", "Make another connection primary first", 409, requestId);
   if (row.state !== "draining") {
-    await controlScope(env, ctx).update("storage_connection", { id: connectionId }, { state: "draining", updated_at: Date.now() });
+    const scope = controlScope(env, ctx);
+    const now = Date.now();
+    await scope.atomically([
+      scope.updateStatement("storage_connection", { id: connectionId }, { state: "draining", updated_at: now }),
+      scope.upsertStatement("storage_drain", ["connection_id"], { connection_id: connectionId, copies: await copiesOn(env, ctx, connectionId), started_at: now, finished_at: null }),
+    ]);
     await audit(env, ctx, "storage.connection.updated", row, `Storage connection "${row.label}" is being drained`, { actor, requestId, payload: { changed: ["state"], state: "draining" } });
   }
   await wakeKeeper(env, ctx.tenantId, { survey: "draining" });

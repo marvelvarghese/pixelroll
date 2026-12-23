@@ -23,6 +23,7 @@ export type StorageEvent =
   | "storage.pool.removed"
   | "storage.pool.high_water"
   | "storage.policy.updated"
+  | "storage.rebalance.requested"
   | "photos.replica.lost"
   | "photos.replica.repaired";
 
