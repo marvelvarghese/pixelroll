@@ -16,6 +16,8 @@ import {
   type UploadOptions,
   type UploadSession,
 } from "./types.js";
+import { heldFrom, partCount, partSize, type OpenUpload, type ResumableUploads } from "./resumable.js";
+import { inPieces } from "./pieces.js";
 
 // Box adapter (https://developer.box.com/reference, from Box's OpenAPI
 // document). A file's `path` is its Box id. Box has no folder of its own for an
@@ -327,6 +329,112 @@ export class BoxAdapter implements StorageAdapter {
       },
     };
   }
+
+  private sessionUrl(u: OpenUpload, rest = ""): string {
+    const url = u.ref.url ?? "";
+    // The token goes along, so only to Box's own upload servers.
+    if (!/^https:\/\/([a-z0-9-]+\.)*box\.com\/api\/2\.0\/files\/upload_sessions\/[A-Za-z0-9_-]+$/.test(url)) throw new AdapterError(this.provider, 400, "not a Box upload session", { code: "invalid" });
+    return `${url}${rest}`;
+  }
+
+  /** The parts Box holds, by number, as a commit wants them; null when the session is gone. */
+  private async sessionParts(u: OpenUpload): Promise<Map<number, unknown> | null> {
+    const parts = new Map<number, unknown>();
+    for (let offset = 0; ; ) {
+      const res = await this.call(`${this.sessionUrl(u, "/parts")}?limit=1000&offset=${offset}`);
+      if (res.status === 404 || res.status === 410) {
+        await res.body?.cancel();
+        return null;
+      }
+      if (!res.ok) throw await this.failed("list parts", res);
+      const page = (await res.json()) as { entries?: { part_id: string; offset: number; size: number; sha1: string }[]; total_count?: number };
+      for (const p of page.entries ?? []) {
+        const n = p.offset / u.partBytes + 1;
+        if (Number.isInteger(n) && n <= partCount(u) && p.size === partSize(u, n)) parts.set(n, p);
+      }
+      offset += page.entries?.length ?? 0;
+      if (!page.entries?.length || offset >= (page.total_count ?? 0)) return parts;
+    }
+  }
+
+  private readonly small = inPieces(this, async (dir) => {
+    const id = await this.existingFolder(dir);
+    if (id === null) return;
+    const res = await this.call(`${API}/folders/${id}?recursive=true`, { method: "DELETE" });
+    if (!res.ok && res.status !== 404) throw await this.failed("delete folder", res);
+    await res.body?.cancel();
+    for (const known of [...this.folders.keys()]) if (known === dir || known.startsWith(`${dir}/`)) this.folders.delete(known);
+  });
+
+  /**
+   * Box's upload sessions, which last a week and need our token for each part.
+   * They take no file under 20 MB; one that small is kept in pieces instead.
+   */
+  readonly resumable: ResumableUploads = {
+    // Box's own limit depends on the plan, and it refuses the session when a file is over it.
+    maxBytes: 500_000_000_000,
+    open: async (key, opts) => {
+      if (opts.sizeBytes < SESSION_FROM) return this.small.open(key, opts);
+      const { dir, name } = this.split(key);
+      const res = await this.json(`${UPLOAD}/files/upload_sessions`, "POST", { folder_id: await this.folder(dir), file_size: opts.sizeBytes, file_name: name });
+      if (!res.ok) throw await this.failed("start upload", res);
+      const s = (await res.json()) as { part_size?: number; session_endpoints?: { upload_part?: string } };
+      if (!s.part_size) throw new AdapterError(this.provider, 502, "start upload returned no session");
+      const u: OpenUpload = { key, sizeBytes: opts.sizeBytes, contentType: opts.contentType, partBytes: s.part_size, ref: { url: s.session_endpoints?.upload_part ?? "" } };
+      this.sessionUrl(u);
+      return u;
+    },
+    append: async (u, offset, part) => {
+      if (u.ref.pieces) return this.small.append(u, offset, part);
+      const res = await this.call(this.sessionUrl(u), {
+        method: "PUT",
+        headers: { "content-type": "application/octet-stream", digest: `sha=${base64(hashOf("sha1", part))}`, "content-range": `bytes ${offset}-${offset + part.byteLength - 1}/${u.sizeBytes}` },
+        body: new Uint8Array(part),
+      });
+      if (res.ok) {
+        await res.body?.cancel();
+        return u;
+      }
+      const err = await this.failed("upload", res);
+      // A part cannot be sent twice; it may be there from a try whose answer was lost.
+      if ((res.status === 409 || res.status === 412) && (await this.sessionParts(u))?.has(offset / u.partBytes + 1)) return u;
+      throw err;
+    },
+    held: async (u) => {
+      if (u.ref.pieces) return this.small.held(u);
+      const parts = await this.sessionParts(u);
+      if (parts) return { ...heldFrom(u, parts.keys()), parts: null };
+      return (await this.find(u.key))?.sizeBytes === u.sizeBytes ? { bytes: u.sizeBytes, parts: null } : null;
+    },
+    finish: async (u, sums) => {
+      if (u.ref.pieces) return this.small.finish(u, sums);
+      const parts = await this.sessionParts(u);
+      if (!parts) {
+        const done = await this.find(u.key);
+        if (done) return done;
+        throw new AdapterError(this.provider, 404, "the upload is gone");
+      }
+      const all = Array.from({ length: partCount(u) }, (_, i) => parts.get(i + 1));
+      if (all.some((p) => p === undefined)) throw new AdapterError(this.provider, 400, `Box holds ${parts.size} of ${all.length} parts`, { code: "invalid" });
+      if (!sums) throw new AdapterError(this.provider, 400, "Box puts a file together only when it is told its SHA-1", { code: "invalid" });
+      for (let tries = 0; ; tries++) {
+        const r = await this.call(this.sessionUrl(u, "/commit"), { method: "POST", headers: { "content-type": "application/json", digest: `sha=${base64(sums.sha1)}` }, body: JSON.stringify({ parts: all }) });
+        // Box is still putting the parts together.
+        if (r.status !== 202) return this.finished(await this.uploaded("finish upload", r));
+        await r.body?.cancel();
+        if (tries >= 20) throw new AdapterError(this.provider, 503, "finish upload took too long");
+        await sleep(Math.min(10, Number(r.headers.get("retry-after") ?? 1)) * 1000);
+      }
+    },
+    cancel: async (u) => {
+      if (u.ref.pieces) return this.small.cancel(u);
+      const res = await this.call(this.sessionUrl(u), { method: "DELETE" });
+      if (!res.ok && res.status !== 404 && res.status !== 410) throw await this.failed("cancel upload", res);
+      await res.body?.cancel();
+      const done = await this.find(u.key);
+      if (done) await this.delete(done.path);
+    },
+  };
 
   /** The answer to a commit need not name the size and SHA-1; the file does. */
   private async finished(o: StoredObject): Promise<StoredObject> {

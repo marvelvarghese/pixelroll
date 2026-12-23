@@ -1,6 +1,6 @@
 export * from "./types.js";
 export { hasherFor, hashOf, provesContent, type Hasher } from "./hash.js";
-export { LINK_SECONDS, partCount, partSize, type DirectLinks, type Held, type OpenOptions, type OpenUpload, type ResumableUploads } from "./resumable.js";
+export { LINK_SECONDS, partCount, partSize, type DirectLinks, type Held, type OpenOptions, type OpenUpload, type ResumableUploads, type Sums } from "./resumable.js";
 export { restoreHasher, savableHasher, type SavableHasher, type SavableKind } from "./saved-hash.js";
 export { partsOf, SINGLE_PUT_BYTES, writeStream, type StreamWrite } from "./stream.js";
 export { S3Adapter, S3_CAPABILITIES, s3PartBytes, type S3Config } from "./s3.js";

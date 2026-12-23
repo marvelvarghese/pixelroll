@@ -55,6 +55,12 @@ export function fakeAzure(opts: { account: string; container: string; key: strin
       blocks.get(name)!.set(u.searchParams.get("blockid")!, body);
       return new Response(null, { status: 201 });
     }
+    if (method === "GET" && comp === "blocklist") {
+      const mine = blocks.get(name);
+      if (!mine && !blobs.has(name)) return fail(404, "BlobNotFound");
+      const list = [...(mine ?? [])].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, b]) => `<Block><Name>${id}</Name><Size>${b.byteLength}</Size></Block>`).join("");
+      return new Response(`<?xml version="1.0"?><BlockList><UncommittedBlocks>${list}</UncommittedBlocks></BlockList>`);
+    }
     if (method === "PUT" && comp === "blocklist") {
       const ids = [...new TextDecoder().decode(body).matchAll(/<Latest>(.*?)<\/Latest>/g)].map((m) => m[1]!);
       const mine = blocks.get(name);

@@ -90,6 +90,8 @@ export interface UploadOptions {
   contentType: string;
   /** Kept beside the object where the provider stores metadata, when the caller already knows it. */
   sha256?: string;
+  /** Where to write until the file is whole, for storage that needs a second name; the caller clears it away if this is cut off. */
+  scratch?: string;
 }
 
 export interface PresignOptions {

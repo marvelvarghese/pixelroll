@@ -89,7 +89,7 @@ export function fakeDropbox(opts: { token: string; limit?: number; team?: boolea
         const { session_id, offset } = arg.cursor as { session_id: string; offset: number };
         const have = sessions.get(session_id);
         if (!have) return fail("lookup_failed/not_found");
-        if (have.byteLength !== offset) return fail("lookup_failed/incorrect_offset");
+        if (have.byteLength !== offset) return Response.json({ error_summary: "lookup_failed/incorrect_offset/..", error: { ".tag": "lookup_failed", lookup_failed: { ".tag": "incorrect_offset", correct_offset: have.byteLength } } }, { status: 409 });
         const all = new Uint8Array(Buffer.concat([have, body]));
         if (route.endsWith("append_v2")) return sessions.set(session_id, all), new Response("null");
         sessions.delete(session_id);

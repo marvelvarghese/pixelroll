@@ -79,6 +79,17 @@ export function fakeBox(opts: { token: string; total?: number; partSize?: number
       const size = Number(u.searchParams.get("limit") ?? 100);
       return Response.json({ entries: all.slice(from, from + size).map(wire), limit: size, next_marker: from + size < all.length ? String(from + size) : null });
     }
+    const dir = /^api\.box\.com\/2\.0\/folders\/(\d+)$/.exec(at);
+    if (dir && method === "DELETE") {
+      if (!items.has(dir[1]!)) return fail(404, "not_found");
+      if (u.searchParams.get("recursive") !== "true" && live(dir[1]!).length) return fail(400, "folder_not_empty");
+      const gone = (id: string): void => {
+        for (const i of live(id)) gone(i.id);
+        items.delete(id);
+      };
+      gone(dir[1]!);
+      return new Response(null, { status: 204 });
+    }
     if (at === "api.box.com/2.0/files/content" && method === "OPTIONS") {
       const { name, parent } = read() as unknown as { name: string; parent: { id: string } };
       return refuse(parent.id, name, 0) ?? Response.json({ upload_url: "https://upload.box.com/x", upload_token: "" });
@@ -122,7 +133,7 @@ export function fakeBox(opts: { token: string; total?: number; partSize?: number
       const base = `https://upload-las.app.box.com/api/2.0/files/upload_sessions/${id}`;
       return Response.json({ id, type: "upload_session", part_size: opts.partSize ?? 8 * 1024 * 1024, session_endpoints: { upload_part: base, commit: `${base}/commit`, abort: base } }, { status: 201 });
     }
-    const sess = /^upload-las\.app\.box\.com\/api\/2\.0\/files\/upload_sessions\/(S\d+)(\/commit)?$/.exec(at);
+    const sess = /^upload-las\.app\.box\.com\/api\/2\.0\/files\/upload_sessions\/(S\d+)(\/commit|\/parts)?$/.exec(at);
     if (sess) {
       const s = sessions.get(sess[1]!);
       if (!s) return fail(404, "not_found");
@@ -133,8 +144,15 @@ export function fakeBox(opts: { token: string; total?: number; partSize?: number
         const partSize = opts.partSize ?? 8 * 1024 * 1024;
         if (!r || Number(r[3]) !== s.size || Number(r[1]) % partSize || Number(r[2]) - Number(r[1]) + 1 !== body.byteLength || (body.byteLength !== partSize && Number(r[2]) !== s.size - 1)) return fail(416, "range_mismatch");
         if (h.get("digest") !== `sha=${sha1(body, "base64")}`) return fail(412, "digest_mismatch");
+        // A part cannot be sent twice.
+        if (s.parts.some((p) => p.offset === Number(r[1]))) return fail(409, "part_already_exists");
         s.parts.push({ offset: Number(r[1]), body });
         return Response.json({ part: { part_id: `P${s.parts.length}`, offset: Number(r[1]), size: body.byteLength, sha1: sha1(body) } });
+      }
+      if (sess[2] === "/parts") {
+        const from = Number(u.searchParams.get("offset") ?? 0);
+        const all = s.parts.map((p, i) => ({ part_id: `P${i + 1}`, offset: p.offset, size: p.body.byteLength, sha1: sha1(p.body) }));
+        return Response.json({ entries: all.slice(from, from + Number(u.searchParams.get("limit") ?? 100)), offset: from, total_count: all.length });
       }
       // The first try finds the parts still being put together.
       if (s.commits++ === 0) return new Response(null, { status: 202, headers: { "retry-after": "0" } });

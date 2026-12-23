@@ -1,8 +1,11 @@
-import { DriveAdapter, OneDriveAdapter, S3Adapter, type FetchFn, type OpenUpload } from "@saas/storage-adapters";
+import { BoxAdapter, DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, WebDavAdapter, type FetchFn, type OpenUpload } from "@saas/storage-adapters";
 import { sampleBytes } from "@saas/storage-adapters/conformance";
+import { fakeBox } from "./fakes/box";
 import { fakeDrive } from "./fakes/drive";
+import { fakeDropbox } from "./fakes/dropbox";
 import { fakeOneDrive } from "./fakes/onedrive";
 import { fakeS3 } from "./fakes/s3";
+import { fakeWebDav, type DavOptions } from "./fakes/webdav";
 
 // What the conformance suite cannot provoke: lost answers, pages, damaged and
 // missing parts, links that are too old.
@@ -171,5 +174,95 @@ describe("OneDrive", () => {
     await a.resumable.append(u, PART, body.subarray(PART));
     await a.resumable.append(u, PART, body.subarray(PART));
     expect(d.files()).toEqual(["ast_1.mov"]);
+  });
+});
+
+describe("Dropbox", () => {
+  const body = sampleBytes(8 * MIB + 3, 6);
+  it("knows how far it is from the refusal of a wrong offset, and that a finished file is finished", async () => {
+    const d = fakeDropbox({ token: "t" });
+    const lost = losing(d.fetchFn, (u) => u.endsWith("append_v2") || u.endsWith("finish"));
+    const a = new DropboxAdapter({ accessToken: "t" }, lost.f);
+    const u = await a.resumable.open(KEY, { sizeBytes: body.byteLength, contentType: type });
+    lost.arm();
+    await expect(a.resumable.append(u, 0, body.subarray(0, 8 * MIB))).rejects.toThrow("connection lost");
+    expect(await a.resumable.held(u)).toEqual({ bytes: 8 * MIB, parts: null });
+    await a.resumable.append(u, 0, body.subarray(0, 8 * MIB));
+    await a.resumable.append(u, 8 * MIB, body.subarray(8 * MIB));
+    lost.arm();
+    await expect(a.resumable.finish(u)).rejects.toThrow("connection lost");
+    expect(await a.resumable.finish(u)).toMatchObject({ sizeBytes: body.byteLength });
+    expect(d.files.size).toBe(1);
+  });
+});
+
+describe("Box", () => {
+  it("is not told to send its token anywhere else, and needs the whole file's SHA-1", async () => {
+    const b = fakeBox({ token: "t" });
+    const a = new BoxAdapter({ accessToken: "t", folderId: b.add("PixelRoll", "0") }, b.fetchFn);
+    const body = sampleBytes(21_000_000, 7);
+    let u = await a.resumable.open(KEY, { sizeBytes: body.byteLength, contentType: type });
+    await expect(a.resumable.held({ ...u, ref: { url: "https://box.com.evil.test/api/2.0/files/upload_sessions/S1" } })).rejects.toThrow("not a Box upload session");
+    for (let at = 0; at < body.byteLength; at += u.partBytes) u = await a.resumable.append(u, at, body.subarray(at, at + u.partBytes));
+    await expect(a.resumable.finish(u)).rejects.toThrow("SHA-1");
+    await expect(a.resumable.finish(u, { sha1: "0".repeat(40), own: null })).rejects.toMatchObject({ code: "unavailable" });
+    const deaf = new BoxAdapter({ accessToken: "t", folderId: "0" }, async (url, init) => (init?.method === "DELETE" ? new Response(null, { status: 503 }) : b.fetchFn(url, init)));
+    await expect(deaf.resumable.cancel(u)).rejects.toMatchObject({ code: "unavailable" });
+    await a.resumable.cancel(u);
+    expect(b.sessions.size).toBe(0);
+  });
+});
+
+describe("WebDAV", () => {
+  const world = (o: Partial<DavOptions>) => {
+    const dav = fakeWebDav({ user: "me", pass: "p", ...o });
+    return { dav, a: new WebDavAdapter({ url: `https://dav.test${o.base ?? "/dav"}`, username: "me", password: "p", rootPath: "PixelRoll" }, dav.fetchFn) };
+  };
+  const body = sampleBytes(8 * MIB + 5, 8);
+
+  it("starts over when Nextcloud forgot the upload after a day", async () => {
+    const { dav, a } = world({ chunks: "take", base: "/remote.php/dav/files/me" });
+    const u = await a.resumable.open(KEY, { sizeBytes: body.byteLength, contentType: type });
+    await a.resumable.append(u, 0, body.subarray(0, 8 * MIB));
+    dav.uploads.clear();
+    expect(await a.resumable.held(u)).toBeNull();
+  });
+
+  it("leaves nothing behind when it is cut off while a file is put together", async () => {
+    const dav = fakeWebDav({ user: "me", pass: "p" });
+    let moves = 0;
+    const cut: FetchFn = async (url, init) => (init?.method === "MOVE" && ++moves === 1 ? new Promise<Response>(() => undefined) : dav.fetchFn(url, init));
+    const a = new WebDavAdapter({ url: "https://dav.test/dav", username: "me", password: "p", rootPath: "PixelRoll" }, cut);
+    const u = await a.resumable.open(KEY, { sizeBytes: body.byteLength, contentType: type });
+    await a.resumable.append(u, 0, body.subarray(0, 8 * MIB));
+    await a.resumable.append(u, 8 * MIB, body.subarray(8 * MIB));
+    void a.resumable.finish(u);
+    while (!moves) await new Promise((r) => setTimeout(r, 2));
+    expect(dav.files.size).toBe(3);
+    expect(await a.resumable.finish(u)).toMatchObject({ sizeBytes: body.byteLength });
+    expect([...dav.files.keys()]).toEqual([`PixelRoll/${KEY}`]);
+  });
+
+  it("keeps parts out of sight on a plain server, puts them together once, and takes no file it could not finish", async () => {
+    const { dav, a } = world({});
+    const u = await a.resumable.open(KEY, { sizeBytes: body.byteLength, contentType: type });
+    await a.resumable.append(u, 0, body.subarray(0, 8 * MIB));
+    expect([...dav.files.keys()].every((f) => f.startsWith("PixelRoll/.pixelroll/uploads/"))).toBe(true);
+    await a.resumable.append(u, 8 * MIB, body.subarray(8 * MIB));
+    await a.resumable.finish(u);
+    expect([...dav.files.keys()]).toEqual([`PixelRoll/${KEY}`]);
+    await expect(a.resumable.open(KEY, { sizeBytes: 3 * 1024 ** 3, contentType: type })).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("puts no file together from a piece that was cut short", async () => {
+    const { dav, a } = world({});
+    const u = await a.resumable.open(KEY, { sizeBytes: body.byteLength, contentType: type });
+    await a.resumable.append(u, 0, body.subarray(0, 8 * MIB));
+    await a.resumable.append(u, 8 * MIB, body.subarray(8 * MIB));
+    const first = [...dav.files.keys()].find((f) => f.endsWith("00001"))!;
+    dav.files.set(first, { body: new Uint8Array(9), rev: 99 });
+    expect(await a.resumable.held(u)).toEqual({ bytes: 0, parts: null });
+    await expect(a.resumable.finish(u)).rejects.toMatchObject({ code: "invalid" });
+    expect(dav.files.has(`PixelRoll/${KEY}`)).toBe(false);
   });
 });

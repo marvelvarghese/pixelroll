@@ -27,6 +27,12 @@ export interface OpenOptions {
   origin?: string;
 }
 
+export interface Sums {
+  sha1: string;
+  /** In the provider's own kind of checksum; null where it has none that says what is in a file. */
+  own: string | null;
+}
+
 export interface Held {
   /** Bytes the provider holds from the start, without a gap. */
   bytes: number;
@@ -51,10 +57,10 @@ export interface ResumableUploads {
    * Returns the upload as it now is.
    */
   append(u: OpenUpload, offset: number, part: Uint8Array): Promise<OpenUpload>;
-  /** What the provider holds; null when it no longer knows the upload. All of it, when the file is there already. */
+  /** What the provider holds: all of it, when the file is there already. Null when it no longer knows the upload, and another has to be opened. */
   held(u: OpenUpload): Promise<Held | null>;
-  /** Publishes the file. Safe to ask twice. `sha1`: of the whole file, where the caller has worked it out. */
-  finish(u: OpenUpload, sha1?: string): Promise<StoredObject>;
+  /** Publishes the file. Safe to ask twice. `sums`: of the whole file, where the caller has worked them out from every byte. */
+  finish(u: OpenUpload, sums?: Sums): Promise<StoredObject>;
   /** Drops what was sent, the finished file included. Safe to ask twice. */
   cancel(u: OpenUpload): Promise<void>;
   /** For a provider that lets a client send bytes without our credential. `parts` are numbers from 1. */

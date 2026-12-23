@@ -340,10 +340,11 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
             // The answer was lost, so the same part is sent again.
             u = stored(await r.append(stored(u), (n - 1) * u.partBytes, part(u, start.body, n)));
           }
-          const sha1 = hashOf("sha1", start.body);
-          const first = await r.finish(stored(u), sha1);
+          const kind = a.capabilities.checksumKind;
+          const sums = { sha1: hashOf("sha1", start.body), own: kind === "etag" ? null : hashOf(kind, start.body) };
+          const first = await r.finish(stored(u), sums);
           assert(first.sizeBytes === start.body.byteLength, `finish reported ${first.sizeBytes} bytes, sent ${start.body.byteLength}`);
-          const again = await r.finish(stored(u), sha1);
+          const again = await r.finish(stored(u), sums);
           assert(again.path === first.path && again.sizeBytes === first.sizeBytes, "asked twice, finish named another file");
           assert((await r.held(stored(u)))?.bytes === start.body.byteLength, "a finished upload is not known to be finished");
           assert(same(await bytesOf(await a.get(first.path), "get"), start.body), "get returned other bytes");
@@ -352,7 +353,7 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
         }
         const { entries } = await listAll(`${dir}/`);
         assert(entries.length === 0, `cancelling left ${entries.map((e) => e.name).join(", ")}`);
-        assert((await r.held(stored(u))) === null, "a dropped upload still holds bytes");
+        assert(!(await r.held(stored(u)))?.bytes, "a dropped upload still holds bytes");
       }),
       check("an upload dropped half way leaves nothing, asked twice", async (dir) => {
         const { u, body } = await opened(`${dir}/dropped.bin`, 2, 22);

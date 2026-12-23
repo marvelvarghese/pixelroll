@@ -16,6 +16,8 @@ export interface DavOptions {
   noPutEtag?: boolean;
   /** Absolute hrefs, `D:` prefix, weak ETags. */
   odd?: boolean;
+  /** Uploads in chunks next to the person's files, as Nextcloud's developer manual has them; `refuse`: a server that has the address and not the feature. */
+  chunks?: "take" | "refuse";
   /** Refuse a streamed upload with this status before reading it. */
   refuseStream?: number;
 }
@@ -25,6 +27,40 @@ export function fakeWebDav(o: DavOptions) {
   const files = new Map<string, { body: Uint8Array; rev: number }>();
   const folders = new Set<string>([""]);
   const requests: string[] = [];
+  /** Chunks by upload and name. */
+  const uploads = new Map<string, Map<string, Uint8Array>>();
+  const uploadsBase = base.replace("/files/", "/uploads/");
+  const chunked = async (method: string, path: string, h: Headers, init: RequestInit | undefined): Promise<Response> => {
+    if (o.chunks === "refuse") return new Response(null, { status: 405 });
+    const [id, name] = path.split("/") as [string, string | undefined];
+    const u = uploads.get(id);
+    const to = h.get("destination");
+    if (method === "MKCOL") return u ? new Response(null, { status: 405 }) : to ? (uploads.set(id, new Map()), new Response(null, { status: 201 })) : new Response(null, { status: 400 });
+    if (!u) return new Response(null, { status: 404 });
+    if (method === "DELETE") return uploads.delete(id), new Response(null, { status: 204 });
+    if (method === "PROPFIND") {
+      const at = `${uploadsBase}/${id}`;
+      const file = (n: string, size: number) => `<d:response><d:href>${at}/${n}</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>${size}</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
+      return new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>${at}/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>${file(".file", 0)}${[...u].map(([n, b]) => file(n, b.byteLength)).join("")}</d:multistatus>`, { status: 207 });
+    }
+    if (!to) return new Response(null, { status: 400 });
+    if (method === "PUT") {
+      const n = Number(name);
+      if (!(n >= 1 && n <= 10_000)) return new Response(null, { status: 400 });
+      u.set(name!, new Uint8Array(init!.body as Uint8Array));
+      return new Response(null, { status: 201 });
+    }
+    if (method !== "MOVE" || name !== ".file") return new Response(null, { status: 405 });
+    const names = [...u.keys()].sort();
+    if (names.slice(0, -1).some((n) => u.get(n)!.byteLength < 5_000_000)) return new Response(null, { status: 400 });
+    const body = new Uint8Array(Buffer.concat(names.map((n) => u.get(n)!)));
+    if (Number(h.get("oc-total-length")) !== body.byteLength) return new Response(null, { status: 400 });
+    const target = decodeURIComponent(new URL(to).pathname.slice(base.length + 1));
+    if (!folders.has(parent(target))) return new Response(null, { status: 409 });
+    files.set(target, { body, rev: ++rev });
+    uploads.delete(id);
+    return new Response(null, { status: 201 });
+  };
   let rev = 0;
   const p = o.odd ? "D" : "d";
   const etag = (path: string) => `${o.odd ? "W/" : ""}"r${files.get(path)!.rev}"`;
@@ -44,6 +80,7 @@ export function fakeWebDav(o: DavOptions) {
     const h = new Headers(init?.headers);
     requests.push(`${method} ${decodeURIComponent(u.pathname)}`);
     if (h.get("authorization") !== `Basic ${btoa(`${o.user}:${o.pass}`)}`) return new Response(null, { status: 401 });
+    if (o.chunks && u.pathname.startsWith(`${uploadsBase}/`)) return chunked(method, decodeURIComponent(u.pathname.slice(uploadsBase.length + 1)), h, init);
     if (!`${u.pathname}/`.startsWith(`${base}/`)) return new Response(null, { status: 302, headers: { location: "https://dav.test/login" } });
     const path = decodeURIComponent(u.pathname.slice(base.length)).replace(/^\/+|\/+$/g, "");
     const f = files.get(path);
@@ -72,6 +109,8 @@ export function fakeWebDav(o: DavOptions) {
       case "DELETE":
         if (!f && !folders.has(path)) return new Response(null, { status: 404 });
         files.delete(path);
+        for (const x of [...files.keys()]) if (x.startsWith(`${path}/`)) files.delete(x);
+        for (const x of [...folders]) if (x && (x === path || x.startsWith(`${path}/`))) folders.delete(x);
         return new Response(null, { status: 204 });
       case "PROPFIND": {
         if (String(init!.body).includes("quota")) {
@@ -90,5 +129,5 @@ export function fakeWebDav(o: DavOptions) {
     }
     return new Response(null, { status: 405 });
   };
-  return { files, folders, requests, fetchFn };
+  return { files, folders, requests, uploads, fetchFn };
 }

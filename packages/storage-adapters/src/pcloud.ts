@@ -15,6 +15,8 @@ import {
   type UploadOptions,
   type UploadSession,
 } from "./types.js";
+import { inPieces } from "./pieces.js";
+import type { ResumableUploads } from "./resumable.js";
 
 // pCloud adapter (https://docs.pcloud.com). A file's `path` is its fileid; keys
 // become folders and names under PixelRoll's folder. Every answer is a 200 with
@@ -263,6 +265,14 @@ export class PCloudAdapter implements StorageAdapter {
       },
     };
   }
+
+  /** pCloud documents no upload that goes on after a break, so the parts are files until the last one is there. */
+  readonly resumable: ResumableUploads = inPieces(this, async (dir) => {
+    const id = await this.existingFolder(dir);
+    if (id === null) return;
+    await this.find404("deletefolderrecursive", { folderid: id });
+    for (const known of [...this.folders.keys()]) if (known === dir || known.startsWith(`${dir}/`)) this.folders.delete(known);
+  });
 
   /** pCloud gives an address on one of its file servers, which needs no token. */
   async get(path: string, opts: GetOptions = {}): Promise<Response | null> {
