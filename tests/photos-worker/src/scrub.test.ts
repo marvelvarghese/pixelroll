@@ -204,7 +204,7 @@ describe("scrub", () => {
     // The health page's counter against the index itself: one copy each was wanted, so none is left.
     const health = await data<StorageHealth>(await w.call("/storage/health"));
     const [direct] = await w.rows<{ n: number }>("SELECT count(*) AS n FROM photos_asset a WHERE a.trashed_at IS NULL AND (SELECT count(*) FROM photos_replica r WHERE r.asset_id = a.id AND r.state = 'ok') = 0");
-    expect(health.replicas.lost).toBe(5);
+    expect(health.replicas!.lost).toBe(5);
     expect(direct!.n).toBe(5);
   }, 30_000);
 
