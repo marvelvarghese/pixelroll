@@ -31,6 +31,8 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   const [row] = await editableAssets<AssetRow>(env, ctx, o.viewer, [assetId]);
   if (!row || row.trashed_at !== null) return errorResponse("asset_not_found", "No such asset", 404, requestId);
   if (!mayErase(o, row)) return errorResponse("library_forbidden", "Only whoever added a photo, or its library's owner, can replace its file", 403, requestId);
+  // What is being made of the old file would be written over the new one's.
+  if (row.pipeline_state === "running") return errorResponse("conflict", "This photo is still being processed; try again in a minute", 409, requestId);
   const name = filenameOf(request.headers) ?? row.original_name;
   const mime = typeOf(request.headers.get("content-type") ?? "", name);
   if (!mime || isVideoType(mime) !== isVideoType(row.mime)) return errorResponse("unsupported_media_type", "A photo is replaced by a photo, and a video by a video", 415, requestId);
@@ -58,7 +60,7 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   const written = stored.copies.map((c) => ({ connection_id: c.connectionId, path: c.path, size_bytes: bytes.byteLength }));
   try {
     await s.atomically([
-      s.deleteStatement("photos_replica", { id: { in: old.map((r) => r.id) } }),
+      s.deleteStatement("photos_replica", { asset_id: assetId }),
       s.updateStatement("photos_asset", { id: assetId }, {
         checksum_sha1: sha1, mime, kind: isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : row.kind === "live" ? "live" : "image", size_bytes: bytes.byteLength, original_name: name,
         width: null, height: null, duration_ms: null, replica_state: verified >= stored.wanted ? "ok" : verified === 1 ? "last_copy" : "under", pipeline_state: "pending", updated_at: now,
@@ -74,7 +76,8 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
       change(s, "asset", assetId, "upsert", now, row.library_id),
     ]);
   } catch (err) {
-    // Not kept, so its files are not either.
+    // Not kept, so its files are not either. Where the batch did go through and
+    // only its answer was lost, `deleteFiles` sees that the photo names them.
     await s.atomically(fileDeletes(s, written, now));
     if (/UNIQUE/i.test(String(err))) return taken();
     throw err;
