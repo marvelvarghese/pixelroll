@@ -8,7 +8,12 @@
 - `src/inspect.ts`: `POST …/photos/assets:inspect` runs the same code on a file without storing it.
 - `src/serve.ts`: originals, previews and live photos' videos to a player, in ranges.
 - `src/live.ts`: a still and a video with one content id become one item; the video is `hidden`. A motion photo's video is served from inside its own file.
+- `src/open.ts`: what each route starts from: the tenant, its index, and what this person may see. `src/changes.ts` writes the change feed.
+- `src/library.ts`, `src/timeline.ts`, `src/albums.ts`, `src/activities.ts`, `src/partners.ts`, `src/shared-links.ts`: the routes, one file a group; each begins with its routes and rules.
+- `src/share-visit.ts`: a shared link's visitor. The only routes without an actor; every request checks the link from the start.
 - `src/thumbs.ts`: thumbnail rendering through the Cache API, kept from the PX1 spike; not routed.
+
+Who sees which photo is one SQL condition in `@saas/photos-db` (`library-access.ts`); no route decides it for itself.
 
 Data: every query goes through `@saas/photos-db` (tenant-scoped); the lint rule refuses raw D1 calls here.
 

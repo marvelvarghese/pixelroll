@@ -6,7 +6,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 |---|---|---|
 | PXA0: the spec | ✅ Shipped 2026-12-21, with the grand epic's PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXA1: pipeline at full breadth | ⏳ Built; the corpus on stage follows the deploy (below) | this PR |
-| PXA2: albums, sharing and partners | | |
+| PXA2: albums, sharing and partners | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
 | PXA3: library features | | |
 | PXA4: change feed and multi-device | | |
 
@@ -23,13 +23,28 @@ As-built ≠ intent. This file records what actually shipped, and every place th
   - A file name outside Latin-1 failed in the SDK and in the Immich gateway.
   - The same file sent twice at once answered 500.
 
+## PXA2 as built
+- **Whose photos are whose.** Until now everyone in a workspace saw every photo in it. Now each person has a library of their own, made on their first visit, and sees another's photos only as a member of that library (`PUT …/libraries/{lib}/members/{usr}`), through an album, or as a partner. One SQL condition says so (`packages/photos-db/src/library-access.ts`), and every read that names a photo uses it. Locked photos are their owner's alone.
+- **Albums** with an owner, editors and viewers; a cover, an order, and likes and comments that can be turned off. A person adds only photos that are theirs to share, never what someone else showed them.
+- **Shared links** to an album or to single photos: `…/photos/shared-links` for their maker, and `/v1/public/photos/shares/{key}` for a visitor, who sends no session and is limited by address. Password, expiry, download, upload and metadata are the maker's choices. Every request checks the link again from the start.
+- **Partners**, one way each, and whether their photos are among one's own is the other person's choice.
+- **Timeline** across a person's libraries: `…/photos/timeline/buckets`.
+- **The Immich gateway** shows each person the libraries they are in; someone new on a server gets their own.
+- **Schema:** `photos_index_021` and `photos_control_020`.
+
 ## Departures from the design
+- **Shared links are in the control shard**, not the index shard (design §1): a visitor has only the key, and it has to find the tenant.
+- **A link's key is shown once.** Only its hash is kept (design §1), so a list of links cannot show them again; `:renew` gives a new key.
+- **A visitor's upload** goes to the album owner's own library, up to 1,000 for a link.
+- **The change feed's `entity` column** takes a fixed list of words that SQLite cannot change in place, so partners, activities and links are written as `user` with the kind in the id. `apps/photos-worker/src/changes.ts` is the only place that knows.
 - **Icons are for good, failures are not.** The design has one placeholder; here a refusal (`iconReason`) and a failed job are told apart, because only the second is worth running again.
 - **A video preview is made only when needed**: up to a minute long, and not already H.264. Media Transformations bills by the second of output, and every browser plays H.264. Longer videos play from the original.
 - **Derived files stay beside every copy of the original** (as PX-14 built), not only on the home connection.
 - **`assets:inspect` is new.** It runs the same code and bindings on a file without storing it. It is how the corpus runs on stage, where no storage is connected.
 
 ## Open and unverified
+- **For the console (PXC):** the pages for albums, partners and links, and the public share page. PXA2's "in PixelRoll's web app" is proven through the API and the SDK until then. The page's address should carry the key after a `#`, so that it reaches no server log but ours.
+- **For the Immich server (PXK):** `SharedLinkResponseDto.key` can be answered only when a link is made or renewed.
 - **The owner's:** the same corpus uploaded to a real connection, on stage and prod.
 - **Real iPhone files.** We may publish none, so HEIC, MOV and Live Photos are made with the same structures by `tests/media/corpus/generate.py`. A photo from a real iPhone, live and not, should be tried.
 - **RAW files with no preview** (some Android camera apps, some cinema cameras, Canon's HDR mode) get an icon: nothing here decodes sensor data (risk PXA-B).
