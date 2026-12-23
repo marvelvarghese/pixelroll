@@ -615,6 +615,26 @@ describe("storage-hub's delete", () => {
   });
 });
 
+describe("where a photo is kept", () => {
+  it("is said to the people of its library, copy by copy, and to nobody else", async () => {
+    const w = await world();
+    const file = photo();
+    const a = await w.add(file, "image/jpeg");
+    await w.run();
+    const replicas = async (actor?: string) => (await w.json<PhotoAssetDetail>(`/assets/${a}`, actor ? { actor } : {})).details.replicas;
+    const [con] = (await w.control.prepare("SELECT id FROM storage_connection").all<{ id: string }>()).results as [{ id: string }];
+    // The original only: its thumbnail and preview are files of ours.
+    expect(await replicas()).toEqual([{ connectionId: con.id, state: "ok", verifiedAt: expect.stringMatching(/Z$/), sizeBytes: file.length }]);
+    const album = await w.post<PhotoAlbum>("/albums", { name: "A", assetIds: [a] });
+    await w.json(`/albums/${album.id}/members/${BEN}`, { method: "PUT", body: JSON.stringify({ role: "viewer" }) });
+    expect(await replicas(BEN)).toBeNull();
+    await w.share(CY, "viewer");
+    expect(await replicas(CY)).toHaveLength(1);
+    await (w.env.DB_IDX_00 as D1Database).prepare("UPDATE photos_replica SET state = 'missing', verified_at = NULL WHERE asset_id = ?").bind(a).run();
+    expect(await replicas()).toEqual([{ connectionId: con.id, state: "missing", verifiedAt: null, sizeBytes: file.length }]);
+  });
+});
+
 describe("another file for a photo", () => {
   const put = (w: Awaited<ReturnType<typeof world>>, id: string, file: Uint8Array, type = "image/jpeg", actor?: string) => w.photos(`/assets/${id}/original`, { method: "PUT", body: file as never, headers: { "content-type": type }, ...(actor ? { actor } : {}) });
 
