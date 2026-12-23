@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXI-8
+  title: "Results per model: delete and re-run"
+spec:
+  goal: "What each model found is kept apart, so that the results of one can be deleted or made again without touching anything else."
+  affects:
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "apps/integrations-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/immich-gateway-worker/**"
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-ai-integrations/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+    - "NOTICE"
+  doneWhen:
+    - "Deleting one model's results removes them and nothing else, and they can be made again."
+    - "After a model is switched, a run covers exactly the photos the new model has not done."
+    - "Running everything again replaces results and does not double them."
+  gates: []

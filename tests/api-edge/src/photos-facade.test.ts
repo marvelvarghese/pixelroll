@@ -244,6 +244,31 @@ describe("photos-worker's internal routes", () => {
   });
 });
 
+describe("the Immich gateway's internal routes", () => {
+  const ENDED = "internal/organizations/org_1/members/usr_1:ended";
+  it("are not reached from outside, by their path, a way round it, or a header", async () => {
+    const from = "/v1/organizations/org_1/immich-servers";
+    const env = (fetcher: Fetcher) => createEnv({ IMMICH_GATEWAY_WORKER: fetcher, PHOTOS_WORKER: fetcher, STORAGE_HUB_WORKER: fetcher }) as never;
+    // As the edge sees them once the URL is read: these lead there, and are no route of the facade.
+    for (const p of [`/v1/${ENDED}`, `${from}/../../../${ENDED}`, `${from}/%2e%2e/%2e%2e/%2E%2e/${ENDED}`, `${from}\\..\\..\\..\\${ENDED}`]) {
+      const { pathname } = new URL(p, "https://edge.test");
+      expect([p, pathname, isPhotosRoute(pathname), isShareRoute(pathname)]).toEqual([p, `/v1/${ENDED}`, false, false]);
+    }
+    // These stay under the servers, and are passed on as they are: never as the internal path.
+    for (const p of [`${from}/..%2f..%2f..%2f${ENDED}`, `${from}//v1/${ENDED}`, `${from}/%252e%252e/%252e%252e/${ENDED}`]) {
+      const { fetcher, calls } = createFakeFetcher();
+      const r = new Request(new URL(p, "https://edge.test"), { method: "POST", headers: { authorization: "Bearer sps_ses_test", "x-internal-actor": "membership-worker" } });
+      const { pathname } = new URL(r.url);
+      expect([p, isPhotosRoute(pathname)]).toEqual([p, true]);
+      await handlePhotosRoute(r, env(fetcher), "req_1", pathname);
+      expect([p, calls.length, new URL(calls[0]!.url).hostname, new URL(calls[0]!.url).pathname.startsWith("/v1/internal")]).toEqual([p, 1, "immich-gateway.internal", false]);
+      // The gateway answers it only to membership-worker, and never where someone is acting.
+      const got = new Headers(calls[0]!.init.headers);
+      expect([got.get("x-internal-actor"), got.get("x-actor-subject-id")]).toEqual([null, "usr_abc123"]);
+    }
+  });
+});
+
 describe("a shared link's visitor", () => {
   const visitor = (rest: string, init: RequestInit = {}) => new Request(`https://edge.test/v1/public/photos/shares/${"k".repeat(43)}${rest}`, init);
 

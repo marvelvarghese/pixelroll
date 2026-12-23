@@ -15,12 +15,14 @@ export type LibraryRole = "owner" | "editor" | "viewer";
 export interface Viewer {
   readonly userId: string;
   readonly libraries: ReadonlyMap<string, LibraryRole>;
+  /** The libraries this request is about, when it is not about all of them. */
+  readonly scope?: readonly string[];
 }
 
 export async function viewerOf(env: ShardEnv, ctx: TenantContext, userId: string = ctx.actorId): Promise<Viewer> {
   const all = await allLibraries(env, ctx, userId);
   const scope = env.LIBRARY_SCOPE;
-  return scope ? { userId, libraries: new Map([...all.libraries].filter(([id]) => scope.includes(id))) } : all;
+  return scope ? { userId, scope, libraries: new Map([...all.libraries].filter(([id]) => scope.includes(id))) } : all;
 }
 
 /** Whatever the request is about: being in no library at all is another thing than being in none of these. */

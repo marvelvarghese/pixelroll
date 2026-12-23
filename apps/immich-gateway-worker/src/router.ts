@@ -1,5 +1,6 @@
 import { requireMember } from "./access.js";
 import type { Env } from "./env.js";
+import { memberEnded } from "./member-ended.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 import { handleServer, handleServers, handleSessions, SERVER_RE, SERVERS_RE, SESSIONS_RE, type Asker } from "./servers.js";
 import { CUSTOM_HOSTNAME_RE, handleCustomHostname } from "./hostnames.js";
@@ -9,11 +10,13 @@ import "./immich/assets.js";
 import "./immich/resumable.js";
 import "./immich/sync.js";
 import "./immich/keys.js";
+import "./immich/people.js";
+import "./immich/search.js";
 import "./immich/sessions.js";
 import { API_KEYS_RE, APP_PASSWORDS_RE, handleApiKeys, handleAppPasswords, handleOAuthCode, OAUTH_CODES_RE } from "./app-auth.js";
 
 /**
- * The hostname api-edge uses on its service binding (photos-facade.ts). This
+ * The hostname api-edge (photos-facade.ts) and membership-worker use on their service bindings. This
  * Worker also has a public address, where anyone can send any header, so the
  * `x-actor-*` headers count only on a request that came over the binding. A
  * public request cannot carry this hostname: Cloudflare routes by it, and no
@@ -38,6 +41,10 @@ export async function route(request: Request, env: Env): Promise<Response> {
     // A server at a hostname of its own.
     if (url.pathname.startsWith("/api/") || url.pathname === "/.well-known/immich") return handleHost(request, env, url);
     return errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);
+  }
+  // From membership-worker, over its binding: nobody is acting here.
+  if (url.pathname.startsWith("/v1/internal/")) {
+    return (await memberEnded(request, env, url.pathname, requestId)) ?? errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);
   }
   const actorId = request.headers.get("x-actor-subject-id");
   if (!actorId) return errorResponse("unauthenticated", "Missing actor", 401, requestId);

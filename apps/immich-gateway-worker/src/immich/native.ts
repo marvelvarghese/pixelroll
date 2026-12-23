@@ -40,7 +40,11 @@ export async function nativeFetch(r: ServerRequest, u: AppUser, path: string, in
   return r.env.PHOTOS_WORKER.fetch(`https://photos.internal/v1/organizations/${r.ctx.orgId}${path}`, { ...init, headers });
 }
 
-/** The libraries on the server, whoever asks, the one uploads go to first; none that is encrypted. Read once in a request. */
+/**
+ * The libraries on the server, whoever asks, the one uploads go to first; read
+ * once in a request. Not one that is encrypted, however it came to be here: the
+ * apps have no key, and would send photos as they are.
+ */
 const known = new WeakMap<ServerRequest, Promise<string[]>>();
 export function librariesOn(r: ServerRequest): Promise<string[]> {
   let ids = known.get(r);
@@ -62,6 +66,16 @@ export async function nativeJson<T>(r: ServerRequest, u: AppUser, path: string, 
   const body = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string; message?: string } } | null;
   if (!res.ok || !body || body.data === undefined) throw new NativeError(res.ok ? 502 : res.status, body?.error?.code ?? "upstream_error", body?.error?.message);
   return body.data;
+}
+
+/** As nativeJson; null where there is nothing for this person, such as a library they are not in. */
+export async function nativeOrNull<T>(r: ServerRequest, u: AppUser, path: string): Promise<T | null> {
+  try {
+    return await nativeJson<T>(r, u, path);
+  } catch (err) {
+    if (err instanceof NativeError && err.status === 404) return null;
+    throw err;
+  }
 }
 
 /**

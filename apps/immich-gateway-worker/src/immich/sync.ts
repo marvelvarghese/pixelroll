@@ -5,6 +5,7 @@ import { syncAsset, syncExif, type FeedAsset } from "./assets.js";
 import { sessionOf, signedIn } from "./groups.js";
 import { immichError } from "./http.js";
 import { nativeFetch, nativeJson, serverLibraries } from "./native.js";
+import { peopleLines } from "./people.js";
 import { on, type ServerRequest } from "./surface.js";
 
 // PX-20: the sync stream (USED-ENDPOINTS.md, risk PX-G). The v4 app builds its
@@ -14,14 +15,16 @@ import { on, type ServerRequest } from "./surface.js";
 // device per app session), so the next stream starts after them.
 //
 // Streams served now: AuthUsersV2/V1, UsersV1, AssetsV2 (with AssetDeleteV1),
-// AssetExifsV1. The rest (albums, partners, memories, stacks, people …) are
+// AssetExifsV1, and PeopleV1 and AssetFacesV3 (PXI-10), which have a feed of
+// their own. The rest (albums, partners, memories, stacks …) are
 // answered with nothing until the immich-server epic (PXK) builds them.
 
-const SERVED = new Set(["AuthUsersV1", "AuthUsersV2", "UsersV1", "AssetsV2", "AssetExifsV1"]);
+const SERVED = new Set(["AuthUsersV1", "AuthUsersV2", "UsersV1", "AssetsV2", "AssetExifsV1", "PeopleV1", "AssetFacesV3"]);
 /** Which stream an ack's entity type belongs to. */
 const STREAM_OF: Record<string, string> = {
   AuthUserV1: "AuthUsersV1", AuthUserV2: "AuthUsersV2", UserV1: "UsersV1",
   AssetV2: "AssetsV2", AssetDeleteV1: "AssetsV2", AssetExifV1: "AssetExifsV1",
+  PersonV1: "PeopleV1", PersonDeleteV1: "PeopleV1", AssetFaceV3: "AssetFacesV3", AssetFaceDeleteV1: "AssetFacesV3",
 };
 const ACK_RE = /^([A-Za-z0-9]+)\|(\d+)\|/;
 
@@ -75,6 +78,10 @@ on(
       }
       if (t === "UsersV1") {
         if (from === 0) out += line("UserV1", user, 1);
+        continue;
+      }
+      if (t === "PeopleV1" || t === "AssetFacesV3") {
+        for (const [type, data, seq] of await peopleLines(r, u, t, from)) out += line(type, data, seq);
         continue;
       }
       const { changes, assets } = await changesAfter(r, u, from);
