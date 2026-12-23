@@ -17,14 +17,12 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { HardLockDialog, useMovedLocks } from "@/components/photos/hard-lock-dialog";
+import { useAskedSend, useMovedLocks } from "@/components/photos/hard-lock-dialog";
 import { Field, LoadError, Meter, Notice, PageHeader, SectionTabs } from "@/components/photos/page-parts";
-import { connectionStatus, photosErrorMessage, spaceOf } from "@/components/photos/photos";
-import { hardLocks, type HardLock } from "@/components/photos/policy";
+import { connectionStatus, spaceOf } from "@/components/photos/photos";
 import { canManage } from "@/components/photos/problems";
 import { useConnections, usePools, useRebalances, useStorageAction } from "@/components/photos/storage-data";
 import { STRATEGIES, poolForm, poolProblems, poolSpace, rebalanceText, storageTabs, type PoolForm } from "@/components/photos/storage";
-import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
 export default function PoolsPage() {
@@ -41,8 +39,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
   /** The pool being changed; "new" for one that is made. */
   const [editing, setEditing] = React.useState<StoragePool | "new" | null>(null);
   const [asking, setAsking] = React.useState<{ what: "delete"; pool: StoragePool } | { what: "rebalance"; pool: StoragePool | null } | null>(null);
-  /** The locks a changed pool brings to other storage, until a person has answered. */
-  const [locking, setLocking] = React.useState<{ locks: HardLock[]; answer: (yes: boolean) => void } | null>(null);
+  const asked = useAskedSend(orgId, setProblem);
   const cons = connections.data;
   const byId = new Map(cons?.map((c) => [c.id, c]));
   const names = { pool: (id: string) => pools.data?.find((p) => p.id === id)?.name ?? "a removed pool", connection: (id: string) => byId.get(id)?.label ?? "a removed connection" };
@@ -56,23 +53,8 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
     const same = (a: string[], b: string[]) => [...a].sort().join() === [...b].sort().join();
     const patch = { ...(input.name === editing.name ? {} : { name: input.name }), ...(input.strategy === editing.strategy ? {} : { strategy: input.strategy }), ...(same(input.connectionIds, editing.connectionIds) ? {} : { connectionIds: input.connectionIds }) };
     if (Object.keys(patch).length === 0) return true;
-    const send = (accepted: boolean) => run(() => client.storagePlacement.updatePool(orgId, editing.id, { ...patch, ...(accepted ? { acceptCompliance: true } : {}) }), (p) => `${p.name} is saved.`);
-    let r = await send(false);
-    if (!r.ok && r.error.code === "confirmation_required") {
-      const now = await wrap(() => client.storagePlacement.policies(orgId));
-      if (!now.ok) {
-        setProblem({ code: now.error.code, text: photosErrorMessage(now.error.code, "The policies that use this pool could not be read. Try again in a moment.") });
-        return false;
-      }
-      setProblem(null);
-      const locks = now.data.flatMap((p) => hardLocks(p.rules)).filter((x) => x.lock.pool === editing.id);
-      // Gone meanwhile: there is nothing to say yes to.
-      if (locks.length === 0) r = await send(false);
-      else {
-        if (!(await new Promise<boolean>((answer) => setLocking({ locks, answer })))) return false;
-        r = await send(true);
-      }
-    }
+    const r = await asked.send((yes) => run(() => client.storagePlacement.updatePool(orgId, editing.id, { ...patch, ...yes }), (p) => `${p.name} is saved.`), (l) => l.lock.pool === editing.id);
+    if (!r) return false;
     if (!r.ok && r.error.code === "policy_invalid") setProblem({ code: "policy_invalid", text: "A policy locks photos in this pool, and without that connection no bucket in it could. Keep one that was made with Object Lock, or change the policy first." });
     return r.ok;
   };
@@ -140,15 +122,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
       />
 
       {editing !== null && cons && <PoolDialog key={editing === "new" ? "new" : editing.id} pool={editing === "new" ? null : editing} connections={cons} busy={busy} problem={problem?.text ?? null} onClose={() => setEditing(null)} onSave={save} />}
-      <HardLockDialog
-        orgId={orgId}
-        locks={locking?.locks ?? null}
-        onClose={() => {
-          locking?.answer(false);
-          setLocking(null);
-        }}
-        onConfirm={() => locking?.answer(true)}
-      />
+      {asked.dialog}
       {asking && (
         <ConfirmDialog
           open

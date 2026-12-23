@@ -231,6 +231,12 @@ test("the ways around a policy that bring photos to such a lock ask too", async 
   assert.deepEqual([bare.status, (await bare.json()).error.code], [409, "confirmation_required"]);
   assert.equal((await mine()).policyId, free.id);
   await choose(page, "Policy", locked.name);
+  await ask.getByText(/is locked for 2 days/).waitFor();
+  // Somebody makes it longer while the question is open: that is not what was said yes to.
+  await send("PATCH", `/storage/policies/${locked.id}`, { rules: locked.rules.map((r) => (r.lock ? { ...r, lock: { ...r.lock, days: 3 } } : r)), acceptCompliance: true });
+  await ask.getByRole("button", { name: "Lock them" }).click();
+  await ask.getByText(/is locked for 3 days/).waitFor();
+  assert.equal((await mine()).policyId, free.id);
   await ask.getByRole("button", { name: "Lock them" }).click();
   await page.getByText(/^Saved\./).first().waitFor();
   assert.equal((await mine()).policyId, locked.id);
@@ -240,7 +246,7 @@ test("the ways around a policy that bring photos to such a lock ask too", async 
   await page.goto(`${AT}/storage/pools`);
   await page.getByRole("button", { name: `Edit ${was.name}` }).click();
   const edit = page.getByRole("dialog", { name: `Edit ${was.name}` });
-  await edit.getByRole("checkbox", { checked: true }).first().click();
+  await edit.getByRole("checkbox", { name: /^Family R2/ }).click();
   await edit.getByRole("button", { name: "Save" }).click();
   await ask.getByRole("button", { name: "Cancel" }).click();
   await ask.waitFor({ state: "detached" });
@@ -249,11 +255,22 @@ test("the ways around a policy that bring photos to such a lock ask too", async 
   assert.deepEqual([direct.status, (await direct.json()).error.code], [409, "confirmation_required"]);
   await edit.getByRole("button", { name: "Save" }).click();
   await ask.getByRole("button", { name: "Lock them" }).click();
-  await edit.waitFor({ state: "detached" });
+  await page.getByText(`${was.name} is saved.`).first().waitFor();
   assert.equal((await pool()).connectionIds.length, was.connectionIds.length - 1);
 
+  // The last bucket that can lock stays while a policy locks there.
+  await edit.waitFor({ state: "detached" });
+  const alone = await pool();
+  await page.getByRole("button", { name: `Edit ${was.name}` }).click();
+  await edit.getByRole("checkbox", { name: /^Backblaze/ }).click();
+  await edit.getByRole("button", { name: "Save" }).click();
+  await edit.getByText(/no bucket in it could/).waitFor();
+  assert.deepEqual(await pool(), alone);
+  await edit.getByRole("button", { name: "Cancel" }).click();
+
   // Renamed from a page that has not heard of it: what somebody else took out stays out.
-  const [out] = (await pool()).connectionIds;
+  const out = (await api("/storage/connections")).find((c) => c.label === "NAS in the hall").id;
+  assert.ok((await pool()).connectionIds.includes(out));
   await page.reload();
   await page.getByRole("button", { name: `Edit ${was.name}` }).click();
   await send("PATCH", `/storage/pools/${was.id}`, { connectionIds: was.connectionIds.filter((c) => c !== out), acceptCompliance: true });
@@ -267,7 +284,7 @@ test("the ways around a policy that bring photos to such a lock ask too", async 
   const full = (await api("/storage/connections")).find((c) => c.label === "Backblaze");
   await page.goto(`${AT}/storage/${full.id}`);
   await page.getByRole("button", { name: "Empty it" }).click();
-  await page.getByRole("dialog").getByText(/locked again in its new place, for up to 2 days/).waitFor();
+  await page.getByRole("dialog").getByText(/locked in its new place too, until the day its lock ends now/).waitFor();
   await settle(page);
   assert.deepEqual(await faults(page), []);
   await page.getByRole("button", { name: "Cancel" }).click();

@@ -15,12 +15,10 @@ import { EncryptionCard } from "@/components/photos/encryption-card";
 import { LibraryDownload } from "@/components/photos/library-download";
 import { LibraryPeopleCard } from "@/components/photos/library-people-card";
 import { Field, LoadError, Notice, PageHeader } from "@/components/photos/page-parts";
-import { HardLockDialog } from "@/components/photos/hard-lock-dialog";
-import { hardLocks, ruleText } from "@/components/photos/policy";
+import { useAskedSend } from "@/components/photos/hard-lock-dialog";
+import { ruleText } from "@/components/photos/policy";
 import { usePolicyNames } from "@/components/photos/policy-names";
 import { photosKeys, usePhotosQuery, usePolicies, useStorageAction, useTenant } from "@/components/photos/storage-data";
-import { photosErrorMessage } from "@/components/photos/photos";
-import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -55,31 +53,18 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
   const policies = usePolicies(orgId);
   const tenant = useTenant(orgId);
   const names = usePolicyNames(orgId);
-  /** The policy that was chosen, while its locks are asked about. */
-  const [locking, setLocking] = React.useState<{ policyId: string | null; locks: ReturnType<typeof hardLocks> } | null>(null);
+  const asked = useAskedSend(orgId, setProblem);
   const ai = usePhotosQuery(orgId, ["ai", library.id], () => client.photosAi.settings(orgId, library.id));
   const [name, setName] = React.useState(library.name);
   React.useEffect(() => setName(library.name), [library.name]);
   const fallback = policies.data?.find((p) => p.isDefault);
   const followed = library.policyId ? policies.data?.find((p) => p.id === library.policyId) : fallback;
-  const change = async (patch: UpdateLibraryInput, done: string): Promise<string | null> => {
+  const change = async (patch: UpdateLibraryInput, done: string) => {
     const r = await run(() => client.photos.updateLibrary(orgId, library.id, patch), done);
-    if (!r.ok) return r.error.code;
-    await qc.invalidateQueries({ queryKey: photosKeys.tenant(orgId) });
-    return null;
+    if (r.ok) await qc.invalidateQueries({ queryKey: photosKeys.tenant(orgId) });
+    return r;
   };
-  /** The server says when a policy brings a lock nobody can take off: then the person is asked, and it is sent again with their yes. */
-  const follow = async (policyId: string | null, accepted = false, again = false) => {
-    const code = await change({ policyId, ...(accepted ? { acceptCompliance: true } : {}) }, "Saved. Its photos are looked at again.");
-    if (code !== "confirmation_required" || accepted || again) return;
-    const now = await wrap(() => client.storagePlacement.policies(orgId));
-    if (!now.ok) return setProblem({ code: now.error.code, text: photosErrorMessage(now.error.code, "The policies could not be read. Try again in a moment.") });
-    setProblem(null);
-    const locks = hardLocks(now.data.find((p) => (policyId ? p.id === policyId : p.isDefault))?.rules ?? []);
-    // Gone meanwhile: there is nothing to say yes to.
-    if (locks.length === 0) return follow(policyId, false, true);
-    setLocking({ policyId, locks });
-  };
+  const follow = (policyId: string | null) => asked.send((yes) => change({ policyId, ...yes }, "Saved. Its photos are looked at again."));
   const uses = ai.data?.optedIn ? Object.values(ai.data.routes).filter((r) => r && r.length > 0).length : 0;
 
   return (
@@ -90,7 +75,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
         </Button>
       </PageHeader>
       {problem && <Notice tone="error">{problem.text}</Notice>}
-      <HardLockDialog orgId={orgId} locks={locking?.locks ?? null} onClose={() => setLocking(null)} onConfirm={() => (locking ? follow(locking.policyId, true) : undefined)} />
+      {asked.dialog}
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className="space-y-6">
           {mine && (
