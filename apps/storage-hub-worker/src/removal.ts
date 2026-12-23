@@ -1,4 +1,4 @@
-import { indexScope, newId, fileIndex, trashStatements, type TenantContext } from "@saas/photos-db";
+import { indexScope, isAdopted, newId, fileIndex, trashStatements, type TenantContext } from "@saas/photos-db";
 import type { StorageAdapter } from "@saas/storage-adapters";
 import { CHECK_KEY } from "./connections.js";
 import { checkCopy } from "./check.js";
@@ -26,6 +26,9 @@ import { COPY_COLUMNS, held, type CopyRow } from "./survey.js";
 // A photo that is to be kept as shards is safe without a whole copy only when all
 // of its shards are there and are what it was cut into (shards.ts): then the
 // last whole copy goes too.
+//
+// The person's own file, adopted where it was, is not deleted either: once the
+// others are found to be there the photo forgets it, and it stays theirs (PXM-1).
 //
 // A file its provider holds (Object Lock) is not deleted in step 5 but noted, to
 // be deleted when it may.
@@ -162,6 +165,7 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
     const stand = await standing(env, ctx, layout, row.asset_id ?? row.derivative_id!, elsewhere, size, by, open, now);
     if (stand !== "ok") return keep(stand);
   }
+  if (await isAdopted(s, row.connection_id, row.path)) return void (await s.atomically(forget)), { done: true };
   let unsure = false;
   for (const r of elsewhere.filter((x) => x.path === row.path)) {
     const same = await sameFolder(layout, row.connection_id, r.connection_id, open);

@@ -1,4 +1,4 @@
-import { controlScope, fileIndex, indexScope, trashByConnection, type TenantContext } from "@saas/photos-db";
+import { controlScope, fileIndex, indexScope, isAdopted, trashByConnection, type TenantContext } from "@saas/photos-db";
 import { AdapterError, type StorageAdapter, type StoredObject } from "@saas/storage-adapters";
 import { CustodyError } from "./custody.js";
 import type { Env } from "./env.js";
@@ -68,6 +68,8 @@ async function one(env: Env, ctx: TenantContext, row: Row, days: number, now: nu
   // A name can be taken again: what a photo now counts on is not deleted for an older one.
   const here = { connection_id: row.connection_id, path: row.path };
   if ((await s.count("photos_replica", here)) + (await s.count("photos_shard", here)) > 0) return drop(true);
+  // Never the person's own file. None is noted here; this is for a mistake elsewhere.
+  if (await isAdopted(s, row.connection_id, row.path)) return drop(false);
   let adapter: StorageAdapter;
   let usable: boolean;
   try {

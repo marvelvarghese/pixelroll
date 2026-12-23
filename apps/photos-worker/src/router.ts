@@ -57,6 +57,7 @@ import { handleTimeline, handleTimelineBucket, TIMELINE_BUCKET_RE, TIMELINE_RE }
 import { handleStart, handleUploadComplete, handleUploadContent, handleUploadLinks, handleUploads, handleUpload as handleLargeUpload, UPLOAD_COMPLETE_RE, UPLOAD_CONTENT_RE, UPLOAD_LINKS_RE, UPLOAD_RE, UPLOADS_RE, UPLOADS_START_RE } from "./uploads.js";
 import { CAMERA_FOLDER_RE, CAMERA_FOLDERS_RE, handleCameraFolder, handleCameraFolders } from "./camera-folders.js";
 import { draftRoutes, isResumable } from "./resumable-draft.js";
+import { handleImport, handleImportAct, handleImportItems, handleImports, handleNewImport, IMPORT_ACT_RE, IMPORT_ITEMS_RE, IMPORT_RE, IMPORTS_RE, LIBRARY_IMPORTS_RE } from "./imports/routes.js";
 import { handleInspect, INSPECT_RE } from "./inspect.js";
 import { handleMediaJobs, MEDIA_JOBS_RE } from "./media-jobs.js";
 import { handleJobs, handleRetry, JOBS_RE, JOBS_RETRY_RE, handleServerUsage, USAGE_RE } from "./jobs.js";
@@ -212,6 +213,11 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
     [TRASH_ALL_RE, ["POST"], (m) => handleTrashAll(request, env, wait, m[1]!, m[2]!, actor.id, requestId)],
     [PLAN_RE, ["POST"], (m) => handlePlan(request, env, m[1]!, actor.id, requestId)],
     [ARCHIVE_RE, ["POST"], (m) => handleArchive(request, env, m[1]!, actor.id, requestId)],
+    [LIBRARY_IMPORTS_RE, ["POST"], (m) => handleNewImport(request, env, m[1]!, m[2]!, actor, requestId)],
+    [IMPORTS_RE, ["GET"], (m) => handleImports(env, m[1]!, actor.id, requestId)],
+    [IMPORT_RE, ["GET"], (m) => handleImport(env, m[1]!, m[2]!, actor.id, requestId)],
+    [IMPORT_ITEMS_RE, ["GET"], (m) => handleImportItems(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [IMPORT_ACT_RE, ["POST"], (m) => handleImportAct(env, m[1]!, m[2]!, m[3]!, actor.id, requestId)],
     [INSPECT_RE, ["POST"], () => handleInspect(request, env, requestId)],
     [JOBS_RE, ["GET"], (m) => handleJobs(request, env, m[1]!, actor.id, requestId)],
     [JOBS_RETRY_RE, ["POST"], (m) => handleRetry(request, env, m[1]!, actor.id, requestId)],
