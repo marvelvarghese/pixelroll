@@ -35,7 +35,7 @@ It was tested on Linux. For macOS and Windows it is built the same way but has n
 
 ## Pair it
 
-1. In PixelRoll, open **Storage → Agents** and choose **Pair a computer**. You get a code that works once, for ten minutes. You have to be an owner or admin of the workspace.
+1. In PixelRoll, open **Settings → Storage → Agents** and choose **Pair a computer**. You get a code that works once, for ten minutes. You have to be an owner or admin of the workspace.
 2. On the computer, run the command shown there:
 
    ```bash
@@ -58,9 +58,9 @@ pixelroll-agent folder add server sftp://me@server/srv/pixelroll --key ~/.ssh/id
 
 The first word after `add` is the name PixelRoll will see. For a NAS it asks for the password. For SFTP it shows the server's key once; compare it with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server.
 
-Use an empty folder: PixelRoll may change and delete files in it. To bring in photos you already have, offer their folder with `--read-only`: PixelRoll then sees all of it and changes nothing. Add it as storage, then choose it under **Import**. If the computer goes off during an import, the import waits for it, for almost two days. After that, press **Go on** when it is back. In any other folder it looks only at the folder `pixelroll` in it.
+Use an empty folder: PixelRoll may change and delete files in it. To bring in photos you already have, offer their folder with `--read-only`: PixelRoll then sees all of it and changes nothing. Add it as storage, then choose it under **Settings → Import**. If the computer goes off during an import, the import waits for it, for almost two days. After that, press **Go on** when it is back. In any other folder it looks only at the folder `pixelroll` in it.
 
-Then add the folder in PixelRoll, under **Storage → Add storage → Folder at home**. Leave the hidden file `.pixelroll-folder` where it is: it is how the agent knows that the right disk is connected.
+Then add the folder in PixelRoll, under **Settings → Storage → Add storage → Folder at home**. Leave the hidden file `.pixelroll-folder` where it is: it is how the agent knows that the right disk is connected.
 
 Two copies on one disk or one NAS are lost together. PixelRoll refuses to add a folder twice, also when another computer offers it or when it lies in one you added before. It cannot tell that two separate folders are on the same NAS when two computers offer them: do not use those as each other's backup.
 
@@ -72,7 +72,7 @@ If you run [Immich's machine-learning container](https://docs.immich.app/guides/
 pixelroll-agent ml set http://192.168.1.20:3003
 ```
 
-and add it in PixelRoll under **AI → Connect a model**, as **Immich machine learning at home**. PixelRoll sends previews of the photos in libraries for which you turn it on. Locked photos are never sent.
+and add it in PixelRoll under **Settings → AI → Connect a model**, as **Immich machine learning at home**. PixelRoll sends previews of the photos in libraries for which you turn it on. Locked photos are never sent.
 
 ### Large videos
 
@@ -108,7 +108,7 @@ After seven days PixelRoll stops counting on the copies there and makes others, 
 
 ## See how it is
 
-- **Storage → Agents** shows whether it is there, its version and what it offers.
+- **Settings → Storage → Agents** shows whether it is there, its version and what it offers.
 - `pixelroll-agent folder check`, `ml check` and `transcode check` try each part.
 - The log says why something did not work: `journalctl --user -u pixelroll-agent` on Linux, `agent.log` in its folder on macOS. `pixelroll-agent run --verbose` has a line for each piece of work. The log holds no password and no token.
 
@@ -125,6 +125,6 @@ pixelroll-agent unpair
 pixelroll-agent service remove
 ```
 
-then run the command it shows, and delete the program and its settings folder. If you cannot get at the computer, choose **Revoke** in **Storage → Agents**: from that moment the agent can do nothing more.
+then run the command it shows, and delete the program and its settings folder. If you cannot get at the computer, choose **Revoke** in **Settings → Storage → Agents**: from that moment the agent can do nothing more.
 
 Your folders and the files in them stay as they are. Before you remove an agent for good, move the copies on it elsewhere: open the storage in PixelRoll and choose **Empty it**. Or keep the folder for another agent: pair the new computer, add the folder there, and choose it under **Reconnect** on the storage's page. A folder that another storage already uses is refused, because it would hold one copy and not two. If that other storage does not answer, PixelRoll asks you whether this is another place.
