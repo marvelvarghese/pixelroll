@@ -27,7 +27,8 @@ export async function sha(algo: "SHA-1" | "SHA-256", b: Uint8Array): Promise<str
 async function liveVideo(s: IndexScope, id: string, libraryId: string, ownerId: string) {
   if (!ASSET_ID_RE.test(id)) return null;
   const v = await s.first<AssetRow>("photos_asset", { id, library_id: libraryId, owner_id: ownerId, trashed_at: null });
-  return v && isVideoType(v.mime) ? v : null;
+  // One that is another photo's already stays that photo's.
+  return v && isVideoType(v.mime) && !(await s.first("photos_asset_media", { motion_asset_id: id }, { columns: ["asset_id"] })) ? v : null;
 }
 
 /** Stores the request's body as an asset of `ownerId` in a library the caller has checked. */
