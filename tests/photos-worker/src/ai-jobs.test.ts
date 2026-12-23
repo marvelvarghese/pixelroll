@@ -173,13 +173,15 @@ describe("only previews leave", () => {
     expect(w.reads).toEqual([`.photos/${id}/preview.webp`]);
   });
 
-  it("a photo without a preview is skipped, not sent as it is", async () => {
-    const { w, on, add, jobs } = await ready();
+  it("a photo without a preview is skipped, not sent as it is, and gets another go when it is processed again", async () => {
+    const { w, on, add, jobs, tenantId } = await ready();
     await on();
-    await add({}, false);
+    const id = await add({}, false);
     await w.runner.run();
     expect([calls.length, w.reads.length]).toEqual([0, 0]);
     expect((await jobs())[0]).toMatchObject({ state: "skipped", error: "The photo has no preview" });
+    await w.enqueue(tenantId, id);
+    expect((await jobs())[0]).toMatchObject({ state: "queued", attempts: 0, error: null });
   });
 
   it("there is no other way to get a picture", async () => {

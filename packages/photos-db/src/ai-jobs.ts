@@ -31,13 +31,14 @@ export class AiJobs {
     return this.db.prepare(sql).bind(this.ctx.tenantId, ...params);
   }
 
-  /** Queues tasks for one photo, unless it already has them. */
+  /** Queues tasks for one photo, unless it already has them. One that was skipped, say for want of a preview, gets another go. */
   async add(libraryId: string, assetId: string, tasks: string[], now: number): Promise<void> {
     if (tasks.length === 0) return;
     await this.db.batch(
       tasks.map((t) =>
         this.bind(
-          "INSERT INTO photos_ai_job (tenant_id, library_id, asset_id, task, priority, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5) ON CONFLICT DO NOTHING",
+          `INSERT INTO photos_ai_job (tenant_id, library_id, asset_id, task, priority, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)
+           ON CONFLICT (tenant_id, asset_id, task) DO UPDATE SET state = 'queued', attempts = 0, not_before = 0, error = NULL, updated_at = ?5 WHERE photos_ai_job.state = 'skipped'`,
           libraryId,
           assetId,
           t,
