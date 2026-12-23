@@ -112,7 +112,27 @@ const onedrive: OAuthProvider = {
   },
 };
 
-export const OAUTH_PROVIDERS: Record<string, OAuthProvider> = Object.fromEntries([googleDrive, dropbox, onedrive].map((p) => [p.id, p]));
+// What an app may do in Box is set when it is registered, and it is all or
+// nothing: reading and writing every file. Which files PixelRoll looks at is
+// its own restraint. Each refresh token works once, and for 60 days.
+const box: OAuthProvider = {
+  id: "box",
+  displayName: "Box",
+  authorizeUrl: "https://account.box.com/api/oauth2/authorize",
+  tokenUrl: "https://api.box.com/oauth2/token",
+  client: (env) => pair(env.BOX_CLIENT_ID, env.BOX_CLIENT_SECRET),
+  access: { app: [], full: [] },
+  params: {},
+  pkce: false,
+  required: () => [],
+  identify: async (t, fetchFn) => {
+    const res = await fetchFn("https://api.box.com/2.0/users/me?fields=login", { headers: { authorization: `Bearer ${t.access_token}` } });
+    const login = res.ok ? ((await res.json()) as { login?: unknown }).login : undefined;
+    return typeof login === "string" ? { accountEmail: login } : {};
+  },
+};
+
+export const OAUTH_PROVIDERS: Record<string, OAuthProvider> = Object.fromEntries([googleDrive, dropbox, onedrive, box].map((p) => [p.id, p]));
 
 export function oauthProvider(id: string): OAuthProvider | null {
   return Object.hasOwn(OAUTH_PROVIDERS, id) ? OAUTH_PROVIDERS[id]! : null;
