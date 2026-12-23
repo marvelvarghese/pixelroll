@@ -6,13 +6,16 @@ import { assetViews, type AssetRow } from "./assets.js";
 import { readChange } from "./changes.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
-import { bodyOf, inRequest, iso, open, type Opened } from "./open.js";
+import { inRequest, bodyOf, iso, open, type Opened } from "./open.js";
 import { linkWire } from "./shared-links.js";
 import { tagWire, type TagRow } from "./tags.js";
 
 // The change feed a person's devices follow (photos-api design §2; PXA-13).
 //
 //   GET  …/photos/changes        ?since=<cursor|now>&device=<id>&limit=
+//   GET  …/photos/changes        …&detail=true: for the Immich gateway, which keeps no
+//        copy to compare with: an album's people and who left it, what is new to
+//        this person as a whole (`joined`), and why a photo is no longer seen
 //   POST …/photos/changes:ack    {device, cursor}
 //
 // A device says how far it has read (`since`), or lets us remember
@@ -87,7 +90,7 @@ async function inScope(o: Opened, entries: Entry[]): Promise<Entry[]> {
 }
 
 /** Everything on a page that this person may know of, as they see it now. */
-async function seen(o: Opened, all: Entry[]): Promise<PhotoChange[]> {
+async function seen(o: Opened, all: Entry[], detail: { since: number } | null): Promise<PhotoChange[]> {
   const { s, viewer } = o;
   const entries = viewer.scope ? await inScope(o, all) : all;
   const me = viewer.userId;
@@ -124,6 +127,12 @@ async function seen(o: Opened, all: Entry[]): Promise<PhotoChange[]> {
   const shows = new Set(rows.filter((r) => r.trashed_at === null && r.visibility !== "locked").map((r) => r.id));
   const inAlbum = new Set(placed.filter((x) => albumOf.has(x.album_id) && shows.has(x.asset_id)).map((x) => `${x.album_id}/${x.asset_id}`));
 
+  // Let into an album since this page began: all of it is new to them.
+  const mine = detail && albums.length ? await s.select<{ album_id: string; added_at: number }>("photos_album_member", { user_id: me, added_at: { gte: detail.since } }, { columns: ["album_id", "added_at"] }) : [];
+  const joined = new Set(mine.map((m) => m.album_id));
+  const exists = new Set(owners.map((r) => r.id));
+  const album = async (a: AlbumRow) => ({ album: await albumWire(o, a, detail !== null), ...(joined.has(a.id) ? { joined: true } : {}) });
+
   // Who may have had a photo that they do not see now: people of its library,
   // of an album it is in, and partners of its owner. Nobody else is told that
   // there was one.
@@ -140,12 +149,12 @@ async function seen(o: Opened, all: Entry[]): Promise<PhotoChange[]> {
     switch (e.kind) {
       case "asset": {
         const asset = views.get(e.id);
-        if (asset || lost.has(e.id) || (e.libraryId && near.has(e.libraryId))) out.push({ kind: "asset", id: e.id, ...either(asset && { asset }) });
+        if (asset || lost.has(e.id) || (e.libraryId && near.has(e.libraryId))) out.push({ kind: "asset", id: e.id, ...either(asset && { asset }), ...(detail && !asset ? { libraryId: e.libraryId, gone: !exists.has(e.id) } : {}) });
         break;
       }
       case "album": {
-        const album = albumOf.get(e.id);
-        if (album) out.push({ kind: "album", id: e.id, ...either({ album: await albumWire(o, album) }) });
+        const now = albumOf.get(e.id);
+        if (now) out.push({ kind: "album", id: e.id, ...either(await album(now)) });
         break;
       }
       case "album_asset": {
@@ -166,7 +175,10 @@ async function seen(o: Opened, all: Entry[]): Promise<PhotoChange[]> {
       }
       case "access": {
         const [what, id] = two(second);
-        if (first !== me) break;
+        if (first !== me) {
+          if (detail && what === "album" && albumOf.has(id)) out.push({ kind: "album_member", albumId: id, userId: first, op: "delete", at });
+          break;
+        }
         // An album they are let into has its own change in this page or a later one.
         if (what === "library") out.push({ kind: "library", id, ...either(viewer.libraries.has(id) ? { role: viewer.libraries.get(id)! } : null) });
         else if (!albumOf.has(id)) out.push({ kind: "album", id, op: "delete", at });
@@ -204,8 +216,8 @@ async function seen(o: Opened, all: Entry[]): Promise<PhotoChange[]> {
     out.push({ kind: "album_asset", albumId: x.album_id, assetId: x.asset_id, at, ...(asset ? { op: "upsert", asset } : { op: "delete" }) });
   }
   for (const id of new Set(around.map((x) => x.album_id))) {
-    const album = albumOf.get(id);
-    if (album && !said.has(id)) out.push({ kind: "album", id, op: "upsert", at, album: await albumWire(o, album) });
+    const now = albumOf.get(id);
+    if (now && !said.has(id)) out.push({ kind: "album", id, op: "upsert", at, ...(await album(now)) });
   }
   return out;
 }
@@ -222,7 +234,7 @@ export async function handleFeed(request: Request, env: Env, org: string, actorI
   // A device we do not know, or one that is ahead of us: it reads everything once, then follows from here.
   if (from === null || from > top) return successResponse({ changes: [], cursor: String(top), more: false, reset: true } satisfies PhotoChanges, requestId);
   const rows = from === top ? [] : await o.s.select<Logged>("photos_change", { seq: { gt: from } }, { columns: ["seq", "library_id", "entity", "entity_id", "at"], orderBy: [["seq", "asc"]], limit });
-  const data: PhotoChanges = { changes: await seen(o, latest(rows)), cursor: String(rows.at(-1)?.seq ?? from), more: rows.length === limit, reset: false };
+  const data: PhotoChanges = { changes: await seen(o, latest(rows), q.get("detail") === "true" ? { since: rows[0]?.at ?? 0 } : null), cursor: String(rows.at(-1)?.seq ?? from), more: rows.length === limit, reset: false };
   return successResponse(data, requestId);
 }
 

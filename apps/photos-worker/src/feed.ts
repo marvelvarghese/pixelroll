@@ -1,7 +1,11 @@
-import { indexScope, resolveTenant } from "@saas/photos-db";
+import type { PhotoAsset, PhotoTag } from "@saas/contracts/photos";
+import { countryName } from "@saas/places";
+import { indexScope, readableAssets, resolveTenant } from "@saas/photos-db";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
-import { openLibrary } from "./open.js";
+import { assetIdsOf, bodyOf, open, openLibrary, type Opened } from "./open.js";
+import { stacksOf } from "./assets.js";
+import { tagWire, type TagRow } from "./tags.js";
 import { mediaOf, type MediaRow } from "./media.js";
 
 // The native change feed and device cursors (design §1.2, §2.1; PX-20). The
@@ -20,6 +24,7 @@ export const CHANGES_RE = /^\/v1\/organizations\/([^/]+)\/photos\/libraries\/(li
 export const CHECK_RE = /^\/v1\/organizations\/([^/]+)\/photos\/libraries\/(lib_[0-9A-HJKMNP-TV-Z]{26})\/assets:check$/;
 export const VIEW_RE = /^\/v1\/organizations\/([^/]+)\/photos\/libraries\/(lib_[0-9A-HJKMNP-TV-Z]{26})\/assets:view$/;
 export const CURSORS_RE = /^\/v1\/organizations\/([^/]+)\/photos\/cursors$/;
+export const VIEW_ANY_RE = /^\/v1\/organizations\/([^/]+)\/photos\/assets:view$/;
 const DEVICE_RE = /^[\w.:-]{1,128}$/;
 const STREAM_RE = /^[A-Za-z0-9]{1,40}$/;
 
@@ -46,6 +51,8 @@ export interface FeedAsset {
   deviceId: string | null;
   /** The video of a live photo, when it is an asset of its own (hidden from the timeline). */
   motionAssetId: string | null;
+  /** A motion photo in one file: its video is a part of it. */
+  motionInside: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -64,7 +71,7 @@ export function feedAsset(r: AssetRow, media?: MediaRow): FeedAsset {
     exif: r.exif ? (JSON.parse(r.exif) as Record<string, unknown>) : null,
     geo: r.geo_lat !== null && r.geo_lon !== null ? { lat: r.geo_lat, lon: r.geo_lon } : null,
     favourite: r.favourite === 1, visibility: r.visibility, trashedAt: r.trashed_at, deviceAssetId: r.device_asset_id, deviceId: r.device_id,
-    motionAssetId: media?.motion_asset_id ?? null,
+    motionAssetId: media?.motion_asset_id ?? null, motionInside: !media?.motion_asset_id && Boolean(media?.motion_length),
     createdAt: r.created_at, updatedAt: r.updated_at,
   };
 }
@@ -160,4 +167,48 @@ export async function handleView(request: Request, env: Env, org: string, lib: s
   const rows = ids.length ? await s.select<AssetRow>("photos_asset", { library_id: lib, id: { in: ids } }) : [];
   const media = await mediaOf(s, rows.map((r) => r.id));
   return successResponse({ assets: Object.fromEntries(rows.filter((r) => r.visibility !== "locked" || r.owner_id === actorId).map((r) => [r.id, feedAsset(r, media.get(r.id))])) }, requestId);
+}
+
+/** What else there is to say of a photo, to someone looking at it. */
+export interface FullAsset extends FeedAsset {
+  /** The tags this person gave it. */
+  tags: PhotoTag[];
+  stack: PhotoAsset["stack"];
+  place: { city: string; state: string | null; country: string; countryName: string } | null;
+}
+
+/**
+ * Photos as this person may see them, each with its stack, its place and their
+ * tags. Of someone else's, seen through an album or a partner, it is not said
+ * whether it is a favourite, which stack it is in, or which device sent it.
+ */
+export async function fullViews(o: Opened, rows: AssetRow[]): Promise<FullAsset[]> {
+  const { s, viewer } = o;
+  const ids = rows.map((r) => r.id);
+  if (ids.length === 0) return [];
+  const [media, stacks, places, tagged] = await Promise.all([
+    mediaOf(s, ids),
+    stacksOf(s, ids, viewer.scope),
+    s.select<{ asset_id: string; city: string; state: string | null; country: string }>("photos_asset_place", { asset_id: { in: ids } }, { columns: ["asset_id", "city", "state", "country"] }),
+    s.select<{ asset_id: string; tag_id: string }>("photos_asset_tag", { asset_id: { in: ids } }, { columns: ["asset_id", "tag_id"] }),
+  ]);
+  const tags = new Map(tagged.length ? (await s.select<TagRow>("photos_tag", { owner_id: viewer.userId, id: { in: [...new Set(tagged.map((t) => t.tag_id))] } })).map((t) => [t.id, tagWire(t)]) : []);
+  const place = new Map(places.map(({ asset_id, ...p }) => [asset_id, { ...p, countryName: countryName(p.country) }]));
+  return rows.map((r) => ({
+    ...feedAsset(r, media.get(r.id)),
+    place: place.get(r.id) ?? null,
+    ...(r.owner_id === viewer.userId || viewer.libraries.has(r.library_id)
+      ? { stack: stacks.get(r.id) ?? null, tags: tagged.flatMap((t) => (t.asset_id === r.id && tags.has(t.tag_id) ? [tags.get(t.tag_id)!] : [])) }
+      : { stack: null, tags: [], favourite: false, deviceId: null, deviceAssetId: null }),
+  }));
+}
+
+/** POST …/photos/assets:view {assetIds}: any photos this person may see, also through an album or a partner. Up to 500. */
+export async function handleViewAny(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
+  const o = await open(env, org, actorId, requestId);
+  if (o instanceof Response) return o;
+  const ids = assetIdsOf((await bodyOf(request)).assetIds);
+  if (!ids) return errorResponse("validation_failed", "assetIds: up to 500 asset ids", 400, requestId);
+  const rows = await readableAssets<AssetRow>(env, o.ctx, o.viewer, ids);
+  return successResponse({ assets: Object.fromEntries((await fullViews(o, rows)).map((a) => [a.id, a])) }, requestId);
 }

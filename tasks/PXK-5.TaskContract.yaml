@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-5
+  title: "The Immich surface: albums, shared links, partners and activities"
+spec:
+  goal: "The pinned Immich app can use albums, shared links, partners and activities on a virtual server, with PixelRoll's own data behind them."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "Albums, their people, comments and likes, partners and shared links work through the Immich API, onto the native ones."
+    - "Each refusal is tested: someone not on an album, a viewer, another server, a visitor with a shared link, and a maker who has left."
+    - "Immich's own e2e tests for these groups pass, but for the differences listed in IMPLEMENTATION-STATUS.md."
+  gates: []

@@ -90,3 +90,17 @@ export function countryName(code: string): string {
     return code;
   }
 }
+
+/** And its code, from its name; null for no country of that name. */
+let codes: Map<string, string> | null = null;
+export function countryCode(name: string): string | null {
+  if (!codes) {
+    codes = new Map();
+    const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    for (const a of letters) for (const b of letters) {
+      const n = countryName(a + b);
+      if (n !== a + b && !codes.has(n.toLowerCase())) codes.set(n.toLowerCase(), a + b);
+    }
+  }
+  return codes.get(name.trim().toLowerCase()) ?? null;
+}

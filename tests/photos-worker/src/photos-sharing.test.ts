@@ -285,6 +285,35 @@ describe("shared links", () => {
     for (const id of [a, b]) expect((await w.visit(l.key, `/assets/${id}/preview`)).status).toBe(404);
   });
 
+  it("takes photos in and lets them out, for its maker and only their own", async () => {
+    const w = await world();
+    const [a, b, bens] = [await w.add(photo(), "image/jpeg"), await w.add(photo(), "image/jpeg"), await w.addAs(BEN)];
+    const l = await link(w, { assetIds: [a] });
+    const at = `/shared-links/${l.id}/assets`;
+    expect(await w.code(at, "POST", { assetIds: [b] }, BEN)).toEqual([404, "not_found"]);
+    expect(await w.code(`${at}:remove`, "POST", { assetIds: [a] }, BEN)).toEqual([404, "not_found"]);
+    expect(await w.code(at, "POST", { assetIds: [] })).toEqual([400, "validation_failed"]);
+    expect(await w.post(at, { assetIds: [a, b, bens] })).toEqual({ added: [b], refused: [bens] });
+    expect((await w.visitJson<SharedAsset[]>(l.key, "/assets")).map((x) => x.id).sort()).toEqual([a, b].sort());
+    expect((await w.json<SharedLink[]>("/shared-links?assets=true"))[0]!.assetIds!.sort()).toEqual([a, b].sort());
+    expect(await w.post(`${at}:remove`, { assetIds: [a, bens] })).toEqual({ removed: [a] });
+    expect((await w.visit(l.key, `/assets/${a}/thumbnail`)).status).toBe(404);
+    const toAlbum = await link(w, { albumId: (await w.album([a])).id });
+    expect(await w.code(`/shared-links/${toAlbum.id}/assets`, "POST", { assetIds: [b] })).toEqual([400, "validation_failed"]);
+  });
+
+  it("views any photos a person may see, and says nothing of others", async () => {
+    const w = await world();
+    const [a, bens] = [await w.add(photo(), "image/jpeg"), await w.addAs(BEN)];
+    await w.ok(`/assets/${a}`, "PATCH", { favourite: true }).catch(() => undefined);
+    const see = async (actor: string) => (await w.post<{ assets: Record<string, { favourite: boolean }> }>("/assets:view", { assetIds: [a, bens] }, actor)).assets;
+    expect(Object.keys(await see(BEN))).toEqual([bens]);
+    const album = await w.album([a]);
+    await w.put(`/albums/${album.id}/members/${BEN}`, { role: "viewer" });
+    expect((await see(BEN))[a]).toMatchObject({ favourite: false, deviceId: null });
+    expect(await w.code("/assets:view", "POST", { assetIds: "all" })).toEqual([400, "validation_failed"]);
+  });
+
   it("stops when the person who made it leaves the workspace", async () => {
     const w = await world();
     const bens = await w.addAs(BEN);
@@ -619,7 +648,7 @@ describe("two people on one Immich server", () => {
     const [hers, his] = [await upload(a), await upload(b)];
     expect((await a(`/assets/${hers}`)).status).toBe(200);
     expect(((await (await b(`/assets/${his}`)).json()) as { originalFileName: string }).originalFileName).toBe("\u5bcc\u58eb\u5c71.jpg");
-    expect([(await a(`/assets/${his}`)).status, (await b(`/assets/${hers}`)).status, (await b(`/assets/${hers}/original`)).status]).toEqual([404, 404, 404]);
+    expect([(await a(`/assets/${his}`)).status, (await b(`/assets/${hers}`)).status, (await b(`/assets/${hers}/original`)).status]).toEqual([400, 400, 400]);
     const months = async (app: typeof a) => (await app("/timeline/buckets")).json();
     expect([await months(a), await months(b)]).toEqual([[{ timeBucket: "2023-05-01", count: 1 }], [{ timeBucket: "2023-05-01", count: 1 }]]);
   });

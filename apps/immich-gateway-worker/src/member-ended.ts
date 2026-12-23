@@ -26,7 +26,7 @@ export async function memberEnded(request: Request, env: Env, pathname: string, 
   const who = { user_id: userId };
   const [sessions, appPasswords, apiKeys, servers] = await Promise.all((["immich_session", "immich_app_password", "immich_api_key", "immich_server_member"] as const).map((t) => c.count(t, who)));
   await c.atomically(
-    (["immich_session_device", "immich_session", "immich_api_key", "immich_app_password", "immich_oauth_code", "immich_server_member"] as const).map((t) => c.deleteStatement(t, who)),
+    (["immich_sync_ack", "immich_session_device", "immich_session", "immich_api_key", "immich_app_password", "immich_oauth_code", "immich_server_member"] as const).map((t) => c.deleteStatement(t, who)),
   );
   return successResponse({ sessions, appPasswords, apiKeys, servers }, requestId);
 }

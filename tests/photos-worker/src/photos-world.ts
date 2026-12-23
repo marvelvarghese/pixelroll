@@ -63,13 +63,14 @@ export async function photosWorld() {
       queue.push(o);
     },
   };
-  /** Runs what was started, retrying nothing; errors are what Workflows would log. */
-  const run = async (): Promise<Error[]> => {
+  /** Runs what was started, also meanwhile, retrying nothing; tells `ran` each photo, and answers the errors Workflows would log. */
+  const run = async (ran?: (assetId: string) => void): Promise<Error[]> => {
     const errors: Error[] = [];
     while (queue.length) {
       const o = queue.shift()!;
       const step = { do: async (_n: string, a: unknown, b?: unknown) => structuredClone(await ((typeof a === "function" ? a : b) as () => Promise<unknown>)()) };
       await new AssetPipeline({} as never, w.env as never).run({ payload: o.params, timestamp: new Date(), instanceId: o.id } as never, step as never).catch((e: Error) => errors.push(e));
+      ran?.(o.params.assetId);
     }
     return errors;
   };

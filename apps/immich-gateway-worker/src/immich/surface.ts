@@ -2,7 +2,9 @@ import { IMMICH_OPERATIONS, type ImmichOperation } from "@saas/contracts/immich-
 import { immichServerByHostname, immichServerBySlug, type ImmichServerRow, type TenantContext } from "@saas/photos-db";
 import type { Env } from "../env.js";
 import { ImmichError, immichError } from "./http.js";
+import { SHARE_PAGE_RE, sharePage } from "./share-page.js";
 import { nativeFailure, NativeError } from "./native.js";
+import { askForVersion } from "./versions.js";
 
 // The Immich-compatible surface (immich-server design §2), on a virtual
 // server's address: `/s/<slug>/api/…` until the product has a domain, then
@@ -32,6 +34,8 @@ export type Handler = (r: ServerRequest) => unknown;
 interface Route {
   op: ImmichOperation;
   handler: Handler;
+  /** `GET /albums/{id}` */
+  name: string;
 }
 
 const exact = new Map<string, Route>();
@@ -41,7 +45,7 @@ const withParams: { method: string; parts: string[]; route: Route }[] = [];
 export function on(method: string, path: string, handler: Handler): void {
   const op = IMMICH_OPERATIONS[`${method} ${path}`];
   if (!op) throw new Error(`the pinned Immich API has no ${method} ${path}`);
-  const route = { op, handler };
+  const route = { op, handler, name: `${method} ${path}` };
   if (path.includes("{")) withParams.push({ method, parts: path.split("/"), route });
   else exact.set(`${method} ${path}`, route);
 }
@@ -74,15 +78,22 @@ on("GET", "/server/ping", () => ({ res: "pong" }));
 
 type Found = Awaited<ReturnType<typeof immichServerBySlug>>;
 
+/** What comes before `/api` in this request's path: `/s/<slug>`, or nothing at a hostname of the server's own. */
+export const baseOf = (r: Pick<ServerRequest, "url" | "path">): string => r.url.pathname.slice(0, r.url.pathname.length - r.path.length - 4);
+
+/** An address of this request's host. The app keeps what it is told, so whoever typed http:// is told https. */
+export const addressAt = (env: Env, url: URL, base: string): string => `${env.PUBLIC_GATEWAY_URL?.startsWith("https:") ? url.origin.replace(/^http:/, "https:") : url.origin}${base}`;
+
 export async function handleSurface(request: Request, env: Env, slug: string, rest: string): Promise<Response> {
+  const page = SHARE_PAGE_RE.exec(rest);
   const wellKnown = rest === "/.well-known/immich" && request.method === "GET";
-  if (!wellKnown && !rest.startsWith("/api/")) return immichError(404, "Not found");
+  if (!page && !wellKnown && !rest.startsWith("/api/")) return immichError(404, "Not found");
   const found = await immichServerBySlug(env, slug, "immich:anonymous");
-  if (!wellKnown) return serve(request, env, found, rest.slice(4));
   // The app asks this first, and with no answer calls the address as typed,
   // without `/api`. The whole address: Immich's CLI would take a bare `/api`
   // from the host's root.
-  return found ? Response.json({ api: { endpoint: `${new URL(request.url).origin}/s/${slug}/api` } }) : immichError(404, "Not found");
+  if (wellKnown) return found ? Response.json({ api: { endpoint: `${addressAt(env, new URL(request.url), `/s/${slug}`)}/api` } }) : immichError(404, "Not found");
+  return page ? sharePage(request, env, found, page) : serve(request, env, found, rest.slice(4));
 }
 
 /** The same, for a server at a hostname of its own: `<slug>.<domain>`, or its owner's. */
@@ -91,6 +102,8 @@ export async function handleHost(request: Request, env: Env, url: URL): Promise<
   const domain = env.SERVERS_DOMAIN && `.${env.SERVERS_DOMAIN.toLowerCase()}`;
   const found = domain && host.endsWith(domain) ? await immichServerBySlug(env, host.slice(0, -domain.length), "immich:anonymous") : await immichServerByHostname(env, host, "immich:anonymous");
   if (url.pathname === "/.well-known/immich") return found && request.method === "GET" ? Response.json({ api: { endpoint: "/api" } }) : immichError(404, "Not found");
+  const page = SHARE_PAGE_RE.exec(url.pathname);
+  if (page) return sharePage(request, env, found, page);
   return serve(request, env, found, url.pathname.slice(4));
 }
 
@@ -98,10 +111,12 @@ async function serve(request: Request, env: Env, found: Found, path: string): Pr
   const url = new URL(request.url);
   if (!found) return immichError(404, "No such server");
   if (found.server.state === "paused") return immichError(503, "This server is paused. Ask its owner to resume it.", { "retry-after": "3600" });
-  const hit = find(request.method, path);
+  // A slash at the end names the same thing.
+  const hit = find(request.method, path.replace(/(?<=.)\/$/, ""));
   if (!hit) return immichError(404, `Cannot ${request.method} /api${path}`);
-  const { op, handler } = hit.route;
+  const { op, handler, name } = hit.route;
   try {
+    askForVersion(request, env, name);
     const out = await handler({ request, env, server: found.server, ctx: found.ctx, path, params: hit.params, op, url });
     if (out instanceof Response) return out;
     return out === undefined ? new Response(null, { status: op.status === 200 ? 204 : op.status }) : Response.json(out, { status: op.status });

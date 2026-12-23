@@ -23,7 +23,7 @@ export function qrPath(modules: boolean[][]): string {
 export function appSteps(url: string, appVersion: string): string[] {
   return [
     `Install the Immich app (version ${appVersion.replace(/^v/, "")} or the same major) from the App Store or Google Play.`,
-    `Open it and enter this server address: ${url}`,
+    `Open it and enter this server address: ${url}. After signing out, enter all of it again: the app keeps only its first part.`,
     "Sign in with “Sign in with PixelRoll”, or with your email and an app password from this page.",
     "Turn on backup to send your phone's photos to your PixelRoll library.",
   ];
@@ -52,8 +52,8 @@ export function readAuthorizeRequest(search: string): { server: string; redirect
 const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 /** A library as the person choosing knows it: everyone's own is called the same. */
-export const libraryLabel = (l: Pick<PhotosLibrary, "name" | "role">): string =>
-  l.role === "owner" ? `${l.name} (yours)` : `${l.name} (shared with you${l.role === "viewer" ? ", to look at" : ""})`;
+export const libraryLabel = (l: Pick<PhotosLibrary, "name" | "role"> & Partial<Pick<PhotosLibrary, "encryption">>): string =>
+  (l.role === "owner" ? `${l.name} (yours)` : `${l.name} (shared with you${l.role === "viewer" ? ", to look at" : ""})`) + (l.encryption ? ". Encrypted, so the Immich app cannot show it" : "");
 
 export interface PersonChoice {
   userId: string;
@@ -63,14 +63,14 @@ export interface PersonChoice {
 }
 
 /**
- * The workspace's people, for choosing who a server is for. An address is known
- * once someone has signed in to the server; until then there is only their id.
+ * The workspace's people, for choosing who a server is for: by the name they gave,
+ * or else by their address, which is known once they have signed in to the server.
  */
-export function peopleChoices(members: Pick<PublicMember, "subjectId" | "subjectType" | "status" | "roles">[], known: NonNullable<ImmichServer["members"]> = [], me?: string | null): PersonChoice[] {
+export function peopleChoices(members: Pick<PublicMember, "subjectId" | "subjectType" | "status" | "roles" | "displayName">[], known: NonNullable<ImmichServer["members"]> = [], me?: string | null): PersonChoice[] {
   const email = new Map(known.map((k) => [k.userId, k.email]));
   return members
     .filter((m) => m.subjectType === "user" && m.status === "active")
-    .map((m) => ({ userId: m.subjectId, label: m.subjectId === me ? "You" : (email.get(m.subjectId) ?? m.subjectId), role: m.roles.find((r) => r.scopeKind === "organization")?.role ?? "member" }));
+    .map((m) => ({ userId: m.subjectId, label: m.subjectId === me ? "You" : (m.displayName ?? email.get(m.subjectId) ?? m.subjectId), role: m.roles.find((r) => r.scopeKind === "organization")?.role ?? "member" }));
 }
 
 export interface ServerForm {
@@ -81,8 +81,8 @@ export interface ServerForm {
   people: Record<string, "admin" | "user">;
 }
 
-/** Whoever makes a server is on it, as its admin. */
-export const newServerForm = (libraries: Pick<PhotosLibrary, "id">[], me?: string | null): ServerForm => ({ name: "", libraryIds: libraries.map((l) => l.id), access: "everyone", people: me ? { [me]: "admin" } : {} });
+/** Whoever makes a server is on it, as its admin. Not chosen for it: libraries that are encrypted, which a server cannot have. */
+export const newServerForm = (libraries: Pick<PhotosLibrary, "id" | "encryption">[], me?: string | null): ServerForm => ({ name: "", libraryIds: libraries.filter((l) => !l.encryption).map((l) => l.id), access: "everyone", people: me ? { [me]: "admin" } : {} });
 
 export const formOf = (s: ImmichServer): ServerForm => ({
   name: s.name,

@@ -41,3 +41,7 @@ apps/webhooks-worker/wrangler.jsonc
 apps/photos-worker/wrangler.jsonc
 apps/storage-hub-worker/wrangler.jsonc
 apps/immich-gateway-worker/wrangler.jsonc
+
+# The local server and reports of the Immich conformance run
+tests/immich-conformance/.out/
+.immich/

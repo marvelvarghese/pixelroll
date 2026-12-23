@@ -6,6 +6,7 @@ import { dropHostname, hostnameFor, hostnamesConfig, type HostnameWire } from ".
 import { errorResponse, successResponse } from "./http.js";
 import { endSessions } from "./immich/auth.js";
 import { forEveryone, signOut } from "./server-access.js";
+import { PINNED } from "./immich/versions.js";
 
 // Virtual Immich servers, the platform surface (immich-server design §2; PX-17, PXK-1):
 //   GET|POST         /v1/organizations/{org}/immich-servers
@@ -18,7 +19,7 @@ import { forEveryone, signOut } from "./server-access.js";
 // shown the ones they may sign in to, and told there is no other. A server
 // holds no photos: delete removes its rows and its name, nothing else.
 
-export const PINNED_IMMICH = "v4.0.1";
+export const PINNED_IMMICH = `v${PINNED.major}.${PINNED.minor}.${PINNED.patch}`;
 export const SERVERS_RE = /^\/v1\/organizations\/([^/]+)\/immich-servers$/;
 export const SERVER_RE = /^\/v1\/organizations\/([^/]+)\/immich-servers\/(ims_[0-9A-HJKMNP-TV-Z]{26})(?::(pause|resume))?$/;
 export const SESSIONS_RE = /^\/v1\/organizations\/([^/]+)\/immich-servers\/(ims_[0-9A-HJKMNP-TV-Z]{26})\/sessions(?:\/(iss_[0-9A-HJKMNP-TV-Z]{26}))?$/;
@@ -118,7 +119,8 @@ async function wire(env: Env, ctx: TenantContext, r: Row, asker: Asker): Promise
     slug: r.slug,
     url: serverUrl(env, r.slug, own),
     state: r.state === "paused" ? "paused" : "active",
-    appVersion: r.app_major_pinned,
+    // What this gateway speaks now, not what it did when the server was made.
+    appVersion: PINNED_IMMICH,
     access: everyone ? "everyone" : "members",
     libraryIds: ids,
     libraries: ids.map((id) => ({ id, name: names.get(id) ?? null })),
@@ -305,7 +307,7 @@ export async function handleServer(request: Request, env: Env, org: string, id: 
     // Rows and the name only; assets, albums, replicas and libraries stay.
     await c.atomically([
       ...signOut(c, id),
-      ...(["immich_user", "immich_server_member", "immich_server_library", "immich_server_access"] as const).map((t) => c.deleteStatement(t, { server_id: id })),
+      ...(["immich_shared_link", "immich_user", "immich_server_member", "immich_server_library", "immich_server_access"] as const).map((t) => c.deleteStatement(t, { server_id: id })),
       c.updateStatement("immich_server", { id }, { state: "deleted", updated_at: now }),
     ]);
     await audit(env, ctx, "immich.server.deleted", row, `Deleted the Immich server “${row.name}”`, { actorId: asker.id, requestId });

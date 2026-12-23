@@ -42,9 +42,9 @@ export function ImmichServerForm({
     const rest = Object.entries(value.people).filter(([u]) => u !== user);
     onChange({ ...value, people: Object.fromEntries(role ? [...rest, [user, role]] : rest) });
   };
-  const option = (key: string, checked: boolean, label: React.ReactNode, set: (on: boolean) => void) => (
+  const option = (key: string, checked: boolean, label: React.ReactNode, set: (on: boolean) => void, off = false) => (
     <li key={key} className="flex min-h-8 items-center gap-2">
-      <Checkbox id={`${id}-${key}`} aria-labelledby={`${id}-${key}-l`} checked={checked} onCheckedChange={set} />
+      <Checkbox id={`${id}-${key}`} aria-labelledby={`${id}-${key}-l`} checked={checked} disabled={off} onCheckedChange={set} />
       <label id={`${id}-${key}-l`} htmlFor={`${id}-${key}`} className="min-w-0 flex-1 break-all text-sm">
         {label}
       </label>
@@ -79,7 +79,7 @@ export function ImmichServerForm({
         <legend className="text-sm font-medium">Libraries it shows</legend>
         <p className="text-xs text-muted-foreground">Each person sees only the ones they are in. Someone who is in none of them gets their own, for themselves.</p>
         <ul>
-          {libraries.map((l) => option(l.id, value.libraryIds.includes(l.id), libraryLabel(l), (on) => pick(l.id, on)))}
+          {libraries.map((l) => option(l.id, value.libraryIds.includes(l.id), libraryLabel(l), (on) => pick(l.id, on), Boolean(l.encryption) && !value.libraryIds.includes(l.id)))}
           {others.map((l) => option(l, value.libraryIds.includes(l), "Another person’s own library, which only they see here", (on) => pick(l, on)))}
         </ul>
       </fieldset>

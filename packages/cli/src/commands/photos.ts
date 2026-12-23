@@ -171,7 +171,7 @@ export async function photosChangesCommand(ctx: CommandContext): Promise<Command
     const page = await photoLibrary.changes(orgId, cursor === undefined ? { device } : { since: cursor });
     if (page.reset && ctx.outputMode === "human") ctx.stdout(`Device "${device}" is new here. It has the changes from now on; run this again to see them.`);
     for (const c of page.changes) {
-      const what = c.kind === "album_asset" ? `${c.albumId} ${c.assetId}` : c.kind === "partner" ? `${c.sharerId} → ${c.sharedWithId}` : c.kind === "memory" ? c.day : c.id;
+      const what = c.kind === "album_asset" ? `${c.albumId} ${c.assetId}` : c.kind === "partner" ? `${c.sharerId} → ${c.sharedWithId}` : c.kind === "memory" ? c.day : c.kind === "album_member" ? `${c.albumId} ${c.userId}` : c.id;
       ctx.stdout(ctx.outputMode === "json" ? JSON.stringify(c) : `${c.at}  ${c.op}  ${c.kind}  ${what}`);
     }
     cursor = page.cursor;

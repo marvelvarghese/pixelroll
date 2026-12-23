@@ -125,13 +125,26 @@ describe("an Immich server's form (PXK-4)", () => {
     expect(leftOut(open, { ...formOf(open), access: "members" })).toBe(1);
   });
 
-  it("names people, libraries and devices in words", async () => {
-    const { deviceLabel, libraryLabel, peopleChoices, serverSummary } = await import("@web-console-next/components/photos/immich");
+  it("names people and libraries in words", async () => {
+    const { libraryLabel, peopleChoices } = await import("@web-console-next/components/photos/immich");
     const role = (r: string) => [{ role: r, scopeKind: "organization" }];
     expect(peopleChoices([{ subjectId: "usr_1", subjectType: "user", status: "active", roles: role("owner") }, { subjectId: "sp_1", subjectType: "service_principal", status: "active", roles: [] }, { subjectId: "usr_2", subjectType: "user", status: "removed", roles: [] }], server.members)).toEqual([{ userId: "usr_1", label: "a@x.org", role: "owner" }]);
     expect(peopleChoices([{ subjectId: "usr_1", subjectType: "user", status: "active", roles: role("owner") }], [], "usr_1")[0]!.label).toBe("You");
     expect(libraryLabel({ name: "Photos", role: "owner" })).toBe("Photos (yours)");
     expect(libraryLabel({ name: "Photos", role: "viewer" })).toBe("Photos (shared with you, to look at)");
+    const named = { subjectId: "usr_2", subjectType: "user", status: "active", roles: role("viewer"), displayName: "Lin" };
+    expect(peopleChoices([named, { ...named, displayName: null }, { ...named, subjectId: "usr_9", displayName: null }], [{ userId: "usr_2", role: "user", chosen: true, email: "b@x.org" }]).map((p) => p.label)).toEqual(["Lin", "b@x.org", "usr_9"]);
+  });
+
+  it("does not choose an encrypted library for a new server, and says why", async () => {
+    const { libraryLabel, newServerForm } = await import("@web-console-next/components/photos/immich");
+    const papers = { id: "lib_b", name: "Papers", role: "owner" as const, encryption: { keyId: "0".repeat(16) } };
+    expect(newServerForm([{ id: "lib_a", encryption: null }, papers]).libraryIds).toEqual(["lib_a"]);
+    expect(libraryLabel(papers)).toBe("Papers (yours). Encrypted, so the Immich app cannot show it");
+  });
+
+  it("names devices and sums a server up", async () => {
+    const { deviceLabel, serverSummary } = await import("@web-console-next/components/photos/immich");
     expect(deviceLabel({ deviceType: "Pixel 9", deviceOs: "Android", appVersion: "4.0.1" })).toBe("Pixel 9, Android, app 4.0.1");
     expect(deviceLabel({ deviceType: null, deviceOs: null, appVersion: null })).toBe("Device");
     expect(serverSummary(server)).toBe("1 library · 2 people · 1 device");

@@ -3,38 +3,46 @@
  "version": "v4.0.1",
  "schemas": {
   "AssetFaceResponseDto": {
+   "description": "Asset face with person",
    "properties": {
     "boundingBoxX1": {
+     "description": "Bounding box X1 coordinate",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "boundingBoxX2": {
+     "description": "Bounding box X2 coordinate",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "boundingBoxY1": {
+     "description": "Bounding box Y1 coordinate",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "boundingBoxY2": {
+     "description": "Bounding box Y2 coordinate",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "id": {
+     "description": "Face ID",
      "format": "uuid",
      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
      "type": "string"
     },
     "imageHeight": {
+     "description": "Image height in pixels",
      "maximum": 9007199254740991,
      "minimum": 0,
      "type": "integer"
     },
     "imageWidth": {
+     "description": "Image width in pixels",
      "maximum": 9007199254740991,
      "minimum": 0,
      "type": "integer"
@@ -66,6 +74,7 @@
    "type": "object"
   },
   "BulkIdErrorReason": {
+   "description": "Error reason",
    "enum": [
     "duplicate",
     "no_permission",
@@ -84,11 +93,13 @@
      "type": "string"
     },
     "id": {
+     "description": "ID",
      "format": "uuid",
      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
      "type": "string"
     },
     "success": {
+     "description": "Whether operation succeeded",
      "type": "boolean"
     }
    },
@@ -99,11 +110,25 @@
    "type": "object"
   },
   "PeopleResponseDto": {
+   "description": "People response",
    "properties": {
     "hasNextPage": {
-     "type": "boolean"
+     "description": "Whether there are more pages",
+     "type": "boolean",
+     "x-immich-history": [
+      {
+       "state": "Added",
+       "version": "v1.110.0"
+      },
+      {
+       "state": "Stable",
+       "version": "v2"
+      }
+     ],
+     "x-immich-state": "Stable"
     },
     "hidden": {
+     "description": "Number of hidden people",
      "maximum": 9007199254740991,
      "minimum": 0,
      "type": "integer"
@@ -115,6 +140,7 @@
      "type": "array"
     },
     "total": {
+     "description": "Total number of people",
      "maximum": 9007199254740991,
      "minimum": 0,
      "type": "integer"
@@ -130,6 +156,7 @@
   "PersonStatisticsResponseDto": {
    "properties": {
     "assets": {
+     "description": "Number of assets",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
@@ -143,6 +170,7 @@
   "SearchAssetResponseDto": {
    "properties": {
     "count": {
+     "description": "Number of assets in this page",
      "maximum": 9007199254740991,
      "minimum": 0,
      "type": "integer"
@@ -154,17 +182,40 @@
      "type": "array"
     },
     "nextCursor": {
+     "description": "Cursor for the next page of results",
      "type": [
       "string",
       "null"
+     ],
+     "x-immich-history": [
+      {
+       "state": "Added",
+       "version": "v3.2.0"
+      }
      ]
     },
     "nextPage": {
      "deprecated": true,
+     "description": "Next page token",
      "type": [
       "string",
       "null"
-     ]
+     ],
+     "x-immich-history": [
+      {
+       "state": "Added",
+       "version": "v1"
+      },
+      {
+       "state": "Stable",
+       "version": "v2"
+      },
+      {
+       "state": "Deprecated",
+       "version": "v3.2.0"
+      }
+     ],
+     "x-immich-state": "Deprecated"
     }
    },
    "required": [
@@ -187,6 +238,7 @@
    "type": "object"
   },
   "SourceType": {
+   "description": "Face detection source type",
    "enum": [
     "machine-learning",
     "exif",
@@ -197,6 +249,7 @@
   "SyncAssetFaceDeleteV1": {
    "properties": {
     "assetFaceId": {
+     "description": "Asset face ID",
      "format": "uuid",
      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
      "type": "string"
@@ -210,52 +263,62 @@
   "SyncAssetFaceV1": {
    "properties": {
     "assetId": {
+     "description": "Asset ID",
      "format": "uuid",
      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
      "type": "string"
     },
     "boundingBoxX1": {
+     "description": "Bounding box X1",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "boundingBoxX2": {
+     "description": "Bounding box X2",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "boundingBoxY1": {
+     "description": "Bounding box Y1",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "boundingBoxY2": {
+     "description": "Bounding box Y2",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "id": {
+     "description": "Asset face ID",
      "format": "uuid",
      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
      "type": "string"
     },
     "imageHeight": {
+     "description": "Image height",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "imageWidth": {
+     "description": "Image width",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "personId": {
+     "description": "Person ID",
      "type": [
       "string",
       "null"
      ]
     },
     "sourceType": {
+     "description": "Source type",
      "type": "string"
     }
    },
@@ -276,31 +339,38 @@
   "SyncAssetFaceV3": {
    "properties": {
     "assetId": {
+     "description": "Asset ID",
      "format": "uuid",
      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
      "type": "string"
     },
     "boundingBoxX1": {
+     "description": "Bounding box X1",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "boundingBoxX2": {
+     "description": "Bounding box X2",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "boundingBoxY1": {
+     "description": "Bounding box Y1",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "boundingBoxY2": {
+     "description": "Bounding box Y2",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "deletedAt": {
+     "description": "Face deleted at",
+     "example": "2024-01-01T00:00:00.000Z",
      "format": "date-time",
      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
      "type": [
@@ -309,30 +379,36 @@
      ]
     },
     "id": {
+     "description": "Asset face ID",
      "format": "uuid",
      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
      "type": "string"
     },
     "imageHeight": {
+     "description": "Image height",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "imageWidth": {
+     "description": "Image width",
      "maximum": 9007199254740991,
      "minimum": -9007199254740991,
      "type": "integer"
     },
     "isVisible": {
+     "description": "Is the face visible in the asset",
      "type": "boolean"
     },
     "personId": {
+     "description": "Person ID",
      "type": [
       "string",
       "null"
      ]
     },
     "sourceType": {
+     "description": "Source type",
      "type": "string"
     }
    },
@@ -355,6 +431,7 @@
   "SyncPersonDeleteV1": {
    "properties": {
     "personId": {
+     "description": "Person ID",
      "format": "uuid",
      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
      "type": "string"
@@ -368,6 +445,8 @@
   "SyncPersonV1": {
    "properties": {
     "birthDate": {
+     "description": "Birth date",
+     "example": "2024-01-01T00:00:00.000Z",
      "format": "date-time",
      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
      "type": [
@@ -376,42 +455,53 @@
      ]
     },
     "color": {
+     "description": "Color",
      "type": [
       "string",
       "null"
      ]
     },
     "createdAt": {
+     "description": "Created at",
+     "example": "2024-01-01T00:00:00.000Z",
      "format": "date-time",
      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
      "type": "string"
     },
     "faceAssetId": {
+     "description": "Face asset ID",
      "type": [
       "string",
       "null"
      ]
     },
     "id": {
+     "description": "Person ID",
      "format": "uuid",
      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
      "type": "string"
     },
     "isFavorite": {
+     "description": "Is favorite",
      "type": "boolean"
     },
     "isHidden": {
+     "description": "Is hidden",
      "type": "boolean"
     },
     "name": {
+     "description": "Person name",
      "type": "string"
     },
     "ownerId": {
+     "description": "Owner ID",
      "format": "uuid",
      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
      "type": "string"
     },
     "updatedAt": {
+     "description": "Updated at",
+     "example": "2024-01-01T00:00:00.000Z",
      "format": "date-time",
      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
      "type": "string"
