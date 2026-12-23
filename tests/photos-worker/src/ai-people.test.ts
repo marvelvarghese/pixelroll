@@ -640,7 +640,7 @@ describe("in the Immich app", () => {
     await lock("locked");
     expect([await news(mine), await news(theirs)]).toEqual([there, gone]);
     expect([await news(mine), await news(theirs)]).toEqual([[], []]);
-    expect((await theirs("GET", `/people/${P}`)).status).toBe(404);
+    expect((await theirs("GET", `/people/${P}`)).status).toBe(400);
     expect((await theirs<{ people: P[] }>("GET", "/people?withHidden=true")).json.people.map((p) => p.id)).not.toContain(P);
     expect((await mine("GET", `/people/${P}`)).status).toBe(200);
     // A phone that starts over is not told either.

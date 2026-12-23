@@ -1,5 +1,6 @@
 import { fromImmichId, toImmichId } from "@saas/contracts/immich-ids";
 import { route as gateway } from "@immich-gateway-worker/router";
+import { exifSegment, jpeg, sof } from "../../media/src/build";
 import { restoreGlobals } from "./hub-world";
 import { ANN, BEN, immichWorld, OWNER, uuidOf, type ImmichWorld } from "./immich-world";
 
@@ -32,6 +33,9 @@ async function two() {
 }
 type Album = { id: string; assetCount: number; shared: boolean; albumUsers: { user: { id: string }; role: string }[] };
 type Link = { id: string; key: string; slug: string | null; password: string | null; assets: { id: string }[] };
+
+/** A photo that says where it was taken, and with what. */
+const placed = () => jpeg(exifSegment({ 0x010f: { ascii: "TellTale" }, 0x8825: { ifd: { 1: { ascii: "N" }, 2: { ratio: [[41, 1], [8, 1], [3512, 100]] }, 3: { ascii: "W" }, 4: { ratio: [[8, 1], [36, 1], [4012, 100]] } } } }), sof(4000, 3000));
 
 describe("albums", () => {
   it("keeps an album to its people, and each to their role", async () => {
@@ -264,5 +268,44 @@ describe("deleting photos in the app", () => {
     expect((await ann(`/assets/${hers}`)).body).toMatchObject({ isTrashed: true });
     expect((await ann("/assets", del({ ids: [hers], force: true }))).status).toBe(204);
     expect((await ann(`/assets/${hers}`)).status).toBe(400);
+  });
+});
+
+describe("a link that hides the details", () => {
+  it("gives away no byte of an original, and no place", async () => {
+    const { w, owner, nobody, tokens } = await home();
+    const photo = await w.backUp("home", tokens.owner, { filename: "Home in Porto.jpg" }, placed());
+    const link = (await owner<Link & { allowDownload: boolean; showMetadata: boolean }>("/shared-links", post({ type: "INDIVIDUAL", assetIds: [photo], showMetadata: false, allowDownload: true }))).body;
+    expect(link).toMatchObject({ showMetadata: false, allowDownload: false });
+
+    /** Everything a visitor can ask for: what it answers, and whether it tells. */
+    const look = async (key: string) => {
+      const out: Record<string, number> = {};
+      const told: string[] = [];
+      const page = await gateway(new Request(`https://gw.test/s/home/share/${key}`), w.env as never);
+      const asks: [string, Response][] = [["page", page]];
+      for (const p of [`/shared-links/me`, `/assets/${photo}`, `/assets/${photo}/original`, `/assets/${photo}/thumbnail`, `/assets/${photo}/thumbnail?size=preview`, `/assets/${photo}/thumbnail?size=fullsize`, `/assets/${photo}/thumbnail?size=original`, `/assets/${photo}/video/playback`, "/timeline/buckets"]) asks.push([p.replace(photo, "x"), (await nobody(`${p}${p.includes("?") ? "&" : "?"}key=${key}`)).res]);
+      for (const p of ["/download/archive", "/download/info"]) asks.push([p, (await nobody(`${p}?key=${key}`, post({ assetIds: [photo] }))).res]);
+      for (const [name, res] of asks) {
+        out[name] = res.status;
+        if (/TellTale|Porto|4[01]\.\d{2,}|-8\.\d{2,}/.test(Buffer.from(await res.arrayBuffer()).toString("latin1"))) told.push(name);
+      }
+      return { out, told };
+    };
+    // Also before there is a preview, when the original would be all there is to show.
+    expect((await look(link.key)).told).toEqual([]);
+    expect((await look(link.key)).out["/assets/x/original"]).toBe(403);
+    await w.run();
+    const after = await look(link.key);
+    expect(after.told).toEqual([]);
+    expect(after.out).toMatchObject({ page: 200, "/shared-links/me": 200, "/assets/x": 200, "/assets/x/thumbnail": 200, "/assets/x/original": 403, "/download/archive": 403 });
+
+    // The same photo by a link that shows them: the test would have noticed.
+    const open = (await owner<Link>("/shared-links", post({ type: "INDIVIDUAL", assetIds: [photo] }))).body;
+    expect((await look(open.key)).told).toEqual(expect.arrayContaining(["/assets/x", "/assets/x/original", "/download/archive"]));
+    // Hidden later, it stops at once; and downloads cannot be turned on again by themselves.
+    expect((await owner(`/shared-links/${open.id}`, { method: "PATCH", body: { showMetadata: false, allowDownload: true } })).body).toMatchObject({ showMetadata: false, allowDownload: false });
+    expect((await look(open.key)).told).toEqual([]);
+    expect((await owner(`/shared-links/${open.id}`, { method: "PATCH", body: { allowDownload: true } })).status).toBe(400);
   });
 });

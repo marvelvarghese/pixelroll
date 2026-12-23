@@ -122,6 +122,8 @@ on("GET", "/shared-links/{id}", signedIn(async (r, u) => (await linkIn(r, u)).wi
 function choices(b: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const f of ["description", "expiresAt", "allowUpload", "allowDownload", "showMetadata"]) if (b[f] !== undefined) out[f] = b[f];
+  // An original says all that `showMetadata` leaves out; the native API refuses to be asked for both.
+  if (b.showMetadata === false) out.allowDownload = false;
   if (b.password !== undefined && b.password !== HIDDEN) out.password = b.password || null;
   return out;
 }
@@ -166,8 +168,7 @@ on(
     } else throw new ImmichError(400, "type: ALBUM or INDIVIDUAL");
     if (slug && !r.env.IMMICH_LINKS_KEY) throw new ImmichError(400, "This server cannot give links an address of their own");
     if (slug) await freeSlug(r, slug);
-    // An original has everything in it that `showMetadata` leaves out.
-    const chosen = { allowDownload: true, showMetadata: true, ...choices(b), ...(b.showMetadata === false ? { allowDownload: false } : {}) };
+    const chosen = { allowDownload: true, showMetadata: true, ...choices(b) };
     const made = await nativeJson<SharedLink>(r, u, "/photos/shared-links", sending("POST", { ...chosen, ...what })).catch((err) => {
       throw err instanceof NativeError && err.code === "asset_not_found" ? new ImmichError(400, "Not found or no asset.share access") : err;
     });
