@@ -7,9 +7,9 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXI0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXI1 — Capability routing and the AI manifest | ⚠️ Shipped 2026-12-23; the checks on real models are the owner's (below) | [#55](https://github.com/marvelvarghese/pixelroll/pull/55) |
 | PXI2 — Smart search | ⏸ Paused by the owner (PXI-4, PXI-5, PXI-6) | |
-| PXI3 — OCR, captions and tags | ⚠️ Built; the check on a real model is the owner's (below) | this PR |
-| PXI4 — Faces and people | ⚠️ Built; the check with an ML server and a phone is the owner's (below) | this PR |
-| PXI5 — More providers and ask-your-photos | ⚠️ PXI-11 and PXI-12 built, the checks with real keys are the owner's (below); PXI-13 and PXI-14 are paused with smart search | this PR |
+| PXI3 — OCR, captions and tags | ⚠️ Shipped 2026-12-23; the check on a real model is the owner's (below) | [#61](https://github.com/marvelvarghese/pixelroll/pull/61) |
+| PXI4 — Faces and people | ⚠️ Shipped 2026-12-23; the check with an ML server and a phone is the owner's (below) | [#61](https://github.com/marvelvarghese/pixelroll/pull/61) |
+| PXI5 — More providers and ask-your-photos | ⚠️ PXI-11 and PXI-12 shipped 2026-12-23, the checks with real keys are the owner's (below); PXI-13 and PXI-14 are paused with smart search | [#61](https://github.com/marvelvarghese/pixelroll/pull/61) |
 
 ## Paused
 Smart search was paused by the owner on 2026-12-22, and in-browser CLIP (PXI-13) and "ask your photos" (PXI-14) depend on it. The Cloudflare connection has no Vectorize permission, and nothing here uses Vectorize. `smartSearch` is `false` in the native API's type and in every virtual server's `server/features`. Of PXI-5, only the parts of the Workers AI and Immich ML providers that captions, OCR and faces need are built: no embedding task exists.
@@ -29,10 +29,12 @@ Smart search was paused by the owner on 2026-12-22, and in-browser CLIP (PXI-13)
 ## Verified
 - The `immich-ml` provider, by its probe, against Immich v4.0.1's own machine-learning server run from its source (`IMMICH_ML_URL=… pnpm --filter @saas/photos-worker-tests test`). Its recorded answers are the fixtures CI uses.
 - Grouping, with the real `buffalo_l` model: 306 photos of the public LFW set, 25 people with 8 to 12 photos each and 40 people seen once. All 25 were found, nobody was split, no face was in a wrong group and no stranger was grouped, in three different orders; 6 of 266 faces were left out.
+- On stage after #61, signed in: the ten providers, search, results, and making, changing, merging and forgetting a person, on D1; a server that is no model is refused after a real probe. On prod, without a session: the routes answer 401 and custody is not reachable.
 - Everything else on fakes written from each provider's documentation.
 
 ## Not tested
 - A real AI model on stage or prod (below).
+- On stage or prod, what happens to a photo's text and faces when it is locked, replaced or deleted for good: the test account has no storage connection, so it cannot take a photo. Tests run it through the real upload, storage and pipeline code on SQLite.
 - How long the people queries take on D1. On local SQLite, with 60,000 photos, 100,000 faces and 2,000 people: the list 190 ms, the count 193 ms, 1,000 people for the feed 78 ms.
 
 ## Open for the owner
