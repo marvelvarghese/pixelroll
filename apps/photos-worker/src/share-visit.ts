@@ -152,13 +152,13 @@ async function unlock(request: Request, env: Env, key: string, requestId: string
 
 /** Everything the link shares, as ZIP files: which there are, or one of them. */
 async function archives(v: Visit, n: number | null): Promise<Response> {
-  if (v.link.allow_download !== 1) return errorResponse("share_forbidden", "This link does not allow downloads", 403, v.requestId);
+  if (!downloads(v)) return errorResponse("share_forbidden", "This link does not allow downloads", 403, v.requestId);
   const parts = split(await bundles(v.s, v.album ? await albumPhotos(v.env, v.ctx, v.album) : await shared(v)));
   if (n === null) return successResponse(planOf(parts), v.requestId);
   const part = parts[n - 1];
   if (!part) return errorResponse("not_found", "There is no such archive", 404, v.requestId);
   const title = (v.album?.name ?? "Photos").replace(/[\u0000-\u001f\u007f/\\:*?"<>|]/g, " ").trim().slice(0, 100) || "Photos";
-  return archive(v.env, v.ctx, v.s, part, parts.length > 1 ? `${title} ${n}` : title, v.link.show_metadata === 1, v.requestId);
+  return archive(v.env, v.ctx, v.s, part, parts.length > 1 ? `${title} ${n}` : title, v.requestId);
 }
 
 /** A visitor's photo goes to the album owner's own library, and into the album. */

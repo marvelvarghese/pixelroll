@@ -53,6 +53,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **Trash:** 30 days, then the 04:00 UTC cron deletes for good. A photo's rows go in one batch; its files are noted in that batch and deleted right after, and again later if the provider was down (30 tries, at most a day apart). An editor of a library can trash and restore any photo in it; only whoever added a photo, or the library's owner, can delete it for good or replace its file. A photo is claimed before it is deleted, so one restored at the same moment is kept, and a file that any photo names is never deleted.
 - **Replace** (`PUT …/assets/{id}/original`): the new file is on storage before the old one goes.
 - **Downloads:** `downloads:plan` splits photos into archives of up to 500 files and 2 GB; `downloads:archive` streams one as a ZIP. A shared link that allows downloads has `/archives`.
+- **Someone else's locked photo** is not named to an editor who has the same file: `assets:check` leaves it out, and uploading it answers 409 without saying why.
 - **Folders:** the folder an upload names (`x-pixelroll-folder`), or else the month its original is filed under.
 - **Events:** `photos.asset.created`, `.trashed`, `.restored`, `.deleted`, `photos.album.shared` and `photos.link.created`, with ids and no names. A webhook can subscribe to them.
 - **Schema:** `photos_index_022`.
