@@ -191,8 +191,8 @@ export class PhotosClient {
   }
 
   /** An asset's thumbnail, preview or original; a video to play; or a live photo's video. */
-  async file(orgId: string, assetId: string, part: "thumbnail" | "preview" | "original" | "playback" | "motion", opts: { signal?: AbortSignal } = {}): Promise<Blob> {
-    const res = await this.transport.raw("GET", `${this.org(orgId)}/photos/assets/${encodeURIComponent(assetId)}/${part}`, opts);
+  async file(orgId: string, assetId: string, part: "thumbnail" | "preview" | "original" | "playback" | "motion", { version, ...opts }: { signal?: AbortSignal; /** Anything that differs once the photo has another file: browsers keep a picture for a day under one address. */ version?: string } = {}): Promise<Blob> {
+    const res = await this.transport.raw("GET", `${this.org(orgId)}/photos/assets/${encodeURIComponent(assetId)}/${part}${version ? `?v=${encodeURIComponent(version)}` : ""}`, opts);
     return res.blob();
   }
 

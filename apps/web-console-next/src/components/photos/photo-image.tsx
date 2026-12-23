@@ -9,6 +9,9 @@ import { pictureStore } from "./picture-store";
 const pictures = pictureStore();
 let whose: string | null = null;
 
+/** For `version`: another file in a photo's place has another size. */
+export const pictureOf = (a: { sizeBytes: number }): string => String(a.sizeBytes);
+
 /** A photo's thumbnail or preview, from memory when it was seen before. */
 export function PhotoImage({ orgId, assetId, part = "thumbnail", alt, className, version = "", fit = "cover", onMissing }: { orgId: string; assetId: string; part?: "thumbnail" | "preview"; alt: string; className?: string; /** Changes when there is another picture, as once it has been made. */ version?: string; fit?: "cover" | "contain"; onMissing?: () => void }) {
   const { client, token } = useSession();
@@ -28,13 +31,13 @@ export function PhotoImage({ orgId, assetId, part = "thumbnail", alt, className,
     () =>
       pictures.want(
         key,
-        (signal) => client.photos.file(orgId, assetId, part, { signal }),
+        (signal) => client.photos.file(orgId, assetId, part, { signal, version }),
         (url) => {
           setShown({ key, url });
           if (url === null) missing.current?.();
         },
       ),
-    [key, client, orgId, assetId, part],
+    [key, client, orgId, assetId, part, version],
   );
   const now = shown?.key === key ? shown : null;
   if (now?.url) return <img src={now.url} alt={alt} draggable={false} decoding="async" className={cn(fit === "cover" ? "object-cover" : "object-contain", "bg-muted", className)} />;

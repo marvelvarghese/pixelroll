@@ -1,0 +1,358 @@
+// The photos behind a grid, read as they come into view. No React.
+
+import type { PhotoAsset, TimelineBucket } from "@saas/contracts/photos";
+import type { GridPlace, GridSection } from "./grid-layout";
+import { bucketLabel } from "./photos";
+
+export interface Page {
+  data: PhotoAsset[];
+  meta: { cursor?: string | null };
+}
+
+export interface PhotoSource {
+  /** Told of every change; `version` differs after each. */
+  subscribe(fn: () => void): () => void;
+  version(): number;
+  status(): "loading" | "ready" | "error";
+  /** Why the list itself could not be read. */
+  error(): unknown;
+  sections(): GridSection[];
+  /** There are more than `sections` counts. */
+  more(): boolean;
+  at(place: GridPlace): PhotoAsset | undefined;
+  /** What is on the screen, each time that changes. Only this is read. */
+  look(seen: { section: number; to: number }[]): void;
+  /** Reads a section at least that far. */
+  ensure(section: number, to: number): Promise<void>;
+  /** A section that could not be read. */
+  broken(section: number): boolean;
+  retry(): void;
+  /** Where a photo is, among those read. */
+  find(assetId: string): GridPlace | null;
+  /** Reads on to where a photo should be. */
+  locate(asset: PhotoAsset): Promise<GridPlace | null>;
+  /** Photos that changed. Those `keep` says no to leave the list. */
+  patch(changed: PhotoAsset[]): void;
+  remove(ids: string[]): void;
+  /** Reads everything again; what is shown stays until its place is taken. */
+  reload(): Promise<void>;
+}
+
+abstract class Base {
+  private readonly listeners = new Set<() => void>();
+  private n = 0;
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => void this.listeners.delete(fn);
+  };
+  version = () => this.n;
+  protected changed(): void {
+    this.n++;
+    for (const fn of this.listeners) fn();
+  }
+}
+
+interface Month {
+  bucket: string;
+  count: number;
+  assets: PhotoAsset[];
+  /** Null once all of it is read. */
+  cursor: string | null | undefined;
+  /** The photos are from before the last reload; these take their place. */
+  fresh: PhotoAsset[] | null;
+  reading: Promise<void> | null;
+  failed: boolean;
+}
+
+/** A timeline: how many photos each month has first, and a month's photos when they are looked at. */
+export class MonthSource extends Base implements PhotoSource {
+  private months: Month[] = [];
+  private state: "loading" | "ready" | "error" = "loading";
+  private problem: unknown = null;
+  private seen: { bucket: string; to: number }[] = [];
+  private labels: GridSection[] = [];
+  private run = 0;
+
+  constructor(private readonly o: { buckets: () => Promise<TimelineBucket[]>; page: (bucket: string, cursor?: string) => Promise<Page>; keep?: (a: PhotoAsset) => boolean }) {
+    super();
+    void this.reload();
+  }
+
+  status = () => this.state;
+  error = () => this.problem;
+  more = () => false;
+  sections = () => this.labels;
+  at = (p: GridPlace) => this.months[p.section]?.assets[p.index];
+  broken = (section: number) => this.months[section]?.failed ?? false;
+
+  protected override changed(): void {
+    this.labels = this.months.map((m) => ({ id: m.bucket, label: bucketLabel(m.bucket), count: m.count }));
+    super.changed();
+  }
+
+  async reload(): Promise<void> {
+    const run = ++this.run;
+    try {
+      const buckets = await this.o.buckets();
+      if (run !== this.run) return;
+      const old = new Map(this.months.map((m) => [m.bucket, m]));
+      this.months = buckets.map((b) => {
+        const was = old.get(b.bucket);
+        return { bucket: b.bucket, count: b.count, assets: was?.assets.slice(0, b.count) ?? [], cursor: undefined, fresh: was?.assets.length ? [] : null, reading: null, failed: false };
+      });
+      this.state = "ready";
+      this.problem = null;
+    } catch (e) {
+      if (run !== this.run) return;
+      this.problem = e;
+      if (this.state !== "ready") this.state = "error";
+    }
+    this.changed();
+    this.pump();
+  }
+
+  retry(): void {
+    if (this.state === "error") {
+      this.state = "loading";
+      this.changed();
+      void this.reload();
+      return;
+    }
+    for (const m of this.months) m.failed = false;
+    this.changed();
+    this.pump();
+  }
+
+  look(seen: { section: number; to: number }[]): void {
+    this.seen = seen.flatMap((s) => (this.months[s.section] ? [{ bucket: this.months[s.section]!.bucket, to: s.to }] : []));
+    this.pump();
+  }
+
+  /** How much of a month is as it is now. */
+  private have = (m: Month) => (m.fresh ?? m.assets).length;
+  private pump(): void {
+    for (const s of this.seen) {
+      const m = this.months.find((x) => x.bucket === s.bucket);
+      if (m && !m.failed && !m.reading && m.cursor !== null && this.have(m) < s.to) void this.read(m).then(() => this.pump());
+    }
+  }
+
+  private read(m: Month): Promise<void> {
+    m.reading ??= (async () => {
+      try {
+        const page = await this.o.page(m.bucket, m.cursor ?? undefined);
+        m.cursor = page.meta.cursor ?? null;
+        const now = [...(m.fresh ?? m.assets), ...page.data];
+        if (!m.fresh || m.cursor === null || now.length >= m.assets.length) {
+          m.assets = now;
+          m.fresh = null;
+        } else m.fresh = now;
+        // What was read is right, if a photo came or went since they were counted.
+        if (m.cursor === null) m.count = m.assets.length;
+        else m.count = Math.max(m.count, m.assets.length);
+      } catch {
+        m.failed = true;
+      }
+      m.reading = null;
+      if (this.months.includes(m)) this.changed();
+    })();
+    return m.reading;
+  }
+
+  async ensure(section: number, to: number): Promise<void> {
+    const bucket = this.months[section]?.bucket;
+    for (;;) {
+      const m = this.months.find((x) => x.bucket === bucket);
+      if (!m || m.cursor === null || this.have(m) >= Math.min(to, m.count)) return;
+      await this.read(m);
+      if (m.failed) throw new Error("could not read a month");
+    }
+  }
+
+  find(assetId: string): GridPlace | null {
+    for (const [section, m] of this.months.entries()) {
+      const index = m.assets.findIndex((a) => a.id === assetId);
+      if (index >= 0) return { section, index };
+    }
+    return null;
+  }
+
+  async locate(asset: PhotoAsset): Promise<GridPlace | null> {
+    const at = () => this.months.findIndex((m) => m.bucket === asset.takenAt.slice(0, 7));
+    for (let to = 1; ; to = (this.months[at()]?.assets.length ?? 0) + 1) {
+      const place = this.find(asset.id);
+      const m = this.months[at()];
+      if (place || !m || m.assets.length >= m.count) return place;
+      try {
+        await this.ensure(at(), to);
+      } catch {
+        return null;
+      }
+    }
+  }
+
+  patch(changed: PhotoAsset[]): void {
+    const now = new Map(changed.map((a) => [a.id, a]));
+    const gone = changed.filter((a) => this.o.keep && !this.o.keep(a)).map((a) => a.id);
+    for (const m of this.months) {
+      m.assets = m.assets.map((a) => now.get(a.id) ?? a);
+      if (m.fresh) m.fresh = m.fresh.map((a) => now.get(a.id) ?? a);
+    }
+    if (gone.length) this.remove(gone);
+    else this.changed();
+  }
+
+  remove(ids: string[]): void {
+    const gone = new Set(ids);
+    for (const m of this.months) {
+      const left = m.assets.filter((a) => !gone.has(a.id));
+      m.count -= m.assets.length - left.length;
+      m.assets = left;
+      if (m.fresh) m.fresh = m.fresh.filter((a) => !gone.has(a.id));
+    }
+    this.months = this.months.filter((m) => m.count > 0);
+    this.changed();
+    this.pump();
+  }
+}
+
+/** A list read from its start, a page at a time: an album, what a search found, the trash. */
+export class ListSource extends Base implements PhotoSource {
+  private assets: PhotoAsset[] = [];
+  private cursor: string | null | undefined = undefined;
+  private state: "loading" | "ready" | "error" = "loading";
+  private problem: unknown = null;
+  private failed = false;
+  private reading: Promise<void> | null = null;
+  private shown: { sections: GridSection[]; starts: number[] } = { sections: [], starts: [] };
+  private run = 0;
+
+  constructor(private readonly o: { page: (cursor?: string) => Promise<Page>; byMonth?: boolean; keep?: (a: PhotoAsset) => boolean }) {
+    super();
+    void this.read();
+  }
+
+  status = () => this.state;
+  error = () => this.problem;
+  more = () => this.cursor !== null;
+  sections = () => this.shown.sections;
+  at = (p: GridPlace) => this.assets[(this.shown.starts[p.section] ?? 0) + p.index];
+  broken = () => this.failed;
+
+  protected override changed(): void {
+    const sections: GridSection[] = [];
+    const starts: number[] = [];
+    if (this.o.byMonth) {
+      this.assets.forEach((a, i) => {
+        const bucket = a.takenAt.slice(0, 7);
+        if (sections.at(-1)?.id !== bucket) {
+          sections.push({ id: bucket, label: bucketLabel(bucket), count: 0 });
+          starts.push(i);
+        }
+        sections.at(-1)!.count++;
+      });
+    } else if (this.assets.length) {
+      sections.push({ id: "all", label: null, count: this.assets.length });
+      starts.push(0);
+    }
+    this.shown = { sections, starts };
+    super.changed();
+  }
+
+  private read(): Promise<void> {
+    const run = this.run;
+    this.reading ??= (async () => {
+      try {
+        const page = await this.o.page(this.cursor ?? undefined);
+        if (run !== this.run) return;
+        const have = new Set(this.assets.map((a) => a.id));
+        this.assets = [...this.assets, ...page.data.filter((a) => !have.has(a.id))];
+        this.cursor = page.meta.cursor ?? null;
+        this.state = "ready";
+        this.problem = null;
+        this.failed = false;
+      } catch (e) {
+        if (run !== this.run) return;
+        if (this.state === "ready") this.failed = true;
+        else {
+          this.state = "error";
+          this.problem = e;
+        }
+      }
+      this.reading = null;
+      this.changed();
+    })();
+    return this.reading;
+  }
+
+  retry(): void {
+    this.failed = false;
+    if (this.state === "error") this.state = "loading";
+    this.changed();
+    void this.read();
+  }
+
+  look(seen: { section: number; to: number }[]): void {
+    const end = Math.max(0, ...seen.map((s) => (this.shown.starts[s.section] ?? 0) + s.to));
+    if (this.more() && !this.failed && !this.reading && this.state === "ready" && end > this.assets.length - 60) void this.read();
+  }
+
+  async ensure(section: number, to: number): Promise<void> {
+    const end = () => (this.shown.starts[section] ?? 0) + to;
+    while (this.more() && this.assets.length < end()) {
+      await this.read();
+      if (this.failed || this.state === "error") throw new Error("could not read the list");
+    }
+  }
+
+  find(assetId: string): GridPlace | null {
+    const i = this.assets.findIndex((a) => a.id === assetId);
+    if (i < 0) return null;
+    let section = 0;
+    while (section + 1 < this.shown.starts.length && this.shown.starts[section + 1]! <= i) section++;
+    return { section, index: i - this.shown.starts[section]! };
+  }
+
+  async locate(asset: PhotoAsset): Promise<GridPlace | null> {
+    if (this.state === "loading") await this.read();
+    return this.find(asset.id);
+  }
+
+  patch(changed: PhotoAsset[]): void {
+    const now = new Map(changed.map((a) => [a.id, a]));
+    this.assets = this.assets.map((a) => now.get(a.id) ?? a).filter((a) => !now.has(a.id) || !this.o.keep || this.o.keep(a));
+    this.changed();
+  }
+
+  remove(ids: string[]): void {
+    const gone = new Set(ids);
+    this.assets = this.assets.filter((a) => !gone.has(a.id));
+    this.changed();
+  }
+
+  async reload(): Promise<void> {
+    const run = ++this.run;
+    this.reading = null;
+    try {
+      // As far as was read before, so that the page does not jump.
+      const now: PhotoAsset[] = [];
+      let cursor: string | null | undefined;
+      do {
+        const page = await this.o.page(cursor ?? undefined);
+        if (run !== this.run) return;
+        now.push(...page.data);
+        cursor = page.meta.cursor ?? null;
+      } while (cursor && now.length < this.assets.length);
+      this.assets = now;
+      this.cursor = cursor;
+      this.state = "ready";
+      this.problem = null;
+      this.failed = false;
+    } catch (e) {
+      if (run !== this.run) return;
+      this.problem = e;
+      if (this.state !== "ready") this.state = "error";
+    }
+    this.changed();
+  }
+}

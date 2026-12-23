@@ -14,7 +14,7 @@ import type { SectionTab } from "./tabs";
 export function PageHeader({ title, description, children }: { title: string; description?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-      <div className="min-w-0 flex-1 basis-72">
+      <div className={cn("min-w-0 flex-1", description ? "basis-72" : "basis-32")}>
         <h1 className="break-words text-2xl font-semibold tracking-tight">{title}</h1>
         {description && <p className="mt-1 max-w-2xl break-words text-sm text-muted-foreground">{description}</p>}
       </div>

@@ -4,7 +4,7 @@
 // for a thumbnail itself: it is read here and shown from memory. A timeline
 // scrolls past hundreds in a second, so only so many are read at a time, the
 // ones asked for last first, and one that left the screen before its turn is
-// never read.
+// never read. Told to slow down, all of it waits as long as the API asks.
 
 export interface PictureStore {
   /** Asks for a picture; `ready` gets its address, or null when there is none. Call what it returns when it is no longer shown. */
@@ -27,12 +27,19 @@ interface Job {
   running: boolean;
 }
 
-export function pictureStore({ atOnce = 12, keep = 1500, urls = URL as Pick<typeof URL, "createObjectURL" | "revokeObjectURL"> } = {}): PictureStore {
+/** How many seconds the API asked to be left alone for, if that is why it refused. */
+const askedToWait = (e: unknown): number | null => {
+  const { code, retryAfterSeconds } = (e ?? {}) as { code?: string; retryAfterSeconds?: number | null };
+  return code === "rate_limited" ? Math.min(retryAfterSeconds ?? 5, 60) : null;
+};
+
+export function pictureStore({ atOnce = 12, keep = 1500, urls = URL as Pick<typeof URL, "createObjectURL" | "revokeObjectURL">, waitFor = askedToWait } = {}): PictureStore {
   const held = new Map<string, Entry>();
   const jobs = new Map<string, Job>();
   const queue: Job[] = [];
   let running = 0;
   let age = 0;
+  let resting: ReturnType<typeof setTimeout> | null = null;
 
   const drop = (key: string, e: Entry) => {
     held.delete(key);
@@ -46,7 +53,7 @@ export function pictureStore({ atOnce = 12, keep = 1500, urls = URL as Pick<type
     }
   };
   const next = () => {
-    while (running < atOnce && queue.length) void run(queue.pop()!);
+    while (!resting && running < atOnce && queue.length) void run(queue.pop()!);
   };
   const run = async (job: Job) => {
     running++;
@@ -58,8 +65,19 @@ export function pictureStore({ atOnce = 12, keep = 1500, urls = URL as Pick<type
       const blob = await job.load(job.abort.signal);
       // Somebody else is signed in by now.
       if (mine === age && !job.abort.signal.aborted) url = urls.createObjectURL(blob);
-    } catch {
+    } catch (e) {
       failed = true;
+      const wait = waitFor(e);
+      if (wait !== null && mine === age && !job.abort.signal.aborted) {
+        running--;
+        job.running = false;
+        queue.push(job);
+        resting ??= setTimeout(() => {
+          resting = null;
+          next();
+        }, wait * 1000);
+        return;
+      }
     }
     running--;
     if (mine === age) {

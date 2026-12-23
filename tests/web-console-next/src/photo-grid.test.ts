@@ -1,0 +1,175 @@
+import type { PhotoAsset } from "@saas/contracts/photos";
+import { layoutOf, move, rowsBetween, step, stretch, type GridSection } from "@web-console-next/components/photos/grid-layout";
+import { ListSource, MonthSource, type Page } from "@web-console-next/components/photos/photo-source";
+
+const S = (id: string, count: number, label: string | null = id): GridSection => ({ id, label, count });
+const photo = (n: number, month = "2024-05"): PhotoAsset => ({ id: `ast_${month}_${n}`, takenAt: `${month}-10T00:00:00.000Z`, favourite: false }) as PhotoAsset;
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+describe("where photos are on the page", () => {
+  const sections = [S("a", 10), S("b", 1), S("c", 7)];
+  const l = layoutOf(sections, 716); // 4 of 176
+
+  test("a phone gets three in a line, a wide window more", () => {
+    expect(layoutOf(sections, 358).columns).toBe(3);
+    expect(l.columns).toBe(4);
+    expect(l.tile * 4 + l.gap * 3).toBeCloseTo(716);
+    expect(layoutOf([], 300).height).toBe(0);
+  });
+
+  test("every photo is in just one line, and only lines on the screen are asked for", () => {
+    const all = rowsBetween(sections, l, 0, l.height);
+    expect(all.filter((r) => r.row >= 0).map((r) => r.to - r.from)).toEqual([4, 4, 2, 1, 4, 3]);
+    expect(all.filter((r) => r.row < 0)).toHaveLength(3);
+    for (const [i, r] of all.entries()) if (i) expect(r.top).toBeGreaterThan(all[i - 1]!.top);
+    const some = rowsBetween(sections, l, l.tops[1]! + 1, l.tops[1]! + 2);
+    expect(some.map((r) => [r.section, r.row])).toEqual([[1, -1]]);
+    const many = Array.from({ length: 180 }, (_, i) => S(String(i), 278));
+    const big = layoutOf(many, 1200);
+    expect(rowsBetween(many, big, big.height / 2, big.height / 2 + 900).length).toBeLessThan(10);
+  });
+
+  test("keys go across months, and stay put at the ends", () => {
+    const go = (section: number, index: number, how: Parameters<typeof move>[3]) => {
+      const p = move(sections, 4, { section, index }, how);
+      return [p.section, p.index];
+    };
+    expect(go(0, 9, "right")).toEqual([1, 0]);
+    expect(go(0, 0, "left")).toEqual([0, 0]);
+    expect(go(0, 6, "down")).toEqual([0, 9]);
+    expect(go(0, 9, "down")).toEqual([1, 0]);
+    expect(go(2, 2, "up")).toEqual([1, 0]);
+    expect(go(1, 0, "up")).toEqual([0, 8]);
+    expect(go(2, 6, "down")).toEqual([2, 6]);
+    expect(go(0, 5, "rowStart")).toEqual([0, 4]);
+    expect(go(0, 8, "rowEnd")).toEqual([0, 9]);
+    expect(go(1, 0, "last")).toEqual([2, 6]);
+    expect(go(0, 1, "pageDown")).toEqual([2, 0]);
+    expect(step(sections, { section: 2, index: 6 }, 1)).toBeNull();
+  });
+
+  test("a stretch is the same from either end", () => {
+    const want = [{ section: 0, from: 8, to: 10 }, { section: 1, from: 0, to: 1 }, { section: 2, from: 0, to: 3 }];
+    expect(stretch(sections, { section: 0, index: 8 }, { section: 2, index: 2 })).toEqual(want);
+    expect(stretch(sections, { section: 2, index: 2 }, { section: 0, index: 8 })).toEqual(want);
+  });
+});
+
+describe("a timeline's photos", () => {
+  function timeline(counts: Record<string, number>, size = 3) {
+    const asked: string[] = [];
+    const world = { counts, fail: false };
+    const source = new MonthSource({
+      buckets: async () => Object.entries(world.counts).map(([bucket, count]) => ({ bucket, count })),
+      page: async (bucket, cursor): Promise<Page> => {
+        asked.push(`${bucket}/${cursor ?? 0}`);
+        if (world.fail) throw new Error("no");
+        const from = Number(cursor ?? 0);
+        const n = world.counts[bucket]!;
+        return { data: Array.from({ length: Math.min(size, n - from) }, (_, i) => photo(from + i, bucket)), meta: { cursor: from + size < n ? String(from + size) : null } };
+      },
+      keep: (a) => !a.archived,
+    });
+    return { source, asked, world };
+  }
+
+  test("only months that are looked at are read, and only so far", async () => {
+    const { source, asked } = timeline({ "2024-05": 8, "2024-04": 100 });
+    await tick();
+    expect(source.sections().map((s) => [s.label, s.count])).toEqual([["May 2024", 8], ["April 2024", 100]]);
+    expect(asked).toEqual([]);
+    source.look([{ section: 0, to: 4 }]);
+    await tick();
+    expect(asked).toEqual(["2024-05/0", "2024-05/3"]);
+    expect(source.at({ section: 0, index: 5 })?.id).toBe("ast_2024-05_5");
+    expect(source.at({ section: 1, index: 0 })).toBeUndefined();
+  });
+
+  test("one that is no longer in the list leaves it, and one that changed is shown so", async () => {
+    const { source } = timeline({ "2024-05": 3, "2024-04": 1 });
+    await tick();
+    await source.ensure(0, 3);
+    source.patch([{ ...photo(0), favourite: true }]);
+    expect(source.at({ section: 0, index: 0 })?.favourite).toBe(true);
+    source.patch([{ ...photo(1), archived: true }]);
+    expect(source.sections()[0]!.count).toBe(2);
+    source.remove(["ast_2024-05_0", "ast_2024-05_2"]);
+    expect(source.sections().map((s) => s.id)).toEqual(["2024-04"]);
+  });
+
+  test("after a reload the old photos stay until the new ones are there", async () => {
+    const { source, world } = timeline({ "2024-05": 6 });
+    await tick();
+    await source.ensure(0, 6);
+    world.counts = { "2024-06": 1, "2024-05": 5 };
+    source.look([{ section: 0, to: 5 }]);
+    await source.reload();
+    expect(source.sections().map((s) => s.count)).toEqual([1, 5]);
+    expect(source.at({ section: 1, index: 4 })).toBeDefined();
+    await tick();
+    expect(source.find("ast_2024-05_4")).toEqual({ section: 1, index: 4 });
+  });
+
+  test("a month that cannot be read says so, and is tried again when asked", async () => {
+    const { source, world, asked } = timeline({ "2024-05": 2 });
+    await tick();
+    world.fail = true;
+    source.look([{ section: 0, to: 2 }]);
+    await tick();
+    expect(source.broken(0)).toBe(true);
+    expect(asked).toHaveLength(1);
+    world.fail = false;
+    source.retry();
+    await tick();
+    expect(source.broken(0)).toBe(false);
+    expect(source.at({ section: 0, index: 1 })).toBeDefined();
+  });
+
+  test("a photo from a link is found in its month, however far down", async () => {
+    const { source } = timeline({ "2024-05": 10 });
+    await tick();
+    expect(await source.locate(photo(8))).toEqual({ section: 0, index: 8 });
+    expect(await source.locate(photo(99))).toBeNull();
+    expect(await source.locate(photo(1, "2019-01"))).toBeNull();
+  });
+});
+
+describe("a list's photos", () => {
+  const list = (n: number, byMonth = false) => {
+    let asked = 0;
+    const source = new ListSource({
+      byMonth,
+      page: async (cursor) => {
+        asked++;
+        const from = Number(cursor ?? 0);
+        return { data: Array.from({ length: Math.min(100, n - from) }, (_, i) => photo(from + i, from + i < 150 ? "2024-05" : "2024-04")), meta: { cursor: from + 100 < n ? String(from + 100) : null } };
+      },
+    });
+    return { source, asked: () => asked };
+  };
+
+  test("the next page is read near the end of this one", async () => {
+    const { source, asked } = list(250);
+    await tick();
+    source.look([{ section: 0, to: 20 }]);
+    await tick();
+    expect(asked()).toBe(1);
+    source.look([{ section: 0, to: 60 }]);
+    await tick();
+    expect(source.sections()).toEqual([{ id: "all", label: null, count: 200 }]);
+    expect(source.more()).toBe(true);
+    await source.ensure(0, 250);
+    expect(source.more()).toBe(false);
+  });
+
+  test("by month, each photo is where its month is", async () => {
+    const { source } = list(200, true);
+    await tick();
+    await source.ensure(0, 200);
+    expect(source.sections().map((s) => [s.id, s.count])).toEqual([["2024-05", 150], ["2024-04", 50]]);
+    expect(source.find("ast_2024-04_160")).toEqual({ section: 1, index: 10 });
+    expect(source.at({ section: 1, index: 10 })?.id).toBe("ast_2024-04_160");
+    await source.reload();
+    expect(source.sections().map((s) => s.count)).toEqual([150, 50]);
+  });
+});

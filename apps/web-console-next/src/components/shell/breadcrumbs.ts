@@ -33,6 +33,14 @@ const SEGMENT_LABELS: Record<string, string> = {
   notifications: "Notifications",
   ai: "AI",
   photos: "Photos",
+  favourites: "Favourites",
+  archive: "Archive",
+  locked: "Locked",
+  trash: "Trash",
+  memories: "On this day",
+  search: "Search",
+  albums: "Albums",
+  sharing: "Sharing",
   storage: "Storage",
   files: "Files",
   transfers: "Transfers",
@@ -46,7 +54,7 @@ const SEGMENT_LABELS: Record<string, string> = {
 };
 
 /** What a page about one thing is called, where its id says nothing to a person; the page has its name. */
-const ID_LABELS: Record<string, string> = { storage: "Connection", policies: "Policy", libraries: "Library", immich: "Server", albums: "Album" };
+const ID_LABELS: Record<string, string> = { storage: "Connection", policies: "Policy", libraries: "Library", immich: "Server", albums: "Album", memories: "One day" };
 
 /**
  * Segments that carry a dynamic child (a slug/id) we should render as its own
@@ -100,6 +108,9 @@ export function buildBreadcrumbs(args: {
       const childSuffix = prev ? DYNAMIC_CHILD_HREF[prev] : undefined;
       crumbHref = childSuffix !== undefined ? `${href}${childSuffix}` : undefined;
     }
+
+    // The days have no list of their own.
+    if (segment === "memories") crumbHref = undefined;
 
     if (isLast || crumbHref === undefined) crumbs.push({ label });
     else crumbs.push({ label, href: crumbHref });

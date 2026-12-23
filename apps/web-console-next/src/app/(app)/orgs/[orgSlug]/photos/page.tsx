@@ -1,172 +1,132 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
-import { useParams } from "next/navigation";
-import { Images, Upload, ImageOff } from "lucide-react";
-import type { PhotoAsset, PhotosLibrary, TimelineBucket } from "@saas/contracts/photos";
-import type { PixelRoll } from "@saas/sdk";
-import { OrgScope } from "@/components/shell/org-scope";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Images } from "lucide-react";
+import type { PhotoAsset } from "@saas/contracts/photos";
+import { useAlbumActs } from "@/components/photos/album-acts";
+import { MemoriesStrip, useMemories } from "@/components/photos/memories-strip";
+import { MonthPicker, useMonths } from "@/components/photos/month-picker";
+import { LoadError } from "@/components/photos/page-parts";
+import { usePeople } from "@/components/photos/people";
+import { useSource } from "@/components/photos/photo-grid";
+import { MonthSource } from "@/components/photos/photo-source";
+import { PhotosHead, PhotosPage } from "@/components/photos/photos-page";
+import { GridSkeleton, PhotosView, useWho } from "@/components/photos/photos-view";
+import { canManage } from "@/components/photos/problems";
+import { useConnections, usePhotosQuery, useTenant } from "@/components/photos/storage-data";
+import { useUpload } from "@/components/photos/upload-button";
+import { useFreshPhotos } from "@/components/photos/use-fresh-photos";
 import { EmptyState } from "@/components/ui/empty-state";
-import { cn } from "@/lib/cn";
-import { wrap } from "@/lib/api";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useSession } from "@/lib/session";
-import { UPLOAD_TYPES, bucketLabel, copiesLabel, copiesTone, photosErrorMessage, totalPhotos } from "@/components/photos/photos";
 
-export default function PhotosPage() {
-  const params = useParams<{ orgSlug: string }>();
-  const slug = params?.orgSlug ?? "";
-  return <OrgScope slug={slug}>{(org) => <Inner orgId={org.id} slug={slug} />}</OrgScope>;
+export default function Page() {
+  return <PhotosPage>{(org, slug) => <Timeline orgId={org.id} slug={slug} manage={canManage(org.role)} />}</PhotosPage>;
 }
 
-function Inner({ orgId, slug }: { orgId: string; slug: string }) {
+function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage: boolean }) {
   const { client } = useSession();
-  const [library, setLibrary] = React.useState<PhotosLibrary | null>(null);
-  const [buckets, setBuckets] = React.useState<TimelineBucket[] | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-  const [progress, setProgress] = React.useState<string | null>(null);
-  const [version, setVersion] = React.useState(0);
-  const input = React.useRef<HTMLInputElement>(null);
+  const router = useRouter();
+  const params = useSearchParams();
+  const tenant = useTenant(orgId);
+  const who = useWho(orgId);
+  const people = usePeople(orgId);
+  const connections = useConnections(orgId);
+  const partners = usePhotosQuery(orgId, ["library", "partners"], () => client.partners.list(orgId));
+  const libraryId = params.get("library");
+  const partnerId = params.get("partner");
+  const everything = !libraryId && !partnerId;
 
-  React.useEffect(() => {
-    void (async () => {
-      const setup = await wrap(() => client.photos.setup(orgId));
-      if (!setup.ok) return setError(setup.error.message);
-      const lib = setup.data.libraries[0] ?? null;
-      setLibrary(lib);
-      if (!lib) return setBuckets([]);
-      const b = await wrap(() => client.photos.buckets(orgId, lib.id));
-      if (b.ok) setBuckets(b.data);
-      else setError(b.error.message);
-    })();
-  }, [client, orgId, version]);
+  const source = React.useMemo(() => {
+    const filter = { collapseStacks: true, ...(libraryId ? { libraryId } : partnerId ? { ownerId: partnerId } : { partners: true }) };
+    return new MonthSource({ buckets: () => client.photos.timeline(orgId, filter), page: (bucket, cursor) => client.photos.timelineBucket(orgId, bucket, filter, cursor), keep: (a) => a.visibility === "timeline" && !a.trashedAt });
+  }, [client, orgId, libraryId, partnerId]);
+  useSource(source);
+  const waiting = source.sections().slice(0, 2).some((s, section) => Array.from({ length: Math.min(s.count, 60) }, (_, index) => source.at({ section, index })).some((a) => a?.thumbnail === "pending"));
+  useFreshPhotos(orgId, source, (a: PhotoAsset) => a.visibility === "timeline" && !a.trashedAt && (!libraryId || a.libraryId === libraryId) && (!partnerId || a.ownerId === partnerId), waiting);
 
-  const upload = async (files: FileList | null) => {
-    if (!files || !library) return;
-    setError(null);
-    const list = Array.from(files);
-    let done = 0;
-    let dup = 0;
-    for (const f of list) {
-      setProgress(`Uploading ${done + 1} of ${list.length}: ${f.name}`);
-      const r = await wrap(() => client.photos.upload(orgId, library.id, f, { filename: f.name, takenAt: new Date(f.lastModified).toISOString() }));
-      if (!r.ok) {
-        setError(`${f.name}: ${photosErrorMessage(r.error.code, r.error.message)}`);
-        if (r.error.code === "no_connections") break;
-        continue;
-      }
-      done++;
-      if (r.data.duplicate) dup++;
-    }
-    setProgress(done ? `Uploaded ${done} ${done === 1 ? "photo" : "photos"}${dup ? ` (${dup} already in the library)` : ""}.` : null);
-    if (input.current) input.current.value = "";
-    setVersion((v) => v + 1);
+  const memories = useMemories(orgId, everything);
+  const months = useMonths(source);
+  const albums = useAlbumActs(orgId, slug);
+  const libraries = tenant.data?.libraries ?? [];
+  // To one's own library, or to the one that is looked at if it may be added to.
+  const into = libraries.find((l) => l.id === libraryId && l.role !== "viewer") ?? libraries.find((l) => l.role === "owner");
+  const upload = useUpload({ orgId, library: into, onChange: () => void source.reload() });
+  const sharing = partners.data?.sharedBy ?? [];
+  const noStorage = connections.data !== null && connections.data.length === 0;
+
+  const whose = libraryId ? `library:${libraryId}` : partnerId ? `partner:${partnerId}` : "all";
+  const choose = (v: string) => {
+    const [kind, id] = v.split(":");
+    router.replace(kind === "all" ? `/orgs/${slug}/photos` : `/orgs/${slug}/photos?${kind}=${encodeURIComponent(id!)}`);
   };
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Photos</h1>
-          <p className="text-sm text-muted-foreground">
-            {buckets ? `${totalPhotos(buckets)} photos` : "Your library"}, stored on your own <Link className="underline" href={`/orgs/${slug}/storage`}>storage</Link>.
-          </p>
-        </div>
-        <div>
-          <input ref={input} type="file" multiple accept={UPLOAD_TYPES} className="sr-only" id="photo-upload" onChange={(e) => void upload(e.target.files)} />
-          <Button asChild disabled={!library}>
-            <label htmlFor="photo-upload" className="cursor-pointer">
-              <Upload className="mr-2 h-4 w-4" />
-              Upload
-            </label>
-          </Button>
-        </div>
-      </div>
-
-      {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">{error}</div>}
-      {progress && <div role="status" className="rounded-md border px-4 py-3 text-sm">{progress}</div>}
-
-      {buckets === null ? (
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-7">
-          {Array.from({ length: 14 }, (_, i) => (
-            <Skeleton key={i} className="aspect-square w-full" />
-          ))}
-        </div>
-      ) : buckets.length === 0 ? (
-        <EmptyState
-          icon={Images}
-          title="No photos yet"
-          description="Connect your storage, then upload. Each photo is kept on your primary and on every backup."
-          primaryAction={{ label: "Set up storage", href: `/orgs/${slug}/storage` }}
-        />
-      ) : (
-        library &&
-        buckets.map((b) => <Bucket key={`${b.bucket}-${version}`} client={client} orgId={orgId} libraryId={library.id} bucket={b} />)
-      )}
-    </div>
-  );
-}
-
-function Bucket({ client, orgId, libraryId, bucket }: { client: PixelRoll; orgId: string; libraryId: string; bucket: TimelineBucket }) {
-  const [assets, setAssets] = React.useState<PhotoAsset[] | null>(null);
-  React.useEffect(() => {
-    void wrap(() => client.photos.bucket(orgId, libraryId, bucket.bucket)).then((r) => setAssets(r.ok ? r.data.data : []));
-  }, [client, orgId, libraryId, bucket.bucket]);
-  return (
-    <section aria-label={bucketLabel(bucket.bucket)} className="space-y-2">
-      <h2 className="text-sm font-medium text-muted-foreground">
-        {bucketLabel(bucket.bucket)} · {bucket.count}
-      </h2>
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-7">
-        {(assets ?? []).map((a) => (
-          <Tile key={a.id} client={client} orgId={orgId} asset={a} />
+  const filter = (libraries.length > 1 || sharing.length > 0 || !everything) && (
+    <Select value={whose} onValueChange={choose}>
+      <SelectTrigger aria-label="Whose photos" className="w-auto min-w-40 max-w-64">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="all">Everyone&apos;s photos</SelectItem>
+        {libraries.map((l) => (
+          <SelectItem key={l.id} value={`library:${l.id}`}>
+            {l.name}
+          </SelectItem>
         ))}
-        {assets === null && Array.from({ length: Math.min(bucket.count, 7) }, (_, i) => <Skeleton key={i} className="aspect-square w-full" />)}
-      </div>
-    </section>
+        {sharing.map((p) => (
+          <SelectItem key={p.userId} value={`partner:${p.userId}`}>
+            {people.name(p.userId)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
-}
 
-function Tile({ client, orgId, asset }: { client: PixelRoll; orgId: string; asset: PhotoAsset }) {
-  const [src, setSrc] = React.useState<string | null>(null);
-  const [missing, setMissing] = React.useState(false);
-  React.useEffect(() => {
-    let url: string | null = null;
-    let alive = true;
-    void client.photos
-      .file(orgId, asset.id, "thumbnail")
-      .then((blob) => {
-        url = URL.createObjectURL(blob);
-        if (alive) setSrc(url);
-      })
-      .catch(() => alive && setMissing(true));
-    return () => {
-      alive = false;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [client, orgId, asset.id]);
-  const tone = copiesTone(asset.copies);
   return (
-    <figure className="group relative overflow-hidden rounded-md bg-muted">
-      {src ? (
-        <img src={src} alt={asset.originalName ?? "Photo"} className="aspect-square w-full object-cover" />
-      ) : (
-        <div className="flex aspect-square w-full items-center justify-center text-muted-foreground">
-          {missing ? <ImageOff className="h-5 w-5" aria-label="Thumbnail not ready" /> : <Skeleton className="h-full w-full" />}
-        </div>
-      )}
-      <figcaption
-        className={cn(
-          "absolute bottom-1 left-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
-          tone === "ok" && "bg-black/60 text-white",
-          tone === "warn" && "bg-warning text-warning-foreground",
-          tone === "bad" && "bg-destructive text-destructive-foreground",
-        )}
+    <div className="space-y-4">
+      <PhotosHead
+        slug={slug}
+        title="Photos"
       >
-        {copiesLabel(asset.copies)}
-      </figcaption>
-    </figure>
+        {filter}
+        {!noStorage && upload.button}
+      </PhotosHead>
+      {upload.slot}
+      {tenant.error && !tenant.data ? (
+        <LoadError what="your photos" error={tenant.error} onRetry={tenant.reload} />
+      ) : !who.userId && tenant.loading ? (
+        <GridSkeleton />
+      ) : (
+        <>
+          {everything && memories.data && source.status() === "ready" && source.sections().length > 0 && <MemoriesStrip orgId={orgId} memories={memories.data} onOpen={(m) => router.push(`/orgs/${slug}/photos/memories/${m.day}`)} />}
+          <PhotosView
+            orgId={orgId}
+            slug={slug}
+            source={source}
+            view={partnerId ? "partner" : "all"}
+            label="Photos"
+            ready={!everything || !memories.loading}
+            toolbar={<MonthPicker source={source} months={months} />}
+            gridRef={months.grid}
+            onSection={months.setAt}
+            act={albums.act}
+            empty={
+              partnerId || (libraryId && !into) ? (
+                <EmptyState icon={Images} title="No photos here yet" description="They show up here when they are added." />
+              ) : noStorage ? (
+                manage ? (
+                  <EmptyState icon={Images} title="First, connect your storage" description="PixelRoll keeps your photos on storage that is yours: a bucket, Google Drive, Dropbox and others. Then you can upload." primaryAction={{ label: "Add storage", href: `/orgs/${slug}/storage/new` }} />
+                ) : (
+                  <EmptyState icon={Images} title="No storage yet" description="Ask an owner or admin of this workspace to connect storage. Then you can upload." />
+                )
+              ) : (
+                <EmptyState icon={Images} title="No photos yet" description="Upload your first ones. Each is copied to the storage you chose." primaryAction={{ label: "Upload photos", onClick: upload.open }} />
+              )
+            }
+          />
+        </>
+      )}
+      {albums.dialogs}
+    </div>
   );
 }

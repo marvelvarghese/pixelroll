@@ -12,6 +12,8 @@ interface ToastItem {
   kind: ToastKind;
   title: string;
   description?: string | undefined;
+  /** Something to do about it, as "Undo". It stays a little longer then. */
+  action?: { label: string; onClick: () => void };
 }
 
 interface ToastCtx {
@@ -38,7 +40,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         {items.map((t) => (
           <ToastPrimitive.Root
             key={t.id}
-            duration={4500}
+            duration={t.action ? 10_000 : 4500}
             onOpenChange={(open) => {
               if (!open) setItems((cur) => cur.filter((x) => x.id !== t.id));
             }}
@@ -58,7 +60,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 </ToastPrimitive.Description>
               )}
             </div>
-            <ToastPrimitive.Close className="absolute right-2 top-2 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground">
+            {t.action && (
+              <ToastPrimitive.Action altText={t.action.label} onClick={t.action.onClick} className="ml-auto mr-2 shrink-0 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                {t.action.label}
+              </ToastPrimitive.Action>
+            )}
+            <ToastPrimitive.Close aria-label="Close" className="absolute right-2 top-2 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground">
               <X className="h-3.5 w-3.5" />
             </ToastPrimitive.Close>
           </ToastPrimitive.Root>

@@ -91,3 +91,15 @@ it("keeps nothing for the next person, not even what is still on its way", async
   expect(w.alive.size).toBe(0);
   expect(w.got.has("b")).toBe(false);
 });
+
+test("told to slow down, it waits and then reads the same picture", async () => {
+  const store = pictureStore({ urls: { createObjectURL: () => "blob:1", revokeObjectURL: () => undefined } });
+  let tries = 0;
+  const got = await new Promise((ready) => {
+    store.want("a", async () => {
+      if (++tries === 1) throw Object.assign(new Error("slow"), { code: "rate_limited", retryAfterSeconds: 0.01 });
+      return new Blob(["x"]);
+    }, ready);
+  });
+  expect([got, tries]).toEqual(["blob:1", 2]);
+});
