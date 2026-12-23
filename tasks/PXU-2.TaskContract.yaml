@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXU-2
+  title: "S3/R2 presigned multipart"
+spec:
+  goal: "A client sends parts straight to a bucket, each at an address that takes that part and nothing else."
+  affects:
+    - "packages/storage-adapters/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-large-uploads/**"
+    - "tasks/**"
+  doneWhen:
+    - "A part's address is signed for one part of one upload and its exact length, and ends within the hour."
+    - "Parts may arrive in any order and more than once."
+    - "The file is read back before it counts, because a bucket's checksum of many parts is not the file's."
+    - "The checks pass on a real MinIO, and a 2 GB video goes from a browser to it without passing through PixelRoll."
+  gates: []

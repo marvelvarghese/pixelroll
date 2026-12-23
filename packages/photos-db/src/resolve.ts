@@ -15,7 +15,17 @@ export interface ShardEnv {
   DB_IDX_01?: D1Database;
   DB_IDX_02?: D1Database;
   DB_IDX_03?: D1Database;
+  /**
+   * Not a binding: a request may be about these libraries only (a virtual
+   * Immich server shows some of a workspace's). Everything in this package that
+   * names photos then leaves out the rest, even a person's own. It can only
+   * narrow what someone sees. Set for one request by photos-worker's router.
+   */
+  LIBRARY_SCOPE?: readonly string[];
 }
+
+/** The databases among them. */
+export type ShardBinding = Exclude<keyof ShardEnv, "LIBRARY_SCOPE">;
 
 export interface TenantRow {
   id: string;
@@ -33,7 +43,7 @@ export function controlDb(env: ShardEnv): D1Database {
 /** The index shard a tenant lives in. */
 export function indexDb(env: ShardEnv, shardId: number): D1Database {
   if (!Number.isInteger(shardId) || shardId < 0 || shardId >= SHARD_COUNT) throw new TenancyError(`no index shard ${shardId}`);
-  const db = env[`DB_IDX_0${shardId}` as keyof ShardEnv];
+  const db = env[`DB_IDX_0${shardId}` as ShardBinding];
   if (!db) throw new TenancyError(`DB_IDX_0${shardId} is not bound`);
   return db;
 }
@@ -105,6 +115,22 @@ export async function listTenantIds(env: ShardEnv): Promise<string[]> {
 }
 
 /**
+ * Large uploads, in every tenant, that nothing has moved since `before`: a
+ * client that left does not finish them. Ids and tenants only; each is then
+ * opened in its own tenant's scope.
+ */
+export async function idleUploads(env: ShardEnv, state: "open" | "checking", before: number, limit: number): Promise<{ id: string; tenantId: string }[]> {
+  const rows = await controlDb(env).prepare("SELECT id, tenant_id FROM photos_upload WHERE state = ? AND updated_at < ? ORDER BY updated_at LIMIT ?").bind(state, before, limit).all<{ id: string; tenant_id: string }>();
+  return rows.results.map((r) => ({ id: r.id, tenantId: r.tenant_id }));
+}
+
+/** Camera folders, in every tenant, that were not looked through since `before`. Ids and tenants only, as above. */
+export async function dueCameraFolders(env: ShardEnv, before: number, limit: number): Promise<{ id: string; tenantId: string }[]> {
+  const rows = await controlDb(env).prepare("SELECT id, tenant_id FROM photos_camera_folder WHERE state = 'on' AND checked_at < ? ORDER BY checked_at LIMIT ?").bind(before, limit).all<{ id: string; tenant_id: string }>();
+  return rows.results.map((r) => ({ id: r.id, tenantId: r.tenant_id }));
+}
+
+/**
  * How many storage connections a person has, in every workspace, for the limit
  * per person. A number about the caller alone: nothing of a tenant is read out.
  */
@@ -142,4 +168,29 @@ export async function immichServerBySlug(env: ShardEnv, slug: string, actorId: s
   if (!server) return null;
   const ctx = await contextForTenant(env, server.tenant_id, actorId);
   return ctx ? { server, ctx } : null;
+}
+
+/** A virtual Immich server by the hostname its owner gave it, once Cloudflare says the hostname is proven theirs. */
+export async function immichServerByHostname(env: ShardEnv, hostname: string, actorId: string): Promise<{ server: ImmichServerRow; ctx: TenantContext } | null> {
+  const server = await controlDb(env)
+    .prepare("SELECT s.* FROM immich_hostname h JOIN immich_server s ON s.id = h.server_id AND s.tenant_id = h.tenant_id WHERE h.hostname = ? AND h.state = 'active' AND s.state <> 'deleted'")
+    .bind(hostname)
+    .first<ImmichServerRow>();
+  if (!server) return null;
+  const ctx = await contextForTenant(env, server.tenant_id, actorId);
+  return ctx ? { server, ctx } : null;
+}
+
+/**
+ * Frees a hostname that nobody has a right to keep: its server is deleted, or it
+ * was claimed before `before` and never proven, which would otherwise keep its
+ * real owner out. Whichever workspace had it is not said. Answers what to give
+ * back to Cloudflare, or null when there was nothing to free.
+ */
+export async function freeImmichHostname(env: ShardEnv, hostname: string, before: number): Promise<{ providerId: string | null } | null> {
+  const row = await controlDb(env)
+    .prepare("DELETE FROM immich_hostname WHERE hostname = ?1 AND ((state = 'pending' AND created_at < ?2) OR server_id IN (SELECT id FROM immich_server WHERE state = 'deleted')) RETURNING provider_id")
+    .bind(hostname, before)
+    .first<{ provider_id: string | null }>();
+  return row && { providerId: row.provider_id };
 }

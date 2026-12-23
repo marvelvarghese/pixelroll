@@ -5,6 +5,7 @@ import type { IndexScope, Viewer } from "@saas/photos-db";
 import { mediaOf, ofOldFile, type MediaRow } from "./media.js";
 import { iso } from "./open.js";
 import type { Served } from "./serve.js";
+import type { Sources } from "./storage-client.js";
 
 // Assets as the API shows them, and the files behind their parts.
 
@@ -64,16 +65,49 @@ export async function detailOf(s: IndexScope, r: AssetRow, media: MediaRow | und
  * repair queue for each photo that is short; without one, a copy that is known
  * to be bad is one it should have.
  */
+/** Where these photos' own files can be read: their copies, and for one that is kept as shards, those. */
+export async function sourcesOf(s: IndexScope, assetIds: string[]): Promise<Map<string, Sources>> {
+  const of = { asset_id: { in: assetIds } };
+  const [copies, cuts, shards] = await Promise.all([
+    s.select<{ asset_id: string; connection_id: string; path: string }>("photos_replica", { ...of, state: "ok" }, { columns: ["asset_id", "connection_id", "path"] }),
+    s.select<{ asset_id: string; k: number; m: number; size_bytes: number; sha256: string }>("photos_erasure", of, { columns: ["asset_id", "k", "m", "size_bytes", "sha256"] }),
+    s.select<{ asset_id: string; connection_id: string; path: string; shard_index: number }>("photos_shard", { ...of, state: "ok" }, { columns: ["asset_id", "connection_id", "path", "shard_index"] }),
+  ]);
+  const cut = new Map(cuts.map((c) => [c.asset_id, c]));
+  return new Map(
+    assetIds.map((id) => {
+      const c = cut.get(id);
+      const pieces = shards.filter((h) => h.asset_id === id).map((h) => ({ connectionId: h.connection_id, path: h.path, index: h.shard_index }));
+      return [id, { replicas: copies.filter((x) => x.asset_id === id).map((x) => ({ connectionId: x.connection_id, path: x.path })), ...(c && new Set(pieces.map((p) => p.index)).size >= c.k ? { shards: { k: c.k, m: c.m, sizeBytes: c.size_bytes, sha256: c.sha256, pieces } } : {}) }];
+    }),
+  );
+}
+
 export async function copiesOf(s: IndexScope, assetIds: string[]): Promise<Map<string, PhotoAsset["copies"]>> {
   if (assetIds.length === 0) return new Map();
-  const [reps, short] = await Promise.all([
-    s.select<{ asset_id: string; state: string }>("photos_replica", { asset_id: { in: assetIds }, state: { in: ["ok", "suspect", "missing"] } }, { columns: ["asset_id", "state"] }),
+  const [reps, short, cuts, shards] = await Promise.all([
+    s.select<{ asset_id: string; state: string; locked_until: number | null }>("photos_replica", { asset_id: { in: assetIds }, state: { in: ["ok", "suspect", "missing"] } }, { columns: ["asset_id", "state", "locked_until"] }),
     s.select<{ asset_id: string; missing: number; reason: RepairReason }>("photos_repair", { asset_id: { in: assetIds }, missing: { gt: 0 } }, { columns: ["asset_id", "missing", "reason"] }),
+    s.select<{ asset_id: string; k: number; m: number }>("photos_erasure", { asset_id: { in: assetIds } }, { columns: ["asset_id", "k", "m"] }),
+    s.select<{ asset_id: string; shard_index: number }>("photos_shard", { asset_id: { in: assetIds }, state: "ok" }, { columns: ["asset_id", "shard_index"] }),
   ]);
+  const cut = new Map(cuts.map((c) => [c.asset_id, { held: new Set(shards.filter((h) => h.asset_id === c.asset_id).map((h) => h.shard_index)).size, wanted: c.k + c.m, needed: c.k }]));
   const why = new Map(short.map((r) => [r.asset_id, r]));
-  const out = new Map(assetIds.map((id) => [id, { ok: 0, bad: 0 }]));
-  for (const r of reps) out.get(r.asset_id)![r.state === "ok" ? "ok" : "bad"]++;
-  return new Map([...out].map(([id, { ok, bad }]) => [id, why.has(id) ? { verified: ok, wanted: ok + why.get(id)!.missing, reason: why.get(id)!.reason } : { verified: ok, wanted: ok + bad }]));
+  const out = new Map(assetIds.map((id) => [id, { ok: 0, bad: 0, locked: 0 }]));
+  for (const r of reps) {
+    const o = out.get(r.asset_id)!;
+    o[r.state === "ok" ? "ok" : "bad"]++;
+    if (r.state === "ok") o.locked = Math.max(o.locked, r.locked_until ?? 0);
+  }
+  // Enough shards are the photo once more.
+  for (const [id, c] of cut) if (c.held >= c.needed) out.get(id)!.ok++;
+  const now = Date.now();
+  return new Map([...out].map(([id, { ok, bad, locked }]) => [id, { ...(why.has(id) ? { verified: ok, wanted: ok + why.get(id)!.missing, reason: why.get(id)!.reason } : { verified: ok, wanted: ok + bad }), ...(locked > now ? { lockedUntil: new Date(locked).toISOString() } : {}), ...(cut.get(id)?.held ? { shards: cut.get(id)! } : {}) }]));
+}
+
+async function sealedOf(s: IndexScope, assetIds: string[]): Promise<Map<string, NonNullable<PhotoAsset["encrypted"]>>> {
+  const rows = assetIds.length ? await s.select<{ asset_id: string; key_id: string; file_id: string; plain_bytes: number; metadata: string | null }>("photos_asset_encryption", { asset_id: { in: assetIds } }) : [];
+  return new Map(rows.map((r) => [r.asset_id, { keyId: r.key_id, fileId: r.file_id, plainBytes: r.plain_bytes, metadata: r.metadata }]));
 }
 
 async function stacksOf(s: IndexScope, assetIds: string[]): Promise<Map<string, NonNullable<PhotoAsset["stack"]>>> {
@@ -92,9 +126,9 @@ async function stacksOf(s: IndexScope, assetIds: string[]): Promise<Map<string, 
  */
 export async function assetViews(s: IndexScope, rows: AssetRow[], viewer?: Viewer): Promise<PhotoAsset[]> {
   const ids = rows.map((r) => r.id);
-  const [copies, media, stacks] = await Promise.all([copiesOf(s, ids), mediaOf(s, ids), stacksOf(s, ids)]);
+  const [copies, media, stacks, sealed] = await Promise.all([copiesOf(s, ids), mediaOf(s, ids), stacksOf(s, ids), sealedOf(s, ids)]);
   const theirs = (r: AssetRow) => !viewer || r.owner_id === viewer.userId || viewer.libraries.has(r.library_id);
-  return rows.map((r) => ({ ...assetWire(r, copies.get(r.id)!, media.get(r.id)), ...(theirs(r) ? { stack: stacks.get(r.id) ?? null } : { favourite: false }) }));
+  return rows.map((r) => ({ ...assetWire(r, copies.get(r.id)!, media.get(r.id)), ...(sealed.has(r.id) ? { encrypted: sealed.get(r.id)! } : {}), ...(theirs(r) ? { stack: stacks.get(r.id) ?? null } : { favourite: false }) }));
 }
 
 export type AssetPart = "thumbnail" | "preview" | "original" | "playback" | "motion";
@@ -106,7 +140,7 @@ export type AssetPart = "thumbnail" | "preview" | "original" | "playback" | "mot
  */
 export async function partOf(s: IndexScope, row: AssetRow, media: MediaRow | undefined, part: AssetPart, madeOnly = false): Promise<Served | "icon" | "not_ready" | "not_found"> {
   const at = async (where: Record<string, string>) => (await s.select<{ connection_id: string; path: string }>("photos_replica", { ...where, state: "ok" }, { columns: ["connection_id", "path"] })).map((r) => ({ connectionId: r.connection_id, path: r.path }));
-  const original = async (r: AssetRow): Promise<Served> => ({ replicas: await at({ asset_id: r.id }), type: r.mime, size: r.size_bytes, filename: r.original_name });
+  const original = async (r: AssetRow): Promise<Served> => ({ ...(await sourcesOf(s, [r.id])).get(r.id)!, type: r.mime, size: r.size_bytes, filename: r.original_name });
   const made = async (r: AssetRow, about: MediaRow | undefined, kind: string): Promise<Served | null> => {
     if (ofOldFile(r.pipeline_state, about)) return null;
     const d = await s.first<{ id: string; mime: string; size_bytes: number }>("photos_derivative", { asset_id: r.id, kind });
@@ -121,7 +155,7 @@ export async function partOf(s: IndexScope, row: AssetRow, media: MediaRow | und
     }
     if (madeOnly) return "not_found";
     if (!media?.motion_length) return "not_found";
-    return { replicas: await at({ asset_id: row.id }), type: "video/mp4", size: media.motion_length, offset: media.motion_offset! };
+    return { ...(await sourcesOf(s, [row.id])).get(row.id)!, type: "video/mp4", size: media.motion_length, offset: media.motion_offset! };
   }
   const still = await made(row, media, part === "thumbnail" ? "thumb" : "preview");
   return still ?? (media?.still === "icon" || row.pipeline_state === "failed" ? "icon" : "not_ready");

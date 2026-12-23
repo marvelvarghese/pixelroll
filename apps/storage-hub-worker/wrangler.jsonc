@@ -13,6 +13,10 @@
   "vars": {
     "ENVIRONMENT": "local"
   },
+  // Reading a large file back to check it takes more than the default 30 seconds.
+  "limits": {
+    "cpu_ms": 300000
+  },
   "env": {
     "dev": {
       "vars": {
@@ -39,6 +43,10 @@
           {
             "name": "PLACEMENT_KEEPER",
             "class_name": "PlacementKeeper"
+          },
+          {
+            "name": "UPLOAD_SESSION",
+            "class_name": "UploadSession"
           }
         ]
       },
@@ -71,6 +79,12 @@
           "tag": "v5",
           "new_sqlite_classes": [
             "PlacementKeeper"
+          ]
+        },
+        {
+          "tag": "v6",
+          "new_sqlite_classes": [
+            "UploadSession"
           ]
         }
       ]
@@ -149,6 +163,10 @@
           {
             "name": "PLACEMENT_KEEPER",
             "class_name": "PlacementKeeper"
+          },
+          {
+            "name": "UPLOAD_SESSION",
+            "class_name": "UploadSession"
           }
         ]
       },
@@ -181,6 +199,12 @@
           "tag": "v5",
           "new_sqlite_classes": [
             "PlacementKeeper"
+          ]
+        },
+        {
+          "tag": "v6",
+          "new_sqlite_classes": [
+            "UploadSession"
           ]
         }
       ]
@@ -259,6 +283,10 @@
           {
             "name": "PLACEMENT_KEEPER",
             "class_name": "PlacementKeeper"
+          },
+          {
+            "name": "UPLOAD_SESSION",
+            "class_name": "UploadSession"
           }
         ]
       },
@@ -291,6 +319,12 @@
           "tag": "v5",
           "new_sqlite_classes": [
             "PlacementKeeper"
+          ]
+        },
+        {
+          "tag": "v6",
+          "new_sqlite_classes": [
+            "UploadSession"
           ]
         }
       ]

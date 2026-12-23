@@ -1,5 +1,7 @@
 export * from "./types.js";
 export { hasherFor, hashOf, provesContent, type Hasher } from "./hash.js";
+export { LINK_SECONDS, partCount, partSize, type DirectLinks, type Held, type OpenOptions, type OpenUpload, type ResumableUploads, type Sums } from "./resumable.js";
+export { restoreHasher, savableHasher, type SavableHasher, type SavableKind } from "./saved-hash.js";
 export { partsOf, SINGLE_PUT_BYTES, writeStream, type StreamWrite } from "./stream.js";
 export { S3Adapter, S3_CAPABILITIES, s3PartBytes, type S3Config } from "./s3.js";
 export { S3_PRESETS, s3PresetForEndpoint, type S3Preset, type S3PresetVariable } from "./s3-presets.js";
@@ -8,12 +10,14 @@ export { DropboxAdapter, DROPBOX_CAPABILITIES, headerJson, type DropboxConfig } 
 export { OneDriveAdapter, ONEDRIVE_CAPABILITIES, type OneDriveConfig } from "./onedrive.js";
 export { WebDavAdapter, WEBDAV_CAPABILITIES, type WebDavConfig } from "./webdav.js";
 export { WEBDAV_PRESETS, type WebDavPreset } from "./webdav-presets.js";
-export { readFirst, writeCopies, type RaceWinner, type ReplicaResult } from "./copies.js";
+export { readHedged, writeCopies, type HedgedRead, type HedgeOptions, type ReadSource, type ReplicaResult } from "./copies.js";
 export { scrubAll, scrubReplica, type ExpectedReplica, type ScrubResult, type ScrubState } from "./scrub.js";
 export { presignV4, sha256Hex, signV4 } from "./sigv4.js";
-export { copyFile, removeSource, TransferError, type Copied, type CopyOptions, type TransferProblem } from "./transfer.js";
+export { copyFile, left, readHashes, removeOurs, removeSource, TransferError, type Copied, type CopyOptions, type TransferProblem } from "./transfer.js";
 export { digestOf, verifyCopy, type CopyVerdict, type RecordedCopy } from "./verify.js";
 export { BoxAdapter, BOX_CAPABILITIES, createBoxFolder, type BoxConfig } from "./box.js";
 export { PCloudAdapter, PCLOUD_CAPABILITIES, PCLOUD_HOSTS, createPCloudFolder, pcloudHost, type PCloudConfig } from "./pcloud.js";
 export { AzureBlobAdapter, AZURE_CAPABILITIES, isSas, type AzureConfig } from "./azure.js";
 export { AZURE_PRESETS } from "./azure-presets.js";
+export { combine, factorsFor, gfInv, gfMul } from "./reed-solomon.js";
+export { fileFromShards, payloadBytes, readShardHeader, SHARD_HEADER, shardBytes, shardFile, shardHeader, shardPayload, shardPiece, shardSums, ShardsLost, streamOf, wholePieces, type Coding, type Piece } from "./shards.js";

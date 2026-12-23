@@ -24,6 +24,7 @@
     "@saas/db": "workspace:*",
     "@saas/media": "workspace:*",
     "@saas/notifications-client": "workspace:*",
+    "@saas/media": "workspace:*",
     "@saas/photos-db": "workspace:*",
     "@saas/placement": "workspace:*",
     "@saas/storage-adapters": "workspace:*"

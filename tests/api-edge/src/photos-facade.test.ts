@@ -1,4 +1,4 @@
-import { handlePhotosRoute, handleShareRoute, isPhotosRoute, isShareRoute } from "@api-edge/photos-facade";
+import { handlePhotosRoute, handleShareRoute, isPhotosRoute, isShareRoute, uploadOptions } from "@api-edge/photos-facade";
 
 interface FetchCall {
   url: string;
@@ -128,6 +128,16 @@ describe("photos facade: forwarding", () => {
     expect(gw.calls[0]!.url).toBe(`https://immich-gateway.internal${path}`);
   });
 
+  it("does not pass on what only the Immich gateway may say", async () => {
+    const photos = createFakeFetcher();
+    const env = createEnv({ PHOTOS_WORKER: photos.fetcher });
+    const path = "/v1/organizations/org_1/photos/albums";
+    const r = req(path);
+    const from = new Request(r.url, { headers: { ...Object.fromEntries(new Headers(r.headers)), "x-photos-libraries": "lib_01JFQ8Y0Z2K5N7R9T1V3X5Z7B9" } });
+    await handlePhotosRoute(from, env as never, "req_1", path);
+    expect(new Headers(photos.calls[0]!.init.headers).has("x-photos-libraries")).toBe(false);
+  });
+
   it("answers 503 when the worker is not bound", async () => {
     const env = createEnv({ PHOTOS_WORKER: undefined });
     const path = "/v1/organizations/org_1/photos/health";
@@ -160,6 +170,35 @@ describe("photos files through the edge", () => {
     for (const [k, v] of Object.entries(sent)) expect(got.get(k)).toBe(v);
     expect(got.get("x-actor-subject-id")).toBe("usr_abc123");
     expect(got.get("x-internal-actor")).toBeNull();
+  });
+
+  it("passes the resumable-upload draft on in both directions, HEAD and PATCH included", async () => {
+    const said = { "upload-complete": "?0", "upload-offset": "100", "upload-limit": "max-append-size=99614720" };
+    const { fetcher, calls } = createFakeFetcher(new Response(null, { status: 204, headers: said }));
+    const env = createEnv({ PHOTOS_WORKER: fetcher }) as never;
+    const url = "https://edge.test/v1/organizations/org_1/photos/uploads/ups_1";
+    const sent = { "content-type": "application/partial-upload", "upload-offset": "0", "upload-complete": "?0", "upload-length": "500", "upload-draft-interop-version": "11", "repr-digest": "sha=:x:" };
+    const headers = { ...sent, authorization: "Bearer sps_ses_test", "x-photos-libraries": "lib_1" };
+    for (const method of ["PATCH", "HEAD"]) {
+      const res = await handlePhotosRoute(new Request(url, { method, headers, ...(method === "PATCH" ? { body: "x" } : {}) }), env, "req_1", new URL(url).pathname);
+      expect([res.status, ...Object.keys(said).map((k) => res.headers.get(k))]).toEqual([204, ...Object.values(said)]);
+      const { init } = calls.at(-1)!;
+      expect([init.method, init.body !== undefined]).toEqual([method, method === "PATCH"]);
+      const got = new Headers(init.headers);
+      for (const [k, v] of Object.entries(sent)) expect(got.get(k)).toBe(v);
+      // Which libraries an Immich server shows is the gateway's to say.
+      expect(got.get("x-photos-libraries")).toBeNull();
+    }
+  });
+
+  it("says what may be sent where files go, and leaves a browser's preflight to CORS", () => {
+    const ask = (path: string, headers: Record<string, string> = {}, method = "OPTIONS") => uploadOptions(new Request(`https://edge.test${path}`, { method, headers }), path);
+    const target = "/v1/organizations/org_1/photos/libraries/lib_1/assets";
+    expect(ask(target)!.headers.get("upload-limit")).toBe("min-size=1, max-append-size=99614720");
+    expect(ask(target)!.headers.get("accept-patch")).toBe("application/partial-upload");
+    expect(ask(target, { "access-control-request-method": "POST" })).toBeNull();
+    expect(ask(target, {}, "GET")).toBeNull();
+    expect(ask("/v1/organizations/org_1/photos/assets")).toBeNull();
   });
 
   it("passes a range on, and the 206 back", async () => {

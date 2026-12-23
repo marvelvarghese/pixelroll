@@ -9,6 +9,7 @@ export { ConnectionGovernor };
 export { FileIndexer } from "./file-indexer.js";
 export { PoolLedger } from "./pool-ledger.js";
 export { TransferQueue } from "./transfer-queue.js";
+export { UploadSession } from "./upload-session.js";
 export { PlacementKeeper } from "./keeper.js";
 
 export default {

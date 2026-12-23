@@ -1,6 +1,6 @@
 import type { LibraryMember, PhotoAssetDetail, PhotosLibrary, PhotosTenant, TimelineBucket } from "@saas/contracts/photos";
 import { isVideoType } from "@saas/media";
-import { AssetQuery, controlScope, createTenant, ensureLibrary, leaveLibrary, newId, readableAssets, resolveTenant, viewerOf, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { encryptedOf, AssetQuery, controlScope, createTenant, ensureLibrary, leaveLibrary, newId, readableAssets, resolveTenant, viewerOf, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { isMember } from "./access.js";
 import { assetViews, detailOf, partOf, type AssetPart, type AssetRow } from "./assets.js";
 import { access } from "./changes.js";
@@ -12,6 +12,7 @@ import { badCursor, bodyOf, cursorAfter, iso, open, openLibrary, pageResponse, r
 import { serve } from "./serve.js";
 import { wakeKeeper } from "./storage-client.js";
 import { storeAsset } from "./store-asset.js";
+import { createLibrary } from "./encryption.js";
 
 // The native photos API (design §2.1, PX-16): the workspace's tenant, a
 // person's libraries and who else is in them, uploads, a library's month
@@ -47,11 +48,12 @@ async function tenantView(env: Env, ctx: TenantContext): Promise<{ tenant: Photo
     viewer = await viewerOf(env, ctx);
   }
   const libs = await controlScope(env, ctx).select<LibraryRow>("photos_library", { id: { in: [...viewer.libraries.keys()] } }, { orderBy: [["created_at", "asc"]] });
+  const encrypted = await encryptedOf(env, ctx, libs.map((l) => l.id));
   // Their own first: the one an upload goes to when nobody says otherwise.
   const mine = (l: LibraryRow) => (viewer.libraries.get(l.id) === "owner" ? 0 : 1);
   return {
     tenant: { id: ctx.tenantId, orgId: ctx.orgId, projectId: "default", createdAt: iso(now) },
-    libraries: libs.sort((a, b) => mine(a) - mine(b)).map((l) => ({ id: l.id, tenantId: ctx.tenantId, name: l.name, policyId: l.policy_id, homeConnectionId: l.home_connection_id, role: viewer.libraries.get(l.id)!, createdAt: iso(l.created_at) })),
+    libraries: libs.sort((a, b) => mine(a) - mine(b)).map((l) => ({ id: l.id, tenantId: ctx.tenantId, name: l.name, policyId: l.policy_id, homeConnectionId: l.home_connection_id, role: viewer.libraries.get(l.id)!, encryption: encrypted.has(l.id) ? { keyId: encrypted.get(l.id)! } : null, createdAt: iso(l.created_at) })),
   };
 }
 
@@ -94,6 +96,12 @@ export async function handleLibrary(request: Request, env: Env, org: string, lib
   await c.update("photos_library", { id: lib }, patch);
   if (patch.policy_id !== undefined) await wakeKeeper(env.STORAGE_HUB_WORKER, o.ctx.tenantId, requestId, "policy_changed");
   return successResponse((await tenantView(env, o.ctx)).libraries.find((l) => l.id === lib)!, requestId);
+}
+
+/** POST …/photos/libraries {name, encryption?} */
+export async function handleLibraries(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
+  const made = await createLibrary(request, env, org, actorId, requestId);
+  return made instanceof Response ? made : successResponse((await tenantView(env, made.ctx)).libraries.find((l) => l.id === made.id)!, requestId, 201);
 }
 
 /** GET …/libraries/{lib}/members: everyone who sees all of it. */

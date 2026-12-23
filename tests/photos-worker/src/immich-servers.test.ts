@@ -65,10 +65,10 @@ describe("virtual Immich servers", () => {
     }
   });
 
-  it("allows one per workspace for now, and a slug only once across workspaces", async () => {
+  it("takes a slug only once across workspaces", async () => {
     const { call } = await world();
     await call(ORGS.a, "/immich-servers", { method: "POST", body: JSON.stringify({ name: "Home", slug: "home" }) });
-    expect((await call(ORGS.a, "/immich-servers", { method: "POST", body: JSON.stringify({ name: "Two" }) })).status).toBe(409);
+    expect((await call(ORGS.a, "/immich-servers", { method: "POST", body: JSON.stringify({ name: "Two" }) })).status).toBe(201);
     const taken = await call(ORGS.b, "/immich-servers", { method: "POST", body: JSON.stringify({ name: "Home", slug: "home" }) });
     expect(taken.status).toBe(409);
     expect(((await taken.json()) as { error: { code: string } }).error.code).toBe("hostname_taken");

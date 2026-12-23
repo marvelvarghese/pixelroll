@@ -1,6 +1,6 @@
 import { AI_TASKS, isAiTask, type AiLibrarySettings, type AiTask, type AiTaskProgress } from "@saas/contracts/photos-ai";
 import {
-  aiJobs, aiRoute, aiWorks, BUILT_TASKS, controlScope, featuresOf, parseAiConnection, parseAiOptin,
+  encryptedOf, aiJobs, aiRoute, aiWorks, BUILT_TASKS, controlScope, featuresOf, parseAiConnection, parseAiOptin,
   type AiConnectionRow, type AiConnectionView, type AiOptin, type TenantContext,
 } from "@saas/photos-db";
 import { errorResponse, successResponse } from "../http.js";
@@ -60,6 +60,7 @@ export async function librarySettings(r: AiRequest): Promise<Response> {
   const b = ((await r.request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   if (typeof b.optedIn !== "boolean") return errorResponse("validation_failed", "optedIn is true or false", 400, r.requestId);
   if (b.scope !== undefined && b.scope !== "new" && b.scope !== "all") return errorResponse("validation_failed", "scope is new or all", 400, r.requestId);
+  if (b.optedIn && (await encryptedOf(r.env, l.ctx, [l.libraryId])).has(l.libraryId)) return errorResponse("encrypted", "This library is encrypted: no model can read its photos", 409, r.requestId);
   const routes: AiOptin["routes"] = {};
   for (const [t, ids] of Object.entries((b.routes ?? {}) as Record<string, unknown>)) {
     if (!isAiTask(t) || !BUILT_TASKS.includes(t)) return errorResponse("validation_failed", `routes: ${BUILT_TASKS.join(", ")}`, 400, r.requestId);

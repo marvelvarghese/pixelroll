@@ -12,7 +12,7 @@ const world = (access: "app" | "full" = "app", total?: number) => {
 describe.each(["app", "full"] as const)("OneDrive with %s access (fake)", (access) => {
   const { d, a } = world(access);
   const denied = new OneDriveAdapter({ accessToken: "bad", access }, d.fetchFn);
-  it.each(conformanceChecks(a, { denied }).map((c) => [c.name, c] as const))("%s", (_t, c) => c.run());
+  it.each(conformanceChecks(a, { denied, fetchFn: d.fetchFn }).map((c) => [c.name, c] as const))("%s", (_t, c) => c.run());
   it("left no file or session behind", () => expect([d.files(), d.sessions.size]).toEqual([[], 0]));
 });
 

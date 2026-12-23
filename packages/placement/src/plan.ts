@@ -45,7 +45,7 @@ export function canTake(c: PlacementConnection, bytes: number): boolean {
   return hasRoom(c, bytes);
 }
 
-function whyNot(pool: PlacementConnection[], bytes: number): Unplaced {
+export function whyNot(pool: PlacementConnection[], bytes: number): Unplaced {
   const live = pool.filter((c) => c.state !== "removed" && c.state !== "draining");
   if (live.length === 0) return "no_connection";
   const writable = live.filter((c) => c.mode === "rw" || c.mode === "append");
@@ -56,7 +56,7 @@ function whyNot(pool: PlacementConnection[], bytes: number): Unplaced {
 }
 
 /** Picks connections for copies of one photo, remembering what is taken. */
-class Picker {
+export class Picker {
   private readonly places = new Set<string>();
   private readonly domains = new Set<string>();
   shared = false;
@@ -84,7 +84,7 @@ class Picker {
   }
 }
 
-const members = (g: CopyGroup, byId: ReadonlyMap<string, PlacementConnection>) => g.from.map((id) => byId.get(id)).filter((c): c is PlacementConnection => c !== undefined);
+export const members = (g: CopyGroup, byId: ReadonlyMap<string, PlacementConnection>) => g.from.map((id) => byId.get(id)).filter((c): c is PlacementConnection => c !== undefined);
 export const wantedOf = (groups: CopyGroup[]): number => Math.max(1, groups.reduce((n, g) => n + g.count, 0));
 const slotsOf = (groups: CopyGroup[]): CopyGroup[] => groups.flatMap((g) => Array.from({ length: g.count }, () => g));
 
@@ -156,8 +156,8 @@ export interface Missing {
 export interface Extra {
   copyId: string;
   connectionId: string;
-  /** Its connection is being emptied; it is a spare that is not needed; no rule puts a copy there; or it is missing or damaged and another took its place. */
-  why: "draining" | "spare" | "outside" | "bad";
+  /** Its connection is being emptied; it is a spare that is not needed; no rule puts a copy there; or it is missing or damaged and another took its place; or the photo is kept as shards now. */
+  why: "draining" | "spare" | "outside" | "bad" | "sharded";
 }
 
 export interface Evaluation {
@@ -239,8 +239,9 @@ export function evaluate(assetId: string, sizeBytes: number, copies: HeldCopy[],
   const extra: Extra[] = [];
   if (missing.length === 0 && good.size > 0) {
     const may = (c: HeldCopy) => !c.lockedUntil || c.lockedUntil <= now;
-    for (const c of bad) if (may(c)) extra.push({ copyId: c.id, connectionId: c.connectionId, why: "bad" });
-    for (const c of leaving) if (may(c)) extra.push({ copyId: c.id, connectionId: c.connectionId, why: "draining" });
+    // The provider holds a locked file; PixelRoll still need not count on it, and forgets it (removal.ts).
+    for (const c of bad) extra.push({ copyId: c.id, connectionId: c.connectionId, why: "bad" });
+    for (const c of leaving) extra.push({ copyId: c.id, connectionId: c.connectionId, why: "draining" });
     for (const c of free) if (may(c)) extra.push({ copyId: c.id, connectionId: c.connectionId, why: byId.get(c.connectionId)!.role === "spare" ? "spare" : "outside" });
   }
   // What is on a connection being emptied is still a copy until it is gone.

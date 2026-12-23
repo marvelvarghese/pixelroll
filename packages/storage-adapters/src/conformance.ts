@@ -1,5 +1,6 @@
 import { hashOf } from "./hash.js";
 import { writeStream } from "./stream.js";
+import { partCount, partSize, type OpenUpload } from "./resumable.js";
 import { AdapterError, defaultFetch, type FetchFn, type FileEntry, type StorageAdapter, type StoredObject } from "./types.js";
 
 // The conformance suite every adapter must pass (storage-hub plan, PXH-1): the
@@ -261,7 +262,44 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
     }),
   );
 
+  // Drive's names are not unique: two files can have one, so none is ever written over.
+  if (a.provider !== "google-drive") {
+    checks.push(
+      check("an exclusive file never takes the place of another, in one request or in parts", async (dir) => {
+        const theirs = sampleBytes(100, 21);
+        const there = await a.put(`${dir}/taken.bin`, theirs, "text/plain");
+        const refused = async (what: string, write: () => Promise<unknown>) => {
+          const err = await write().then(() => null, (e: unknown) => e);
+          assert(err instanceof AdapterError && err.code === "conflict", `${what}: ${err === null ? "written over" : String(err)}`);
+          const now = await a.find(`${dir}/taken.bin`);
+          assert(now && same(await bytesOf(await a.get(now.path), "get"), theirs), `${what}: the other file is not what it was`);
+        };
+        try {
+          await refused("put", () => a.put(`${dir}/taken.bin`, sampleBytes(200, 22), "text/plain", { exclusive: true }));
+          if (a.startUpload) {
+            const body = sampleBytes(21_000_000, 23);
+            await refused("parts", async () => {
+              const u = await a.startUpload!(`${dir}/taken.bin`, { sizeBytes: body.byteLength, contentType: "text/plain", exclusive: true });
+              try {
+                for (let at = 0; at < body.byteLength; at += u.partBytes) await u.write(body.subarray(at, at + u.partBytes));
+                await u.complete();
+              } catch (err) {
+                await u.abort().catch(() => undefined);
+                throw err;
+              }
+            });
+          }
+          const free = await a.put(`${dir}/free.bin`, theirs, "text/plain", { exclusive: true });
+          await a.delete(free.path);
+        } finally {
+          await a.delete(there.path);
+        }
+      }),
+    );
+  }
+
   assert(a.capabilities.uploadSession === Boolean(a.startUpload), "capabilities.uploadSession does not match startUpload");
+  assert(a.capabilities.objectLock === Boolean(a.lock), "capabilities.objectLock does not match lock");
   assert(a.capabilities.presign === Boolean(a.presign), "capabilities.presign does not match presign");
 
   assert(a.capabilities.delta === Boolean(a.changes), "capabilities.delta does not match changes");
@@ -330,6 +368,96 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
         assert(entries.length === 0, `the listing shows ${entries.map((e) => e.name).join(", ")}`);
       }),
     );
+  }
+
+  if (a.resumable) {
+    const r = a.resumable;
+    const fetchFn = opts.fetchFn ?? defaultFetch;
+    /** As it comes back from a database, in another invocation. */
+    const stored = (u: OpenUpload): OpenUpload => JSON.parse(JSON.stringify(u)) as OpenUpload;
+    const opened = async (key: string, parts: number, seed: number): Promise<{ u: OpenUpload; body: Uint8Array }> => {
+      const probe = await r.open(`${key}.probe`, { sizeBytes: 40 * 1024 * 1024, contentType: "application/octet-stream" });
+      await r.cancel(probe);
+      const body = sampleBytes(probe.partBytes * (parts - 1) + 54_321, seed);
+      return { u: await r.open(key, { sizeBytes: body.byteLength, contentType: "application/octet-stream" }), body };
+    };
+    const part = (u: OpenUpload, body: Uint8Array, n: number) => body.subarray((n - 1) * u.partBytes, (n - 1) * u.partBytes + partSize(u, n));
+    checks.push(
+      check("an upload goes on after every interruption, and is published once", async (dir) => {
+        const start = await opened(`${dir}/resumed.bin`, 3, 21);
+        let u = start.u;
+        try {
+          assert(partCount(u) === 3, `the upload has ${partCount(u)} parts`);
+          assert((await r.held(stored(u)))?.bytes === 0, "it holds bytes before any were sent");
+          const early = await r.finish(stored(u)).then(() => null, (e: unknown) => e);
+          assert(early instanceof AdapterError, "an upload without its bytes was published");
+          for (let n = 1; n <= 3; n++) {
+            u = stored(await r.append(stored(u), (n - 1) * u.partBytes, part(u, start.body, n)));
+            assert((await r.held(stored(u)))?.bytes === Math.min(n * u.partBytes, start.body.byteLength), `after part ${n} it holds ${(await r.held(u))?.bytes} bytes`);
+            // The answer was lost, so the same part is sent again.
+            u = stored(await r.append(stored(u), (n - 1) * u.partBytes, part(u, start.body, n)));
+          }
+          const kind = a.capabilities.checksumKind;
+          const sums = { sha1: hashOf("sha1", start.body), own: kind === "etag" ? null : hashOf(kind, start.body) };
+          const first = await r.finish(stored(u), sums);
+          assert(first.sizeBytes === start.body.byteLength, `finish reported ${first.sizeBytes} bytes, sent ${start.body.byteLength}`);
+          const again = await r.finish(stored(u), sums);
+          assert(again.path === first.path && again.sizeBytes === first.sizeBytes, "asked twice, finish named another file");
+          assert((await r.held(stored(u)))?.bytes === start.body.byteLength, "a finished upload is not known to be finished");
+          assert(same(await bytesOf(await a.get(first.path), "get"), start.body), "get returned other bytes");
+        } finally {
+          await r.cancel(u);
+        }
+        const { entries } = await listAll(`${dir}/`);
+        assert(entries.length === 0, `cancelling left ${entries.map((e) => e.name).join(", ")}`);
+        assert(!(await r.held(stored(u)))?.bytes, "a dropped upload still holds bytes");
+      }),
+      check("an upload dropped half way leaves nothing, asked twice", async (dir) => {
+        const { u, body } = await opened(`${dir}/dropped.bin`, 2, 22);
+        const next = await r.append(u, 0, part(u, body, 1));
+        await r.cancel(stored(next));
+        await r.cancel(stored(next));
+        const { entries } = await listAll(`${dir}/`);
+        assert(entries.length === 0, `the listing shows ${entries.map((e) => e.name).join(", ")}`);
+      }),
+    );
+    if (r.links) {
+      const links = r.links;
+      checks.push(
+        check("a client sends the bytes itself, without a credential", async (dir) => {
+          const { u, body } = await opened(`${dir}/direct.bin`, 3, 23);
+          try {
+            const all = Array.from({ length: partCount(u) }, (_, i) => i + 1);
+            const to = await links(stored(u), all);
+            const send = (url: string, bytes: Uint8Array, headers: Record<string, string> = {}) => fetchFn(url, { method: "PUT", headers, body: new Uint8Array(bytes), redirect: "manual" });
+            if (to.kind === "parts") {
+              // In any order, and not all of them.
+              for (const n of [3, 1]) {
+                const res = await send(to.parts.find((p) => p.n === n)!.url, part(u, body, n));
+                assert(res.ok, `part ${n} was answered ${res.status}`);
+              }
+              const held = await r.held(stored(u));
+              assert(held?.bytes === u.partBytes && held.parts?.join() === "1,3", `it says it holds ${held?.bytes} bytes and parts ${held?.parts?.join()}`);
+              const short = await send(to.parts[1]!.url, part(u, body, 2).subarray(1));
+              assert(!short.ok, "a part of another size than was agreed was taken");
+              const res = await send(to.parts[1]!.url, part(u, body, 2));
+              assert(res.ok, `part 2 was answered ${res.status}`);
+            } else {
+              for (let at = 0; at < body.byteLength; at += to.sendBytes) {
+                const end = Math.min(at + to.sendBytes, body.byteLength);
+                const res = await send(to.url, body.subarray(at, end), { "content-range": `bytes ${at}-${end - 1}/${body.byteLength}` });
+                assert(res.ok || res.status === 308, `bytes from ${at} were answered ${res.status}`);
+                await res.body?.cancel();
+              }
+            }
+            const o = await r.finish(stored(u));
+            assert(same(await bytesOf(await a.get(o.path), "get"), body), "get returned other bytes");
+          } finally {
+            await r.cancel(u);
+          }
+        }),
+      );
+    }
   }
 
   if (a.presign) {

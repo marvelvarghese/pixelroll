@@ -1,6 +1,6 @@
 import type { AiTask } from "@saas/contracts/photos-ai";
 import {
-  aiJobs, aiResults, aiRoute, aiWorks, contextForTenant, controlScope, indexScope, parseAiConnection, parseAiOptin,
+  aiJobs, aiResults, aiRoute, aiWorks, contextForTenant, controlScope, encryptedOf, indexScope, parseAiConnection, parseAiOptin,
   type AiConnectionRow, type AiConnectionView, type AiJobRow, type TenantContext,
 } from "@saas/photos-db";
 import type { Env } from "../env.js";
@@ -89,6 +89,7 @@ async function mayAsk(r: Round, j: AiJobRow): Promise<AiConnectionView[] | "paus
     indexScope(r.env, r.ctx).first<{ visibility: string }>("photos_asset", { id: j.asset_id, library_id: j.library_id, trashed_at: null }, { columns: ["visibility"] }),
     control.select<AiConnectionRow>("photos_ai_connection", { state: { not: "removed" } }),
   ]);
+  if ((await encryptedOf(r.env, r.ctx, [j.library_id])).size > 0) return { never: "This library is encrypted: no model can read its photos" };
   const optin = parseAiOptin(lib?.ai_optin);
   const connections = new Map(rows.map((x) => [x.id, parseAiConnection(x)]));
   const task = j.task as AiTask;
