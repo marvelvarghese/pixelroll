@@ -82,7 +82,17 @@ fun SignIn(app: App) {
         busy = true
         wrong = null
         scope.launch {
-            try { what() } catch (e: Exception) { wrong = if (e is ApiError && step == "code") R.string.wrong_code else wordsFor(e) } finally { busy = false }
+            try { what() } catch (e: Exception) {
+                wrong = when {
+                    e !is ApiError -> wordsFor(e)
+                    e.status == 429 -> R.string.too_often
+                    step != "code" -> wordsFor(e)
+                    // Too many tries, too old or used: no code that is typed now can be right.
+                    e.code == "precondition_failed" -> R.string.code_over
+                    e.status < 500 -> R.string.wrong_code
+                    else -> wordsFor(e)
+                }
+            } finally { busy = false }
         }
     }
     fun start() = go {
@@ -127,7 +137,11 @@ fun SignIn(app: App) {
                 }
                 "email" -> Main(stringResource(R.string.send_code), !busy && email.contains('@')) { start() }
                 else -> {
-                    Main(stringResource(R.string.sign_in), !busy && code.isNotBlank()) { finish() }
+                    if (wrong == R.string.code_over) Main(stringResource(R.string.new_code), !busy) { start() }
+                    else {
+                        Main(stringResource(R.string.sign_in), !busy && code.isNotBlank()) { finish() }
+                        Quiet(stringResource(R.string.new_code)) { start() }
+                    }
                     Quiet(stringResource(R.string.other_email)) { step = "email"; wrong = null }
                 }
             }
