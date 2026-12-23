@@ -34,14 +34,14 @@ describe("storage provider manifests", () => {
   it("lists every provider to a member", async () => {
     const res = await hubRoute(edge(`/v1/organizations/${ORG}/storage/providers`), { ENVIRONMENT: "t", MEMBERSHIP_WORKER: membership });
     const ids = ((await res.json()) as { data: { id: string }[] }).data.map((m) => m.id);
-    expect(ids).toEqual(["s3-compatible", "google-drive", "dropbox", "onedrive", "box", "pcloud", "webdav"]);
+    expect(ids).toEqual(["s3-compatible", "google-drive", "dropbox", "onedrive", "box", "pcloud", "azure-blob", "webdav"]);
   });
 
   it("marks secret fields so the console never echoes them", () => {
     const s3 = manifest("s3-compatible")!;
     expect(s3.fields.filter((f) => f.secret).map((f) => f.key)).toEqual(["accessKeyId", "secretAccessKey"]);
     expect(manifest("google-drive")!.connect).toBe("oauth");
-    expect(MANIFESTS.map((m) => m.capabilities.checksumKind)).toEqual(["etag", "md5", "content_hash", "quickxor", "sha1", "sha1", "etag"]);
+    expect(MANIFESTS.map((m) => m.capabilities.checksumKind)).toEqual(["etag", "md5", "content_hash", "quickxor", "sha1", "sha1", "md5", "etag"]);
     expect(manifest("icloud")).toBeNull();
   });
 });
