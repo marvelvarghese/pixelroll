@@ -88,6 +88,19 @@ const groups = {
   },
 };
 
+/** What comes with PXP5: shards in the planner, and no encrypted library before the encryption was reviewed. */
+groups.protection = async () => {
+  const connections = ["a", "b", "c"].map((id) => ({ id, role: "primary", failureDomain: { provider: id } }));
+  await expect(200, "POST", "/storage/placement:dry-run", { assets: [{ id: "ast_1", sizeBytes: 10 }], connections, pools: [{ id: "p", members: ["a", "b", "c"] }], rules: [{ match: { any: true }, copies: [], erasure: { pool: "p", k: 2, m: 1 } }] }, (d) => new Set(d.plans[0].shards).size === 3);
+  const { encryptedLibraries, libraries } = await expect(200, "GET", "/photos/tenants/current", undefined, (d) => d.encryptedLibraries === false);
+  // Where it is switched on, asking would make one.
+  if (encryptedLibraries !== false) return;
+  const encryption = { keyId: "0".repeat(16), keyCheck: "0".repeat(32), kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 600_000, salt: btoa("0".repeat(16)) }, wrappedKey: btoa("0".repeat(60)) };
+  await expect([409, "feature_off"], "POST", "/photos/libraries", { name: "x", encryption, recoveryKeySaved: true });
+  await expect([409, "feature_off"], "PUT", `/photos/libraries/${libraries[0].id}/encryption`, { ...encryption, recoveryKeySaved: true });
+  await expect([404, "not_found"], "GET", `/photos/libraries/${libraries[0].id}/encryption`);
+};
+
 for (const [name, run] of Object.entries(groups)) {
   if (!name.includes(process.argv[2] ?? "")) continue;
   group = name;

@@ -57,6 +57,8 @@ Moving a file inside a service ran against MinIO, WsgiDAV and Azurite (with the 
 
 - **What each service keeps after a delete.** On a real account of each: delete a photo with `deleteFilesNow`, and look in the service's own bin, and in a bucket at its old versions. What PixelRoll says about each service is from their documentation as we know it, not from a try.
 
+- **Known, and left:** if PixelRoll is cut off after a provider set a photo's first lock and before that is written down, and that very copy is then lost, the next copy is locked for the rule's full days from then on.
+
 ## Later work
 - Removing a file's old versions from a bucket that keeps them, and emptying what a delete left in a service's own bin (Box first), for people who asked for the files to go at once. Neither has been looked into.
 
