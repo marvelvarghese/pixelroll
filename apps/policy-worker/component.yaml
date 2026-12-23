@@ -67,3 +67,4 @@ spec:
     runtime: cloudflare
 # ci: trigger full-component verification (orun v2.12.0 upgrade — PR #183)
 # orun: redeploy 01-product 20261221T103627Z
+# orun: redeploy PXC-12 20261223T172000Z
