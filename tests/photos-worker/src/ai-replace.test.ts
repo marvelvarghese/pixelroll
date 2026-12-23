@@ -1,6 +1,7 @@
 import type { AiResult, Face, PeopleChanges, PeopleList } from "@saas/contracts/photos-ai";
 import { aiJobs, aiPeople, aiResults, contextForTenant, controlScope, indexScope } from "@saas/photos-db";
 import { runRound } from "@photos-worker/ai/runner";
+import { erase } from "@photos-worker/trash";
 import { exifSegment, jpeg, sof } from "../../media/src/build";
 import { restoreGlobals } from "./hub-world";
 import mlOcr from "./fixtures/immich-ml-ocr.json";
@@ -99,4 +100,29 @@ it("an answer about the old picture that comes after the replacing is not kept, 
     expect(await s.select("photos_ai_result")).toEqual([]);
     expect(await jobs()).toEqual(processed ? [["caption", "queued"], ["faces", "queued"], ["ocr", "queued"]] : []);
   }
+});
+
+it("a photo that was not replaced or deleted after all keeps everything", async () => {
+  const { w, s, ctx, id, face, ana } = await known();
+  const kept = async () => {
+    expect((await w.json<Face[]>(`/assets/${id}/faces`)).map((f) => [f.id, f.personId])).toEqual([[face.id, ana.id]]);
+    expect((await w.json<AiResult[]>(`/assets/${id}/ai`)).map((r) => r.text)).toEqual(["THE OLD PICTURE"]);
+    expect((await w.json<PeopleList>(`/libraries/${w.libraryId}/people`)).people).toMatchObject([{ id: ana.id, photos: 1 }]);
+  };
+  // Taken up by the pipeline while the new file was being stored: the replacing is refused.
+  const hub = w.env.STORAGE_HUB_WORKER as { fetch(u: string, init?: RequestInit): Promise<Response> };
+  w.env.STORAGE_HUB_WORKER = {
+    fetch: async (u: string, init?: RequestInit) => {
+      if (u.includes(":store")) await s.update("photos_asset", { id }, { pipeline_state: "running" });
+      return hub.fetch(u, init);
+    },
+  };
+  expect((await w.photos(`/assets/${id}/original`, { method: "PUT", body: photo() as never, headers: { "content-type": "image/jpeg" } })).status).toBe(409);
+  await s.update("photos_asset", { id }, { pipeline_state: "done" });
+  await kept();
+  // Restored between being listed for deletion and being deleted.
+  await w.post("/assets:trash", { assetIds: [id] });
+  await w.post("/assets:restore", { assetIds: [id] });
+  expect(await erase(w.env as never, ctx, s, [id], "req_t")).toEqual([]);
+  await kept();
 });
