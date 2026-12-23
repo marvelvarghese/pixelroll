@@ -95,6 +95,41 @@ export interface StorageConnectionDetail extends StorageConnection {
   copies: number;
 }
 
+export interface FileIndexStatus {
+  /** `waiting` before the first look; `listing` during a full listing, when the index may be incomplete. */
+  state: "waiting" | "listing" | "ready";
+  /** Files on the connection, as of the last complete listing and the changes since. */
+  files: number | null;
+  /** Files seen so far by the listing that is running. */
+  seen: number;
+  listedAt: string | null;
+  /** When it was last known to match the provider. */
+  currentAt: string | null;
+  /** Why the last look failed; it is tried again. */
+  error: string | null;
+}
+
+export interface ConnectionFile {
+  kind: "file";
+  /** What the provider knows it by. */
+  ref: string;
+  /** Path under the connection's root. */
+  name: string;
+  sizeBytes: number;
+  checksum: string | null;
+  checksumKind: string;
+  modifiedAt: string | null;
+}
+
+/** GET …/storage/connections/{con}/files?prefix=: one folder's files and folders, by name. */
+export interface ConnectionFiles {
+  prefix: string;
+  /** A folder's name is its whole path, with its last slash: the next `prefix`. */
+  entries: (ConnectionFile | { kind: "folder"; name: string })[];
+  cursor: string | null;
+  index: FileIndexStatus;
+}
+
 /** PATCH …/storage/connections/{con}: only what is to change. */
 export interface UpdateConnectionInput {
   label?: string;

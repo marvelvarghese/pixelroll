@@ -86,6 +86,13 @@ export const photosIndexManifest: MigrationManifest = {
       description: "Photos index shard: assets, bucket counts, derivatives, replicas, albums, change feed, device cursors, file index",
     },
     {
+      id: "photos_index_002_file_index",
+      context: "storage",
+      path: "photos-index/002_file_index/up.sql",
+      checksum: "13eaf7237434982dbdd4ec1d8ec4db6440ca715a5f75d1d85d5d19fc7760bd23",
+      description: "File index: what each storage connection holds, by the provider's own id",
+    },
+    {
       id: "photos_index_020_asset_media",
       context: "photos",
       path: "photos-index/020_asset_media/up.sql",

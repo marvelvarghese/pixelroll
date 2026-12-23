@@ -8,6 +8,7 @@ import { ledgerFor } from "./pool-ledger.js";
 import { handleObject, handleReadFirst, OBJECT_RE, READ_FIRST_RE } from "./objects.js";
 import { handleStore, STORE_RE } from "./store.js";
 import { CONNECTIONS_RE, handleConnections } from "./connections.js";
+import { FILES_RE, handleFiles, handleRefresh, REFRESH_RE } from "./files.js";
 import { overLimit } from "./limits.js";
 import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, REAUTH_RE } from "./manage.js";
 import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
@@ -156,6 +157,16 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (denied) return denied;
     const person = { ...actor, email: request.headers.get("x-actor-email") || null };
     return reauth ? handleReauth(request, env, act[1]!, act[2]!, person, requestId) : handleDrain(env, act[1]!, act[2]!, person, requestId);
+  }
+
+  const refresh = REFRESH_RE.exec(url.pathname);
+  const files = refresh ?? FILES_RE.exec(url.pathname);
+  if (files && actorId) {
+    if (request.method !== (refresh ? "POST" : "GET")) return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    const actor = { id: actorId, type: request.headers.get("x-actor-subject-type") ?? "user" };
+    const denied = await requireMember(env.MEMBERSHIP_WORKER, actor, files[1]!, requestId, "manage");
+    if (denied) return denied;
+    return refresh ? handleRefresh(request, env, files[1]!, files[2]!, actorId, requestId) : handleFiles(request, env, files[1]!, files[2]!, actorId, requestId);
   }
 
   const probe = PROBE_RE.exec(url.pathname);

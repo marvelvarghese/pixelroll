@@ -1,7 +1,7 @@
 // Pure helpers for the Photos and Storage pages (PX-16). No React, so they
 // are unit-tested in tests/web-console-next.
 
-import type { ConnectionProbe, ConnectionProbeReport, PhotoAsset, StorageConnection, StorageProviderManifest, StorageProviderPreset, TimelineBucket, UpdateConnectionInput } from "@saas/contracts/photos";
+import type { ConnectionProbe, ConnectionProbeReport, FileIndexStatus, PhotoAsset, StorageConnection, StorageProviderManifest, StorageProviderPreset, TimelineBucket, UpdateConnectionInput } from "@saas/contracts/photos";
 
 export const ROLE_LABEL: Record<StorageConnection["role"], string> = {
   primary: "Primary",
@@ -179,6 +179,24 @@ export function checksOf(probes: ConnectionProbe[]): { at: string; ok: boolean; 
   });
 }
 
+/** "2024" for "Trips/2024/", "a.jpg" for "Trips/a.jpg". */
+export const fileName = (path: string): string => path.replace(/\/$/, "").split("/").pop() || "(no name)";
+
+/** The folders on the way to one, each with the prefix that opens it. */
+export function pathSteps(prefix: string): { label: string; prefix: string }[] {
+  const steps = [{ label: "All files", prefix: "" }];
+  for (let at = prefix.indexOf("/"); at >= 0; at = prefix.indexOf("/", at + 1)) steps.push({ label: fileName(prefix.slice(0, at + 1)), prefix: prefix.slice(0, at + 1) });
+  return steps;
+}
+
+/** How complete the list of a connection's files is. */
+export function indexSummary(s: FileIndexStatus): string {
+  if (s.error) return "PixelRoll could not look for changes; it tries again soon. The list may be out of date.";
+  if (s.state !== "ready") return s.seen > 0 ? `Listing files: ${s.seen.toLocaleString("en-US")} so far.` : "Listing files. This can take a while.";
+  const files = s.files === null ? "" : `${s.files.toLocaleString("en-US")} ${s.files === 1 ? "file" : "files"}`;
+  return s.currentAt ? `${files}, last checked ${new Date(s.currentAt).toLocaleString()}` : files;
+}
+
 /** What can be changed about a connection, as its form holds it. */
 export interface SettingsForm {
   label: string;
@@ -287,6 +305,8 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
       return "Choose the same access as before, or add it as a new connection.";
     case "connection_limit_reached":
       return "You have reached the number of storage connections this server allows. Remove one first.";
+    case "connection_paused":
+      return "This connection is paused. Resume it first.";
     case "not_drained":
       return "This connection still holds copies. Move them off it before removing it.";
     case "policy_invalid":

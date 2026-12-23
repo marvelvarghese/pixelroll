@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-11
+  title: "File index with delta listing"
+spec:
+  goal: "PixelRoll knows which files are on every connection, keeps that up to date from the provider's change list where there is one, and an owner or admin can browse it."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "Listing a Drive connection with 50,000 files completes, and later changes update the index in under a minute."
+    - "A listing goes on where it was after a restart, and misses nothing written while it ran."
+    - "A cursor the provider no longer accepts leads to one new listing, not a loop."
+    - "A connection without a change list is listed daily and when asked."
+    - "GET …/connections/{con}/files?prefix= shows one folder at a time, to owners and admins of that workspace only."
+    - "Removing a connection drops its index."
+    - "Migration photos_index_002 is applied to all four index shards on stage and prod."
+  gates: []

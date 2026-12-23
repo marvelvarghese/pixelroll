@@ -8,6 +8,8 @@ import type {
   PhotosJobs,
   PhotosLibrary,
   PhotosTenant,
+  ConnectionFiles,
+  FileIndexStatus,
   StorageConnection,
   StorageConnectionDetail,
   UpdateConnectionInput,
@@ -169,6 +171,17 @@ export class PhotosClient {
   /** POST …/storage/connections/:con/drain: nothing new goes to it, so that it can be emptied and removed. */
   drainConnection(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<StorageConnectionDetail> {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/drain` }, opts);
+  }
+
+  /** GET …/storage/connections/:con/files: what is in a folder on it, from the file index. */
+  connectionFiles(orgId: string, connectionId: string, query: { prefix?: string; cursor?: string; limit?: number } = {}, opts: RequestOptions = {}): Promise<ConnectionFiles> {
+    const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString();
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/files${q ? `?${q}` : ""}` }, opts);
+  }
+
+  /** POST …/storage/connections/:con/files:refresh: look for changes now, or list everything again. */
+  refreshFiles(orgId: string, connectionId: string, input: { full?: boolean } = {}, opts: RequestOptions = {}): Promise<FileIndexStatus> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/files:refresh`, body: input }, opts);
   }
 
   /** POST …/storage/connections/:con:probe: checks its credential, quota, speed and a write. */
