@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXI-1
+  title: "AI capability and probes"
+spec:
+  goal: "A workspace can connect a model it trusts, and PixelRoll finds out by trying which photo tasks that model can do."
+  affects:
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "apps/integrations-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/immich-gateway-worker/**"
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-ai-integrations/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+  doneWhen:
+    - "A connection's tasks come from trying each one on bundled test pictures; a model that answers wrongly does not get the task."
+    - "The model's key is encrypted in integrations custody, never returned, sent only to the host it was typed for, and erased when the connection is removed."
+    - "An address that is not a public https host name is refused before anything is stored or sent, and redirects are not followed."
+    - "The immich-ml provider passes its probe against Immich v4.0.1's own machine-learning server."
+    - "On stage GET …/photos/ai/providers lists the providers, and a model that does not answer is refused."
+  gates: []
