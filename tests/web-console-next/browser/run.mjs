@@ -21,6 +21,7 @@ const SUITES = {
   sharing: { PHOTOS: "20", SOLO_MODE: "false" },
   people: { PHOTOS: "6" },
   uploads: { PHOTOS: "6" },
+  import: { PHOTOS: "3" },
   states: { PHOTOS: "12" },
   a11y: { PHOTOS: "12" },
 };
