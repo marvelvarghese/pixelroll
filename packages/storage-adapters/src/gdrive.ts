@@ -292,6 +292,17 @@ export class DriveAdapter implements StorageAdapter {
     return rangedResponse(res, opts.range);
   }
 
+  async find(key: string): Promise<StoredObject | null> {
+    const text = (s: string) => `'${s.replace(/['\\]/g, "\\$&")}'`;
+    const has = Object.entries(keyProperties(checkKey(this.provider, key))).map(([k, v]) => `appProperties has { key=${text(k)} and value=${text(v)} }`);
+    const q = new URLSearchParams({ q: [`${text(this.cfg.folderId)} in parents`, "trashed = false", ...has].join(" and "), fields: `files(${FIELDS})`, spaces: "drive" });
+    const res = await this.call(`${API}/files?${q.toString()}`);
+    if (!res.ok) throw await failure(this.provider, "find", res, classify);
+    // A longer key starts with the same properties.
+    const f = ((await res.json()) as { files?: DriveFile[] }).files?.find((x) => keyOf(x) === key);
+    return f ? toStored(f) : null;
+  }
+
   async head(path: string): Promise<StoredObject | null> {
     const res = await this.call(`${API}/files/${this.checkId(path)}?fields=${FIELDS}`);
     if (res.status === 404) {

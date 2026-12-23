@@ -1,5 +1,6 @@
 import { controlScope, contextForTenant, indexScope, newId, type IndexScope, type TenantContext } from "@saas/photos-db";
 import type { Env } from "./env.js";
+import { originalKey } from "./original-key.js";
 import { headObject, putObject, readFirst, StorageCallError } from "./storage-client.js";
 
 // Scrub and repair (design §1.2 replica.state; placement design): a pass over
@@ -66,18 +67,13 @@ export async function repairReplica(env: Env, ctx: TenantContext, bad: ReplicaRo
   const res = await readFirst(hub, ctx.tenantId, healthy.map((h) => ({ connectionId: h.connection_id, path: h.path })), requestId, "repair");
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (bad.sha256 && (await sha256Hex(bytes.buffer as ArrayBuffer)) !== bad.sha256) return null;
-  return putObject(hub, ctx.tenantId, bad.connection_id, key, bytes, res.headers.get("content-type") ?? "application/octet-stream", requestId, "repair");
+  return putObject(hub, ctx.tenantId, bad.connection_id, key, bytes, res.headers.get("content-type") ?? "application/octet-stream", requestId, "repair", bad.path);
 }
 
 function replicaStateOf(ok: number, wanted: number): "ok" | "under" | "last_copy" | "lost" {
   if (ok <= 0) return "lost";
   if (ok >= wanted) return "ok";
   return ok === 1 ? "last_copy" : "under";
-}
-
-/** The key an original was written under (photos-worker's upload path). */
-export function originalKey(path: string): string {
-  return path;
 }
 
 /**
@@ -134,6 +130,9 @@ async function settle(
   const stmts: D1PreparedStatement[] = [];
   const healthy = all.filter((r) => (results.get(r.id) ?? (r.state === "ok" ? "ok" : "bad")) === "ok");
   let okCount = healthy.length;
+  // A path is the provider's name for the file (an id, in Drive), not a key to write it under.
+  const asset = all.length > healthy.length ? await s.first<{ taken_at: number; mime: string }>("photos_asset", { id: assetId }) : null;
+  const key = asset ? originalKey(assetId, asset.taken_at, asset.mime) : assetId;
   for (const r of all) {
     const st = results.get(r.id);
     if (!st || st === "error") continue;
@@ -141,7 +140,7 @@ async function settle(
       stmts.push(s.updateStatement("photos_replica", { id: r.id }, { state: "ok", verified_at: now }));
       continue;
     }
-    const fixed = await repairReplica(env, ctx, r, healthy, r.path, requestId).catch(() => null);
+    const fixed = await repairReplica(env, ctx, r, healthy, key, requestId).catch(() => null);
     if (fixed) {
       sum.repaired++;
       okCount++;

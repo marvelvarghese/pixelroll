@@ -130,6 +130,16 @@ export function conformanceChecks(a: StorageAdapter, opts: ConformanceOptions = 
       assert(s.providerChecksum.toLowerCase() === mine.toLowerCase(), `provider says ${s.providerChecksum}, computed ${mine}`);
     }),
 
+    check("a file is found by the key it was written under", async (dir, put) => {
+      // Long enough for Drive to split it over several properties, with what its queries must escape.
+      const key = `${dir}/${"a long folder name, it's/".repeat(5)}b.bin`;
+      const s = await put(key, sampleBytes(100, 4));
+      const f = await eventually(() => a.find(key), (v) => v !== null);
+      assert(f?.path === s.path && f.sizeBytes === 100, `find returned ${JSON.stringify(f)}`);
+      assert((await a.find(`${key.slice(0, -4)}.txt`)) === null, "find returned a file of another name");
+      assert((await a.find(key.slice(0, key.lastIndexOf("/")))) === null, "find returned a folder");
+    }),
+
     check("an empty file", async (dir, put) => {
       const s = await put(`${dir}/empty.txt`, new Uint8Array(), "text/plain");
       assert((await a.head(s.path))?.sizeBytes === 0, "head did not report 0 bytes");

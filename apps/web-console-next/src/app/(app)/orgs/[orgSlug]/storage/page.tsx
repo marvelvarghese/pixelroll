@@ -166,9 +166,14 @@ function Inner({ orgId, slug }: { orgId: string; slug: string }) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Storage</h1>
-        <p className="text-sm text-muted-foreground">Your photos live on storage you connect. PixelRoll keeps a copy on each primary and backup connection.</p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1 basis-72">
+          <h1 className="text-2xl font-semibold tracking-tight">Storage</h1>
+          <p className="text-sm text-muted-foreground">Your photos live on storage you connect. PixelRoll keeps a copy on each primary and backup connection.</p>
+        </div>
+        <Button asChild variant="outline">
+          <Link href={`/orgs/${slug}/storage/transfers`}>Transfers</Link>
+        </Button>
       </div>
 
       {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">{error}</div>}

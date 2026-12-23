@@ -36,8 +36,9 @@ export function storeCredential(integrations: Fetcher | undefined, provider: str
   return call<{ ref: string; facts: Record<string, unknown> }>(integrations, "/v1/internal/storage-credentials", { orgId, actorId, provider, credentials }, requestId);
 }
 
-export function mintCredential(integrations: Fetcher | undefined, orgId: string, ref: string, requestId: string) {
-  return call<Minted>(integrations, `/v1/internal/storage-credentials/${encodeURIComponent(ref)}/mint`, { orgId }, requestId);
+/** `minSeconds`: how long a token has to last, for work that takes longer than one call. */
+export function mintCredential(integrations: Fetcher | undefined, orgId: string, ref: string, requestId: string, minSeconds?: number) {
+  return call<Minted>(integrations, `/v1/internal/storage-credentials/${encodeURIComponent(ref)}/mint`, { orgId, ...(minSeconds ? { minSeconds } : {}) }, requestId);
 }
 
 export function revokeCredential(integrations: Fetcher | undefined, orgId: string, ref: string, requestId: string) {

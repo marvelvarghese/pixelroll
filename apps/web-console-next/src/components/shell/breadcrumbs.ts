@@ -35,6 +35,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   photos: "Photos",
   storage: "Storage",
   files: "Files",
+  transfers: "Transfers",
 };
 
 /**

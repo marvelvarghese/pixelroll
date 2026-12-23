@@ -66,6 +66,13 @@ export const photosControlManifest: MigrationManifest = {
       description: "Index for the limit on storage connections per person",
     },
     {
+      id: "photos_control_008_transfer_files",
+      context: "storage",
+      path: "photos-control/008_transfer_files/up.sql",
+      checksum: "da7e0662ce617448832b33b430d36318187dfccdb0c600fa05c5a2d064be87fe",
+      description: "What each storage transfer moves, and the proof of its copy",
+    },
+    {
       id: "photos_control_030_ai_connections",
       context: "photos",
       path: "photos-control/030_ai_connections/up.sql",
@@ -98,6 +105,13 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/002_file_index/up.sql",
       checksum: "13eaf7237434982dbdd4ec1d8ec4db6440ca715a5f75d1d85d5d19fc7760bd23",
       description: "File index: what each storage connection holds, by the provider's own id",
+    },
+    {
+      id: "photos_index_003_replica_path",
+      context: "storage",
+      path: "photos-index/003_replica_path/up.sql",
+      checksum: "ed9512d446297c86e7c4595fd605d2b803c38825938181786e2316ead4ff3c6b",
+      description: "Index for finding the photo a stored file is a copy of",
     },
     {
       id: "photos_index_030_ai_jobs",

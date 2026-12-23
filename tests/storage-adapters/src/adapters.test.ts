@@ -179,6 +179,9 @@ function memAdapter(label: string, delayMs: number, fail = false): StorageAdapte
       const b = store.get(path);
       return b ? new Response(b) : null;
     },
+    find(key: string) {
+      return this.head(key);
+    },
     async head(path: string) {
       const b = store.get(path);
       return b ? { path, providerChecksum: "x", checksumKind: "sha256" as const, sizeBytes: b.byteLength } : null;

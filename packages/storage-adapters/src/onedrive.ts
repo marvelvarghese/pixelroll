@@ -232,6 +232,17 @@ export class OneDriveAdapter implements StorageAdapter {
     return rangedResponse(res, opts.range);
   }
 
+  async find(key: string): Promise<StoredObject | null> {
+    const res = await this.call(`${this.keyUrl(key)}?${SELECT}`);
+    if (res.status === 404) {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.ok) throw await this.failed("metadata", res);
+    const i = (await res.json()) as Item;
+    return i.file ? this.stored(i) : null;
+  }
+
   async head(path: string): Promise<StoredObject | null> {
     const i = await this.item(path);
     return i?.file ? this.stored(i) : null;

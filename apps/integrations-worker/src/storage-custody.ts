@@ -147,12 +147,14 @@ export async function handleStoreCredential(request: Request, env: Env, requestI
   return successResponse({ ref, provider: id, facts }, requestId, 201);
 }
 
-/** POST /v1/internal/storage-credentials/{ref}/mint {orgId}: a usable credential, for one call. */
+/** POST /v1/internal/storage-credentials/{ref}/mint {orgId, minSeconds?}: a usable credential, for one call or for that long. */
 export async function handleMintCredential(ref: string, request: Request, env: Env, requestId: string, fetchFn: FetchLike = (i, init) => fetch(i, init)): Promise<Response> {
   const notReady = ready(env, requestId);
   if (notReady) return notReady;
-  const body = (await request.json().catch(() => null)) as { orgId?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { orgId?: unknown; minSeconds?: unknown } | null;
   if (!REF_RE.test(ref) || typeof body?.orgId !== "string") return errorResponse("validation_failed", "ref and orgId are required", 400, requestId);
+  // Most tokens live an hour; asking for more than half of that would refresh them all the time.
+  const minLife = typeof body.minSeconds === "number" ? Math.min(MAX_ASKED_LIFE_MS, Math.max(MIN_LIFE_MS, body.minSeconds * 1000)) : MIN_LIFE_MS;
   const row = await load(env, ref, body.orgId);
   if (!row) return errorResponse("not_found", "No such credential", 404, requestId);
   const secret = JSON.parse(await (await cipher(env))!.decrypt(JSON.parse(row.envelope) as CiphertextEnvelope)) as Record<string, string>;
@@ -163,7 +165,7 @@ export async function handleMintCredential(ref: string, request: Request, env: E
   const provider = oauthProvider(row.provider);
   const client = provider?.client(env, String(facts.access ?? "app"));
   if (!provider || !client) return notConfigured(provider?.displayName ?? row.provider, requestId);
-  const token = await accessToken(env, provider, client, row, secret.refreshToken!, fetchFn);
+  const token = await accessToken(env, provider, client, row, secret.refreshToken!, fetchFn, minLife);
   if ("error" in token) {
     return token.error === "refused"
       ? errorResponse("connection_tripped", `${provider.displayName} refused the stored grant; reconnect it`, 409, requestId)
@@ -180,6 +182,7 @@ type Access = { accessToken: string; expiresAt: number };
 
 /** A token is handed out only while it has this long to live, so one call can finish with it. */
 const MIN_LIFE_MS = 5 * 60 * 1000;
+const MAX_ASKED_LIFE_MS = 30 * 60 * 1000;
 const LOCK_MS = 20 * 1000;
 
 /**
@@ -190,12 +193,12 @@ const LOCK_MS = 20 * 1000;
  * the others wait for its result. The new refresh token is stored before the
  * access token is handed out.
  */
-async function accessToken(env: Env, provider: OAuthProvider, client: { id: string; secret: string }, first: Row, refreshToken: string, fetchFn: FetchLike): Promise<Access | { error: "refused" | "unavailable" }> {
+async function accessToken(env: Env, provider: OAuthProvider, client: { id: string; secret: string }, first: Row, refreshToken: string, fetchFn: FetchLike, minLife: number): Promise<Access | { error: "refused" | "unavailable" }> {
   const db = env.PLATFORM_DB!;
   const enc = (await cipher(env))!;
   let row = first;
   for (let wait = 0; ; wait++) {
-    if (row.access_envelope && (row.access_expires_at ?? 0) > Date.now() + MIN_LIFE_MS) {
+    if (row.access_envelope && (row.access_expires_at ?? 0) > Date.now() + minLife) {
       return { accessToken: await enc.decrypt(JSON.parse(row.access_envelope) as CiphertextEnvelope), expiresAt: row.access_expires_at! };
     }
     const now = Date.now();

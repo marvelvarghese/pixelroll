@@ -14,3 +14,5 @@ export { AiResults, aiResults, searchWords } from "./ai-results.js";
 export type { AiHit, AiModelCount } from "./ai-results.js";
 export { FileIndex, fileIndex } from "./file-index.js";
 export type { FolderLine, IndexedFile } from "./file-index.js";
+export { nextTransfer } from "./transfers.js";
+export type { QueuedTransfer, TransferKind } from "./transfers.js";

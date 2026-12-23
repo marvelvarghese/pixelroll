@@ -213,6 +213,20 @@ describe("Google Drive OAuth", () => {
       expect((await data(await mint(d1, ref, give))).accessToken).toBe("ya29.secret2");
     });
 
+    it("last as long as long work asks, within reason", async () => {
+      const { raw, d1 } = platformDb();
+      const ref = (await connected(d1)).get("storageCredential")!;
+      let calls = 0;
+      const ask = (minSeconds?: number) => handleMintCredential(ref, post({ orgId: ORG, minSeconds }), env(d1, google), "r", async () => (calls++, Response.json({ access_token: `t${calls}`, expires_in: 3600 })));
+      await ask();
+      raw.prepare("UPDATE integrations_storage_grants SET access_expires_at = ?").run(Date.now() + 10 * 60_000);
+      expect((await data(await ask())).accessToken).toBe("t1");
+      expect((await data(await ask(20 * 60))).accessToken).toBe("t2");
+      // More than a token can live is not asked for again and again.
+      expect((await data(await ask(24 * 3600))).accessToken).toBe("t2");
+      expect(calls).toBe(2);
+    });
+
     it("are refreshed once for many callers, and a rotated refresh token is the next one used", async () => {
       const { raw, d1 } = platformDb();
       const ref = (await connected(d1)).get("storageCredential")!;

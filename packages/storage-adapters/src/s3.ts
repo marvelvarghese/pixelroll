@@ -144,6 +144,10 @@ export class S3Adapter implements StorageAdapter {
     return rangedResponse(res, opts.range);
   }
 
+  async find(key: string): Promise<StoredObject | null> {
+    return this.head(this.keyFor(key));
+  }
+
   async head(path: string): Promise<StoredObject | null> {
     const res = await this.send("HEAD", this.objectUrl(path));
     if (res.status === 404) return null;

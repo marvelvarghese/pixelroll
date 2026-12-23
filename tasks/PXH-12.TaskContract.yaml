@@ -1,0 +1,30 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-12
+  title: "Transfer engine with priorities and verify"
+spec:
+  goal: "Files can be copied or moved between any two connections in the background, every copy is proven before it counts, and no move can lose a file."
+  affects:
+    - "apps/integrations-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "A copy between Dropbox and OneDrive verifies the destination checksum before it reports done."
+    - "A move cut off at any request or database call leaves the photo's record naming a file that holds the photo, and completes later."
+    - "Nothing is overwritten: a taken name fails the transfer and leaves both files."
+    - "Repair goes before copies and moves, and those before rebalancing."
+    - "A transfer that fails for a passing reason is tried again, with growing waits, up to eight times."
+    - "Transfers are for owners and admins of the workspace that has both connections."
+    - "Repair replaces a bad copy where it is."
+    - "Migrations photos_control_008 and photos_index_003 are applied on stage and prod."
+  gates: []

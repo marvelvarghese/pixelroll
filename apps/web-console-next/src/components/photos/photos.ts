@@ -1,7 +1,7 @@
 // Pure helpers for the Photos and Storage pages (PX-16). No React, so they
 // are unit-tested in tests/web-console-next.
 
-import type { ConnectionProbe, ConnectionProbeReport, FileIndexStatus, PhotoAsset, StorageConnection, StorageProviderManifest, StorageProviderPreset, TimelineBucket, UpdateConnectionInput } from "@saas/contracts/photos";
+import type { ConnectionProbe, ConnectionProbeReport, FileIndexStatus, PhotoAsset, StorageConnection, StorageProviderManifest, StorageProviderPreset, StorageTransfer, TimelineBucket, UpdateConnectionInput } from "@saas/contracts/photos";
 
 export const ROLE_LABEL: Record<StorageConnection["role"], string> = {
   primary: "Primary",
@@ -189,6 +189,58 @@ export function pathSteps(prefix: string): { label: string; prefix: string }[] {
   return steps;
 }
 
+/** Connections that can take files from this one. */
+export const destinations = (source: StorageConnection, all: StorageConnection[]): StorageConnection[] => all.filter((c) => c.id !== source.id && c.state === "active" && (c.mode === "rw" || c.mode === "append"));
+
+export const TRANSFER_KIND: Record<StorageTransfer["kind"], string> = { copy: "Copy", move: "Move", repair: "Repair", rebalance: "Rebalance", drain: "Emptying" };
+
+export const TRANSFER_STATE: Record<StorageTransfer["state"], { label: string; tone: "secondary" | "destructive" | "success" | "default" }> = {
+  queued: { label: "Waiting", tone: "secondary" },
+  running: { label: "In progress", tone: "default" },
+  done: { label: "Done", tone: "success" },
+  failed: { label: "Failed", tone: "destructive" },
+  canceled: { label: "Cancelled", tone: "secondary" },
+};
+
+/** What happened to a transfer, or why it waits. */
+export function transferDetail(t: StorageTransfer): string {
+  if (t.state === "done") return t.verifiedBy === "reading" ? "Checked by reading the copy back." : "Checked against the provider's own checksum.";
+  if (!t.error) return "";
+  const kept = t.kind === "move" ? " The file is still where it was." : "";
+  const why = (() => {
+    switch (t.error.split(":")[0]) {
+      case "source_gone":
+        return "The file is no longer there.";
+      case "source_damaged":
+        return `The file could not be read correctly, so no copy was kept.${kept}`;
+      case "source_changed":
+        return "The file changed while it was being moved, so the original was kept.";
+      case "name_taken":
+        return `A file with that name is already there.${kept}`;
+      case "copy_there":
+        return "That connection already has a copy of this photo.";
+      case "locked":
+        return "This copy is locked and cannot be removed yet.";
+      case "quota":
+      case "quota_exceeded":
+        return `There is not enough space.${kept}`;
+      case "scope":
+        return "PixelRoll is not allowed to do that there.";
+      case "invalid":
+        return `The provider does not accept that name or file.${kept}`;
+      case "connection_read_only":
+      case "connection_paused":
+        return "One of the connections does not allow this right now.";
+      case "auth":
+      case "connection_tripped":
+        return "One of the connections needs attention.";
+      default:
+        return "It was interrupted.";
+    }
+  })();
+  return t.state === "queued" ? `${why} It is tried again${t.nextTryAt ? ` at ${new Date(t.nextTryAt).toLocaleTimeString()}` : " soon"}.` : why;
+}
+
 /** How complete the list of a connection's files is. */
 export function indexSummary(s: FileIndexStatus): string {
   if (s.error) return "PixelRoll could not look for changes; it tries again soon. The list may be out of date.";
@@ -305,6 +357,10 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
       return "Choose the same access as before, or add it as a new connection.";
     case "connection_limit_reached":
       return "You have reached the number of storage connections this server allows. Remove one first.";
+    case "file_not_found":
+      return "Some of these files are no longer there. Look for changes and try again.";
+    case "connection_read_only":
+      return "One of these connections doesn't allow that. Check what PixelRoll may do with it in its settings.";
     case "connection_paused":
       return "This connection is paused. Resume it first.";
     case "not_drained":
