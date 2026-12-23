@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
+import { SearchField } from "@/components/shell/search-field";
 import { BottomTabs } from "@/components/shell/bottom-tabs";
 import { LastOrgRecorder } from "@/components/shell/last-org-recorder";
 import { SourceFooter } from "@/components/shell/source-footer";
@@ -24,9 +25,9 @@ import { VaultProvider } from "@/components/photos/vault";
  * avoids firing requests with no token. `useRequireAuth` still redirects to
  * /login when there is genuinely no token (Task 0130 / PERF1).
  *
- * On mobile the desktop sidebar collapses (it's `hidden md:flex`); navigation
- * is provided by the topbar hamburger drawer and the bottom tab bar, so the
- * main column reserves bottom space for the tab bar + home-indicator inset.
+ * On a phone the menu is the tab bar at the bottom, so the main column reserves
+ * space for it and the home-indicator inset; the settings are behind the person
+ * in the top bar.
  */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const ready = useRequireAuth();
@@ -36,7 +37,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <Sidebar />
       ) : (
         <aside
-          className="sticky top-0 hidden h-dvh w-24 shrink-0 self-start md:flex"
+          className="sticky top-0 hidden h-dvh w-20 shrink-0 self-start md:flex"
           aria-hidden
         />
       )}
@@ -49,6 +50,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             aria-hidden
           />
         )}
+        {ready ? <SearchField /> : <div className="hidden h-14 md:block" aria-hidden />}
         <main className="w-full max-w-[100rem] flex-1 px-4 pb-10 pt-5 md:pl-3 md:pr-8 md:pt-6">
           {ready ? <VaultProvider><UploadsProvider>{children}</UploadsProvider></VaultProvider> : <ShellSkeleton />}
         </main>

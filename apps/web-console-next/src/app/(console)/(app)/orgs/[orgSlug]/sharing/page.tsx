@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Link2 } from "lucide-react";
-import { useAlbums } from "@/components/photos/album-acts";
+import { Link2, Share2, UserPlus } from "lucide-react";
+import { AlbumCover, useAlbums } from "@/components/photos/album-acts";
 import { dayOf } from "@/components/photos/describe";
 import { LinksList, useLinks } from "@/components/photos/links-list";
 import { LoadError, PageHeader } from "@/components/photos/page-parts";
@@ -11,10 +11,12 @@ import { usePeople } from "@/components/photos/people";
 import { PersonPicker } from "@/components/photos/person-picker";
 import { photosErrorMessage } from "@/components/photos/photos";
 import { PhotosPage } from "@/components/photos/photos-page";
+import { canManage } from "@/components/photos/problems";
 import { usePhotosQuery } from "@/components/photos/storage-data";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -27,12 +29,65 @@ export default function Page() {
     <PhotosPage>
       {(org, slug) => (
         <div className="space-y-6">
-          <PageHeader title="Sharing" />
+          <PageHeader title="Sharing">
+            {canManage(org.role) && (
+              <Button asChild variant="outline">
+                <Link href={`/orgs/${slug}/people?invite`}>
+                  <UserPlus aria-hidden /> Invite
+                </Link>
+              </Button>
+            )}
+            <ShareAlbum orgId={org.id} slug={slug} />
+          </PageHeader>
           <Links orgId={org.id} slug={slug} />
           <Partners orgId={org.id} slug={slug} />
         </div>
       )}
     </PhotosPage>
+  );
+}
+
+/** Which album, and then its own page asks with whom. */
+function ShareAlbum({ orgId, slug }: { orgId: string; slug: string }) {
+  const albums = useAlbums(orgId);
+  const [open, setOpen] = React.useState(false);
+  const mine = albums.data?.filter((a) => a.role === "owner") ?? [];
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>
+        <Share2 aria-hidden /> Share an album
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Which album?</DialogTitle>
+            <DialogDescription className="sr-only">Then you choose who sees it.</DialogDescription>
+          </DialogHeader>
+          {albums.error && <LoadError what="your albums" error={albums.error} onRetry={albums.reload} stale={albums.data !== null} />}
+          {albums.loading && <Skeleton role="status" aria-label="Loading" className="h-28 w-full" />}
+          {albums.data && mine.length === 0 && (
+            <div className="space-y-4">
+              <p className="text-sm">You have no album yet.</p>
+              <Button asChild>
+                <Link href={`/orgs/${slug}/albums`}>Go to albums</Link>
+              </Button>
+            </div>
+          )}
+          {mine.length > 0 && (
+            <ul className="divide-y">
+              {mine.map((a) => (
+                <li key={a.id}>
+                  <Link href={`/orgs/${slug}/albums/${a.id}?share`} className="flex items-center gap-3 rounded py-2 font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <AlbumCover orgId={orgId} assetId={a.coverAssetId} className="h-12 w-12 shrink-0" />
+                    <span className="min-w-0 truncate">{a.name}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

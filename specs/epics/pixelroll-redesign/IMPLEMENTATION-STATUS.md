@@ -9,10 +9,11 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXD2: the landing page (PXD-3, PXD-4) | Built; it names the storage services the picker offers, without the five that wait for an app registration | |
 | PXD3: arriving (PXD-5, PXD-6) | Built | |
 | PXD4: home (PXD-7) | Built | |
-| PXD5: the rest (PXD-8 to PXD-12) | Built, with the page of computers at home (PXG) | |
+| PXD5: the rest (PXD-8 to PXD-13) | Built, with the page of computers at home (PXG) | |
 
 ## Departures from the design
 - **The app's pages moved** into the route group `src/app/(console)`, whose layout holds the providers. Addresses did not change. The root layout is left with fonts, the theme and `noindex`.
+- **`/settings` is a page of its own now**, with the way to everything that is not in the menu. The name, address and id of the workspace, which it showed, are at `/settings/general`. The list beside the pages of settings and the drawer on a phone are gone.
 - **The theme follows the device** where it was dark for everybody before. Who had chosen one keeps it.
 - **Shared components kept names and props**, with two optional ones added: `level` on `EmptyState` (1 where it is all there is on the page) and `note` on `SourceFooter`.
 - **A failed load** on the pages from the baseline (members, API keys, webhooks, audit and others) is now said by `LoadError`, in words and with "Try again", where the API's own code and message were shown before.

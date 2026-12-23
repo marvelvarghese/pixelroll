@@ -111,12 +111,12 @@ test("without storage it leads to storage; whoever may not add it is told who ca
     await change(p, RECENT, () => []);
   };
   const page = await visit({ viewport: PHONE }, none);
-  await page.getByRole("link", { name: "Choose storage" }).waitFor();
+  await page.getByRole("link", { name: "Connect storage" }).waitFor();
   assert.equal(await lead(page).count(), 0);
   await check(page, "new");
   const viewer = await visit({ who: "usr_viewer" }, none);
   await viewer.getByText("Ask an owner or admin").first().waitFor();
-  assert.equal(await viewer.getByRole("link", { name: "Choose storage" }).count(), 0);
+  assert.equal(await viewer.getByRole("link", { name: "Connect storage" }).count(), 0);
   await check(viewer, "new-viewer");
 });
 

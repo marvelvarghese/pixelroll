@@ -38,7 +38,8 @@ const ANSWERS = {
   "/audit": { auditEntries: [] },
 };
 const PAGES = {
-  general: `${AT}/settings`,
+  settings: `${AT}/settings`,
+  general: `${AT}/settings/general`,
   notifications: `${AT}/settings/notifications`,
   billing: `${AT}/settings/billing`,
   plans: `${AT}/settings/billing/change-plan`,

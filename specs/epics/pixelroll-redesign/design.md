@@ -35,7 +35,7 @@ The owner chose **The wall** on 2026-12-23, from three directions drawn as worki
 - **Face:** Mona Sans, one variable file with its width axis. Headings are set a little wide (`type-wide`). No second family; identifiers use the system's monospace face.
 - **Shapes:** buttons are pills, cards and fields have rounded corners, photos have none.
 - **On a phone** photos reach the edges of the screen, on home, in the timeline and in albums.
-- **Navigation** on a wide window is a rail of 96 px with an icon over each word, so that photos get the width.
+- **Navigation** on a wide window is a rail of 80 px with an icon over each word, so that photos get the width. It holds four places (§5.4).
 - **The theme** follows the device until a person chooses.
 - **Photos on our own pages** are 22 by Carol M. Highsmith from the Library of Congress, which knows of no restrictions on them. No person can be recognised in any. NOTICE lists each.
 
@@ -94,7 +94,7 @@ Connect storage, add photos, connect the phone. Each is a link to the page that 
 ## 5. Home (`/orgs/{slug}/home`)
 
 ### 5.1 Where it is
-`orgHomePath` leads here under the Solo profile, so signing in, `/`, the workspace switcher and "back to app" all do. The timeline keeps its address. The rail and the phone's tab bar get Home first; the phone's bar holds five, and Sharing is in the drawer.
+`orgHomePath` leads here under the Solo profile, so signing in, `/`, the workspace switcher and "back to app" all do. The timeline keeps its address. The menu is that of §5.4.
 
 ### 5.2 What it shows, and from where
 | Part | Route | When it cannot be read |
@@ -121,6 +121,18 @@ A pure function decides, and unit tests hold it to this order:
 A connection that needs a person (`breakerReason: auth`), one that is nearly full and an invitation about to end are listed under it. A connection that comes back by itself is told, and not asked about.
 
 First steps that were put away are remembered per workspace in the browser. On another device they show again until they are done, which costs a click.
+
+### 5.4 The menu
+The owner found twelve entries too many on a desktop (2026-12-23).
+
+- **The menu:** Home, Photos, Albums, Sharing. No headings. A phone has the same four as tabs, and no drawer.
+- **Search** is one field above every page, and not in the menu. On the page of search it is that page's own field. On a phone it is a button in the top bar.
+- **Storage** is one line below the menu, which leads to it: "All safe, 2 copies"; "Making copies"; "One copy each"; "No storage yet"; "Storage needs you" where a person can do something; "Could not be checked", which is never said as safe. The number is said only where no policy exists, since it then holds for every photo.
+- **Everything else** is on one page behind the person's initials, `/settings`: Storage, People and Import first; under "More" Libraries, AI, Apps, General, Notifications, Billing & plan and Config; then the account, with light or dark and signing out. Each page keeps its address and has the way back above it. What `/settings` was is at `/settings/general`.
+- **The way there where it is needed:** Connect storage on Home and Photos while there is none, Import beside Upload, Invite and Share an album in Sharing.
+- **The workspace switcher** is there only for somebody who is in more than one.
+- **The command palette** finds every page, and none that the edge refuses.
+- From home: uploading and finding a photo take one press, connecting storage, inviting and sharing an album two, before one says which album. `menu.test.mjs` counts them, on a desktop and a phone.
 
 ## 6. The rest
 Settings, billing, account and security, `/share`, `/join`, the Immich authorize page, error and not-found pages. Their behaviour stays. An invitation, and a shared link that asks for a password or no longer works, stand in the same wall as signing in; shared photos themselves do not, so that nobody takes ours for theirs. Baseline words that do not fit a family ("Organization", "control plane") are replaced where the Solo profile shows them. Billing keeps its plans and prices as they are.

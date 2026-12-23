@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Images } from "lucide-react";
 import type { PhotoAsset } from "@saas/contracts/photos";
@@ -19,6 +20,7 @@ import { LookingAt } from "@/components/photos/vault";
 import { UnlockNotice } from "@/components/photos/unlock";
 import { useUpload } from "@/components/photos/uploads";
 import { useFreshPhotos } from "@/components/photos/use-fresh-photos";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useSession } from "@/lib/session";
@@ -91,6 +93,11 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
         title="Photos"
       >
         {filter}
+        {!noStorage && !onlySee && (
+          <Button asChild variant="outline">
+            <Link href={`/orgs/${slug}/import`}>Import</Link>
+          </Button>
+        )}
         {!noStorage && !onlySee && upload.button}
       </PhotosHead>
       {!partnerId && <UnfinishedUploads orgId={orgId} />}
@@ -113,7 +120,7 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
             <EmptyState icon={Images} title="No photos here yet" />
           ) : noStorage ? (
             manage ? (
-              <EmptyState icon={Images} title="First, connect your storage" primaryAction={{ label: "Add storage", href: `/orgs/${slug}/storage/new` }} />
+              <EmptyState icon={Images} title="First, connect your storage" primaryAction={{ label: "Connect storage", href: `/orgs/${slug}/storage/new` }} />
             ) : (
               <EmptyState icon={Images} title="No storage yet" description="Ask an owner or admin." />
             )

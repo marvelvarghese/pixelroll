@@ -3,44 +3,22 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2, FolderHeart, FolderKanban, Gauge, HardDrive, House, Images, Search, Settings, User2, type LucideIcon } from "lucide-react";
+import { Building2, User2 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { buildNavSections, isLinkActive } from "./nav-items";
+import { NAV_ICONS } from "./sidebar";
 import { useNavSlug } from "./use-nav-slug";
-import { SOLO_MODE } from "@/lib/solo-mode";
-import { isLinkActive } from "./nav-items";
-
-interface Tab {
-  href: string;
-  label: string;
-  icon: LucideIcon;
-}
 
 /**
- * Mobile bottom tab bar (`md:hidden`) for the primary product destinations —
- * the single biggest "native-app feel" upgrade. Thumb-reachable, fixed to the
- * bottom edge with home-indicator safe-area padding. The hamburger drawer still
- * owns the full/contextual nav (org switching, settings sub-pages, account).
+ * The menu on a phone: the same places as beside the page on a wide window, in
+ * reach of a thumb. There is no other one; the rest is behind the person in the
+ * top bar.
  */
 export function BottomTabs() {
   const pathname = usePathname();
   const orgSlug = useNavSlug();
-
-  // Solo suppresses projects and usage (metering) at the edge: no tabs for them.
-  const tabs: Tab[] = orgSlug
-    ? SOLO_MODE
-      ? [
-          { href: `/orgs/${orgSlug}/home`, label: "Home", icon: House },
-          { href: `/orgs/${orgSlug}/photos`, label: "Photos", icon: Images },
-          { href: `/orgs/${orgSlug}/albums`, label: "Albums", icon: FolderHeart },
-          { href: `/orgs/${orgSlug}/search`, label: "Search", icon: Search },
-          { href: `/orgs/${orgSlug}/storage`, label: "Storage", icon: HardDrive },
-        ]
-      : [
-          { href: "/orgs", label: "Orgs", icon: Building2 },
-          { href: `/orgs/${orgSlug}/projects`, label: "Projects", icon: FolderKanban },
-          { href: `/orgs/${orgSlug}/usage`, label: "Usage", icon: Gauge },
-          { href: `/orgs/${orgSlug}/settings`, label: "Settings", icon: Settings },
-        ]
+  const tabs = orgSlug
+    ? buildNavSections({ orgSlug })[0]!.links.map((l) => ({ ...l, icon: NAV_ICONS[l.icon]! }))
     : [
         { href: "/orgs", label: "Organizations", icon: Building2 },
         { href: "/account", label: "Account", icon: User2 },

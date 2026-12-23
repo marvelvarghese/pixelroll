@@ -12,7 +12,6 @@ import { useOrgBySlug } from "@/lib/use-org";
 import { readLastOrgSlug, clearLastOrgSlug } from "@/lib/last-org";
 import { SOLO_MODE } from "@/lib/solo-mode";
 import { buildBreadcrumbs } from "./breadcrumbs";
-import { buildSettingsNav, flattenSettingsNav } from "./settings-nav";
 import { AlertTriangle, ChevronRight } from "lucide-react";
 
 /**
@@ -92,9 +91,8 @@ function OrgBreadcrumbs({ orgSlug, orgName }: { orgSlug: string; orgName: string
   const pathname = usePathname();
   const crumbs = buildBreadcrumbs({ orgSlug, orgName, pathname });
   // A page of the first level is named by its heading, and the way home is beside it.
-  // One of the settings, or of the tabs of storage and photos, is marked in the list of them.
-  if (/\/(storage\/(health|policies|pools|transfers|agents)|photos\/(favourites|archive|locked|trash))$/.test(pathname)) return null;
-  if (crumbs.length <= 2 || (crumbs.length === 3 && crumbs[1]?.label === "Settings" && flattenSettingsNav(buildSettingsNav(orgSlug)).some((s) => s.href === pathname))) return null;
+  // One of the tabs of the photos is marked among them.
+  if (crumbs.length <= 2 || /\/photos\/(favourites|archive|locked|trash)$/.test(pathname)) return null;
 
   return (
     <nav aria-label="Breadcrumb">

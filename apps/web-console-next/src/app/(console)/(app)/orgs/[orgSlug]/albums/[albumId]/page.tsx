@@ -30,6 +30,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { useToast } from "@/components/ui/toast";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { useAsked } from "@/lib/use-asked";
 
 export default function Page() {
   const albumId = useParams<{ albumId: string }>()?.albumId ?? "";
@@ -57,7 +58,8 @@ function Shown({ orgId, slug, album }: { orgId: string; slug: string; album: Pho
   const router = useRouter();
   const qc = useQueryClient();
   const people = usePeople(orgId);
-  const [open, setOpen] = React.useState<"share" | "settings" | "delete" | "leave" | null>(null);
+  const asked = useAsked("share");
+  const [open, setOpen] = React.useState<"share" | "settings" | "delete" | "leave" | null>(asked && album.role === "owner" ? "share" : null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const { id, order, role } = album;
   const source = React.useMemo(() => new ListSource({ page: (cursor) => client.albums.assets(orgId, id, cursor), keep: (a) => !a.trashedAt && a.visibility !== "locked" }), [client, orgId, id, order]);

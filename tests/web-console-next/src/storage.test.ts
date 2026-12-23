@@ -1,6 +1,6 @@
 import type { StorageConnection, StorageConnectionDetail, StorageHealth, StorageProviderManifest } from "@saas/contracts/photos";
 import type { Rebalance, ScrubRun } from "@saas/contracts/placement";
-import { drainBlocker, drainOf, fileLimit, findOptions, inFilter, poolProblems, poolSpace, erasedText, rebalanceText, removedText, removeText, roleChange, safetyOf, scrubText, storageOptions, waitingBy } from "@web-console-next/components/photos/storage";
+import { drainBlocker, drainOf, fileLimit, findOptions, inFilter, poolProblems, poolSpace, erasedText, rebalanceText, removedText, removeText, roleChange, safetyOf, scrubText, standOf, storageOptions, waitingBy } from "@web-console-next/components/photos/storage";
 import { canManage, loadProblem } from "@web-console-next/components/photos/problems";
 
 const con = (over: Partial<StorageConnection> = {}) => ({ id: "a", label: "A", role: "primary", state: "active", mode: "rw", capBytes: null, quotaUsed: null, quotaTotal: null, usedBytes: null, ...over }) as StorageConnection;
@@ -130,4 +130,35 @@ it("says the largest file a service takes only where the server gives one", () =
   expect(limit(webdav, "nextcloud")).toBeNull();
   expect(limit({ presets: [], maxFileBytes: 2 * 1024 ** 3 }, null)).toBe("Takes files of up to 2 GB.");
   expect(limit({ presets: [] }, null)).toBeNull();
+});
+
+describe("the line about storage in the menu", () => {
+  const con = (over: object = {}) => ({ id: "c", role: "primary", state: "active", breaker: "closed", breakerReason: null, nearlyFull: false, ...over }) as unknown as StorageConnection;
+  const two = [con(), con({ id: "d", role: "backup" })];
+  const h = (replicas: object = {}, byReason: object = {}) => ({ replicas: { lost: 0, lastCopy: 0, underReplicated: 0, ...replicas }, repairs: { waiting: 0, byReason } });
+
+  it("says that all is safe, and how many copies there are where one number holds for every photo", () => {
+    expect(standOf(h(), two, [])).toEqual({ text: "All safe, 2 copies", tone: "quiet" });
+    expect(standOf(h(), [...two, con({ id: "e", role: "backup" }), con({ id: "f", role: "spare" })], []).text).toBe("All safe, 3 copies");
+    // A policy may want another number for some photos; and one that could not be read may too.
+    expect(standOf(h(), two, [{ id: "plc" }] as never).text).toBe("All safe");
+    expect(standOf(h(), two, null).text).toBe("All safe");
+  });
+
+  it("never says safe when it could not find out", () => {
+    expect(standOf(null, two, []).text).toBe("Could not be checked");
+    expect(standOf({ replicas: null, repairs: null }, two, []).text).toBe("Could not be checked");
+    expect(standOf(h(), null, []).text).toBe("Could not be checked");
+  });
+
+  it("asks for a person only where one can do something", () => {
+    expect(standOf(h({ lost: 1 }), two, [])).toEqual({ text: "Storage needs you", tone: "bad" });
+    expect(standOf(h({ lastCopy: 1 }), two, []).tone).toBe("bad");
+    expect(standOf(h({ underReplicated: 3 }, { connections_full: 3 }), two, []).text).toBe("Storage needs you");
+    expect(standOf(h({ underReplicated: 3 }, { copy_wanted: 3 }), two, [])).toEqual({ text: "Making copies", tone: "quiet" });
+    expect(standOf(h(), [con(), con({ role: "backup", breaker: "open", breakerReason: "auth" })], []).text).toBe("Storage needs you");
+    expect(standOf(h(), [con(), con({ role: "backup", nearlyFull: true })], []).text).toBe("Storage needs you");
+    expect(standOf(h(), [con()], []).text).toBe("One copy each");
+    expect(standOf(h(), [con({ state: "removed" })], []).text).toBe("No storage yet");
+  });
 });

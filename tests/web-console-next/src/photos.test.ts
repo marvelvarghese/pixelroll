@@ -23,7 +23,7 @@ import {
   readConnectReturn,
   totalPhotos,
 } from "@web-console-next/components/photos/photos";
-import { buildNavSections } from "@web-console-next/components/shell/nav-items";
+import { buildNavSections, settingsPlaces } from "@web-console-next/components/shell/nav-items";
 import type { ConnectionProbe, ConnectionProbeReport, StorageConnection, StorageProviderManifest, StorageTransfer } from "@saas/contracts/photos";
 
 const conn = (role: StorageConnection["role"], state: StorageConnection["state"] = "active") => ({ role, state }) as StorageConnection;
@@ -68,11 +68,12 @@ describe("photos page helpers", () => {
 });
 
 describe("Photos in the sidebar", () => {
-  it.each([true, false])("leads with home and Photos, then what keeps them (solo: %s)", (solo: boolean) => {
+  it.each([true, false])("leads with home and Photos, then albums and sharing (solo: %s)", (solo: boolean) => {
     const s = buildNavSections({ orgSlug: "acme" }, solo);
     expect(s[0]!.id).toBe("photos");
-    expect(s[0]!.links.slice(0, 2).map((l) => l.href)).toEqual(["/orgs/acme/home", "/orgs/acme/photos"]);
-    expect(s[1]!.links.map((l) => l.href)).toEqual(["/orgs/acme/people", "/orgs/acme/libraries", "/orgs/acme/import", "/orgs/acme/storage", "/orgs/acme/ai", "/orgs/acme/apps"]);
+    expect(s[0]!.links.map((l) => l.href)).toEqual(["/orgs/acme/home", "/orgs/acme/photos", "/orgs/acme/albums", "/orgs/acme/sharing"]);
+    const { first, more } = settingsPlaces("acme", solo);
+    expect([...first, ...more].slice(0, 6).map((l) => l.href)).toEqual(["/orgs/acme/storage", "/orgs/acme/people", "/orgs/acme/import", "/orgs/acme/libraries", "/orgs/acme/ai", "/orgs/acme/apps"]);
   });
 });
 

@@ -39,7 +39,8 @@ test("uploads go on while one looks elsewhere, and show up in the timeline by th
   await panel.getByRole("button", { name: "Show the files" }).click();
   await settle(page);
   assert.deepEqual(await faults(page), []);
-  await page.getByRole("link", { name: "People" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: "People" }).click();
   await page.getByRole("heading", { name: "People", level: 1 }).waitFor();
   await panel.getByText("12 photos uploaded").waitFor();
   assert.equal((await call("GET", "/photos/statistics")).timeline.total, before + 12);

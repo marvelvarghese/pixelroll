@@ -360,8 +360,10 @@ test("a library whose answer was lost is found again, and not made twice", async
 test("pictures are gone from the page's memory once its person has left the photos or signed out", async () => {
   const leave = (page) => page.evaluate(() => window.next.router.push("/join"));
   const signOut = async (page) => {
-    await page.getByRole("button", { name: /asha@example\.com/ }).click();
-    await page.getByRole("menuitem", { name: "Logout" }).click();
+    // From the photos themselves, not by way of another page.
+    await page.keyboard.press("Control+k");
+    await page.getByRole("combobox").fill("log");
+    await page.getByRole("option", { name: "Logout" }).click();
   };
   for (const [go, to] of [[leave, /\/join/], [signOut, /\/login/]]) {
     const page = await open(browser);

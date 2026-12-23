@@ -85,3 +85,12 @@ describe("buildBreadcrumbs (Solo)", () => {
     expect(crumbs[0]).toEqual({ label: "Acme Inc", href: "/orgs/acme/home" });
   });
 });
+
+it("leads back to the settings from what is reached through them (Solo)", () => {
+  const labels = (p: string) => buildBreadcrumbs({ orgSlug: "acme", orgName: "Acme Inc", pathname: `/orgs/acme/${p}`, soloMode: true }).map((c) => c.label);
+  expect(labels("storage")).toEqual(["Acme Inc", "Settings", "Storage"]);
+  expect(labels("storage/health")).toEqual(["Acme Inc", "Settings", "Storage", "Health"]);
+  expect(labels("immich/ims_1")).toEqual(["Acme Inc", "Settings", "Apps", "Immich servers", "Server"]);
+  expect(labels("settings/billing")).toEqual(["Acme Inc", "Settings", "Billing & plan"]);
+  expect(labels("albums/alb_1")).toEqual(["Acme Inc", "Albums", "Album"]);
+});

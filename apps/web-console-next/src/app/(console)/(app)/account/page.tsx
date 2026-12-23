@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AccountTabs } from "@/components/account/account-tabs";
+import { AccountCrumbs, AccountTabs } from "@/components/account/account-tabs";
 import { useQueryClient } from "@tanstack/react-query";
 import { wrap } from "@/lib/api";
 import { useApiQuery, qk } from "@/lib/query";
@@ -77,6 +77,7 @@ export default function AccountPage() {
 
   return (
     <div className="space-y-5">
+      <AccountCrumbs />
       <PageHeader title="Account" />
 
       <AccountTabs active="profile" />

@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useAsked } from "@/lib/use-asked";
 import { useQueryClient } from "@tanstack/react-query";
 import { Mail, UserPlus } from "lucide-react";
 import type { MemberSharing, PublicInvitation, PublicMember, PublicOrganization } from "@saas/contracts/membership";
@@ -35,7 +36,8 @@ export default function Page() {
 
 function PeoplePage({ org, slug }: { org: PublicOrganization; slug: string }) {
   const mine = roleFrom(org.role);
-  const [inviting, setInviting] = React.useState(false);
+  const asked = useAsked("invite");
+  const [inviting, setInviting] = React.useState(asked && roleFrom(org.role) !== "member");
   const manages = mine !== "member";
   return (
     <div className="space-y-6">

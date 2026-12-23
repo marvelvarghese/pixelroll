@@ -29,7 +29,7 @@ test("a person signs in to Google Drive, makes it a backup, and sees its space a
   await page.getByLabel("Yes, as a backup").check();
   await page.getByRole("button", { name: "Add Google Drive" }).click();
   await page.getByRole("heading", { level: 1, name: "Google Drive" }).waitFor();
-  await page.getByText("asha@example.com").waitFor();
+  await page.getByText(/^Google Drive · asha@example\.com/).waitFor();
   await page.getByText("Healthy").waitFor();
   await page.getByRole("button", { name: "Check now" }).click();
   await page.getByText(/Google Drive works and answered in/).waitFor();

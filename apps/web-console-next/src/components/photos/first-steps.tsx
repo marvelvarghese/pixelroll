@@ -9,7 +9,7 @@ import { appConfig } from "@/lib/app-config";
 import type { Step, StepId } from "./home";
 
 const STEPS: Record<StepId, { icon: LucideIcon; title: string; action: string; path: string }> = {
-  storage: { icon: HardDrive, title: "Storage", action: "Choose storage", path: "storage/new" },
+  storage: { icon: HardDrive, title: "Storage", action: "Connect storage", path: "storage/new" },
   photos: { icon: ImagePlus, title: "Photos", action: "Add photos", path: "photos" },
   phone: { icon: Smartphone, title: "Phone", action: "Show me how", path: "immich" },
 };

@@ -52,11 +52,14 @@ const SEGMENT_LABELS: Record<string, string> = {
   libraries: "Libraries",
   import: "Import",
   apps: "Apps",
+  general: "General",
   immich: "Immich servers",
   health: "Health",
   pools: "Pools",
   agents: "Agents",
 };
+
+const BEHIND_SETTINGS = new Set(["storage", "people", "import", "libraries", "ai", "apps", "immich"]);
 
 /** What a page about one thing is called, where its id says nothing to a person; the page has its name. */
 const ID_LABELS: Record<string, string> = { storage: "Connection", policies: "Policy", libraries: "Library", import: "One import", immich: "Server", albums: "Album", memories: "One day" };
@@ -97,6 +100,9 @@ export function buildBreadcrumbs(args: {
   }
 
   const rest = pathname.slice(base.length).split("/").filter(Boolean);
+  // What is reached through the settings says so; Immich servers are among the apps.
+  if (soloMode && BEHIND_SETTINGS.has(rest[0] ?? "")) crumbs.push({ label: "Settings", href: `${base}/settings` });
+  if (soloMode && rest[0] === "immich") crumbs.push({ label: "Apps", href: `${base}/apps` });
   let href = base;
   for (let i = 0; i < rest.length; i++) {
     const segment = rest[i]!;

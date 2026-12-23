@@ -2,7 +2,7 @@
 // in words. No React, so tests/web-console-next can hold them to it.
 
 import type { StorageConnection, StorageConnectionDetail, StorageHealth, StorageProviderManifest, StorageTransfer } from "@saas/contracts/photos";
-import type { DrainProgress, PlacementStrategy, Rebalance, RepairReason, ScrubRun, StoragePool } from "@saas/contracts/placement";
+import type { DrainProgress, PlacementStrategy, Rebalance, RepairReason, ScrubRun, StoragePolicy, StoragePool } from "@saas/contracts/placement";
 import { formatBytes, limitBytes } from "./photos";
 import type { SectionTab } from "./tabs";
 
@@ -44,6 +44,29 @@ export function safetyOf(h: Pick<StorageHealth, "replicas">, connections: Storag
   const keepers = connections?.filter((c) => c.role !== "spare" && (c.state === "active" || c.state === "paused"));
   if (keepers && keepers.length > 0 && !keepers.some((c) => c.role === "backup")) return { ...base, tone: "warning", text: "Every photo has only one copy. Add a backup." };
   return { ...base, tone: "success", text: "Every photo has the copies it should have." };
+}
+
+/** How the photos are kept, for the line in the menu that is there on every page. */
+export interface Stand {
+  text: string;
+  /** Only what a person has to do something about is not quiet. */
+  tone: "quiet" | "warn" | "bad";
+}
+/** null: it could not be read, which is never taken for safe. */
+export function standOf(h: Pick<StorageHealth, "replicas" | "repairs"> | null, connections: StorageConnection[] | null, policies: StoragePolicy[] | null): Stand {
+  const used = connections?.filter((c) => c.state !== "removed");
+  if (used?.length === 0) return { text: "No storage yet", tone: "warn" };
+  if (!h?.replicas || !used) return { text: "Could not be checked", tone: "quiet" };
+  const safety = safetyOf(h as StorageHealth, used);
+  if (safety.lost > 0 || safety.lastCopy > 0) return { text: "Storage needs you", tone: "bad" };
+  const waits = Object.keys(h.repairs?.byReason ?? {}) as RepairReason[];
+  const asks = waits.some((r) => (h.repairs!.byReason[r] ?? 0) > 0 && REPAIR_REASONS[r]?.needsYou);
+  if (asks || used.some((c) => (c.breaker !== "closed" && c.breakerReason === "auth") || (c.nearlyFull && c.state === "active"))) return { text: "Storage needs you", tone: "warn" };
+  if (safety.missing > 0) return { text: "Making copies", tone: "quiet" };
+  if (safety.tone !== "success") return { text: "One copy each", tone: "warn" };
+  // One main copy, and one on each backup. A policy may want another number, and for some photos only: then none is said.
+  const copies = 1 + used.filter((c) => c.role === "backup" && c.state === "active").length;
+  return { text: policies?.length === 0 && copies > 1 ? `All safe, ${copies} copies` : "All safe", tone: "quiet" };
 }
 
 /** Why photos wait for a copy, and what a person can do about it, most pressing first. */

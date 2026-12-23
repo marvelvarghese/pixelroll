@@ -139,7 +139,7 @@ export function HomePage({ org, slug }: { org: PublicOrganization; slug: string 
 }
 
 const LEFT = {
-  storage: { icon: HardDrive, title: "No storage is connected", action: "Choose storage", path: "storage/new" },
+  storage: { icon: HardDrive, title: "No storage is connected", action: "Connect storage", path: "storage/new" },
   photos: { icon: ImagePlus, title: "No photos yet", action: "Add photos", path: "photos" },
   phone: { icon: Smartphone, title: "No phone is connected", action: "Show me how", path: "immich" },
 } as const;

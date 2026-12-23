@@ -78,7 +78,7 @@ test("somebody new signs up, connects storage, and adds their first photo", asyn
   // Photos wait for storage, and say so.
   assert.equal(await page.getByRole("button", { name: "Add photos" }).count(), 0);
   assert.equal(await page.getByText("After storage").count(), 2);
-  await page.getByRole("link", { name: "Choose storage" }).click();
+  await page.getByRole("link", { name: "Connect storage" }).click();
   await page.getByRole("link", { name: "Google Drive", exact: true }).click();
   await page.getByRole("button", { name: "Sign in to Google Drive" }).click();
   await page.getByRole("button", { name: "Add Google Drive" }).click();
@@ -97,7 +97,7 @@ test("the first steps can be skipped, stay skipped, and be shown again", async (
   const page = await open(browser, { who: null, viewport: PHONE });
   await page.goto(`${CONSOLE}/login?new`);
   await signUp(page, `skip${Date.now()}@example.com`);
-  const choose = page.getByRole("link", { name: "Choose storage" });
+  const choose = page.getByRole("link", { name: "Connect storage" });
   await choose.waitFor();
   await page.getByRole("button", { name: "Skip all" }).click();
   await choose.waitFor({ state: "detached" });

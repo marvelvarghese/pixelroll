@@ -207,17 +207,13 @@ test("a full plan says so in plain words", async () => {
 });
 
 test("every way to sign out ends the session on the server too", async () => {
-  const menu = (trigger) => async (page) => {
-    await page.getByRole("button", { name: trigger }).click();
-    await page.getByRole("menuitem", { name: "Logout" }).click();
+  const out = async (page) => {
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out" }).click();
   };
   const ways = {
-    "account menu in the sidebar": [`${AT}/photos`, DESKTOP, menu(/asha@example\.com/)],
-    "account menu on a phone": [`${AT}/photos`, PHONE, menu("Account menu")],
-    "navigation on a phone": [`${AT}/photos`, PHONE, async (page) => {
-      await page.getByRole("button", { name: /navigation|menu/i }).first().click();
-      await page.getByRole("dialog").getByRole("button", { name: "Logout" }).click();
-    }],
+    "settings, behind the menu": [`${AT}/photos`, DESKTOP, out],
+    "settings, on a phone": [`${AT}/photos`, PHONE, out],
     "command palette": [`${AT}/photos`, DESKTOP, async (page) => {
       await page.keyboard.press("Control+k");
       await page.getByRole("combobox").fill("log");
@@ -250,7 +246,7 @@ test("signing out in one tab signs the others out", async () => {
   const other = await page.context().newPage();
   await other.goto(`${AT}/people`);
   await settle(other);
-  await other.getByRole("button", { name: /asha@example\.com/ }).click();
-  await other.getByRole("menuitem", { name: "Logout" }).click();
+  await other.getByRole("navigation", { name: "Storage and settings" }).getByRole("link", { name: "Settings" }).click();
+  await other.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/login/);
 });

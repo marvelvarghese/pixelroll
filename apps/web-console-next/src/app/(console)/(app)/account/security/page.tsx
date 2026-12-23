@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import { AccountTabs } from "@/components/account/account-tabs";
+import { AccountCrumbs, AccountTabs } from "@/components/account/account-tabs";
 import {
   appendSecurityPage,
   EMPTY_SECURITY_EVENTS,
@@ -71,6 +71,7 @@ export default function AccountSecurityPage() {
 
   return (
     <div className="space-y-5">
+      <AccountCrumbs />
       <PageHeader title="Account" />
 
       <AccountTabs active="security" />
