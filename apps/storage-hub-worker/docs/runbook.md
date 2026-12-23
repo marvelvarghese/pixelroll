@@ -30,7 +30,7 @@ Such a bucket keeps every version of a file. What PixelRoll deletes there is onl
 
 ## A lock was set by mistake
 
-`governance`: an account with `s3:BypassGovernanceRetention` can delete the file in the provider's own tools; PixelRoll never does. `compliance`: nobody can, until its date.
+`governance`: an account with `s3:BypassGovernanceRetention` can delete the file in the provider's own tools; PixelRoll never does. `compliance`: nobody can, until its date. That is why every change that puts more photos under such a lock answers `confirmation_required` until it is sent with `acceptCompliance: true`. To stop new ones, take the lock out of the policy's rules, or give the libraries another policy.
 
 ## A photo is to be kept as shards and stays whole
 

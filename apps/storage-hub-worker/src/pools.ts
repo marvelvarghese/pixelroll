@@ -12,7 +12,7 @@ import { STRATEGIES, type PolicyRules, type Strategy } from "./placement.js";
 // and how one is chosen among them. A connection can be in several.
 //
 //   GET|POST            …/storage/pools
-//   GET|PATCH|DELETE    …/storage/pools/{pol}   {name, strategy, connectionIds}
+//   GET|PATCH|DELETE    …/storage/pools/{pol}   {name, strategy, connectionIds, acceptCompliance?}
 //
 // Changing a pool moves nothing by itself. What a rule then still lacks is
 // copied; what it no longer names stays until a rebalance.
@@ -42,10 +42,14 @@ async function wire(env: Env, ctx: TenantContext, where: { id?: string } = {}): 
   }));
 }
 
-/** The policies whose rules name a pool. */
-async function usedBy(env: Env, ctx: TenantContext, poolId: string): Promise<{ id: string; name: string }[]> {
+/** The policies whose rules name a pool: for copies, for shards or to lock in. `locksForGood`: with a lock there that nobody can take off. */
+async function usedBy(env: Env, ctx: TenantContext, poolId: string): Promise<{ id: string; name: string; locksForGood: boolean }[]> {
   const rows = await controlScope(env, ctx).select<{ id: string; name: string; rules: string }>("storage_policy", {}, { columns: ["id", "name", "rules"] });
-  return rows.filter((r) => (JSON.parse(r.rules) as PolicyRules).rules.some((x) => x.copies.some((c) => c.pool === poolId))).map(({ id, name }) => ({ id, name }));
+  return rows.flatMap(({ id, name, rules: json }) => {
+    const { rules } = JSON.parse(json) as PolicyRules;
+    if (!rules.some((x) => x.copies.some((c) => c.pool === poolId) || x.erasure?.pool === poolId || x.lock?.pool === poolId)) return [];
+    return [{ id, name, locksForGood: rules.some((x) => x.lock?.pool === poolId && x.lock.mode === "compliance") }];
+  });
 }
 
 interface Input {
@@ -110,14 +114,23 @@ export async function handlePool(request: Request, env: Env, org: string, id: st
   const scope = controlScope(env, ctx);
   const subject = { kind: "storage_pool", id, label: pool.name };
   if (request.method === "DELETE") {
-    const policies = await usedBy(env, ctx, id);
+    const policies = (await usedBy(env, ctx, id)).map((p) => ({ id: p.id, name: p.name }));
     if (policies.length) return errorResponse("pool_in_use", `"${pool.name}" is named by ${policies.map((p) => `"${p.name}"`).join(", ")}`, 409, requestId, { policies });
     await scope.atomically([scope.deleteStatement("storage_pool_member", { pool_id: id }), scope.deleteStatement("storage_pool", { id })]);
     await audit(env, ctx, "storage.pool.removed", subject, `Storage pool "${pool.name}" removed`, { actor, requestId });
     return successResponse({ id, deleted: true }, requestId);
   }
-  const v = await read(env, ctx, await bodyOf(request), false);
+  const b = await bodyOf(request);
+  const v = await read(env, ctx, b, false);
   if ("fields" in v) return errorResponse("validation_failed", "Invalid pool", 400, requestId, { fields: v.fields });
+  // Where photos go decides which of them are locked, and in which bucket.
+  const elsewhere = (v.strategy !== undefined && v.strategy !== pool.strategy) || (v.connectionIds !== undefined && [...v.connectionIds].sort().join() !== [...pool.connectionIds].sort().join());
+  if (elsewhere && b.acceptCompliance !== true) {
+    const policies = (await usedBy(env, ctx, id)).filter((p) => p.locksForGood).map((p) => ({ id: p.id, name: p.name }));
+    if (policies.length) {
+      return errorResponse("confirmation_required", `${policies.map((p) => `"${p.name}"`).join(", ")} locks photos in "${pool.name}" so that nobody can delete them before their days are over, and this changes which photos and where. The storage has to be paid for until then. Send acceptCompliance: true if that is what you want`, 409, requestId, { policies });
+    }
+  }
   const patch = { ...(v.name === undefined ? {} : { name: v.name }), ...(v.strategy === undefined ? {} : { strategy: v.strategy }) };
   const statements = [
     ...(Object.keys(patch).length ? [scope.updateStatement("storage_pool", { id }, patch)] : []),

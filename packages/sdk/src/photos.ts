@@ -12,6 +12,7 @@ import type {
   PhotosJobs,
   PhotosLibrary,
   PhotosSetup,
+  UpdateLibraryInput,
   ConnectionFiles,
   CreateTransfersInput,
   StorageTransfer,
@@ -139,8 +140,8 @@ export class PhotosClient {
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/tenants/current` }, opts);
   }
 
-  /** PATCH …/photos/libraries/:lib, by its owner: its name, and which storage policy its photos follow (null: the workspace's default). */
-  updateLibrary(orgId: string, libraryId: string, patch: { name?: string; policyId?: string | null }, opts: RequestOptions = {}): Promise<PhotosLibrary> {
+  /** PATCH …/photos/libraries/:lib, by its owner: its name, and which storage policy its photos follow (null: the workspace's default). `acceptCompliance` where that policy locks for good. */
+  updateLibrary(orgId: string, libraryId: string, patch: UpdateLibraryInput, opts: RequestOptions = {}): Promise<PhotosLibrary> {
     return this.transport.request({ method: "PATCH", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}`, body: patch }, opts);
   }
 
