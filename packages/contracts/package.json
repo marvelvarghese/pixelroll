@@ -28,6 +28,7 @@
     "./photos": "./src/photos.ts",
     "./placement": "./src/placement.ts",
     "./photos-ai": "./src/photos-ai.ts",
+    "./photos-imports": "./src/photos-imports.ts",
     "./source": "./src/source.ts"
   },
   "scripts": {
