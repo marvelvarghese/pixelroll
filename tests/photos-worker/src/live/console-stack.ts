@@ -94,12 +94,12 @@ const drive = fakeDrive({ token: "ya29", limit: 15_000_000_000 });
 const toBuckets = globalThis.fetch;
 const slow = { ms: 0 };
 const theirs = googlePhotos();
-const immich = immichServer();
+const oldServer = immichServer();
 globalThis.fetch = (async (u: string, i?: RequestInit) => {
   const url = new URL(String(u));
   if (slow.ms) await new Promise((r) => setTimeout(r, slow.ms));
   if (url.host === "oauth2.googleapis.com") return Response.json({ access_token: "ya29", refresh_token: "1//x", expires_in: 3600, scope: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/photospicker.mediaitems.readonly openid email", id_token: `x.${Buffer.from(JSON.stringify({ email: "asha@example.com" })).toString("base64url")}.x` });
-  if (url.host === "immich.test") return immich.fetchFn(String(u), i);
+  if (url.host === "immich.test") return oldServer.fetchFn(String(u), i);
   const photos = await google(theirs, String(u), i);
   if (photos) return photos;
   if (url.host.endsWith("googleapis.com")) {
@@ -216,8 +216,8 @@ async function elsewhere(): Promise<void> {
   const year = "Takeout/Google Photos/Photos from 2016";
   put("Google/takeout-001.zip", zipOf([{ name: `${year}/Pier.jpg`, body: await drawn(310) }, { name: `${year}/Pier.jpg.supplemental-metadata.json`, body: side({ title: "Pier.jpg", description: "Before the storm" }, at(310).getTime()) }, { name: "Takeout/Google Photos/By the sea/metadata.json", body: JSON.stringify({ title: "By the sea" }) }, { name: "Takeout/Google Photos/By the sea/Gulls.jpg", body: await drawn(311) }]));
   put("Google/takeout-002.zip", new Uint8Array(5000));
-  for (let n = 320; n < 324; n++) immich.add({ n, name: `Immich ${n}.jpg`, body: await drawn(n), favourite: n === 320, taken: at(n).toISOString() });
-  immich.albums.push({ n: 330, name: "From the old server", of: [320, 321] });
+  for (let n = 320; n < 324; n++) oldServer.add({ n, name: `Immich ${n}.jpg`, body: await drawn(n), favourite: n === 320, taken: at(n).toISOString() });
+  oldServer.albums.push({ n: 330, name: "From the old server", of: [320, 321] });
   theirs.items.push({ id: "g1", name: "Chosen.jpg", body: await drawn(340), created: at(340).toISOString() });
 }
 
@@ -268,7 +268,7 @@ const acts: Record<string, (b: Record<string, string>) => unknown> = {
   /** In Google Photos somebody has chosen. */
   chose: () => void (theirs.chosen = true),
   /** The other Immich server takes no key any more, or this one. */
-  immichKey: (b) => void (immich.state.key = b.key!),
+  immichKey: (b) => void (oldServer.state.key = b.key!),
   slow: (b) => void (slow.ms = Number(b.ms)),
   state: async () => ({ connections, ids, libraryId: w.libraryId, orgId: ORG, drive: drive.files.size }),
 };
