@@ -60,6 +60,14 @@ export interface PhotosTenant {
   createdAt: string;
 }
 
+/** POST …/photos/tenants and GET …/photos/tenants/current. */
+export interface PhotosSetup {
+  tenant: PhotosTenant;
+  libraries: PhotosLibrary[];
+  /** Whether a library can become encrypted here; otherwise that answers `feature_off`. Missing: no. Libraries that are encrypted work either way. */
+  encryptedLibraries?: boolean;
+}
+
 export interface PhotosLibrary {
   id: string;
   tenantId: string;

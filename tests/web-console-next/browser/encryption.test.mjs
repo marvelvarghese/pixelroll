@@ -358,26 +358,31 @@ test("a library whose answer was lost is found again, and not made twice", async
 });
 
 test("pictures are gone from the page's memory once its person has left the photos or signed out", async () => {
-  for (const leave of [(page) => page.evaluate(() => window.next.router.push("/join")), (page) => page.evaluate(() => {
-    // As another tab signs out, without the page load that follows: that alone would hide what is asked here.
-    window.next.router.push("/join");
-    localStorage.removeItem("pixelroll.next.token");
-    window.dispatchEvent(new StorageEvent("storage", { key: "pixelroll.next.token" }));
-  })]) {
+  const leave = (page) => page.evaluate(() => window.next.router.push("/join"));
+  const signOut = async (page) => {
+    await page.getByRole("button", { name: /asha@example\.com/ }).click();
+    await page.getByRole("menuitem", { name: "Logout" }).click();
+  };
+  for (const [go, to] of [[leave, /\/join/], [signOut, /\/login/]]) {
     const page = await open(browser);
+    // Signing out loads the page again, which alone would hide what is asked here: so it is noted when each goes.
+    await page.context().addInitScript(() => {
+      const real = URL.revokeObjectURL.bind(URL);
+      URL.revokeObjectURL = (u) => {
+        sessionStorage.setItem("revoked", `${sessionStorage.getItem("revoked") ?? ""} ${u}`);
+        real(u);
+      };
+    });
     await page.goto(`${AT}/photos`);
     const picture = page.locator("[data-photo^=ast_] img").first();
     await picture.waitFor();
     const url = await picture.getAttribute("src");
-    const readable = () => page.evaluate((u) => fetch(u).then(() => true, () => false), url);
+    const revoked = () => page.evaluate(() => sessionStorage.getItem("revoked") ?? "");
     assert.match(url, /^blob:/);
-    assert.equal(await readable(), true);
-    await page.evaluate(() => (window.same = true));
-    await leave(page);
-    await page.waitForURL(/\/join/);
-    await page.waitForTimeout(300);
-    assert.equal(await page.evaluate(() => window.same), true, "the page was not loaded again");
-    assert.equal(await readable(), false);
+    assert.equal((await revoked()).includes(url), false);
+    await go(page);
+    await page.waitForURL(to);
+    assert.ok((await revoked()).includes(url), String(to));
     await page.context().close();
   }
 });

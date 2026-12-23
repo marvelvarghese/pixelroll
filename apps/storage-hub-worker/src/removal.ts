@@ -92,7 +92,7 @@ async function standing(env: Env, ctx: TenantContext, layout: Layout, id: string
   };
   for (const r of copies) await check(r, copies.length === 1);
   // The others did not answer, or are bad: the photo would rest on this one, as if it were the only one.
-  const alone = good.length === 1 && !good[0]!.read ? good.pop() : undefined;
+  const alone = good.length === 1 && good.length >= e.wanted && !good[0]!.read ? good.pop() : undefined;
   if (alone) await check(alone.r, true);
   if (good.length >= e.wanted) return "ok";
   return changed || !silent ? "copies_missing" : "unreachable";

@@ -25,6 +25,7 @@ const text = (b: Uint8Array) => new TextDecoder("latin1").decode(b);
 /** A workspace with two buckets, and people with the real SDK against the real Worker. */
 async function world() {
   const w = await placementWorld();
+  w.env.ENCRYPTED_LIBRARIES = "true";
   const cons = [await w.bucket("a", "primary"), await w.bucket("b", "backup")];
   const sent: { url: string; body: string; headers: string }[] = [];
   const sdk = (who = "usr_owner") =>
@@ -551,4 +552,62 @@ it("the recovery key and the files are enough, also for photos kept in pieces, a
   } finally {
     rmSync(dir, { recursive: true });
   }
+});
+
+describe("the switch for making encrypted libraries", () => {
+  const body = async (key: LibraryKey, more: Record<string, unknown> = {}) => JSON.stringify({ ...(await key.wrap(WORDS)), recoveryKeySaved: true, ...more });
+  const kept = async (w: Awaited<ReturnType<typeof world>>) => (await (w.env.DB_CONTROL as D1Database).prepare("SELECT library_id, withdrawn_at FROM photos_library_encryption").all()).results;
+
+  it.each([undefined, "", "false", "1", "TRUE", " true"])("set to %j, none can be made, nothing is written and the app can know", async (value) => {
+    const w = await world();
+    if (value === undefined) delete w.env.ENCRYPTED_LIBRARIES;
+    else w.env.ENCRYPTED_LIBRARIES = value;
+    const key = await newLibraryKey();
+    const before = (await w.mine.current(ORG)).libraries;
+    expect(await errorCode(await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: await body(key) }))).toEqual([409, "feature_off"]);
+    expect(await errorCode(await w.photos("/libraries", { method: "POST", body: JSON.stringify({ name: "Private", encryption: await key.wrap(WORDS), recoveryKeySaved: true }) }))).toEqual([409, "feature_off"]);
+    expect(await kept(w)).toEqual([]);
+    expect(await w.mine.current(ORG)).toMatchObject({ libraries: before, encryptedLibraries: false });
+    expect((await w.mine.setup(ORG)).encryptedLibraries).toBe(false);
+    // Any other library can.
+    expect(await w.mine.createLibrary(ORG, { name: "Second" })).toMatchObject({ name: "Second", encryption: null });
+  });
+
+  it("on, they can be made, and the app can know", async () => {
+    const w = await world();
+    expect([(await w.mine.current(ORG)).encryptedLibraries, (await w.mine.setup(ORG)).encryptedLibraries]).toEqual([true, true]);
+    expect((await w.library()).lib.encryption).not.toBeNull();
+    expect((await w.photos(`/libraries/${w.libraryId}/encryption`, { method: "PUT", body: await body(await newLibraryKey()) })).status).toBe(201);
+  });
+
+  it("switched off later, a library that is encrypted is opened, added to, read and given a new passphrase as before", async () => {
+    const w = await world();
+    const { key, lib } = await w.library();
+    delete w.env.ENCRYPTED_LIBRARIES;
+    expect((await openWithPassphrase(await w.mine.libraryEncryption(ORG, lib.id), WORDS)).keyId).toBe(key.keyId);
+    const { asset } = await w.mine.uploadEncrypted(ORG, lib.id, key, photo(), { filename: "a.jpg", stills: [still("thumbnail")] });
+    expect(await w.mine.encryptedFile(ORG, key, await w.mine.asset(ORG, asset.id), "original")).toEqual(new Uint8Array(await photo().arrayBuffer()));
+    expect(await errorCode(await w.photos(`/libraries/${lib.id}/assets`, { method: "POST", body: JPEG, headers: { "content-type": "image/jpeg" } }))).toEqual([400, "encryption_required"]);
+    await w.mine.setLibraryEncryption(ORG, lib.id, await key.wrap("another passphrase entirely"));
+    expect((await openWithPassphrase(await w.mine.libraryEncryption(ORG, lib.id), "another passphrase entirely")).keyId).toBe(key.keyId);
+    expect((await w.mine.current(ORG)).libraries.find((l) => l.id === lib.id)!.encryption).toEqual({ keyId: key.keyId });
+  });
+
+  it("off, a library whose key was set aside does not become encrypted again, unless an encrypted photo there needs the key", async () => {
+    const w = await world();
+    const { key, lib } = await w.library();
+    const aside = () => (w.env.DB_CONTROL as D1Database).prepare("UPDATE photos_library_encryption SET withdrawn_at = 5 WHERE library_id = ?").bind(lib.id).run();
+    await aside();
+    delete w.env.ENCRYPTED_LIBRARIES;
+    const put = async () => w.photos(`/libraries/${lib.id}/encryption`, { method: "PUT", body: await body(key) });
+    expect(await errorCode(await put())).toEqual([409, "feature_off"]);
+    expect(await kept(w)).toEqual([{ library_id: lib.id, withdrawn_at: 5 }]);
+    w.env.ENCRYPTED_LIBRARIES = "true";
+    expect((await put()).status).toBe(201);
+    await w.mine.uploadEncrypted(ORG, lib.id, key, photo());
+    await aside();
+    delete w.env.ENCRYPTED_LIBRARIES;
+    await (await import("@photos-worker/encryption")).sweepUnencrypted(w.env as never);
+    expect(await kept(w)).toEqual([{ library_id: lib.id, withdrawn_at: null }]);
+  });
 });

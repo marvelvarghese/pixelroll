@@ -10,10 +10,10 @@
 
 import { readMetadata, type MediaMetadata } from "@saas/media";
 import { browserStills, decryptFile, encryptedSize, PhotoEncryptionError, readEncryptedHeader, type EncryptedUploadMeta, type LibraryKey, type PhotoPart } from "@saas/sdk";
-import type { PhotoAsset, PhotosLibrary } from "@saas/contracts/photos";
+import type { PhotoAsset, PhotosLibrary, PhotosSetup } from "@saas/contracts/photos";
 
 /** Whether new encrypted libraries can be made here. The server says so; an answer without it means no. */
-export const offersEncryption = (tenant: object | null): boolean => (tenant as { encryptedLibraries?: unknown } | null)?.encryptedLibraries === true;
+export const offersEncryption = (setup: Pick<PhotosSetup, "encryptedLibraries"> | null): boolean => setup?.encryptedLibraries === true;
 
 // Kept in the page as well: a browser that keeps nothing, or whose storage was
 // cleared meanwhile, does not make an encrypted library look like another.

@@ -49,7 +49,7 @@ const w = await placementWorld();
 const env = w.env;
 const platform = env.PLATFORM_DB as D1Database;
 // Off unless asked for, as on stage and prod.
-if (process.env.ENCRYPTED_LIBRARIES) (env as Record<string, unknown>).ENCRYPTED_LIBRARIES = process.env.ENCRYPTED_LIBRARIES;
+if (process.env.ENCRYPTED_LIBRARIES) env.ENCRYPTED_LIBRARIES = process.env.ENCRYPTED_LIBRARIES;
 for (const p of PEOPLE) {
   await platform.batch([
     platform.prepare("INSERT INTO identity_users (id, email, email_lower, display_name) VALUES (?, ?, ?, ?)").bind(p.id, p.email, p.email, p.name),

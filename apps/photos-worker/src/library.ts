@@ -1,4 +1,4 @@
-import type { LibraryMember, PhotoAssetDetail, PhotosLibrary, PhotosTenant, TimelineBucket } from "@saas/contracts/photos";
+import type { LibraryMember, PhotoAssetDetail, PhotosSetup, TimelineBucket } from "@saas/contracts/photos";
 import { isVideoType } from "@saas/media";
 import { encryptedOf, AssetQuery, controlScope, createTenant, ensureLibrary, leaveLibrary, newId, readableAssets, resolveTenant, viewerOf, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { isMember } from "./access.js";
@@ -12,7 +12,7 @@ import { badCursor, bodyOf, cursorAfter, iso, open, openLibrary, pageResponse, r
 import { serve } from "./serve.js";
 import { wakeKeeper } from "./storage-client.js";
 import { storeAsset } from "./store-asset.js";
-import { createLibrary } from "./encryption.js";
+import { createLibrary, mayEncrypt } from "./encryption.js";
 
 // The native photos API (design §2.1, PX-16): the workspace's tenant, a
 // person's libraries and who else is in them, uploads, a library's month
@@ -40,7 +40,7 @@ interface LibraryRow {
 }
 
 /** The tenant, and the libraries this person is a member of: at least their own, made on their first visit. */
-async function tenantView(env: Env, ctx: TenantContext): Promise<{ tenant: PhotosTenant; libraries: PhotosLibrary[] }> {
+async function tenantView(env: Env, ctx: TenantContext): Promise<PhotosSetup> {
   const now = Date.now();
   let viewer = await viewerOf(env, ctx);
   if (viewer.libraries.size === 0) {
@@ -54,6 +54,7 @@ async function tenantView(env: Env, ctx: TenantContext): Promise<{ tenant: Photo
   return {
     tenant: { id: ctx.tenantId, orgId: ctx.orgId, projectId: "default", createdAt: iso(now) },
     libraries: libs.sort((a, b) => mine(a) - mine(b)).map((l) => ({ id: l.id, tenantId: ctx.tenantId, name: l.name, policyId: l.policy_id, homeConnectionId: l.home_connection_id, role: viewer.libraries.get(l.id)!, encryption: encrypted.has(l.id) ? { keyId: encrypted.get(l.id)! } : null, createdAt: iso(l.created_at) })),
+    encryptedLibraries: mayEncrypt(env),
   };
 }
 

@@ -105,10 +105,10 @@ test("a new library is made, and encryption is not offered where the server does
   assert.equal(await page.getByRole("radio").count(), 0);
   assert.equal(await page.getByText(/encrypt/i).count(), 0);
   // Nor does the server take one from somebody who asks it directly.
-  const encryption = { v: 1, keyId: "0123456789abcdef", wrapped: "AAAA", salt: "AAAA", iterations: 600000, recovery: "AAAA" };
+  const encryption = { keyId: "0123456789abcdef", keyCheck: "0".repeat(32), kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 600_000, salt: Buffer.alloc(16).toString("base64") }, wrappedKey: Buffer.alloc(60).toString("base64") };
   const before = (await api("/photos/tenants/current")).libraries.length;
   const asked = await fetch(`${API}/v1/organizations/${ORG}/photos/libraries`, { method: "POST", headers: { authorization: "Bearer usr_owner", "content-type": "application/json" }, body: JSON.stringify({ name: "Papers", encryption, recoveryKeySaved: true }) });
-  assert.equal(asked.ok, false);
+  assert.deepEqual([asked.status, (await asked.json()).error.code], [409, "feature_off"]);
   assert.equal((await api("/photos/tenants/current")).libraries.length, before);
   await settle(page);
   assert.deepEqual(await faults(page), []);

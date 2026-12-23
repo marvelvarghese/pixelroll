@@ -22,5 +22,7 @@ export interface Env extends ShardEnv {
   INTEGRATIONS_WORKER?: Fetcher;
   /** AiRunner Durable Objects: AI jobs and call caps, one per tenant (PXI-3). */
   AI_RUNNER?: DurableObjectNamespace;
+  /** "true": people may make encrypted libraries. Anything else, or nothing: they may not (encryption.ts). */
+  ENCRYPTED_LIBRARIES?: string;
   ENVIRONMENT: string;
 }

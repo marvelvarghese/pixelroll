@@ -23,7 +23,7 @@ describe("whether photos may go into a library", () => {
 
 test("new encrypted libraries are offered only where the server says so in as many words", () => {
   expect(offersEncryption({ encryptedLibraries: true })).toBe(true);
-  for (const no of [null, {}, { encryptedLibraries: false }, { encryptedLibraries: "true" }]) expect(offersEncryption(no)).toBe(false);
+  for (const no of [null, {}, { encryptedLibraries: false }, { encryptedLibraries: "true" as never }]) expect(offersEncryption(no)).toBe(false);
 });
 
 describe("a photo's file", () => {
