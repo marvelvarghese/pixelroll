@@ -5,7 +5,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXA0: the spec | ✅ Shipped 2026-12-21, with the grand epic's PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXA1: pipeline at full breadth | ⏳ Built; the corpus on stage follows the deploy (below) | this PR |
+| PXA1: pipeline at full breadth | ⏳ Built; the corpus on stage follows the deploy (below) | [#56](https://github.com/marvelvarghese/pixelroll/pull/56) |
 | PXA2: albums, sharing and partners | | |
 | PXA3: library features | | |
 | PXA4: change feed and multi-device | | |
