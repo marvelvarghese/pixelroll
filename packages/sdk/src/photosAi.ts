@@ -1,0 +1,76 @@
+import type {
+  AiConnection,
+  AiLibrarySettings,
+  AiProviderManifest,
+  AiReindexRequest,
+  AiTask,
+  CreateAiConnectionRequest,
+  UpdateAiConnectionRequest,
+  UpdateAiLibraryRequest,
+} from "@saas/contracts/photos-ai";
+
+import type { RequestOptions, Transport } from "./transport.js";
+
+/**
+ * Photo AI (ai-integrations design §2): the models a workspace connected, and
+ * what each library uses them for. Org-scoped; maps to photos-worker through
+ * the api-edge photos facade.
+ */
+export class PhotosAiClient {
+  constructor(private readonly transport: Transport) {}
+
+  private base(orgId: string): string {
+    return `/v1/organizations/${encodeURIComponent(orgId)}/photos`;
+  }
+  private library(orgId: string, libraryId: string): string {
+    return `${this.base(orgId)}/libraries/${encodeURIComponent(libraryId)}/ai`;
+  }
+  private connectionPath(orgId: string, id: string): string {
+    return `${this.base(orgId)}/ai/connections/${encodeURIComponent(id)}`;
+  }
+
+  /** GET …/photos/ai/providers */
+  providers(orgId: string, opts: RequestOptions = {}): Promise<AiProviderManifest[]> {
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/ai/providers` }, opts);
+  }
+
+  /** GET …/photos/ai/connections */
+  connections(orgId: string, opts: RequestOptions = {}): Promise<AiConnection[]> {
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/ai/connections` }, opts);
+  }
+
+  /** POST …/photos/ai/connections: tries each task first; refused when none works. */
+  connect(orgId: string, input: CreateAiConnectionRequest, opts: RequestOptions = {}): Promise<AiConnection> {
+    return this.transport.request({ method: "POST", path: `${this.base(orgId)}/ai/connections`, body: input }, opts);
+  }
+
+  /** PATCH …/photos/ai/connections/:id; a new model is checked before it is used. */
+  update(orgId: string, id: string, patch: UpdateAiConnectionRequest, opts: RequestOptions = {}): Promise<AiConnection> {
+    return this.transport.request({ method: "PATCH", path: this.connectionPath(orgId, id), body: patch }, opts);
+  }
+
+  /** POST …/photos/ai/connections/:id:probe: checks again what it can do. */
+  check(orgId: string, id: string, opts: RequestOptions = {}): Promise<AiConnection> {
+    return this.transport.request({ method: "POST", path: `${this.connectionPath(orgId, id)}:probe` }, opts);
+  }
+
+  /** DELETE …/photos/ai/connections/:id: erases its key; results stay. */
+  remove(orgId: string, id: string, opts: RequestOptions = {}): Promise<{ id: string; state: "removed" }> {
+    return this.transport.request({ method: "DELETE", path: this.connectionPath(orgId, id) }, opts);
+  }
+
+  /** GET …/photos/libraries/:lib/ai */
+  settings(orgId: string, libraryId: string, opts: RequestOptions = {}): Promise<AiLibrarySettings> {
+    return this.transport.request({ method: "GET", path: this.library(orgId, libraryId) }, opts);
+  }
+
+  /** PUT …/photos/libraries/:lib/ai: 409 `consent_required` unless every connection used is acknowledged. */
+  saveSettings(orgId: string, libraryId: string, input: UpdateAiLibraryRequest, opts: RequestOptions = {}): Promise<AiLibrarySettings> {
+    return this.transport.request({ method: "PUT", path: this.library(orgId, libraryId), body: input }, opts);
+  }
+
+  /** POST …/photos/libraries/:lib/ai:reindex: runs tasks over photos already there. */
+  reindex(orgId: string, libraryId: string, input: AiReindexRequest = {}, opts: RequestOptions = {}): Promise<{ queued: Partial<Record<AiTask, number>> }> {
+    return this.transport.request({ method: "POST", path: `${this.library(orgId, libraryId)}:reindex`, body: input }, opts);
+  }
+}

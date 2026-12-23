@@ -1,8 +1,9 @@
 import { inflateRawSync } from "node:zlib";
 import type { DownloadPlan, FolderView, MapCluster, MapMarker, PhotoAlbum, PhotoAsset, PhotoAssetDetail, PhotoMemory, PhotoPlace, PhotosStats, PhotoStack, PhotoTag, SharedLink, TimelineBucket, UploadedAsset } from "@saas/contracts/photos";
 import { countryName, nearestPlace } from "@saas/places";
+import { sweepJobs } from "@photos-worker/jobs";
 import { deleteFiles, erase, sweepTrash } from "@photos-worker/trash";
-import { contextForTenant, indexScope } from "@saas/photos-db";
+import { aiResults, contextForTenant, indexScope } from "@saas/photos-db";
 import { crc32, eachOnce } from "@photos-worker/zip";
 import { route } from "@photos-worker/router";
 import { bytes, exifSegment, jpeg, movie, sof, xmpSegment } from "../../media/src/build";
@@ -181,6 +182,30 @@ describe("changing photos", () => {
     for (const bad of [{ takenAt: "2001-07-04" }, { takenAt: "2001-07-04T18:30:00" }, { takenAt: "9999-01-01T00:00:00Z" }, { place: { lat: 91, lon: 0 } }, { rating: 6 }, { visibility: "hidden" }, {}]) expect(await w.code("/assets:update", "POST", { assetIds: [a], ...bad })).toEqual([400, "validation_failed"]);
   });
 
+  it("gives photos from before their town, folder and tags, once", async () => {
+    const w = await world();
+    const a = await w.addPhoto({ words: keywords("Old") });
+    await w.run();
+    const db = w.env.DB_IDX_00 as D1Database;
+    await db.batch(["photos_asset_folder", "photos_asset_tag", "photos_asset_place"].map((t) => db.prepare(`DELETE FROM ${t}`)));
+    const night = Date.UTC(2026, 11, 25, 4);
+    await db.prepare("UPDATE photos_asset_media SET processed_at = ?").bind(night).run();
+    expect(await sweepJobs(w.env as never, night)).toBe(1);
+    expect(await w.run()).toEqual([]);
+    expect((await w.detail(a)).details).toMatchObject({ folder: "2023/05", tags: [{ name: "Old" }] });
+    expect(await sweepJobs(w.env as never, night + 1)).toBe(0);
+  });
+
+  it("keeps what a person changed when a file's picture cannot be made", async () => {
+    const w = await world();
+    w.trouble.images = new Error("down");
+    const a = await w.addPhoto({ at: "2023:05:01 10:00:00" });
+    await w.update([a], { takenAt: "2001-07-04T18:30:00+05:45", place: KATHMANDU });
+    expect(await w.run()).toHaveLength(1);
+    expect(await w.detail(a)).toMatchObject({ takenAt: "2001-07-04T12:45:00.000Z", thumbnail: "icon", details: { make: "Canon", place: { city: "Kathmandu" } } });
+    expect(await w.months()).toEqual({ "2001-07": 1 });
+  });
+
   it("archives and locks: out of the timeline, and locked for its owner alone", async () => {
     const w = await world();
     const [a, b, c] = [await w.addPhoto(), await w.addPhoto(), await w.addPhoto()];
@@ -198,6 +223,26 @@ describe("changing photos", () => {
     expect((await w.update([c], { visibility: "locked" }, BEN)).refused).toEqual([c]);
     expect((await w.update([c], { visibility: "archive" }, BEN)).refused).toEqual([]);
     expect((await w.update([a], { favourite: false }, CY)).refused).toEqual([a]);
+  });
+
+  it("tells an editor nothing about someone's locked photo when they have the same file", async () => {
+    const w = await world();
+    const file = photo();
+    const a = await w.add(file, "image/jpeg", { "x-pixelroll-filename": "private.jpg" });
+    await w.run();
+    await w.share(BEN, "editor");
+    const sha1 = Buffer.from(await crypto.subtle.digest("SHA-1", file as never)).toString("hex");
+    const check = (actor?: string) => w.post<{ found: Record<string, unknown> }>(`/libraries/${w.libraryId}/assets:check`, { checksums: [sha1] }, actor);
+    expect(await check(BEN)).toEqual({ found: { [sha1]: { assetId: a, trashed: false } } });
+    await w.update([a], { visibility: "locked" });
+    expect(await check(BEN)).toEqual({ found: {} });
+    const res = await w.upload(file, "image/jpeg", {}, BEN);
+    const said = await res.text();
+    expect(res.status).toBe(409);
+    for (const word of [a, "private.jpg", "2023", "locked"]) expect(said).not.toContain(word);
+    // Its owner is told, as before.
+    expect(await check()).toEqual({ found: { [sha1]: { assetId: a, trashed: false } } });
+    expect((await w.upload(file, "image/jpeg")).status).toBe(200);
   });
 
   it("locks a live photo's video with it, and shows only the photo", async () => {
@@ -374,6 +419,9 @@ describe("the trash", () => {
     await w.post<SharedLink>("/shared-links", { assetIds: [still] });
     await w.post("/stacks", { assetIds: [still, kept, third] });
     await w.update([still], { place: LISBON });
+    const ctx = (await contextForTenant(w.env as never, w.tenantId, "test"))!;
+    const ai = aiResults(w.env as never, ctx);
+    for (const id of [still, kept]) await ai.run(ai.saveStatements({ libraryId: w.libraryId, assetId: id, task: "ocr", modelId: "m", connectionId: "aic_1", body: "passport number", tags: [] }, 1));
     const before = w.s3.objects.size;
     await w.post("/assets:trash", { assetIds: [still] });
     // A second person's page may still show it: a delete that comes twice does no harm.
@@ -385,6 +433,8 @@ describe("the trash", () => {
     expect(before - w.s3.objects.size).toBeGreaterThanOrEqual(6);
     expect([...w.s3.objects.keys()].filter((k) => k.includes(still) || k.includes(clip))).toEqual([]);
     expect(await w.rows("photos_file_delete")).toBe(0);
+    // What a model read in it goes with it.
+    for (const t of ["photos_ai_result", "photos_ai_text"]) expect([t, await w.rows(t)]).toEqual([t, 1]);
     for (const t of ["photos_asset_tag", "photos_asset_place", "photos_asset_edit", "photos_activity"]) expect([t, await w.rows(t)]).toEqual([t, 0]);
     expect(await w.rows("photos_stack_asset")).toBe(2);
     expect((await w.json<PhotoAlbum>(`/albums/${album.id}`)).assetCount).toBe(1);
@@ -603,23 +653,25 @@ describe("downloads", () => {
     expect(await w.code("/downloads:plan", "POST", { albumId: album.id }, BEN)).toEqual([404, "not_found"]);
   });
 
-  it("gives a link's visitor all of it only where downloads are allowed, and names only where shown", async () => {
+  it("gives a link's visitor all of it only where downloads and details are allowed", async () => {
     const w = await world();
-    const [a, b] = [await w.addPhoto({}, { "x-pixelroll-filename": "secret-name.jpg" }), await w.addPhoto()];
+    const [a, b] = [await w.addPhoto({}, { "x-pixelroll-filename": "one.jpg" }), await w.addPhoto({}, { "x-pixelroll-filename": "two.jpg" })];
     await w.run();
     const album = await w.post<PhotoAlbum>("/albums", { name: "Trip", assetIds: [a, b] });
-    const link = await w.post<SharedLink>("/shared-links", { albumId: album.id, showMetadata: false, allowDownload: true, password: "opensesame" });
+    const link = await w.post<SharedLink>("/shared-links", { albumId: album.id, showMetadata: true, allowDownload: true, password: "opensesame" });
     const visit = (rest: string) => route(new Request(`https://p/v1/public/photos/shares/${link.key}${rest}`), w.env as never);
-    expect(await errorCode(await visit("/archives"))).toEqual([401, "share_password_required"]);
-    expect(await errorCode(await visit("/archives/1"))).toEqual([401, "share_password_required"]);
+    for (const rest of ["/archives", "/archives/1"]) expect(await errorCode(await visit(rest))).toEqual([401, "share_password_required"]);
     await w.patch(`/shared-links/${link.id}`, { password: null });
     expect(((await (await visit("/archives")).json()) as { data: unknown }).data).toEqual([{ count: 2, sizeBytes: expect.any(Number) }]);
     const res = await visit("/archives/1");
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("content-disposition")).toBe('attachment; filename="Trip.zip"');
-    expect(Object.keys(unzip(new Uint8Array(await res.arrayBuffer())))).toEqual(["photo-001.jpg", "photo-002.jpg"]);
+    expect(Object.keys(unzip(new Uint8Array(await res.arrayBuffer()))).sort()).toEqual(["one.jpg", "two.jpg"]);
     expect(await errorCode(await visit("/archives/2"))).toEqual([404, "not_found"]);
-    await w.patch(`/shared-links/${link.id}`, { allowDownload: false });
+    // Hiding the details ends the archives with the downloads: each file in one says where it was taken.
+    await w.patch(`/shared-links/${link.id}`, { showMetadata: false });
+    for (const rest of ["/archives", "/archives/1"]) expect(await errorCode(await visit(rest))).toEqual([403, "share_forbidden"]);
+    await w.patch(`/shared-links/${link.id}`, { showMetadata: true, allowDownload: false });
     for (const rest of ["/archives", "/archives/1"]) expect(await errorCode(await visit(rest))).toEqual([403, "share_forbidden"]);
   });
 

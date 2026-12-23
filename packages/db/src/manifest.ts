@@ -201,5 +201,14 @@ export const manifest: MigrationManifest = {
       description:
         "Storage credential custody for every provider — provider names validated in code, an encrypted access-token cache, one refresh at a time for rotating grants, and connect states with the access level and PKCE verifier",
     },
+    {
+      id: "240_integrations_ai_grants",
+      context: "integrations",
+      path: "240_integrations_ai_grants/up.sql",
+      checksum:
+        "49112dbcf64acf6ba52d34efc2dd0f86637b4d328e1d99f57f11a7deb7572e2b",
+      description:
+        "AI credential custody — the encrypted key of a model a workspace connected, apart from storage grants",
+    },
   ],
 };

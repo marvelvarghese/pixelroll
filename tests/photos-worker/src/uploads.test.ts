@@ -579,6 +579,26 @@ describe("whose upload it is", () => {
     expect(await photos()).toEqual({ n: 1 });
   });
 
+  it("says nothing of someone else's locked photo that is the same file, before or after it is sent", async () => {
+    const w = await world();
+    await w.share("usr_admin");
+    await w.send(await w.start(), [1, 2, 3]);
+    const early = await w.start({}, "usr_admin");
+    const { parts } = await w.post<{ parts: { n: number; url: string }[] }>(`/uploads/${early.id}/links`, { parts: [1, 2, 3] }, "usr_admin");
+    for (const { n, url } of parts) await w.s3.fetchFn(url, { method: "PUT", body: body.slice((n - 1) * PART, n * PART) });
+    const [mine] = await w.json<PhotoUpload[]>("/uploads");
+    const { asset } = await data<PhotoUpload>(await w.complete(mine!));
+    await (w.env.DB_IDX_00 as D1Database).prepare("UPDATE photos_asset SET visibility = 'locked' WHERE id = ?").bind(asset!.id).run();
+    const refused = await w.photos(`/libraries/${w.libraryId}/uploads`, { actor: "usr_admin", method: "POST", body: JSON.stringify(file()) });
+    expect([refused.status, await refused.text()]).toEqual([409, expect.not.stringContaining(asset!.id)]);
+    const late = await w.complete(early, sha1(body), "usr_admin");
+    expect([late.status, await late.text()]).toEqual([422, expect.not.stringContaining(asset!.id)]);
+    expect(await w.json<PhotoUpload>(`/uploads/${early.id}`, { actor: "usr_admin" })).toMatchObject({ state: "failed", asset: null, error: { code: "conflict" } });
+    expect([w.files().length, await w.used(), await w.reserved()]).toEqual([1, body.byteLength, 0]);
+    // Its owner is told, as ever.
+    expect(await w.post<StartedUpload>(`/libraries/${w.libraryId}/uploads`, file())).toMatchObject({ duplicate: true, asset: { id: asset!.id } });
+  });
+
   it("is not finished for someone who has left the workspace, and waits while nobody can say", async () => {
     const w = await world();
     await w.share("usr_admin");

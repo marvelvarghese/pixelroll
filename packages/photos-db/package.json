@@ -16,5 +16,8 @@
     "@saas/eslint-config": "workspace:*",
     "@saas/tsconfig": "workspace:*",
     "typescript": "^5.8.3"
+  },
+  "dependencies": {
+    "@saas/contracts": "workspace:*"
   }
 }

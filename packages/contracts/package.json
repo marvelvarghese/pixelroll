@@ -28,6 +28,7 @@
     "./immich-ids": "./src/immich-ids.ts",
     "./immich-operations": "./src/immich-operations.ts",
     "./photos": "./src/photos.ts",
+    "./photos-ai": "./src/photos-ai.ts",
     "./source": "./src/source.ts"
   },
   "scripts": {

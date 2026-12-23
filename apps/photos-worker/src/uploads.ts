@@ -7,7 +7,7 @@ import { errorResponse, successResponse } from "./http.js";
 import { bodyOf, iso, open, openLibrary, type Opened } from "./open.js";
 import { folderPath } from "./folders.js";
 import { originalKey } from "./original-key.js";
-import { aboutOf, clipFor, recordAsset, sameFile, type About } from "./store-asset.js";
+import { aboutOf, clipFor, HIDDEN, hiddenFile, isHidden, recordAsset, sameFile, type About } from "./store-asset.js";
 import { MAX_UPLOAD } from "./upload.js";
 import { uploadContent, uploadSession, type SessionAnswer, type SessionStatus } from "./storage-client.js";
 
@@ -67,7 +67,9 @@ export type KeptAbout = About & { liveVideoId: string | null };
 const aboutIn = (row: UploadRow): KeptAbout => JSON.parse(row.about) as KeptAbout;
 
 async function view(o: Pick<Opened, "s" | "viewer">, row: UploadRow, at: SessionStatus | null): Promise<PhotoUpload> {
-  const done = row.state === "done" && row.result_id ? await o.s.first<AssetRow>("photos_asset", { id: row.result_id }) : null;
+  const found = row.state === "done" && row.result_id ? await o.s.first<AssetRow>("photos_asset", { id: row.result_id }) : null;
+  // The other person's photo that this one was a second of can have been locked since.
+  const done = found && !isHidden(found, row.user_id) ? found : null;
   return {
     id: row.id, libraryId: row.library_id, filename: aboutIn(row).name, state: row.state, sizeBytes: row.size_bytes, checksum: row.checksum_sha1,
     partBytes: at?.partBytes ?? 0, receivedBytes: at?.receivedBytes ?? (row.state === "done" ? row.size_bytes : 0), parts: at?.parts ?? null, direct: at?.direct ?? false, sendBytes: at?.sendBytes ?? 0,
@@ -138,7 +140,8 @@ export async function startUpload(env: Env, o: Opened, lib: string, file: { abou
   if (!hub) return errorResponse("internal_error", "Storage service unavailable", 503, requestId);
   const { about, sizeBytes, checksum } = file;
   if (checksum) {
-    const known = await sameFile(s, lib, checksum);
+    const known = await sameFile(s, lib, checksum, ctx.actorId);
+    if (known === "hidden") return hiddenFile(requestId);
     if (known) return { answer: { duplicate: true, asset: known.asset }, isNew: false };
     // The same person, the same file: an upload that was cut off goes on.
     for (const row of await c.select<UploadRow>("photos_upload", { user_id: ctx.actorId, library_id: lib, checksum_sha1: checksum, size_bytes: sizeBytes, state: { in: ["open", "checking"] } }, { orderBy: [["created_at", "desc"]], limit: 5 })) {
@@ -326,6 +329,11 @@ export async function bring(env: Env, o: Opened, row: UploadRow, known?: Session
     // The video may have gone meanwhile; the photo is worth keeping without it.
     clip: clip instanceof Response ? null : clip,
   }, requestId);
+  if (made === "hidden") {
+    const failed = await end("failed", { error: HIDDEN });
+    await drop();
+    return failed;
+  }
   // The row first: a session that has been dropped says that the upload failed.
   const done = await end("done", { result_id: made.asset.id });
   // Someone else's upload of the same file came first: this copy is not needed.

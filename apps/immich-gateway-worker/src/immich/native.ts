@@ -40,7 +40,7 @@ export async function nativeFetch(r: ServerRequest, u: AppUser, path: string, in
   return r.env.PHOTOS_WORKER.fetch(`https://photos.internal/v1/organizations/${r.ctx.orgId}${path}`, { ...init, headers });
 }
 
-/** The libraries on the server, the one uploads go to first; read once in a request. */
+/** The libraries on the server, whoever asks, the one uploads go to first; read once in a request. */
 const known = new WeakMap<ServerRequest, Promise<string[]>>();
 export function librariesOn(r: ServerRequest): Promise<string[]> {
   let ids = known.get(r);

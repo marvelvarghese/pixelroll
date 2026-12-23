@@ -65,11 +65,20 @@ export function aboutOf(headers: Headers, requestId: string, now = Date.now()): 
   };
 }
 
-/** The photo in this library that is this same file, if it has one. */
-export async function sameFile(s: IndexScope, libraryId: string, sha1: string): Promise<UploadedAsset | null> {
+/**
+ * The photo in this library that is this same file, if it has one. `hidden`: it is
+ * someone else's locked photo. That this file is here, and all else about it, is
+ * for them alone.
+ */
+export async function sameFile(s: IndexScope, libraryId: string, sha1: string, personId: string): Promise<UploadedAsset | "hidden" | null> {
   const dup = await s.first<AssetRow>("photos_asset", { library_id: libraryId, checksum_sha1: sha1 });
+  if (dup && isHidden(dup, personId)) return "hidden";
   return dup && { asset: (await assetViews(s, [dup]))[0]!, duplicate: true };
 }
+
+export const isHidden = (a: Pick<AssetRow, "visibility" | "owner_id">, personId: string): boolean => a.visibility === "locked" && a.owner_id !== personId;
+export const HIDDEN = { code: "conflict", message: "This file could not be added to the library" };
+export const hiddenFile = (requestId: string): Response => errorResponse(HIDDEN.code, HIDDEN.message, 409, requestId);
 
 /** The video named for a still by `x-pixelroll-live-video`; null when none is; or a refusal. */
 export async function clipFor(s: IndexScope, live: string | null, mime: string, libraryId: string, ownerId: string, requestId: string): Promise<AssetRow | null | Response> {
@@ -98,7 +107,7 @@ export interface NewAsset {
  * starts its pipeline. When the same file got there first, answers that one;
  * the copies are then the caller's to take away.
  */
-export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a: NewAsset, requestId: string): Promise<UploadedAsset> {
+export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a: NewAsset, requestId: string): Promise<UploadedAsset | "hidden"> {
   const { about, libraryId, ownerId } = a;
   const now = Date.now();
   const verified = a.copies.length;
@@ -127,7 +136,7 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
     ]);
   } catch (err) {
     // The same file twice at once: the other request got there first.
-    const other = await sameFile(s, libraryId, a.sha1);
+    const other = await sameFile(s, libraryId, a.sha1, ownerId);
     if (other) return other;
     throw err;
   }
@@ -145,7 +154,8 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   const bytes = await readUpload(request, requestId);
   if (bytes instanceof Response) return bytes;
   const [sha1, sha256] = await Promise.all([sha("SHA-1", bytes), sha("SHA-256", bytes)]);
-  const known = await sameFile(s, libraryId, sha1);
+  const known = await sameFile(s, libraryId, sha1, ownerId);
+  if (known === "hidden") return hiddenFile(requestId);
   if (known) return known;
   const clip = await clipFor(s, request.headers.get("x-pixelroll-live-video"), about.mime, libraryId, ownerId, requestId);
   if (clip instanceof Response) return clip;
@@ -160,8 +170,8 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   }
   if (stored.copies.length === 0) return errorResponse("under_replicated", "No copy could be written", 502, requestId);
   const done = await recordAsset(env, ctx, s, { id, libraryId, ownerId, about, sha1, sha256, sizeBytes: bytes.byteLength, copies: stored.copies, wanted: stored.wanted, clip }, requestId);
-  if (!done.duplicate) return { ...done, failed: stored.failed };
+  if (done !== "hidden" && !done.duplicate) return { ...done, failed: stored.failed };
   // The same file came twice at once, and the other one is kept.
   await s.atomically(fileDeletes(s, stored.copies.map((c) => ({ connection_id: c.connectionId, path: c.path, size_bytes: c.sizeBytes })), Date.now()));
-  return done;
+  return done === "hidden" ? hiddenFile(requestId) : done;
 }

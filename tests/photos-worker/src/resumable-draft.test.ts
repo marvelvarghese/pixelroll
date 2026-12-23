@@ -87,6 +87,19 @@ describe("starting an upload", () => {
     }
   });
 
+  it("says nothing of someone else's locked photo that is the same file", async () => {
+    const w = await world();
+    const lib = await w.libraryOf(OWNER);
+    await w.letIn(OWNER, ANN, "editor");
+    await w.start(file, file, { "x-immich-asset-data": about(", visibility=locked") });
+    const [asset] = (await (w.env.DB_IDX_00 as D1Database).prepare("SELECT id, library_id, visibility FROM photos_asset").all<{ id: string }>()).results;
+    expect(asset).toMatchObject({ library_id: lib, visibility: "locked" });
+    const send = (who: string) => w.photos(`/libraries/${lib}/assets`, { actor: who, method: "POST", headers: { "upload-complete": "?0", "upload-length": String(file.byteLength), "content-length": "0", "repr-digest": digest(file), "content-type": "image/jpeg", "x-pixelroll-filename": "a.jpg" } });
+    const r = await send(ANN);
+    expect([r.status, await r.text()]).toEqual([409, expect.not.stringContaining(asset!.id)]);
+    expect(await (await send(OWNER)).json()).toMatchObject({ data: { duplicate: true, asset: { id: asset!.id } } });
+  });
+
   it("goes on with a part of the same file when all of it is sent again", async () => {
     const w = await world();
     const part = await w.start(file, file.subarray(0, 512));

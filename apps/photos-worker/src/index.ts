@@ -1,11 +1,13 @@
 import type { Env } from "./env.js";
 import { route } from "./router.js";
+import { scheduledAi } from "./ai/enqueue.js";
 import { CRON_CAMERA, sweepCameraFolders } from "./camera-folders.js";
 import { sweepJobs } from "./jobs.js";
 import { sweepTrash } from "./trash.js";
 import { CRON_SAMPLE, scheduledScrub } from "./scrub-workflow.js";
 import { CRON_UPLOADS, sweepUploads } from "./uploads.js";
 
+export { AiRunner } from "./ai/ai-runner.js";
 export { AssetPipeline } from "./pipeline.js";
 export { ScrubWorkflow } from "./scrub-workflow.js";
 
@@ -20,6 +22,7 @@ export default {
     if (event.cron === CRON_SAMPLE) {
       ctx.waitUntil(sweepJobs(env));
       ctx.waitUntil(sweepTrash(env));
+      ctx.waitUntil(scheduledAi(env));
     }
   },
 } satisfies ExportedHandler<Env>;

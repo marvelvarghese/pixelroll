@@ -4,7 +4,7 @@ import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { ASSETS_RE } from "./library.js";
 import { openLibrary, type Opened } from "./open.js";
-import { aboutOf, sameFile } from "./store-asset.js";
+import { aboutOf, hiddenFile, sameFile } from "./store-asset.js";
 import { uploadContent, type SessionStatus } from "./storage-client.js";
 import { bring, cancelUpload, complete, openUpload, startUpload, UPLOAD_RE, type Now, type UploadRow } from "./uploads.js";
 import { assetViews, type AssetRow } from "./assets.js";
@@ -105,9 +105,10 @@ async function create(request: Request, env: Env, org: string, lib: string, acto
   if (about instanceof Response) return saying(about, false);
 
   const checksum = readSha1Digest(h.get("repr-digest"));
-  const known = checksum && (await sameFile(o.s, lib, checksum));
+  const known = checksum && (await sameFile(o.s, lib, checksum, actorId));
   if (known) {
     await request.body?.cancel();
+    if (known === "hidden") return saying(hiddenFile(requestId), false);
     return saying(successResponse(known, requestId), true);
   }
   const started = await startUpload(env, o, lib, { about: { ...about, liveVideoId: h.get("x-pixelroll-live-video") }, sizeBytes, checksum }, null);

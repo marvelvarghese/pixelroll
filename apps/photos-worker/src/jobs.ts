@@ -1,4 +1,4 @@
-import { contextForTenant, indexScope, listTenantIds, type IndexScope } from "@saas/photos-db";
+import { contextForTenant, indexScope, listTenantIds, outdatedAssets, type IndexScope } from "@saas/photos-db";
 import type { PhotosJobs } from "@saas/contracts/photos";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
@@ -103,6 +103,24 @@ async function dueJobs(s: IndexScope, where: Record<string, string | { in: strin
   return [...failed, ...(await s.select<JobRow>("photos_job", { ...where, state: { in: ["pending", "running"] }, updated_at: { lt: now - STUCK_MS } }, { limit: PER_CALL - failed.length }))];
 }
 
+/** RAW files read before this may have half their height (PXA-3); this is after the fix is on prod. */
+const SIZES_FIXED_AT = Date.UTC(2026, 11, 24);
+/** Every photo from before is long done by then, and the search for them can go. */
+const LOOK_BACK_UNTIL = Date.UTC(2027, 2, 1);
+
+/** Photos made ready by an older pipeline go through this one, once each, a hundred a day for each tenant. */
+async function renewOutdated(env: Env, s: IndexScope, now: number): Promise<number> {
+  if (now > LOOK_BACK_UNTIL) return 0;
+  const old = await outdatedAssets(env, s.ctx, SIZES_FIXED_AT, PER_CALL);
+  if (old.length === 0) return 0;
+  // Its pictures stay until the new ones take their place.
+  await s.atomically([
+    s.insertManyStatement("photos_job", old.map((a) => ({ asset_id: a.id, kind: PIPELINE, library_id: a.library_id, state: "failed", attempts: 0, updated_at: now })), { skip: true }),
+    s.updateStatement("photos_asset", { id: { in: old.map((a) => a.id) } }, { pipeline_state: "failed" }),
+  ]);
+  return rerun(env, s, await s.select<JobRow>("photos_job", { asset_id: { in: old.map((a) => a.id) }, kind: PIPELINE }), now);
+}
+
 /** Once a day: what failed or stopped is tried again, a few times. A provider that was down is the usual cause. */
 export async function sweepJobs(env: Env, now = Date.now()): Promise<number> {
   let started = 0;
@@ -111,6 +129,7 @@ export async function sweepJobs(env: Env, now = Date.now()): Promise<number> {
     if (!ctx) continue;
     const s = indexScope(env, ctx);
     started += await rerun(env, s, await dueJobs(s, { kind: PIPELINE, attempts: { lt: SWEEP_ATTEMPTS } }, now), now);
+    started += await renewOutdated(env, s, now);
   }
   return started;
 }
