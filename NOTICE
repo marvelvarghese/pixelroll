@@ -55,6 +55,16 @@ other: a ported file without its header, or a header not listed here, fails.
        @ 276e3c4d6ad2090ae82fbd530a3cef6912ecae1a (AGPL-3.0)
 
 
+Data from others
+================
+
+  packages/places/src/data.ts
+    Names and places of towns from GeoNames (https://www.geonames.org),
+    licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+    Changed: towns under 5,000 people and parts of towns are left out, and
+    positions are rounded to a hundredth of a degree.
+
+
 Built on
 ========
 
