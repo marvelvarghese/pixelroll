@@ -54,7 +54,8 @@ test("nobody gets an encrypted library before they typed the recovery key back a
   await settle(page);
   assert.deepEqual(await faults(page), []);
   const make = page.getByRole("button", { name: "Make the library" });
-  await page.getByLabel("Type it from what you saved").fill(recovery.replace(/.$/, (c) => (c === "7" ? "8" : "7")));
+  // One letter in the middle: of the last one only a bit counts.
+  await page.getByLabel("Type it from what you saved").fill(recovery.replace(/^(.{20})(.)/, (_, start, c) => start + (c === "7" ? "8" : "7")));
   assert.equal(await make.isDisabled(), true, "not without a yes");
   await page.getByRole("checkbox").click();
   await make.click();
