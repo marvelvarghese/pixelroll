@@ -19,4 +19,6 @@ CONFORMANCE_SETTLE_MS=15000 pnpm --filter @saas/storage-adapters-tests test:live
 | `dropbox` | `{"accessToken"}` for an App folder app; add `"root":"PixelRoll","access":"full"` for a Full Dropbox app |
 | `onedrive` | `{"accessToken","access":"app"}` (or `"full"`) |
 | `box` | `{"accessToken","folderId","access":"app"}` (or `"full"`); the folder's id is in its address on box.com |
+| `pcloud` | `{"accessToken","host":"api.pcloud.com","folderId","access":"app"}` (`eapi.pcloud.com` for an account in Europe; or `"full"`) |
+| `azure-blob` | `{"url","account","container","accountKey","rootPath"}`; `accountKey` is a SAS token or an account key |
 | `webdav` | `{"url","username","password","rootPath"}` |

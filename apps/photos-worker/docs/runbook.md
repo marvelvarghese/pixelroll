@@ -15,6 +15,18 @@
 
 A 404 on the route for a signed-in user means they are not a member of that org. A 503 "Membership service unavailable" means membership-worker did not answer.
 
+## Photos have no thumbnail
+
+`GET …/photos/jobs` lists what failed and why. `POST …/photos/jobs:retry` runs failed and stuck files again; the 04:00 UTC cron does the same, up to five times a file.
+
+| reason | meaning |
+|---|---|
+| `media_<code>` | Images or Media Transformations failed with that code ([Images](https://developers.cloudflare.com/images/reference/troubleshooting/)) |
+| `not_found`, `connection_tripped`, `provider_rate_limited` … | storage-hub could not read the original; see the storage page |
+| `internal_error` | ours: find the Workflow instance named after the asset id |
+
+An icon is not a failure: `details.iconReason` on the asset says why there is no picture (`no_preview`: a RAW without one; `too_large`, `too_long`: over what the services take; `refused_<code>`).
+
 ## AI jobs do not run
 
 `GET /v1/organizations/{org}/photos/libraries/{lib}/ai` shows what waits and what failed; `GET …/photos/ai/connections` shows each model's last check, its calls this month and whether it is resting (`tripped`). A model at its monthly cap waits for the next month or a higher cap. Photos of a paused model, or one that failed its last check, wait for it; nothing of theirs is read meanwhile. `POST …/photos/ai/connections/{aic}:probe` checks a model and wakes the jobs. The daily cron wakes them too.

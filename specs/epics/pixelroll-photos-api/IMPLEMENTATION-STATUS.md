@@ -4,11 +4,33 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 
 | Milestone | State | PR |
 |---|---|---|
-| PXA0: the spec | | |
-| PXA1: pipeline at full breadth | | |
+| PXA0: the spec | ✅ Shipped 2026-12-21, with the grand epic's PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
+| PXA1: pipeline at full breadth | ⏳ Built; the corpus on stage follows the deploy (below) | [#56](https://github.com/marvelvarghese/pixelroll/pull/56) |
 | PXA2: albums, sharing and partners | | |
 | PXA3: library features | | |
 | PXA4: change feed and multi-device | | |
 
+## PXA1 as built
+- **`packages/media`** reads what a file says about itself, from one to three ranged reads: EXIF, XMP, size and rotation, video tracks, Apple's and Android's metadata, and where a preview or a motion photo's video is. No dependencies. JPEG, PNG, WebP, GIF, TIFF, HEIC, HEIF, AVIF, DNG, CR2, CR3, NEF, NRW, ARW, RAF, ORF, RW2, PEF, SRW, MP4, MOV and 3GP.
+- **The pipeline** is load → metadata → stills → clip → commit → pair, and any step may run twice. A file no picture can be made of gets an icon and a reason; a service that does not answer is retried, then becomes a failed job.
+- **Routes:** `GET …/photos/jobs`, `POST …/photos/jobs:retry`, `POST …/photos/assets:inspect`, and `…/assets/{id}/playback` and `/motion` beside `/thumbnail`, `/preview` and `/original`. Files answer range requests. `GET …/assets/{id}` gives the camera, place and words as `details`.
+- **Live photos:** an iPhone's two files are joined by their content id, whichever comes first, or by the app naming the video (`x-pixelroll-live-video`). The video is an asset of its own, `hidden`, and its still is `live`. A Google or Samsung motion photo stays one file and its video is served from inside it.
+- **Schema:** `photos_index_020`: `photos_asset_media` (what the pipeline made) and `photos_job` (work not done yet, one row per asset and kind, so other work on assets can use it).
+- **Fixed on the way:**
+  - D1 takes 100 variables in a query and the tests' SQLite takes more, so a month with 100 photos, or a sync page of 100 assets, would have failed on D1. Lists are now one variable, and the tests hold to D1's limit.
+  - The edge dropped `x-pixelroll-filename` and `x-pixelroll-taken-at`, and CORS refused them, so the console could not upload.
+  - A burst taken in one second could lose photos between two pages of a month.
+  - A file name outside Latin-1 failed in the SDK and in the Immich gateway.
+  - The same file sent twice at once answered 500.
+
 ## Departures from the design
-None yet.
+- **Icons are for good, failures are not.** The design has one placeholder; here a refusal (`iconReason`) and a failed job are told apart, because only the second is worth running again.
+- **A video preview is made only when needed**: up to a minute long, and not already H.264. Media Transformations bills by the second of output, and every browser plays H.264. Longer videos play from the original.
+- **Derived files stay beside every copy of the original** (as PX-14 built), not only on the home connection.
+- **`assets:inspect` is new.** It runs the same code and bindings on a file without storing it. It is how the corpus runs on stage, where no storage is connected.
+
+## Open and unverified
+- **The owner's:** the same corpus uploaded to a real connection, on stage and prod.
+- **Real iPhone files.** We may publish none, so HEIC, MOV and Live Photos are made with the same structures by `tests/media/corpus/generate.py`. A photo from a real iPhone, live and not, should be tried.
+- **RAW files with no preview** (some Android camera apps, some cinema cameras, Canon's HDR mode) get an icon: nothing here decodes sensor data (risk PXA-B).
+- **Photos over 20 MB** use a smaller copy the camera put in the file, if there is one; the Images binding takes no more.

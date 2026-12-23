@@ -18,6 +18,8 @@ import {
   TENANT_CURRENT_RE,
   TENANTS_RE,
 } from "./library.js";
+import { handleInspect, INSPECT_RE } from "./inspect.js";
+import { handleJobs, handleRetry, JOBS_RE, JOBS_RETRY_RE } from "./jobs.js";
 import { CHANGES_RE, CHECK_RE, CURSORS_RE, VIEW_RE, handleChanges, handleCheck, handleCursors, handleView } from "./feed.js";
 
 const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/photos\/health$/;
@@ -75,7 +77,10 @@ export async function route(request: Request, env: Env): Promise<Response> {
     [ASSETS_RE, ["POST"], (m) => handleUpload(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [BUCKETS_RE, ["GET"], (m) => handleBuckets(env, m[1]!, m[2]!, actor.id, requestId)],
     [BUCKET_RE, ["GET"], (m) => handleBucket(request, env, m[1]!, m[2]!, m[3]!, actor.id, requestId)],
-    [ASSET_RE, ["GET"], (m) => handleAsset(env, m[1]!, m[2]!, m[3], actor.id, requestId)],
+    [ASSET_RE, ["GET"], (m) => handleAsset(request, env, m[1]!, m[2]!, m[3], actor.id, requestId)],
+    [INSPECT_RE, ["POST"], () => handleInspect(request, env, requestId)],
+    [JOBS_RE, ["GET"], (m) => handleJobs(request, env, m[1]!, actor.id, requestId)],
+    [JOBS_RETRY_RE, ["POST"], (m) => handleRetry(request, env, m[1]!, actor.id, requestId)],
     [CHANGES_RE, ["GET"], (m) => handleChanges(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [VIEW_RE, ["GET"], (m) => handleView(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [CHECK_RE, ["POST"], (m) => handleCheck(request, env, m[1]!, m[2]!, actor.id, requestId)],

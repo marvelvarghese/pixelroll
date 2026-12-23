@@ -1,4 +1,4 @@
-import { BoxAdapter, DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, WebDavAdapter, type StorageAdapter } from "@saas/storage-adapters";
+import { AzureBlobAdapter, BoxAdapter, DriveAdapter, DropboxAdapter, OneDriveAdapter, PCloudAdapter, S3Adapter, WebDavAdapter, type StorageAdapter } from "@saas/storage-adapters";
 
 // The custody client: storage-hub stores and mints credentials through
 // integrations-worker's internal routes (PX-12) and never keeps a secret.
@@ -6,7 +6,8 @@ import { BoxAdapter, DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, W
 export type Minted =
   | { kind: "s3"; provider: "s3-compatible"; facts?: Record<string, unknown>; endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string }
   | { kind: "basic"; provider: "webdav"; facts?: Record<string, unknown>; url: string; username: string; password: string }
-  | { kind: "oauth"; provider: "google-drive" | "dropbox" | "onedrive" | "box"; accessToken: string; expiresIn: number; facts: { accountEmail?: string; access?: "app" | "full" } };
+  | { kind: "account_key"; provider: "azure-blob"; facts?: Record<string, unknown>; url: string; account: string; container: string; accountKey: string }
+  | { kind: "oauth"; provider: "google-drive" | "dropbox" | "onedrive" | "box" | "pcloud"; accessToken: string; expiresIn: number; facts: { accountEmail?: string; access?: "app" | "full"; apiHost?: string } };
 
 export class CustodyError extends Error {
   constructor(
@@ -50,7 +51,7 @@ export function startOAuth(integrations: Fetcher | undefined, provider: string, 
 }
 
 /** Providers that know PixelRoll's folder by an id, kept where the others keep a path. */
-export const FOLDER_BY_ID = new Set(["google-drive", "box"]);
+export const FOLDER_BY_ID = new Set(["google-drive", "box", "pcloud"]);
 
 /** The adapter for a stored connection. */
 export function adapterForRow(minted: Minted, row: { id: string; provider: string; root_path: string }): StorageAdapter {
@@ -72,10 +73,12 @@ export function adapterFrom(minted: Minted, conn: { label: string; rootPath: str
     });
   }
   if (minted.kind === "basic") return new WebDavAdapter({ url: minted.url, username: minted.username, password: minted.password, rootPath: conn.rootPath, label: conn.label });
+  if (minted.kind === "account_key") return new AzureBlobAdapter({ url: minted.url, account: minted.account, container: minted.container, accountKey: minted.accountKey, rootPath: conn.rootPath, label: conn.label });
   const access = minted.facts.access ?? "app";
   if (minted.provider === "dropbox") return new DropboxAdapter({ accessToken: minted.accessToken, root: conn.rootPath, access, label: conn.label });
   if (minted.provider === "onedrive") return new OneDriveAdapter({ accessToken: minted.accessToken, access, label: conn.label });
   if (!conn.folderId) throw new CustodyError(409, "connection_tripped", "This connection has no folder yet");
+  if (minted.provider === "pcloud") return new PCloudAdapter({ accessToken: minted.accessToken, host: minted.facts.apiHost ?? "", folderId: conn.folderId, access, label: conn.label });
   if (minted.provider === "box") return new BoxAdapter({ accessToken: minted.accessToken, folderId: conn.folderId, access, label: conn.label });
   return new DriveAdapter({ accessToken: minted.accessToken, folderId: conn.folderId, access, label: conn.label });
 }

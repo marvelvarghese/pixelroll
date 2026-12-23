@@ -1,6 +1,7 @@
 import { indexScope, resolveTenant, controlScope, type TenantContext } from "@saas/photos-db";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
+import { mediaOf, type MediaRow } from "./media.js";
 
 // The native change feed and device cursors (design §1.2, §2.1; PX-20). The
 // Immich gateway (and the photos web app later) read changes after a cursor
@@ -42,6 +43,8 @@ export interface FeedAsset {
   trashedAt: number | null;
   deviceAssetId: string | null;
   deviceId: string | null;
+  /** The video of a live photo, when it is an asset of its own (hidden from the timeline). */
+  motionAssetId: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -53,13 +56,14 @@ interface AssetRow {
   device_asset_id: string | null; device_id: string | null; created_at: number; updated_at: number;
 }
 
-export function feedAsset(r: AssetRow): FeedAsset {
+export function feedAsset(r: AssetRow, media?: MediaRow): FeedAsset {
   return {
     id: r.id, ownerId: r.owner_id, libraryId: r.library_id, checksumSha1: r.checksum_sha1, kind: r.kind, mime: r.mime, sizeBytes: r.size_bytes,
     originalName: r.original_name, takenAt: r.taken_at, tz: r.tz, width: r.width, height: r.height, durationMs: r.duration_ms,
     exif: r.exif ? (JSON.parse(r.exif) as Record<string, unknown>) : null,
     geo: r.geo_lat !== null && r.geo_lon !== null ? { lat: r.geo_lat, lon: r.geo_lon } : null,
     favourite: r.favourite === 1, visibility: r.visibility, trashedAt: r.trashed_at, deviceAssetId: r.device_asset_id, deviceId: r.device_id,
+    motionAssetId: media?.motion_asset_id ?? null,
     createdAt: r.created_at, updatedAt: r.updated_at,
   };
 }
@@ -86,7 +90,8 @@ export async function handleChanges(request: Request, env: Env, org: string, lib
   );
   const assetIds = [...new Set(changes.filter((c) => c.entity === "asset").map((c) => c.entity_id))];
   const rows = assetIds.length ? await s.select<AssetRow>("photos_asset", { id: { in: assetIds } }) : [];
-  const assets = Object.fromEntries(rows.map((r) => [r.id, feedAsset(r)]));
+  const media = await mediaOf(s, assetIds);
+  const assets = Object.fromEntries(rows.map((r) => [r.id, feedAsset(r, media.get(r.id))]));
   const last = changes.length ? changes[changes.length - 1]!.seq : after;
   return Response.json({
     data: {
@@ -155,6 +160,8 @@ export async function handleView(request: Request, env: Env, org: string, lib: s
   const ctx = await tenantLib(env, org, lib, actorId, requestId);
   if (ctx instanceof Response) return ctx;
   const ids = (new URL(request.url).searchParams.get("ids") ?? "").split(",").filter((x) => /^ast_[0-9A-HJKMNP-TV-Z]{26}$/.test(x)).slice(0, 100);
-  const rows = ids.length ? await indexScope(env, ctx).select<AssetRow>("photos_asset", { library_id: lib, id: { in: ids } }) : [];
-  return successResponse({ assets: Object.fromEntries(rows.map((r) => [r.id, feedAsset(r)])) }, requestId);
+  const s = indexScope(env, ctx);
+  const rows = ids.length ? await s.select<AssetRow>("photos_asset", { library_id: lib, id: { in: ids } }) : [];
+  const media = await mediaOf(s, rows.map((r) => r.id));
+  return successResponse({ assets: Object.fromEntries(rows.map((r) => [r.id, feedAsset(r, media.get(r.id))])) }, requestId);
 }

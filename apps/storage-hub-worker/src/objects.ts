@@ -15,7 +15,7 @@ import { manifest } from "./manifests.js";
 //   PUT  /v1/internal/tenants/{ten}/connections/{con}/objects?key=…   body: bytes
 //        with &path=…, the file at that path is replaced; `key` is used if it is gone
 //   GET  /v1/internal/tenants/{ten}/connections/{con}/objects?path=…
-//   POST /v1/internal/tenants/{ten}/objects:read-first  {replicas: [{connectionId, path}]}
+//   POST /v1/internal/tenants/{ten}/objects:read-first  {replicas: [{connectionId, path}], range?: {offset, length}}
 
 export const OBJECT_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/connections\/(con_[0-9A-HJKMNP-TV-Z]{26})\/objects$/;
 export const READ_FIRST_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/objects:read-first$/;
@@ -130,14 +130,17 @@ export async function handleObject(request: Request, env: Env, tenantId: string,
 export async function handleReadFirst(request: Request, env: Env, tenantId: string, requestId: string): Promise<Response> {
   const ctx = await context(env, tenantId, requestId);
   if (ctx instanceof Response) return ctx;
-  const body = (await request.json().catch(() => null)) as { replicas?: { connectionId?: unknown; path?: unknown }[] } | null;
+  const body = (await request.json().catch(() => null)) as { replicas?: { connectionId?: unknown; path?: unknown }[]; range?: { offset?: unknown; length?: unknown } } | null;
   const want = (body?.replicas ?? []).filter((r) => typeof r.connectionId === "string" && typeof r.path === "string").slice(0, 8);
   if (want.length === 0) return errorResponse("validation_failed", "replicas: [{connectionId, path}]", 400, requestId);
+  const range = body?.range;
+  const whole = (n: unknown, min: number): n is number => Number.isSafeInteger(n) && (n as number) >= min;
+  if (range && !(whole(range.offset, 0) && whole(range.length, 1))) return errorResponse("validation_failed", "range: {offset, length}", 400, requestId);
   const opened = await Promise.allSettled(want.map((r) => connectionAdapter(env, ctx, r.connectionId as string, requestId, { priority: priorityOf(request) })));
   const replicas = opened.flatMap((o, i) => (o.status === "fulfilled" ? [{ adapter: o.value.adapter, path: want[i]!.path as string }] : []));
   if (replicas.length === 0) return errorResponse("not_found", "No replica's connection is usable", 404, requestId);
   try {
-    const w = await readFirst(replicas);
+    const w = await readFirst(replicas, range ? { offset: range.offset as number, length: range.length as number } : undefined);
     return new Response(w.response.body, {
       headers: {
         "content-type": w.response.headers.get("content-type") ?? "application/octet-stream",

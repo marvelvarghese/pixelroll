@@ -1,6 +1,6 @@
 import { photosControlManifest, photosIndexManifest } from "@saas/db/photos-manifest";
 import { createTenant, indexScope, newId } from "@saas/photos-db";
-import { commitStep, deriveStep, loadStep, AssetPipeline } from "@photos-worker/pipeline";
+import { AssetPipeline, commitStep, loadStep, metadataStep, stillsStep, type Loaded } from "@photos-worker/pipeline";
 import type { Env } from "@photos-worker/env";
 import { d1 } from "./d1-sqlite";
 import { jpegWithExif } from "./exif.test";
@@ -23,7 +23,10 @@ function hub(original: Uint8Array) {
   const puts: { url: string; size: number }[] = [];
   const fetcher = {
     fetch: async (url: string, init?: RequestInit) => {
-      if (url.includes("objects:read-first")) return new Response(original);
+      if (url.includes("objects:read-first")) {
+        const { range } = JSON.parse(String(init!.body)) as { range?: { offset: number; length: number } };
+        return new Response(range ? original.slice(range.offset, range.offset + range.length) : original.slice());
+      }
       if (init?.method === "PUT") {
         const size = (init.body as Uint8Array).byteLength;
         puts.push({ url, size });
@@ -34,6 +37,13 @@ function hub(original: Uint8Array) {
     },
   } as unknown as Fetcher;
   return { fetcher, puts };
+}
+
+type P = { tenantId: string; assetId: string };
+async function finish(env: Env, p: P, loaded: Loaded) {
+  const meta = await metadataStep(env, p, loaded, "req");
+  const stills = await stillsStep(env, p, loaded, meta, "req");
+  return commitStep(env, p, loaded, meta, stills, null, NOW);
 }
 
 async function seed(mime = "image/jpeg") {
@@ -72,11 +82,10 @@ describe("asset pipeline", () => {
     const p = { tenantId, assetId };
     const loaded = (await loadStep(env, p))!;
     expect(loaded.replicas).toHaveLength(2);
-    const derived = await deriveStep(env, p, loaded, "req");
+    const out = await finish(env, p, loaded);
     expect(puts.map((x) => new URL(x.url).searchParams.get("key"))).toEqual([
       `.photos/${assetId}/thumb.webp`, `.photos/${assetId}/thumb.webp`, `.photos/${assetId}/preview.webp`, `.photos/${assetId}/preview.webp`,
     ]);
-    const out = await commitStep(env, p, loaded, derived, NOW);
     expect(out.derivatives).toBe(2);
 
     const a = (await s.first<Record<string, unknown>>("photos_asset", { id: assetId }))!;
@@ -97,17 +106,16 @@ describe("asset pipeline", () => {
     expect(await loadStep(env, { tenantId, assetId })).toBeNull();
   });
 
-  it("finishes a video without derivatives (Media Transformations come later)", async () => {
+  it("finishes a video without a Media binding with an icon", async () => {
     const { env, s, assetId, tenantId, puts } = await seed("video/mp4");
     const p = { tenantId, assetId };
-    const loaded = (await loadStep(env, p))!;
-    const derived = await deriveStep(env, p, loaded, "req");
-    await commitStep(env, p, loaded, derived, NOW);
+    await finish(env, p, (await loadStep(env, p))!);
     expect(puts).toHaveLength(0);
     expect((await s.first<{ pipeline_state: string }>("photos_asset", { id: assetId }))!.pipeline_state).toBe("done");
+    expect(await s.first("photos_asset_media", { asset_id: assetId })).toMatchObject({ still: "icon", reason: "unavailable", playback: "original" });
   });
 
-  it("runs load, derive, commit and ai as durable steps", async () => {
+  it("runs load, metadata, stills, commit and ai as durable steps", async () => {
     const { env, assetId, tenantId } = await seed();
     const steps: string[] = [];
     const wf = new AssetPipeline({} as never, env as never);
@@ -115,7 +123,7 @@ describe("asset pipeline", () => {
       { payload: { tenantId, assetId }, timestamp: new Date(), instanceId: "i1" } as never,
       { do: async (name: string, a: unknown, b?: unknown) => (steps.push(name), (typeof a === "function" ? a : b) as () => Promise<unknown>)() } as never,
     );
-    expect(steps).toEqual(["load", "derive", "commit", "ai"]);
+    expect(steps).toEqual(["load", "metadata", "stills", "commit", "ai"]);
     expect(out).toMatchObject({ assetId, derivatives: 2 });
   });
 });

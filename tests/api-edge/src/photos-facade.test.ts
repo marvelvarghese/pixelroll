@@ -149,3 +149,24 @@ describe("photos facade: forwarding", () => {
     expect(res.status).toBe(405);
   });
 });
+
+describe("photos files through the edge", () => {
+  it("passes on what an upload says about its file, and nothing a caller invents", async () => {
+    const { fetcher, calls } = createFakeFetcher();
+    const sent = { "content-type": "image/jpeg", "x-pixelroll-filename": "a.jpg", "x-pixelroll-taken-at": "2023-05-01T10:00:00Z", "x-pixelroll-live-video": "ast_1" };
+    const r = new Request("https://edge.test/v1/organizations/org_1/photos/libraries/lib_1/assets", { method: "POST", body: "x", headers: { ...sent, authorization: "Bearer sps_ses_test", "x-actor-subject-id": "usr_evil", "x-internal-actor": "photos-worker" } });
+    await handlePhotosRoute(r, createEnv({ PHOTOS_WORKER: fetcher }) as never, "req_1", new URL(r.url).pathname);
+    const got = new Headers(calls[0]!.init.headers);
+    for (const [k, v] of Object.entries(sent)) expect(got.get(k)).toBe(v);
+    expect(got.get("x-actor-subject-id")).toBe("usr_abc123");
+    expect(got.get("x-internal-actor")).toBeNull();
+  });
+
+  it("passes a range on, and the 206 back", async () => {
+    const { fetcher, calls } = createFakeFetcher(new Response("ftyp", { status: 206, headers: { "content-range": "bytes 4-7/100" } }));
+    const r = new Request("https://edge.test/v1/organizations/org_1/photos/assets/ast_1/playback", { headers: { authorization: "Bearer sps_ses_test", range: "bytes=4-7" } });
+    const res = await handlePhotosRoute(r, createEnv({ PHOTOS_WORKER: fetcher }) as never, "req_1", new URL(r.url).pathname);
+    expect(new Headers(calls[0]!.init.headers).get("range")).toBe("bytes=4-7");
+    expect([res.status, res.headers.get("content-range")]).toEqual([206, "bytes 4-7/100"]);
+  });
+});

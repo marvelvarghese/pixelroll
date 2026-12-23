@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-1
+  title: "EXIF/XMP parser for images and RAW"
+spec:
+  goal: "PixelRoll reads what a photo says about itself, whatever camera or phone made it, from a few small reads."
+  affects:
+    - "packages/media/**"
+    - "tests/**"
+    - "apps/photos-worker/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "packages/media reads EXIF, XMP, size and rotation from JPEG, PNG, WebP, HEIC and AVIF, and finds the preview in DNG, CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF and SRW./**"
+    - "On 98 real RAW files (CC0) it agrees with exiv2, reading under 4 MB of each."
+    - "A cut, damaged or hostile file never throws, hangs or reads without bound."
+  gates: []

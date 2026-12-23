@@ -111,7 +111,7 @@ on(
     if (!lib) return immichError(400, "This server exposes no library");
     const headers: Record<string, string> = { "content-type": file.type || "application/octet-stream" };
     const name = (form.get("filename") as string | null) ?? file.name;
-    if (name) headers["x-pixelroll-filename"] = name;
+    if (name) headers["x-pixelroll-filename"] = encodeURIComponent(name); // a header holds only Latin-1
     const created = form.get("fileCreatedAt");
     if (typeof created === "string") headers["x-pixelroll-taken-at"] = created;
     for (const [field, header] of [["deviceId", "x-pixelroll-device-id"], ["deviceAssetId", "x-pixelroll-device-asset-id"], ["isFavorite", "x-pixelroll-favourite"]] as const) {

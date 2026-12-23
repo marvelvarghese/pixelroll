@@ -1,0 +1,1500 @@
+[
+ {
+  "ext": "dng",
+  "camera": "Canon EOS 5D Mark III",
+  "url": "https://raw.pixls.us/getfile.php/2204/nice/Canon - EOS 5D Mark III - 14bit 14bit (2.3471882640587).dng",
+  "sha256": "1d77dcc6cdb839b10c1948f0b4471984ab48cf15e973fb77520584cee72b603e",
+  "mb": 1.47,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS 5D Mark III",
+   "orientation": 1,
+   "iso": 200.0,
+   "focalLength": 50.0
+  },
+  "thumbnail": "icon"
+ },
+ {
+  "ext": "dng",
+  "camera": "Leica M8",
+  "url": "https://raw.pixls.us/getfile.php/2988/nice/Leica - M8 - 8bit 8bit uncompressed (3:2).DNG",
+  "sha256": "7fdcca2371bb07fbf9483fcb08e3b5ab093eca1ca3924cbc86d6863736c31153",
+  "mb": 10.09,
+  "expected": {
+   "make": "Leica Camera AG",
+   "model": "M8 Digital Camera",
+   "orientation": 1,
+   "dateTimeOriginal": "2018-07-08T10:30:28",
+   "iso": 160.0,
+   "focalLength": 35.0
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Pentax K-r",
+  "url": "https://raw.pixls.us/getfile.php/8172/nice/Pentax - K-r - 12bit (3:2).DNG",
+  "sha256": "adc5c155341543e2e5c6de9c0ce87c86cc4629fe90a0f6e68fdf685dcd531b64",
+  "mb": 12.78,
+  "expected": {
+   "make": "PENTAX",
+   "model": "PENTAX K-r",
+   "orientation": 1,
+   "dateTimeOriginal": "2025-06-27T15:34:44",
+   "fNumber": 11.0,
+   "iso": 400.0,
+   "focalLength": 55.0
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Apple iPhone 6s Plus",
+  "url": "https://raw.pixls.us/getfile.php/915/nice/Apple - iPhone 6s Plus - 16bit (4:3).DNG",
+  "sha256": "845fee4f09c832af3728778737f5ae9b99124debb821b6e2066b94aed1daa91c",
+  "mb": 9.75,
+  "expected": {
+   "make": "Apple",
+   "model": "iPhone 6s Plus",
+   "lensModel": "iPhone 6s Plus back camera 4.15mm f/2.2",
+   "orientation": 1,
+   "dateTimeOriginal": "2016-12-19T15:10:15",
+   "fNumber": 2.2,
+   "iso": 25.0,
+   "focalLength": 4.2
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Blackmagic Micro Cinema Camera",
+  "url": "https://raw.pixls.us/getfile.php/7317/nice/Blackmagic - Micro Cinema Camera - 12bit (16:9).dng",
+  "sha256": "4c65b8cda205087cfb94d8931811e53e15eb4df538ad67c1b4a3e76c1185b277",
+  "mb": 1.17,
+  "expected": {
+   "orientation": 1
+  },
+  "thumbnail": "icon"
+ },
+ {
+  "ext": "dng",
+  "camera": "Ricoh GR",
+  "url": "https://raw.pixls.us/getfile.php/996/nice/Ricoh - GR - 12bit (4:3).DNG",
+  "sha256": "7ceec1ea31c56b6e0414202504581b915f17818ffe018b4c8bba1393332c405e",
+  "mb": 11.57,
+  "expected": {
+   "make": "RICOH IMAGING COMPANY, LTD.",
+   "model": "GR",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-01-27T12:50:00",
+   "fNumber": 5.6,
+   "iso": 100.0,
+   "focalLength": 18.3
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Adobe DNG Converter Canon EOS 5D Mark III",
+  "url": "https://raw.pixls.us/getfile.php/1033/nice/Adobe DNG Converter - Canon EOS 5D Mark III - Lossy JPEG compression, rgb (3:2).DNG",
+  "sha256": "b22f1e36331f679abb8b13e433b9bbde3988723adf10fee7aa0dda6381016a98",
+  "mb": 2.37,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS 5D Mark III",
+   "lensModel": "EF70-200mm f/2.8L IS II USM",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-01-05T13:53:29",
+   "fNumber": 2.8,
+   "iso": 200.0,
+   "focalLength": 70.0
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "PARROT Bebop 2",
+  "url": "https://raw.pixls.us/getfile.php/1287/nice/PARROT - Bebop 2 - 16bit (4:3).dng",
+  "sha256": "b46caab341ea90cd4ae157c3741eb3cd82e8f7f8c9bec2b00607f458b21e9e6e",
+  "mb": 26.1,
+  "expected": {
+   "make": "PARROT",
+   "model": "Bebop 2",
+   "orientation": 8,
+   "dateTimeOriginal": "2017-03-30T11:58:57",
+   "fNumber": 2.3,
+   "iso": 150.0,
+   "focalLength": 1.8
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "DJI FC4382",
+  "url": "https://raw.pixls.us/getfile.php/7823/nice/DJI - FC4382 - 16bit (4:3).DNG",
+  "sha256": "f33ddaf2a7fa70b395abced251faccea11100d2ab7e54ae0a6adbff043d72027",
+  "mb": 14.19,
+  "expected": {
+   "make": "DJI",
+   "model": "FC4382",
+   "orientation": 1,
+   "dateTimeOriginal": "2025-05-06T18:47:49",
+   "fNumber": 2.8,
+   "iso": 250.0,
+   "focalLength": 19.4
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Samsung SM-G973U",
+  "url": "https://raw.pixls.us/getfile.php/3839/nice/Samsung - SM-G973U - 16bit 16bit (2.1132075471698).dng",
+  "sha256": "6492b7e0ac8e012524c0c83606a104cc9bf3b68f30fa60c7b73ffbe4dc584ab1",
+  "mb": 1.26,
+  "expected": {
+   "make": "samsung",
+   "model": "SM-G973U",
+   "orientation": 1,
+   "dateTimeOriginal": "2020-04-02T18:19:31",
+   "fNumber": 2.4,
+   "iso": 500.0,
+   "focalLength": 4.3
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "OnePlus One",
+  "url": "https://raw.pixls.us/getfile.php/1372/nice/OnePlus - One - 10bit (4:3).dng",
+  "sha256": "ff5385e5b1066d8c2ef452ceb98a669177be059b424b9a7ade430355c1051a1b",
+  "mb": 16.37,
+  "expected": {
+   "make": "OnePlus",
+   "model": "One A0001",
+   "orientation": 6,
+   "dateTimeOriginal": "2015-07-29T20:11:18",
+   "iso": 100.0,
+   "focalLength": 3.8
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Yuneec CGO3",
+  "url": "https://raw.pixls.us/getfile.php/1383/nice/Yuneec - CGO3 - 16bit (4:3).dng",
+  "sha256": "ad04545fb82426dd0592dc80a9f3df7882304e9be9a71f90d3efd761b1a88dcb",
+  "mb": 12.11,
+  "expected": {
+   "make": "Yuneec",
+   "model": "CGO3",
+   "orientation": 1
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Autel Model 323",
+  "url": "https://raw.pixls.us/getfile.php/1529/nice/Autel - Model 323 - 16bit (4:3).DNG",
+  "sha256": "fec086e0a3fdf4cab8d1a0fea9beb07703989e7e1a4d1ccbfe3619c9f83efaf7",
+  "mb": 23.01,
+  "expected": {
+   "make": "Autel",
+   "model": "Model 323"
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Microsoft Lumia 950 XL Dual SIM",
+  "url": "https://raw.pixls.us/getfile.php/1564/nice/Microsoft - Lumia 950 XL Dual SIM - 10bit (4:3).dng",
+  "sha256": "b941427cea25c3e3b6136f143adfc514fede9854e5ab3f84a8ebacc95c4f1731",
+  "mb": 25.63,
+  "expected": {
+   "make": "Microsoft",
+   "model": "Lumia 950 XL Dual SIM",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-06-23T11:16:58",
+   "fNumber": 1.9,
+   "iso": 50.0
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Nikon D80",
+  "url": "https://raw.pixls.us/getfile.php/1988/nice/Nikon - D80 - 16bit (3:2).dng",
+  "sha256": "5095ca264e763624cd3aa62940286dd1bcff4504eefa1ce61cbb72f50f8426bb",
+  "mb": 7.9,
+  "expected": {
+   "make": "NIKON CORPORATION",
+   "model": "NIKON D80",
+   "lensModel": "18.0-55.0 mm f/3.5-5.6",
+   "orientation": 1,
+   "dateTimeOriginal": "2009-01-24T13:25:03",
+   "fNumber": 8.0,
+   "iso": 400.0,
+   "focalLength": 29.0
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "YI TECHNOLOGY M1",
+  "url": "https://raw.pixls.us/getfile.php/2055/nice/YI TECHNOLOGY - M1 - 12bit (4:3).DNG",
+  "sha256": "3f22a4ba373e16122e72320c4158bdf2ca2bf3d35827f26ac9a9974f375a6708",
+  "mb": 30.45,
+  "expected": {
+   "make": "YI TECHNOLOGY",
+   "model": "M1",
+   "lensModel": "LUMIX G 20/F1.7 II",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-12-07T15:27:42",
+   "fNumber": 16.0,
+   "iso": 200.0,
+   "focalLength": 20.0
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "XIAOYI YI 4K",
+  "url": "https://raw.pixls.us/getfile.php/2599/nice/XIAOYI - YI 4K - 16bit (16:9).DNG",
+  "sha256": "b588a612b4c8c4c8dc4199ea2c7e792dee69c1a5017fecf731a6ab19969412fc",
+  "mb": 7.66,
+  "expected": {
+   "make": "XIAOYI",
+   "model": "YDXJ 2",
+   "orientation": 1,
+   "dateTimeOriginal": "2018-05-23T14:38:29",
+   "fNumber": 2.8,
+   "iso": 200.0,
+   "focalLength": 2.7
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Google Pixel 4 XL",
+  "url": "https://raw.pixls.us/getfile.php/3502/nice/Google - Pixel 4 XL - 16bit (4:3).dng",
+  "sha256": "0c03a6c93b4b8593cd0e4426166e6389710007238b82eb23861ef191322f0c54",
+  "mb": 10.87,
+  "expected": {
+   "make": "Google",
+   "model": "Pixel 4 XL",
+   "orientation": 1,
+   "dateTimeOriginal": "2019-10-23T12:51:56",
+   "fNumber": 2.4,
+   "iso": 40.0,
+   "focalLength": 5.8
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Panasonic DMC-LX1",
+  "url": "https://raw.pixls.us/getfile.php/2640/nice/Panasonic - DMC-LX1 - 16bit (16:9).dng",
+  "sha256": "ac7ffeacc04b40201eede7f69e72bdead578d274cff78907e6d11a4fe5c534e1",
+  "mb": 7.77,
+  "expected": {
+   "make": "Panasonic",
+   "model": "DMC-LX1",
+   "orientation": 1,
+   "dateTimeOriginal": "2018-06-19T21:15:05",
+   "fNumber": 2.8,
+   "iso": 100.0,
+   "focalLength": 6.3
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Fujifilm X100S",
+  "url": "https://raw.pixls.us/getfile.php/2644/nice/Fujifilm - X100S - NAN.dng",
+  "sha256": "7adec564bbf74858c70b5a01a2b744000f8057303169fc70d91bde7cb435530f",
+  "mb": 19.77,
+  "expected": {
+   "make": "FUJIFILM",
+   "model": "X100S",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-03-03T14:12:45",
+   "fNumber": 8.0,
+   "iso": 200.0,
+   "focalLength": 23.0
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Eyedeas E1",
+  "url": "https://raw.pixls.us/getfile.php/2824/nice/Eyedeas - E1 - 16bit (4:3).DNG",
+  "sha256": "203b51bcdeb2fd9258699f6de438817e8a52c3fdf3db5a6a2435c86769fd444e",
+  "mb": 30.81,
+  "expected": {
+   "make": "Eyedeas",
+   "model": "E1",
+   "orientation": 6,
+   "dateTimeOriginal": "2018-10-20T15:43:56",
+   "iso": 200.0
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Parrot Anafi",
+  "url": "https://raw.pixls.us/getfile.php/2912/nice/Parrot - Anafi - 16bit (4:3).DNG",
+  "sha256": "a257a296047ff2d396109fd2e6947fa36aa7986695b6815f83979d59e98a84e6",
+  "mb": 41.01,
+  "expected": {
+   "orientation": 1,
+   "dateTimeOriginal": "2018-12-07T16:23:22",
+   "iso": 179.0
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Nokia Lumia 930",
+  "url": "https://raw.pixls.us/getfile.php/2916/nice/Nokia - Lumia 930 - 10bit (16:9).dng",
+  "sha256": "d0ec6d07b79b1de2999503d0a1da53473a71b6a4a12daf7a529ee1d1a6c72d61",
+  "mb": 21.36,
+  "expected": {
+   "make": "Make",
+   "model": "Lumia 930",
+   "orientation": 1,
+   "dateTimeOriginal": "2018-06-12T19:16:06",
+   "fNumber": 2.4,
+   "iso": 64.0,
+   "focalLength": 4.5
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Hasselblad L1D-20c",
+  "url": "https://raw.pixls.us/getfile.php/3009/nice/Hasselblad - L1D-20c - 16bit (3:2).DNG",
+  "sha256": "7afecae0db80d832941eeeb3c0eb2dc03f5696637b6e78b3c592e8c002dce4ec",
+  "mb": 39.45,
+  "expected": {
+   "make": "Hasselblad",
+   "model": "L1D-20c",
+   "orientation": 1,
+   "dateTimeOriginal": "2019-03-03T12:41:28",
+   "fNumber": 5.6,
+   "iso": 100.0,
+   "focalLength": 10.3
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "KanDao QooCam",
+  "url": "https://raw.pixls.us/getfile.php/3023/nice/KanDao - QooCam - 16bit 16bit (2).dng",
+  "sha256": "f6aab065b68822536866acab9d67207b8bf7ffb88ce09ec7a7b3bb2f4fb202fe",
+  "mb": 10.74,
+  "expected": {
+   "make": "KanDao",
+   "model": "QooCam",
+   "orientation": 1,
+   "dateTimeOriginal": "2019-03-10T12:57:15",
+   "fNumber": 2.2,
+   "iso": 100.0
+  }
+ },
+ {
+  "ext": "dng",
+  "camera": "Xiaomi MI 8",
+  "url": "https://raw.pixls.us/getfile.php/3662/nice/Xiaomi - MI 8 - 16bit (16:9).dng",
+  "sha256": "f1793dd915e12a7c7c0a8a83cab269f05ae99cc6155e81dc913feed57e6ce8a5",
+  "mb": 8.75,
+  "expected": {
+   "make": "google",
+   "model": "MI 8",
+   "orientation": 1,
+   "dateTimeOriginal": "2020-01-01T17:43:26",
+   "fNumber": 1.8,
+   "iso": 100.0,
+   "focalLength": 4.2
+  }
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon EOS R6 Mark III",
+  "url": "https://raw.pixls.us/getfile.php/8964/nice/Canon - EOS R6 Mark III - CRAW (3:2).CR3",
+  "sha256": "7e1a5d84297a52853b0bbe5a5c03a5d4f5b93e00b7020271523240f9cabfe50e",
+  "mb": 6.74,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS R6 Mark III",
+   "lensModel": "RF50mm F1.4 L VCM",
+   "offsetTimeOriginal": "-08:00",
+   "orientation": 1,
+   "dateTimeOriginal": "2026-01-22T15:41:52",
+   "fNumber": 7.1,
+   "iso": 100.0,
+   "focalLength": 50.0
+  }
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon EOS R5 Mark II",
+  "url": "https://raw.pixls.us/getfile.php/7884/nice/Canon - EOS R5 Mark II - CRAW (3:2).CR3",
+  "sha256": "6a597497776a6abbfab8fcf12d0086ac7a3f8afea2879d61accf6bbf48d357d7",
+  "mb": 7.21,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS R5m2",
+   "lensModel": "RF135mm F1.8 L IS USM",
+   "offsetTimeOriginal": "+02:00",
+   "orientation": 1,
+   "dateTimeOriginal": "2024-08-20T15:24:41",
+   "fNumber": 3.2,
+   "iso": 125.0,
+   "focalLength": 135.0
+  }
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon EOS R6 Mark II",
+  "url": "https://raw.pixls.us/getfile.php/6408/nice/Canon - EOS R6 Mark II - 3:2.cr3",
+  "sha256": "51ae1e673d2801d8a54f33dd8669c43034c506e2d355e75b26c0648e2f14a431",
+  "mb": 7.55,
+  "expected": {}
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon PowerShot V1",
+  "url": "https://raw.pixls.us/getfile.php/8500/nice/Canon - PowerShot V1 - CRAW (3:2).CR3",
+  "sha256": "0a0abfd81b3a34fa513ac8ed24c809275160d65b07e892c2eb4353b77c535a31",
+  "mb": 10.89,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon PowerShot V1",
+   "offsetTimeOriginal": "+09:00",
+   "orientation": 1,
+   "dateTimeOriginal": "2025-08-17T13:38:21",
+   "fNumber": 4.5,
+   "iso": 100.0,
+   "focalLength": 25.6
+  }
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon EOS R7",
+  "url": "https://raw.pixls.us/getfile.php/5634/nice/Canon - EOS R7 - 3:2.CR3",
+  "sha256": "10a18e3f01ca9cd93408496d3853388ef140830548bfeed4237e40f967eb9d5c",
+  "mb": 12.88,
+  "expected": {}
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon EOS R100",
+  "url": "https://raw.pixls.us/getfile.php/7897/nice/Canon - EOS R100 - CRAW (3:2).CR3",
+  "sha256": "0b66842b2fe00329ebc05fe8ab9357ddbbe1a0a2d2e69a2893102de7fdf5c942",
+  "mb": 14.99,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS R100",
+   "lensModel": "RF-S18-45mm F4.5-6.3 IS STM",
+   "offsetTimeOriginal": "+01:00",
+   "orientation": 1,
+   "dateTimeOriginal": "2024-06-21T09:09:59",
+   "fNumber": 7.1,
+   "iso": 640.0,
+   "focalLength": 18.0
+  }
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon EOS M200",
+  "url": "https://raw.pixls.us/getfile.php/8470/nice/Canon - EOS M200 - CRAW (3:2).CR3",
+  "sha256": "0585a468143c6606936d0ffbff1788c6c02e3610d8ecb50614e21492fbacd052",
+  "mb": 16.79,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS M200",
+   "lensModel": "EF-M22mm f/2 STM",
+   "offsetTimeOriginal": "+11:00",
+   "orientation": 1,
+   "dateTimeOriginal": "2025-08-09T13:40:51",
+   "fNumber": 13.0,
+   "iso": 100.0,
+   "focalLength": 22.0
+  }
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon EOS R50",
+  "url": "https://raw.pixls.us/getfile.php/6646/nice/Canon - EOS R50 - CRAW (3:2).CR3",
+  "sha256": "b79af9ffa184dd740e8af7a9f451f7150053d7e456b3435ca2e43bbbf5f65026",
+  "mb": 18.23,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS R50",
+   "lensModel": "EF-S18-55mm f/3.5-5.6 IS",
+   "offsetTimeOriginal": "+00:00",
+   "orientation": 1,
+   "dateTimeOriginal": "2023-06-22T09:17:42",
+   "fNumber": 22.0,
+   "iso": 100.0,
+   "focalLength": 18.0
+  }
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon PowerShot G7 X Mark III",
+  "url": "https://raw.pixls.us/getfile.php/6054/nice/Canon - PowerShot G7 X Mark III - 3:2.CR3",
+  "sha256": "29fa26718f2791f8dc3a69d8517d0575f8cf165492253671e7b1a5151a512f02",
+  "mb": 20.38,
+  "expected": {}
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon EOS 850D",
+  "url": "https://raw.pixls.us/getfile.php/4867/nice/Canon - EOS 850D - 3:2.CR3",
+  "sha256": "47f7747b74073515bdbd65015738bc31947504d68255c5377baa21f179df2486",
+  "mb": 26.32,
+  "expected": {}
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon EOS R50 V",
+  "url": "https://raw.pixls.us/getfile.php/8403/nice/Canon - EOS R50 V - RAW (3:2).CR3",
+  "sha256": "955ff98710505498ce7f98cbcc5875793ef2d6941b3b5692ed3baf2817ee7c9f",
+  "mb": 27.68,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS R50 V",
+   "lensModel": "RF28mm F2.8 STM",
+   "offsetTimeOriginal": "+01:00",
+   "orientation": 1,
+   "dateTimeOriginal": "2025-07-27T15:18:57",
+   "fNumber": 2.8,
+   "iso": 100.0,
+   "focalLength": 28.0
+  }
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon EOS R10",
+  "url": "https://raw.pixls.us/getfile.php/5907/nice/Canon - EOS R10 - 3:2.CR3",
+  "sha256": "15d017f0770b3da17180077617ffe07b786a1ec2cb36297f81a82a27a54756db",
+  "mb": 28.76,
+  "expected": {}
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon EOS R3",
+  "url": "https://raw.pixls.us/getfile.php/5051/nice/Canon - EOS R3 - 3:2.CR3",
+  "sha256": "295d46a4d5383895e63126f67000d4352a5bb425ee4d8b16eb6b6c284bdf7994",
+  "mb": 30.8,
+  "expected": {}
+ },
+ {
+  "ext": "cr3",
+  "camera": "Canon EOS 200D Mark II",
+  "url": "https://raw.pixls.us/getfile.php/5869/nice/Canon - EOS 200D Mark II - 3:2.CR3",
+  "sha256": "4ea0cbd52b760a5654d3f431c7c9ecf8acdc62a6aa74a2cfbfe651693c740c77",
+  "mb": 37.32,
+  "expected": {}
+ },
+ {
+  "ext": "cr2",
+  "camera": "Canon EOS 40D",
+  "url": "https://raw.pixls.us/getfile.php/2102/nice/Canon - EOS 40D - sRAW2 (sRAW) (3:2).CR2",
+  "sha256": "ba644e7dd2abe74eca260e67f0206ff113bf0f62e710f8130611e964d6be5bf1",
+  "mb": 5.54,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS 40D",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-12-18T20:05:21",
+   "fNumber": 8.0,
+   "iso": 100.0,
+   "focalLength": 38.0
+  }
+ },
+ {
+  "ext": "cr2",
+  "camera": "Canon PowerShot S2 IS",
+  "url": "https://raw.pixls.us/getfile.php/941/nice/Canon - PowerShot S2 IS - 10bit 10bit DNG, CHDK ver. 1.0.0-1504 (4:3).CR2",
+  "sha256": "445764716df165a1facd37c01d67ede44ca49671ed1a6112dd8ff7426324c757",
+  "mb": 6.31,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon PowerShot S2 IS",
+   "orientation": 1,
+   "dateTimeOriginal": "2012-12-02T13:13:26",
+   "fNumber": 6.3,
+   "iso": 50.0,
+   "focalLength": 11.3
+  }
+ },
+ {
+  "ext": "cr2",
+  "camera": "Canon EOS Digital Rebel XT",
+  "url": "https://raw.pixls.us/getfile.php/1230/nice/Canon - EOS Digital Rebel XT - RAW (3:2).CR2",
+  "sha256": "4b47ba27c0090efa091aaf99babc76d9a3e6f6f121b443d6c58c3ce7275cd770",
+  "mb": 7.11,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS DIGITAL REBEL XT",
+   "orientation": 8,
+   "dateTimeOriginal": "2008-05-25T18:32:29",
+   "fNumber": 5.6,
+   "iso": 100.0,
+   "focalLength": 10.0
+  }
+ },
+ {
+  "ext": "cr2",
+  "camera": "Canon EOS 20D",
+  "url": "https://raw.pixls.us/getfile.php/1018/nice/Canon - EOS 20D - RAW (3:2).CR2",
+  "sha256": "db78660d48589130d99e0bc621424851eb0f84df052634fb5bc89c7a02fe7033",
+  "mb": 7.14,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS 20D",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-01-31T02:14:26",
+   "fNumber": 2.8,
+   "iso": 800.0,
+   "focalLength": 75.0
+  }
+ },
+ {
+  "ext": "cr2",
+  "camera": "Canon EOS Kiss Digital N",
+  "url": "https://raw.pixls.us/getfile.php/1185/nice/Canon - EOS Kiss Digital N - RAW (3:2).CR2",
+  "sha256": "49c78e5c36255cdd3f9fd219e86e3325bfa67be4d8d1ab5e21c21c3fd53c294e",
+  "mb": 7.2,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS Kiss Digital N",
+   "orientation": 8,
+   "dateTimeOriginal": "2017-02-25T17:32:15",
+   "fNumber": 11.0,
+   "iso": 100.0,
+   "focalLength": 50.0
+  }
+ },
+ {
+  "ext": "cr2",
+  "camera": "Canon EOS 30D",
+  "url": "https://raw.pixls.us/getfile.php/1791/nice/Canon - EOS 30D - RAW (3:2).CR2",
+  "sha256": "fb216f8df8d7abca4eb9d9f8dc594c1d2b69d0a6369fb8b4107743343c37144f",
+  "mb": 8.83,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS 30D",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-10-09T12:19:11",
+   "fNumber": 8.0,
+   "iso": 100.0,
+   "focalLength": 35.0
+  }
+ },
+ {
+  "ext": "cr2",
+  "camera": "Canon EOS Kiss F",
+  "url": "https://raw.pixls.us/getfile.php/6457/nice/Canon - EOS Kiss F - RAW (3:2).CR2",
+  "sha256": "12402b46f3cfaa66a671c7b6524c741dd17d6a2add3bc6cc41dcaf1570b0e722",
+  "mb": 9.0,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS Kiss F",
+   "orientation": 1,
+   "dateTimeOriginal": "2023-03-19T19:52:43",
+   "fNumber": 1.4,
+   "iso": 800.0,
+   "focalLength": 50.0
+  }
+ },
+ {
+  "ext": "cr2",
+  "camera": "Canon EOS 50D",
+  "url": "https://raw.pixls.us/getfile.php/1794/nice/Canon - EOS 50D - sRAW2 (sRAW) (3:2).CR2",
+  "sha256": "1f8521e21d53e8df6c5f6b390aa4e0e9928e87412e94d0d0a6f34f4848c18304",
+  "mb": 9.26,
+  "expected": {
+   "make": "Canon",
+   "model": "Canon EOS 50D",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-10-09T12:15:51",
+   "fNumber": 8.0,
+   "iso": 100.0,
+   "focalLength": 35.0
+  }
+ },
+ {
+  "ext": "nef",
+  "camera": "Nikon Nikon COOLSCAN IV ED",
+  "url": "https://raw.pixls.us/getfile.php/4282/nice/Nikon - Nikon COOLSCAN IV ED - uncompressed (4:3).nef",
+  "sha256": "268d9a98920a9f3ea3ebf6a2b9ff68b956df74ac0e46b980bee69e7ef3ebc172",
+  "mb": 2.1,
+  "expected": {
+   "make": "Nikon",
+   "model": "Nikon COOLSCAN IV ED",
+   "orientation": 1
+  }
+ },
+ {
+  "ext": "nef",
+  "camera": "Nikon D2H",
+  "url": "https://raw.pixls.us/getfile.php/5227/nice/Nikon - D2H - 12bit 12bit compressed (Lossy (type 1)) (3:2).NEF",
+  "sha256": "155edb938f884ea7372ce98d4ff5f965c3e413b43b95bc9923da6e92082cf914",
+  "mb": 3.09,
+  "expected": {
+   "make": "NIKON CORPORATION",
+   "model": "NIKON D2H",
+   "orientation": 1,
+   "dateTimeOriginal": "2005-09-24T13:23:28",
+   "fNumber": 8.0,
+   "iso": 200.0,
+   "focalLength": 28.0
+  }
+ },
+ {
+  "ext": "nef",
+  "camera": "Nikon Nikon COOLSCAN V ED",
+  "url": "https://raw.pixls.us/getfile.php/4269/nice/Nikon - Nikon COOLSCAN V ED - uncompressed (3:2).nef",
+  "sha256": "ed8978b7a0a3270fbaad4c23863d081538b9dbdfbeb25750d5849872b396e7d2",
+  "mb": 3.15,
+  "expected": {
+   "make": "Nikon",
+   "model": "Nikon COOLSCAN V ED",
+   "orientation": 1
+  }
+ },
+ {
+  "ext": "nef",
+  "camera": "Nikon D1X",
+  "url": "https://raw.pixls.us/getfile.php/1785/nice/Nikon - D1X - 12bit 12bit compressed (3.0422960725076).NEF",
+  "sha256": "ff80b83537a909e6adabeb091a12e4d5c83993e011672705366e7de39601695b",
+  "mb": 3.71,
+  "expected": {
+   "make": "NIKON CORPORATION",
+   "model": "NIKON D1X",
+   "dateTimeOriginal": "2004-07-30T12:23:24",
+   "fNumber": 11.0,
+   "focalLength": 24.0
+  }
+ },
+ {
+  "ext": "nef",
+  "camera": "Nikon D1H",
+  "url": "https://raw.pixls.us/getfile.php/5364/nice/Nikon - D1H - 12bit 12bit uncompressed (3:2).NEF",
+  "sha256": "d110b80a8b10a3a67b5cd1c15ef33f1a6397557b73d5d3f4e565739f0c072571",
+  "mb": 3.89,
+  "expected": {
+   "make": "NIKON CORPORATION",
+   "model": "NIKON D1H",
+   "dateTimeOriginal": "2022-03-24T10:09:27",
+   "fNumber": 4.5,
+   "focalLength": 60.0
+  }
+ },
+ {
+  "ext": "nef",
+  "camera": "Nikon D70s",
+  "url": "https://raw.pixls.us/getfile.php/1117/nice/Nikon - D70s - 12bit 12bit compressed (Lossy (type 1)) (3:2).NEF",
+  "sha256": "6c46f9854033e7623ebbb5de8c951df6762ca44f05d45035ccc5cb7e9f4e5692",
+  "mb": 4.95,
+  "expected": {
+   "make": "NIKON CORPORATION",
+   "model": "NIKON D70s",
+   "orientation": 1,
+   "dateTimeOriginal": "2010-03-03T07:46:08",
+   "fNumber": 8.0,
+   "focalLength": 35.0
+  }
+ },
+ {
+  "ext": "nef",
+  "camera": "Nikon D70",
+  "url": "https://raw.pixls.us/getfile.php/2060/nice/Nikon - D70 - 12bit 12bit compressed (Lossy (type 1)) (3:2).NEF",
+  "sha256": "dd6405aeb33b0cd5bf66c98ba98ccbb478a765450cfd130810e470dab8d1f4b4",
+  "mb": 5.23,
+  "expected": {
+   "make": "NIKON CORPORATION",
+   "model": "NIKON D70",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-09-02T16:55:01",
+   "fNumber": 3.2,
+   "focalLength": 50.0
+  }
+ },
+ {
+  "ext": "nef",
+  "camera": "Nikon D40",
+  "url": "https://raw.pixls.us/getfile.php/3618/nice/Nikon - D40 - 12bit 12bit compressed (Lossy (type 1)) (3:2).NEF",
+  "sha256": "44e88bc77b7a531b22647bcd07b9393c4568062e8f0906d3bbdecb42fbe29e03",
+  "mb": 5.57,
+  "expected": {
+   "make": "NIKON CORPORATION",
+   "model": "NIKON D40",
+   "orientation": 1,
+   "dateTimeOriginal": "2019-12-25T11:50:21",
+   "fNumber": 6.3,
+   "iso": 200.0,
+   "focalLength": 30.0
+  }
+ },
+ {
+  "ext": "nef",
+  "camera": "Nikon D50",
+  "url": "https://raw.pixls.us/getfile.php/1282/nice/Nikon - D50 - 12bit 12bit compressed (Lossy (type 1)) (3:2).NEF",
+  "sha256": "9f94c27672a63f946c92d43910ef0c266dffaa14dae0007ae00ac72d2c684935",
+  "mb": 5.69,
+  "expected": {
+   "make": "NIKON CORPORATION",
+   "model": "NIKON D50",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-01-20T14:16:51",
+   "fNumber": 8.0,
+   "focalLength": 18.0
+  }
+ },
+ {
+  "ext": "nef",
+  "camera": "Nikon Z5_2",
+  "url": "https://raw.pixls.us/getfile.php/7737/nice/Nikon - Z5_2 - 8bit compressed (3:2).NEF",
+  "sha256": "196971ea960cfa6f5c0a19cebe515ac118e079c57ceeef850ab3a4995dc7d20f",
+  "mb": 5.89,
+  "expected": {
+   "make": "NIKON CORPORATION",
+   "model": "NIKON Z5_2",
+   "lensModel": "NIKKOR Z 24-70mm f/4 S",
+   "offsetTimeOriginal": "+02:00",
+   "orientation": 1,
+   "dateTimeOriginal": "2025-04-27T17:57:05",
+   "fNumber": 7.1,
+   "iso": 100.0,
+   "focalLength": 24.0
+  }
+ },
+ {
+  "ext": "nrw",
+  "camera": "Nikon COOLPIX P1000",
+  "url": "https://raw.pixls.us/getfile.php/3381/nice/Nikon - COOLPIX P1000 - 12bit 12bit uncompressed (4:3).NRW",
+  "sha256": "1d9470ee083f914e51aa0be782161b432f27f87dbef551a59ec435f5dbc289dd",
+  "mb": 25.25,
+  "expected": {
+   "make": "NIKON CORPORATION",
+   "model": "COOLPIX P1000",
+   "orientation": 1,
+   "dateTimeOriginal": "2019-07-07T05:25:06",
+   "fNumber": 8.0,
+   "iso": 100.0,
+   "focalLength": 89.9
+  }
+ },
+ {
+  "ext": "arw",
+  "camera": "Sony ILCE-7S",
+  "url": "https://raw.pixls.us/getfile.php/1582/nice/Sony - ILCE-7S - 14bit 14bit compressed (3:2).ARW",
+  "sha256": "a35ebb2fbec929daa5beb20d1ce5c15a8aac7b1a7a231455387f3df8a7442e07",
+  "mb": 5.88,
+  "expected": {
+   "make": "SONY",
+   "model": "ILCE-7S",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-07-13T16:58:28",
+   "iso": 400.0
+  }
+ },
+ {
+  "ext": "arw",
+  "camera": "Hasselblad Lunar",
+  "url": "https://raw.pixls.us/getfile.php/4051/nice/Hasselblad - Lunar - 12bit (3:2).ARW",
+  "sha256": "029b1283a3d1226e08fc1eb3b81874347f5c128e437f78f853436fd6ba15873b",
+  "mb": 23.72,
+  "expected": {
+   "make": "HASSELBLAD",
+   "model": "Lunar",
+   "lensModel": "E 18-55mm F3.5-5.6 OSS",
+   "orientation": 1,
+   "dateTimeOriginal": "2016-05-31T15:21:03",
+   "fNumber": 5.6,
+   "iso": 100.0,
+   "focalLength": 41.0
+  }
+ },
+ {
+  "ext": "arw",
+  "camera": "Sony DSLR-A100",
+  "url": "https://raw.pixls.us/getfile.php/2346/nice/Sony - DSLR-A100 - compressed (3:2).ARW",
+  "sha256": "4df7981ac4baec9648b4f106751ea4b09a6e27bc70a15f8ef09bec051fec362d",
+  "mb": 9.67,
+  "expected": {
+   "make": "SONY",
+   "model": "DSLR-A100",
+   "orientation": 1,
+   "dateTimeOriginal": "2018-02-19T17:55:25",
+   "fNumber": 8.0,
+   "iso": 100.0,
+   "focalLength": 60.0
+  }
+ },
+ {
+  "ext": "arw",
+  "camera": "Sony DSLR-A200",
+  "url": "https://raw.pixls.us/getfile.php/2271/nice/Sony - DSLR-A200 - 12bit 12bit compressed (3:2).ARW",
+  "sha256": "04eacd403d92e0c90da9d91b87615af8eda1afc963350d3ab774557c36763eef",
+  "mb": 10.89,
+  "expected": {
+   "make": "SONY",
+   "model": "DSLR-A200",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-11-17T22:44:20",
+   "fNumber": 4.5,
+   "iso": 800.0,
+   "focalLength": 80.0
+  }
+ },
+ {
+  "ext": "arw",
+  "camera": "Sony ILCE-7M5",
+  "url": "https://raw.pixls.us/getfile.php/8849/nice/Sony - ILCE-7M5 - 14bit (3:2).ARW",
+  "sha256": "c16cae99d26a2f8ad183d31a23823310a994aa058d55cfe56e4f82ba56865f57",
+  "mb": 10.95,
+  "expected": {
+   "make": "SONY",
+   "model": "ILCE-7M5",
+   "lensModel": "24-70mm F2.8 DG DN II | Art 024",
+   "offsetTimeOriginal": "+01:00",
+   "orientation": 1,
+   "dateTimeOriginal": "2025-12-17T16:06:35",
+   "fNumber": 2.8,
+   "iso": 100.0,
+   "focalLength": 24.0
+  }
+ },
+ {
+  "ext": "arw",
+  "camera": "Sony DSLR-A500",
+  "url": "https://raw.pixls.us/getfile.php/2088/nice/Sony - DSLR-A500 - 12bit 12bit compressed (3:2).ARW",
+  "sha256": "1407fb596a391df67c15b90026a1a76702a2e7386dbdff2f0815b903ea49cead",
+  "mb": 12.19,
+  "expected": {
+   "make": "SONY",
+   "model": "DSLR-A500",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-02-18T17:56:18",
+   "fNumber": 5.6,
+   "iso": 500.0,
+   "focalLength": 55.0
+  }
+ },
+ {
+  "ext": "arw",
+  "camera": "Sony DSLR-A700",
+  "url": "https://raw.pixls.us/getfile.php/2521/nice/Sony - DSLR-A700 - 8bit 8bit compressed (3:2).ARW",
+  "sha256": "3159e28892bf0771d01525cd4b6190f9c15bbb19fa2fab6d2515ced0594e8f40",
+  "mb": 12.37,
+  "expected": {
+   "make": "SONY",
+   "model": "DSLR-A700",
+   "orientation": 1,
+   "dateTimeOriginal": "2014-04-18T15:53:21",
+   "fNumber": 5.0,
+   "iso": 200.0,
+   "focalLength": 50.0
+  }
+ },
+ {
+  "ext": "arw",
+  "camera": "Sony ILCE-7SM2",
+  "url": "https://raw.pixls.us/getfile.php/1080/nice/Sony - ILCE-7SM2 - 12bit 12bit compressed (3:2).ARW",
+  "sha256": "46044fb6a9c805f2b4915cd4970316b4d04b0566bcf5287afaad3ef648d7a3db",
+  "mb": 12.66,
+  "expected": {
+   "make": "SONY",
+   "model": "ILCE-7SM2",
+   "lensModel": "50mm F1.8 II",
+   "orientation": 1,
+   "dateTimeOriginal": "2016-02-07T15:44:01",
+   "fNumber": 3.5,
+   "iso": 100.0,
+   "focalLength": 50.0
+  }
+ },
+ {
+  "ext": "arw",
+  "camera": "Sony ILCE-9M3",
+  "url": "https://raw.pixls.us/getfile.php/7367/nice/Sony - ILCE-9M3 - 14bit (3:2).ARW",
+  "sha256": "87a66c6be1fe91a4a5d1c626167ce58d0ed2953192005a9879f78b9af51fbfd5",
+  "mb": 12.84,
+  "expected": {
+   "make": "SONY",
+   "model": "ILCE-9M3",
+   "lensModel": "FE 55mm F1.8 ZA",
+   "offsetTimeOriginal": "+00:00",
+   "orientation": 1,
+   "dateTimeOriginal": "2024-03-26T13:54:52",
+   "fNumber": 1.8,
+   "iso": 1000.0,
+   "focalLength": 55.0
+  }
+ },
+ {
+  "ext": "raf",
+  "camera": "Fujifilm FinePix S5000",
+  "url": "https://raw.pixls.us/getfile.php/2726/nice/Fujifilm - FinePix S5000 - 4:3.RAF",
+  "sha256": "dabd5e74521a6980156be9fd4b88d0c37b0fe4d0e0e6f5c12db8cffff1b76297",
+  "mb": 6.53,
+  "expected": {
+   "make": "FUJIFILM",
+   "model": "FinePix S5000",
+   "orientation": 1,
+   "dateTimeOriginal": "2007-09-12T03:59:21",
+   "fNumber": 6.3,
+   "iso": 200.0,
+   "focalLength": 5.7
+  }
+ },
+ {
+  "ext": "raf",
+  "camera": "Fujifilm FinePix S5500",
+  "url": "https://raw.pixls.us/getfile.php/1769/nice/Fujifilm - FinePix S5500 - 4:3.RAF",
+  "sha256": "92a947758829686f0a0c662d160a7b8319099cc405a0e4bf90e1fd61c47b2b69",
+  "mb": 8.1,
+  "expected": {
+   "make": "FUJIFILM",
+   "model": "FinePix S5500",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-10-03T18:30:49",
+   "fNumber": 5.6,
+   "iso": 100.0,
+   "focalLength": 7.5
+  }
+ },
+ {
+  "ext": "raf",
+  "camera": "Fujifilm FinePix S5200",
+  "url": "https://raw.pixls.us/getfile.php/1970/nice/Fujifilm - FinePix S5200 - 4:3.RAF",
+  "sha256": "93eada72efdf8261d9bfde5022a28a656e4c1c6d0ddac7b0c82686fdcb8ded99",
+  "mb": 10.71,
+  "expected": {
+   "make": "FUJIFILM",
+   "model": "FinePix S5200",
+   "orientation": 1,
+   "dateTimeOriginal": "2010-01-04T15:29:35",
+   "fNumber": 6.4,
+   "iso": 64.0,
+   "focalLength": 14.8
+  }
+ },
+ {
+  "ext": "raf",
+  "camera": "Fujifilm FinePix S7000",
+  "url": "https://raw.pixls.us/getfile.php/3495/nice/Fujifilm - FinePix S7000 - 4:3.raf",
+  "sha256": "098aa2c64dc6a026f3f48f1494476a55751e08af2d37789b7f557fd11a14cf49",
+  "mb": 12.49,
+  "expected": {
+   "make": "FUJIFILM",
+   "model": "FinePix S7000",
+   "orientation": 1,
+   "dateTimeOriginal": "2005-10-01T15:21:48",
+   "fNumber": 5.0,
+   "iso": 200.0,
+   "focalLength": 7.8
+  }
+ },
+ {
+  "ext": "raf",
+  "camera": "Fujifilm FinePix S2Pro",
+  "url": "https://raw.pixls.us/getfile.php/3562/nice/Fujifilm - FinePix S2Pro - 3:2.RAF",
+  "sha256": "9fe1bf1361f015d9db862228e4a26b23d69e81015ed4a032eaefb8242ae9ad42",
+  "mb": 12.6,
+  "expected": {
+   "make": "FUJIFILM",
+   "model": "FinePixS2Pro",
+   "orientation": 1,
+   "dateTimeOriginal": "2004-04-09T18:08:24",
+   "fNumber": 9.5,
+   "iso": 100.0,
+   "focalLength": 45.0
+  }
+ },
+ {
+  "ext": "raf",
+  "camera": "Fujifilm FinePix S6000fd",
+  "url": "https://raw.pixls.us/getfile.php/5549/nice/Fujifilm - FinePix S6000fd - 4:3.RAF",
+  "sha256": "2c602e5a31b81683d8fb97f36c5cb3580836420e12b9ed5ae16241c68ff6201d",
+  "mb": 13.03,
+  "expected": {
+   "make": "FUJIFILM",
+   "model": "FinePix S6000fd",
+   "orientation": 1,
+   "dateTimeOriginal": "2022-01-26T23:02:36",
+   "fNumber": 3.1,
+   "iso": 3200.0,
+   "focalLength": 8.1
+  }
+ },
+ {
+  "ext": "raf",
+  "camera": "Fujifilm FinePix S6500fd",
+  "url": "https://raw.pixls.us/getfile.php/3122/nice/Fujifilm - FinePix S6500fd - 4:3.RAF",
+  "sha256": "ee2a7afc2afc9e3a85ca9e5e237c68b612dc360fb45c6fb4495ef857abbab48e",
+  "mb": 13.06,
+  "expected": {
+   "make": "FUJIFILM",
+   "model": "FinePix S6500fd",
+   "orientation": 1,
+   "dateTimeOriginal": "2019-05-04T18:29:46",
+   "fNumber": 3.6,
+   "iso": 100.0,
+   "focalLength": 6.2
+  }
+ },
+ {
+  "ext": "raf",
+  "camera": "Fujifilm X-S10",
+  "url": "https://raw.pixls.us/getfile.php/4190/nice/Fujifilm - X-S10 - 14bit 14bit compressed (3:2).RAF",
+  "sha256": "9419d1408ebf850395e5dd563beb96309466546252caf541466034c9cb7e9724",
+  "mb": 17.81,
+  "expected": {
+   "make": "FUJIFILM",
+   "model": "X-S10",
+   "lensModel": "XF16-80mmF4 R OIS WR",
+   "orientation": 1,
+   "dateTimeOriginal": "2020-11-28T18:42:31",
+   "fNumber": 4.0,
+   "iso": 160.0,
+   "focalLength": 69.8
+  }
+ },
+ {
+  "ext": "orf",
+  "camera": "Olympus E-10",
+  "url": "https://raw.pixls.us/getfile.php/5424/nice/Olympus - E-10 - 16bit (4:3).ORF",
+  "sha256": "2bfdade72439017a60a47aad1e5bbcb1aca36f2be7a21e94a4257a678fb6f4da",
+  "mb": 7.26,
+  "expected": {
+   "make": "OLYMPUS OPTICAL CO.,LTD",
+   "model": "E-10",
+   "orientation": 1,
+   "dateTimeOriginal": "2003-07-19T13:30:49",
+   "fNumber": 4.0,
+   "iso": 80.0,
+   "focalLength": 36.0
+  }
+ },
+ {
+  "ext": "orf",
+  "camera": "OLYMPUS STYLUS1,1s",
+  "url": "https://raw.pixls.us/getfile.php/2602/nice/OLYMPUS - STYLUS1,1s - 16bit (4:3).ORF",
+  "sha256": "09ffeb7d6741e877cb4102c7a379a896d6c1c178cff8844013f7960f03f1234f",
+  "mb": 10.85,
+  "expected": {
+   "make": "OLYMPUS IMAGING CORP.",
+   "model": "STYLUS1,1s",
+   "orientation": 1,
+   "dateTimeOriginal": "2018-04-15T13:00:57",
+   "fNumber": 2.8,
+   "iso": 100.0,
+   "focalLength": 9.0
+  }
+ },
+ {
+  "ext": "orf",
+  "camera": "OM System TG-7",
+  "url": "https://raw.pixls.us/getfile.php/6946/nice/OM System - TG-7 - 16bit (4:3).ORF",
+  "sha256": "4f7344c67bfcfcfec45f754195ba612fc2ad6312f5fab87812bf04b9e9e7d46a",
+  "mb": 13.18,
+  "expected": {
+   "make": "OM Digital Solutions",
+   "model": "TG-7",
+   "offsetTimeOriginal": "+09:00",
+   "orientation": 1,
+   "dateTimeOriginal": "2023-10-25T11:12:57",
+   "fNumber": 8.0,
+   "iso": 100.0,
+   "focalLength": 4.5
+  }
+ },
+ {
+  "ext": "orf",
+  "camera": "Olympus C5060WZ",
+  "url": "https://raw.pixls.us/getfile.php/1799/nice/Olympus - C5060WZ - 12bit (4:3).ORF",
+  "sha256": "3fc12bc3f6320cfab456111d7805b446e329fdd1907680be55e2e163e5e084bd",
+  "mb": 7.29,
+  "expected": {
+   "make": "OLYMPUS CORPORATION",
+   "model": "C5060WZ",
+   "orientation": 1,
+   "dateTimeOriginal": "2006-04-14T08:48:34",
+   "fNumber": 5.6,
+   "iso": 80.0,
+   "focalLength": 7.3
+  }
+ },
+ {
+  "ext": "orf",
+  "camera": "OLYMPUS E-M5 Mark III",
+  "url": "https://raw.pixls.us/getfile.php/3588/nice/OLYMPUS - E-M5 Mark III - 16bit (4:3).ORF",
+  "sha256": "24de6ac3bd5e668ee22fd0dbf2e344608949eb85f7342f28470ce709c9d51226",
+  "mb": 16.98,
+  "expected": {
+   "make": "OLYMPUS CORPORATION",
+   "model": "E-M5MarkIII",
+   "orientation": 1,
+   "dateTimeOriginal": "2019-11-29T13:07:45",
+   "iso": 200.0
+  }
+ },
+ {
+  "ext": "orf",
+  "camera": "OM System OM-5 Mark II",
+  "url": "https://raw.pixls.us/getfile.php/8549/nice/OM System - OM-5 Mark II - 16bit (4:3).ORF",
+  "sha256": "c6fe861982ddc18464cf6858d2700f6813cc3a17956bcb12d1179212c999c76a",
+  "mb": 18.35,
+  "expected": {
+   "make": "OM Digital Solutions",
+   "model": "OM-5MarkII",
+   "lensModel": "OM 12-45mm F4.0",
+   "offsetTimeOriginal": "+01:00",
+   "orientation": 1,
+   "dateTimeOriginal": "2025-09-05T16:56:31",
+   "fNumber": 4.0,
+   "iso": 200.0,
+   "focalLength": 12.0
+  }
+ },
+ {
+  "ext": "rw2",
+  "camera": "Panasonic DMC-LX7",
+  "url": "https://raw.pixls.us/getfile.php/7008/nice/Panasonic - DMC-LX7 - 1:1.RW2",
+  "sha256": "d142a23aca836053ed53e9ce3cb3ed2d434541d734d71a94a6eefadcd08bd31b",
+  "mb": 3.1,
+  "expected": {
+   "make": "Panasonic",
+   "model": "DMC-LX7",
+   "orientation": 1,
+   "dateTimeOriginal": "2023-11-18T09:49:12",
+   "fNumber": 4.0,
+   "iso": 80.0,
+   "focalLength": 17.7
+  }
+ },
+ {
+  "ext": "rw2",
+  "camera": "Panasonic DMC-FZ28",
+  "url": "https://raw.pixls.us/getfile.php/7330/nice/Panasonic - DMC-FZ28 - 16:9.RW2",
+  "sha256": "b58564eb3cd148e6282aeba0b104506fa021ce905a3040f15b6ef1cbd6142fff",
+  "mb": 8.84,
+  "expected": {
+   "make": "Panasonic",
+   "model": "DMC-FZ28",
+   "orientation": 1,
+   "dateTimeOriginal": "2024-03-14T14:48:06",
+   "fNumber": 5.6,
+   "iso": 100.0,
+   "focalLength": 7.1
+  }
+ },
+ {
+  "ext": "rw2",
+  "camera": "Panasonic DMC-LX3",
+  "url": "https://raw.pixls.us/getfile.php/1395/nice/Panasonic - DMC-LX3 - 1:1.RW2",
+  "sha256": "6663d5b6539de15640ded2b0f422c8affb8cf1bec93e27b3548e970226c063a5",
+  "mb": 9.24,
+  "expected": {
+   "make": "Panasonic",
+   "model": "DMC-LX3",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-05-08T14:56:12",
+   "fNumber": 2.8,
+   "iso": 80.0,
+   "focalLength": 7.4
+  }
+ },
+ {
+  "ext": "rw2",
+  "camera": "Panasonic DMC-GF1",
+  "url": "https://raw.pixls.us/getfile.php/1478/nice/Panasonic - DMC-GF1 - 16:9.RW2",
+  "sha256": "a245e9df9bb52553d9d362cddf7a7e9824f2c9751735b27bef623a347037662b",
+  "mb": 10.37,
+  "expected": {
+   "make": "Panasonic",
+   "model": "DMC-GF1",
+   "orientation": 1,
+   "dateTimeOriginal": "2016-06-05T13:35:13",
+   "fNumber": 1.8,
+   "iso": 100.0,
+   "focalLength": 45.0
+  }
+ },
+ {
+  "ext": "rw2",
+  "camera": "Panasonic DMC-G10",
+  "url": "https://raw.pixls.us/getfile.php/4009/nice/Panasonic - DMC-G10 - 16:9.RW2",
+  "sha256": "b1c1345674e15cc0403a24264f5d623e4523d8f1d831b575b5ef4666e2c54948",
+  "mb": 10.48,
+  "expected": {
+   "make": "Panasonic",
+   "model": "DMC-G10",
+   "orientation": 1,
+   "dateTimeOriginal": "2020-07-20T15:34:35",
+   "fNumber": 10.0,
+   "iso": 200.0,
+   "focalLength": 14.0
+  }
+ },
+ {
+  "ext": "rw2",
+  "camera": "Panasonic DMC-FZ35",
+  "url": "https://raw.pixls.us/getfile.php/2700/nice/Panasonic - DMC-FZ35 - 16:9.RW2",
+  "sha256": "70d552f6c0d7229c7ebb1afbe00dc1de0541cfe4b33acf2fa6ee24e75f4d8463",
+  "mb": 10.52,
+  "expected": {
+   "make": "Panasonic",
+   "model": "DMC-FZ35",
+   "orientation": 1,
+   "dateTimeOriginal": "2018-08-12T13:15:58",
+   "fNumber": 2.8,
+   "iso": 80.0,
+   "focalLength": 4.8
+  }
+ },
+ {
+  "ext": "rw2",
+  "camera": "Panasonic DMC-FZ38",
+  "url": "https://raw.pixls.us/getfile.php/1779/nice/Panasonic - DMC-FZ38 - 16:9.RW2",
+  "sha256": "2f583abdfe156c97581b85dd003ef3270f45e2bc6a3230b8060086a793b3941d",
+  "mb": 10.53,
+  "expected": {
+   "make": "Panasonic",
+   "model": "DMC-FZ38",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-10-07T09:47:43",
+   "fNumber": 2.8,
+   "iso": 80.0,
+   "focalLength": 4.8
+  }
+ },
+ {
+  "ext": "pef",
+  "camera": "Pentax K10D",
+  "url": "https://raw.pixls.us/getfile.php/2239/nice/Pentax - K10D - 12bit 12bit compressed (3:2).PEF",
+  "sha256": "e35ae4154a468be3154f5f462e884ba5941f010d3e8f23d347fbec14809f44d3",
+  "mb": 9.12,
+  "expected": {
+   "make": "PENTAX Corporation",
+   "model": "PENTAX K10D",
+   "orientation": 1,
+   "dateTimeOriginal": "2014-08-13T13:01:27",
+   "fNumber": 5.0,
+   "iso": 100.0,
+   "focalLength": 70.0
+  }
+ },
+ {
+  "ext": "pef",
+  "camera": "Samsung GX-1L",
+  "url": "https://raw.pixls.us/getfile.php/8115/nice/Samsung - GX-1L - 12bit (3:2).PEF",
+  "sha256": "57546693faa1cd18a5f6f2688fe2a411d3f336a5460c0cf07e4c09407dc11bc9",
+  "mb": 11.27,
+  "expected": {
+   "make": "SAMSUNG TECHWIN",
+   "model": "GX-1L",
+   "orientation": 1,
+   "dateTimeOriginal": "2025-06-15T12:11:24",
+   "fNumber": 11.0,
+   "iso": 200.0,
+   "focalLength": 28.0
+  }
+ },
+ {
+  "ext": "pef",
+  "camera": "Pentax *ist DS",
+  "url": "https://raw.pixls.us/getfile.php/4392/nice/Pentax - *ist DS - 12bit 12bit uncompressed (3:2).pef",
+  "sha256": "27809a7d252d515685ed4e6091b70ab25348502baeb75db03ce7b4f1d9549b76",
+  "mb": 9.81,
+  "expected": {
+   "make": "PENTAX Corporation",
+   "model": "PENTAX *ist DS",
+   "orientation": 1,
+   "dateTimeOriginal": "2021-02-21T15:58:25",
+   "fNumber": 5.6,
+   "iso": 200.0,
+   "focalLength": 35.0
+  }
+ },
+ {
+  "ext": "pef",
+  "camera": "Pentax *ist DL",
+  "url": "https://raw.pixls.us/getfile.php/1083/nice/Pentax - *ist DL - 12bit (3:2).PEF",
+  "sha256": "0e6cd3c999a6dbf121591b2c58aaa8216e625f549db46af627f7346ccf1cf662",
+  "mb": 9.88,
+  "expected": {
+   "make": "PENTAX Corporation",
+   "model": "PENTAX *ist DL",
+   "orientation": 1,
+   "dateTimeOriginal": "2009-08-14T16:54:25",
+   "iso": 200.0
+  }
+ },
+ {
+  "ext": "pef",
+  "camera": "Pentax K200D",
+  "url": "https://raw.pixls.us/getfile.php/5247/nice/Pentax - K200D - 12bit 12bit compressed (3:2).PEF",
+  "sha256": "7bdecffaae9532b5b8613e4b05523cff071cfaf5aae72e13fc51012b3138fa20",
+  "mb": 10.29,
+  "expected": {
+   "make": "PENTAX",
+   "model": "PENTAX K200D",
+   "orientation": 1,
+   "dateTimeOriginal": "2022-02-22T17:13:13",
+   "fNumber": 11.0,
+   "iso": 100.0,
+   "focalLength": 50.0
+  }
+ },
+ {
+  "ext": "srw",
+  "camera": "Samsung NX500",
+  "url": "https://raw.pixls.us/getfile.php/3668/nice/Samsung - NX500 - 12bit 12bit normal compression (3:2).SRW",
+  "sha256": "156e43118811bcecb6fcc600b5f41ee1773c4f00b6a5b2dd72e177e35f6596ab",
+  "mb": 19.79,
+  "expected": {
+   "make": "SAMSUNG",
+   "model": "NX500",
+   "lensModel": "NX 16-50mm F3.5-5.6 Power Zoom",
+   "orientation": 1,
+   "dateTimeOriginal": "2015-02-03T20:06:19",
+   "fNumber": 8.0,
+   "iso": 100.0,
+   "focalLength": 50.0
+  }
+ },
+ {
+  "ext": "srw",
+  "camera": "Samsung NX mini",
+  "url": "https://raw.pixls.us/getfile.php/3765/nice/Samsung - NX mini - 12bit (3:2).SRW",
+  "sha256": "8e1bd19fff8c3b458f63bd6cf0ceda97e708efaf576424cf6c8ebf58eb0c3fc3",
+  "mb": 20.08,
+  "expected": {
+   "make": "SAMSUNG",
+   "model": "NX mini",
+   "lensModel": "NX-M 9mm F3.5",
+   "orientation": 1,
+   "dateTimeOriginal": "2020-02-17T19:43:22",
+   "fNumber": 3.5,
+   "iso": 1000.0,
+   "focalLength": 9.0
+  }
+ },
+ {
+  "ext": "srw",
+  "camera": "Samsung EK-GN120",
+  "url": "https://raw.pixls.us/getfile.php/6880/nice/Samsung - EK-GN120 - 12bit (3:2).srw",
+  "sha256": "21f9dc02676e0d2e5e5b9b5b090852ca00e1423c3a7d7395214472e6d6ea9cea",
+  "mb": 20.29,
+  "expected": {
+   "make": "SAMSUNG",
+   "model": "EK-GN120",
+   "orientation": 1,
+   "dateTimeOriginal": "2023-10-15T09:47:40",
+   "fNumber": 3.5,
+   "iso": 100.0,
+   "focalLength": 20.0
+  }
+ },
+ {
+  "ext": "srw",
+  "camera": "Samsung NX3000",
+  "url": "https://raw.pixls.us/getfile.php/1190/nice/Samsung - NX3000 - 12bit (3:2).SRW",
+  "sha256": "b517dbe12d6d25a9b89116663892d0461e11f3160633e707ddc49c94e5469385",
+  "mb": 20.53,
+  "expected": {
+   "make": "SAMSUNG",
+   "model": "NX3000",
+   "lensModel": "NX 20-50mm F3.5-5.6",
+   "orientation": 1,
+   "dateTimeOriginal": "2017-03-18T13:20:55",
+   "fNumber": 8.0,
+   "iso": 100.0,
+   "focalLength": 50.0
+  }
+ }
+]

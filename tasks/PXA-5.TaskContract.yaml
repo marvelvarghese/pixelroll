@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-5
+  title: "Live photos and motion parts"
+spec:
+  goal: "A live photo is one item in the timeline that plays."
+  affects:
+    - "packages/media/**"
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "apps/photos-worker/**"
+    - "apps/api-edge/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "An Apple still and video with one content id become one live photo, whichever arrives first; the video leaves the timeline and its counts."
+    - "A Google or Samsung motion photo plays from inside its own file."
+    - "GET …/assets/{id}/motion plays both."
+  gates: []

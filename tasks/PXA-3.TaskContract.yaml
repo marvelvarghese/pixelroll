@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-3
+  title: "Thumbnails and previews via Images"
+spec:
+  goal: "Every photo gets a thumbnail and a preview, or an icon and a reason, and a person can see and retry what failed."
+  affects:
+    - "packages/media/**"
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/api-edge/**"
+    - "apps/immich-gateway-worker/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "HEIC, TIFF and RAW (from the embedded preview) get a thumbnail and a preview through Images."
+    - "A file Images cannot open is marked with an icon and a reason, not an error."
+    - "GET …/photos/jobs reports the pipeline, POST …/photos/jobs:retry runs failed files again, and running a file twice changes nothing."
+    - "On stage the corpus of 200 files gives metadata and thumbnails."
+  gates: []

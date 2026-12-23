@@ -20,7 +20,7 @@ interface Row {
   id: string;
   org_id: string;
   provider: string;
-  kind: "s3_keys" | "basic" | "oauth_refresh";
+  kind: "s3_keys" | "basic" | "account_key" | "oauth_refresh" | "oauth_token";
   envelope: string;
   facts: string;
   access_envelope: string | null;
@@ -73,6 +73,23 @@ export function validateWebDav(c: Record<string, unknown>): Record<string, strin
   return errs;
 }
 
+/** Validates an Azure Blob container with an account key or a SAS token; returns the problems, if any. */
+export function validateAzure(c: Record<string, unknown>): Record<string, string[]> {
+  const errs: Record<string, string[]> = {};
+  try {
+    const u = new URL(String(c.url ?? ""));
+    if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash) errs.url = ["Must be an https address, without a token in it"];
+  } catch {
+    errs.url = ["Must be an https address"];
+  }
+  if (typeof c.account !== "string" || !/^[a-z0-9]{3,24}$/.test(c.account)) errs.account = ["3 to 24 lower-case letters and digits"];
+  if (typeof c.container !== "string" || !/^[a-z0-9](?:-?[a-z0-9]){2,62}$/.test(c.container) || c.container.length > 63) errs.container = ["Not a valid container name"];
+  const key = typeof c.accountKey === "string" ? c.accountKey.trim() : "";
+  const sas = /(^|[?&])sig=[^&]+/.test(key) && /(^|[?&])sv=/.test(key) && !/\s/.test(key);
+  if (key.length > 1024 || !(sas || /^[A-Za-z0-9+/]{86}==$/.test(key))) errs.accountKey = ["Must be an account key or a SAS token"];
+  return errs;
+}
+
 /** Providers whose credential is typed in: how it is checked, kept, and described without its secrets. */
 interface KeyProvider {
   kind: Row["kind"];
@@ -93,6 +110,12 @@ const KEY_PROVIDERS: Record<string, KeyProvider> = {
       secretAccessKey: String(c.secretAccessKey),
     }),
     facts: (s) => ({ endpoint: s.endpoint!, bucket: s.bucket!, region: s.region!, accessKeyIdHint: `…${s.accessKeyId!.slice(-4)}` }),
+  },
+  "azure-blob": {
+    kind: "account_key",
+    validate: validateAzure,
+    secret: (c) => ({ url: String(c.url).replace(/\/+$/, ""), account: String(c.account), container: String(c.container), accountKey: String(c.accountKey).trim() }),
+    facts: (s) => ({ url: s.url!, account: s.account!, container: s.container! }),
   },
   webdav: {
     kind: "basic",
@@ -159,6 +182,8 @@ export async function handleMintCredential(ref: string, request: Request, env: E
   if (!row) return errorResponse("not_found", "No such credential", 404, requestId);
   const secret = JSON.parse(await (await cipher(env))!.decrypt(JSON.parse(row.envelope) as CiphertextEnvelope)) as Record<string, string>;
   const facts = JSON.parse(row.facts) as Record<string, unknown>;
+  // A token without an end; the provider says so itself when it is taken back.
+  if (row.kind === "oauth_token") return successResponse({ kind: "oauth", provider: row.provider, facts, accessToken: secret.accessToken, expiresIn: LASTING_SECONDS }, requestId);
   if (row.kind !== "oauth_refresh") {
     return successResponse({ kind: row.kind === "s3_keys" ? "s3" : row.kind, provider: row.provider, facts, ...secret }, requestId);
   }
@@ -183,6 +208,7 @@ type Access = { accessToken: string; expiresAt: number };
 /** A token is handed out only while it has this long to live, so one call can finish with it. */
 const MIN_LIFE_MS = 5 * 60 * 1000;
 const MAX_ASKED_LIFE_MS = 30 * 60 * 1000;
+const LASTING_SECONDS = 365 * 24 * 60 * 60;
 const LOCK_MS = 20 * 1000;
 
 /**
@@ -334,10 +360,14 @@ export async function handleOAuthCallback(providerId: string, request: Request, 
   if (!code) return back({ connectError: "denied" });
   const client = provider.client(env, row.access);
   if (!client || !env.PUBLIC_API_URL) return notConfigured(provider.displayName, requestId);
+  const apiHost = provider.apiHost ? provider.apiHost(url.searchParams) : null;
+  if (provider.apiHost && !apiHost) return back({ connectError: "exchange_failed" });
+  const tokenUrl = new URL(provider.tokenUrl);
+  if (apiHost) tokenUrl.host = apiHost;
   let res: Response;
   let t: TokenAnswer;
   try {
-    res = await fetchFn(provider.tokenUrl, {
+    res = await fetchFn(tokenUrl.toString(), {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -353,16 +383,16 @@ export async function handleOAuthCallback(providerId: string, request: Request, 
   } catch {
     return back({ connectError: "exchange_failed" });
   }
-  if (!res.ok || !t.refresh_token) return back({ connectError: "exchange_failed" });
+  if (!res.ok || !(provider.lasting ? t.access_token : t.refresh_token)) return back({ connectError: "exchange_failed" });
   // A person can untick what was asked for; a grant without it would only fail later.
   const granted = typeof t.scope === "string" ? t.scope.split(/\s+/).map(scopeName) : null;
   if (granted && provider.required(row.access).some((s) => !granted.includes(scopeName(s)))) return back({ connectError: "scope" });
   const ref = await store(env, {
     orgId: row.org_id,
     provider: provider.id,
-    kind: "oauth_refresh",
-    secret: { refreshToken: t.refresh_token },
-    facts: { ...(await provider.identify(t, fetchFn).catch(() => ({}))), access: row.access },
+    kind: provider.lasting ? "oauth_token" : "oauth_refresh",
+    secret: provider.lasting ? { accessToken: t.access_token } : { refreshToken: t.refresh_token },
+    facts: { ...(await provider.identify(t, fetchFn, apiHost).catch(() => ({}))), access: row.access, ...(apiHost ? { apiHost } : {}) },
     actorId: row.created_by,
   });
   return back({ storageCredential: ref });

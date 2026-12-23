@@ -3,10 +3,10 @@
 // console builds its "Add connection" form from these; storage-hub builds an
 // adapter from a manifest plus a credential minted from custody.
 import type { StorageProviderManifest } from "@saas/contracts/photos";
-import { BOX_CAPABILITIES, DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, ONEDRIVE_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS, WEBDAV_CAPABILITIES, WEBDAV_PRESETS } from "@saas/storage-adapters";
+import { AZURE_CAPABILITIES, AZURE_PRESETS, BOX_CAPABILITIES, DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, ONEDRIVE_CAPABILITIES, PCLOUD_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS, WEBDAV_CAPABILITIES, WEBDAV_PRESETS } from "@saas/storage-adapters";
 
 export interface StorageManifest extends StorageProviderManifest {
-  id: "s3-compatible" | "google-drive" | "dropbox" | "onedrive" | "box" | "webdav";
+  id: "s3-compatible" | "google-drive" | "dropbox" | "onedrive" | "box" | "pcloud" | "azure-blob" | "webdav";
 }
 
 export const MANIFESTS: StorageManifest[] = [
@@ -77,6 +77,34 @@ export const MANIFESTS: StorageManifest[] = [
       { id: "full", label: "Read the whole Box", notes: "PixelRoll can also list and read the photos already in the Box. It writes only to its own folder, but the permission Box asks for allows more." },
     ],
     notes: "New files go to a PixelRoll folder.",
+  },
+  {
+    id: "pcloud",
+    displayName: "pCloud",
+    connect: "oauth",
+    fields: [],
+    capabilities: PCLOUD_CAPABILITIES,
+    presets: [],
+    access: [
+      { id: "app", label: "Only PixelRoll's folder", notes: "PixelRoll uses its own folder and looks at nothing else. The permission pCloud gives can allow more." },
+      { id: "full", label: "Read the whole pCloud", notes: "PixelRoll can also list and read the photos already in the pCloud. It writes only to its own folder, but the permission pCloud gives allows more." },
+    ],
+    notes: "Accounts in the United States and in Europe. New files go to a PixelRoll folder.",
+  },
+  {
+    id: "azure-blob",
+    displayName: "Azure Blob container",
+    connect: "keys",
+    fields: [
+      { key: "url", label: "Address", secret: false, required: true, placeholder: "https://account.blob.core.windows.net" },
+      { key: "account", label: "Storage account", secret: false, required: true },
+      { key: "container", label: "Container", secret: false, required: true, placeholder: "photos" },
+      { key: "accountKey", label: "SAS token or account key", secret: true, required: true },
+    ],
+    capabilities: AZURE_CAPABILITIES,
+    presets: AZURE_PRESETS.map((p) => ({ ...p, region: "" })),
+    access: [],
+    notes: "A SAS token for the one container is safer than the account's key, which opens the whole account. It ends on the date you choose, and then PixelRoll asks for a new one. Azure reports no quota: set a limit to have one.",
   },
   {
     id: "webdav",

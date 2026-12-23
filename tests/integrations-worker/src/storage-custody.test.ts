@@ -393,3 +393,55 @@ describe("Box OAuth", () => {
     expect(used).toEqual(["b.r1", "b.r2"]);
   });
 });
+
+describe("pCloud OAuth", () => {
+  const app = { PCLOUD_CLIENT_ID: "pc-id", PCLOUD_CLIENT_SECRET: "pc-secret", PUBLIC_API_URL: "https://api.test", CONSOLE_URL: "https://console.test" };
+  const finish = async (d1: D1Database, back: string, answer: Record<string, unknown> = { result: 0, access_token: "lasting", token_type: "bearer", uid: 1 }) => {
+    const asked = new URL(String((await data(await handleOAuthStart("pcloud", post({ orgId: ORG, actorId: "u" }), env(d1, app), "r"))).url));
+    const hosts: string[] = [];
+    const res = await handleOAuthCallback("pcloud", new Request(`https://api.test/x?code=c&state=${asked.searchParams.get("state")}${back}`), env(d1, app), "r", async (u) => (hosts.push(new URL(u).host), u.endsWith("/userinfo") ? Response.json({ result: 0, email: "ana@example.com" }) : Response.json(answer)));
+    return { asked, hosts, back: new URL(res.headers.get("location")!).searchParams };
+  };
+
+  it("keeps the token itself, encrypted, and the server that has the account", async () => {
+    const { raw, d1 } = platformDb();
+    const { asked, hosts, back } = await finish(d1, "&locationid=2&hostname=eapi.pcloud.com");
+    expect(asked.origin + asked.pathname).toBe("https://my.pcloud.com/oauth2/authorize");
+    expect(hosts).toEqual(["eapi.pcloud.com", "eapi.pcloud.com"]);
+    const minted = await data(await handleMintCredential(back.get("storageCredential")!, post({ orgId: ORG, minSeconds: 1200 }), env(d1, app), "r", async () => Promise.reject(new Error("nobody is asked"))));
+    expect(minted).toMatchObject({ kind: "oauth", provider: "pcloud", accessToken: "lasting", facts: { accountEmail: "ana@example.com", access: "app", apiHost: "eapi.pcloud.com" } });
+    expect(JSON.stringify(raw.prepare("SELECT * FROM integrations_storage_grants").all())).not.toContain("lasting");
+  });
+
+  it("sends the app's secret to pCloud only, whatever the address says", async () => {
+    for (const host of ["evil.example", "api.pcloud.com.evil.example", "my.pcloud.com"]) {
+      const { hosts, back } = await finish(platformDb().d1, `&hostname=${host}`);
+      expect([hosts, back.get("connectError")]).toEqual([[], "exchange_failed"]);
+    }
+  });
+
+  it("notices a refusal that comes as a success", async () => {
+    expect((await finish(platformDb().d1, "", { result: 2012, error: "Invalid code" })).back.get("connectError")).toBe("exchange_failed");
+  });
+});
+
+describe("Azure Blob custody", () => {
+  const key = Buffer.alloc(64, 7).toString("base64");
+  const sas = "?sv=2021-12-02&sr=c&sp=racwdl&se=2099-01-01T00%3A00%3A00Z&sig=a%2Bb%3D";
+  const good = { url: "https://acc.blob.core.windows.net/", account: "acc", container: "my-photos", accountKey: key };
+
+  it.each([["an account key", key], ["a SAS token", sas]])("keeps %s, and shows only where it is for", async (_n, accountKey) => {
+    const { raw, d1 } = platformDb();
+    const out = await data(await handleStoreCredential(post({ orgId: ORG, actorId: "u", provider: "azure-blob", credentials: { ...good, accountKey } }), env(d1), "r"));
+    expect(out.facts).toEqual({ url: "https://acc.blob.core.windows.net", account: "acc", container: "my-photos" });
+    expect(JSON.stringify(raw.prepare("SELECT * FROM integrations_storage_grants").all())).not.toContain(accountKey.slice(-12));
+    expect(await data(await handleMintCredential(String(out.ref), post({ orgId: ORG }), env(d1), "r"))).toMatchObject({ kind: "account_key", provider: "azure-blob", container: "my-photos", accountKey });
+  });
+
+  it("says which field is wrong", async () => {
+    const bad = { url: "https://acc.blob.core.windows.net/?sig=x", account: "Acc!", container: "-photos", accountKey: "short" };
+    const res = await handleStoreCredential(post({ orgId: ORG, actorId: "u", provider: "azure-blob", credentials: bad }), env(platformDb().d1), "r");
+    const { error } = (await res.json()) as { error: { details: { fields: Record<string, unknown> } } };
+    expect([res.status, Object.keys(error.details.fields).sort()]).toEqual([400, ["account", "accountKey", "container", "url"]]);
+  });
+});
