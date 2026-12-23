@@ -3,7 +3,7 @@
 //   SCENE=demo PHOTOS=20 SOLO_MODE=false, freshly started
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { API, AT, CONSOLE, PHONE, chromium, open } from "./lib.mjs";
+import { API, AT, CONSOLE, PHONE, act, chromium, open } from "./lib.mjs";
 
 const ORG = "org_588df0a755204f96a6bf0da326e9daa0";
 const call = async (method, path, body, who = "usr_owner") => {
@@ -206,4 +206,96 @@ test("an album that is deleted is gone, its photos are not", async () => {
   assert.equal((await call("GET", "/photos/statistics")).timeline.total, before);
   await page.goto(`${AT}/albums/${album.id}`);
   await page.getByText("Could not find this album").waitFor();
+});
+
+test("with a password, a ZIP and a video go by a ticket; a ticket that is over is asked for again, once", async () => {
+  const all = await call("POST", "/photos/search", {});
+  const film = all.find((a) => a.kind === "video");
+  const shared = await call("POST", "/photos/shared-links", { assetIds: [film.id, all.find((a) => a.kind === "image").id], password: "open sesame", showMetadata: true, allowDownload: true });
+  const plain = await call("POST", "/photos/shared-links", { assetIds: [film.id], showMetadata: true, allowDownload: true });
+  const zipOf = async (page) => {
+    const [zip] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download all" }).click()]);
+    assert.match(zip.suggestedFilename(), /\.zip$/);
+    assert.equal(await zip.failure(), null);
+    return zip.url();
+  };
+
+  // Without a password there is no ticket, and none is asked for.
+  const anyone = await open(browser, { who: null });
+  const plainly = [];
+  anyone.on("request", (r) => plainly.push(r.url()));
+  await anyone.goto(`${CONSOLE}/share#${plain.key}`);
+  assert.doesNotMatch(await zipOf(anyone), /[?]/);
+  await tiles(anyone).first().click();
+  await anyone.waitForFunction(() => document.querySelector("video")?.readyState >= 1);
+  assert.deepEqual(plainly.filter((u) => /ticket/.test(u)), []);
+
+  const guest = await open(browser, { who: null });
+  const asked = [];
+  let pass = null;
+  guest.context().on("request", (r) => {
+    asked.push({ url: r.url(), referer: r.headers().referer ?? "" });
+    pass = r.headers()["x-share-pass"] ?? pass;
+  });
+  await guest.goto(`${CONSOLE}/share#${shared.key}`);
+  await guest.getByLabel("Password").fill("open sesame");
+  await guest.getByRole("button", { name: "Open" }).click();
+  await tiles(guest).first().waitFor();
+  assert.equal(asked.some((a) => a.url.endsWith(":tickets")), false, "not before a file is wanted");
+  assert.match(await zipOf(guest), /[?]ticket=/);
+
+  // What plays is ten minutes of silence, of which the first four are loaded; the
+  // rest is wanted once the ticket is over. Whether it is, the API itself says.
+  const sound = Buffer.alloc(44 + 600 * 8000, 128);
+  sound.write("RIFF", 0); sound.writeUInt32LE(sound.length - 8, 4); sound.write("WAVEfmt ", 8); sound.writeUInt32LE(16, 16);
+  sound.writeUInt16LE(1, 20); sound.writeUInt16LE(1, 22); sound.writeUInt32LE(8000, 24); sound.writeUInt32LE(8000, 28);
+  sound.writeUInt16LE(1, 32); sound.writeUInt16LE(8, 34); sound.write("data", 36); sound.writeUInt32LE(sound.length - 44, 40);
+  let asks = 0;
+  const said = [];
+  await guest.route(/\/playback[?]ticket=/, async (r) => {
+    const n = ++asks;
+    const real = await fetch(r.request().url());
+    await real.body?.cancel();
+    said.push(real.status);
+    if (real.status !== 200) return r.fulfill({ status: real.status, body: "" });
+    const from = Number(/bytes=(\d+)/.exec(r.request().headers().range ?? "")?.[1] ?? 0);
+    const to = n === 1 ? 2_000_000 : sound.length;
+    return r.fulfill({ status: 206, headers: { "content-type": "audio/wav", "accept-ranges": "bytes", "access-control-allow-origin": "*", "content-range": `bytes ${from}-${to - 1}/${sound.length}` }, body: sound.subarray(from, to) });
+  });
+  while ((await guest.locator("video").count()) === 0) {
+    if ((await guest.getByRole("dialog").count()) === 0) await tiles(guest).first().click();
+    else await guest.getByRole("button", { name: "Next photo" }).click();
+    await guest.waitForTimeout(300);
+  }
+  await guest.waitForFunction(() => document.querySelector("video").readyState >= 1);
+  const first = await guest.locator("video").getAttribute("src");
+  await act("pass", { ms: 60 * 60_000 });
+  await guest.evaluate(() => (document.querySelector("video").currentTime = 400));
+  await guest.waitForFunction((was) => document.querySelector("video") && document.querySelector("video").getAttribute("src") !== was, first);
+  await guest.waitForFunction(() => document.querySelector("video").readyState >= 2 && document.querySelector("video").currentTime >= 399);
+  assert.deepEqual([said[0], said[1], said[2]], [200, 401, 200]);
+  assert.equal(await guest.getByText("This video cannot be played here.").count(), 0);
+  const tickets = () => asked.filter((a) => a.url.endsWith(":tickets")).length;
+  const before = tickets();
+  // A second time it says so, and does not go on asking.
+  await guest.evaluate(() => document.querySelector("video").dispatchEvent(new Event("error")));
+  await guest.getByText("This video cannot be played here.").waitFor();
+  assert.equal(tickets(), before);
+
+  // A file by itself opens in a tab of its own.
+  const [tab] = await Promise.all([guest.waitForEvent("popup"), guest.getByRole("button", { name: "Download" }).click()]);
+  await tab.waitForURL(/\/original[?]ticket=/);
+  assert.equal((await fetch(tab.url())).status, 200);
+  await tab.close();
+
+  assert.ok(pass, "the pass is sent in a header");
+  assert.deepEqual(asked.filter((a) => a.url.includes("pass=") || a.url.includes(encodeURIComponent(pass)) || a.url.includes(pass)), [], "never in an address");
+  assert.deepEqual(asked.filter((a) => a.referer.includes(shared.key) || a.referer.includes("ticket")), []);
+  assert.equal(guest.url().includes(pass), false);
+
+  // Another password: the old pass is over, and it is asked for.
+  await call("PATCH", `/photos/shared-links/${shared.id}`, { password: "something else" });
+  await guest.keyboard.press("Escape");
+  await guest.getByRole("button", { name: "Download all" }).click();
+  await guest.getByRole("heading", { name: "These photos have a password" }).waitFor();
 });

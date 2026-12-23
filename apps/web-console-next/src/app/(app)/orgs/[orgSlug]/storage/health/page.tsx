@@ -40,7 +40,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
   reload.current = health.reload;
   React.useEffect(() => reload.current(), [found]);
   const labels = new Map(connections.data?.map((c) => [c.id, c.label]));
-  const waiting = health.data ? waitingBy(health.data.repairs.byReason) : [];
+  const waiting = health.data?.repairs ? waitingBy(health.data.repairs.byReason) : [];
   const trouble = connections.data?.filter((c) => c.breaker !== "closed" && c.state !== "removed") ?? [];
   const copies = scrubs.data?.find((s) => s.kind === "full" && !s.connectionId && s.finishedAt)?.checked;
 
@@ -80,6 +80,8 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
         <CardContent>
           {!health.data ? (
             health.error ? <p className="text-sm text-muted-foreground">Could not be loaded.</p> : <Skeleton className="h-24" />
+          ) : !health.data.repairs ? (
+            <p className="text-sm">PixelRoll could not count them just now. It tries again by itself.</p>
           ) : waiting.length === 0 ? (
             <p className="flex items-center gap-2 text-sm">
               <ShieldCheck className="h-4 w-4 text-success-text" aria-hidden /> Nothing is waiting.

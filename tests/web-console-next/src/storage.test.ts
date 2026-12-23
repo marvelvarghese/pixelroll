@@ -4,15 +4,15 @@ import { drainBlocker, drainOf, findOptions, inFilter, poolProblems, poolSpace, 
 import { canManage, loadProblem } from "@web-console-next/components/photos/problems";
 
 const con = (over: Partial<StorageConnection> = {}) => ({ id: "a", label: "A", role: "primary", state: "active", mode: "rw", capBytes: null, quotaUsed: null, quotaTotal: null, usedBytes: null, ...over }) as StorageConnection;
-const health = (lastCopy: number, underReplicated: number, lost: number): Pick<StorageHealth, "replicas" | "connections"> => ({ connections: { total: 1, tripped: 0 }, replicas: { lastCopy, underReplicated, lost } });
+const health = (lastCopy: number, underReplicated: number, lost: number): Pick<StorageHealth, "replicas"> => ({ replicas: { lastCopy, underReplicated, lost } });
 
 describe("how safe the photos are", () => {
   it("shows the API's own numbers", () => {
     expect(safetyOf(health(3, 5, 1), null)).toMatchObject({ lastCopy: 3, missing: 5, lost: 1 });
   });
   it("does not call them safe when they could not be counted", () => {
-    expect(safetyOf({ ...health(0, 0, 0), connections: { total: 0, tripped: 0 } }, [con(), con({ role: "backup" })])).toMatchObject({ unknown: true, tone: "warning" });
-    expect(safetyOf({ ...health(0, 0, 0), connections: { total: 0, tripped: 0 } }, [])).not.toHaveProperty("unknown");
+    for (const all of [null, [], [con(), con({ role: "backup" })]]) expect(safetyOf({ replicas: null }, all)).toMatchObject({ unknown: true, tone: "warning", text: expect.stringContaining("could not check") });
+    expect(safetyOf(health(0, 0, 0), [])).not.toHaveProperty("unknown");
   });
   it("speaks of the worst first", () => {
     expect(safetyOf(health(3, 5, 1), null)).toMatchObject({ tone: "destructive", text: "1 photo has no good copy that PixelRoll can reach." });

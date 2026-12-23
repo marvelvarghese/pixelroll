@@ -3,7 +3,7 @@
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ArrowLeft, ChevronLeft, ChevronRight, Clock, Download, Images, Link2Off, Lock, Play, Upload } from "lucide-react";
-import type { PhotoAsset, SharedAsset, SharedView } from "@saas/contracts/photos";
+import type { PhotoAsset, SharedAsset, SharedPart, SharedView } from "@saas/contracts/photos";
 import { PixelRoll } from "@saas/sdk";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -26,6 +26,9 @@ function useVisitor() {
   const { target } = useSession();
   return React.useMemo(() => ({ api: new PixelRoll({ baseUrl: target.url }), base: target.url.replace(/\/+$/, "") }), [target.url]);
 }
+
+/** The address of a file, good for a while; null when there is none to be had. */
+type FileOf = (assetId: string, part: SharedPart) => Promise<string | null>;
 
 type Step = { at: "loading" } | { at: "password"; wrong: string | null } | { at: "open"; view: SharedView; pass: string | undefined } | { at: "gone" } | { at: "expired" } | { at: "failed" };
 
@@ -176,7 +179,7 @@ function Opened({ linkKey, view, pass, onAgain, onLocked }: { linkKey: string; v
   const grid = React.useRef<React.ComponentRef<typeof PhotoGrid>>(null);
   const load = React.useCallback(
     async (assetId: string, part: "thumbnail" | "preview", signal: AbortSignal) => {
-      // The pass goes in a header here; only a video and a download need it in their address.
+      // The pass goes in a header, and never into an address: a video and a download have a ticket there.
       const r = await fetch(base + links.filePath(linkKey, assetId, part), { signal, referrerPolicy: "no-referrer", ...(pass ? { headers: { "x-share-pass": pass } } : {}) });
       if (!r.ok) throw Object.assign(new Error("no picture"), r.status === 429 ? { code: "rate_limited", retryAfterSeconds: Number(r.headers.get("retry-after")) || 5 } : {});
       return r.blob();
@@ -185,6 +188,13 @@ function Opened({ linkKey, view, pass, onAgain, onLocked }: { linkKey: string; v
   );
   const from = React.useMemo(() => ({ scope: `share/${linkKey}`, load }), [linkKey, load]);
   const total = source.sections()[0]?.count ?? 0;
+  const fileOf = React.useCallback(
+    async (assetId: string, part: SharedPart) => {
+      const r = await ticketFor(() => links.tickets(linkKey, { files: [{ assetId, part }] }, pass).then((t) => t.files[0]), pass, () => locked.current());
+      return r && base + links.filePath(linkKey, assetId, part, r.ticket);
+    },
+    [base, links, linkKey, pass],
+  );
 
   return (
     <PicturesFrom.Provider value={from}>
@@ -194,7 +204,7 @@ function Opened({ linkKey, view, pass, onAgain, onLocked }: { linkKey: string; v
           {view.description && <p className="mt-1 max-w-2xl whitespace-pre-line text-sm [overflow-wrap:anywhere]">{view.description}</p>}
           <p className="mt-1 text-sm text-muted-foreground">{plural(view.assetCount, "photo")}</p>
         </div>
-        {view.allowDownload && total > 0 && <Archives linkKey={linkKey} pass={pass} />}
+        {view.allowDownload && total > 0 && <Archives linkKey={linkKey} pass={pass} onLocked={onLocked} />}
       </header>
       {view.allowUpload && (
         <Contribute
@@ -226,7 +236,9 @@ function Opened({ linkKey, view, pass, onAgain, onLocked }: { linkKey: string; v
         <Large
           source={source}
           assetId={openId}
-          fileOf={(id, part) => base + links.filePath(linkKey, id, part, pass)}
+          fileOf={fileOf}
+          plainOf={(id) => base + links.filePath(linkKey, id, "original")}
+          hasPass={pass !== undefined}
           download={view.allowDownload}
           onGo={setOpenId}
           onClose={() => {
@@ -240,29 +252,54 @@ function Opened({ linkKey, view, pass, onAgain, onLocked }: { linkKey: string; v
   );
 }
 
-function Archives({ linkKey, pass }: { linkKey: string; pass: string | undefined }) {
+/**
+ * What stands in a file's address where the link has a password. It lasts some
+ * minutes, so it is asked for when the file is wanted. Null: there is none to
+ * be had; if the password was changed, it is asked for again.
+ */
+async function ticketFor(ask: () => Promise<{ ticket: string | null } | undefined>, pass: string | undefined, onLocked: () => void): Promise<{ ticket: string | null } | null> {
+  if (!pass) return { ticket: null };
+  const r = await wrap(ask);
+  if (r.ok) return r.data ?? null;
+  if (r.error.code === "share_password_required") onLocked();
+  return null;
+}
+
+function Archives({ linkKey, pass, onLocked }: { linkKey: string; pass: string | undefined; onLocked: () => void }) {
   const { api, base } = useVisitor();
   const [all, setAll] = React.useState<{ count: number; sizeBytes: number }[] | "failed" | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const hrefOf = (n: number) => base + api.sharedLinks.archivePath(linkKey, n, pass);
+  const [stuck, setStuck] = React.useState(false);
+  const get = async (n: number) => {
+    setBusy(true);
+    setStuck(false);
+    const t = await ticketFor(() => api.sharedLinks.tickets(linkKey, { archives: [n] }, pass).then((x) => x.archives[0]), pass, onLocked);
+    setBusy(false);
+    if (t) window.location.assign(base + api.sharedLinks.archivePath(linkKey, n, t.ticket));
+    else setStuck(true);
+  };
   const plan = async () => {
     setBusy(true);
     const r = await wrap(() => api.sharedLinks.archives(linkKey, pass));
     setBusy(false);
+    if (!r.ok && r.error.code === "share_password_required") return onLocked();
     setAll(r.ok ? r.data : "failed");
-    if (r.ok && r.data.length === 1) window.location.assign(hrefOf(1));
+    if (r.ok && r.data.length === 1) await get(1);
   };
   if (Array.isArray(all) && all.length > 1) {
     return (
-      <ul aria-label="Downloads" className="space-y-1 text-sm">
-        {all.map((a, i) => (
-          <li key={i}>
-            <a className="flex min-h-9 items-center gap-2 underline underline-offset-2" href={hrefOf(i + 1)} referrerPolicy="no-referrer">
-              <Download className="h-4 w-4" aria-hidden /> File {i + 1} of {all.length}: {plural(a.count, "photo")}, {formatBytes(a.sizeBytes)}
-            </a>
-          </li>
-        ))}
-      </ul>
+      <div className="space-y-1 text-sm">
+        <ul aria-label="Downloads" className="space-y-1">
+          {all.map((a, i) => (
+            <li key={i}>
+              <button type="button" disabled={busy} className="flex min-h-9 items-center gap-2 underline underline-offset-2 disabled:opacity-60" onClick={() => void get(i + 1)}>
+                <Download className="h-4 w-4" aria-hidden /> File {i + 1} of {all.length}: {plural(a.count, "photo")}, {formatBytes(a.sizeBytes)}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {stuck && <DidNotWork />}
+      </div>
     );
   }
   return (
@@ -270,12 +307,99 @@ function Archives({ linkKey, pass }: { linkKey: string; pass: string | undefined
       <Button variant="outline" loading={busy} onClick={() => void plan()}>
         {!busy && <Download aria-hidden />} Download all
       </Button>
-      {all === "failed" && (
-        <p role="alert" className="text-xs text-destructive-text">
-          That did not work. Try again.
-        </p>
-      )}
+      {(all === "failed" || stuck) && <DidNotWork />}
     </div>
+  );
+}
+
+const DidNotWork = () => (
+  <p role="alert" className="text-xs text-destructive-text">
+    That did not work. Try again.
+  </p>
+);
+
+/**
+ * Plays a shared video. Its address holds a ticket that is over some time after
+ * the video could have been watched; one left paused for longer gets another,
+ * once, and goes on where it was.
+ */
+function Film({ assetId, part, fileOf, name, onEnded, onBroken }: { assetId: string; part: "playback" | "motion"; fileOf: FileOf; name: string; onEnded: () => void; onBroken: () => void }) {
+  const [src, setSrc] = React.useState<string | null>(null);
+  const video = React.useRef<HTMLVideoElement>(null);
+  const again = React.useRef<{ at: number; playing: boolean } | null>(null);
+  const wasPlaying = React.useRef(false);
+  const live = React.useRef(true);
+  const broken = React.useRef(onBroken);
+  broken.current = onBroken;
+  const get = React.useCallback(async () => {
+    const href = await fileOf(assetId, part);
+    if (!live.current) return;
+    if (href) setSrc(href);
+    else broken.current();
+  }, [assetId, fileOf, part]);
+  React.useEffect(() => {
+    live.current = true;
+    void get();
+    return () => void (live.current = false);
+  }, [get]);
+  if (!src) return <Skeleton role="status" aria-label="Loading the video" className="absolute inset-0 m-auto h-24 w-24 rounded-full" />;
+  return (
+    <video
+      ref={video}
+      src={src}
+      controls
+      playsInline
+      autoPlay={part === "motion"}
+      muted={part === "motion"}
+      aria-label={name}
+      className="absolute inset-0 h-full w-full object-contain"
+      onEnded={onEnded}
+      onPlay={() => (wasPlaying.current = true)}
+      onPause={() => (wasPlaying.current = false)}
+      onLoadedMetadata={(e) => {
+        const to = again.current;
+        if (!to || to.at === 0) return;
+        e.currentTarget.currentTime = to.at;
+        if (to.playing) void e.currentTarget.play().catch(() => undefined);
+      }}
+      onError={(e) => {
+        // Without a password nothing in the address can be over.
+        if (again.current || !src.includes("?ticket=")) return onBroken();
+        again.current = { at: e.currentTarget.currentTime, playing: wasPlaying.current };
+        void get();
+      }}
+    />
+  );
+}
+
+/** Opens the file itself in a tab of its own. */
+function Original({ assetId, fileOf, hasPass, plain, name }: { assetId: string; fileOf: FileOf; hasPass: boolean; plain: string; name: string }) {
+  const [busy, setBusy] = React.useState(false);
+  const look = "h-11 w-11 sm:h-9 sm:w-9";
+  if (!hasPass) {
+    return (
+      <Button asChild variant="ghost" size="icon" className={look}>
+        <a href={plain} download={name} referrerPolicy="no-referrer" target="_blank" rel="noreferrer" aria-label="Download">
+          <Download />
+        </a>
+      </Button>
+    );
+  }
+  const get = async () => {
+    // Opened at the click, as a browser allows no tab later than that.
+    const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
+    setBusy(true);
+    const href = await fileOf(assetId, "original");
+    setBusy(false);
+    if (!href) tab?.close();
+    else if (tab) tab.location.replace(href);
+    else window.location.assign(href);
+  };
+  return (
+    <Button variant="ghost" size="icon" className={look} aria-label="Download" disabled={busy} onClick={() => void get()}>
+      <Download />
+    </Button>
   );
 }
 
@@ -336,7 +460,7 @@ function Contribute({ linkKey, pass, onAdded }: { linkKey: string; pass: string 
   );
 }
 
-function Large({ source, assetId, fileOf, download, onGo, onClose }: { source: ListSource; assetId: string; fileOf: (id: string, part: "original" | "playback" | "motion") => string; download: boolean; onGo: (id: string) => void; onClose: () => void }) {
+function Large({ source, assetId, fileOf, plainOf, hasPass, download, onGo, onClose }: { source: ListSource; assetId: string; fileOf: FileOf; /** The address where the link has no password. */ plainOf: (assetId: string) => string; hasPass: boolean; download: boolean; onGo: (id: string) => void; onClose: () => void }) {
   const place = source.find(assetId);
   const a = place ? source.at(place) : undefined;
   const stage = React.useRef<HTMLDivElement>(null);
@@ -389,13 +513,7 @@ function Large({ source, assetId, fileOf, download, onGo, onClose }: { source: L
                 <Play />
               </Button>
             )}
-            {download && (
-              <Button asChild variant="ghost" size="icon" className="h-11 w-11 sm:h-9 sm:w-9">
-                <a href={fileOf(a.id, "original")} download={s.name ?? ""} referrerPolicy="no-referrer" target="_blank" rel="noreferrer" aria-label="Download">
-                  <Download />
-                </a>
-              </Button>
-            )}
+            {download && <Original key={a.id} assetId={a.id} fileOf={fileOf} hasPass={hasPass} plain={plainOf(a.id)} name={s.name ?? ""} />}
           </header>
           <div
             ref={stage}
@@ -409,7 +527,7 @@ function Large({ source, assetId, fileOf, download, onGo, onClose }: { source: L
             }}
           >
             {film && !broken ? (
-              <video key={`${a.id}-${film}`} src={fileOf(a.id, film)} controls playsInline autoPlay={film === "motion"} muted={film === "motion"} aria-label={wordsOf(a)} onEnded={() => setMoving(false)} onError={() => setBroken(true)} className="absolute inset-0 h-full w-full object-contain" />
+              <Film key={`${a.id}-${film}`} assetId={a.id} part={film} fileOf={fileOf} name={wordsOf(a)} onEnded={() => setMoving(false)} onBroken={() => setBroken(true)} />
             ) : a.thumbnail === "ready" ? (
               <>
                 <PhotoImage orgId="" assetId={a.id} version={pictureOf(a)} alt="" fit="contain" className="absolute inset-0 h-full w-full bg-transparent" />

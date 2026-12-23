@@ -13,7 +13,7 @@ import { plural, safetyOf } from "./storage";
 export function SafetyCard({ health, connections, error, onRetry, detailsHref }: { health: StorageHealth | null; connections: StorageConnection[] | null; error: { code: string; message: string } | null; onRetry: () => void; detailsHref?: string }) {
   if (!health) return error ? <LoadError what="how safe your photos are" error={error} onRetry={onRetry} /> : <Skeleton className="h-28 w-full rounded-xl" />;
   const s = safetyOf(health, connections);
-  const waiting = health.repairs.waiting;
+  const waiting = health.repairs?.waiting ?? 0;
   return (
     <Card>
       <CardContent className="flex flex-wrap items-center justify-between gap-x-10 gap-y-4 p-6">
