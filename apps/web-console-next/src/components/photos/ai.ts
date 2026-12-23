@@ -90,7 +90,7 @@ export function aiErrorMessage(e: { code?: string | undefined; message: string; 
       return why.length ? `${e.message}: ${why.join(", ")}.` : e.message;
     }
     case "forbidden":
-      return "Only an owner or admin of this workspace can change its AI.";
+      return e.message || "You cannot change this.";
     default:
       return e.message;
   }

@@ -116,14 +116,13 @@ describe("AI connections", () => {
   it("is an owner's or admin's to change, any member's to see, and nobody else's", async () => {
     models.set("llm.test", chat());
     const w = aiWorld();
-    const { libraryId } = await w.setup();
+    await w.setup();
     await w.setup(OTHER_ORG, STRANGER);
     const c = await connect(w, VLM);
     const viewer = { actor: VIEWER };
     expect((await w.api("GET", "/ai/connections", undefined, viewer)).status).toBe(200);
     for (const [m, p, b] of [
       ["POST", "/ai/connections", VLM], ["PATCH", `/ai/connections/${c.id}`, { label: "x" }], ["DELETE", `/ai/connections/${c.id}`, undefined], ["POST", `/ai/connections/${c.id}:probe`, undefined],
-      ["PUT", `/libraries/${libraryId}/ai`, { optedIn: false, routes: {}, acknowledged: [] }], ["POST", `/libraries/${libraryId}/ai:reindex`, {}],
     ] as const) {
       expect([m, p, (await w.api(m, p, b, viewer)).status]).toEqual([m, p, 403]);
       expect([m, p, (await w.api(m, p, b, { actor: STRANGER })).status]).toEqual([m, p, 404]);

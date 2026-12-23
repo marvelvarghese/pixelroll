@@ -3,8 +3,9 @@ import { connection, connections, listProviders } from "./connections.js";
 import { librarySettings, reindex } from "./library-settings.js";
 
 // The AI routes of the native photos API (ai-integrations design §2). Each says
-// what a caller needs per method: `read` is any member of the workspace,
-// `manage` an owner or admin, because it spends money or sends photos away.
+// what a caller needs in the workspace per method: `read` is any member,
+// `manage` an owner or admin, because it spends the workspace's money. What a
+// library's own members may do is checked by each handler (library-access.ts).
 
 export interface AiRequest {
   request: Request;
@@ -28,6 +29,6 @@ export const AI_ROUTES: AiRoute[] = [
   [at("/ai/connections"), { GET: "read", POST: "manage" }, connections],
   [at("/ai/connections/(aic_[0-9A-HJKMNP-TV-Z]{26})"), { GET: "read", PATCH: "manage", DELETE: "manage" }, connection],
   [at("/ai/connections/(aic_[0-9A-HJKMNP-TV-Z]{26}):(probe)"), { POST: "manage" }, connection],
-  [at(`/libraries/${LIB}/ai`), { GET: "read", PUT: "manage" }, librarySettings],
-  [at(`/libraries/${LIB}/ai:reindex`), { POST: "manage" }, reindex],
+  [at(`/libraries/${LIB}/ai`), { GET: "read", PUT: "read" }, librarySettings],
+  [at(`/libraries/${LIB}/ai:reindex`), { POST: "read" }, reindex],
 ];

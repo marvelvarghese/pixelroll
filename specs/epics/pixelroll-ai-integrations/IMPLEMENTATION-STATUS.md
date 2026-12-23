@@ -16,7 +16,7 @@ Smart search was paused by the owner on 2026-12-22, and in-browser CLIP (PXI-13)
 
 ## As built
 - **PXI-1, connections.** Providers are manifests in `apps/photos-worker/src/ai/providers.ts`: `immich-ml` (faces, OCR), `openai-compatible` and `workers-ai` (captions, OCR). A connection is probed on two bundled pictures, a line of text and a public-domain NASA portrait, and can do what the answers show. Keys are in integrations custody, in a table of their own. An address must be a public https host name; it is checked when stored and before each call, and redirects are refused.
-- **PXI-2, opt-in.** `photos_library.ai_optin` holds the opt-in, the ordered connections per task, and who agreed to each destination and when. Owners and admins only.
+- **PXI-2, opt-in.** `photos_library.ai_optin` holds the opt-in, the ordered connections per task, and who agreed to each destination and when. Only the library's owner can change it: running the workspace is not enough to send someone's photos to a model. Models themselves are connected by the workspace's owners and admins.
 - **PXI-3, jobs and flags.** The pipeline's last step queues tasks (`ai/enqueue.ts`). One `AiRunner` Durable Object per tenant runs them from `photos_ai_job` and holds each connection's pace, breaker and monthly count. The opt-in is read again before each call. Captions, tags and OCR text are kept per model (`photos_ai_result`).
 
 ## Verified

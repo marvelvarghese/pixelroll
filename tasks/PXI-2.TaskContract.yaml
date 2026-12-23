@@ -22,5 +22,5 @@ spec:
     - "A library is off until it opts in; no row is queued and no call is made before that."
     - "Opting in is refused until every connection used is acknowledged, and the answer names where previews go; who agreed and when is kept."
     - "Only a new JPEG made from a photo's preview is sent; no code path reads an original, and hidden, locked and trashed photos are never sent."
-    - "Only an owner or admin can connect a model or change a library's AI."
+    - "Only an owner or admin of the workspace can connect a model, and only a library's owner can decide about its AI; running the workspace is not enough."
   gates: []

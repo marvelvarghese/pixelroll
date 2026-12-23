@@ -2,7 +2,7 @@ import type { AiConnection, AiLibrarySettings } from "@saas/contracts/photos-ai"
 import { admit, newGovernor, report } from "@photos-worker/ai/governor";
 import { previewJpeg } from "@photos-worker/ai/preview";
 import { contextForTenant } from "@saas/photos-db";
-import { aiWorld, calls, chat, connect, ML, models, OWNER, useModels, VLM, type World } from "./ai-world";
+import { ADMIN, aiWorld, calls, chat, connect, ML, models, OTHER_ORG, OWNER, STRANGER, useModels, VIEWER, VLM, type World } from "./ai-world";
 
 useModels();
 
@@ -91,6 +91,29 @@ describe("no AI without a model and an opt-in", () => {
     await (await w.control(tenantId)).insert("photos_library", { id: other, name: "Private", created_at: 1 });
     await w.enqueue(tenantId, await w.photo(tenantId, other));
     expect(await jobs()).toEqual([]);
+  });
+});
+
+describe("a library's owner decides", () => {
+  it("not the workspace's admin, not an editor of the library, not another workspace", async () => {
+    const { w, tenantId, libraryId, c, on } = await ready();
+    await w.setup(OTHER_ORG, STRANGER);
+    const member = async (user: string, role: string) => (await w.control(tenantId)).insert("photos_library_member", { library_id: libraryId, user_id: user, role });
+    const put = { optedIn: true, routes: { caption: [c.id] }, acknowledged: [c.id] };
+    const tries = async (who: { actor: string; org?: string }) => [
+      (await w.api("GET", `/libraries/${libraryId}/ai`, undefined, who)).status,
+      (await w.api("PUT", `/libraries/${libraryId}/ai`, put, who)).status,
+      (await w.api("POST", `/libraries/${libraryId}/ai:reindex`, {}, who)).status,
+    ];
+    expect(await tries({ actor: ADMIN })).toEqual([404, 404, 404]);
+    expect(await tries({ actor: STRANGER })).toEqual([404, 404, 404]);
+    expect(await tries({ actor: STRANGER, org: OTHER_ORG })).toEqual([404, 404, 404]);
+    await member(ADMIN, "editor");
+    expect(await tries({ actor: ADMIN })).toEqual([200, 403, 403]);
+    // Owning the library is enough, whatever someone is in the workspace.
+    await member(VIEWER, "owner");
+    expect(await tries({ actor: VIEWER })).toEqual([200, 200, 202]);
+    expect((await on()).status).toBe(200);
   });
 });
 

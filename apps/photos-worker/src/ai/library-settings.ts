@@ -5,6 +5,7 @@ import {
 } from "@saas/photos-db";
 import { errorResponse, successResponse } from "../http.js";
 import { aiRunner } from "./ai-runner.js";
+import { refuseLibrary, type LibraryNeed } from "./library-access.js";
 import { tenantOf } from "./connections.js";
 import { modelId } from "./providers.js";
 import type { AiRequest } from "./routes.js";
@@ -12,7 +13,8 @@ import type { AiRequest } from "./routes.js";
 // A library's AI settings (ai-integrations design §2, PXI-2): the opt-in, and
 // which connections do each task, in order. Opting in names where previews go:
 // every connection in a route must be acknowledged, and the answer is kept with
-// who gave it and when. Turning AI off drops what waits.
+// who gave it and when. Only the library's owner decides. Turning AI off drops
+// what waits.
 
 const MAX_ROUTE = 5;
 
@@ -23,13 +25,15 @@ interface Loaded {
   connections: Map<string, AiConnectionView>;
 }
 
-export async function loadLibrary(r: AiRequest): Promise<Loaded | Response> {
+export async function loadLibrary(r: AiRequest, need: LibraryNeed): Promise<Loaded | Response> {
   const ctx = await tenantOf(r);
   if (ctx instanceof Response) return ctx;
   const scope = controlScope(r.env, ctx);
   const libraryId = r.params[0]!;
   const lib = await scope.first<{ ai_optin: string }>("photos_library", { id: libraryId }, { columns: ["ai_optin"] });
   if (!lib) return errorResponse("not_found", "No such library", 404, r.requestId);
+  const refused = await refuseLibrary(r.env, ctx, libraryId, need, r.requestId);
+  if (refused) return refused;
   const rows = await scope.select<AiConnectionRow>("photos_ai_connection", { state: { not: "removed" } });
   return { ctx, libraryId, optin: parseAiOptin(lib.ai_optin), connections: new Map(rows.map((x) => [x.id, parseAiConnection(x)])) };
 }
@@ -50,7 +54,7 @@ async function wire(r: AiRequest, l: Loaded): Promise<AiLibrarySettings> {
 }
 
 export async function librarySettings(r: AiRequest): Promise<Response> {
-  const l = await loadLibrary(r);
+  const l = await loadLibrary(r, r.request.method === "GET" ? "see" : "own");
   if (l instanceof Response) return l;
   if (r.request.method === "GET") return successResponse(await wire(r, l), r.requestId);
 
@@ -93,7 +97,7 @@ export async function librarySettings(r: AiRequest): Promise<Response> {
 
 /** POST …/ai:reindex {task?, scope?}: runs tasks over the photos already in the library. */
 export async function reindex(r: AiRequest): Promise<Response> {
-  const l = await loadLibrary(r);
+  const l = await loadLibrary(r, "own");
   if (l instanceof Response) return l;
   const b = ((await r.request.json().catch(() => null)) ?? {}) as { task?: unknown; scope?: unknown };
   if (b.task !== undefined && !isAiTask(b.task)) return errorResponse("validation_failed", `task is ${AI_TASKS.join(", ")}`, 400, r.requestId);

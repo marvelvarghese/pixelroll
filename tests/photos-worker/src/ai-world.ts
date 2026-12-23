@@ -21,11 +21,14 @@ export const OTHER_ORG = "org_11111111111111111111111111111111";
 const OTHER_UUID = "11111111-1111-1111-1111-111111111111";
 export const OWNER = "usr_b955a0c7cd3c4539b6b80766c54d179f";
 export const VIEWER = "usr_00000000000000000000000000000002";
+/** Runs the workspace, and is in nobody's library. */
+export const ADMIN = "usr_00000000000000000000000000000004";
 export const STRANGER = "usr_00000000000000000000000000000003";
 
 const ROLES: Record<string, { uuid: string; role: string }> = {
   [OWNER]: { uuid: ORG_UUID, role: "owner" },
   [VIEWER]: { uuid: ORG_UUID, role: "viewer" },
+  [ADMIN]: { uuid: ORG_UUID, role: "admin" },
   [STRANGER]: { uuid: OTHER_UUID, role: "owner" },
 };
 
