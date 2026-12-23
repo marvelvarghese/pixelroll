@@ -87,6 +87,13 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **Derived files stay beside every copy of the original** (as PX-14 built), not only on the home connection.
 - **`assets:inspect` is new.** It runs the same code and bindings on a file without storing it. It is how the corpus runs on stage, where no storage is connected.
 
+## After the milestones
+- **[#67](https://github.com/marvelvarghese/pixelroll/pull/67), with the large uploads:** what ends when someone leaves the workspace (PXA-8), and an icon for a fragmented MP4 (PXA-4). Nothing calls the first until membership-worker does, with the console.
+- **[#68](https://github.com/marvelvarghese/pixelroll/pull/68):** a ticket for one file in an address, never the pass (PXA-7).
+- **Seen on stage at 392d1ba, 2026-12-23:** `groups.mjs`, 82 checks over every group of the API, a pass in an address refused and tickets given only with the pass among them; `uploads.mjs`, 41 checks; all 204 sample files as expected, 201 with a thumbnail and 3 with the icon they should have, and none of the 407 files made of them says where, when or with what it was taken; the Immich conformance run.
+- **Seen on prod:** only what is there without signing in. The health route answers, the photos routes refuse, an unknown link is not found, and the internal routes are closed.
+- **Not seen anywhere but in the tests:** a real photo stored, shared, downloaded, replaced, restored or deleted, and a video played with a ticket, since stage and prod have no storage connected; several people or devices, since stage has one test user; the nightly runs doing their work; how many older photos are still to be read again.
+
 ## Known limits
 - **A shared link does not fully hide when a photo was taken.** A photo's id is a ULID, which holds the time of its upload to the millisecond, and a phone that backs up by itself uploads soon after the photo is taken. Hiding details hides the stated date, the place and the camera, so the app and the docs must not promise that it hides "when". Ids without a time would be a change to every table, and are not planned.
 - **Video previews made before PXA2** were not checked for a place or a date of their own. On stage Media Transformations left none in, so they are not made again.
@@ -99,7 +106,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **A replaced photo's thumbnail (PXC, PXM):** thumbnails are kept by a browser for a day, so an app that hears of a change to a photo should ask for its pictures under a new address (`?v=` and anything that changed).
 - **For the Immich server (PXK):** `SharedLinkResponseDto.key` can be answered only when a link is made or renewed.
 - **The owner's: a removed person's own photos.** They stay on the workspace's storage, but PixelRoll no longer lets them in, so they cannot download them. Someone who connected storage of their own still has the files there, and can no longer manage that connection in PixelRoll. Whether they get a time to take their photos with them, and what becomes of a storage connection they made for others, is not decided. Until then a page that removes someone should say that they lose access at once.
-- **The owner's:** the same corpus uploaded to a real connection, on stage and prod.
+- **The owner's: a real storage connection on stage**, first an empty one. Then the same corpus is uploaded to it, and all that is "not seen" above can be: sharing, downloading, replacing, the trash, and a video with a ticket, by ranges and for no other part.
 - **Real iPhone files.** We may publish none, so HEIC, MOV and Live Photos are made with the same structures by `tests/media/corpus/generate.py`. A photo from a real iPhone, live and not, should be tried.
 - **Found by Immich's own tests (PXK):** a Sony that keeps its time zone only in its maker note is still read as UTC (Nikon's is read), and JPEG XL is not taken.
 - **RAW files with no preview** (some Android camera apps, some cinema cameras, Canon's HDR mode) get an icon: nothing here decodes sensor data (risk PXA-B).

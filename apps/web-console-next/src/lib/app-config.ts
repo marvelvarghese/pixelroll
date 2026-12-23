@@ -112,6 +112,7 @@ export function resolveAppConfig(
 }
 
 let current: AppConfig = DEFAULT_APP_CONFIG;
+let installed = false;
 let serverHost: string | null = null;
 
 /**
@@ -126,19 +127,22 @@ export function rememberRequestHost(host: string | null): void {
 /**
  * The config in force. On the server it is resolved from the request's
  * environment (and the host the layout recorded) on every call, so a server
- * component never depends on the root layout having rendered first. In the
- * browser it is what <Providers> installed from the layout's resolution.
+ * component never depends on the root layout having rendered first. Client
+ * components have a copy of this module of their own there, which never hears of
+ * the host: they get what <Providers> installed, as in the browser, or the page
+ * would be drawn for another environment first.
  */
 export function appConfig(): AppConfig {
-  if (typeof window === "undefined" && typeof process !== "undefined") {
+  if (!installed && typeof window === "undefined" && typeof process !== "undefined") {
     return resolveAppConfig(process.env, DEFAULT_APP_CONFIG, serverHost);
   }
   return current;
 }
 
-/** Install the resolved config in the browser. Idempotent; called by <Providers> on render. */
+/** Install the resolved config for client components, in the browser and where the server draws them. Idempotent; called by <Providers> on render. */
 export function setAppConfig(config: AppConfig): void {
   current = config;
+  installed = true;
 }
 
 /** Browser/document title of the console. */
