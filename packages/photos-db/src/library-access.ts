@@ -25,23 +25,42 @@ export async function viewerOf(env: ShardEnv, ctx: TenantContext, userId: string
   return { userId, libraries: new Map(rows.results.map((r) => [r.library_id, r.role])) };
 }
 
+const OWN_LIBRARY = [
+  "INSERT INTO photos_library (id, tenant_id, name, created_at) SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (SELECT 1 FROM photos_library_member WHERE tenant_id = ?2 AND user_id = ?5)",
+  "INSERT INTO photos_library_member (tenant_id, library_id, user_id, role) SELECT tenant_id, id, ?3, 'owner' FROM photos_library WHERE id = ?1 AND tenant_id = ?2",
+] as const;
+
+/** Makes a library a person's own, if they are in none. One statement decides, so two first visits at once make one. */
+function ownLibrary(db: D1Database, ctx: TenantContext, v: { id: string; name: string; now: number; userId: string }): D1PreparedStatement[] {
+  return [db.prepare(OWN_LIBRARY[0]).bind(v.id, ctx.tenantId, v.name, v.now, v.userId), db.prepare(OWN_LIBRARY[1]).bind(v.id, ctx.tenantId, v.userId)];
+}
+
 /**
- * A person's own library, made when they have none. One statement decides, so
- * two first visits at once make one.
+ * For someone in no library: a library of their own. But a workspace from
+ * before libraries were private had one for everyone in it, and whoever added
+ * photos to that one stays in it, as an editor, so that they keep them.
  */
-export async function ensureLibrary(env: ShardEnv, ctx: TenantContext, v: { id: string; name: string; now: number; userId?: string }): Promise<boolean> {
+export async function ensureLibrary(env: ShardEnv, ctx: TenantContext, v: { id: string; name: string; now: number; userId?: string }): Promise<void> {
   const db = controlDb(env);
   const userId = v.userId ?? ctx.actorId;
-  const [made] = await db.batch([
+  if ((await viewerOf(env, ctx, userId)).libraries.size > 0) return;
+  const added = await indexDb(env, ctx.shardId).prepare("SELECT DISTINCT library_id FROM photos_asset WHERE tenant_id = ? AND owner_id = ?").bind(ctx.tenantId, userId).all<{ library_id: string }>();
+  await db.batch([
     db
-      .prepare(
-        "INSERT INTO photos_library (id, tenant_id, name, created_at) SELECT ?1, ?2, ?3, ?4 " +
-          "WHERE NOT EXISTS (SELECT 1 FROM photos_library_member WHERE tenant_id = ?2 AND user_id = ?5)",
-      )
-      .bind(v.id, ctx.tenantId, v.name, v.now, userId),
-    db.prepare("INSERT INTO photos_library_member (tenant_id, library_id, user_id, role) SELECT tenant_id, id, ?3, 'owner' FROM photos_library WHERE id = ?1 AND tenant_id = ?2").bind(v.id, ctx.tenantId, userId),
+      .prepare("INSERT OR IGNORE INTO photos_library_member (tenant_id, library_id, user_id, role) SELECT tenant_id, id, ?2, 'editor' FROM photos_library WHERE tenant_id = ?1 AND id IN (SELECT value FROM json_each(?3))")
+      .bind(ctx.tenantId, userId, JSON.stringify(added.results.map((r) => r.library_id))),
+    ...ownLibrary(db, ctx, { ...v, userId }),
   ]);
-  return (made?.meta.changes ?? 0) > 0;
+}
+
+/**
+ * Takes a person out of a library. They get one of their own in the same step
+ * if it was their only one: being in none is what `ensureLibrary` takes for
+ * someone from before, and it would let them back in.
+ */
+export async function leaveLibrary(env: ShardEnv, ctx: TenantContext, v: { libraryId: string; userId: string; id: string; name: string; now: number }): Promise<void> {
+  const db = controlDb(env);
+  await db.batch([db.prepare("DELETE FROM photos_library_member WHERE tenant_id = ? AND library_id = ? AND user_id = ? AND role <> 'owner'").bind(ctx.tenantId, v.libraryId, v.userId), ...ownLibrary(db, ctx, v)]);
 }
 
 /** The condition on `a` (photos_asset), and its parameters after the tenant (?1): person (?2), libraries (?3). */

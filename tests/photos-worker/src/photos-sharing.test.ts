@@ -58,6 +58,28 @@ describe("whose photos are whose", () => {
     await w.ok(`/libraries/${w.libraryId}/members/${CY}`, "DELETE", undefined, CY);
     expect((await w.photos(`/assets/${mine}`, { actor: CY })).status).toBe(404);
   });
+
+  it("keeps someone who added photos before libraries were private in the library that has them, until its owner says otherwise", async () => {
+    const w = await world();
+    const [anas, bens] = [await w.add(photo(), "image/jpeg"), await w.add(photo(), "image/jpeg")];
+    // As it was: one library, everyone's photos in it, and only its maker a member.
+    await (w.env.DB_IDX_00 as D1Database).prepare("UPDATE photos_asset SET owner_id = ? WHERE id = ?").bind(BEN, bens).run();
+    const months = async (actor: string) => (await w.json<TimelineBucket[]>("/timeline/buckets", { actor })).reduce((n, b) => n + b.count, 0);
+
+    expect(await w.libraryOf(BEN)).toBe(w.libraryId);
+    expect((await w.json<{ libraries: PhotosLibrary[] }>("/tenants/current", { actor: BEN })).libraries).toEqual([expect.objectContaining({ role: "editor" })]);
+    expect(await months(BEN)).toBe(2);
+    // Someone who had added nothing starts with nothing.
+    expect(await w.libraryOf(CY)).not.toBe(w.libraryId);
+    expect(await months(CY)).toBe(0);
+    expect(await w.code(`/assets/${bens}`, "GET", undefined, CY)).toEqual([404, "asset_not_found"]);
+
+    // Taken out, they are not let back in by coming again. What they own, they can still open.
+    await w.ok(`/libraries/${w.libraryId}/members/${BEN}`, "DELETE");
+    expect(await w.libraryOf(BEN)).not.toBe(w.libraryId);
+    expect(await w.code(`/assets/${anas}`, "GET", undefined, BEN)).toEqual([404, "asset_not_found"]);
+    expect((await w.photos(`/assets/${bens}/original`, { actor: BEN })).status).toBe(200);
+  });
 });
 
 describe("albums", () => {

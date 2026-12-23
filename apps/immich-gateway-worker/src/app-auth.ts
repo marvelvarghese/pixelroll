@@ -40,7 +40,7 @@ async function giveLibrary(env: Env, ctx: TenantContext, c: ControlScope, server
   const viewer = await viewerOf(env, ctx, userId);
   const on = new Set((await c.select<{ library_id: string }>("immich_server_library", { server_id: serverId }, { columns: ["library_id"] })).map((r) => r.library_id));
   if ([...viewer.libraries.keys()].some((id) => on.has(id))) return;
-  const own = [...viewer.libraries].find(([, role]) => role === "owner")?.[0];
+  const own = (["owner", "editor"] as const).map((r) => [...viewer.libraries].find(([, role]) => role === r)?.[0]).find(Boolean);
   if (own) await c.atomically([c.insertManyStatement("immich_server_library", [{ server_id: serverId, library_id: own, as_default: 0 }], { skip: true })]);
 }
 

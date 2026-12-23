@@ -8,7 +8,7 @@ export { ulid, newId, bucketOf } from "./ids.js";
 export type { IdPrefix } from "./ids.js";
 export { FileIndex, fileIndex } from "./file-index.js";
 export type { FolderLine, IndexedFile } from "./file-index.js";
-export { editableAssets, ensureLibrary, readableAssets, viewerOf } from "./library-access.js";
+export { editableAssets, ensureLibrary, leaveLibrary, readableAssets, viewerOf } from "./library-access.js";
 export type { LibraryRole, Viewer } from "./library-access.js";
 export { Albums, sharedLinkByKey, takeLinkTry, takeLinkUpload } from "./albums.js";
 export type { AlbumRole, AlbumRow, SharedLinkRow } from "./albums.js";

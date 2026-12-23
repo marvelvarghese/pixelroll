@@ -1,6 +1,6 @@
 import type { LibraryMember, PhotoAssetDetail, PhotosLibrary, PhotosTenant, TimelineBucket } from "@saas/contracts/photos";
 import { isVideoType } from "@saas/media";
-import { AssetQuery, controlScope, createTenant, ensureLibrary, newId, readableAssets, resolveTenant, viewerOf, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { AssetQuery, controlScope, createTenant, ensureLibrary, leaveLibrary, newId, readableAssets, resolveTenant, viewerOf, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { isMember } from "./access.js";
 import { assetViews, detailWire, partOf, type AssetPart, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
@@ -84,7 +84,8 @@ export async function handleLibraryMember(request: Request, env: Env, org: strin
   const now = await c.first<{ role: string }>("photos_library_member", { library_id: lib, user_id: userId });
   if (now?.role === "owner") return errorResponse("validation_failed", "A library keeps its owner", 400, requestId);
   if (request.method === "DELETE") {
-    await c.delete("photos_library_member", { library_id: lib, user_id: userId });
+    const at = Date.now();
+    await leaveLibrary(env, o.ctx, { libraryId: lib, userId, id: newId("lib", at), name: "Photos", now: at });
     return successResponse({ userId, removed: true }, requestId);
   }
   const { role } = await bodyOf(request);
