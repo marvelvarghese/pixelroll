@@ -8,6 +8,9 @@ import type {
   AiSearchHit,
   AiTask,
   CreateAiConnectionRequest,
+  Face,
+  PeopleList,
+  Person,
   UpdateAiConnectionRequest,
   UpdateAiLibraryRequest,
 } from "@saas/contracts/photos-ai";
@@ -95,5 +98,50 @@ export class PhotosAiClient {
   /** GET …/photos/assets/:ast/ai: what models said about one photo. */
   ofAsset(orgId: string, assetId: string, opts: RequestOptions = {}): Promise<AiResult[]> {
     return this.transport.request({ method: "GET", path: `${this.base(orgId)}/assets/${encodeURIComponent(assetId)}/ai` }, opts);
+  }
+
+  /** GET …/photos/libraries/:lib/people: favourites, then named, then by how many photos. */
+  people(orgId: string, libraryId: string, input: { name?: string; hidden?: boolean; limit?: number; offset?: number } = {}, opts: RequestOptions = {}): Promise<PeopleList> {
+    const query = { name: input.name, hidden: input.hidden ? "1" : undefined, limit: input.limit, offset: input.offset };
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/libraries/${encodeURIComponent(libraryId)}/people`, query }, opts);
+  }
+
+  private person(orgId: string, personId: string): string {
+    return `${this.base(orgId)}/people/${encodeURIComponent(personId)}`;
+  }
+
+  /** PATCH …/photos/people/:per */
+  updatePerson(orgId: string, personId: string, patch: Partial<Pick<Person, "name" | "birthDate" | "hidden" | "favourite" | "color" | "coverFaceId">>, opts: RequestOptions = {}): Promise<Person> {
+    return this.transport.request({ method: "PATCH", path: this.person(orgId, personId), body: patch }, opts);
+  }
+
+  /** POST …/photos/people/:per:merge: the others become this one. */
+  mergePeople(orgId: string, personId: string, ids: string[], opts: RequestOptions = {}): Promise<Person> {
+    return this.transport.request({ method: "POST", path: `${this.person(orgId, personId)}:merge`, body: { ids } }, opts);
+  }
+
+  /** DELETE …/photos/people/:per: forgets them; their faces are not grouped again. */
+  removePerson(orgId: string, personId: string, opts: RequestOptions = {}): Promise<{ id: string; deleted: true }> {
+    return this.transport.request({ method: "DELETE", path: this.person(orgId, personId) }, opts);
+  }
+
+  /** GET …/photos/people/:per/assets: their photos, newest first. */
+  photosOf(orgId: string, personId: string, input: { cursor?: string; limit?: number } = {}, opts: RequestOptions = {}) {
+    return this.transport.requestWithEnvelope<{ assetId: string; takenAt: string }[]>({ method: "GET", path: `${this.person(orgId, personId)}/assets`, query: { cursor: input.cursor, limit: input.limit } }, opts);
+  }
+
+  /** GET …/photos/people/:per/thumbnail, as a Blob. */
+  async personPicture(orgId: string, personId: string): Promise<Blob> {
+    return (await this.transport.raw("GET", `${this.person(orgId, personId)}/thumbnail`)).blob();
+  }
+
+  /** GET …/photos/assets/:ast/faces */
+  faces(orgId: string, assetId: string, opts: RequestOptions = {}): Promise<Face[]> {
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/assets/${encodeURIComponent(assetId)}/faces` }, opts);
+  }
+
+  /** PUT …/photos/faces/:fac: whose face it is; null for nobody's. It stays so. */
+  assignFace(orgId: string, faceId: string, personId: string | null, opts: RequestOptions = {}): Promise<Face> {
+    return this.transport.request({ method: "PUT", path: `${this.base(orgId)}/faces/${encodeURIComponent(faceId)}`, body: { personId } }, opts);
   }
 }

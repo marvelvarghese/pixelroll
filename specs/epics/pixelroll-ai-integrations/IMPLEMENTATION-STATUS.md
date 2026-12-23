@@ -8,7 +8,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXI1 — Capability routing and the AI manifest | ⚠️ Shipped 2026-12-23; the checks on real models are the owner's (below) | [#55](https://github.com/marvelvarghese/pixelroll/pull/55) |
 | PXI2 — Smart search | ⏸ Paused by the owner (PXI-4, PXI-5, PXI-6) | |
 | PXI3 — OCR, captions and tags | ⚠️ Built; the check on a real model is the owner's (below) | this PR |
-| PXI4 — Faces and people | | |
+| PXI4 — Faces and people | ⚠️ Built; the check with an ML server and a phone is the owner's (below) | this PR |
 | PXI5 — More providers and ask-your-photos | PXI-13 and PXI-14 are paused with smart search | |
 
 ## Paused
@@ -20,19 +20,26 @@ Smart search was paused by the owner on 2026-12-22, and in-browser CLIP (PXI-13)
 - **PXI-3, jobs and flags.** The pipeline's last step queues tasks (`ai/enqueue.ts`). One `AiRunner` Durable Object per tenant runs them from `photos_ai_job` and holds each connection's pace, breaker and monthly count. The opt-in is read again before each call. Captions, tags and OCR text are kept per model (`photos_ai_result`).
 - **PXI-7, captions and text.** `GET …/libraries/{lib}/ai/search?q=&in=ocr|caption` finds photos by what they say or show, newest first. The index is trigrams (FTS5), because OCR engines run words together: Immich's own returned `PIXELROLL4827` for "PIXELROLL 4827". The Immich app's `POST /search/metadata` works with `ocr` and the filters a photo itself answers; others are refused until PXK builds them. `POST /search/smart` answers 400, as Immich does when it is off.
 - **PXI-8, results per model.** `GET|DELETE …/libraries/{lib}/ai/results` lists each model's results and deletes one model's. `ai:reindex` with `missing` covers what the current models have not done.
+- **PXI-9, faces without Vectorize.** Each face is a row in the tenant's index shard: its box and its embedding as 8-bit numbers (about 700 bytes). `buffalo_l` and Immich's other face models work through `immich-ml`.
+- **PXI-10, people.** One `PeopleIndex` Durable Object per library holds its embeddings in memory (26 MB for 50,000 faces) and compares exactly: DBSCAN with Immich's own numbers, a distance of 0.5 and three faces. One comparison with 50,000 faces takes some 30 ms. That is the size it is built for; past 50,000 faces in a library, new faces still join people already known but do not start new ones. Native routes list, name, merge, hide and forget people and move single faces; the Immich app gets `/people`, `/faces`, `/search/person`, `personIds` in search, and the `PeopleV1` and `AssetFacesV3` streams.
 - **Fixed on the way.** `GET /assets/{id}` on a virtual server gave `duration` as text; the pinned v4 app reads milliseconds. Tests now check whole responses against Immich's schemas, not only their required fields.
 
 ## Verified
 - The `immich-ml` provider, by its probe, against Immich v4.0.1's own machine-learning server run from its source (`IMMICH_ML_URL=… pnpm --filter @saas/photos-worker-tests test`). Its recorded answers are the fixtures CI uses.
+- Grouping, with the real `buffalo_l` model: 306 photos of the public LFW set, 25 people with 8 to 12 photos each and 40 people seen once. All 25 were found, nobody was split, no face was in a wrong group and no stranger was grouped, in three different orders; 6 of 266 faces were left out.
 - Everything else on fakes written from each provider's documentation.
 
 ## Open for the owner
 Each needs a model of the owner's. In the console open AI, connect it, choose it for a library, and upload a photo.
 - **An Immich ML server through a Cloudflare Tunnel.** Run `ghcr.io/immich-app/immich-machine-learning:v4.0.1`, publish port 3003 through a tunnel at a host name, and protect that name with Cloudflare Access and a service token (policy action Service Auth). Connect it with "Cloudflare Access service token".
+- **People in the pinned app.** With that server chosen for People and a few dozen photos of the same people uploaded, open the Immich app signed in to the virtual server: People shows them after the next sync.
 - **Workers AI.** A Cloudflare account ID and an API token with Workers AI Read and Workers AI Edit.
 - **An OpenAI-compatible server**, for example Ollama behind a tunnel, with a model that takes images.
 
 ## Departures from the design
+- **No Vectorize and no clustering Workflow for faces.** The connection has no Vectorize permission, and exact comparison is enough for one library. A Durable Object keeps what a Workflow would have to read again at every step.
+- **Faces have one current model per photo**, not one set per model: embeddings of two models cannot be compared, and names should outlive a change of model. Deleting a model's faces removes the people nobody is left of, with their names.
+- A person belongs to a library, so everyone who uses it sees the same people. Immich keeps people per user.
 - Search over captions and OCR text answers as long as there are results, also when no model is connected any more: the text is the library's. The `ocr` flag the app reads is stricter, and needs a working model.
 - **No Queue.** Jobs are rows in the tenant's index shard, run by a Durable Object with an alarm. It needs no new Cloudflare resource, it makes the monthly cap exact because every call passes one place, and the same row records what was done.
 - `ai_connection` and `ai_route` are `photos_ai_connection` and `photos_library.ai_optin` in the photos control shard, not rows of the integrations context, which holds only the key: photos-worker is the only one to use them.

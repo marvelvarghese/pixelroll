@@ -65,6 +65,10 @@
           {
             "name": "AI_RUNNER",
             "class_name": "AiRunner"
+          },
+          {
+            "name": "PEOPLE_INDEX",
+            "class_name": "PeopleIndex"
           }
         ]
       },
@@ -73,6 +77,12 @@
           "tag": "v1",
           "new_sqlite_classes": [
             "AiRunner"
+          ]
+        },
+        {
+          "tag": "v2",
+          "new_sqlite_classes": [
+            "PeopleIndex"
           ]
         }
       ],
@@ -152,6 +162,10 @@
           {
             "name": "AI_RUNNER",
             "class_name": "AiRunner"
+          },
+          {
+            "name": "PEOPLE_INDEX",
+            "class_name": "PeopleIndex"
           }
         ]
       },
@@ -160,6 +174,12 @@
           "tag": "v1",
           "new_sqlite_classes": [
             "AiRunner"
+          ]
+        },
+        {
+          "tag": "v2",
+          "new_sqlite_classes": [
+            "PeopleIndex"
           ]
         }
       ],

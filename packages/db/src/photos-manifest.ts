@@ -131,7 +131,7 @@ export const photosIndexManifest: MigrationManifest = {
       id: "photos_index_032_faces",
       context: "photos",
       path: "photos-index/032_faces/up.sql",
-      checksum: "2784ffacba0088f2b558b44f178a2bad3ff5ecf9b123936825bda3e1b8213e19",
+      checksum: "4e11f68b189dda9c33c9e5c213f64d58c3fad96ee65a17d63b6246aecb84f606",
       description: "Faces with their embeddings, people, and what changed about them for syncing devices",
     },
   ],

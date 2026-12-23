@@ -31,6 +31,16 @@ export async function nativeJson<T>(r: ServerRequest, u: AppUser, path: string, 
   return body.data;
 }
 
+/** As nativeJson; null where there is nothing for this person, such as a library they are not in. */
+export async function nativeOrNull<T>(r: ServerRequest, u: AppUser, path: string): Promise<T | null> {
+  try {
+    return await nativeJson<T>(r, u, path);
+  } catch (err) {
+    if (err instanceof NativeError && err.status === 404) return null;
+    throw err;
+  }
+}
+
 /** The server's libraries, the default (upload target) first. */
 export async function serverLibraries(r: ServerRequest): Promise<string[]> {
   const rows = await controlScope(r.env, r.ctx).select<{ library_id: string; as_default: number }>("immich_server_library", { server_id: r.server.id }, { orderBy: [["as_default", "desc"]] });

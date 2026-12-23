@@ -150,6 +150,11 @@ async function main() {
     check("POST /search/metadata answers 200 for text in photos", text.status === 200, String(text.status));
     conforms("POST /search/metadata", "SearchResponseDto", text.json);
 
+    // People: a list, empty until a model finds faces.
+    const people = await app("GET", "/people", { token: t });
+    check("GET /people answers 200", people.status === 200, String(people.status));
+    conforms("GET /people", "PeopleResponseDto", people.json);
+
     // 5. Timeline, bulk-upload-check and the sync stream.
     const buckets = await app("GET", "/timeline/buckets", { token: t });
     check("GET /timeline/buckets answers 200", buckets.status === 200, String(buckets.status));
@@ -157,11 +162,11 @@ async function main() {
     const bulk = await app("POST", "/assets/bulk-upload-check", { token: t, body: { assets: [{ id: "x", checksum: Buffer.alloc(20, 7).toString("base64") }] } });
     conforms("POST /assets/bulk-upload-check", "AssetBulkUploadCheckResponseDto", bulk.json);
 
-    const stream = await app("POST", "/sync/stream", { token: t, body: { types: ["AuthUsersV2", "UsersV1", "AssetsV2", "AssetExifsV1"], reset: true } });
+    const stream = await app("POST", "/sync/stream", { token: t, body: { types: ["AuthUsersV2", "UsersV1", "AssetsV2", "AssetExifsV1", "PeopleV1", "AssetFacesV3"], reset: true } });
     check("POST /sync/stream answers JSON lines", stream.status === 200 && stream.headers.get("content-type") === "application/jsonlines+json", `${stream.status} ${stream.headers.get("content-type")}`);
     const lines = stream.text.trim().split("\n").map((l) => JSON.parse(l));
     check("the stream ends with SyncCompleteV1", lines.at(-1)?.type === "SyncCompleteV1");
-    const shapeOf = { AuthUserV2: "SyncAuthUserV2", UserV1: "SyncUserV1", AssetV2: "SyncAssetV2", AssetExifV1: "SyncAssetExifV1", AssetDeleteV1: "SyncAssetDeleteV1" };
+    const shapeOf = { AuthUserV2: "SyncAuthUserV2", UserV1: "SyncUserV1", AssetV2: "SyncAssetV2", AssetExifV1: "SyncAssetExifV1", AssetDeleteV1: "SyncAssetDeleteV1", PersonV1: "SyncPersonV1", PersonDeleteV1: "SyncPersonDeleteV1", AssetFaceV3: "SyncAssetFaceV3", AssetFaceDeleteV1: "SyncAssetFaceDeleteV1" };
     for (const l of lines) {
       if (shapeOf[l.type]) conforms(`sync ${l.type}`, shapeOf[l.type], l.data);
       check(`sync ${l.type} carries an ack`, typeof l.ack === "string" && l.ack.startsWith(`${l.type}|`));
