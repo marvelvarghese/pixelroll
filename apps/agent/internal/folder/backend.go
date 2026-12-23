@@ -52,8 +52,9 @@ type Backend interface {
 	Open(ctx context.Context, name string) (File, error)
 	// OpenPart opens a file for writing, making it and its folders if need be.
 	OpenPart(ctx context.Context, name string) (File, error)
-	// Rename puts a file in another's place, or where there is none.
-	Rename(ctx context.Context, from, to string) error
+	// Rename gives a file another name. With replace it may take the place of a
+	// file; without, a file of that name makes it fail with fs.ErrExist.
+	Rename(ctx context.Context, from, to string, replace bool) error
 	Remove(ctx context.Context, name string) error
 	Space(ctx context.Context) (*Space, error)
 	Close() error
@@ -139,6 +140,9 @@ func broken(err error) bool {
 	return !errors.As(err, &ours) && !errors.As(err, &ssh) && !errors.As(err, &smb) && !noSpace(err)
 }
 
+// NoSpace says whether an error means that a disk is full.
+func NoSpace(err error) bool { return err != nil && noSpace(err) }
+
 // outward turns an error into what PixelRoll is told.
 func outward(err error) error {
 	var e *channel.Error
@@ -147,6 +151,8 @@ func outward(err error) error {
 		return err
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
 		return channel.Fail(channel.NotFound, "there is no such file")
+	case errors.Is(err, fs.ErrExist):
+		return channel.Fail(channel.Conflict, "there is another file of that name")
 	case noSpace(err):
 		return channel.Fail(channel.Quota, "the disk is full")
 	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EROFS):

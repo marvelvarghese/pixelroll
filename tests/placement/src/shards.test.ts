@@ -35,6 +35,15 @@ describe("where shards go", () => {
     expect(plan([...all, shard(1, "g")], cs)).toMatchObject({ missing: [], extra: ["shd_1_b"] });
   });
 
+  it("one on a computer that has been away for days is made again elsewhere, and there is one too many when it is back", () => {
+    const all = six.map((c, i) => shard(i, c.id));
+    const cs = (away: boolean) => [...six.map((c) => (c.id === "b" && away ? { ...c, breaker: "open" as const, away } : c)), conn("g")];
+    expect(plan(all, cs(true))).toMatchObject({ good: 5, readable: 6, missing: [{ index: 1, target: "g", replaces: null }], extra: [] });
+    // Nothing is asked of it meanwhile.
+    expect(plan([...all, shard(1, "g")], cs(true))).toMatchObject({ good: 6, missing: [], extra: [] });
+    expect(plan([...all, shard(1, "g")], cs(false)).extra).toHaveLength(1);
+  });
+
   it("two in one place are one too many", () => {
     const same = { failureDomain: { provider: "p", account: "me" }, rootPath: "r" };
     const cs = [conn("a", same), conn("b", same), conn("c"), conn("d")];
@@ -55,6 +64,13 @@ describe("what a photo with shards is worth", () => {
     for (let n = 0; n < 6; n++) expect(look([copy("a"), copy("b")], all.slice(0, n))).toMatchObject({ extra: [], state: "under" });
     expect(look([copy("a"), copy("b", "bad")], all)).toMatchObject({ state: "ok", missing: [], extra: [{ copyId: "rep_a", why: "sharded" }, { copyId: "rep_b", why: "sharded" }] });
     expect(look([copy("a", "ok", { lockedUntil: 5 })], all).extra).toEqual([]);
+  });
+
+  it("is not lost because computers are away", () => {
+    const cs = six.map((c, i) => (i < 3 ? { ...c, breaker: "open" as const, away: true } : c));
+    const e = (copies: HeldCopy[]) => withShards(evaluate("ast_1", 10, copies, cs, [], "provider", 0), copies, cs, { k: 4, plan: plan(all, cs), wanted: true, wholeToo: false }, 0);
+    expect(e([]).state).toBe("under");
+    expect(e([copy("a")])).toMatchObject({ state: "under", extra: [] });
   });
 
   it("is lost, or nearly, when that is so", () => {

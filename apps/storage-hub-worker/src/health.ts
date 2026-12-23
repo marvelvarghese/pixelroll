@@ -1,5 +1,6 @@
 import { controlScope, type TenantContext } from "@saas/photos-db";
 import { askToReconnect, audit } from "./alerts.js";
+import { awaySince } from "./away.js";
 import type { Env } from "./env.js";
 import { beginScrub } from "./scrub.js";
 import { wakeKeeper } from "./keeper.js";
@@ -95,13 +96,14 @@ export async function breakerChanged(env: Env, ctx: TenantContext, connectionId:
   const open = to === "open";
   const changed = await scope.update("storage_connection", { id: connectionId, breaker: open ? { not: "open" } : { not: "closed" } }, { breaker: open ? "open" : "closed", updated_at: now });
   if (changed === 0) return;
-  const was = await scope.first<{ breaker_reason: TripReason | null }>("storage_connection_health", { connection_id: connectionId });
+  const was = await scope.first<{ breaker_reason: TripReason | null; tripped_at: number | null }>("storage_connection_health", { connection_id: connectionId });
   await saveHealth(env, ctx, connectionId, { breaker_reason: open ? reason : null, tripped_at: open ? now : null });
   await refreshScore(env, ctx, connectionId, null);
   const row = await scope.first<Row>("storage_connection", { id: connectionId });
   if (!row) return;
   // Photos that waited for it need not wait for their turn.
-  if (!open) await wakeKeeper(env, ctx.tenantId, { retry: "connections_unavailable" });
+  // After days away its copies are relied on again, for every photo.
+  if (!open) await wakeKeeper(env, ctx.tenantId, { retry: "connections_unavailable", ...(awaySince(row.provider, was?.tripped_at ?? null, now) !== null ? { survey: "connection_back" } : {}) });
   // Nobody watched over its copies while it was shut to us, and it may be another account now.
   if (!open && was?.breaker_reason === "auth") await beginScrub(env, ctx, { connectionId, reason: "reconnected", read: false });
   if (!open) return audit(env, ctx, "storage.connection.restored", row, `Storage connection "${row.label}" works again`);

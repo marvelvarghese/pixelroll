@@ -2,6 +2,7 @@ import type { ConnectionProbe, ConnectionProbeReport, ProbeKind } from "@saas/co
 import { contextForTenant, controlScope, newId, resolveTenant, type TenantContext } from "@saas/photos-db";
 import { AdapterError, type StorageAdapter } from "@saas/storage-adapters";
 import { CHECK_KEY, healthOf, toWire, type ConnectionRow } from "./connections.js";
+import { awaySince } from "./away.js";
 import { CustodyError } from "./custody.js";
 import type { Who } from "./connection-governor.js";
 import type { Env } from "./env.js";
@@ -9,6 +10,7 @@ import { outcomeOf } from "./governed.js";
 import { PRIORITY } from "./governor.js";
 import { breakerChanged, refreshScore, saveHealth } from "./health.js";
 import { indexer } from "./file-indexer.js";
+import { wakeKeeper } from "./keeper.js";
 import { errorResponse, successResponse } from "./http.js";
 import { connectionAdapter, governorOf } from "./objects.js";
 import type { ConnectionUsage } from "./ledger.js";
@@ -128,6 +130,8 @@ export async function handleProbe(env: Env, org: string, connectionId: string, a
   return successResponse(await probeConnection(env, ctx, row, requestId), requestId);
 }
 
+const healthRow = (env: Env, ctx: TenantContext, id: string) => controlScope(env, ctx).first<{ checked_at: number | null; tripped_at: number | null }>("storage_connection_health", { connection_id: id }, { columns: ["checked_at", "tripped_at"] });
+
 /** The governor's alarm: checks its connection, and says whether to go on doing so. */
 export async function scheduledCheck(env: Env, who: Who): Promise<boolean> {
   const ctx = await contextForTenant(env, who.tenantId, "alarm:connection-governor");
@@ -136,7 +140,14 @@ export async function scheduledCheck(env: Env, who: Who): Promise<boolean> {
   // Connections made before there was a file index get one here.
   await indexer(env, ctx, row.id, { op: "ensure" });
   // A paused connection is left alone; it is checked again once it is resumed.
-  if (row.state !== "paused") await probeConnection(env, ctx, row, `check_${who.connectionId}`, { scheduled: true });
+  if (row.state !== "paused") {
+    const before = await healthRow(env, ctx, row.id);
+    await probeConnection(env, ctx, row, `check_${who.connectionId}`, { scheduled: true });
+    const after = await healthRow(env, ctx, row.id);
+    // This check is the first to find that it has been away for too long.
+    const since = awaySince(row.provider, after?.tripped_at ?? null, Date.now());
+    if (since !== null && (before?.checked_at ?? 0) < since) await wakeKeeper(env, ctx.tenantId, { survey: "connection_away" });
+  }
   return true;
 }
 
