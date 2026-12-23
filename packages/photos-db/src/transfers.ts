@@ -49,10 +49,10 @@ export async function nextTransfer(env: ShardEnv, ctx: TenantContext, now: numbe
   return { transfer: null, dueAt: due?.at ?? null };
 }
 
-/** Bytes on each connection by the photos' own rows and what is in its trash: what the capacity ledger should say. A copy that is missing takes none. */
+/** Bytes on each connection by the photos' own rows and what is in its trash: what the capacity ledger should say. A copy that is missing takes none, and neither does a file that was there before PixelRoll. */
 export async function bytesByConnection(env: ShardEnv, ctx: TenantContext): Promise<Map<string, number>> {
   const rows = await indexDb(env, ctx.shardId)
-    .prepare("SELECT connection_id, sum(n) AS n FROM (SELECT connection_id, sum(size_bytes) AS n FROM photos_replica WHERE tenant_id = ?1 AND state <> 'missing' GROUP BY connection_id UNION ALL SELECT connection_id, sum(size_bytes) AS n FROM photos_shard WHERE tenant_id = ?1 AND state <> 'missing' GROUP BY connection_id UNION ALL SELECT connection_id, sum(size_bytes) AS n FROM photos_trash_file WHERE tenant_id = ?1 GROUP BY connection_id) GROUP BY connection_id")
+    .prepare("SELECT connection_id, sum(n) AS n FROM (SELECT connection_id, sum(size_bytes) AS n FROM photos_replica r WHERE tenant_id = ?1 AND state <> 'missing' AND NOT EXISTS (SELECT 1 FROM photos_adopted_file f WHERE f.tenant_id = r.tenant_id AND f.connection_id = r.connection_id AND f.path = r.path) GROUP BY connection_id UNION ALL SELECT connection_id, sum(size_bytes) AS n FROM photos_shard WHERE tenant_id = ?1 AND state <> 'missing' GROUP BY connection_id UNION ALL SELECT connection_id, sum(size_bytes) AS n FROM photos_trash_file WHERE tenant_id = ?1 GROUP BY connection_id) GROUP BY connection_id")
     .bind(ctx.tenantId)
     .all<{ connection_id: string; n: number }>();
   return new Map(rows.results.map((r) => [r.connection_id, r.n]));

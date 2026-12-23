@@ -1,22 +1,31 @@
 import { controlScope, libraryFeatures } from "@saas/photos-db";
 import { sourceUrl } from "@saas/contracts/source";
 import { authenticate, deviceOf, endSessions, isGranted, requireUse, sha256Hex, startSession, userUuid, verifyPassword, type AppUser } from "./auth.js";
+import type { Env } from "../env.js";
 import { ImmichError, immichError, immichJson } from "./http.js";
 import { librariesOn, serverLibraries } from "./native.js";
+import { PINNED, versionFor } from "./versions.js";
+import { visitorOf, type Visitor } from "./visitor.js";
 import { on, type Handler, type ServerRequest } from "./surface.js";
 
 // PX-19: the groups the pinned app needs to sign in and look around (immich-
 // server design §2.3, USED-ENDPOINTS.md): server, public config, auth, OAuth,
 // users/me. Shapes are Immich v4.0.1's.
 
-export const PINNED = { major: 4, minor: 0, patch: 1, featureLevel: 5 };
 
 /**
  * Wraps a handler for someone signed in. What the pinned API asks of the
  * operation is asked here, for all of them: an admin, or a key that may do it.
+ * `visitor` answers someone with a shared link, where the API lets one in.
  */
-export function signedIn(h: (r: ServerRequest, u: AppUser) => unknown): Handler {
+export function signedIn(h: (r: ServerRequest, u: AppUser) => unknown, visitor?: (r: ServerRequest, v: Visitor) => unknown): Handler {
   return async (r) => {
+    // Someone with a shared link is only that, whoever else they are.
+    const v = await visitorOf(r);
+    if (v) {
+      if (!r.op.link || !visitor) throw new ImmichError(403, "Forbidden");
+      return visitor(r, v);
+    }
     const u = await authenticate(r.env, r.ctx, r.server, r.request);
     if (r.op.admin && !u.isAdmin) throw new ImmichError(403, "Forbidden");
     if (u.apiKey && r.op.need !== "any" && !isGranted(u.apiKey.permissions, [r.op.need])) throw new ImmichError(403, `Missing required permission: ${r.op.need}`);
@@ -56,7 +65,7 @@ function loginResponse(token: string, u: { userId: string; email: string; name: 
 
 // ── server ──────────────────────────────────────────────────────────────────
 
-on("GET", "/server/version", () => immichJson({ major: PINNED.major, minor: PINNED.minor, patch: PINNED.patch, prerelease: null, featureLevel: PINNED.featureLevel }));
+on("GET", "/server/version", (r) => versionFor(r.request, r.env));
 
 // PXO-1: AGPL-3.0 §13. The app's "About" page reads this; it names the source
 // of what this server runs. Immich asks for a session here; the gateway answers
@@ -81,19 +90,28 @@ on("GET", "/server/about", (r) => {
  */
 export const aiFeatures = async (r: ServerRequest, u: AppUser | null) => libraryFeatures(controlScope(r.env, r.ctx), u ? await serverLibraries(r, u) : await librariesOn(r));
 
+/** Someone without a name is listed from this many photos on, as in Immich and its app. */
+export const MIN_FACES = 3;
+
+/** The map's styles; one does for both. The app shows no map without them. */
+const mapStyles = (env: Env) => {
+  const [light, dark] = [env.MAP_LIGHT_STYLE_URL, env.MAP_DARK_STYLE_URL].map((s) => (s?.startsWith("https://") ? s : undefined));
+  return light || dark ? { light: light ?? dark!, dark: dark ?? light! } : null;
+};
+
 on("GET", "/server/features", async (r) => {
   const ai = await aiFeatures(r, null);
   return immichJson({
-    configFile: false, duplicateDetection: false, email: false, facialRecognition: ai.faces, importFaces: false, map: false,
-    oauth: true, oauthAutoLaunch: false, ocr: ai.ocr, passwordLogin: true, realtimeTranscoding: false, reverseGeocoding: false,
-    search: false, sidecar: false, smartSearch: ai.smartSearch, trash: true,
+    configFile: false, duplicateDetection: false, email: false, facialRecognition: ai.faces, importFaces: false, map: mapStyles(r.env) !== null,
+    oauth: true, oauthAutoLaunch: false, ocr: ai.ocr, passwordLogin: true, realtimeTranscoding: false, reverseGeocoding: true,
+    search: true, sidecar: false, smartSearch: ai.smartSearch, trash: true,
   });
 });
 
 on("GET", "/server/config", (r) =>
   immichJson({
     externalDomain: "", isInitialized: true, isOnboarded: true, loginPageMessage: `PixelRoll · ${r.server.name}`, maintenanceMode: false,
-    mapDarkStyleUrl: "", mapLightStyleUrl: "", minFaces: 3, oauthButtonText: "Sign in with PixelRoll", publicUsers: false, trashDays: 30, userDeleteDelay: 7,
+    mapDarkStyleUrl: mapStyles(r.env)?.dark ?? "", mapLightStyleUrl: mapStyles(r.env)?.light ?? "", minFaces: MIN_FACES, oauthButtonText: "Sign in with PixelRoll", publicUsers: false, trashDays: 30, userDeleteDelay: 7,
   }),
 );
 
@@ -102,17 +120,6 @@ on("GET", "/server/media-types", () =>
     image: [".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".avif", ".gif", ".tif", ".tiff"],
     video: [".mp4", ".mov"],
     sidecar: [],
-  }),
-);
-
-on(
-  "GET",
-  "/server/storage",
-  signedIn(() => {
-    // The library's storage is the user's own connections; report a generous
-    // figure until per-connection quotas are read (placement epic).
-    const size = 1024 ** 4;
-    return immichJson({ diskAvailable: "1 TiB", diskAvailableRaw: size, diskSize: "1 TiB", diskSizeRaw: size, diskUsagePercentage: 0, diskUse: "0 B", diskUseRaw: 0 });
   }),
 );
 
@@ -219,25 +226,23 @@ on(
   }),
 );
 
-on(
-  "GET",
-  "/users/me/preferences",
-  signedIn(async (r, u) => {
-    const people = (await aiFeatures(r, u)).faces;
-    return immichJson({
-      albums: { defaultAssetOrder: "desc" },
-      appriseNotifications: { albumInvite: false, albumUpdate: false, enabled: false, tag: "", urls: [], useServerConfig: true },
-      cast: { gCastEnabled: false },
-      download: { archiveSize: 4 * 1024 ** 3, includeEmbeddedVideos: false },
-      emailNotifications: { albumInvite: false, albumUpdate: false, enabled: false },
-      folders: { enabled: false, sidebarWeb: false },
-      memories: { duration: 5, enabled: false, sidebarWeb: false },
-      people: { enabled: people, sidebarWeb: people, updateStrategy: "self" },
-      purchase: { hideBuyButtonUntil: "2100-01-01T00:00:00.000Z", showSupportBadge: false },
-      ratings: { enabled: false },
-      recentlyAdded: { sidebarWeb: false },
-      sharedLinks: { enabled: false, sidebarWeb: false },
-      tags: { enabled: false, sidebarWeb: false },
-    });
-  }),
-);
+/** What the app shows and hides. The same for everyone until they can be changed, but for people: those need a model that finds faces. */
+export const preferencesOf = async (r: ServerRequest, u: AppUser) => {
+  const people = (await aiFeatures(r, u)).faces;
+  return {
+    albums: { defaultAssetOrder: "desc" },
+    appriseNotifications: { albumInvite: false, albumUpdate: false, enabled: false, tag: "", urls: [], useServerConfig: true },
+    cast: { gCastEnabled: false },
+    download: { archiveSize: 4 * 1024 ** 3, includeEmbeddedVideos: false },
+    emailNotifications: { albumInvite: false, albumUpdate: false, enabled: false },
+    folders: { enabled: true, sidebarWeb: false },
+    memories: { duration: 5, enabled: true, sidebarWeb: false },
+    people: { enabled: people, sidebarWeb: people, updateStrategy: "self" },
+    purchase: { hideBuyButtonUntil: "2100-01-01T00:00:00.000Z", showSupportBadge: false },
+    ratings: { enabled: true },
+    recentlyAdded: { sidebarWeb: false },
+    sharedLinks: { enabled: true, sidebarWeb: false },
+    tags: { enabled: true, sidebarWeb: false },
+  };
+};
+on("GET", "/users/me/preferences", signedIn(preferencesOf));

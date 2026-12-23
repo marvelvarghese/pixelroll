@@ -1,0 +1,17 @@
+{
+  "name": "@saas/immich-conformance",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "node e2e/run.mjs"
+  },
+  "devDependencies": {
+    "@oazapfts/runtime": "^1.0.4",
+    "esbuild": "^0.25.4",
+    "luxon": "^3.5.0",
+    "pngjs": "^7.0.0",
+    "supertest": "^7.0.0",
+    "vitest": "^2.1.9"
+  }
+}

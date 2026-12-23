@@ -147,7 +147,7 @@ export async function endSessions(env: Env, ctx: TenantContext, where: { server_
   if (mine.length === 0) return 0;
   const made = (await c.select<{ session_id: string }>("immich_session_device", { server_id: where.server_id, parent_id: { in: mine } }, { columns: ["session_id"] })).map((s) => s.session_id).filter((s) => s !== keep);
   const all = { in: [...new Set([...mine, ...made])] };
-  await c.atomically([c.deleteStatement("immich_session", { server_id: where.server_id, id: all }), c.deleteStatement("immich_session_device", { server_id: where.server_id, session_id: all })]);
+  await c.atomically([c.deleteStatement("immich_sync_ack", { server_id: where.server_id, session_id: all }), c.deleteStatement("immich_session", { server_id: where.server_id, id: all }), c.deleteStatement("immich_session_device", { server_id: where.server_id, session_id: all })]);
   return mine.length;
 }
 

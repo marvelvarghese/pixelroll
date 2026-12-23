@@ -46,7 +46,7 @@ export async function immichWorld() {
   const after: Promise<unknown>[] = [];
   const ctx = { waitUntil: (p: Promise<unknown>) => void after.push(p) } as unknown as ExecutionContext;
   const env = {
-    ...w.env, PUBLIC_GATEWAY_URL: "https://gw.test", CONSOLE_URL: "https://console.test",
+    ...w.env, IMMICH_LINKS_KEY: "5e".repeat(32), PUBLIC_GATEWAY_URL: "https://gw.test", CONSOLE_URL: "https://console.test",
     PHOTOS_WORKER: { fetch: (u: string, init?: RequestInit) => photos(new Request(u, init), w.env as never, ctx) },
   } as Record<string, unknown>;
 

@@ -42,13 +42,13 @@ import {
 } from "./albums.js";
 import { handlePartner, handlePartners, PARTNER_RE, PARTNERS_RE } from "./partners.js";
 import { visit } from "./share-visit.js";
-import { handleLink, handleLinks, LINK_RE, LINK_RENEW_RE, LINKS_RE } from "./shared-links.js";
+import { handleLink, handleLinkAssets, handleLinks, LINK_ASSETS_RE, LINK_RE, LINK_RENEW_RE, LINKS_RE } from "./shared-links.js";
 import { ARCHIVE_RE, handleArchive, handlePlan, PLAN_RE } from "./downloads.js";
 import { handleUpdate, UPDATE_RE } from "./edits.js";
-import { FOLDERS_RE, handleFolders } from "./folders.js";
+import { FOLDERS_RE, handleFolders, FOLDER_PATHS_RE, handleFolderPaths } from "./folders.js";
 import { handleMemories, handleMemory, handleSavedMemories, MEMORIES_RE, MEMORIES_SAVED_RE, MEMORY_RE } from "./memories.js";
 import { handleReplace, REPLACE_RE } from "./replace.js";
-import { CLUSTERS_RE, FEATURE_OFF_RE, featureOff, handleMap, handlePlaces, handleSearch, handleStats, handleSuggest, MARKERS_RE, PLACES_RE, SEARCH_RE, STATS_RE, SUGGEST_RE } from "./search.js";
+import { CLUSTERS_RE, FEATURE_OFF_RE, featureOff, handleMap, handlePlaces, handleSearch, handleStats, handleSuggest, MARKERS_RE, PLACES_RE, SEARCH_RE, STATS_RE, SUGGEST_RE, handleReverse, handleSearchAs, REVERSE_RE, SEARCH_AS_RE } from "./search.js";
 import { handleStack, handleStacks, handleStacksRemove, STACK_RE, STACKS_RE, STACKS_REMOVE_RE } from "./stacks.js";
 import { handleTag, handleTags, handleTagsAssign, TAG_RE, TAGS_ASSIGN_RE, TAGS_RE } from "./tags.js";
 import { handleTrash, handleTrashAct, handleTrashAll, TRASH_ACT_RE, TRASH_ALL_RE, TRASH_RE, type Wait } from "./trash.js";
@@ -57,10 +57,11 @@ import { handleTimeline, handleTimelineBucket, TIMELINE_BUCKET_RE, TIMELINE_RE }
 import { handleStart, handleUploadComplete, handleUploadContent, handleUploadLinks, handleUploads, handleUpload as handleLargeUpload, UPLOAD_COMPLETE_RE, UPLOAD_CONTENT_RE, UPLOAD_LINKS_RE, UPLOAD_RE, UPLOADS_RE, UPLOADS_START_RE } from "./uploads.js";
 import { CAMERA_FOLDER_RE, CAMERA_FOLDERS_RE, handleCameraFolder, handleCameraFolders } from "./camera-folders.js";
 import { draftRoutes, isResumable } from "./resumable-draft.js";
+import { handleImport, handleImportAct, handleImportCheck, handleImportConnect, handleImportItems, handleImports, handleImportSources, handleNewImport, IMPORT_ACT_RE, IMPORT_CONNECT_RE, IMPORT_ITEMS_RE, IMPORT_RE, IMPORT_SOURCES_RE, IMPORTS_RE, LIBRARY_CHECK_RE, LIBRARY_IMPORTS_RE } from "./imports/routes.js";
 import { handleInspect, INSPECT_RE } from "./inspect.js";
 import { handleMediaJobs, MEDIA_JOBS_RE } from "./media-jobs.js";
-import { handleJobs, handleRetry, JOBS_RE, JOBS_RETRY_RE } from "./jobs.js";
-import { CHANGES_RE, CHECK_RE, CURSORS_RE, VIEW_RE, handleChanges, handleCheck, handleCursors, handleView } from "./feed.js";
+import { handleJobs, handleRetry, JOBS_RE, JOBS_RETRY_RE, handleServerUsage, USAGE_RE } from "./jobs.js";
+import { CHANGES_RE, CHECK_RE, CURSORS_RE, VIEW_ANY_RE, VIEW_RE, handleChanges, handleCheck, handleCursors, handleView, handleViewAny } from "./feed.js";
 
 const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/photos\/health$/;
 
@@ -184,6 +185,11 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
     [PARTNER_RE, ["PUT", "PATCH", "DELETE"], (m) => handlePartner(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [LINKS_RE, ["GET", "POST"], (m) => handleLinks(request, env, m[1]!, actor.id, requestId)],
     [LINK_RE, ["GET", "PATCH", "DELETE"], (m) => handleLink(request, env, m[1]!, m[2]!, false, actor.id, requestId)],
+    [SEARCH_AS_RE, ["POST"], (m) => handleSearchAs(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [REVERSE_RE, ["GET"], () => handleReverse(request, requestId)],
+    [FOLDER_PATHS_RE, ["GET"], (m) => handleFolderPaths(env, m[1]!, actor.id, requestId)],
+    [USAGE_RE, ["GET"], (m) => handleServerUsage(env, m[1]!, actor.id, requestId)],
+    [LINK_ASSETS_RE, ["POST"], (m) => handleLinkAssets(request, env, m[1]!, m[2]!, Boolean(m[3]), actor.id, requestId)],
     [LINK_RENEW_RE, ["POST"], (m) => handleLink(request, env, m[1]!, m[2]!, true, actor.id, requestId)],
     [UPDATE_RE, ["POST"], (m) => handleUpdate(request, env, m[1]!, actor.id, requestId)],
     [TAGS_RE, ["GET", "POST"], (m) => handleTags(request, env, m[1]!, actor.id, requestId)],
@@ -207,6 +213,14 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
     [TRASH_ALL_RE, ["POST"], (m) => handleTrashAll(request, env, wait, m[1]!, m[2]!, actor.id, requestId)],
     [PLAN_RE, ["POST"], (m) => handlePlan(request, env, m[1]!, actor.id, requestId)],
     [ARCHIVE_RE, ["POST"], (m) => handleArchive(request, env, m[1]!, actor.id, requestId)],
+    [LIBRARY_IMPORTS_RE, ["POST"], (m) => handleNewImport(request, env, m[1]!, m[2]!, actor, requestId)],
+    [LIBRARY_CHECK_RE, ["POST"], (m) => handleImportCheck(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [IMPORT_SOURCES_RE, ["GET"], (m) => handleImportSources(env, m[1]!, actor.id, requestId)],
+    [IMPORT_CONNECT_RE, ["POST"], (m) => handleImportConnect(request, env, m[1]!, actor.id, requestId)],
+    [IMPORTS_RE, ["GET"], (m) => handleImports(env, m[1]!, actor.id, requestId)],
+    [IMPORT_RE, ["GET"], (m) => handleImport(env, m[1]!, m[2]!, actor.id, requestId)],
+    [IMPORT_ITEMS_RE, ["GET"], (m) => handleImportItems(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [IMPORT_ACT_RE, ["POST"], (m) => handleImportAct(request, env, m[1]!, m[2]!, m[3]!, actor.id, requestId)],
     [INSPECT_RE, ["POST"], () => handleInspect(request, env, requestId)],
     [JOBS_RE, ["GET"], (m) => handleJobs(request, env, m[1]!, actor.id, requestId)],
     [JOBS_RETRY_RE, ["POST"], (m) => handleRetry(request, env, m[1]!, actor.id, requestId)],
@@ -214,6 +228,7 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
     [FEED_ACK_RE, ["POST"], (m) => handleFeedAck(request, env, m[1]!, actor.id, requestId)],
     [CHANGES_RE, ["GET"], (m) => handleChanges(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [VIEW_RE, ["GET"], (m) => handleView(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [VIEW_ANY_RE, ["POST"], (m) => handleViewAny(request, env, m[1]!, actor.id, requestId)],
     [CHECK_RE, ["POST"], (m) => handleCheck(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [CURSORS_RE, ["GET", "PUT", "DELETE"], (m) => handleCursors(request, env, m[1]!, actor.id, requestId)],
     // Last: the AI epic's own routes come before it, as they are built.

@@ -234,6 +234,10 @@ describe("what the server cannot do for it", () => {
     const { asset } = await w.mine.uploadEncrypted(ORG, lib.id, key, photo());
     const open = await w.photo();
     expect(await errorCode(await w.photos("/shared-links", { method: "POST", body: JSON.stringify({ assetIds: [open, asset.id] }) }))).toEqual([409, "encrypted"]);
+    // Nor put in a link that is there already.
+    const one = await w.post<SharedLink>("/shared-links", { assetIds: [open] });
+    expect(await errorCode(await w.photos(`/shared-links/${one.id}/assets`, { method: "POST", body: JSON.stringify({ assetIds: [asset.id] }) }))).toEqual([409, "encrypted"]);
+    expect((await w.json<SharedLink>(`/shared-links/${one.id}`)).assetCount).toBe(1);
     const album = await w.post<{ id: string }>("/albums", { name: "Both", assetIds: [open, asset.id] });
     const link = await w.post<SharedLink & { key: string }>("/shared-links", { albumId: album.id, allowUpload: true, allowDownload: true, showMetadata: true });
     const visit = (path: string, init: RequestInit = {}) => route(new Request(`https://p/v1/public/photos/shares/${link.key}${path}`, init), w.env as never);

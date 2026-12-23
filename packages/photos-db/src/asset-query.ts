@@ -1,3 +1,4 @@
+import { searchWords, textMatch } from "./ai-results.js";
 import { indexDb, type ShardEnv } from "./resolve.js";
 import { TenancyError } from "./schema.js";
 import type { TenantContext } from "./scope.js";
@@ -14,9 +15,12 @@ export interface AssetFilter {
   partnerIds?: string[];
   /** Who is asking: another person's locked photos are never in it. */
   userId: string;
+  /** Only their own, wherever they are; or only other people's in these libraries. */
+  whose?: "mine" | "others";
   /** Their own photos in libraries they are not in (any more), and nothing else. */
   elsewhere?: boolean;
-  visibility?: "timeline" | "archive" | "hidden" | "locked";
+  /** `unlocked` is any but the locked ones. */
+  visibility?: "timeline" | "archive" | "hidden" | "locked" | "unlocked";
   /** Not the moving half of a live photo; always so for `locked`, where it is locked with its still. */
   shown?: boolean;
   /**
@@ -24,6 +28,26 @@ export interface AssetFilter {
    * person may change, and their own photos in any. Left out: not in the trash.
    */
   trashed?: string[];
+  /** With `trashed`: those not in the trash too. */
+  live?: boolean;
+  trashedFrom?: number;
+  trashedBefore?: number;
+  updatedFrom?: number;
+  updatedBefore?: number;
+  /** Only these; and only the file with this SHA-1. */
+  ids?: string[];
+  checksumSha1?: string;
+  /** In any of these albums, whoever added it: the caller has checked that they may see them. */
+  albumIds?: string[];
+  /** With all of these tags of the asker's. */
+  tagIds?: string[];
+  description?: string;
+  /** With nothing known of these. */
+  without?: (SuggestField | "rating")[];
+  /** Exactly this many stars. */
+  ratingIs?: number;
+  /** At least this large. */
+  minBytes?: number;
   favourite?: boolean;
   kinds?: string[];
   takenFrom?: number;
@@ -35,6 +59,9 @@ export interface AssetFilter {
   tag?: string;
   /** Words that must each be in its name, title, description, camera, place or tags. */
   words?: string[];
+  /** Everyone of these is in it, by the faces found; and a model read these words in it. Known of photos in `libraryIds` only. */
+  personIds?: string[];
+  textInPhoto?: string;
   filename?: string;
   make?: string;
   model?: string;
@@ -55,7 +82,7 @@ export interface AssetFilter {
 }
 
 /** Columns a person can ask the values of. */
-export const SUGGEST = { make: "a.exif ->> '$.make'", model: "a.exif ->> '$.model'", lensModel: "a.exif ->> '$.lensModel'", city: "l.city", state: "l.state", country: "l.country" } as const;
+export const SUGGEST = { make: "a.exif ->> '$.make'", model: "a.exif ->> '$.model'", lensModel: "a.exif ->> '$.lensModel'", city: "l.city", state: "l.state", country: "l.country", owner: "a.owner_id" } as const;
 export type SuggestField = keyof typeof SUGGEST;
 
 export interface PlaceCount {
@@ -73,10 +100,14 @@ const TOP = "\u{10FFFF}";
 export interface AssetPage {
   order: "asc" | "desc";
   /** By when it was taken, or when it was added. */
-  by?: "taken_at" | "created_at";
+  by?: "taken_at" | "created_at" | "size_bytes";
   limit: number;
   /** The last photo of the page before. */
   after?: { takenAt: number; id: string } | null;
+  /** Or how many to pass over. */
+  offset?: number;
+  /** In no order at all, another each time. */
+  shuffled?: boolean;
 }
 
 type Param = string | number;
@@ -96,15 +127,37 @@ export class AssetQuery {
     const p = (v: Param) => (params.push(v), "?");
     const list = (v: string[]) => `(SELECT value FROM json_each(${p(JSON.stringify(v))}))`;
     const parts = [`a.tenant_id = ${p(this.ctx.tenantId)}`];
-    const own = f.elsewhere
-      ? `a.owner_id = ${p(f.userId)} AND a.library_id NOT IN ${list(f.libraryIds)}`
-      : `a.library_id IN ${list(f.libraryIds)} AND (a.visibility <> 'locked' OR a.owner_id = ${p(f.userId)})`;
-    parts.push(f.partnerIds?.length ? `((${own}) OR (a.owner_id IN ${list(f.partnerIds)} AND a.visibility = 'timeline' AND a.trashed_at IS NULL))` : own);
+    // Parameters are bound in the order they are written, so each part is written as it is made.
+    if (f.albumIds) parts.push(`a.visibility <> 'locked' AND EXISTS (SELECT 1 FROM photos_album_asset x WHERE x.asset_id = a.id AND x.tenant_id = ${p(this.ctx.tenantId)} AND x.album_id IN ${list(f.albumIds)})`);
+    // Which of an album's photos are someone else's favourites, or in their trash, is not told.
+    if (!f.albumIds || f.favourite !== undefined || f.trashed) {
+      const own = f.whose === "mine"
+        ? `a.owner_id = ${p(f.userId)}`
+        : f.elsewhere
+        ? `a.owner_id = ${p(f.userId)} AND a.library_id NOT IN ${list(f.libraryIds)}`
+        : `a.library_id IN ${list(f.libraryIds)} AND (a.visibility <> 'locked' OR a.owner_id = ${p(f.userId)})`;
+      parts.push(f.partnerIds?.length ? `((${own}) OR (a.owner_id IN ${list(f.partnerIds)} AND a.visibility = 'timeline' AND a.trashed_at IS NULL))` : own);
+    }
+    if (f.whose === "others") parts.push(`a.owner_id <> ${p(f.userId)}`);
     if (this.env.LIBRARY_SCOPE) parts.push(`a.library_id IN ${list([...this.env.LIBRARY_SCOPE])}`);
-    if (f.visibility) parts.push(`a.visibility = ${p(f.visibility)}`);
+    if (f.visibility) parts.push(f.visibility === "unlocked" ? "a.visibility <> 'locked'" : `a.visibility = ${p(f.visibility)}`);
     if (f.shown) parts.push("a.visibility <> 'hidden'");
     if (f.shown || f.visibility === "locked") parts.push(`(a.visibility <> 'locked' OR NOT EXISTS (SELECT 1 FROM photos_asset_media m WHERE m.tenant_id = ${p(this.ctx.tenantId)} AND m.motion_asset_id = a.id))`);
-    parts.push(f.trashed ? `a.trashed_at IS NOT NULL AND (a.owner_id = ${p(f.userId)} OR a.library_id IN ${list(f.trashed)})` : "a.trashed_at IS NULL");
+    if (f.trashed) parts.push(`(${f.live ? "a.trashed_at IS NULL OR " : ""}(a.trashed_at IS NOT NULL AND (a.owner_id = ${p(f.userId)} OR a.library_id IN ${list(f.trashed)})))`);
+    else parts.push("a.trashed_at IS NULL");
+    for (const [from, before, column] of [[f.trashedFrom, f.trashedBefore, "a.trashed_at"], [f.updatedFrom, f.updatedBefore, "a.updated_at"]] as const) {
+      if (from !== undefined) parts.push(`${column} >= ${p(from)}`);
+      if (before !== undefined) parts.push(`${column} < ${p(before)}`);
+    }
+    if (f.ids) parts.push(`a.id IN ${list(f.ids)}`);
+    if (f.checksumSha1) parts.push(`a.checksum_sha1 = ${p(f.checksumSha1)}`);
+    if (f.minBytes !== undefined) parts.push(`a.size_bytes >= ${p(f.minBytes)}`);
+    if (f.ratingIs !== undefined) parts.push(`(a.exif ->> '$.rating') = ${p(f.ratingIs)}`);
+    if (f.tagIds?.length) parts.push(`(SELECT count(*) FROM photos_asset_tag x JOIN photos_tag g ON g.id = x.tag_id WHERE x.asset_id = a.id AND x.tenant_id = ${p(this.ctx.tenantId)} AND g.owner_id = ${p(f.userId)} AND g.id IN ${list(f.tagIds)}) = ${p(f.tagIds.length)}`);
+    for (const k of f.without ?? []) {
+      const column = k === "rating" ? "a.exif ->> '$.rating'" : SUGGEST[k];
+      parts.push(column.startsWith("l.") ? `NOT EXISTS (SELECT 1 FROM photos_asset_place l WHERE l.asset_id = a.id AND l.tenant_id = ${p(this.ctx.tenantId)} AND ${column} IS NOT NULL)` : `(${column}) IS NULL`);
+    }
     if (f.favourite !== undefined) parts.push(`a.favourite = ${p(f.favourite ? 1 : 0)}`);
     if (f.kinds?.length) parts.push(`a.kind IN ${list(f.kinds)}`);
     if (f.takenFrom !== undefined) parts.push(`a.taken_at >= ${p(f.takenFrom)}`);
@@ -127,7 +180,20 @@ export class AssetQuery {
           OR EXISTS (SELECT 1 FROM photos_asset_tag x JOIN photos_tag g ON g.id = x.tag_id WHERE x.asset_id = a.id AND x.tenant_id = ${t()} AND g.owner_id = ${p(f.userId)} AND ${has("g.name")}))`,
       );
     }
+    // What models found is for a library's members: not for a partner, or whoever sees one album.
+    if (f.personIds?.length || f.textInPhoto) parts.push(`a.library_id IN ${list(f.libraryIds)}`);
+    for (const id of f.personIds ?? []) parts.push(`a.id IN (SELECT x.asset_id FROM photos_face x WHERE x.tenant_id = ${t()} AND x.person_id = ${p(id)})`);
+    if (f.textInPhoto) {
+      const words = searchWords(f.textInPhoto);
+      const { match, short } = textMatch(f.libraryIds, words);
+      parts.push(
+        words.length && f.libraryIds.length
+          ? `a.id IN (SELECT x.asset_id FROM photos_ai_text w JOIN photos_ai_result x ON x.seq = w.rowid WHERE w.photos_ai_text MATCH ${p(match)} AND x.tenant_id = ${t()} AND x.task = 'ocr' AND NOT EXISTS (SELECT 1 FROM json_each(${p(short)}) s WHERE instr(w.body, s.value) = 0))`
+          : "0",
+      );
+    }
     if (f.filename) parts.push(holds("a.original_name", f.filename));
+    if (f.description) parts.push(holds("(a.exif ->> '$.description')", f.description));
     for (const k of ["make", "model", "lensModel"] as const) if (f[k]) parts.push(`a.exif ->> '$.${k}' = ${p(f[k])} COLLATE NOCASE`);
     if (f.city ?? f.state ?? f.country) {
       const same = (["city", "state", "country"] as const).filter((k) => f[k]).map((k) => `l.${k} = ${p(f[k]!)} COLLATE NOCASE`);
@@ -164,13 +230,13 @@ export class AssetQuery {
   async page<R extends { id: string; taken_at: number }>(f: AssetFilter, o: AssetPage): Promise<R[]> {
     if (!Number.isInteger(o.limit) || o.limit < 1 || o.limit > 1000) throw new TenancyError("limit must be 1..1000");
     const w = this.where(f);
-    const by = o.by === "created_at" ? "a.created_at" : "a.taken_at";
+    const by = o.by === "created_at" ? "a.created_at" : o.by === "size_bytes" ? "a.size_bytes" : "a.taken_at";
     const [op, dir] = o.order === "asc" ? [">", "ASC"] : ["<", "DESC"];
     if (o.after) {
       w.sql += ` AND (${by}, a.id) ${op} (?, ?)`;
       w.params.push(o.after.takenAt, o.after.id);
     }
-    const res = await this.db.prepare(`SELECT a.* FROM photos_asset a WHERE ${w.sql} ORDER BY ${by} ${dir}, a.id ${dir} LIMIT ?`).bind(...w.params, o.limit).all<R>();
+    const res = await this.db.prepare(`SELECT a.* FROM photos_asset a WHERE ${w.sql} ORDER BY ${o.shuffled ? "random()" : `${by} ${dir}, a.id ${dir}`} LIMIT ? OFFSET ?`).bind(...w.params, o.limit, o.offset ?? 0).all<R>();
     return res.results;
   }
 
@@ -243,17 +309,37 @@ export class AssetQuery {
   }
 
   /** The values a field has, the most common first, for a search box. */
-  async suggest(f: AssetFilter, field: SuggestField, prefix: string, limit: number): Promise<{ value: string; n: number }[]> {
+  async suggest(f: AssetFilter, field: SuggestField, prefix: string, limit: number): Promise<{ value: string; n: number; cover: string }[]> {
     const w = this.where(f);
     const column = SUGGEST[field];
     const place = column.startsWith("l.");
     const res = await this.db
       .prepare(
-        `SELECT ${column} AS value, count(*) AS n FROM photos_asset a${place ? " JOIN photos_asset_place l ON l.asset_id = a.id" : ""}
+        `SELECT ${column} AS value, count(*) AS n, a.id AS cover, max(a.taken_at) AS at FROM photos_asset a${place ? " JOIN photos_asset_place l ON l.asset_id = a.id" : ""}
          WHERE ${w.sql} AND ${column} IS NOT NULL AND substr(lower(${column}), 1, ?) = ? GROUP BY 1 ORDER BY n DESC, 1 LIMIT ?`,
       )
       .bind(...w.params, [...prefix].length, prefix.toLowerCase(), limit)
-      .all<{ value: string; n: number }>();
+      .all<{ value: string; n: number; cover: string }>();
+    return res.results;
+  }
+
+  /** Every folder that has a photo right in it. */
+  async folderPaths(f: AssetFilter): Promise<string[]> {
+    const w = this.where(f);
+    const res = await this.db.prepare(`SELECT DISTINCT d.folder FROM photos_asset_folder d JOIN photos_asset a ON a.id = d.asset_id WHERE ${w.sql} ORDER BY 1 LIMIT 10000`).bind(...w.params).all<{ folder: string }>();
+    return res.results.map((r) => r.folder);
+  }
+
+  /** How much each person has in some libraries: counts and bytes, and nothing of what they are. */
+  async usage(libraryIds: string[]): Promise<{ owner: string; photos: number; videos: number; photo_bytes: number; video_bytes: number }[]> {
+    const res = await this.db
+      .prepare(
+        `SELECT a.owner_id AS owner, sum(a.kind <> 'video') AS photos, sum(a.kind = 'video' AND a.visibility <> 'hidden') AS videos,
+           sum(CASE WHEN a.kind <> 'video' THEN a.size_bytes ELSE 0 END) AS photo_bytes, sum(CASE WHEN a.kind = 'video' THEN a.size_bytes ELSE 0 END) AS video_bytes
+         FROM photos_asset a WHERE a.tenant_id = ? AND a.library_id IN (SELECT value FROM json_each(?)) GROUP BY 1`,
+      )
+      .bind(this.ctx.tenantId, JSON.stringify(libraryIds))
+      .all<{ owner: string; photos: number; videos: number; photo_bytes: number; video_bytes: number }>();
     return res.results;
   }
 

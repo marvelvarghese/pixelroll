@@ -388,6 +388,18 @@ describe("people in a library", () => {
     await s.update("photos_asset", { id: photos[0]! }, { visibility: "locked" });
     expect((await w.api("GET", `/assets/${photos[0]}/faces`, undefined, { actor: VIEWER })).status).toBe(404);
     expect((await w.api("GET", `/assets/${photos[0]}/faces`)).status).toBe(200);
+    // Nor does the feed of a member's device say it; and when it is unlocked, the feed does again.
+    await s.update("photos_asset", { id: photos[0]! }, { visibility: "timeline" });
+    type Feed = { now: Record<string, Face>; cursor: number; changes: { id: string }[] };
+    const feed = async (actor: string, after = 0) => (await w.api<Feed>("GET", `/libraries/${libraryId}/people:changes?entity=face&after=${after}`, undefined, { actor })).data;
+    const before = await feed(VIEWER);
+    const shown = (f: Feed) => Object.values(f.now).filter((x) => x.assetId === photos[0]).length;
+    expect(shown(before)).toBe(1);
+    await w.api("POST", "/assets:update", { assetIds: [photos[0]], visibility: "locked" });
+    const [theirs, mine] = [await feed(VIEWER, before.cursor), await feed(OWNER, before.cursor)];
+    expect([theirs.changes.length, shown(theirs), shown(mine), shown(await feed(VIEWER))]).toEqual([1, 0, 1, 0]);
+    await w.api("POST", "/assets:update", { assetIds: [photos[0]], visibility: "timeline" });
+    expect(shown(await feed(VIEWER, theirs.cursor))).toBe(1);
     // An editor of the library may, whatever they are in the workspace.
     await (await w.control(tenantId)).update("photos_library_member", { library_id: libraryId, user_id: VIEWER }, { role: "editor" });
     expect((await w.api("PATCH", `/people/${a!.id}`, { name: "Ana" }, { actor: VIEWER })).status).toBe(200);
@@ -549,7 +561,48 @@ describe("in the Immich app", () => {
     expect(merged.json.map((m) => m.success)).toEqual([true, true, false]);
     expect(await list()).toMatchObject({ total: 1, people: [{ name: "Ana", photos: 5 }] });
     expect((await phone("DELETE", A)).status).toBe(204);
-    expect((await phone("GET", A)).status).toBe(404);
+    expect((await phone("GET", A)).status).toBe(400);
+  });
+
+  it("shows who is in a photo, and in the timeline of each of them", async () => {
+    const { w, list, photos } = await family(two);
+    const phone = await w.phone();
+    const [a, b] = (await list()).people.map((p) => toImmichId(p.id));
+    const page = async () => (await phone<{ people: P[] }>("GET", `/assets/${toImmichId(photos[1]!)}`)).json;
+    expectImmich("AssetResponseDto", await page());
+    expect((await page()).people.map((p) => p.id).sort()).toEqual([a, b].sort());
+    await phone("PATCH", `/people/${b}`, { isHidden: true });
+    expect((await page()).people.map((p) => p.id)).toEqual([a]);
+    // A visitor with a link is not told who is in it.
+    const link = (await phone<{ key: string }>("POST", "/shared-links", { type: "INDIVIDUAL", assetIds: [toImmichId(photos[1]!)] })).json;
+    const visit = await w.app(`/assets/${toImmichId(photos[1]!)}?key=${link.key}`, {});
+    expect([visit.status, ((await visit.json()) as { people: P[] }).people]).toEqual([200, []]);
+    for (const path of ["/people", `/people/${a}`, `/people/${a}/thumbnail`, `/faces?id=${toImmichId(photos[1]!)}`]) expect((await w.app(`${path}${path.includes("?") ? "&" : "?"}key=${link.key}`, {})).status).toBe(403);
+    const months = (await phone<{ count: number }[]>("GET", `/timeline/buckets?personId=${b}`)).json;
+    expect(months.reduce((n, m) => n + m.count, 0)).toBe(3);
+  });
+
+  it("nobody outside its libraries, and no other server, knows of a person", async () => {
+    const { w, tenantId, libraryId, list, photos } = await family(two);
+    const phone = await w.phone();
+    const [a] = (await list()).people;
+    const A = toImmichId(a!.id);
+    expect((await phone("GET", `/people/${A}`)).status).toBe(200);
+    // Someone who is let into nothing gets nothing for asking by person, or by what is written in photos.
+    const total = async (body: object, actor: string) => (await w.api<{ total: number }>("POST", "/search:count", body, { actor })).data.total;
+    expect([await total({ personIds: [a!.id] }, OWNER), await total({ personIds: [a!.id] }, ADMIN), await total({ textInPhoto: "blue" }, ADMIN)]).toEqual([4, 0, 0]);
+    // A partner sees the photos, and not who is in them.
+    await (await w.index(tenantId)).insert("photos_partner", { sharer_id: OWNER, shared_with_id: ADMIN, in_timeline: 1, created_at: 1 });
+    expect([await total({ partners: true }, ADMIN), await total({ partners: true, personIds: [a!.id] }, ADMIN)]).toEqual([6, 0]);
+    // The library leaves the server: its people do too, whoever asks.
+    await (await w.control(tenantId)).delete("immich_server_library", { library_id: libraryId });
+    const face = (await w.api<Face[]>("GET", `/assets/${photos[0]}/faces`)).data[0]!;
+    for (const [method, path, body] of [
+      ["GET", `/people/${A}`], ["PATCH", `/people/${A}`, { name: "X" }], ["DELETE", `/people/${A}`], ["GET", `/people/${A}/statistics`], ["GET", `/people/${A}/thumbnail`], ["DELETE", "/people", { ids: [A] }],
+      ["PUT", `/people/${A}/reassign`, { data: [] }], ["GET", `/faces?id=${toImmichId(photos[0]!)}`], ["PUT", `/faces/${A}`, { id: toImmichId(face.id) }], ["POST", "/people", { name: "X" }],
+    ] as const) expect([method, path, (await phone(method, path, body)).status]).toEqual([method, path, 400]);
+    expect((await phone<{ people: P[] }>("GET", "/people")).json.people).toEqual([]);
+    expect((await list()).people.map((p) => p.name)).toEqual(["", ""]);
   });
 
   it("finds photos of everyone asked for, together with text", async () => {
@@ -589,7 +642,7 @@ describe("in the Immich app", () => {
     await lock("locked");
     expect([await news(mine), await news(theirs)]).toEqual([there, gone]);
     expect([await news(mine), await news(theirs)]).toEqual([[], []]);
-    expect((await theirs("GET", `/people/${P}`)).status).toBe(404);
+    expect((await theirs("GET", `/people/${P}`)).status).toBe(400);
     expect((await theirs<{ people: P[] }>("GET", "/people?withHidden=true")).json.people.map((p) => p.id)).not.toContain(P);
     expect((await mine("GET", `/people/${P}`)).status).toBe(200);
     // A phone that starts over is not told either.
@@ -605,7 +658,7 @@ describe("in the Immich app", () => {
     const types = ["AssetsV2", "PeopleV1", "AssetFacesV3"];
     const lines = await stream(types);
     const of = (t: string, ls: Line[] = lines) => ls.filter((l) => l.type === t);
-    expect([of("AssetV2").length === 0, of("PersonV1").length, of("AssetFaceV3").length]).toEqual([true, 2, 8]); // this harness writes no asset feed
+    expect([of("AssetV2").length, of("PersonV1").length, of("AssetFaceV3").length]).toEqual([6, 2, 8]);
     for (const l of of("PersonV1")) expectImmich("SyncPersonV1", l.data);
     for (const l of of("AssetFaceV3")) expectImmich("SyncAssetFaceV3", l.data);
     // Every person's cover is a face the app was given, and is theirs.
@@ -627,10 +680,11 @@ describe("in the Immich app", () => {
     expect((await phone<{ people: { enabled: boolean } }>("GET", "/users/me/preferences")).json.people.enabled).toBe(true);
     // Someone who is not in the library gets none of it, and the rest of their app still works.
     await (await w.control(tenantId)).delete("photos_library_member", { library_id: libraryId, user_id: OWNER });
+    expect((await stream(types)).map((l) => l.type)).toEqual(["SyncResetV1"]); // what the phone has is no longer theirs to see
     expect((await stream(["PeopleV1", "AssetFacesV3"], true)).map((l) => l.type)).toEqual(["SyncCompleteV1"]);
     expect((await phone<{ people: P[] }>("GET", "/people")).json.people).toEqual([]);
     expect((await phone("GET", "/search/person?name=a")).json).toEqual([]);
-    expect((await phone("GET", `/people/${toImmichId(a!.id)}`)).status).toBe(404);
+    expect((await phone("GET", `/people/${toImmichId(a!.id)}`)).status).toBe(400);
     expect((await phone<{ people: { enabled: boolean } }>("GET", "/users/me/preferences")).json.people.enabled).toBe(false);
   });
 });

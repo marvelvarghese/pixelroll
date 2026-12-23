@@ -170,6 +170,20 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "1ec4dac10164240d10b5b81758d091dfc349605a49300ef5517bbdea2de8095e",
       description: "A hostname of its owner's for a virtual Immich server",
     },
+    {
+      id: "photos_control_063_immich_links",
+      context: "photos",
+      path: "photos-control/063_immich_links/up.sql",
+      checksum: "3942062105da2bb591eba77cf7378e0806e871e0282031643fb873539c31d917",
+      description: "Keys and addresses of shared links made through a virtual Immich server",
+    },
+    {
+      id: "photos_control_064_immich_sync",
+      context: "photos",
+      path: "photos-control/064_immich_sync/up.sql",
+      checksum: "4e2d87ae94ca0edc7196736e54b8134d9aab118032dcd64664f3c482d3c36c07",
+      description: "What each device of a virtual Immich server has kept of what sync sent it",
+    },
   ],
 };
 
@@ -308,6 +322,27 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/041_media_jobs/up.sql",
       checksum: "cbd94d3f9cf8946d9434ca6383de4c7e8e82677cfc3be3a06927ab1d1f8878f4",
       description: "Videos too large to process here, waiting for a home agent",
+    },
+    {
+      id: "photos_index_070_imports",
+      context: "photos",
+      path: "photos-index/070_imports/up.sql",
+      checksum: "366f1f30f7a28bbc8e5e20cbb89be221a4308f25145bc93b1e6397fb99fe6d36",
+      description: "Imports, what each found and what became of it, and files that belong to the person",
+    },
+    {
+      id: "photos_index_071_import_sets",
+      context: "photos",
+      path: "photos-index/071_import_sets/up.sql",
+      checksum: "531d805477829dde9f4fecfae01d07221e998482de716387c4b6927d9d56ce8b",
+      description: "Albums and tags an import found, who is in them, and the albums here they became",
+    },
+    {
+      id: "photos_index_072_import_files",
+      context: "photos",
+      path: "photos-index/072_import_files/up.sql",
+      checksum: "72417e1cfabf6fd451facc9b3f59f84f72fc8ad581c5075aab4c3c7a1c36b277",
+      description: "The files listed in the archives of a Google Takeout, until its import is over",
     },
   ],
 };

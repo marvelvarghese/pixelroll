@@ -52,7 +52,9 @@
    "files": [
     "domain/services/local_sync.service.dart",
     "domain/services/remote_album.service.dart",
-    "presentation/pages/remote_album.page.dart"
+    "presentation/pages/remote_album.page.dart",
+    "providers/infrastructure/remote_album.provider.dart",
+    "repositories/album_api_repository.dart"
    ]
   },
   {
@@ -116,7 +118,8 @@
    "files": [
     "domain/services/asset.service.dart",
     "repositories/asset_api.repository.dart",
-    "services/cleanup.service.dart"
+    "services/cleanup.service.dart",
+    "widgets/settings/free_up_space_settings.dart"
    ]
   },
   {
@@ -200,7 +203,8 @@
    "files": [
     "providers/auth.provider.dart",
     "repositories/auth_api.repository.dart",
-    "services/auth.service.dart"
+    "services/auth.service.dart",
+    "widgets/forms/change_password_form.dart"
    ]
   },
   {
@@ -222,7 +226,8 @@
    "files": [
     "providers/auth.provider.dart",
     "repositories/auth_api.repository.dart",
-    "services/auth.service.dart"
+    "services/auth.service.dart",
+    "widgets/forms/login/login_form.dart"
    ]
   },
   {
@@ -234,7 +239,11 @@
    "files": [
     "pages/common/splash_screen.page.dart",
     "providers/auth.provider.dart",
-    "repositories/auth_api.repository.dart"
+    "repositories/auth_api.repository.dart",
+    "services/auth.service.dart",
+    "widgets/common/app_bar_dialog/app_bar_dialog.dart",
+    "widgets/forms/change_password_form.dart",
+    "widgets/settings/beta_sync_settings/sync_status_and_actions.dart"
    ]
   },
   {
@@ -246,7 +255,8 @@
    "files": [
     "providers/auth.provider.dart",
     "repositories/auth_api.repository.dart",
-    "services/auth.service.dart"
+    "services/auth.service.dart",
+    "widgets/forms/pin_registration_form.dart"
    ]
   },
   {
@@ -463,7 +473,8 @@
    "files": [
     "pages/library/shared_link/shared_link_edit.page.dart",
     "providers/server_info.provider.dart",
-    "providers/websocket.provider.dart"
+    "providers/websocket.provider.dart",
+    "services/server_info.service.dart"
    ]
   },
   {
@@ -517,7 +528,8 @@
    "files": [
     "domain/services/sync_stream.service.dart",
     "providers/app_life_cycle.provider.dart",
-    "providers/server_info.provider.dart"
+    "providers/server_info.provider.dart",
+    "services/server_info.service.dart"
    ]
   },
   {
@@ -688,7 +700,8 @@
    "files": [
     "domain/services/asset.service.dart",
     "presentation/actions/delete.action.dart",
-    "presentation/actions/restore.action.dart"
+    "presentation/actions/restore.action.dart",
+    "repositories/asset_api.repository.dart"
    ]
   },
   {

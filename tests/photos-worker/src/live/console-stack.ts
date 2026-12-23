@@ -5,17 +5,22 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { StorageConnection } from "@saas/contracts/photos";
 import edge from "../../../../apps/api-edge/src/index";
+import { route as immich } from "@immich-gateway-worker/router";
 import { route as custody } from "@integrations-worker/router";
 import { route as membership } from "../../../../apps/membership-worker/src/router";
 import { route as policy } from "../../../../apps/policy-worker/src/router";
+import { ImportWorkflow } from "@photos-worker/imports/engine";
 import { fakeDrive } from "../../../storage-adapters/src/fakes/drive";
 import { orgUuid, ORG, pass } from "../hub-world";
+import { google, googlePhotos } from "../google-picker";
+import { immichServer } from "../immich-source";
 import { placementWorld, type Bucket } from "../placement-world";
+import { side, zipOf } from "../takeout-zip";
 import { fakeS3 } from "../../../storage-adapters/src/fakes/s3";
 
 // The whole API for the console, on one port of this machine: the real edge,
-// photos, storage, membership, policy and credential Workers on SQLite, with
-// storage providers in memory. What is made up: who a token belongs to, the
+// photos, Immich, storage, membership, policy and credential Workers on SQLite,
+// with storage providers in memory. What is made up: who a token belongs to, the
 // providers, and Google's consent page. `tests/web-console-next/browser` runs
 // it; the pictures are drawn here, so there are no real people's photos in it.
 //
@@ -72,18 +77,31 @@ env.MEMBERSHIP_WORKER = worker(membership, { ENVIRONMENT: "local", PLATFORM_DB: 
 });
 env.INTEGRATIONS_WORKER = worker(custody, {
   ENVIRONMENT: "local", PLATFORM_DB: platform, STORAGE_CREDENTIALS_KEY: "a".repeat(64), PUBLIC_API_URL: `http://localhost:${PORT}`, CONSOLE_URL: CONSOLE,
-  GOOGLE_DRIVE_CLIENT_ID: "local", GOOGLE_DRIVE_CLIENT_SECRET: "local",
+  GOOGLE_DRIVE_CLIENT_ID: "local", GOOGLE_DRIVE_CLIENT_SECRET: "local", GOOGLE_PHOTOS_CLIENT_ID: "local", GOOGLE_PHOTOS_CLIENT_SECRET: "local",
 });
+/** Imports go on by themselves, with short waits. */
+env.IMPORTS = {
+  create: async (o: { id: string; params: unknown }) => {
+    const step = { do: async (_n: string, a: unknown, b?: unknown) => structuredClone(await ((typeof a === "function" ? a : b) as () => Promise<unknown>)()), sleep: (_n: string, ms: number) => new Promise((r) => setTimeout(r, Math.min(ms, 300))) };
+    setTimeout(() => void new ImportWorkflow({} as never, env as never).run({ payload: o.params, timestamp: new Date(), instanceId: o.id } as never, step as never).catch((e: unknown) => console.error("import", e)), 50);
+  },
+  get: async () => Promise.reject(new Error("no such instance")),
+};
 
 // ── providers ──────────────────────────────────────────────────────────────
 
 const drive = fakeDrive({ token: "ya29", limit: 15_000_000_000 });
 const toBuckets = globalThis.fetch;
 const slow = { ms: 0 };
+const theirs = googlePhotos();
+const oldServer = immichServer();
 globalThis.fetch = (async (u: string, i?: RequestInit) => {
   const url = new URL(String(u));
   if (slow.ms) await new Promise((r) => setTimeout(r, slow.ms));
-  if (url.host === "oauth2.googleapis.com") return Response.json({ access_token: "ya29", refresh_token: "1//x", expires_in: 3600, scope: "https://www.googleapis.com/auth/drive.file openid email", id_token: `x.${Buffer.from(JSON.stringify({ email: "asha@example.com" })).toString("base64url")}.x` });
+  if (url.host === "oauth2.googleapis.com") return Response.json({ access_token: "ya29", refresh_token: "1//x", expires_in: 3600, scope: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/photospicker.mediaitems.readonly openid email", id_token: `x.${Buffer.from(JSON.stringify({ email: "asha@example.com" })).toString("base64url")}.x` });
+  if (url.host === "immich.test") return oldServer.fetchFn(String(u), i);
+  const photos = await google(theirs, String(u), i);
+  if (photos) return photos;
   if (url.host.endsWith("googleapis.com")) {
     if (i?.method === "POST" && url.pathname === "/drive/v3/files") {
       const meta = JSON.parse(String(i.body)) as { name: string; mimeType: string };
@@ -187,6 +205,22 @@ async function demo(photos: number): Promise<void> {
   await w.settle();
 }
 
+/** Photos that are somewhere else yet, for the import pages: on the storage, in a Takeout there, on another server and in Google Photos. */
+async function elsewhere(): Promise<void> {
+  const at = (n: number) => new Date(Date.UTC(2016, n % 12, 1 + (n % 27), 10));
+  const drawn = async (n: number) => new Uint8Array(await picture(at(n), n));
+  const put = (name: string, body: Uint8Array) => void w.buckets.get("r2.test")!.objects.set(`pix/${name}`, { body, etag: name, meta: {}, at: at(1).getTime() });
+  for (let n = 300; n < 306; n++) put(`Old camera/${n < 303 ? "Lofoten" : "Garden"}/DSC0${n}.jpg`, await drawn(n));
+  put("Old camera/Garden/notes.txt", new Uint8Array(20));
+  put("Old camera/Garden/broken.jpg", new Uint8Array());
+  const year = "Takeout/Google Photos/Photos from 2016";
+  put("Google/takeout-001.zip", zipOf([{ name: `${year}/Pier.jpg`, body: await drawn(310) }, { name: `${year}/Pier.jpg.supplemental-metadata.json`, body: side({ title: "Pier.jpg", description: "Before the storm" }, at(310).getTime()) }, { name: "Takeout/Google Photos/By the sea/metadata.json", body: JSON.stringify({ title: "By the sea" }) }, { name: "Takeout/Google Photos/By the sea/Gulls.jpg", body: await drawn(311) }]));
+  put("Google/takeout-002.zip", new Uint8Array(5000));
+  for (let n = 320; n < 324; n++) oldServer.add({ n, name: `Immich ${n}.jpg`, body: await drawn(n), favourite: n === 320, taken: at(n).toISOString() });
+  oldServer.albums.push({ n: 330, name: "From the old server", of: [320, 321] });
+  theirs.items.push({ id: "g1", name: "Chosen.jpg", body: await drawn(340), created: at(340).toISOString() });
+}
+
 /** So many photos as rows, one drawn thumbnail for every 40th of them. */
 const samples: Uint8Array[] = [];
 async function large(count: number): Promise<void> {
@@ -206,7 +240,10 @@ async function large(count: number): Promise<void> {
   ids.push(first);
 }
 
-if (SCENE === "demo") await demo(Number(process.env.PHOTOS ?? 60));
+if (SCENE === "demo") {
+  await demo(Number(process.env.PHOTOS ?? 60));
+  await elsewhere();
+}
 if (SCENE === "large") await large(Number(process.env.PHOTOS ?? 50_000));
 
 // ── what a test can do to it ───────────────────────────────────────────────
@@ -228,6 +265,10 @@ const acts: Record<string, (b: Record<string, string>) => unknown> = {
   hold: (b) => void (held = b.what === "all" || b.what === "transfers" ? b.what : null),
   /** Time goes by at once. */
   pass: (b) => pass(Number(b.ms)),
+  /** In Google Photos somebody has chosen. */
+  chose: () => void (theirs.chosen = true),
+  /** The other Immich server takes no key any more, or this one. */
+  immichKey: (b) => void (oldServer.state.key = b.key!),
   slow: (b) => void (slow.ms = Number(b.ms)),
   state: async () => ({ connections, ids, libraryId: w.libraryId, orgId: ORG, drive: drive.files.size }),
 };
@@ -290,9 +331,14 @@ const identity = {
     return answer(path.endsWith("/profile") ? { user } : { actor: { actorType: "user", actorId: p.id, email: p.email }, user });
   },
 } as unknown as Fetcher;
+/** Immich servers are at `/s/<slug>` of this port: the app's side, and the pages of its links. */
+const immichEnv = {
+  ...env, ENVIRONMENT: "local", PUBLIC_GATEWAY_URL: `http://localhost:${PORT}`, CONSOLE_URL: CONSOLE, IMMICH_LINKS_KEY: "b".repeat(64),
+  PHOTOS_WORKER: worker((r, e) => photosRoute(r, e, waiting), env),
+};
 const edgeEnv = {
   ENVIRONMENT: "local", SOLO_MODE, IDENTITY_WORKER: identity, MEMBERSHIP_WORKER: env.MEMBERSHIP_WORKER, INTEGRATIONS_WORKER: env.INTEGRATIONS_WORKER,
-  PHOTOS_WORKER: worker((r, e) => photosRoute(r, e, waiting), env), STORAGE_HUB_WORKER: worker(hubRoute, env),
+  PHOTOS_WORKER: worker((r, e) => photosRoute(r, e, waiting), env), STORAGE_HUB_WORKER: worker(hubRoute, env), IMMICH_GATEWAY_WORKER: worker(immich, immichEnv),
 };
 const THUMB = /\/photos\/assets\/ast_(\d{26})\/(?:thumbnail|preview)$/;
 
@@ -316,7 +362,8 @@ createServer((req, res) => {
     } else {
       const init: RequestInit & { duplex?: string } = { method: req.method!, headers: Object.entries(req.headers).flatMap(([k, v]) => (typeof v === "string" ? [[k, v] as [string, string]] : [])) };
       if (chunks.length && req.method !== "GET") init.body = Buffer.concat(chunks) as never;
-      out = await edge.fetch(new Request(url, init) as never, edgeEnv as never);
+      const request = new Request(url, init);
+      out = /^\/(?:s|share)\//.test(path) ? await immich(request, immichEnv as never) : await edge.fetch(request as never, edgeEnv as never);
     }
     res.writeHead(out.status, Object.fromEntries(out.headers));
     if (out.body) for await (const c of out.body as unknown as AsyncIterable<Uint8Array>) if (!res.write(c)) await new Promise((r) => res.once("drain", r));

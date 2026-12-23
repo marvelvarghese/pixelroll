@@ -7,7 +7,7 @@ import type { Env } from "./env.js";
 // Events of the photos API (photos-api design §4). webhooks-worker sends them
 // to whoever subscribed. Best effort: an event never fails what it reports.
 
-export type PhotosEvent = "photos.asset.created" | "photos.asset.trashed" | "photos.asset.restored" | "photos.asset.deleted" | "photos.library.encryption_withdrawn" | "photos.album.shared" | "photos.link.created";
+export type PhotosEvent = "photos.asset.created" | "photos.asset.trashed" | "photos.asset.restored" | "photos.asset.deleted" | "photos.library.encryption_withdrawn" | "photos.album.shared" | "photos.import.completed" | "photos.link.created";
 
 const id = (): string => crypto.randomUUID().replace(/-/g, "");
 

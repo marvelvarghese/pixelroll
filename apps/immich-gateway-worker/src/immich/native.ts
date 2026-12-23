@@ -40,6 +40,22 @@ export async function nativeFetch(r: ServerRequest, u: AppUser, path: string, in
   return r.env.PHOTOS_WORKER.fetch(`https://photos.internal/v1/organizations/${r.ctx.orgId}${path}`, { ...init, headers });
 }
 
+/** A list a page at a time, up to `most`. */
+export async function nativePages<T>(r: ServerRequest, u: AppUser, path: string, most = 20_000): Promise<T[]> {
+  const out: T[] = [];
+  let cursor: string | null = null;
+  do {
+    const res = await nativeFetch(r, u, `${path}${cursor ? `${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : ""}`);
+    const page = (await res.json().catch(() => null)) as { data?: T[]; meta?: { cursor?: string | null }; error?: { code?: string; message?: string } } | null;
+    if (!res.ok || !page?.data) throw new NativeError(res.ok ? 502 : res.status, page?.error?.code ?? "upstream_error", page?.error?.message);
+    out.push(...page.data);
+    cursor = page.meta?.cursor ?? null;
+  } while (cursor && out.length < most);
+  return out;
+}
+
+export const sending = (method: string, body: unknown): RequestInit => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
 /**
  * The libraries on the server, whoever asks, the one uploads go to first; read
  * once in a request. Not one that is encrypted, however it came to be here: the
@@ -68,16 +84,6 @@ export async function nativeJson<T>(r: ServerRequest, u: AppUser, path: string, 
   return body.data;
 }
 
-/** As nativeJson; null where there is nothing for this person, such as a library they are not in. */
-export async function nativeOrNull<T>(r: ServerRequest, u: AppUser, path: string): Promise<T | null> {
-  try {
-    return await nativeJson<T>(r, u, path);
-  } catch (err) {
-    if (err instanceof NativeError && err.status === 404) return null;
-    throw err;
-  }
-}
-
 /**
  * The server's libraries this person is a member of, the one uploads go to
  * first. Being let onto a server does not show anyone else's photos: the
@@ -93,9 +99,22 @@ export async function uploadLibrary(r: ServerRequest, u: AppUser): Promise<strin
   return (await rolesHere(r, u)).find(([, role]) => role !== "viewer")?.[0] ?? null;
 }
 
+/** The server's libraries this person is in, and as what. */
+export const rolesOn = async (r: ServerRequest, u: AppUser) => new Map(await rolesHere(r, u));
+
 async function rolesHere(r: ServerRequest, u: AppUser): Promise<[string, LibraryRole][]> {
   const [on, viewer] = await Promise.all([librariesOn(r), viewerOf(r.env, r.ctx, u.userId)]);
   const rank = { owner: 0, editor: 1, viewer: 2 };
   // Their own before one shared with them.
   return on.flatMap((id): [string, LibraryRole][] => (viewer.libraries.has(id) ? [[id, viewer.libraries.get(id)!]] : [])).sort((a, b) => rank[a[1]] - rank[b[1]]);
+}
+
+/** As nativeJson; null where there is nothing for this person, such as a library they are not in. */
+export async function nativeOrNull<T>(r: ServerRequest, u: AppUser, path: string, init?: RequestInit): Promise<T | null> {
+  try {
+    return await nativeJson<T>(r, u, path, init);
+  } catch (err) {
+    if (err instanceof NativeError && err.status === 404) return null;
+    throw err;
+  }
 }

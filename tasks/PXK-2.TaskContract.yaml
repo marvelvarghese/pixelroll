@@ -17,6 +17,10 @@ spec:
     - "specs/epics/pixelroll-immich-server/**"
     - "tasks/**"
     - "docs/self-host/**"
+    - "NOTICE"
+    - "pnpm-lock.yaml"
+    - "tooling/attribution/check.mjs"
+    - "tooling/immich/**"
   doneWhen:
     - "Pausing answers 503 to the app at the next request, and the other servers go on; resuming brings the same devices back."
     - "Deleting ends every session, key, password and unused code of the server, and leaves every photo, album and library."

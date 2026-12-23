@@ -1,26 +1,28 @@
 import { fromImmichId, toImmichId } from "@saas/contracts/immich-ids";
-import type { Face, PeopleChanges, PeopleList, Person } from "@saas/contracts/photos-ai";
-import type { AppUser } from "./auth.js";
-import { userUuid } from "./auth.js";
-import { signedIn } from "./groups.js";
-import { immichError, immichJson } from "./http.js";
-import { NativeError, nativeFetch, nativeJson, nativeOrNull, serverLibraries } from "./native.js";
+import type { Face, PeopleList, Person } from "@saas/contracts/photos-ai";
+import { userUuid, type AppUser } from "./auth.js";
+import { MIN_FACES, signedIn } from "./groups.js";
+import { bodyOf, flag, ImmichError } from "./http.js";
+import { NativeError, nativeFetch, nativeJson, nativeOrNull, sending, serverLibraries, uploadLibrary } from "./native.js";
 import { on, type ServerRequest } from "./surface.js";
 
-// People and faces for the Immich app (ai-integrations PXI-10), over the
-// native API. The v4 app builds its People page from the sync stream (PeopleV1
-// and AssetFacesV3, see sync.ts) and calls the rest to change and show them.
-// A person is a library's, so everyone on the server sees the same people.
+// People and faces for the Immich app (ai-integrations PXI-10, PXK-12), over
+// the native API. The v4 app builds its People page from the sync stream
+// (PeopleV1 and AssetFacesV3, see sync.ts) and calls the rest to change and
+// show them. A person is a library's, so its members see the same people. The
+// native API knows only this server's libraries here (`LIBRARY_SCOPE`).
 
 type Body = Record<string, unknown>;
-const UUID = "([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})";
-const PERSON_RE = new RegExp(`^/people/${UUID}(?:/(statistics|thumbnail|merge|reassign))?$`);
-const JSON_HEADERS = { "content-type": "application/json" };
 /** Immich deals people out 500 at a time unless told otherwise. */
 const PAGE = 500;
+const MOST = 500;
 
-const bodyOf = async (r: ServerRequest): Promise<Body> => ((await r.request.json().catch(() => null)) ?? {}) as Body;
 const person = (id: unknown): string | null => (typeof id === "string" ? fromImmichId(id, "per") : null);
+const noAccess = (what: string) => new ImmichError(400, `Not found or no ${what} access`);
+const listOf = (v: unknown, field: string): Body[] => {
+  if (!Array.isArray(v) || v.length > MOST) throw new ImmichError(400, `${field}: up to ${MOST}`);
+  return v.map((x) => (x && typeof x === "object" ? (x as Body) : {}));
+};
 
 export function personResponse(p: Person) {
   return {
@@ -29,254 +31,198 @@ export function personResponse(p: Person) {
   };
 }
 
-function faceResponse(f: Face, p: Person | null) {
-  return {
-    id: toImmichId(f.id), imageWidth: f.imageWidth, imageHeight: f.imageHeight, boundingBoxX1: f.box.x1, boundingBoxX2: f.box.x2, boundingBoxY1: f.box.y1, boundingBoxY2: f.box.y2,
-    sourceType: "machine-learning", person: p ? personResponse(p) : null,
-  };
+const faceResponse = (f: Face, p: Person | null | undefined) => ({
+  id: toImmichId(f.id), imageWidth: f.imageWidth, imageHeight: f.imageHeight, boundingBoxX1: f.box.x1, boundingBoxX2: f.box.x2, boundingBoxY1: f.box.y1, boundingBoxY2: f.box.y2,
+  sourceType: "machine-learning", person: p ? personResponse(p) : null,
+});
+
+async function find(r: ServerRequest, u: AppUser, uuid: unknown): Promise<Person | null> {
+  const id = person(uuid);
+  return id ? nativeOrNull<Person>(r, u, `/photos/people/${id}`) : null;
 }
 
-/** The native person, if it is in one of this server's libraries. */
-async function find(r: ServerRequest, u: AppUser, id: string | null): Promise<Person | null> {
-  if (!id) return null;
-  const p = await nativeOrNull<Person>(r, u, `/photos/people/${id}`);
-  return p && (await serverLibraries(r, u)).includes(p.libraryId) ? p : null;
+/** The person in the path. */
+async function named(r: ServerRequest, u: AppUser, need = "person.read"): Promise<Person> {
+  const p = await find(r, u, r.params.id);
+  if (!p) throw noAccess(need);
+  return p;
 }
 
-/** The native faces of a photo in one of this server's libraries; null when there is no such photo here. */
-async function facesOf(r: ServerRequest, u: AppUser, assetId: string | null): Promise<Face[] | null> {
-  if (!assetId) return null;
-  const a = await nativeOrNull<{ libraryId: string }>(r, u, `/photos/assets/${assetId}`);
-  return a && (await serverLibraries(r, u)).includes(a.libraryId) ? nativeOrNull<Face[]>(r, u, `/photos/assets/${assetId}/faces`) : null;
+/** The faces in a photo; null when there is no such photo for this person here. */
+async function facesOf(r: ServerRequest, u: AppUser, uuid: unknown): Promise<Face[] | null> {
+  const id = typeof uuid === "string" ? fromImmichId(uuid, "ast") : null;
+  return id ? nativeOrNull<Face[]>(r, u, `/photos/assets/${id}/faces`) : null;
 }
 
-/** Immich's words for what can be said about a person, in ours; a string is why it cannot. */
-async function patchOf(r: ServerRequest, u: AppUser, b: Body, of: Person | null): Promise<Body | string> {
+/** Who is in a photo, as its page shows them; the hidden ones are not said. */
+export async function peopleIn(r: ServerRequest, u: AppUser, assetUuid: string) {
+  const ids = [...new Set((await facesOf(r, u, assetUuid))?.flatMap((f) => f.personId ?? []))].slice(0, 50);
+  const people = await Promise.all(ids.map((id) => nativeOrNull<Person>(r, u, `/photos/people/${id}`)));
+  return people.flatMap((p) => (p && !p.hidden ? [personResponse(p)] : []));
+}
+
+/** Immich's words for what can be said about a person, in ours. */
+async function patchOf(r: ServerRequest, u: AppUser, b: Body, of: Person | null): Promise<Body> {
   const out: Body = {};
   if (b.name !== undefined) out.name = b.name ?? "";
-  if (b.birthDate !== undefined) out.birthDate = typeof b.birthDate === "string" ? b.birthDate.slice(0, 10) : b.birthDate;
+  if (b.birthDate !== undefined) out.birthDate = typeof b.birthDate === "string" ? b.birthDate.slice(0, 10) || null : b.birthDate;
   if (b.isHidden !== undefined) out.hidden = b.isHidden;
   if (b.isFavorite !== undefined) out.favourite = b.isFavorite;
   if (b.color !== undefined) out.color = b.color;
   if (b.featureFaceAssetId !== undefined && of) {
-    const face = (await facesOf(r, u, typeof b.featureFaceAssetId === "string" ? fromImmichId(b.featureFaceAssetId, "ast") : null))?.find((f) => f.personId === of.id);
-    if (!face) return "That photo does not show this person";
+    const face = (await facesOf(r, u, b.featureFaceAssetId))?.find((f) => f.personId === of.id);
+    if (!face) throw new ImmichError(400, "That photo does not show this person");
     out.coverFaceId = face.id;
   }
   return out;
 }
 
-function failed(err: unknown): Response {
-  if (err instanceof NativeError) {
-    if (err.status === 400) return immichError(400, "That cannot be saved");
-    if (err.status === 403) return immichError(403, "You can look at people here, but not change them");
-    if (err.status === 404) return immichError(404, "Not found");
-  }
-  return immichError(500, "That could not be done right now");
-}
-
-const guarded = (h: (r: ServerRequest, u: AppUser) => Promise<Response>) => signedIn((r, u) => h(r, u).catch(failed));
-const send = <T>(r: ServerRequest, u: AppUser, method: string, path: string, body: unknown) => nativeJson<T>(r, u, path, { method, headers: JSON_HEADERS, body: JSON.stringify(body) });
-
-on(
-  "GET",
-  "/people",
-  guarded(async (r, u) => {
-    const q = r.url.searchParams;
-    const int = (k: string, or: number, most: number) => (/^\d{1,6}$/.test(q.get(k) ?? "") ? Math.min(Math.max(Number(q.get(k)), 1), most) : or);
-    const [page, size, hidden] = [int("page", 1, 1e6), int("size", PAGE, 1000), q.get("withHidden") === "true"];
-    const all: Person[] = [];
-    let [total, hid] = [0, 0];
-    // Up to the page asked for and one more, from each library, then as one list.
-    for (const lib of await serverLibraries(r, u)) {
-      for (let offset = 0; ; offset += 1000) {
-        const l = await nativeOrNull<PeopleList>(r, u, `/photos/libraries/${lib}/people?limit=1000&offset=${offset}${hidden ? "&hidden=1" : ""}`);
-        if (!l) break;
-        all.push(...l.people);
-        if (offset === 0) [total, hid] = [total + l.total, hid + l.hidden];
-        if (l.people.length < 1000 || offset + 1000 > page * size) break;
-      }
+on("GET", "/people", signedIn(async (r, u) => {
+  const q = r.url.searchParams;
+  const int = (k: string, or: number, most: number) => {
+    const v = Number(q.get(k) ?? or);
+    if (!Number.isInteger(v) || v < 1 || v > most) throw new ImmichError(400, `${k}: 1 to ${most}`);
+    return v;
+  };
+  const [page, size, hidden] = [int("page", 1, 1e5), int("size", PAGE, 1000), flag(q, "withHidden") === true];
+  const all: Person[] = [];
+  let [total, hid] = [0, 0];
+  // Up to the page asked for and one more, from each library, then as one list.
+  for (const lib of await serverLibraries(r, u)) {
+    for (let offset = 0; ; offset += 1000) {
+      const l = await nativeOrNull<PeopleList>(r, u, `/photos/libraries/${lib}/people?least=${MIN_FACES}&limit=1000&offset=${offset}${hidden ? "&hidden=1" : ""}`);
+      if (!l) break;
+      all.push(...l.people);
+      if (offset === 0) [total, hid] = [total + l.total, hid + l.hidden];
+      if (l.people.length < 1000 || offset + 1000 > page * size) break;
     }
-    all.sort((a, b) => Number(b.favourite) - Number(a.favourite) || Number(b.name !== "") - Number(a.name !== "") || b.photos - a.photos || (a.id < b.id ? -1 : 1));
-    return immichJson({ people: all.slice((page - 1) * size, page * size).map(personResponse), total, hidden: hid, hasNextPage: all.length > page * size });
-  }),
-);
+  }
+  const last = (v: boolean) => Number(v);
+  all.sort((a, b) => last(a.hidden) - last(b.hidden) || last(b.favourite) - last(a.favourite) || last(!a.name) - last(!b.name) || b.photos - a.photos || a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || (a.id < b.id ? -1 : 1));
+  return { people: all.slice((page - 1) * size, page * size).map(personResponse), total, hidden: hid, hasNextPage: all.length > page * size };
+}));
 
-on(
-  "POST",
-  "/people",
-  guarded(async (r, u) => {
-    const [lib] = await serverLibraries(r, u);
-    if (!lib) return immichError(400, "This server exposes no library");
-    const v = await patchOf(r, u, await bodyOf(r), null);
-    if (typeof v === "string") return immichError(400, v);
-    return immichJson(personResponse(await send<Person>(r, u, "POST", `/photos/libraries/${lib}/people`, v)), 201);
-  }),
-);
+on("POST", "/people", signedIn(async (r, u) => {
+  const lib = await uploadLibrary(r, u);
+  if (!lib) throw new ImmichError(400, "You cannot add to a library on this server");
+  return personResponse(await nativeJson<Person>(r, u, `/photos/libraries/${lib}/people`, sending("POST", await patchOf(r, u, await bodyOf(r.request), null))));
+}));
 
 /** Several at once, each answered for. */
-on(
-  "PUT",
-  "/people",
-  guarded(async (r, u) => {
-    const b = await bodyOf(r);
-    const out = [];
-    for (const item of (Array.isArray(b.people) ? (b.people as Body[]) : []).slice(0, 500)) {
-      const p = await find(r, u, person(item?.id));
-      const v = p ? await patchOf(r, u, item, p) : null;
-      let ok = false;
-      if (p && v && typeof v !== "string") ok = (await nativeFetch(r, u, `/photos/people/${p.id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify(v) })).ok;
-      out.push({ id: String(item?.id ?? ""), success: ok, ...(ok ? {} : { error: p ? "validation" : "not_found" }) });
-    }
-    return immichJson(out);
-  }),
-);
-
-on(
-  "DELETE",
-  "/people",
-  guarded(async (r, u) => {
-    const b = await bodyOf(r);
-    for (const id of (Array.isArray(b.ids) ? b.ids : []).slice(0, 500)) {
-      const p = await find(r, u, person(id));
-      if (p) await send(r, u, "DELETE", `/photos/people/${p.id}`, undefined);
-    }
-    return new Response(null, { status: 204 });
-  }),
-);
-
-/** Merges the rest into the first; `ids` are Immich's, the target first. */
-async function merge(r: ServerRequest, u: AppUser, ids: unknown[]): Promise<Response> {
-  if (ids.length < 2 || new Set(ids).size !== ids.length) return immichError(400, "At least two different people are needed to merge");
-  const people = await Promise.all(ids.slice(0, 101).map((id) => find(r, u, person(id))));
-  const to = people[0];
-  const can = (p: Person | null | undefined): p is Person => Boolean(p && to && p.libraryId === to.libraryId);
-  const from = people.slice(1).filter(can);
-  if (to && from.length) await send(r, u, "POST", `/photos/people/${to.id}:merge`, { ids: from.map((p) => p.id) });
-  return immichJson(ids.slice(0, 101).map((id, i) => (can(people[i]) ? { id, success: true } : { id, success: false, error: "not_found" })));
-}
-on("POST", "/people/merge", guarded(async (r, u) => { const b = await bodyOf(r); return merge(r, u, Array.isArray(b.ids) ? b.ids : []); }));
-
-on(
-  "GET",
-  "/search/person",
-  guarded(async (r, u) => {
-    const name = r.url.searchParams.get("name")?.trim();
-    if (!name) return immichError(400, "name is required");
-    const out: Person[] = [];
-    for (const lib of await serverLibraries(r, u)) out.push(...((await nativeOrNull<PeopleList>(r, u, `/photos/libraries/${lib}/people?limit=50&name=${encodeURIComponent(name)}${r.url.searchParams.get("withHidden") === "true" ? "&hidden=1" : ""}`))?.people ?? []));
-    return immichJson(out.map(personResponse));
-  }),
-);
-
-async function onePerson(r: ServerRequest, u: AppUser): Promise<Response> {
-  const m = PERSON_RE.exec(r.path);
-  if (!m) return immichError(404, "Person not found");
-  const [, uuid, part] = m;
-  const p = await find(r, u, person(uuid));
-  if (!p) return immichError(404, "Person not found");
-  switch (`${r.request.method} ${part ?? ""}`) {
-    case "GET ":
-      return immichJson(personResponse(p));
-    case "PATCH ":
-    case "PUT ": {
-      const v = await patchOf(r, u, await bodyOf(r), p);
-      if (typeof v === "string") return immichError(400, v);
-      return immichJson(personResponse(await send<Person>(r, u, "PATCH", `/photos/people/${p.id}`, v)));
-    }
-    case "DELETE ":
-      await send(r, u, "DELETE", `/photos/people/${p.id}`, undefined);
-      return new Response(null, { status: 204 });
-    case "GET statistics":
-      return immichJson({ assets: p.photos });
-    case "GET thumbnail": {
-      const res = await nativeFetch(r, u, `/photos/people/${p.id}/thumbnail`);
-      if (!res.ok) return immichError(404, "No picture of them is reachable right now");
-      return new Response(res.body, { headers: { "content-type": res.headers.get("content-type") ?? "image/webp", "cache-control": "private, max-age=3600" } });
-    }
-    case "POST merge": {
-      const b = await bodyOf(r);
-      const res = await merge(r, u, [uuid, ...(Array.isArray(b.ids) ? b.ids : [])]);
-      // This older call answers for the others only.
-      return res.ok ? immichJson(((await res.json()) as unknown[]).slice(1)) : res;
-    }
-    case "PUT reassign": {
-      // Each entry: the face `personId` has in the photo `assetId` becomes this person's.
-      const b = await bodyOf(r);
-      for (const item of (Array.isArray(b.data) ? (b.data as Body[]) : []).slice(0, 500)) {
-        const from = person(item?.personId);
-        const face = (await facesOf(r, u, typeof item?.assetId === "string" ? fromImmichId(item.assetId, "ast") : null))?.find((f) => f.personId === from);
-        if (face && from) await send(r, u, "PUT", `/photos/faces/${face.id}`, { personId: p.id });
-      }
-      const now = await find(r, u, p.id);
-      return immichJson(now ? [personResponse(now)] : []);
-    }
-    default:
-      return immichError(404, `Cannot ${r.request.method} /api${r.path}`);
-  }
-}
-// By the names of the pinned API, so that a key needs the permission it says. PUT of a person is served as its PATCH.
-for (const [method, part] of [["GET", ""], ["PATCH", ""], ["DELETE", ""], ["GET", "/statistics"], ["GET", "/thumbnail"], ["POST", "/merge"], ["PUT", "/reassign"]] as const) on(method, `/people/{id}${part}`, guarded(onePerson));
-
-on(
-  "GET",
-  "/faces",
-  guarded(async (r, u) => {
-    const faces = await facesOf(r, u, fromImmichId(r.url.searchParams.get("id") ?? "", "ast"));
-    if (!faces) return immichError(404, "Asset not found");
-    const people = new Map(await Promise.all([...new Set(faces.map((f) => f.personId))].filter((id): id is string => id !== null).map(async (id) => [id, await find(r, u, id)] as const)));
-    return immichJson(faces.map((f) => faceResponse(f, f.personId ? (people.get(f.personId) ?? null) : null)));
-  }),
-);
-
-/** `PUT /faces/{person}` with the face's id in the body: whose it is. */
-on(
-  "PUT",
-  "/faces/{id}",
-  guarded(async (r, u) => {
-    const p = await find(r, u, person(r.params.id));
-    const b = await bodyOf(r);
-    const face = typeof b.id === "string" ? fromImmichId(b.id, "fac") : null;
-    if (!p || !face) return immichError(404, "Not found");
-    await send(r, u, "PUT", `/photos/faces/${face}`, { personId: p.id });
-    return immichJson(personResponse((await find(r, u, p.id)) ?? p));
-  }),
-);
-
-// ── the sync stream ─────────────────────────────────────────────────────────
-
-/** Lines for PeopleV1 or AssetFacesV3 after a cursor: `[type, data, seq]`, in order. */
-export async function peopleLines(r: ServerRequest, u: AppUser, stream: "PeopleV1" | "AssetFacesV3", after: number): Promise<[string, unknown, number][]> {
-  const entity = stream === "PeopleV1" ? "person" : "face";
-  const out: [string, unknown, number][] = [];
-  for (const lib of await serverLibraries(r, u)) {
-    let from = after;
-    for (let page = 0; page < 200; page++) {
-      const p = await nativeOrNull<PeopleChanges>(r, u, `/photos/libraries/${lib}/people:changes?entity=${entity}&after=${from}&limit=1000`);
-      if (!p) break;
-      for (const c of p.changes) {
-        const v = p.now[c.id];
-        if (entity === "person") out.push(v ? ["PersonV1", syncPerson(v as Person, u), c.seq] : ["PersonDeleteV1", { personId: toImmichId(c.id) }, c.seq]);
-        else out.push(v ? ["AssetFaceV3", syncFace(v as Face), c.seq] : ["AssetFaceDeleteV1", { assetFaceId: toImmichId(c.id) }, c.seq]);
-      }
-      from = p.cursor;
-      if (!p.more) break;
+on("PUT", "/people", signedIn(async (r, u) => {
+  const out = [];
+  for (const item of listOf((await bodyOf(r.request)).people, "people")) {
+    const id = String(item.id ?? "");
+    const p = await find(r, u, item.id);
+    try {
+      if (p) await nativeJson(r, u, `/photos/people/${p.id}`, sending("PATCH", await patchOf(r, u, item, p)));
+      out.push(p ? { id, success: true } : { id, success: false, error: "not_found" });
+    } catch (err) {
+      const status = err instanceof NativeError || err instanceof ImmichError ? err.status : 500;
+      if (status >= 500) throw err;
+      out.push({ id, success: false, error: status === 403 ? "no_permission" : status === 404 ? "not_found" : "validation" });
     }
   }
-  return out.sort((a, b) => a[2] - b[2]);
-}
+  return out;
+}));
 
-function syncPerson(p: Person, u: AppUser) {
-  return {
-    // The app shows a person to their owner, and a library's people are everyone's on this server.
-    id: toImmichId(p.id), ownerId: userUuid(u.userId), name: p.name, birthDate: p.birthDate ? `${p.birthDate}T00:00:00.000Z` : null, isHidden: p.hidden, isFavorite: p.favourite,
-    color: p.color, faceAssetId: p.coverFaceId ? toImmichId(p.coverFaceId) : null, createdAt: p.createdAt, updatedAt: p.updatedAt,
-  };
-}
+on("DELETE", "/people", signedIn(async (r, u) => {
+  const { ids } = await bodyOf(r.request);
+  if (!Array.isArray(ids) || ids.length > MOST) throw new ImmichError(400, `ids: up to ${MOST}`);
+  const people = [];
+  for (const id of ids) {
+    const p = await find(r, u, id);
+    if (!p) throw noAccess("person.delete");
+    people.push(p);
+  }
+  for (const p of people) await nativeOrNull(r, u, `/photos/people/${p.id}`, { method: "DELETE" });
+}));
 
-function syncFace(f: Face) {
-  return {
-    id: toImmichId(f.id), assetId: toImmichId(f.assetId), personId: f.personId ? toImmichId(f.personId) : null, imageWidth: f.imageWidth, imageHeight: f.imageHeight,
-    boundingBoxX1: f.box.x1, boundingBoxY1: f.box.y1, boundingBoxX2: f.box.x2, boundingBoxY2: f.box.y2, sourceType: "machine-learning", deletedAt: null, isVisible: true,
-  };
+/** Merges the rest into the first, and answers for each. */
+async function merge(r: ServerRequest, u: AppUser, ids: unknown[]) {
+  if (ids.length > 101) throw new ImmichError(400, "ids: up to 100 at once");
+  if (new Set(ids).size !== ids.length) throw new ImmichError(400, "Cannot merge a person into themselves");
+  if (ids.length < 2) throw new ImmichError(400, "At least two people are needed to merge");
+  const [to, ...rest] = await Promise.all(ids.map((id) => find(r, u, id)));
+  if (!to) throw noAccess("person.merge");
+  // People of two libraries stay two: the members of each see only their own.
+  const from = rest.map((p) => (p && p.libraryId === to.libraryId ? p : null));
+  const some = from.flatMap((p) => p?.id ?? []);
+  if (some.length) await nativeJson(r, u, `/photos/people/${to.id}:merge`, sending("POST", { ids: some }));
+  return ids.map((id, i) => (i === 0 || from[i - 1] ? { id, success: true } : { id, success: false, error: "not_found" }));
 }
+const idsIn = async (r: ServerRequest): Promise<unknown[]> => {
+  const { ids } = await bodyOf(r.request);
+  if (!Array.isArray(ids)) throw new ImmichError(400, "ids: a list");
+  return ids;
+};
+on("POST", "/people/merge", signedIn(async (r, u) => merge(r, u, await idsIn(r))));
+// This older call answers for the others only.
+on("POST", "/people/{id}/merge", signedIn(async (r, u) => (await merge(r, u, [r.params.id, ...(await idsIn(r))])).slice(1)));
+
+on("GET", "/search/person", signedIn(async (r, u) => {
+  const q = r.url.searchParams;
+  const name = q.get("name")?.trim();
+  if (!name) throw new ImmichError(400, "name is required");
+  const query = new URLSearchParams({ limit: "50", name, ...(flag(q, "withHidden") ? { hidden: "1" } : {}) });
+  const found = await Promise.all((await serverLibraries(r, u)).map((lib) => nativeOrNull<PeopleList>(r, u, `/photos/libraries/${lib}/people?${query}`)));
+  return found.flatMap((l) => l?.people ?? []).map(personResponse);
+}));
+
+on("GET", "/people/{id}", signedIn(async (r, u) => personResponse(await named(r, u))));
+on("PATCH", "/people/{id}", signedIn(async (r, u) => {
+  const p = await named(r, u, "person.update");
+  return personResponse(await nativeJson<Person>(r, u, `/photos/people/${p.id}`, sending("PATCH", await patchOf(r, u, await bodyOf(r.request), p))));
+}));
+on("DELETE", "/people/{id}", signedIn(async (r, u) => {
+  await nativeJson(r, u, `/photos/people/${(await named(r, u, "person.delete")).id}`, { method: "DELETE" });
+}));
+on("GET", "/people/{id}/statistics", signedIn(async (r, u) => ({ assets: (await named(r, u)).photos })));
+
+on("GET", "/people/{id}/thumbnail", signedIn(async (r, u) => {
+  const res = await nativeFetch(r, u, `/photos/people/${(await named(r, u)).id}/thumbnail`);
+  if (!res.ok) throw new ImmichError(404, "No picture of them can be had right now");
+  return new Response(res.body, { headers: { "content-type": res.headers.get("content-type") ?? "image/webp", "cache-control": "private, max-age=3600" } });
+}));
+
+/** Each entry: the face `personId` has in the photo `assetId` becomes this person's. */
+on("PUT", "/people/{id}/reassign", signedIn(async (r, u) => {
+  const p = await named(r, u, "person.reassign");
+  for (const item of listOf((await bodyOf(r.request)).data, "data")) {
+    const from = person(item.personId);
+    const face = from && (await facesOf(r, u, item.assetId))?.find((f) => f.personId === from);
+    if (face) await nativeJson(r, u, `/photos/faces/${face.id}`, sending("PUT", { personId: p.id }));
+  }
+  return [personResponse(await named(r, u))];
+}));
+
+on("GET", "/faces", signedIn(async (r, u) => {
+  const faces = await facesOf(r, u, r.url.searchParams.get("id"));
+  if (!faces) throw noAccess("asset.read");
+  const ids = [...new Set(faces.flatMap((f) => f.personId ?? []))];
+  const people = new Map(await Promise.all(ids.map(async (id) => [id, await nativeOrNull<Person>(r, u, `/photos/people/${id}`)] as const)));
+  return faces.map((f) => faceResponse(f, f.personId === null ? null : people.get(f.personId)));
+}));
+
+/** The person in the path, and the face's id in the body: whose it is. */
+on("PUT", "/faces/{id}", signedIn(async (r, u) => {
+  const p = await named(r, u, "face.update");
+  const { id } = await bodyOf(r.request);
+  const face = typeof id === "string" ? fromImmichId(id, "fac") : null;
+  if (!face) throw noAccess("face.update");
+  await nativeJson(r, u, `/photos/faces/${face}`, sending("PUT", { personId: p.id }));
+  return personResponse(await named(r, u));
+}));
+
+// ── lines of the sync stream ────────────────────────────────────────────────
+
+export const personLine = (p: Person, u: AppUser) => ({
+  // The app shows a person to their owner, and a library's people are all its members'.
+  id: toImmichId(p.id), ownerId: userUuid(u.userId), name: p.name, birthDate: p.birthDate ? `${p.birthDate}T00:00:00.000Z` : null, isHidden: p.hidden, isFavorite: p.favourite,
+  color: p.color, faceAssetId: p.coverFaceId ? toImmichId(p.coverFaceId) : null, createdAt: p.createdAt, updatedAt: p.updatedAt,
+});
+
+export const faceLine = (f: Face) => ({
+  id: toImmichId(f.id), assetId: toImmichId(f.assetId), personId: f.personId ? toImmichId(f.personId) : null, imageWidth: f.imageWidth, imageHeight: f.imageHeight,
+  boundingBoxX1: f.box.x1, boundingBoxY1: f.box.y1, boundingBoxX2: f.box.x2, boundingBoxY2: f.box.y2, sourceType: "machine-learning", deletedAt: null, isVisible: true,
+});

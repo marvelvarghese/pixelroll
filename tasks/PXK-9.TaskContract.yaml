@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-9
+  title: "Sync streams and checkpoints over the change feed"
+spec:
+  goal: "The pinned app keeps its copy of a person's photos, albums, partners, stacks and memories from the native change feed, and goes on from where it was."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/cli/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "Everything the pinned app asks sync for is sent, or is something PixelRoll does not have."
+    - "A device goes on from where its connection broke, and starts again when what it may see changes."
+    - "A phone is told to trash its own copy only of a photo that its owner deleted for good."
+
+  gates: []

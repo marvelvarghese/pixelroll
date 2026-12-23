@@ -1,8 +1,27 @@
 name: Immich conformance
 
-# PX-21: after main deploys to stage, check a stage virtual Immich server
-# against the pinned Immich release's API schemas (tests/immich-conformance).
+# PXK-11: the pinned Immich release's own e2e API suite, against a virtual
+# server on the runner, for every change that can break it. It fails on a test
+# that fails with no reason given in tests/immich-conformance/e2e/expected.json.
+#
+# PX-21: and after main deploys to stage, a virtual Immich server there against
+# the release's API schemas (tests/immich-conformance/run.mjs).
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/immich-conformance.yml"
+      - "apps/immich-gateway-worker/**"
+      - "apps/photos-worker/**"
+      - "apps/storage-hub-worker/**"
+      - "packages/contracts/**"
+      - "packages/db/src/migrations/photos-*/**"
+      - "packages/media/**"
+      - "packages/photos-db/**"
+      - "packages/places/**"
+      - "packages/storage-adapters/**"
+      - "tests/immich-conformance/**"
+      - "tests/photos-worker/src/*-world.ts"
+      - "tooling/immich/**"
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -13,13 +32,61 @@ permissions:
   contents: read
 
 concurrency:
-  group: immich-conformance
-  cancel-in-progress: false
+  group: immich-conformance-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  e2e:
+    name: Immich v4 e2e suite
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # The store CI's lanes share, read here and not written.
+      - uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-
+      - name: Install
+        env:
+          npm_config_store_dir: /home/runner/.pnpm-store
+        run: corepack enable && pnpm install --frozen-lockfile
+      - name: The suite's own tests
+        run: node --test tests/immich-conformance/validate.test.mjs tests/immich-conformance/e2e/judge.test.mjs
+      - uses: actions/cache@v4
+        with:
+          path: .immich
+          key: immich-${{ hashFiles('tooling/immich/pin.json') }}
+      - name: Immich at the pinned tag
+        run: node tooling/immich/checkout.mjs .immich
+      - name: What the pinned API says of each operation is what we have
+        run: |
+          node tooling/immich/operations.mjs .immich --check
+          node tooling/immich/contracts.mjs .immich --check
+      - name: Immich's e2e API suite
+        run: node tests/immich-conformance/e2e/suite.mjs .immich
+      - name: Every line of a sync fits the pinned schemas
+        run: node tests/immich-conformance/e2e/shapes.mjs .immich
+      - name: Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: immich-e2e
+          path: tests/immich-conformance/.out/report
+          include-hidden-files: true
+          if-no-files-found: ignore
+
   conformance:
     name: Immich v4 conformance (stage)
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

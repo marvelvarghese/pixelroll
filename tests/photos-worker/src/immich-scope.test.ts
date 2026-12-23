@@ -32,7 +32,7 @@ describe("several virtual servers in one workspace", () => {
     expect(await w.run()).toEqual([]);
     for (const [slug, token, here, there] of [["family", f, mine, hers], ["club", c, hers, mine]] as const) {
       expect((await w.app(slug, token, `/assets/${here}`)).status).toBe(200);
-      for (const part of ["", "/thumbnail", "/original"]) expect((await w.app(slug, token, `/assets/${there}${part}`)).status).toBe(404);
+      for (const part of ["", "/thumbnail", "/original"]) expect((await w.app(slug, token, `/assets/${there}${part}`)).status).toBe(400);
       const bucket = await w.app<{ id: string[] }>(slug, token, "/timeline/bucket?timeBucket=2023-05-01");
       expect(bucket.body.id).toEqual([here]);
       expect((await w.app<{ count: number }[]>(slug, token, "/timeline/buckets")).body.map((b) => b.count)).toEqual([1]);
@@ -70,7 +70,7 @@ describe("several virtual servers in one workspace", () => {
     const id = await w.backUp("family", token);
     const r = await w.platform<Server>(OWNER, `/${w.family.id}`, "PATCH", { libraryIds: [w.anns] });
     expect(r.body.data.libraryIds).toEqual([w.anns]);
-    expect((await w.app("family", token, `/assets/${id}`)).status).toBe(404);
+    expect((await w.app("family", token, `/assets/${id}`)).status).toBe(400);
   });
 
   it("takes only libraries the asker is in, or that are on it already", async () => {
@@ -315,6 +315,10 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     const upload = (await w.native<{ upload: { id: string } }>(OWNER, `/libraries/${anns}/uploads`, send({ filename: "Yonder.mp4", sizeBytes: 200 * 1024 * 1024, checksum: "b".repeat(40) }))).upload.id;
     const [{ id: con }] = (await w.control.prepare("SELECT id FROM storage_connection").all<{ id: string }>()).results as [{ id: string }];
     const camera = await make("/camera-folders", { connectionId: con, folder: "Yonder roll", libraryId: anns });
+    // An import into the other library: its folder and the names of its files.
+    const brought = "imp_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    await s.insert("photos_import", { id: brought, library_id: anns, user_id: OWNER, kind: "folder", source: JSON.stringify({ connectionId: con, folder: "Yonder box/" }), state: "done", phase: "done", credential_ref: null, created_at: 1, updated_at: 1 });
+    await s.insert("photos_import_item", { import_id: brought, ref: "1", name: "Yonder box/1.jpg", size_bytes: 1, state: "added", asset_id: b, updated_at: 1 });
     const month = day.slice(0, 7);
     const P = known[b]!;
 
@@ -323,6 +327,8 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
       TENANTS_RE: [["/tenants", send({})]], TENANT_CURRENT_RE: [["/tenants/current"]],
       UPLOADS_START_RE: "adds a file; refused below", UPLOADS_RE: [["/uploads"]], UPLOAD_RE: [[`/uploads/${upload}`]], UPLOAD_LINKS_RE: "adds a file; refused below", UPLOAD_CONTENT_RE: "adds a file; refused below", UPLOAD_COMPLETE_RE: "adds a file; refused below",
       CAMERA_FOLDERS_RE: [["/camera-folders"]], CAMERA_FOLDER_RE: "takes a folder off; refused below",
+      LIBRARY_IMPORTS_RE: "adds files; refused below", LIBRARY_CHECK_RE: "asks another server; refused below", IMPORT_SOURCES_RE: "no photos", IMPORT_CONNECT_RE: "a sign-in, no photos",
+      IMPORTS_RE: [["/imports"]], IMPORT_RE: [[`/imports/${brought}`]], IMPORT_ITEMS_RE: [[`/imports/${brought}/items`]], IMPORT_ACT_RE: "changes photos; refused below",
       ASSETS_RE: "adds a file; refused below", BUCKETS_RE: [[`/libraries/${anns}/buckets`]], BUCKET_RE: [[`/libraries/${anns}/buckets/${month}`]],
       REPLACE_RE: "changes a file; refused below", ASSET_RE: ["", "/thumbnail", "/preview", "/original"].map((x) => [`/assets/${b}${x}`]),
       LIBRARIES_RE: "makes a library; refused below", ENCRYPTION_RE: "a library's key; refused below", ENCRYPTED_STILL_RE: "adds a file; refused below", LIBRARY_RE: "changes a library; refused below", LIBRARY_MEMBERS_RE: [[`/libraries/${anns}/members`]], LIBRARY_MEMBER_RE: "changes people; refused below",
@@ -330,8 +336,10 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
       ALBUMS_RE: [["/albums"]], ALBUM_RE: [[`/albums/${mixed}`], [`/albums/${far}`]], ALBUM_ASSETS_RE: [[`/albums/${mixed}/assets`], [`/albums/${far}/assets`]], ALBUM_REMOVE_RE: "changes an album; refused below", ALBUM_MEMBER_RE: "people of an album, no photos",
       ACTIVITIES_RE: [[`/albums/${mixed}/activities`]], ACTIVITY_COUNT_RE: [[`/albums/${mixed}/activities:count?asset=${b}`]], ACTIVITY_RE: "changes; refused below",
       PARTNERS_RE: "people, no photos", PARTNER_RE: "people, no photos",
-      LINKS_RE: "names no photo; how many is asked of each link", LINK_RE: [[`/shared-links/${link}`]], LINK_RENEW_RE: "a new key, no photos",
-      SEARCH_RE: [{}, { query: "Yonder" }, { query: "Trip" }, { make: "YonderCam 2" }, { tag: "Trip" }, { country: "NP" }, { folder: "Yonder/x" }, { trashed: true }, { by: "addedAt", collapseStacks: true }, { rating: 4 }, { filename: "Yonder" }].map((x) => ["/search", send(x)]),
+      LINKS_RE: [["/shared-links?assets=true"]], LINK_RE: [[`/shared-links/${link}`]], LINK_ASSETS_RE: "changes a link; refused below", LINK_RENEW_RE: "a new key, no photos",
+      SEARCH_RE: [{}, { query: "Yonder" }, { query: "Trip" }, { make: "YonderCam 2" }, { tagIds: [tag] }, { personIds: [P.person] }, { textInPhoto: "sign" }, { albumIds: [mixed] }, { country: "NP" }, { assetIds: [b] }, { full: true }, { trashed: true }, { trashed: "any" }, { whose: "mine", trashed: "any" }, { leftBehind: false, visibility: "unlocked" }, { whose: "mine", by: "size" }, { rating: 4 }, { description: "Yonder" }, { filename: "Yonder" }, { box: "85,27,86,28" }].map((x) => ["/search", send(x)]),
+      SEARCH_AS_RE: [["/search:count", send({})], ["/search:count", send({ personIds: [P.person] })], ["/search:months", send({ trashed: "any" })], ["/search:markers", send({})], ...["make", "model", "city", "country"].map((field): [string, RequestInit] => ["/search:values", send({ field })])],
+      REVERSE_RE: "a town by its place, no photos", FOLDER_PATHS_RE: [["/folders:paths"]], USAGE_RE: "is for the scope itself; checked below",
       UPDATE_RE: "changes photos; refused below", TAGS_RE: "a person's own words, no photos", TAG_RE: "a person's own words, no photos", TAGS_ASSIGN_RE: "changes photos; refused below",
       STACKS_RE: [["/stacks"]], STACK_RE: [[`/stacks/${half}`], [`/stacks/${farStack}`]], STACKS_REMOVE_RE: "changes photos; refused below",
       MEMORIES_RE: [[`/memories?date=${new Date().toISOString().slice(0, 10)}`]], MEMORIES_SAVED_RE: [["/memories:saved"]], MEMORY_RE: "a day's own marks, no photos",
@@ -339,7 +347,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
       FOLDERS_RE: [[`/libraries/${anns}/folders`]], TRASH_ACT_RE: "changes photos; refused below", TRASH_RE: [["/trash"]], TRASH_ALL_RE: "changes photos; checked below",
       PLAN_RE: [["/downloads:plan", send({ assetIds: [b] })], ["/downloads:plan", send({ albumId: mixed })]], ARCHIVE_RE: [["/downloads:archive", send({ assetIds: [b] })]], INSPECT_RE: "reads the file it is given",
       JOBS_RE: [["/jobs"]], JOBS_RETRY_RE: "changes; checked below",
-      FEED_RE: [["/changes?since=0&limit=500"]], FEED_ACK_RE: "a number", CHANGES_RE: [[`/libraries/${anns}/changes`]], VIEW_RE: [[`/libraries/${anns}/assets:view?ids=${b}`]],
+      FEED_RE: [["/changes?since=0&limit=500"], ["/changes?since=0&limit=500&detail=true"]], FEED_ACK_RE: "a number", CHANGES_RE: [[`/libraries/${anns}/changes`]], VIEW_RE: [[`/libraries/${anns}/assets:view?ids=${b}`]], VIEW_ANY_RE: [["/assets:view", send({ assetIds: [a, b] })]],
       CHECK_RE: "answers for one library; refused below", CURSORS_RE: "a number", FEATURE_OFF_RE: "nothing",
       "/ai/providers": "no photos", "/ai/connections": "no photos", "/ai/connections/(aic)": "no photos", "/ai/connections/(aic):(probe)": "no photos",
       "/libraries/${LIB}/ai": [[`/libraries/${anns}/ai`]], "/libraries/${LIB}/ai:reindex": "starts work; refused below", "/libraries/${LIB}/ai/results": [[`/libraries/${anns}/ai/results`]], "/libraries/${LIB}/ai/search": [[`/libraries/${anns}/ai/search?q=sign`]],
@@ -354,7 +362,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     expect(new Set([...routes, ...ai])).toEqual(new Set(Object.keys(asks)));
 
     /** What an answer says of the other library's photos: their ids and words, or counts that only they explain. */
-    const secret = new RegExp(`Yonder|Kathmandu|"NP"|${[b, c, e, gone, P.person, P.face, upload, camera].join("|")}`);
+    const secret = new RegExp(`Yonder|Kathmandu|"NP"|${[b, c, e, gone, P.person, P.face, upload, camera, brought].join("|")}`);
     const ask = async (path: string, init: RequestInit = {}, scope?: string) => {
       const res = await w.photos(path, { ...init, actor: OWNER, headers: { ...(init.headers as Record<string, string>), ...(scope === undefined ? {} : { "x-photos-libraries": scope }) } });
       return { status: res.status, text: Buffer.from(await res.arrayBuffer()).toString("latin1") };
@@ -388,11 +396,13 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
       [`/uploads/${upload}/links`, send({ parts: [1] })], [`/uploads/${upload}/content?offset=0`, bytes], [`/uploads/${upload}/complete`, send({})], [`/uploads/${upload}`, { method: "DELETE" }],
       [`/uploads/${upload}`, { method: "HEAD", headers: draft }], [`/uploads/${upload}`, { method: "PATCH", body: w.photo() as never, headers: { ...draft, "upload-offset": "0", "content-type": "application/partial-upload" } }], [`/uploads/${upload}`, { method: "DELETE", headers: draft }],
       ["/camera-folders", send({ connectionId: con, folder: "Another", libraryId: anns })], [`/camera-folders/${camera}`, { method: "DELETE" }],
+      [`/libraries/${anns}/imports`, send({ kind: "folder", connectionId: con, folder: "Another" })], [`/libraries/${anns}/imports:check`, send({ kind: "immich", url: "https://photos.example.com", apiKey: "k".repeat(20) })],
+      ...["cancel", "resume", "undo"].map((act) => [`/imports/${brought}:${act}`, send({})]),
     ] as [string, RequestInit][]) expect([p, init.method, (await ask(p, init, own)).status]).toEqual([p, init.method, 404]);
     expect((await w.control.prepare("SELECT id, state FROM photos_upload").all()).results).toEqual([{ id: upload, state: "open" }]);
     expect((await w.control.prepare("SELECT id FROM photos_camera_folder").all()).results).toEqual([{ id: camera }]);
     expect([(await ask(`/uploads/${upload}`, { method: "HEAD", headers: draft }, anns)).status, (await ask(`/uploads/${upload}`, { method: "DELETE" }, anns)).status, (await ask(`/camera-folders/${camera}`, { method: "DELETE" }, anns)).status]).toEqual([204, 200, 200]);
-    for (const [p, body] of [["/tags:assign", { tagIds: [tag], assetIds: [c] }], ["/tags:unassign", { tagIds: [tag], assetIds: [b] }], ["/assets:update", { assetIds: [b], favourite: true }], ["/assets:trash", { assetIds: [b] }], ["/assets:restore", { assetIds: [gone] }], ["/assets:delete", { assetIds: [gone] }], ["/stacks:remove", { assetIds: [b] }], [`/albums/${mixed}/assets:remove`, { assetIds: [b] }], ["/trash:empty", {}], ["/trash:restore", {}], ["/jobs:retry", {}]] as const) await ask(p, send(body), own);
+    for (const [p, body] of [["/tags:assign", { tagIds: [tag], assetIds: [c] }], ["/tags:unassign", { tagIds: [tag], assetIds: [b] }], ["/assets:update", { assetIds: [b], favourite: true }], ["/assets:trash", { assetIds: [b] }], ["/assets:restore", { assetIds: [gone] }], ["/assets:delete", { assetIds: [gone] }], ["/stacks:remove", { assetIds: [b] }], [`/albums/${mixed}/assets:remove`, { assetIds: [b] }], [`/shared-links/${link}/assets:remove`, { assetIds: [b] }], ["/trash:empty", {}], ["/trash:restore", {}], ["/jobs:retry", {}]] as const) await ask(p, send(body), own);
     expect(await s.select("photos_asset", { library_id: anns })).toEqual(before);
     // Their own library, where the request is about the other: not found, and otherwise theirs to change.
     const rename = send({ name: "Renamed" }, "PATCH");
@@ -409,5 +419,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     expect((await ask(`/stacks/${half}`, { method: "DELETE" }, own)).status).toBe(200);
     expect(await Promise.all([d, c, e].map((x) => s.count("photos_stack_asset", { asset_id: x })))).toEqual([0, 1, 1]);
     expect([await s.count("photos_asset_tag", { asset_id: c }), await s.count("photos_asset_tag", { asset_id: b }), await s.count("photos_stack_asset", { asset_id: b }), await s.count("photos_album_asset", { asset_id: b }), await s.count("photos_job", { asset_id: b, state: "failed" })]).toEqual([0, 1, 1, 2, 1]);
+    expect((await w.native<{ assetIds?: string[] }[]>(OWNER, "/shared-links?assets=true")).map((l) => l.assetIds?.includes(b))).toEqual([true, true]);
+    expect((await ask("/server-usage", {}, own)).text).toContain(`"photos":2`);
   });
 });

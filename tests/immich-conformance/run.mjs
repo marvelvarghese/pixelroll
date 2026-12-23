@@ -143,6 +143,13 @@ async function main() {
     const oauth = await app("POST", "/oauth/authorize", { body: { redirectUri: "app.immich:///oauth-callback", state: "x" } });
     conforms("POST /oauth/authorize", "OAuthAuthorizeResponseDto", oauth.json);
 
+    // An app of the next major (PXK-13): a warning where it signs in, a sentence after that, and its session stays.
+    const next = (p, method = "GET", body) => fetch(`${base}${p}`, { method, headers: { "user-agent": "immich-android/5.0.0", authorization: `Bearer ${t}`, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    check("an app one major ahead warns when it signs in", (await (await next("/server/version")).json()).major === 3);
+    const told = await next("/sync/stream", "POST", { types: ["AssetsV2"] });
+    check("and gets a message instead of a sync", told.status === 400 && String((await told.json()).message).includes("version 5"), String(told.status));
+    check("and is still signed in", (await next("/users/me")).status === 200);
+
     // The app's searches: smart search is not built; text in photos answers with a list.
     const smart = await app("POST", "/search/smart", { token: t, body: { query: "beach" } });
     check("POST /search/smart says it is off", smart.status === 400, String(smart.status));
@@ -169,7 +176,7 @@ async function main() {
     const shapeOf = { AuthUserV2: "SyncAuthUserV2", UserV1: "SyncUserV1", AssetV2: "SyncAssetV2", AssetExifV1: "SyncAssetExifV1", AssetDeleteV1: "SyncAssetDeleteV1", PersonV1: "SyncPersonV1", PersonDeleteV1: "SyncPersonDeleteV1", AssetFaceV3: "SyncAssetFaceV3", AssetFaceDeleteV1: "SyncAssetFaceDeleteV1" };
     for (const l of lines) {
       if (shapeOf[l.type]) conforms(`sync ${l.type}`, shapeOf[l.type], l.data);
-      check(`sync ${l.type} carries an ack`, typeof l.ack === "string" && l.ack.startsWith(`${l.type}|`));
+      check(`sync ${l.type} carries an ack`, typeof l.ack === "string" && l.ack !== "");
     }
     const ack = await app("POST", "/sync/ack", { token: t, body: { acks: lines.map((l) => l.ack) } });
     check("POST /sync/ack answers 204", ack.status === 204, String(ack.status));

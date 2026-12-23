@@ -3,7 +3,7 @@ import { hashOf, provesContent } from "@saas/storage-adapters";
 import type { Env } from "./env.js";
 import { readFacts } from "./facts.js";
 import { errorResponse, successResponse } from "./http.js";
-import { connectionAdapter } from "./objects.js";
+import { connectionAdapter, priorityOf } from "./objects.js";
 import { evaluate, groupsFor, layoutOf, roleGroups, wantedOf, wholeGroups, type Missing } from "./placement.js";
 import { isFull, withRoom } from "./space.js";
 
@@ -60,7 +60,7 @@ export async function handleStore(request: Request, env: Env, tenantId: string, 
     await Promise.all(
       targets.map(async (t) => {
         try {
-          copies.push(await write(env, ctx, t.id, key, body, contentType, requestId));
+          copies.push(await write(env, ctx, t.id, key, body, contentType, priorityOf(request), requestId));
           if (t.spilled) spilled++;
         } catch (err) {
           failed.set(t.id, isFull(err) ? "quota_exceeded" : err instanceof Error ? err.message : String(err));
@@ -77,8 +77,8 @@ export async function handleStore(request: Request, env: Env, tenantId: string, 
 }
 
 /** One copy, with its bytes reserved first and its content checked against what the provider says it got. */
-async function write(env: Env, ctx: TenantContext, connectionId: string, key: string, body: Uint8Array, contentType: string, requestId: string): Promise<StoredCopy> {
-  const { adapter } = await connectionAdapter(env, ctx, connectionId, requestId);
+async function write(env: Env, ctx: TenantContext, connectionId: string, key: string, body: Uint8Array, contentType: string, priority: number, requestId: string): Promise<StoredCopy> {
+  const { adapter } = await connectionAdapter(env, ctx, connectionId, requestId, { priority });
   const stored = await withRoom(env, ctx, connectionId, body.byteLength, async () => {
     const s = await adapter.put(key, body, contentType);
     if (provesContent(s, { providerHash: hashOf(s.checksumKind, body) }) === false) {
