@@ -53,6 +53,10 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **Derived files stay beside every copy of the original** (as PX-14 built), not only on the home connection.
 - **`assets:inspect` is new.** It runs the same code and bindings on a file without storing it. It is how the corpus runs on stage, where no storage is connected.
 
+## Known limits
+- **A shared link does not fully hide when a photo was taken.** A photo's id is a ULID, which holds the time of its upload to the millisecond, and a phone that backs up by itself uploads soon after the photo is taken. Hiding details hides the stated date, the place and the camera, so the app and the docs must not promise that it hides "when". Ids without a time would be a change to every table, and are not planned.
+- **Video previews made before PXA2** were not checked for a place or a date of their own. `assets:inspect` on stage tells whether Media Transformations leaves any in; if so, they have to be made again.
+
 ## Open and unverified
 - **For the console (PXC):** the pages for albums, partners and links, and the public share page. PXA2's "in PixelRoll's web app" is proven through the API and the SDK until then. The page's address should carry the key after a `#`, so that it reaches no server log but ours.
 - **For the Immich server (PXK):** `SharedLinkResponseDto.key` can be answered only when a link is made or renewed.
