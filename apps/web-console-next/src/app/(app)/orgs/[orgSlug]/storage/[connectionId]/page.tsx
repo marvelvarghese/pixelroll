@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CameraFoldersCard } from "@/components/photos/camera-folders-card";
 import { ConnectionEmptyCard } from "@/components/photos/connection-empty-card";
 import { ConnectionSettingsCard } from "@/components/photos/connection-settings-card";
 import { ConnectionTrashCard } from "@/components/photos/connection-trash-card";
@@ -157,6 +158,7 @@ function Inner({ orgId, slug, id, manage }: { orgId: string; slug: string; id: s
         <div className="space-y-6">
           {manage && <ConnectionSettingsCard connection={c} busy={busy} onSave={async (patch) => void (await change(patch, "Saved."))} />}
           {!lost && reconnect}
+          {manage && c.access !== "app" && <CameraFoldersCard orgId={orgId} connection={c} />}
         </div>
       </div>
 

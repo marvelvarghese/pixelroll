@@ -353,9 +353,30 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
     case "unsupported_media_type":
       return "That file type isn't supported yet.";
     case "payload_too_large":
-      return "Files over 95 MB aren't supported yet.";
+      return "This file is too large to upload in one go.";
     default:
       return fallback;
+  }
+}
+
+/** Why a file did not get into a library. */
+export function uploadErrorMessage(code: string | undefined): string {
+  switch (code) {
+    case "forbidden":
+    case "library_forbidden":
+      return "You may not add photos to this library.";
+    case "large_upload_unsupported":
+      return "Your storage takes no file this large from PixelRoll. Add other storage, or let that service's own app upload it.";
+    case "too_many_uploads":
+      return "You have 50 uploads that are not finished. Finish or drop some first.";
+    case "quota_exceeded":
+      return "Your storage has no room for this file.";
+    case "checksum_mismatch":
+      return "The file changed while it was uploaded, or did not arrive whole. Try again.";
+    case "encryption_required":
+      return "This library is encrypted, and takes only files that were encrypted on your device.";
+    default:
+      return photosErrorMessage(code, "It could not be uploaded.");
   }
 }
 

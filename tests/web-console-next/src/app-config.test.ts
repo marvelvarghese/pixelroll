@@ -2,9 +2,11 @@ import {
   DEFAULT_APP_CONFIG,
   RUNTIME_KEYS,
   apiEdgeWorkersDevUrl,
+  appConfig,
   consoleTitle,
   environmentFromHost,
   resolveAppConfig,
+  setAppConfig,
   type AppConfig,
 } from "@web-console-next/lib/app-config";
 import { apiTargets, deployEnv, isLocked } from "@web-console-next/lib/api";
@@ -108,5 +110,16 @@ describe("environmentFromHost", () => {
     expect(resolveAppConfig({}, { ...unbuilt, deployEnv: "stage" }, host).deployEnv).toBe("stage");
     expect(isLocked(resolveAppConfig({}, unbuilt, host))).toBe(true);
     expect(isLocked(resolveAppConfig({}, unbuilt, "console.acme.dev"))).toBe(false);
+  });
+});
+
+describe("client components drawn on the server", () => {
+  it("are drawn for the environment <Providers> was given, not for the first of the list", () => {
+    // Their copy of the module is never told the request's host.
+    expect(appConfig().deployEnv).toBeUndefined();
+    setAppConfig(resolveAppConfig({}, DEFAULT_APP_CONFIG, "pixelroll-web-console-next-prod.cookpool.workers.dev"));
+    expect(appConfig().deployEnv).toBe("prod");
+    expect(apiTargets().map((t) => t.name)).toEqual(["prod"]);
+    setAppConfig(DEFAULT_APP_CONFIG);
   });
 });
