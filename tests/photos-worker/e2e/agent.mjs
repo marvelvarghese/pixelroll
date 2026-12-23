@@ -203,6 +203,13 @@ const cases = {
       cons.push(body.data);
     }
     ok((await w.call("POST", "/storage/connections", { provider: "home-agent", agentId: m.id, folder: names[0], rootPath: "pixelroll/more" }))[0] === 409, "one place is one connection");
+    const other = await paired("Laptop");
+    await other.run("folder", "add", "mine", local, "--with-files");
+    other.start();
+    await online(other.id);
+    const [again, said] = await w.call("POST", "/storage/connections", { provider: "home-agent", agentId: other.id, folder: "mine", rootPath: "elsewhere" });
+    ok(again === 409 && said.error.code === "same_place", "the same folder through another computer is not a second place");
+    await other.stop();
     await w.call("POST", "/photos/tenants", undefined, { who: "usr_other", org: OTHER_ORG });
     ok((await w.call("POST", "/storage/connections", { provider: "home-agent", agentId: m.id, folder: names[0] }, { who: "usr_other", org: OTHER_ORG }))[0] === 400, "another workspace cannot use this agent");
     const photo = readFileSync(join(ROOT, "tests/photos-worker/e2e/photo.jpg"));

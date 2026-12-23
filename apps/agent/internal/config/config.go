@@ -43,6 +43,10 @@ type Folder struct {
 	KeyFile  string `json:"keyFile,omitempty"`
 	// HostKey is the SFTP server's key as the user confirmed it ("ssh-ed25519 AAAA…").
 	HostKey string `json:"hostKey,omitempty"`
+	// ID is what the marker in the folder says; another disk in its place says something else.
+	ID string `json:"id,omitempty"`
+	// Above are the ids of PixelRoll's folders that this one was in when it was added.
+	Above []string `json:"above,omitempty"`
 }
 
 // ML is the machine-learning server PixelRoll may ask, and the only address it may.

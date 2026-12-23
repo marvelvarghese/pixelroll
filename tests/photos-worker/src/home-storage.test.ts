@@ -20,7 +20,7 @@ describe("a folder at home", () => {
     const a = await w.atHome();
     const c = await added(w, a.agentId);
     expect(c).toMatchObject({ provider: "home-agent", label: "Cellar", rootPath: "nas/pixelroll", tier: "cold", mode: "rw", account: "nas", failureDomain: { provider: `home:${a.agentId}` } });
-    expect([a.home.state.asked, a.home.files.size]).toEqual([["file.put", "file.delete"], 0]);
+    expect([a.home.state.asked, a.home.files.size]).toEqual([["folder.quota", "file.put", "file.delete"], 0]);
     const put = await w.internal(`${objects(w, c.id)}?key=2024/x.jpg`, { method: "PUT", body: "photo" });
     expect(put.status).toBe(201);
     expect([...a.home.files.keys()]).toEqual(["pixelroll/2024/x.jpg"]);
@@ -32,7 +32,7 @@ describe("a folder at home", () => {
   it("is only read when its user made it read-only", async () => {
     const a = await w.atHome("NAS", { folders: [{ name: "nas", kind: "local", readOnly: true }] });
     const c = await added(w, a.agentId, { rootPath: "" });
-    expect([c.mode, c.rootPath, a.home.state.asked]).toEqual(["ro", "nas", ["file.list"]]);
+    expect([c.mode, c.rootPath, a.home.state.asked]).toEqual(["ro", "nas", ["folder.quota", "file.list"]]);
     expect(await errorCode(await w.internal(`${objects(w, c.id)}?key=x.jpg`, { method: "PUT", body: "x" }))).toEqual([409, "connection_read_only"]);
   });
 
@@ -69,6 +69,44 @@ describe("a folder at home", () => {
     a.home.state.asked.length = 0;
     expect((await w.internal(`/v1/internal/tenants/${other}/connections/${c.id}/objects?path=pixelroll/x`)).status).toBe(409);
     expect(a.home.state.asked).toEqual([]);
+  });
+});
+
+describe("one folder by two ways", () => {
+  const [disk, share] = ["d".repeat(32), "e".repeat(32)];
+  it("is one place, through another computer, by another protocol, or from inside it", async () => {
+    const w = await agentWorld();
+    const a = await w.atHome("PC");
+    a.home.state.ids = [disk];
+    await added(w, a.agentId, { rootPath: "one" });
+    const b = await w.atHome("Laptop");
+    // Its own folder in the first one's.
+    for (const ids of [[disk], [share, disk]]) {
+      b.home.state.ids = ids;
+      expect(await errorCode(await add(w, b.agentId, { rootPath: "two" }))).toEqual([409, "same_place"]);
+    }
+    // Known also while the first computer is off.
+    await a.end.leaves();
+    expect(await errorCode(await add(w, b.agentId, { rootPath: "two" }))).toEqual([409, "same_place"]);
+    b.home.state.ids = [share, "../x"];
+    expect((await add(w, b.agentId, { rootPath: "two", separate: true })).status).toBe(201);
+  });
+
+  it("two places in one folder can move to another agent one after the other, and are one provider meanwhile", async () => {
+    const w = await agentWorld();
+    const a = await w.atHome("PC");
+    a.home.state.ids = [disk];
+    const one = await added(w, a.agentId, { rootPath: "one" });
+    const two = await added(w, a.agentId, { rootPath: "two" });
+    const b = await w.atHome("New PC");
+    b.home.state.ids = [disk];
+    await w.call(`/storage/agents/${a.agentId}`, "DELETE");
+    const move = async (id: string) => data<StorageConnection>(await w.call(`/storage/connections/${id}:reauth`, "POST", { agentId: b.agentId, folder: "nas" }));
+    const providers = async () => [(await w.connection(one.id)).failureDomain.provider, (await w.connection(two.id)).failureDomain.provider];
+    await move(one.id);
+    expect(await providers()).toEqual([`home:${b.agentId}`, `home:${b.agentId}`]);
+    await move(two.id);
+    expect(await providers()).toEqual([`home:${b.agentId}`, `home:${b.agentId}`]);
   });
 });
 

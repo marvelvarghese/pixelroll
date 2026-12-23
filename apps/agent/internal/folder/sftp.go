@@ -194,6 +194,7 @@ func within[R any](ctx context.Context, s *sftpDir, work func(c *sftpConn) (R, e
 	return use(ctx, s.c, func(c *sftpConn) (R, error) {
 		// The library knows no context, and the connection is shared, so work that is
 		// called off is left to end by itself. keepAlive ends it if the server is gone.
+		// Changes to names are not called off (toTheEnd).
 		done := make(chan answer, 1)
 		go func() {
 			r, err := work(c)
@@ -346,7 +347,12 @@ func (s *sftpDir) OpenPart(ctx context.Context, name string) (File, error) {
 }
 
 func (s *sftpDir) Rename(ctx context.Context, from, to string, replace bool) error {
-	_, err := within(ctx, s, func(c *sftpConn) (struct{}, error) {
+	ctx, cancel, err := toTheEnd(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	_, err = within(ctx, s, func(c *sftpConn) (struct{}, error) {
 		none := struct{}{}
 		if err := s.folders(c, path.Dir(to)); err != nil {
 			return none, err
@@ -395,7 +401,12 @@ func (s *sftpDir) Rename(ctx context.Context, from, to string, replace bool) err
 }
 
 func (s *sftpDir) Remove(ctx context.Context, name string) error {
-	_, err := within(ctx, s, func(c *sftpConn) (struct{}, error) {
+	ctx, cancel, err := toTheEnd(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	_, err = within(ctx, s, func(c *sftpConn) (struct{}, error) {
 		at, err := s.place(c, name)
 		if err != nil {
 			return struct{}{}, err

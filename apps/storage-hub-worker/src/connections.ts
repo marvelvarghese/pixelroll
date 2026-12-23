@@ -60,6 +60,8 @@ export interface Domain {
   account?: string;
   location?: string;
   access?: string;
+  /** Folders at home: the ids of this one and of those it lies in. */
+  folders?: string[];
 }
 
 export const domainOfRow = (r: Pick<ConnectionRow, "failure_domain">): Domain => JSON.parse(r.failure_domain || "{}") as Domain;

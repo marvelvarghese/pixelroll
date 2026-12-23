@@ -11,7 +11,7 @@ export function fakeHomeAgent(folder = "nas") {
   const files = new Map<string, { bytes: Uint8Array; modifiedAt: number }>();
   const parts = new Map<string, Uint8Array>();
   let clock = 1_700_000_000_000;
-  const state = { away: false, asked: [] as string[], mangle: null as ((op: string, a: HomeAgentAnswer) => HomeAgentAnswer) | null };
+  const state = { away: false, asked: [] as string[], ids: [] as string[], mangle: null as ((op: string, a: HomeAgentAnswer) => HomeAgentAnswer) | null };
   const no = (code: string): HomeAgentAnswer => ({ ok: false, code, message: code });
   const facts = (p: string) => ({ size: files.get(p)!.bytes.byteLength, modifiedAt: files.get(p)!.modifiedAt, sha256: sha(files.get(p)!.bytes) });
   const write = (p: string, bytes: Uint8Array) => void files.set(p, { bytes: new Uint8Array(bytes), modifiedAt: ++clock });
@@ -83,7 +83,7 @@ export function fakeHomeAgent(folder = "nas") {
         parts.delete(key);
         return { ok: true, value: {} };
       case "folder.quota":
-        return { ok: true, value: { totalBytes: 1e12, usedBytes: 5e11 } };
+        return { ok: true, value: { totalBytes: 1e12, usedBytes: 5e11, ids: state.ids } };
     }
     return no("refused");
   };

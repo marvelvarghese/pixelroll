@@ -70,7 +70,8 @@ func use[T comparable, R any](ctx context.Context, d *dialed[T], work func(T) (R
 			return none, err
 		}
 		r, err := work(c)
-		if !broken(err) {
+		// Work that was called off says nothing about the connection, which others use.
+		if !broken(err) || errors.Is(ctx.Err(), context.Canceled) {
 			return r, err
 		}
 		d.drop(c)
@@ -78,6 +79,18 @@ func use[T comparable, R any](ctx context.Context, d *dialed[T], work func(T) (R
 			return r, err
 		}
 	}
+}
+
+// settled is how long a change that has begun is waited for once nobody asks for it any more.
+const settled = 2 * time.Minute
+
+// toTheEnd is a context for a change that must not be left half way. It fails if ctx has ended already.
+func toTheEnd(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), settled)
+	return c, cancel, nil
 }
 
 // tcp opens a connection that notices when the other end is gone.

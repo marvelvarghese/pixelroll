@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -20,7 +21,7 @@ func TestPlace(t *testing.T) {
 		"sftp://me@nas/srv/x":          {Kind: config.SFTP, Host: "nas:22", User: "me", Path: "/srv/x"},
 		"sftp://me@[fe80::1]:23/x":     {Kind: config.SFTP, Host: "[fe80::1]:23", User: "me", Path: "/x"},
 	} {
-		if got, err := place("", at, ""); err != nil || got != want {
+		if got, err := place("", at, ""); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v %v", at, got, err)
 		}
 	}
@@ -51,6 +52,13 @@ func TestAddingAFolder(t *testing.T) {
 	}
 	if err := run("add", "gone", filepath.Join(empty, "nowhere")); err == nil {
 		t.Error("a folder that is not there")
+	}
+	inside := filepath.Join(empty, "sub")
+	os.Mkdir(inside, 0o755)
+	for _, again := range []string{inside, empty} {
+		if err := run("add", "again", again, "--with-files"); err == nil || !strings.Contains(err.Error(), "one copy, not two") {
+			t.Error("one folder twice:", again, err)
+		}
 	}
 	if err := run("check"); err != nil {
 		t.Error(err)

@@ -102,8 +102,15 @@ func runFolder(ctx context.Context, d config.Dir, args []string) error {
 			if !empty && !readOnly && !withFiles {
 				return errors.New("there are files in this folder already. PixelRoll could change or delete them. Give it an empty folder, or add --read-only, or --with-files if you mean it")
 			}
-			if err := x.Mark(ctx); err != nil {
+			f.ID, err = x.Mark(ctx)
+			if err != nil {
 				return err
+			}
+			f.Above = folder.Above(ctx, f)
+			for _, o := range c.Folders {
+				if o.ID != "" && (o.ID == f.ID || slices.Contains(f.Above, o.ID) || slices.Contains(o.Above, f.ID)) {
+					return fmt.Errorf("this folder and %q are the same, or one is in the other. Files in both would be one copy, not two", o.Name)
+				}
 			}
 			return x.Check(ctx)
 		}); err != nil {

@@ -10,11 +10,13 @@ import (
 	"io"
 	"io/fs"
 	"math/rand/v2"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -109,9 +111,11 @@ func opened(t *testing.T, c config.Folder) *Folder {
 	t.Cleanup(s.Close)
 	f := s.Get(c.Name)
 	if !c.ReadOnly {
-		if err := f.Mark(ctx); err != nil {
-			t.Fatal(err)
+		id, err := f.Mark(ctx)
+		if err != nil || !isID(id) {
+			t.Fatal(id, err)
 		}
+		f.ID = id
 	}
 	return f
 }
@@ -606,6 +610,164 @@ func TestAFailureDropsItsOwnConnection(t *testing.T) {
 	if again, fresh, _ := d.get(ctx); fresh || again != two || <-closed != one || len(closed) != 0 {
 		t.Error("the connection in use was dropped")
 	}
+}
+
+// Another disk of PixelRoll's is where this one belongs: its files are not this one's.
+func TestAnotherDiskInItsPlace(t *testing.T) {
+	each(t, func(t *testing.T, c config.Folder, dir string) {
+		f := opened(t, c)
+		put(t, f, "x", []byte("x"))
+		marker := filepath.Join(dir, Marker)
+		mine, _ := os.ReadFile(marker)
+		os.Remove(filepath.Join(dir, "x"))
+		os.WriteFile(marker, []byte(markerText+markerWord+newID()+"\n"), 0o666)
+		os.Chtimes(marker, time.Now(), time.Now().Add(-time.Hour))
+		_, s := f.Stat(ctx, "x", false)
+		_, p := f.Put(ctx, "y", strings.NewReader(""), 0, hexSum(nil), false)
+		_, l := f.List(ctx, "", "", 10)
+		_, q := f.Quota(ctx)
+		for i, err := range []error{s, p, l, q} {
+			if code(err) != channel.Unavailable {
+				t.Error(i, err)
+			}
+		}
+		os.WriteFile(marker, mine, 0o666)
+		if _, err := f.Quota(ctx); err != nil {
+			t.Error("back", err)
+		}
+		// Added again, from here or from another machine, it is the same folder.
+		if id, err := f.Mark(ctx); id != f.ID || err != nil {
+			t.Error(id, err)
+		}
+	})
+}
+
+func TestAFolderInAFolder(t *testing.T) {
+	each(t, func(t *testing.T, c config.Folder, dir string) {
+		f := opened(t, c)
+		os.MkdirAll(filepath.Join(dir, "a", "b"), 0o777)
+		c.Path = strings.TrimPrefix(c.Path+"/a/b", "/")
+		if c.Kind != config.SMB {
+			c.Path = f.Path + "/a/b"
+		}
+		if got := Above(ctx, c); !slices.Equal(got, []string{f.ID}) {
+			t.Error(got, f.ID)
+		}
+	})
+}
+
+// Called off while it waited its turn, a change does not begin: the name may have been written anew.
+func TestWaitingWorkThatIsCalledOff(t *testing.T) {
+	each(t, func(t *testing.T, c config.Folder, dir string) {
+		f := opened(t, c)
+		put(t, f, "x", []byte("x"))
+		for name, change := range map[string]func(context.Context) error{
+			"delete": func(ctx context.Context) error { return f.Delete(ctx, "x") },
+			"move":   func(ctx context.Context) error { _, err := f.Move(ctx, "x", "y"); return err },
+			"put": func(ctx context.Context) error {
+				_, err := f.Put(ctx, "x", strings.NewReader("z"), 1, hexSum([]byte("z")), false)
+				return err
+			},
+		} {
+			called, off := context.WithCancel(ctx)
+			f.names.Lock()
+			done := make(chan error)
+			go func() { done <- change(called) }()
+			time.Sleep(100 * time.Millisecond)
+			off()
+			f.names.Unlock()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Error(name, err)
+			}
+			if got := string(read(t, f, "x")); got != "x" {
+				t.Error(name, got)
+			}
+		}
+	})
+}
+
+// slowLine is a way to a server whose answers can be held up.
+func slowLine(t *testing.T, to string) (address string, hold func(bool)) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	var gate sync.RWMutex
+	go func() {
+		for {
+			a, err := l.Accept()
+			if err != nil {
+				return
+			}
+			b, err := net.Dial("tcp", to)
+			if err != nil {
+				a.Close()
+				return
+			}
+			go func() { io.Copy(b, a); b.Close() }()
+			go func() {
+				defer a.Close()
+				buf := make([]byte, 64<<10)
+				for {
+					n, err := b.Read(buf)
+					gate.RLock()
+					a.Write(buf[:n])
+					gate.RUnlock()
+					if err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	return l.Addr().String(), func(on bool) {
+		if on {
+			gate.Lock()
+		} else {
+			gate.Unlock()
+		}
+	}
+}
+
+// A change of names that has begun is not left behind to take effect later.
+func TestAChangeThatHasBegunIsSeenThrough(t *testing.T) {
+	each(t, func(t *testing.T, c config.Folder, dir string) {
+		if c.Kind == config.Local {
+			t.Skip("nothing is waited for there")
+		}
+		var hold func(bool)
+		c.Host, hold = slowLine(t, c.Host)
+		f := opened(t, c)
+		put(t, f, "a", []byte("a"))
+		put(t, f, "b", []byte("b"))
+		for name, change := range map[string]func(context.Context) error{
+			"remove": func(ctx context.Context) error { return f.b.Remove(ctx, "a") },
+			"rename": func(ctx context.Context) error { return f.b.Rename(ctx, "b", "c", true) },
+		} {
+			called, off := context.WithCancel(ctx)
+			hold(true)
+			done := make(chan error, 1)
+			go func() { done <- change(called) }()
+			time.Sleep(100 * time.Millisecond)
+			off()
+			select {
+			case err := <-done:
+				t.Error(name, "came back while it was going on:", err)
+			case <-time.After(300 * time.Millisecond):
+			}
+			hold(false)
+			if err := <-done; err != nil {
+				t.Error(name, err)
+			}
+			if err := change(called); !errors.Is(err, context.Canceled) {
+				t.Error(name, "began after it was called off:", err)
+			}
+		}
+		if got := onDisk(dir); !slices.Equal(got, []string{"c"}) {
+			t.Error(got)
+		}
+	})
 }
 
 func TestAFileThatChanges(t *testing.T) {
