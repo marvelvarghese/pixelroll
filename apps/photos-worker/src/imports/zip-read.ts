@@ -117,7 +117,7 @@ type Bytes = ReadableStream<Uint8Array>;
 export type Range = (offset: number, length: number) => Promise<Bytes>;
 
 /** Lets `skip` bytes go by, then passes on `most`; more or fewer than there should be is damage. */
-function window(skip: number, most: number, exact: boolean): TransformStream<Uint8Array, Uint8Array> {
+export function cut(skip: number, most: number, exact: boolean): TransformStream<Uint8Array, Uint8Array> {
   let left = most;
   return new TransformStream({
     transform(c, ctl) {
@@ -152,10 +152,10 @@ export async function unpack(read: Range, archiveSize: number, e: Entry, offset 
   const data = e.at + 30 + v.getUint16(26, true) + v.getUint16(28, true);
   if (data + e.packed > archiveSize) throw new DamagedError("a file goes past the end");
   if (length <= 0) return new Blob([]).stream() as Bytes;
-  if (e.method === 0) return (await read(data + offset, length)).pipeThrough(window(0, length, true));
+  if (e.method === 0) return (await read(data + offset, length)).pipeThrough(cut(0, length, true));
   const packed = (await read(data, e.packed)).pipeThrough(new DecompressionStream("deflate-raw") as unknown as TransformStream<Uint8Array, Uint8Array>);
   // Read to its end it must be as long as it says; a piece just stops.
-  return packed.pipeThrough(window(offset, length, offset + length === e.size));
+  return packed.pipeThrough(cut(offset, length, offset + length === e.size));
 }
 
 /** A small file whole, checked against the sum the list has. Two requests' worth in one. */

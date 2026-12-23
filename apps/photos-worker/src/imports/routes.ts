@@ -1,7 +1,7 @@
 import type { ImportCounts, ImportItem, ImportItemState, ImportKind, ImportSourceManifest, PhotoImport } from "@saas/contracts/photos-imports";
 import { controlScope, importCounts, newId } from "@saas/photos-db";
 import { orgRole } from "../access.js";
-import { eraseImportKey, storeImportKey } from "../ai/custody.js";
+import { AiCustodyError, eraseImportKey, mintGoogleSignIn, startGoogleSignIn, storeImportKey } from "../ai/custody.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse } from "../http.js";
 import { bodyOf, iso, open, openLibrary, pageResponse, type Opened } from "../open.js";
@@ -13,8 +13,10 @@ import type { ImmichSource } from "./immich.js";
 import { immichAddress } from "./immich-client.js";
 import { checkImmich, IMMICH, type Checked } from "./immich-server.js";
 import { settle } from "./items.js";
-import type { Cursor, ImportRow, ItemRow, Job } from "./job.js";
+import { SourceError, type Cursor, type ImportRow, type ItemRow, type Job } from "./job.js";
 import { forgetKey } from "./keys.js";
+import { PICKER, type PickerSource } from "./picker.js";
+import { PickerClient } from "./picker-client.js";
 
 // Imports (import design §2; PXM-1).
 //
@@ -23,6 +25,8 @@ import { forgetKey } from "./keys.js";
 //   POST …/photos/libraries/{lib}/imports        {kind: "folder", connectionId, folder}
 //                                                {kind: "takeout", connectionId, folder}
 //                                                {kind: "immich", url, apiKey, sharedAlbums?}
+//                                                {kind: "picker", credential}
+//   POST …/photos/imports:connect                {returnTo}: where to sign in to Google first
 //   GET  …/photos/imports                        mine, newest first
 //   GET  …/photos/imports/{imp}
 //   GET  …/photos/imports/{imp}/items            ?state=&cursor=: what became of each file
@@ -37,6 +41,7 @@ const ONE = "\\/v1\\/organizations\\/([^/]+)\\/photos\\/imports\\/(imp_[0-9A-HJK
 export const LIBRARY_IMPORTS_RE = /^\/v1\/organizations\/([^/]+)\/photos\/libraries\/(lib_[0-9A-HJKMNP-TV-Z]{26})\/imports$/;
 export const LIBRARY_CHECK_RE = /^\/v1\/organizations\/([^/]+)\/photos\/libraries\/(lib_[0-9A-HJKMNP-TV-Z]{26})\/imports:check$/;
 export const IMPORT_SOURCES_RE = /^\/v1\/organizations\/([^/]+)\/photos\/imports\/sources$/;
+export const IMPORT_CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/photos\/imports:connect$/;
 export const IMPORTS_RE = /^\/v1\/organizations\/([^/]+)\/photos\/imports$/;
 export const IMPORT_RE = new RegExp(`^${ONE}$`);
 export const IMPORT_ITEMS_RE = new RegExp(`^${ONE}\\/items$`);
@@ -58,6 +63,7 @@ const SOURCES: ImportSourceManifest[] = [
     kind: "takeout", displayName: "Google Takeout", fields: [], options: [], permissions: { required: [], optional: [] },
     notes: "Ask Google for an export of Google Photos at takeout.google.com, as ZIP files, and put them in a folder on connected storage; Google can send them to Drive, Dropbox, OneDrive or Box itself. PixelRoll reads the photos out of them, with their albums, dates, places and descriptions, and leaves the ZIPs as they are.",
   },
+  PICKER,
 ];
 
 export async function importWire(o: Opened, r: ImportRow): Promise<PhotoImport> {
@@ -78,6 +84,12 @@ function sourceWire(r: ImportRow): PhotoImport["source"] {
     const { url, sharedAlbums } = JSON.parse(r.source) as ImmichSource;
     return { url, sharedAlbums };
   }
+  if (r.kind === "picker") {
+    const { account, pickerUrl } = JSON.parse(r.source) as PickerSource;
+    const waits = r.state === "running" && r.phase === "find" && (JSON.parse(r.cursor) as { picked?: boolean }).picked !== true;
+    // Google's window closes by itself when the person is done.
+    return { ...(account ? { account } : {}), ...(waits ? { pickerUrl: `${pickerUrl.replace(/\/$/, "")}/autoclose` } : {}) };
+  }
   const { connectionId, folder } = JSON.parse(r.source) as FolderSource;
   return { connectionId, folder: folder.replace(/\/$/, "") };
 }
@@ -85,6 +97,39 @@ function sourceWire(r: ImportRow): PhotoImport["source"] {
 export async function handleImportSources(env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
   const o = await open(env, org, actorId, requestId);
   return o instanceof Response ? o : successResponse(SOURCES, requestId);
+}
+
+export async function handleImportConnect(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
+  const o = await open(env, org, actorId, requestId);
+  if (o instanceof Response) return o;
+  const { returnTo } = await bodyOf(request);
+  if (typeof returnTo !== "string" || !/^\/(?!\/)[A-Za-z0-9/_\-?=&.]{0,500}$/.test(returnTo)) return errorResponse("validation_failed", "returnTo: a path in the console", 400, requestId);
+  try {
+    return successResponse(await startGoogleSignIn(env.INTEGRATIONS_WORKER, { orgId: o.ctx.orgId, actorId, returnTo }, requestId), requestId);
+  } catch (err) {
+    if (!(err instanceof AiCustodyError)) throw err;
+    if (err.code === "provider_not_configured") return errorResponse(err.code, "Google Photos is not set up on this server", 409, requestId);
+    return errorResponse("internal_error", "Google cannot be asked now; try again", 503, requestId);
+  }
+}
+
+/** Opens a selection at Google for the person who signed in, and nobody else. */
+async function pickerSource(o: Opened, b: Record<string, unknown>): Promise<{ source: PickerSource; ref: string } | Response> {
+  const { env, ctx, requestId } = o;
+  const ref = b.credential;
+  const unknown = () => errorResponse("validation_failed", "credential: from signing in to Google a moment ago", 400, requestId);
+  if (typeof ref !== "string" || !/^isc_[0-9a-f]{32}$/.test(ref)) return unknown();
+  try {
+    const signIn = await mintGoogleSignIn(env.INTEGRATIONS_WORKER, ctx.orgId, ref, requestId);
+    if (!signIn || signIn.createdBy !== ctx.actorId) return unknown();
+    if (await o.s.count("photos_import", { credential_ref: ref })) return errorResponse("credential_in_use", "This sign-in belongs to another import; sign in again", 409, requestId);
+    const s = await new PickerClient(signIn.accessToken).create();
+    return { ref, source: { session: s.id, pickerUrl: s.pickerUri, account: signIn.account, until: Date.now() + s.untilMs } };
+  } catch (err) {
+    if (err instanceof AiCustodyError) return err.code === "connection_tripped" ? errorResponse("source_refused", "Google does not take this sign-in any more; sign in again", 422, requestId) : errorResponse("source_unavailable", "Google did not answer; try again", 503, requestId);
+    if (!(err instanceof SourceError)) throw err;
+    return err.code === "unavailable" ? errorResponse("source_unavailable", "Google Photos did not answer; try again", 422, requestId) : errorResponse("source_refused", "Google Photos cannot be opened for this account. Has it been used there before?", 422, requestId);
+  }
 }
 
 const KEY_RE = /^[\x21-\x7e]{8,512}$/;
@@ -150,8 +195,9 @@ export async function handleNewImport(request: Request, env: Env, org: string, l
   if (o instanceof Response) return o;
   const b = await bodyOf(request);
   const kind = b.kind as ImportKind;
-  let source: FolderSource | ImmichSource | Response;
+  let source: FolderSource | ImmichSource | PickerSource | Response;
   let apiKey: string | null = null;
+  let signIn: string | null = null;
   if (kind === "folder" || kind === "takeout") source = await folderSource(o, org, actor, b);
   else if (kind === "immich") {
     if (b.sharedAlbums !== undefined && typeof b.sharedAlbums !== "boolean") return errorResponse("validation_failed", "sharedAlbums: true or false", 400, requestId);
@@ -159,14 +205,18 @@ export async function handleNewImport(request: Request, env: Env, org: string, l
     if (at instanceof Response) return at;
     apiKey = at.apiKey;
     source = { url: at.url, user: at.checked.user, sharedAlbums: b.sharedAlbums === true };
-  } else return errorResponse("validation_failed", "kind: folder, immich or takeout", 400, requestId);
+  } else if (kind === "picker") {
+    const at = (await needsStorage(o)) ?? (await pickerSource(o, b));
+    if (at instanceof Response) return at;
+    ({ source, ref: signIn } = at);
+  } else return errorResponse("validation_failed", "kind: folder, immich, takeout or picker", 400, requestId);
   if (source instanceof Response) return source;
   const running = await o.s.select<{ source: string; library_id: string; kind: string }>("photos_import", { state: { in: ["running", "undoing"] } }, { columns: ["source", "library_id", "kind"], limit: RUNNING });
   if (running.some((r) => r.library_id === lib && r.kind === kind && r.source === JSON.stringify(source))) return errorResponse("conflict", "This is being imported already", 409, requestId);
   if (running.length >= RUNNING) return errorResponse("limit_reached", `Up to ${RUNNING} imports run at one time; wait for one to end`, 409, requestId);
   const now = Date.now();
   const id = newId("imp", now);
-  const ref = apiKey && (await storeImportKey(env.INTEGRATIONS_WORKER, { orgId: o.ctx.orgId, actorId: actor.id, provider: kind, apiKey }, requestId));
+  const ref = signIn ?? (apiKey && (await storeImportKey(env.INTEGRATIONS_WORKER, { orgId: o.ctx.orgId, actorId: actor.id, provider: kind, apiKey }, requestId)));
   try {
     await o.s.insert("photos_import", { id, library_id: lib, user_id: actor.id, kind, source: JSON.stringify(source), state: "running", phase: "find", credential_ref: ref, created_at: now, updated_at: now });
   } catch (err) {
@@ -263,7 +313,8 @@ export async function handleImportAct(request: Request, env: Env, org: string, i
   if (undoing) return (await o.s.update("photos_import", at, { ...again, state: "undoing" })) ? go(o, id) : conflict("This import was changed a moment ago");
   const role = o.viewer.libraries.get(row.library_id);
   if (role !== "owner" && role !== "editor") return errorResponse("library_forbidden", "You can no longer add to this library", 403, requestId);
-  const ref = row.kind === "immich" ? await keyFor(o, row, await bodyOf(request)) : null;
+  if (row.kind === "picker" && !row.credential_ref) return conflict("This selection has ended; start a new import");
+  const ref = row.kind === "immich" ? await keyFor(o, row, await bodyOf(request)) : row.credential_ref;
   if (ref instanceof Response) return ref;
   // What is added now goes into the albums too.
   const phase = row.phase === "sets" ? { phase: "take" } : {};

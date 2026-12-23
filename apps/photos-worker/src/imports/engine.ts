@@ -13,6 +13,7 @@ import { immich } from "./immich.js";
 import { SourceError, type Cursor, type ImportRow, type Job, type Outcome, type Source } from "./job.js";
 import { forgetKey } from "./keys.js";
 import { fillSets } from "./sets.js";
+import { endSelection, picker } from "./picker.js";
 import { takeout } from "./takeout.js";
 
 // The import Workflow (import design §1; PXM-1). Everything about an import is
@@ -33,7 +34,7 @@ export interface ImportParams {
   leg: number;
 }
 
-const SOURCES: Partial<Record<ImportKind, Source>> = { folder, immich, takeout };
+const SOURCES: Partial<Record<ImportKind, Source>> = { folder, immich, takeout, picker };
 
 /** Steps of work in one instance: at some 700 requests each, well under the 10,000 it may make. */
 const STEPS = 12;
@@ -65,7 +66,12 @@ export async function advance(env: Env, p: Pick<ImportParams, "tenantId" | "impo
   const j: Job = { o, row, cursor: JSON.parse(row.cursor) as Cursor };
   // Only while it is still this run's: one that was cancelled a moment ago stays so.
   const save = (patch: Record<string, string | number | null>) => s.update("photos_import", { id: row.id, run: row.run, state: row.state }, { cursor: JSON.stringify(j.cursor), updated_at: Date.now(), ...patch });
-  const stop = async (problem: ImportProblem) => (await save({ state: "failed", problem, finished_at: Date.now() }), END);
+  const stop = async (problem: ImportProblem) => {
+    await save({ state: "failed", problem, finished_at: Date.now() });
+    // There is no going on with it.
+    if (problem === "selection_expired") await forgetKey(env, ctx, row, o.requestId);
+    return END;
+  };
 
   if (row.state === "undoing") return undo(j, save);
   const source = SOURCES[row.kind];
@@ -101,6 +107,7 @@ export async function advance(env: Env, p: Pick<ImportParams, "tenantId" | "impo
   if ((await save({ state: "done", waits: 0, problem: null, finished_at: Date.now() })) > 0) {
     const n = await importCounts(env, ctx, row.id);
     await emit(env, ctx, "photos.import.completed", { kind: "photos_import", id: row.id }, { importId: row.id, libraryId: row.library_id, kind: row.kind, added: n.added ?? 0, duplicate: n.duplicate ?? 0, skipped: n.skipped ?? 0, failed: n.failed ?? 0 }, o.requestId);
+    if (row.kind === "picker") await endSelection(j);
     await forgetKey(env, ctx, row, o.requestId);
   }
   return END;
