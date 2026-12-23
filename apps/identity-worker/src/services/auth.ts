@@ -315,7 +315,7 @@ export function createAuthService(deps: AuthServiceDeps) {
           case "expired":
             return { error: "precondition_failed", message: "Challenge has expired" };
           case "already_consumed":
-            return { error: "precondition_failed", message: "Challenge has already been used" };
+            return { error: "precondition_failed", message: "This code is no longer good. Ask for a new one." };
           default:
             return { error: "internal_error", message: "Failed to complete login" };
         }

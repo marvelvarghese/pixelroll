@@ -515,4 +515,40 @@ describe("the writes onboarding makes, against a real SQLite engine", () => {
     expect(count("membership_organization_members")).toBe(2);
     expect(count("membership_role_assignments")).toBe(2);
   });
+
+  it("lets nobody guess a sign-in code: five tries for one, thirty wrong ones in an hour, none after its end", async () => {
+    const repo = createIdentityRepository(executor);
+    const user = "21212121-2121-4212-8212-212121212121";
+    await repo.createUser({ id: user, email: "a@example.com", emailLower: "a@example.com", displayName: null, createdAt: at });
+    const min = (m: number) => new Date(at.getTime() + m * 60_000);
+    const code = (id: string, m = 0) => repo.createLoginChallenge({ id, userId: user, method: "email_code", codeHash: "right", expiresAt: min(m + 10), createdAt: min(m) });
+    const said = async (id: string, hash: string, m = 1) => {
+      const r = await repo.consumeLoginChallenge(id, hash, min(m));
+      return r.ok ? "in" : r.error.kind;
+    };
+
+    await code("c1");
+    for (let i = 0; i < 4; i++) expect(await said("c1", "wrong")).toBe("not_found");
+    expect(await said("c1", "right")).toBe("in");
+    expect(await said("c1", "right")).toBe("already_consumed");
+
+    await code("c2");
+    // At the same moment as well: each is counted.
+    const many = await Promise.all(Array.from({ length: 12 }, () => said("c2", "wrong")));
+    expect(many.filter((r) => r === "not_found")).toHaveLength(5);
+    expect(await said("c2", "right")).toBe("already_consumed");
+
+    await code("c3");
+    expect(await said("c3", "right", 10)).toBe("already_consumed");
+
+    // 4 and 5 were wrong; 21 more make thirty.
+    for (let n = 0; n < 5; n++) {
+      await code(`d${n}`);
+      for (let i = 0; i < 5; i++) await said(`d${n}`, "wrong");
+    }
+    await code("e1");
+    expect(await said("e1", "right")).toBe("already_consumed");
+    await code("e2", 61);
+    expect(await said("e2", "right", 62)).toBe("in");
+  });
 });

@@ -237,5 +237,14 @@ export const manifest: MigrationManifest = {
       description:
         "Phones that stay signed in — a renewal token for each, replaced at every use, sessions of an hour that belong to it, and the one-time codes an app exchanges after Google or GitHub",
     },
+    {
+      id: "301_identity_login_tries",
+      context: "identity",
+      path: "301_identity_login_tries/up.sql",
+      checksum:
+        "c6d11986930c04475a8c55129902c4f4f2f7c8e420afdfff01a4ae05b9824a89",
+      description:
+        "Sign-in codes — how often one was tried, so that nobody can guess it",
+    },
   ],
 };
