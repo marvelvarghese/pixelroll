@@ -242,8 +242,9 @@ export async function replayOrExecute(
         const fresh = await downstream();
 
         // Only cache "successful" final responses (skip 5xx — transient), and
-        // never an archive: it is gigabytes, streamed, and changes nothing.
-        if (fresh.status < 500 && fresh.headers.get("content-type") !== "application/zip") {
+        // never an archive: it is gigabytes, streamed, and changes nothing. Nor
+        // what must not be kept: an upload's address is as good as a password.
+        if (fresh.status < 500 && !/\bno-store\b/.test(fresh.headers.get("cache-control") ?? "") && fresh.headers.get("content-type") !== "application/zip") {
           try {
             const envelope = await buildEnvelope(fresh, requestId);
             // `buildEnvelope` operates on a clone, so `fresh` is still streamable.

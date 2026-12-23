@@ -9,12 +9,12 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 ## Status
 | Field | Value |
 |-------|-------|
-| Status | Draft |
+| Status | In progress |
 | Cluster | **PXU** (PXU0–PXU4) |
 | Owner(s) | `apps/storage-hub-worker` (upload sessions, UploadSession DO) · `apps/photos-worker` (RUFH endpoints, 413 hint) · `packages/upload-client` (web and CLI client) |
 | Builds on | `cirrus baseline-vN` and the storage hub adapters' `presign` and `uploadSession` capabilities (PXH) and the asset pipeline (PXA) |
 | Changes | Adds the large uploads area described in `design.md`; baseline contexts are reused, not changed. |
-| Decisions locked | (1) Direct-to-storage first; through-Worker chunks only where the provider needs our credential. (2) Chunk size 50 MB, resume state in an UploadSession DO. (3) Integrity: client SHA-1 checked against the provider hash or a streaming hash before commit. |
+| Decisions locked | (1) Direct-to-storage first; through-Worker chunks only where the provider needs our credential. (2) Up to 50 MB at a time through the Worker, resume state in an UploadSession DO. (3) Integrity: client SHA-1 checked against the provider hash or a streaming hash before commit. |
 | Gate | PXU1 lands first; each later milestone is user-visible on stage before prod. |
 | Shipped as | |
 

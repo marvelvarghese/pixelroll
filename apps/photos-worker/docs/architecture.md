@@ -12,6 +12,8 @@
 - `src/library.ts`, `src/timeline.ts`, `src/albums.ts`, `src/activities.ts`, `src/partners.ts`, `src/shared-links.ts`: the routes, one file a group; each begins with its routes and rules.
 - `src/edits.ts`, `src/tags.ts`, `src/stacks.ts`, `src/memories.ts`, `src/search.ts`, `src/folders.ts`: what a person does with their photos (PXA3), the same way.
 - `src/trash.ts`: the trash, deleting for good, and the files that go after. `src/replace.ts`: another file for a photo. `src/downloads.ts`, `src/zip.ts`: archives, streamed.
+- `src/uploads.ts`: files too large for one request. It knows whose upload it is and what it becomes; storage-hub-worker moves and proves the bytes. An upload is its starter's alone: for anyone else it is not there, and it stops when they may no longer add to the library. A five-minute cron records what was proven after the client had gone.
+- `src/store-asset.ts`: what a file becomes once it is stored, the same for a small upload and a large one.
 - `src/events.ts`: events for webhooks.
 - `src/device-feed.ts`: the change feed a person's devices follow (PXA4). `src/feed.ts` is the one per library, which the Immich gateway reads.
 - `src/share-visit.ts`: a shared link's visitor. The only routes without an actor; every request checks the link from the start.

@@ -259,7 +259,8 @@ export class S3Adapter implements StorageAdapter {
    */
   readonly resumable: ResumableUploads = {
     // The largest object R2 and older S3 services take, and well within 10,000 parts of 64 MiB.
-    maxBytes: 625 * 1024 * MIB,
+    // Parts of 32 MiB: one and its copy have to fit in a Worker's 128 MB.
+    maxBytes: 32 * MIB * MAX_PARTS,
     open: async (key, opts) => {
       const path = this.keyFor(key);
       const created = await this.send("POST", this.partUrl(path, { uploads: "" }), undefined, { "content-type": opts.contentType });

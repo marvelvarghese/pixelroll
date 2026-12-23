@@ -45,7 +45,7 @@ async function world(cut: Cut = () => null) {
       return w.s3.fetchFn(url, init);
     })) as typeof fetch;
   const source: FileSource = { name: "Holiday.mov", type: "video/quicktime", size: body.byteLength, slice: async (a, b) => body.slice(a, b) };
-  const upload = (over: Partial<UploadFileOptions> = {}, src = source) => uploadFile(sdk.photoUploads, src, { orgId: ORG, libraryId: w.libraryId, fetch: storage, sleep: async () => undefined, ...over });
+  const upload = (over: Partial<UploadFileOptions> = {}, src = source) => uploadFile(sdk.photoUploads, src, { orgId: ORG, libraryId: w.libraryId, fetch: storage, sleep: () => new Promise((r) => setTimeout(r, 1)), ...over });
   const stored = async (id: string) => sha1(new Uint8Array(await (await w.photos(`/assets/${id}/original`)).arrayBuffer()));
   const files = () => [...w.s3.objects.keys()].filter((k) => !k.includes(".pixelroll/")).length;
   return { ...w, sdk, sent, upload, stored, source, files };
@@ -72,7 +72,7 @@ it("goes through PixelRoll when the storage lets no web page in", async () => {
   const { asset } = await w.upload({ onProgress: (p) => via.push(p.via) });
   expect([await w.stored(asset.id), w.sent.storage, w.sent.api]).toEqual([sha1(body), 0, body.byteLength]);
   expect([...new Set(via)]).toEqual([null, "direct", "pixelroll"]);
-});
+}, 60_000);
 
 it("finishes from the last part after the tab was closed, by itself or through PixelRoll", async () => {
   for (const via of ["auto", "pixelroll"] as const) {
@@ -86,7 +86,7 @@ it("finishes from the last part after the tab was closed, by itself or through P
     expect(await w.stored(asset.id)).toBe(sha1(body));
     expect(w.sent.api + w.sent.storage - before.api - before.storage).toBe(body.byteLength - first!.receivedBytes);
   }
-});
+}, 60_000);
 
 it("gets a file through a network that keeps failing, before and after the other side has heard", async () => {
   for (let seed = 1; seed <= 9; seed++) {
@@ -106,6 +106,24 @@ it("stops at once when what it is told is final", async () => {
   await expect(w.upload({ checksum: sha1(body) }, lying)).rejects.toMatchObject({ code: "checksum_mismatch" });
   expect(w.files()).toBe(0);
 });
+
+it("sends the file again when the storage has forgotten the half it had, and gives the photo to every tab", async () => {
+  const w = await world();
+  let forgot = false;
+  const forgetful = async (p: UploadProgress) => {
+    if (forgot || p.phase !== "sending" || p.bytes < PART) return;
+    forgot = true;
+    w.s3.uploads.clear();
+  };
+  const { asset } = await w.upload({ via: "pixelroll", onProgress: (p) => void forgetful(p) });
+  expect([forgot, await w.stored(asset.id), w.files()]).toEqual([true, sha1(body), 1]);
+
+  const other = body.slice(5);
+  const source = { ...w.source, size: other.byteLength, slice: async (a: number, b: number) => other.slice(a, b) };
+  const tabs = await Promise.all([w.upload({ via: "pixelroll" }, source), w.upload({ via: "pixelroll" }, source), w.upload({}, source)]);
+  expect(new Set(tabs.map((t) => t.asset.id)).size).toBe(1);
+  expect(await w.stored(tabs[0]!.asset.id)).toBe(sha1(other));
+}, 60_000);
 
 it("gives up on a storage that never answers, and leaves the upload to go on with", async () => {
   const w = await world((what, method, url) => (what === "storage" ? "before" : what === "api" && method === "PUT" && url.includes("/content") ? "before" : null));

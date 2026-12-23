@@ -277,7 +277,10 @@ export class OneDriveAdapter implements StorageAdapter {
       return o;
     },
     cancel: async (u) => {
-      await (await this.fetchFn(this.sessionUrl(u), { method: "DELETE" })).body?.cancel();
+      const res = await this.fetchFn(this.sessionUrl(u), { method: "DELETE" });
+      // While it is there, whoever has its address can still finish the file.
+      if (!res.ok && res.status !== 404 && res.status !== 410) throw await this.failed("cancel upload", res);
+      await res.body?.cancel();
       const o = await this.find(u.key);
       if (o) await this.delete(o.path);
     },

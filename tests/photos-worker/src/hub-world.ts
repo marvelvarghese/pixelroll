@@ -72,7 +72,11 @@ export function objects(make: (storage: DurableStorage) => AnyObject) {
     }
     return rang;
   };
-  return { ns, all, ring };
+  /** Every object is put out of memory, and starts again from its storage. */
+  const restart = () => {
+    for (const o of all.values()) o.object = make(o.storage);
+  };
+  return { ns, all, ring, restart };
 }
 
 const realFetch = globalThis.fetch;

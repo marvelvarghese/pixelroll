@@ -1,6 +1,7 @@
 import type { PhotoUpload, StartedUpload, UploadLinks, UploadState } from "@saas/contracts/photos";
 import { contextForTenant, controlScope, idleUploads, indexScope, newId, viewerOf, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
+import { requireMember } from "./access.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { bodyOf, iso, open, openLibrary, type Opened } from "./open.js";
@@ -72,16 +73,17 @@ async function view(o: Pick<Opened, "s" | "viewer">, row: UploadRow, at: Session
   };
 }
 
-/** The upload, for the person whose it is, while they may still add to its library. */
-async function openUpload(env: Env, org: string, id: string, actorId: string, requestId: string): Promise<{ o: Opened; row: UploadRow } | Response> {
+/** The upload, for the person whose it is, while they may still add to its library; `anyway` to give it up. */
+async function openUpload(env: Env, org: string, id: string, actorId: string, requestId: string, anyway = false): Promise<{ o: Opened; row: UploadRow } | Response> {
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
   const row = await controlScope(env, o.ctx).first<UploadRow>("photos_upload", { id, user_id: actorId });
   if (!row) return errorResponse("upload_not_found", "No such upload", 404, requestId);
-  const role = o.viewer.libraries.get(row.library_id);
-  if (!role || role === "viewer") return errorResponse("library_forbidden", "You can no longer add to this library", 403, requestId);
+  if (!anyway && !mayAdd(o, row)) return errorResponse("library_forbidden", "You can no longer add to this library", 403, requestId);
   return { o, row };
 }
+
+const mayAdd = (o: Opened, row: UploadRow): boolean => ["owner", "editor"].includes(o.viewer.libraries.get(row.library_id) ?? "");
 
 const refusal = (a: Extract<SessionAnswer<unknown>, { ok: false }>, requestId: string) => errorResponse(a.code, a.message, a.status, requestId, a.details);
 
@@ -134,6 +136,10 @@ export async function startUpload(env: Env, o: Opened, lib: string, file: { abou
     // The same person, the same file: an upload that was cut off goes on.
     for (const row of await c.select<UploadRow>("photos_upload", { user_id: ctx.actorId, library_id: lib, checksum_sha1: checksum, size_bytes: sizeBytes, state: { in: ["open", "checking"] } }, { orderBy: [["created_at", "desc"]], limit: 5 })) {
       const now = await bring(env, o, row);
+      if (now.row.state === "done") {
+        const { asset } = await view(o, now.row, null);
+        if (asset) return { answer: { duplicate: true, asset }, isNew: false };
+      }
       if (now.row.state === "open" || now.row.state === "checking") return { answer: { duplicate: false, upload: await view(o, now.row, now.at) }, isNew: false };
     }
   }
@@ -175,7 +181,7 @@ export async function handleUploads(env: Env, org: string, actorId: string, requ
 }
 
 export async function handleUpload(request: Request, env: Env, org: string, id: string, actorId: string, requestId: string): Promise<Response> {
-  const u = await openUpload(env, org, id, actorId, requestId);
+  const u = await openUpload(env, org, id, actorId, requestId, request.method === "DELETE");
   if (u instanceof Response) return u;
   const { o, row } = u;
   if (request.method === "GET") {
@@ -272,6 +278,18 @@ export async function bring(env: Env, o: Opened, row: UploadRow, known?: Session
     await c.update("photos_upload", { id: row.id, state: { in: ["open", "checking"] } }, change);
     return { row: (await c.first<UploadRow>("photos_upload", { id: row.id })) ?? { ...row, ...change }, at: null };
   };
+  const drop = () => uploadSession(hub, ctx.tenantId, row.id, "DELETE", requestId);
+  if (!mayAdd(o, row)) {
+    // Put out of the library since: what is not theirs to add is not added. The
+    // row decides, as for `cancelUpload`: one that is being recorded at this
+    // moment is left alone, unless whoever was recording it is long gone.
+    const patch = { state: "failed", error: JSON.stringify({ code: "library_forbidden", message: "You can no longer add to this library" }), updated_at: Date.now() };
+    const open = { id: row.id, state: { in: ["open", "checking"] } };
+    let ended = await c.update("photos_upload", { ...open, result_id: null }, patch);
+    if (!ended && row.result_id && row.updated_at < Date.now() - 2 * MINUTE && !(await s.first("photos_asset", { id: row.asset_id }, { columns: ["id"] }))) ended = await c.update("photos_upload", open, { ...patch, result_id: null });
+    if (ended) await drop();
+    return { row: (await c.first<UploadRow>("photos_upload", { id: row.id })) ?? row, at: null };
+  }
   const got: SessionAnswer<SessionStatus> = known ? { ok: true, data: known } : await uploadSession(hub, ctx.tenantId, row.id, "GET", requestId);
   if (!got.ok) {
     // The storage is not answering now; that says nothing about the upload.
@@ -284,13 +302,6 @@ export async function bring(env: Env, o: Opened, row: UploadRow, known?: Session
   if (at.phase === "failed") return end("failed", { error: at.error ?? { code: "upload_failed", message: "The upload failed" } });
   if (at.phase !== "stored" || !at.file) return { row, at };
 
-  // Put out of the library since: what is not theirs to add is not added.
-  const role = o.viewer.libraries.get(row.library_id);
-  const drop = () => uploadSession(hub, ctx.tenantId, row.id, "DELETE", requestId);
-  if (!role || role === "viewer") {
-    await drop();
-    return end("failed", { error: { code: "library_forbidden", message: "You can no longer add to this library" } });
-  }
   // Claimed, or cancelled a moment ago and its file on the way out.
   if ((await c.update("photos_upload", { id: row.id, state: { in: ["open", "checking"] } }, { state: "checking", result_id: row.asset_id, updated_at: Date.now() })) === 0) {
     return { row: (await c.first<UploadRow>("photos_upload", { id: row.id })) ?? row, at: null };
@@ -304,10 +315,12 @@ export async function bring(env: Env, o: Opened, row: UploadRow, known?: Session
     // The video may have gone meanwhile; the photo is worth keeping without it.
     clip: clip instanceof Response ? null : clip,
   }, requestId);
+  // The row first: a session that has been dropped says that the upload failed.
+  const done = await end("done", { result_id: made.asset.id });
   // Someone else's upload of the same file came first: this copy is not needed.
   if (made.asset.id !== row.asset_id) await drop();
   else await uploadSession(hub, ctx.tenantId, row.id, "forget", requestId);
-  return end("done", { result_id: made.asset.id });
+  return done;
 }
 
 /** For uploads whose client went away: proves and records what is complete, and closes what has ended. */
@@ -322,7 +335,12 @@ export async function sweepUploads(env: Env, now = Date.now()): Promise<number> 
       const ctx: TenantContext | null = row ? await contextForTenant(env, tenantId, row.user_id) : null;
       if (!row || !ctx) continue;
       const c = controlScope(env, ctx);
-      const o: Opened = { env, ctx, s: indexScope(env, ctx), viewer: await viewerOf(env, ctx), requestId: `uploads_${id}` };
+      const requestId = `uploads_${id}`;
+      const viewer = await viewerOf(env, ctx);
+      // A request is let in by membership of the workspace first; here nobody has asked.
+      const out = await requireMember(env.MEMBERSHIP_WORKER, { id: row.user_id, type: row.user_id.startsWith("usr_") ? "user" : "service_principal" }, ctx.orgId, requestId);
+      if (out && out.status !== 404) continue;
+      const o: Opened = { env, ctx, s: indexScope(env, ctx), viewer: out ? { ...viewer, libraries: new Map() } : viewer, requestId };
       // To the back of the line, so that one that cannot go on does not hold up the rest.
       await c.update("photos_upload", { id }, { updated_at: now });
       let step = await bring(env, o, row);

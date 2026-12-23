@@ -120,8 +120,22 @@ async function pause(ms: number, opts: UploadFileOptions): Promise<void> {
   }
 }
 
+/** It has ended, or has every byte: by another tab, or on the storage's side. How it stands says the rest. */
+const over = (err: unknown): boolean => err instanceof PixelRollError && ["upload_complete", "upload_not_found", "upload_lost"].includes(err.code);
+
 /** Sends a file, or goes on sending it, until it is a proven photo. */
 export async function uploadFile(api: PhotoUploadsClient, source: FileSource, opts: UploadFileOptions): Promise<UploadedFile> {
+  const checksum = opts.checksum ?? (await checksumOf(source, { ...opts, onBytes: (bytes) => opts.onProgress?.({ phase: "reading", bytes, total: source.size, uploadId: null, via: null }) }));
+  try {
+    return await sendFile(api, source, opts, checksum);
+  } catch (err) {
+    // Some storage keeps half an upload for a day only. It is sent anew, once.
+    if (!(err instanceof UploadFailed && err.code === "upload_lost")) throw err;
+    return sendFile(api, source, opts, checksum);
+  }
+}
+
+async function sendFile(api: PhotoUploadsClient, source: FileSource, opts: UploadFileOptions, checksum: string): Promise<UploadedFile> {
   const { orgId, libraryId, signal } = opts;
   const request = signal ? { signal } : {};
   const at: UploadProgress = { phase: "reading", bytes: 0, total: source.size, uploadId: null, via: null };
@@ -141,7 +155,6 @@ export async function uploadFile(api: PhotoUploadsClient, source: FileSource, op
     }
   };
 
-  const checksum = opts.checksum ?? (await checksumOf(source, { ...opts, onBytes: (bytes) => tell({ bytes }) }));
   const started = await ask(() => api.start(orgId, libraryId, { ...opts.about, filename: source.name, type: source.type, sizeBytes: source.size, checksum, ...(source.takenAt ? { takenAt: source.takenAt } : {}) }, request));
   if (started.duplicate) return { asset: started.asset, duplicate: true };
 
@@ -163,7 +176,7 @@ export async function uploadFile(api: PhotoUploadsClient, source: FileSource, op
       }
     } catch (err) {
       signal?.throwIfAborted();
-      if (!passing(err)) throw err;
+      if (!passing(err) && !over(err)) throw err;
       failed = err;
       // PixelRoll answers and the storage does not: a bucket closed to web pages looks like this.
       if (mode.direct && !mode.proven && !(err instanceof PixelRollError) && ++mode.failures >= DIRECT_TRIES) mode.direct = false;

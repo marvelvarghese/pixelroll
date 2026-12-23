@@ -113,7 +113,11 @@ const PATIENCE_MS = 20_000;
 const ONE_RUN = 4 * 1024 ** 3;
 /** A larger one goes this far in each run, with hashes that can be saved. */
 const A_RUN = 512 * 1024 ** 2;
-const READ_AT_ONCE = 64 * 1024 ** 2;
+const READ_AT_ONCE = 32 * 1024 ** 2;
+/** Reading stops after this long and goes on in another run: an alarm may take 15 minutes, all told. */
+const RUN_MS = 8 * MINUTE;
+/** When a run that was cut off, and could not say so, is taken up again. */
+const RUN_OVER_MS = 20 * MINUTE;
 /** Longer than a run, so no credential ends in the middle of one. */
 const LIFE_SECONDS = 20 * 60;
 
@@ -256,10 +260,17 @@ export class UploadSession extends DurableObject<Env> {
     return this.view(s, await this.look(s));
   }
 
-  /** Asks the provider how much it holds. What went past us can only be known this way. */
-  private async look(s: Saved, uploads?: ResumableUploads): Promise<number[] | null> {
-    const held = await (uploads ?? (await this.provider(s)).uploads).held(s.upload);
+  /**
+   * Asks the provider how much it holds. What went past us can only be known this
+   * way. The answer may be older than what a request has written meanwhile, and
+   * moving that request's place would put its next part in the wrong one: only
+   * the `writer` itself may act on it while there is one.
+   */
+  private async look(s: Saved, writer?: ResumableUploads): Promise<number[] | null> {
+    const was = s.offset;
+    const held = await (writer ?? (await this.provider(s)).uploads).held(s.upload);
     if (s.phase !== "open") return null;
+    if (!writer && (this.writing || s.offset !== was)) return held?.parts ?? null;
     if (held === null) {
       await this.giveUp(s, "upload_lost", "The storage provider no longer has this upload; start it again");
       return null;
@@ -267,7 +278,9 @@ export class UploadSession extends DurableObject<Env> {
     // Whole parts: the rest of one is sent again.
     const { sizeBytes, partBytes } = s.upload;
     const whole = held.bytes >= sizeBytes ? sizeBytes : held.bytes - (held.bytes % partBytes);
-    if (whole !== s.offset) {
+    // More than this knows of, where nobody else can have sent it: an answer that
+    // was lost. That part is asked for again, so that the hashes stay whole.
+    if (whole < s.offset || (whole > s.offset && s.linked)) {
       s.offset = whole;
       s.hashes = null;
       await this.save();
@@ -353,7 +366,7 @@ export class UploadSession extends DurableObject<Env> {
         filled += n;
         at += n;
         if (filled < part.byteLength) continue;
-        s.upload = await uploads.append(s.upload, s.offset, part);
+        s.upload = await uploads.append(s.upload, s.offset, part).catch((err: unknown) => this.refused(s, uploads, err));
         hashing?.update(part);
         s.offset += filled;
         s.hashes = hashing?.save() ?? null;
@@ -363,6 +376,15 @@ export class UploadSession extends DurableObject<Env> {
         if (stopped()) throw new UploadError(409, "upload_superseded", "A later request took this upload over");
       }
     }
+  }
+
+  /** A part was not taken. The provider may have forgotten the upload, or some of it: then that is known from here on. */
+  private async refused(s: Saved, uploads: ResumableUploads, err: unknown): Promise<never> {
+    if (err instanceof AdapterError && ["not_found", "conflict", "invalid", "unavailable"].includes(err.code)) {
+      await this.look(s, uploads).catch(() => undefined);
+      if (s.phase !== "open") throw notOpen(s);
+    }
+    throw err;
   }
 
   /** Everything has been sent. Says how it stands when it is proven, or after a while. */
@@ -396,6 +418,10 @@ export class UploadSession extends DurableObject<Env> {
   }
 
   private async prove(s: Saved): Promise<void> {
+    // Counted as it starts: a run that takes the object down with it is given up in the end.
+    s.attempts++;
+    if (s.attempts > ATTEMPTS) return this.giveUp(s, "storage_unavailable", "The file could not be checked");
+    await this.save();
     try {
       if (!(await this.proven(s))) {
         await this.ctx.storage.setAlarm(Date.now());
@@ -404,7 +430,8 @@ export class UploadSession extends DurableObject<Env> {
     } catch (err) {
       if (err instanceof UploadError) return this.giveUp(s, err.code, err.message);
       const lasting = err instanceof AdapterError && (err.code === "invalid" || err.code === "not_found");
-      s.attempts++;
+      // The code only: what a provider answers can hold an address that takes bytes.
+      console.warn(JSON.stringify({ level: "warn", msg: "storage.upload_check_failed", upload: this.ctx.id?.name ?? null, tenantId: s.who.tenantId, connectionId: s.who.connectionId, attempt: s.attempts, code: err instanceof AdapterError || err instanceof CustodyError ? err.code : err instanceof Error ? err.name : "unknown" }));
       if (lasting && s.attempts >= 3) return this.giveUp(s, "upload_lost", "The storage provider could not put the file together; start it again");
       if (s.attempts >= ATTEMPTS) return this.giveUp(s, "storage_unavailable", "The storage did not answer for too long");
       await this.save();
@@ -419,7 +446,8 @@ export class UploadSession extends DurableObject<Env> {
     const kind = adapter.capabilities.checksumKind;
     const ours = s.hashes && s.offset === sizeBytes ? Hashing.from(kind, s.hashes).digests() : null;
     if (!s.stored) {
-      s.stored = await uploads.finish(s.upload, ours?.sha1);
+      // Where the provider wants to be told, and checks it: what was announced will do.
+      s.stored = await uploads.finish(s.upload, ours?.sha1 ?? s.claimed ?? undefined);
       await this.save();
     }
     const o = s.stored;
@@ -455,12 +483,14 @@ export class UploadSession extends DurableObject<Env> {
   /** Reads the file from the provider, to its end or as far as one run goes. */
   private async readBack(s: Saved, adapter: StorageAdapter): Promise<{ sha1: string; sha256: string } | null> {
     const { sizeBytes } = s.upload;
-    const whole = sizeBytes <= ONE_RUN;
+    // One that has been cut off twice is read in steps, which can be kept.
+    const whole = sizeBytes <= ONE_RUN && !s.read && s.attempts <= 2;
+    const end = Date.now() + RUN_MS;
     const long = whole ? null : s.read ? Hashing.from("etag", s.read.hashes) : Hashing.start("etag");
     const [sha1, sha256] = [hasherFor("sha1"), hasherFor("sha256")];
     let at = whole ? 0 : (s.read?.at ?? 0);
     const until = whole ? sizeBytes : Math.min(sizeBytes, at + A_RUN);
-    while (at < until) {
+    while (at < until && Date.now() < end) {
       const length = Math.min(READ_AT_ONCE, until - at);
       const res = await adapter.get(s.stored!.path, { range: { offset: at, length } });
       if (!res?.body) throw new UploadError(422, "upload_damaged", "The file is not there after the upload");
@@ -476,8 +506,9 @@ export class UploadSession extends DurableObject<Env> {
       if (got !== length) throw new AdapterError(adapter.provider, 502, `read ${got} of ${length} bytes`, { code: "unavailable" });
       at += got;
     }
-    if (long && at < sizeBytes) {
-      s.read = { at, hashes: long.save() };
+    if (at < sizeBytes) {
+      // The faster hash cannot be kept: a slow storage is read from the start, once.
+      s.read = long ? { at, hashes: long.save() } : { at: 0, hashes: Hashing.start("etag").save() };
       s.attempts = 0;
       await this.save();
       return null;
@@ -533,7 +564,10 @@ export class UploadSession extends DurableObject<Env> {
   async alarm(): Promise<void> {
     const s = await this.load();
     if (!s) return;
-    if (s.phase === "checking") return this.check(s);
+    if (s.phase === "checking") {
+      await this.ctx.storage.setAlarm(Date.now() + RUN_OVER_MS);
+      return this.check(s);
+    }
     if (s.phase === "failed") {
       if (s.untidy && s.attempts < ATTEMPTS) return this.tidy(s);
       this.memory = null;

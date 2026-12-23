@@ -118,6 +118,46 @@ describe("Google Drive", () => {
   });
 });
 
+describe("an upload that is cancelled while its address is still out there", () => {
+  const body = sampleBytes(300_000, 6);
+  const finishing = (fetchFn: FetchFn) => {
+    let url: string | null = null;
+    const f: FetchFn = async (u, i) => {
+      if (i?.method === "DELETE" && url && u === url) {
+        const last = url;
+        url = null;
+        await fetchFn(last, { method: "PUT", headers: { "content-range": `bytes 0-${body.byteLength - 1}/${body.byteLength}` }, body });
+      }
+      return fetchFn(u, i);
+    };
+    return { f, at: (u: OpenUpload) => void (url = u.ref.url!) };
+  };
+  it("leaves no file when the browser's last bytes get in first, and says so when it was not cancelled", async () => {
+    const drive = fakeDrive({ token: "t" });
+    const race = finishing(drive.fetchFn);
+    let down = false;
+    const a = new DriveAdapter({ accessToken: "t", folderId: "ourfolder0001" }, async (u, i) => (down && i?.method === "DELETE" ? new Response(null, { status: 503 }) : race.f(u, i)));
+    const u = await a.resumable.open(KEY, { sizeBytes: body.byteLength, contentType: type });
+    down = true;
+    await expect(a.resumable.cancel(u)).rejects.toMatchObject({ code: "unavailable" });
+    down = false;
+    race.at(u);
+    await a.resumable.cancel(u);
+    expect(await a.find(KEY)).toBeNull();
+
+    const one = fakeOneDrive({ token: "t" });
+    const second = finishing(one.fetchFn);
+    const b = new OneDriveAdapter({ accessToken: "t" }, async (x, i) => (down && i?.method === "DELETE" ? new Response(null, { status: 503 }) : second.f(x, i)));
+    const v = await b.resumable.open(KEY, { sizeBytes: body.byteLength, contentType: type });
+    down = true;
+    await expect(b.resumable.cancel(v)).rejects.toMatchObject({ code: "unavailable" });
+    down = false;
+    second.at(v);
+    await b.resumable.cancel(v);
+    expect(one.files()).toEqual([]);
+  });
+});
+
 describe("OneDrive", () => {
   const PART = 10 * MIB;
   const body = sampleBytes(PART + 11, 5);

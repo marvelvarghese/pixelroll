@@ -369,10 +369,17 @@ export class DriveAdapter implements StorageAdapter {
       return s.sha1 ? s : ((await this.head(s.path)) ?? s);
     },
     cancel: async (u) => {
-      const s = await this.sessionState(u);
-      if (s !== null && typeof s !== "number") return this.delete(s.path);
-      // Drive answers a cancelled session with 499.
-      if (s !== null) await (await this.fetchFn(this.sessionUrl(u), { method: "DELETE" })).body?.cancel();
+      // Asked again after: a client that has the address may finish the file in between.
+      for (let tries = 0; tries < 3; tries++) {
+        const s = await this.sessionState(u);
+        if (s === null) return;
+        if (typeof s !== "number") return this.delete(s.path);
+        const res = await this.fetchFn(this.sessionUrl(u), { method: "DELETE" });
+        // Drive answers a cancelled session with 499.
+        if (!res.ok && ![404, 410, 499].includes(res.status)) throw await failure(this.provider, "cancel upload", res, classify);
+        await res.body?.cancel();
+      }
+      throw new AdapterError(this.provider, 502, "the upload could not be cancelled", { code: "unavailable" });
     },
     links: async (u) => ({ kind: "session", url: this.sessionUrl(u), sendBytes: DIRECT_CHUNK }),
   };
