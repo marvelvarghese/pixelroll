@@ -1,5 +1,6 @@
 import type { InspectedFile, PhotoAsset, PhotoAssetDetail, PhotosJobs, TimelineBucket } from "@saas/contracts/photos";
 import { sweepJobs } from "@photos-worker/jobs";
+import { bareWebp } from "@photos-worker/derive";
 import { contentDisposition, parseRange } from "@photos-worker/serve";
 import { box, bytes, exifSegment, jpeg, movie, sof, tiff, u32, xmpSegment } from "../../media/src/build";
 import { errorCode, pass, restoreGlobals } from "./hub-world";
@@ -163,6 +164,20 @@ describe("video", () => {
     expect(await w.run()).toEqual([]);
     expect(w.seen.media).toEqual([]);
     expect(await w.json<PhotoAssetDetail>(`/assets/${id}`)).toMatchObject({ thumbnail: "icon", playback: "original", durationMs: 2000, details: { iconReason: "too_large" } });
+  });
+});
+
+describe("a made picture", () => {
+  const chunk = (type: string, body: Uint8Array) => bytes(type, u32(body.length, true), body, body.length % 2 ? [0] : []);
+  const riff = (...c: Uint8Array[]) => bytes("RIFF", u32(4 + c.reduce((n, x) => n + x.length, 0), true), "WEBP", ...c);
+  it("keeps no words of the original, and is still a whole WebP", () => {
+    const picture = chunk("VP8 ", new Uint8Array(33).fill(5));
+    const head = (flags: number) => chunk("VP8X", Uint8Array.from([flags, 0, 0, 0, 9, 0, 0, 9, 0, 0]));
+    const profile = chunk("ICCP", new Uint8Array(6));
+    const given = riff(head(0x2c), profile, picture, chunk("EXIF", new TextEncoder().encode("SecretCam")), chunk("XMP ", new Uint8Array(4)));
+    expect(bareWebp(given)).toEqual(riff(head(0x20), profile, picture));
+    for (const as of [riff(picture), new TextEncoder().encode("webp 250"), given.subarray(0, 30)]) expect(bareWebp(as).length).toBeLessThanOrEqual(as.length);
+    expect(bareWebp(riff(picture))).toEqual(riff(picture));
   });
 });
 

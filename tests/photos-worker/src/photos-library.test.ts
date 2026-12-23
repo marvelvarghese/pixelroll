@@ -225,6 +225,26 @@ describe("changing photos", () => {
     expect((await w.update([a], { favourite: false }, CY)).refused).toEqual([a]);
   });
 
+  it("tells an editor nothing about someone's locked photo when they have the same file", async () => {
+    const w = await world();
+    const file = photo();
+    const a = await w.add(file, "image/jpeg", { "x-pixelroll-filename": "private.jpg" });
+    await w.run();
+    await w.share(BEN, "editor");
+    const sha1 = Buffer.from(await crypto.subtle.digest("SHA-1", file as never)).toString("hex");
+    const check = (actor?: string) => w.post<{ found: Record<string, unknown> }>(`/libraries/${w.libraryId}/assets:check`, { checksums: [sha1] }, actor);
+    expect(await check(BEN)).toEqual({ found: { [sha1]: { assetId: a, trashed: false } } });
+    await w.update([a], { visibility: "locked" });
+    expect(await check(BEN)).toEqual({ found: {} });
+    const res = await w.upload(file, "image/jpeg", {}, BEN);
+    const said = await res.text();
+    expect(res.status).toBe(409);
+    for (const word of [a, "private.jpg", "2023", "locked"]) expect(said).not.toContain(word);
+    // Its owner is told, as before.
+    expect(await check()).toEqual({ found: { [sha1]: { assetId: a, trashed: false } } });
+    expect((await w.upload(file, "image/jpeg")).status).toBe(200);
+  });
+
   it("locks a live photo's video with it, and shows only the photo", async () => {
     const w = await world();
     const clip = await w.add(movie({ brand: "qt  ", created: Date.UTC(2023, 4, 1) }), "video/quicktime");
@@ -633,23 +653,25 @@ describe("downloads", () => {
     expect(await w.code("/downloads:plan", "POST", { albumId: album.id }, BEN)).toEqual([404, "not_found"]);
   });
 
-  it("gives a link's visitor all of it only where downloads are allowed, and names only where shown", async () => {
+  it("gives a link's visitor all of it only where downloads and details are allowed", async () => {
     const w = await world();
-    const [a, b] = [await w.addPhoto({}, { "x-pixelroll-filename": "secret-name.jpg" }), await w.addPhoto()];
+    const [a, b] = [await w.addPhoto({}, { "x-pixelroll-filename": "one.jpg" }), await w.addPhoto({}, { "x-pixelroll-filename": "two.jpg" })];
     await w.run();
     const album = await w.post<PhotoAlbum>("/albums", { name: "Trip", assetIds: [a, b] });
-    const link = await w.post<SharedLink>("/shared-links", { albumId: album.id, showMetadata: false, allowDownload: true, password: "opensesame" });
+    const link = await w.post<SharedLink>("/shared-links", { albumId: album.id, showMetadata: true, allowDownload: true, password: "opensesame" });
     const visit = (rest: string) => route(new Request(`https://p/v1/public/photos/shares/${link.key}${rest}`), w.env as never);
-    expect(await errorCode(await visit("/archives"))).toEqual([401, "share_password_required"]);
-    expect(await errorCode(await visit("/archives/1"))).toEqual([401, "share_password_required"]);
+    for (const rest of ["/archives", "/archives/1"]) expect(await errorCode(await visit(rest))).toEqual([401, "share_password_required"]);
     await w.patch(`/shared-links/${link.id}`, { password: null });
     expect(((await (await visit("/archives")).json()) as { data: unknown }).data).toEqual([{ count: 2, sizeBytes: expect.any(Number) }]);
     const res = await visit("/archives/1");
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("content-disposition")).toBe('attachment; filename="Trip.zip"');
-    expect(Object.keys(unzip(new Uint8Array(await res.arrayBuffer())))).toEqual(["photo-001.jpg", "photo-002.jpg"]);
+    expect(Object.keys(unzip(new Uint8Array(await res.arrayBuffer()))).sort()).toEqual(["one.jpg", "two.jpg"]);
     expect(await errorCode(await visit("/archives/2"))).toEqual([404, "not_found"]);
-    await w.patch(`/shared-links/${link.id}`, { allowDownload: false });
+    // Hiding the details ends the archives with the downloads: each file in one says where it was taken.
+    await w.patch(`/shared-links/${link.id}`, { showMetadata: false });
+    for (const rest of ["/archives", "/archives/1"]) expect(await errorCode(await visit(rest))).toEqual([403, "share_forbidden"]);
+    await w.patch(`/shared-links/${link.id}`, { showMetadata: true, allowDownload: false });
     for (const rest of ["/archives", "/archives/1"]) expect(await errorCode(await visit(rest))).toEqual([403, "share_forbidden"]);
   });
 

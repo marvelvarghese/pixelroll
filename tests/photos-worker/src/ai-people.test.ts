@@ -1,7 +1,7 @@
 import { CORE, Faces, pack, placeFaces, unpack, type Owner } from "@photos-worker/ai/cluster";
 import { squareAround } from "@photos-worker/ai/people";
 import { scheduledAi } from "@photos-worker/ai/enqueue";
-import type { AiLibrarySettings, AiModelResults, Face, PeopleList, Person } from "@saas/contracts/photos-ai";
+import type { AiLibrarySettings, AiModelResults, Face, PeopleChanges, PeopleList, Person } from "@saas/contracts/photos-ai";
 import { toImmichId } from "@saas/contracts/immich-ids";
 import { expectImmich } from "./immich-schema";
 import mlFaces from "./fixtures/immich-ml-faces.json";
@@ -403,6 +403,111 @@ describe("people in a library", () => {
     expect((await w.api("PATCH", `/people/${a!.id}`, { name: "Ana" }, { actor: VIEWER })).status).toBe(200);
   });
 
+  it("when a photo is locked its faces are gone for everyone but its owner, who already had them too, and come back", async () => {
+    const { w, tenantId, libraryId, list, photos, faces } = await family(two);
+    await (await w.control(tenantId)).insert("photos_library_member", { library_id: libraryId, user_id: VIEWER, role: "editor" });
+    const [ana] = (await list()).people;
+    const face = (await faces(photos[0]!))[0]!;
+    await w.api("PATCH", `/people/${ana!.id}`, { coverFaceId: face.id });
+    /** A device of someone's, that follows both feeds and keeps what it is told. */
+    const device = (actor: string) => {
+      const [held, at] = [new Map<string, Face | Person>(), { person: 0, face: 0 }];
+      return async () => {
+        for (const entity of ["person", "face"] as const) {
+          const d = (await w.api<PeopleChanges>("GET", `/libraries/${libraryId}/people:changes?entity=${entity}&after=${at[entity]}`, undefined, { actor })).data;
+          at[entity] = d.cursor;
+          for (const c of d.changes) if (c.op === "delete") held.delete(c.id); else held.set(c.id, d.now[c.id]!);
+        }
+        return { face: held.has(face.id), cover: (held.get(ana!.id) as Person).coverFaceId, all: held.size };
+      };
+    };
+    const [mine, theirs, late] = [device(OWNER), device(VIEWER), device(VIEWER)];
+    const seen = { face: true, cover: face.id, all: 10 };
+    expect([await mine(), await theirs()]).toEqual([seen, seen]);
+    const lock = async (visibility: string) => expect((await w.api("POST", "/assets:update", { assetIds: [photos[0]], visibility })).status).toBe(200);
+    await lock("locked");
+    const gone = { face: false, cover: null, all: 9 };
+    expect([await mine(), await theirs(), await late()]).toEqual([seen, gone, gone]);
+    // Nor by its id, to look at or to give to someone.
+    const as = { actor: VIEWER };
+    expect((await w.api("PUT", `/faces/${face.id}`, { personId: null }, as)).status).toBe(404);
+    expect((await w.api("PATCH", `/people/${ana!.id}`, { coverFaceId: face.id }, as)).status).toBe(400);
+    expect((await w.api<Person>("GET", `/people/${ana!.id}`, undefined, as)).data.coverFaceId).toBeNull();
+    expect((await w.api<Person>("GET", `/people/${ana!.id}`)).data.coverFaceId).toBe(face.id);
+    await lock("timeline");
+    expect([await mine(), await theirs(), await late()]).toEqual([seen, seen, seen]);
+    // Archiving hides nothing, so it is no news.
+    await lock("archive");
+    const d = (await w.api<PeopleChanges>("GET", `/libraries/${libraryId}/people:changes?entity=face&after=0`)).data;
+    await lock("timeline");
+    expect((await w.api<PeopleChanges>("GET", `/libraries/${libraryId}/people:changes?entity=face&after=${d.cursor}`)).data.changes).toEqual([]);
+  });
+
+  it("someone who is only in a locked photo is not there for anyone but its owner", async () => {
+    const { w, tenantId, libraryId, list, photos, faces } = await family(two);
+    await (await w.control(tenantId)).insert("photos_library_member", { library_id: libraryId, user_id: VIEWER, role: "editor" });
+    const as = { actor: VIEWER };
+    const theirs = async (q = "") => (await w.api<PeopleList>("GET", `/libraries/${libraryId}/people${q}`, undefined, as)).data;
+    const [ana] = (await list()).people;
+    const by = async (name: string) => (await w.api<Person>("POST", `/libraries/${libraryId}/people`, { name })).data;
+    const [secret, handmade] = [await by("Secret"), await by("No photo yet")];
+    const stranger = (await faces(photos[5]!))[0]!;
+    await w.api("PUT", `/faces/${stranger.id}`, { personId: secret.id });
+    expect(await theirs()).toMatchObject({ total: 4 });
+    let after = 0;
+    const news = async () => {
+      const d = (await w.api<PeopleChanges>("GET", `/libraries/${libraryId}/people:changes?entity=person&after=${after}`, undefined, as)).data;
+      after = d.cursor;
+      return Object.fromEntries(d.changes.map((c) => [c.id, c.op]));
+    };
+    expect((await news())[secret.id]).toBe("upsert");
+
+    const lock = (visibility: string) => w.api("POST", "/assets:update", { assetIds: [photos[5]], visibility });
+    await lock("locked");
+    expect(await theirs()).toMatchObject({ total: 3 });
+    expect((await theirs()).people.map((p) => p.name)).toEqual(["No photo yet", "", ""]);
+    expect((await theirs("?name=secret")).people).toEqual([]);
+    expect(await news()).toEqual({ [secret.id]: "delete" });
+    after = 0;
+    expect(await news()).toMatchObject({ [secret.id]: "delete", [ana!.id]: "upsert", [handmade.id]: "upsert" });
+    const tries: [string, string, unknown?][] = [
+      ["GET", `/people/${secret.id}`], ["GET", `/people/${secret.id}/assets`], ["GET", `/people/${secret.id}/thumbnail`], ["PATCH", `/people/${secret.id}`, { name: "x" }], ["DELETE", `/people/${secret.id}`],
+      ["POST", `/people/${secret.id}:merge`, { ids: [ana!.id] }], ["POST", `/people/${ana!.id}:merge`, { ids: [secret.id] }], ["PUT", `/faces/${(await faces(photos[0]!))[0]!.id}`, { personId: secret.id }],
+    ];
+    for (const [m, p, body] of tries) expect([m, p, (await w.api(m, p, body, as)).status]).toEqual([m, p, 404]);
+    // The owner still has them.
+    expect((await w.api<Person>("GET", `/people/${secret.id}`)).data.name).toBe("Secret");
+    expect(await list()).toMatchObject({ total: 4 });
+
+    // Seen in a photo everyone can see, or brought back, they are there again.
+    const shared = (await faces(photos[0]!))[0]!;
+    await w.api("PUT", `/faces/${shared.id}`, { personId: secret.id });
+    expect((await news())[secret.id]).toBe("upsert");
+    await w.api("PUT", `/faces/${shared.id}`, { personId: ana!.id });
+    expect((await news())[secret.id]).toBe("delete");
+    await lock("timeline");
+    expect(await news()).toEqual({ [secret.id]: "upsert" });
+  });
+
+  it("deleting a photo for good takes its faces with it, and whoever was only there", async () => {
+    const { w, tenantId, libraryId, list, photos, faces } = await family(two);
+    const only = (await w.api<Person>("POST", `/libraries/${libraryId}/people`, { name: "Only here" })).data;
+    const face = (await faces(photos[5]!))[0]!;
+    await w.api("PUT", `/faces/${face.id}`, { personId: only.id });
+    expect((await list()).total).toBe(3);
+    const at = async (entity: string, after = 0) => (await w.api<PeopleChanges>("GET", `/libraries/${libraryId}/people:changes?entity=${entity}&after=${after}`)).data;
+    const [f, p] = [(await at("face")).cursor, (await at("person")).cursor];
+    for (const act of ["trash", "delete"]) expect((await w.api("POST", `/assets:${act}`, { assetIds: [photos[5]] })).data).toMatchObject({ changed: [photos[5]] });
+    const s = await w.index(tenantId);
+    // No cron has run.
+    expect(await s.select("photos_face", { asset_id: photos[5]! })).toEqual([]);
+    expect(await s.select("photos_face")).toHaveLength(8 - 1);
+    expect((await at("face", f)).changes).toMatchObject([{ id: face.id, op: "delete" }]);
+    expect((await at("person", p)).changes).toMatchObject([{ id: only.id, op: "delete" }]);
+    expect((await w.api("GET", `/people/${only.id}`)).status).toBe(404);
+    expect((await list()).people).toHaveLength(2);
+  });
+
   it("no faces are looked for in a library that did not ask", async () => {
     models.set("llm.test", chat());
     const w = aiWorld();
@@ -512,6 +617,38 @@ describe("in the Immich app", () => {
     expect(await search({ personIds: [a], ocr: "anything" })).toEqual([]);
   });
 
+  it("a locked photo's faces, and whoever is only in it, leave everyone else's phone and come back", async () => {
+    const { w, tenantId, libraryId, photos, faces } = await family(two);
+    await (await w.control(tenantId)).insert("photos_library_member", { library_id: libraryId, user_id: VIEWER, role: "viewer" });
+    const face = (await faces(photos[5]!))[0]!;
+    const secret = (await w.api<Person>("POST", `/libraries/${libraryId}/people`, { name: "Secret" })).data;
+    await w.api("PUT", `/faces/${face.id}`, { personId: secret.id });
+    const [P, F] = [toImmichId(secret.id), toImmichId(face.id)];
+    const mine = await w.phone();
+    const theirs = await w.phone({ actor: VIEWER, email: "them@example.com" });
+    /** What a phone is told since last time about that person and that face; it acks everything, as the app does. */
+    const news = async (phone: typeof mine, reset = false) => {
+      const text = (await phone("POST", "/sync/stream", { types: ["PeopleV1", "AssetFacesV3"], reset })).text;
+      const lines = text.trim().split("\n").map((l) => JSON.parse(l) as Line);
+      expect((await phone("POST", "/sync/ack", { acks: lines.map((l) => l.ack) })).status).toBe(204);
+      expect(lines.at(-1)!.type).toBe("SyncCompleteV1");
+      return lines.filter((l) => [l.data.id, l.data.personId, l.data.assetFaceId].some((id) => id === P || id === F)).map((l) => l.type).sort();
+    };
+    const [there, gone] = [["AssetFaceV3", "PersonV1"], ["AssetFaceDeleteV1", "PersonDeleteV1"]];
+    expect([await news(mine), await news(theirs)]).toEqual([there, there]);
+    const lock = (visibility: string) => w.api("POST", "/assets:update", { assetIds: [photos[5]], visibility });
+    await lock("locked");
+    expect([await news(mine), await news(theirs)]).toEqual([there, gone]);
+    expect([await news(mine), await news(theirs)]).toEqual([[], []]);
+    expect((await theirs("GET", `/people/${P}`)).status).toBe(404);
+    expect((await theirs<{ people: P[] }>("GET", "/people?withHidden=true")).json.people.map((p) => p.id)).not.toContain(P);
+    expect((await mine("GET", `/people/${P}`)).status).toBe(200);
+    // A phone that starts over is not told either.
+    expect(await news(theirs, true)).toEqual(gone);
+    await lock("timeline");
+    expect([await news(mine), await news(theirs)]).toEqual([there, there]);
+  });
+
   it("streams people and faces, then only what changed, and turns the People page on", async () => {
     const { w, tenantId, libraryId, list } = await family(two);
     const phone = await w.phone();
@@ -538,6 +675,7 @@ describe("in the Immich app", () => {
     expect(of("PersonV1", await stream(["PeopleV1"], true))).toHaveLength(1);
 
     expect((await phone("GET", "/server/features")).json).toMatchObject({ facialRecognition: true, smartSearch: false });
+    expect((await phone<{ people: { enabled: boolean } }>("GET", "/users/me/preferences")).json.people.enabled).toBe(true);
     // Someone who is not in the library gets none of it, and the rest of their app still works.
     await (await w.control(tenantId)).delete("photos_library_member", { library_id: libraryId, user_id: OWNER });
     expect((await stream(types)).map((l) => l.type)).toEqual(["SyncResetV1"]); // what the phone has is no longer theirs to see

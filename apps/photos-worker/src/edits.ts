@@ -123,7 +123,8 @@ export async function handleUpdate(request: Request, env: Env, org: string, acto
         stmts.push(s.updateStatement("photos_asset", { id: { in: clips } }, { visibility: b.visibility === "locked" ? "locked" : "hidden", updated_at: now }));
         changed.push(...(await s.select<{ id: string; library_id: string }>("photos_asset", { id: { in: clips } }, { columns: ["id", "library_id"] })));
       }
-      stmts.push(aiPeople(env, o.ctx).seenAgainStatement(showable.in, now));
+      const locking = touched.filter((r) => (r.visibility === "locked") !== (b.visibility === "locked"));
+      if (locking.length) stmts.push(...aiPeople(env, o.ctx).lockingStatements(locking.map((r) => r.id), now));
       for (const r of touched) month(r);
     }
   }

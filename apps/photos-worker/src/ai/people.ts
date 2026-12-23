@@ -21,7 +21,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 export function personWire(p: PersonRow): Person {
   return {
     id: p.id, libraryId: p.library_id, name: p.name, birthDate: p.birth_date, hidden: p.hidden === 1, favourite: p.favourite === 1, color: p.color,
-    coverFaceId: p.cover_face_id, photos: p.n, createdAt: iso(p.created_at), updatedAt: iso(p.updated_at),
+    coverFaceId: p.shown_cover, photos: p.n, createdAt: iso(p.created_at), updatedAt: iso(p.updated_at),
   };
 }
 
@@ -116,9 +116,10 @@ export async function peopleChanges(r: AiRequest): Promise<Response> {
   const after = number(q.get("after"), Number.MAX_SAFE_INTEGER, 0);
   const changes = await o.people.changes(libraryId, entity, after, limit);
   const ids = changes.filter((c) => c.op === "upsert").map((c) => c.entity_id);
+  // One that is not there now, for this person, is gone: also a face in someone else's photo that was locked away.
   const now: Record<string, Person | Face> =
-    entity === "person" ? Object.fromEntries((await o.people.peopleById(ids)).map((p) => [p.id, personWire(p)])) : Object.fromEntries((await o.people.facesById(ids, o.ctx.actorId)).map((f) => [f.id, faceWire(f)]));
-  return successResponse({ changes: changes.map((c) => ({ seq: c.seq, id: c.entity_id, op: c.op })), now, cursor: changes.at(-1)?.seq ?? after, more: changes.length === limit }, r.requestId);
+    entity === "person" ? Object.fromEntries((await o.people.peopleById(ids)).map((p) => [p.id, personWire(p)])) : Object.fromEntries((await o.people.facesById(ids)).map((f) => [f.id, faceWire(f)]));
+  return successResponse({ changes: changes.map((c) => ({ seq: c.seq, id: c.entity_id, op: now[c.entity_id] ? c.op : ("delete" as const) })), now, cursor: changes.at(-1)?.seq ?? after, more: changes.length === limit }, r.requestId);
 }
 
 /** GET, PATCH, DELETE …/people/{per} */

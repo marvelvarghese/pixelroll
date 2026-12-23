@@ -22,6 +22,6 @@ export { AssetQuery, SUGGEST } from "./asset-query.js";
 export type { AssetFilter, AssetPage, PlaceCount, SuggestField } from "./asset-query.js";
 export { nextTransfer } from "./transfers.js";
 export type { QueuedTransfer, TransferKind } from "./transfers.js";
-export { outdatedAssets } from "./outdated.js";
 export { AiPeople, aiPeople } from "./ai-people.js";
 export type { FaceRow, NewFace, PersonRow, WaitingFace } from "./ai-people.js";
+export { outdatedAssets } from "./outdated.js";

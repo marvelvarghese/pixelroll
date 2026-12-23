@@ -1,6 +1,6 @@
 import type { UploadedAsset } from "@saas/contracts/photos";
 import { isRawType, isVideoType, typeOf } from "@saas/media";
-import { editableAssets, newId, replicaChecksumKind } from "@saas/photos-db";
+import { aiPeople, aiResults, editableAssets, newId, replicaChecksumKind } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { change } from "./changes.js";
 import type { Env } from "./env.js";
@@ -41,7 +41,7 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   const [sha1, sha256] = await Promise.all([sha("SHA-1", bytes), sha("SHA-256", bytes)]);
   const same = await s.first<AssetRow>("photos_asset", { library_id: row.library_id, checksum_sha1: sha1 });
   if (same?.id === assetId) return successResponse({ asset: (await assetViews(s, [row], o.viewer))[0]!, duplicate: true } satisfies UploadedAsset, requestId);
-  const taken = () => errorResponse("conflict", "Another photo in this library is that same file", 409, requestId);
+  const taken = () => errorResponse("conflict", "This file could not be added to the library: it may be there already", 409, requestId);
   if (same) return taken();
 
   const now = Date.now();
@@ -73,6 +73,9 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
       ),
       s.upsertStatement("photos_job", ["asset_id", "kind"], { asset_id: assetId, kind: PIPELINE, library_id: row.library_id, state: "pending", attempts: 0, reason: null, updated_at: now }),
       ...fileDeletes(s, old, now),
+      // What models said about the old picture, and who was in it, is not true of the new one.
+      ...aiResults(env, ctx).forgetStatements([assetId]),
+      ...aiPeople(env, ctx).forgetStatements([{ id: assetId, library_id: row.library_id }], now),
       change(s, "asset", assetId, "upsert", now, row.library_id),
     ]);
   } catch (err) {

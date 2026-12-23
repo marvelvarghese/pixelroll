@@ -113,12 +113,12 @@ export async function handleCheck(request: Request, env: Env, org: string, lib: 
   const b = (await request.json().catch(() => null)) as { checksums?: unknown } | null;
   const sums = Array.isArray(b?.checksums) ? (b!.checksums as unknown[]).filter((x): x is string => typeof x === "string" && /^[0-9a-f]{40}$/.test(x)).slice(0, 1000) : [];
   if (sums.length === 0) return successResponse({ found: {} }, requestId);
-  const rows = await o.s.select<{ id: string; checksum_sha1: string; trashed_at: number | null }>(
+  const rows = await o.s.select<{ id: string; checksum_sha1: string; trashed_at: number | null; visibility: string; owner_id: string }>(
     "photos_asset",
     { library_id: lib, checksum_sha1: { in: sums } },
-    { columns: ["id", "checksum_sha1", "trashed_at"] },
+    { columns: ["id", "checksum_sha1", "trashed_at", "visibility", "owner_id"] },
   );
-  return successResponse({ found: Object.fromEntries(rows.map((r) => [r.checksum_sha1, { assetId: r.id, trashed: r.trashed_at !== null }])) }, requestId);
+  return successResponse({ found: Object.fromEntries(rows.filter((r) => r.visibility !== "locked" || r.owner_id === actorId).map((r) => [r.checksum_sha1, { assetId: r.id, trashed: r.trashed_at !== null }])) }, requestId);
 }
 
 export async function handleCursors(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
