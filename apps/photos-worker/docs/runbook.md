@@ -39,6 +39,10 @@ An icon is not a failure: `details.iconReason` on the asset says why there is no
 
 Merge a change under `apps/photos-worker/`; or the CI workflow's manual run with `component=photos-worker`.
 
+## Encrypted libraries are refused (`feature_off`)
+
+That is how it should be: nobody can make one until people from outside have reviewed the encryption, and the owner of PixelRoll has decided to offer it. `GET …/photos/tenants/current` says `encryptedLibraries: false`. To switch it on, set the var `ENCRYPTED_LIBRARIES` to `"true"` for that environment in `wrangler.template.jsonc` and merge it. Switching it off again stops new ones only; those there are go on working.
+
 ## Somebody cannot open their encrypted library
 
 With the recovery key they can, and set a new passphrase. Without the passphrase and the recovery key nobody can, and there is nothing in the database that would help. Say so.
