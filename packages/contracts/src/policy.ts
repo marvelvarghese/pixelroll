@@ -133,6 +133,12 @@ export interface AuthorizationContextRequest {
 
 export interface AuthorizationContextResponse {
   memberships: MembershipFact[];
+  /**
+   * Whether the subject is a member of the org at all. Having no role is not the
+   * same: someone whose role is being changed has none for a moment. Left out
+   * by a membership-worker from before this was asked.
+   */
+  member?: "active" | "removed" | "never";
 }
 
 export type { OrganizationRole, ProjectRole, TenancyRole, RoleScopeKind };
