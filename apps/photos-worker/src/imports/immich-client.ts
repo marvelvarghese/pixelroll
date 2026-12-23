@@ -124,17 +124,43 @@ export class ImmichClient {
     return this.json("/assets/statistics");
   }
 
-  /** A page of photos; what is locked or in the trash there is never among them. */
-  async search(what: { albumIds?: string[]; tagIds?: string[]; personIds?: string[]; withExif?: boolean }, page: number, size: number): Promise<{ items: ImmichAsset[]; next: number | null }> {
-    const r = await this.json<{ assets?: { items?: ImmichAsset[]; nextPage?: string | null } }>("/search/metadata", { ...what, page, size });
+  /** An asset as this code takes it to be, or null: what a server sends is not always what it should. */
+  static sound(a: unknown): ImmichAsset | null {
+    const x = a as Partial<Record<keyof ImmichAsset, unknown>> | null;
+    const text = (v: unknown): v is string => typeof v === "string";
+    if (!x || !text(x.id) || !UUID_RE.test(x.id) || !text(x.ownerId) || !text(x.originalFileName) || !text(x.visibility) || !text(x.checksum)) return null;
+    const e = (x.exifInfo && typeof x.exifInfo === "object" ? x.exifInfo : {}) as Record<string, unknown>;
+    const [size, lat, lon, rating] = [e.fileSizeInByte, e.latitude, e.longitude, e.rating];
+    const or = <T>(v: unknown, is: (v: unknown) => v is T): T | null => (is(v) ? v : null);
+    const number = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+    return {
+      id: x.id, ownerId: x.ownerId, type: String(x.type), originalFileName: x.originalFileName, originalMimeType: or(x.originalMimeType, text), fileCreatedAt: or(x.fileCreatedAt, text) ?? "", localDateTime: or(x.localDateTime, text) ?? "",
+      isFavorite: x.isFavorite === true, isTrashed: x.isTrashed === true, isOffline: x.isOffline === true, visibility: x.visibility, checksum: x.checksum, livePhotoVideoId: text(x.livePhotoVideoId) && UUID_RE.test(x.livePhotoVideoId) ? x.livePhotoVideoId : null,
+      exifInfo: { fileSizeInByte: number(size) && Number.isSafeInteger(size) && size >= 0 ? size : null, dateTimeOriginal: or(e.dateTimeOriginal, text), timeZone: or(e.timeZone, text), latitude: or(lat, number), longitude: or(lon, number), description: or(e.description, text), rating: or(rating, number) },
+    };
+  }
+
+  /**
+   * A page of photos; what is locked or in the trash there is never among them.
+   * `broken`: those the server says something unreadable about, by id where they have one.
+   */
+  async search(what: { albumIds?: string[]; tagIds?: string[]; personIds?: string[]; withExif?: boolean }, page: number, size: number): Promise<{ items: ImmichAsset[]; broken: (string | null)[]; next: number | null }> {
+    const r = await this.json<{ assets?: { items?: unknown; nextPage?: unknown } }>("/search/metadata", { ...what, page, size });
     const items = r?.assets?.items;
     if (!Array.isArray(items)) throw new SourceError("unsupported");
     const next = Number(r.assets!.nextPage);
-    return { items: items.filter((i) => typeof i?.id === "string" && UUID_RE.test(i.id)), next: next > page ? next : null };
+    const sound = items.map((i: unknown) => ImmichClient.sound(i));
+    const broken = items.filter((_i, n) => !sound[n]).map((i: unknown) => {
+      const id = (i as { id?: unknown } | null)?.id;
+      return typeof id === "string" && UUID_RE.test(id) ? id : null;
+    });
+    return { items: sound.filter((i) => i !== null), broken, next: next > page ? next : null };
   }
 
-  asset(id: string): Promise<ImmichAsset> {
-    return this.json(`/assets/${encodeURIComponent(id)}`);
+  async asset(id: string): Promise<ImmichAsset> {
+    const a = ImmichClient.sound(await this.json<unknown>(`/assets/${encodeURIComponent(id)}`));
+    if (!a) throw new SourceError("not_found");
+    return a;
   }
 
   /** Albums; `shared` for those of other people too, which older versions list only when asked. */
@@ -142,7 +168,7 @@ export class ImmichClient {
     const all = await this.json<ImmichAlbum[]>("/albums");
     const more = shared ? await this.json<ImmichAlbum[]>("/albums?shared=true") : [];
     if (!Array.isArray(all) || !Array.isArray(more)) throw new SourceError("unsupported");
-    return [...new Map([...all, ...more].filter((a) => typeof a?.id === "string" && UUID_RE.test(a.id)).map((a) => [a.id, a])).values()];
+    return [...new Map([...all, ...more].filter((a) => typeof a?.id === "string" && UUID_RE.test(a.id)).map((a) => [a.id, { ...a, albumName: typeof a.albumName === "string" ? a.albumName : "", description: typeof a.description === "string" ? a.description : "", albumUsers: Array.isArray(a.albumUsers) ? a.albumUsers : [] }])).values()];
   }
 
   async tags(): Promise<{ id: string; value: string }[]> {
@@ -153,7 +179,7 @@ export class ImmichClient {
   /** People with a name, as far as they are not hidden there. */
   async people(page: number): Promise<{ people: { id: string; name: string }[]; more: boolean }> {
     const r = await this.json<{ people?: { id: string; name: string | null; isHidden: boolean }[]; hasNextPage?: boolean }>(`/people?withHidden=false&size=500&page=${page}`);
-    return { people: (r?.people ?? []).filter((p) => typeof p?.id === "string" && UUID_RE.test(p.id) && p.name && !p.isHidden).map((p) => ({ id: p.id, name: p.name! })), more: r?.hasNextPage === true };
+    return { people: (r?.people ?? []).filter((p) => typeof p?.id === "string" && UUID_RE.test(p.id) && typeof p.name === "string" && p.name && !p.isHidden).map((p) => ({ id: p.id, name: p.name! })), more: r?.hasNextPage === true };
   }
 
   /** A file's bytes from `offset`, at most `length` of them. */

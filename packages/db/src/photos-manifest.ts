@@ -327,7 +327,7 @@ export const photosIndexManifest: MigrationManifest = {
       id: "photos_index_072_import_files",
       context: "photos",
       path: "photos-index/072_import_files/up.sql",
-      checksum: "6d908de72cb5576909776bae9ac36ef36ff6acdf85f4b453ecb25bc96da0f076",
+      checksum: "72417e1cfabf6fd451facc9b3f59f84f72fc8ad581c5075aab4c3c7a1c36b277",
       description: "The files listed in the archives of a Google Takeout, until its import is over",
     },
   ],

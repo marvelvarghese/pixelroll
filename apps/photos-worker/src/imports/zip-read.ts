@@ -75,6 +75,9 @@ export async function directoryOf(src: ByteSource): Promise<Directory> {
   return { from: start, to: start + size };
 }
 
+/** The method of an entry whose place or sizes cannot be true: `unpack` refuses it. */
+export const UNREADABLE = -1;
+
 /** The files listed from `at`, about a megabyte of list at a time; `next` is null at the end. */
 export async function entriesAt(src: ByteSource, dir: Directory, at: number): Promise<{ entries: Entry[]; next: number | null }> {
   const b = await src.read(at, Math.min(PIECE, dir.to - at));
@@ -87,6 +90,8 @@ export async function entriesAt(src: ByteSource, dir: Directory, at: number): Pr
     const end = i + 46 + name + extra + comment;
     if (end > b.length) break;
     let [packed, size, local] = [v.getUint32(i + 20, true), v.getUint32(i + 24, true), v.getUint32(i + 42, true)];
+    // One entry that cannot be true is that file's end, not the archive's.
+    let broken = false;
     // Numbers that do not fit are in an extra field, only those and in this order.
     for (let x = i + 46 + name; x + 4 <= i + 46 + name + extra; ) {
       const len = v.getUint16(x + 2, true);
@@ -94,9 +99,18 @@ export async function entriesAt(src: ByteSource, dir: Directory, at: number): Pr
         let y = x + 4;
         const take = (now: number) => {
           if (now !== MAX32) return now;
-          if (y + 8 > x + 4 + len || y + 8 > b.length) throw new DamagedError("a size is missing");
           y += 8;
-          return u64(v, y - 8);
+          if (y > x + 4 + len || y > end) {
+            broken = true;
+            return now;
+          }
+          try {
+            return u64(v, y - 8);
+          } catch (err) {
+            if (!(err instanceof DamagedError)) throw err;
+            broken = true;
+            return now;
+          }
         };
         size = take(size);
         packed = take(packed);
@@ -104,8 +118,8 @@ export async function entriesAt(src: ByteSource, dir: Directory, at: number): Pr
       }
       x += 4 + len;
     }
-    if (local + 30 + packed > dir.from) throw new DamagedError("a file is outside of it");
-    entries.push({ name: new TextDecoder().decode(b.subarray(i + 46, i + 46 + name)), method: v.getUint16(i + 10, true), crc: v.getUint32(i + 16, true), packed, size, at: local, encrypted: (v.getUint16(i + 8, true) & 1) === 1 });
+    if (local + 30 + packed > dir.from) broken = true;
+    entries.push({ name: new TextDecoder().decode(b.subarray(i + 46, i + 46 + name)), method: broken ? UNREADABLE : v.getUint16(i + 10, true), crc: v.getUint32(i + 16, true), packed, size, at: local, encrypted: (v.getUint16(i + 8, true) & 1) === 1 });
     i = end;
   }
   if (i === 0 && at < dir.to) throw new DamagedError("its list of files breaks off");
@@ -136,6 +150,15 @@ export function cut(skip: number, most: number, exact: boolean): TransformStream
   });
 }
 
+/**
+ * What an entry says of itself, before any room is made for it. Deflate makes a
+ * file that cannot be packed larger by five bytes in every 16 KB; more is a lie.
+ */
+function plausible(e: Entry): void {
+  if (e.encrypted || (e.method !== 0 && e.method !== 8)) throw new DamagedError("packed in a way that is not read");
+  if (e.method === 0 ? e.packed !== e.size : e.packed > e.size + Math.ceil(e.size / 1000) + 64) throw new DamagedError("a file has two sizes");
+}
+
 /** Room for a local header whose extra field is longer than the list's. */
 const SLACK = 4096;
 
@@ -144,8 +167,7 @@ const SLACK = 4096;
  * start each time, so it is better read to its end in one go.
  */
 export async function unpack(read: Range, archiveSize: number, e: Entry, offset = 0, length = e.size - offset): Promise<Bytes> {
-  if (e.encrypted || (e.method !== 0 && e.method !== 8)) throw new DamagedError("packed in a way that is not read");
-  if (e.method === 0 && e.packed !== e.size) throw new DamagedError("a file has two sizes");
+  plausible(e);
   const head = await collect(await read(e.at, 30), 30);
   const v = dv(head);
   if (head.length < 30 || v.getUint32(0, true) !== LOCAL) throw new DamagedError("a file is not where the list says");
@@ -160,6 +182,7 @@ export async function unpack(read: Range, archiveSize: number, e: Entry, offset 
 
 /** A small file whole, checked against the sum the list has. Two requests' worth in one. */
 export async function unpackSmall(read: Range, archiveSize: number, e: Entry, most: number, crc32: (b: Uint8Array) => number): Promise<Uint8Array> {
+  plausible(e);
   if (e.size > most) throw new DamagedError("too large for this");
   const from = e.at;
   const raw = await collect(await read(from, Math.min(archiveSize - from, 30 + SLACK + e.packed)), 30 + SLACK + e.packed);
