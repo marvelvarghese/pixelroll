@@ -2,7 +2,7 @@
 //   SCENE=demo PHOTOS=40, freshly started
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { API, AT, PHONE, act, chromium, open } from "./lib.mjs";
+import { API, AT, PHONE, act, chromium, faults, open, settle } from "./lib.mjs";
 
 const ORG = "org_588df0a755204f96a6bf0da326e9daa0";
 const call = async (method, path, body, who = "usr_owner") => {
@@ -197,4 +197,37 @@ test("when the API does not answer, the page says so and can be tried again", as
   await page.getByRole("button", { name: "Try again" }).click();
   await tiles(page).first().waitFor();
   await act("state");
+});
+
+test("a press on a photo counts also when its picture comes in between down and up", async () => {
+  const page = await open(browser);
+  let come;
+  const wait = new Promise((r) => (come = r));
+  await page.route(/\/thumbnail/, async (r) => (await wait, r.continue()));
+  await page.goto(`${AT}/photos`);
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
+  const photo = tiles(page).first();
+  await photo.waitFor();
+  assert.equal(await photo.locator("img").count(), 0);
+  const box = await photo.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  come();
+  await photo.locator("img").waitFor();
+  await page.mouse.up();
+  await page.getByRole("region", { name: "Chosen photos" }).getByText("1 photo").waitFor();
+  assert.deepEqual(page.problems, []);
+});
+
+test("a photo whose picture is still being made says so, to a screen reader too", async () => {
+  const page = await open(browser);
+  await page.route(/\/timeline\/buckets\/\d{4}-/, async (r) => {
+    const res = await r.fetch();
+    const j = await res.json();
+    return r.fulfill({ response: res, json: { ...j, data: j.data.map((a, i) => (i === 0 ? { ...a, thumbnail: "pending" } : a)) } });
+  });
+  await page.goto(`${AT}/photos`);
+  await page.getByRole("button", { name: /^Photo, .*, getting ready$/ }).first().waitFor();
+  await settle(page);
+  assert.deepEqual(await faults(page), []);
 });

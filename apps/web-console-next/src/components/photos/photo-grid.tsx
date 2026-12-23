@@ -373,10 +373,10 @@ const Tile = React.memo(function Tile({ orgId, asset, section, index, size, acti
         data-photo={asset?.id ?? ""}
         data-active={active}
         tabIndex={active ? 0 : -1}
-        aria-label={asset ? nameOf(asset) : broken ? "Could not load this photo" : "Loading"}
+        aria-label={asset ? `${nameOf(asset)}${asset.thumbnail === "pending" ? ", getting ready" : ""}` : broken ? "Could not load this photo" : "Loading"}
         aria-disabled={asset ? undefined : true}
         onClick={(e) => asset && press(asset, place, e, false)}
-        className="absolute inset-0 overflow-hidden rounded-sm bg-muted outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="absolute inset-0 overflow-hidden rounded-sm bg-muted outline-none [&>*]:pointer-events-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         {asset ? (
           asset.thumbnail === "pending" ? (
