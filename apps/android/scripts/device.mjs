@@ -143,6 +143,13 @@ const press = async (words) => { const [x, y] = await see(words); sh(`input tap 
 const SHOTS = process.env.SHOTS;
 const shot = async (name) => { await sleep(1500); if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); writeFileSync(join(SHOTS, `${name}.png`), execFileSync(ADB, ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 27 })); } };
 
+/** What the app and Android make of it: the run's end, and what would start it again. */
+const stands = () => {
+  const jobs = quiet(() => sh(`dumpsys jobscheduler ${APP}`));
+  const lines = jobs.split("\n").filter((l) => /JOB #|constraints:|Standby bucket|Run time:|Backoff|Num failures|Ready:|isCharging|Restricted|stopReason|STOP|START|Internal stop/i.test(l) && !/JOB #.*(?<!pixelroll.*)com\.android/.test(l));
+  return [quiet(() => ask("state")), `running ${running()}`, quiet(() => sh(`dumpsys connectivity | grep -E "NetworkAgentInfo|Active default" | head -5`)), quiet(() => sh(`am get-standby-bucket ${APP}`)), ...lines.slice(0, 120)].join("\n");
+};
+
 const out = {};
 try {
   await booted();
@@ -183,7 +190,7 @@ try {
       const want = await sum(createReadStream(file));
       say(`a video of ${SIZE} bytes`);
       const pending = async () => (await call(`/v1/organizations/${s.org}/photos/uploads`)).find((u) => u.sizeBytes === SIZE);
-      const held = async (share) => until(`${share * 100}% of it`, async () => { const u = await pending(); return u && u.receivedBytes >= SIZE * share && u; }, 3000, 1000);
+      const held = async (share) => until(`${share * 100}% of it`, async () => { const u = await pending(); return u && u.receivedBytes >= SIZE * share && u; }, 1200, 1000);
       put(file, "Beach.mp4");
       await close();
       const from = Date.now();
@@ -197,6 +204,8 @@ try {
       adb("reverse", "--remove-all");
       await sleep(30_000);
       reach();
+      await sleep(20_000);
+      if (args.includes("--talk")) say(stands());
       const before = await held(0.45);
       say("restart, at", before.receivedBytes);
       adb("reboot");
@@ -297,6 +306,7 @@ try {
   console.log(JSON.stringify({ device: sh("getprop ro.build.version.release") + " " + sh("getprop ro.product.cpu.abi"), ...out }));
 } catch (e) {
   console.error(e);
+  console.error(stands());
   console.error(quiet(() => adb("logcat", "-d", "-t", "200", "AndroidRuntime:E", "WM-WorkerWrapper:*", "*:S")));
   process.exitCode = 1;
 } finally {

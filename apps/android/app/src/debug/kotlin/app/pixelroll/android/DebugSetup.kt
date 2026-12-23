@@ -35,7 +35,7 @@ class DebugSetup : BroadcastReceiver() {
                         "folders ${p.folders.size}"
                     }
                     "sync" -> { runBlocking { Sync.run(app.api, app.prefs.org!!, app.db) }; "library ${app.db.counts(emptySet()).library}" }
-                    "state" -> app.db.counts(app.prefs.folders).let { "here ${it.onlyHere} library ${it.library} sending ${Backup.sending.value?.sent ?: -1} trouble ${app.prefs.trouble}" }
+                    "state" -> app.db.counts(app.prefs.folders).let { "here ${it.onlyHere} library ${it.library} sending ${Backup.sending.value?.sent ?: -1} trouble ${app.prefs.trouble}" + app.db.waiting() }
                     else -> "?"
                 }
             }.getOrElse { it.toString() }

@@ -50,8 +50,8 @@ class NewPhotosJob : JobService() {
         if (!app.prefs.backup) return false
         // The next call first: what is taken from here on belongs to it.
         NewPhotos.watch(this, again = true)
-        Backup.soon(app)
-        return false
+        Backup.soon(app) { jobFinished(params, false) }
+        return true
     }
     override fun onStopJob(params: JobParameters) = false
 }
@@ -61,8 +61,9 @@ class Restarted : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val app = App.of(context)
+        val waiting = goAsync()
         Backup.plan(app)
         // What was taken while nobody listened.
-        Backup.soon(app)
+        Backup.soon(app) { waiting.finish() }
     }
 }

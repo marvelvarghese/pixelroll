@@ -14,6 +14,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.pixelroll.android.App
@@ -159,7 +160,7 @@ object Backup {
     fun plan(app: App) {
         val w = WorkManager.getInstance(app)
         if (!app.prefs.backup || app.prefs.session == null) {
-            for (n in listOf(NOW, OFTEN, NIGHT)) w.cancelUniqueWork(n)
+            for (n in listOf(NOW, LATER, OFTEN, NIGHT)) w.cancelUniqueWork(n)
             NewPhotos.stop(app)
             return
         }
@@ -169,17 +170,33 @@ object Backup {
     }
 
     /** As soon as there is a network that may be used. */
-    fun soon(app: App) {
-        if (!app.prefs.backup || app.prefs.session == null) return
+    fun soon(app: App, then: Runnable = Runnable { }) {
+        if (!app.prefs.backup || app.prefs.session == null) return then.run()
         val run = OneTimeWorkRequestBuilder<Run>().setConstraints(network(app).build())
             // Sent in the first seconds, where Android has that to give; else as any other work.
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
-        WorkManager.getInstance(app).enqueueUniqueWork(NOW, ExistingWorkPolicy.APPEND_OR_REPLACE, run)
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS).build()
+        val w = WorkManager.getInstance(app)
+        val before = w.getWorkInfosForUniqueWork(NOW)
+        before.addListener({
+            // Behind a run that is under way. One that only waits for its next try gives way: a new photo is not to wait with it.
+            val busy = runCatching { before.get() }.getOrDefault(emptyList()).any { it.state == WorkInfo.State.RUNNING }
+            w.enqueueUniqueWork(NOW, if (busy) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE, run).result.addListener(then, Runnable::run)
+        }, Runnable::run)
+    }
+
+    /** What failed is due again at a time of its own, and nothing else wakes the app then. */
+    fun later(app: App) {
+        val at = app.db.nextTry(app.prefs.folders, System.currentTimeMillis()) ?: return
+        WorkManager.getInstance(app).enqueueUniqueWork(
+            LATER, ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<Run>().setConstraints(network(app).build()).setInitialDelay(at - System.currentTimeMillis() + 1000, TimeUnit.MILLISECONDS).build(),
+        )
     }
 
     private fun network(app: App) = Constraints.Builder().setRequiredNetworkType(if (app.prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
     private const val NOW = "backup"
+    private const val LATER = "backup-later"
     private const val OFTEN = "backup-often"
     private const val NIGHT = "backup-charging"
 }
@@ -189,7 +206,11 @@ class Run(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     override suspend fun doWork(): Result {
         val app = App.of(applicationContext)
         if (app.prefs.backup) NewPhotos.watch(app)
-        return if (Backup.run(app, asked = false) == Backup.End.WAIT) Result.retry() else Result.success()
+        val end = Backup.run(app, asked = false)
+        if (end == Backup.End.WAIT) return Result.retry()
+        // The last thing done: this run may itself be the one that is replaced.
+        if (end == Backup.End.DONE) Backup.later(app)
+        return Result.success()
     }
     // Asked for before Android 12, where work that is to start at once shows itself.
     override suspend fun getForegroundInfo() = Notes.foreground(applicationContext)

@@ -91,6 +91,13 @@ class Db(context: Context) : SQLiteOpenHelper(context, "photos", null, 1) {
             "SELECT * FROM local WHERE asset_id IS NULL AND folder_id IN ($marks) AND next_try <= $now AND size > $largerThan AND size <= $upTo ORDER BY tries > 0, taken DESC LIMIT 1", folders.toTypedArray(),
         ).use { if (it.moveToFirst()) it.local() else null }
     }
+    /** When the first of those that failed is due. */
+    fun nextTry(folders: Set<String>, now: Long): Long? {
+        if (folders.isEmpty()) return null
+        val marks = folders.joinToString(",") { "?" }
+        return readableDatabase.rawQuery("SELECT min(next_try) FROM local WHERE asset_id IS NULL AND folder_id IN ($marks) AND next_try > $now", folders.toTypedArray())
+            .use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+    }
     fun local(id: Long): Local? = readableDatabase.rawQuery("SELECT * FROM local WHERE id = ?", arrayOf(id.toString())).use { if (it.moveToFirst()) it.local() else null }
     fun localOf(assetId: String): Local? = readableDatabase.rawQuery("SELECT * FROM local WHERE asset_id = ? LIMIT 1", arrayOf(assetId)).use { if (it.moveToFirst()) it.local() else null }
 
@@ -103,6 +110,10 @@ class Db(context: Context) : SQLiteOpenHelper(context, "photos", null, 1) {
     fun failed(i: Local, why: String, nextTry: Long) {
         writableDatabase.execSQL("UPDATE local SET error = ?, tries = tries + 1, next_try = ? WHERE id = ?", arrayOf<Any>(why, nextTry, i.id))
         tell()
+    }
+    /** What did not go, why, and in how many seconds it is due. */
+    fun waiting(): String = readableDatabase.rawQuery("SELECT id, error, tries, next_try FROM local WHERE asset_id IS NULL LIMIT 20", null).use {
+        buildString { while (it.moveToNext()) append(", ${it.getLong(0)} ${it.getString(1)} tries ${it.getInt(2)} in ${(it.getLong(3) - System.currentTimeMillis()) / 1000}") }
     }
     fun gone(id: Long) { writableDatabase.execSQL("DELETE FROM local WHERE id = ?", arrayOf<Any>(id)); tell() }
     /** Someone asked for another try now. */
