@@ -27,7 +27,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
   - A HEIC motion photo was refused (9516): the picture was cut 8 bytes too late, with the head of the video's box still on it.
   - Seven RAW files from older cameras (Fujifilm SuperCCD, Nikon D1X) stated half their height.
   - A file whose picture could not be made lost its date, place and camera too. It now keeps them.
-  - A fragmented MP4 is refused every time, without a code. It plays from the original and is listed as a failed job; `assets:inspect` now says what the service said, to settle how it should be shown. The daily retry gives up on it after five tries.
+  - A fragmented MP4 is refused every time, without a code. It plays from the original, with an icon (see the known limits).
   - **Photos already stored** with these faults put themselves right: the 04:00 UTC cron runs every photo of the first pipeline, and every RAW read before 24 December 2026, through this one once, a hundred a day for each tenant (`renewOutdated`). Those that failed are among its usual retries.
 
 ## PXA2 as built
@@ -88,7 +88,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 ## Known limits
 - **A shared link does not fully hide when a photo was taken.** A photo's id is a ULID, which holds the time of its upload to the millisecond, and a phone that backs up by itself uploads soon after the photo is taken. Hiding details hides the stated date, the place and the camera, so the app and the docs must not promise that it hides "when". Ids without a time would be a change to every table, and are not planned.
 - **Video previews made before PXA2** were not checked for a place or a date of their own. On stage Media Transformations left none in, so they are not made again.
-- **A fragmented MP4 gets a failed job in place of an icon.** Media Transformations refuses it with 9412 in the text of its error and not as a code, so it is taken for a service that is down. It plays from the original.
+- **A fragmented MP4 gets an icon**, and plays from the original. Media Transformations refuses it, with its number in the text of the error and not as a code; only that text is taken for a refusal (`refusal` in `apps/photos-worker/src/derive.ts`), and any other is tried again.
 
 ## Open and unverified
 - **For the console (PXC):** the pages for albums, partners and links, and the public share page. PXA2's "in PixelRoll's web app" is proven through the API and the SDK until then. The page's address should carry the key after a `#`, so that it reaches no server log but ours.
