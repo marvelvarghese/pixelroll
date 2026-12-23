@@ -1,4 +1,4 @@
-import type { PhotoAsset, PhotoAssetDetail } from "@saas/contracts/photos";
+import type { PhotoAsset, PhotoAssetDetail, PhotoReplica } from "@saas/contracts/photos";
 import { isVideoType, offsetMinutes } from "@saas/media";
 import type { IndexScope, Viewer } from "@saas/photos-db";
 import { mediaOf, ofOldFile, type MediaRow } from "./media.js";
@@ -26,16 +26,19 @@ export function assetWire(r: AssetRow, copies: { verified: number; wanted: numbe
   };
 }
 
-/** An asset's camera, words and place. Its tags, folder and edits are for the people whose library it is in. */
+/** An asset's camera, words and place. Its tags, folder, edits and copies are for the people whose library it is in. */
 export async function detailOf(s: IndexScope, r: AssetRow, media: MediaRow | undefined, viewer: Viewer): Promise<PhotoAssetDetail["details"]> {
   const { gps, dateTimeOriginal, offsetTimeOriginal, ...exif } = (r.exif ? JSON.parse(r.exif) : {}) as Record<string, unknown> & { gps?: { alt?: number }; dateTimeOriginal?: string; offsetTimeOriginal?: string };
   const theirs = r.owner_id === viewer.userId || viewer.libraries.has(r.library_id);
   const at = { asset_id: r.id };
-  const [town, on, folder, edit] = await Promise.all([
+  const [town, on, folder, edit, copies] = await Promise.all([
     s.first<{ city: string; state: string | null; country: string }>("photos_asset_place", at),
     s.select<{ tag_id: string }>("photos_asset_tag", at, { columns: ["tag_id"] }),
     theirs ? s.first<{ folder: string }>("photos_asset_folder", at) : null,
     theirs ? s.first<{ edits: string }>("photos_asset_edit", at) : null,
+    theirs
+      ? s.select<{ connection_id: string; state: PhotoReplica["state"]; verified_at: number | null; size_bytes: number }>("photos_replica", { ...at, state: { not: "trashed" } }, { columns: ["connection_id", "state", "verified_at", "size_bytes"], orderBy: [["created_at", "asc"], ["id", "asc"]] })
+      : null,
   ]);
   const tags = on.length ? await s.select<{ id: string; name: string }>("photos_tag", { id: { in: on.map((t) => t.tag_id) }, owner_id: viewer.userId }, { columns: ["id", "name"], orderBy: [["name", "asc"]] }) : [];
   const edited = edit ? (JSON.parse(edit.edits) as Record<string, unknown>) : {};
@@ -50,6 +53,7 @@ export async function detailOf(s: IndexScope, r: AssetRow, media: MediaRow | und
     edited: Object.keys(edited).filter((k) => k !== "tz"),
     motionAssetId: media?.motion_asset_id ?? null,
     iconReason: media?.still === "icon" ? media.reason : null,
+    replicas: copies && copies.map((c) => ({ connectionId: c.connection_id, state: c.state, verifiedAt: c.verified_at === null ? null : iso(c.verified_at), sizeBytes: c.size_bytes })),
   };
 }
 
