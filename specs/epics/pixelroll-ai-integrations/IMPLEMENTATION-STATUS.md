@@ -9,7 +9,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXI2 — Smart search | ⏸ Paused by the owner (PXI-4, PXI-5, PXI-6) | |
 | PXI3 — OCR, captions and tags | ⚠️ Built; the check on a real model is the owner's (below) | this PR |
 | PXI4 — Faces and people | ⚠️ Built; the check with an ML server and a phone is the owner's (below) | this PR |
-| PXI5 — More providers and ask-your-photos | PXI-13 and PXI-14 are paused with smart search | |
+| PXI5 — More providers and ask-your-photos | ⚠️ PXI-11 and PXI-12 built, the checks with real keys are the owner's (below); PXI-13 and PXI-14 are paused with smart search | this PR |
 
 ## Paused
 Smart search was paused by the owner on 2026-12-22, and in-browser CLIP (PXI-13) and "ask your photos" (PXI-14) depend on it. The Cloudflare connection has no Vectorize permission, and nothing here uses Vectorize. `smartSearch` is `false` in the native API's type and in every virtual server's `server/features`. Of PXI-5, only the parts of the Workers AI and Immich ML providers that captions, OCR and faces need are built: no embedding task exists.
@@ -22,6 +22,8 @@ Smart search was paused by the owner on 2026-12-22, and in-browser CLIP (PXI-13)
 - **PXI-8, results per model.** `GET|DELETE …/libraries/{lib}/ai/results` lists each model's results and deletes one model's. `ai:reindex` with `missing` covers what the current models have not done.
 - **PXI-9, faces without Vectorize.** Each face is a row in the tenant's index shard: its box and its embedding as 8-bit numbers (about 700 bytes). `buffalo_l` and Immich's other face models work through `immich-ml`.
 - **PXI-10, people.** One `PeopleIndex` Durable Object per library holds its embeddings in memory (26 MB for 50,000 faces) and compares exactly: DBSCAN with Immich's own numbers, a distance of 0.5 and three faces. One comparison with 50,000 faces takes some 30 ms. That is the size it is built for; past 50,000 faces in a library, new faces still join people already known but do not start new ones. Native routes list, name, merge, hide and forget people and move single faces; the Immich app gets `/people`, `/faces`, `/search/person`, `personIds` in search, and the `PeopleV1` and `AssetFacesV3` streams.
+- **PXI-11, model APIs.** `openai`, `anthropic`, `openrouter` and `huggingface`, for captions and text. The probe also finds out how a model wants to be asked (with a schema, with less reasoning, or plainly) and keeps the first way it accepts.
+- **PXI-12, rented GPUs.** `runpod` (a serverless vLLM endpoint), `modal` (a deployed server behind a proxy token) and `vast-ai` (an instance's Cloudflare tunnel). A sleeping machine answers 503, 524 or a redirect, which counts as "not yet": it is rested and tried again, and no photo is given up on. For faces on a rented GPU, run Immich's ML server there and connect it as `immich-ml`.
 - **Fixed on the way.** `GET /assets/{id}` on a virtual server gave `duration` as text; the pinned v4 app reads milliseconds. Tests now check whole responses against Immich's schemas, not only their required fields.
 
 ## Verified
@@ -35,6 +37,12 @@ Each needs a model of the owner's. In the console open AI, connect it, choose it
 - **People in the pinned app.** With that server chosen for People and a few dozen photos of the same people uploaded, open the Immich app signed in to the virtual server: People shows them after the next sync.
 - **Workers AI.** A Cloudflare account ID and an API token with Workers AI Read and Workers AI Edit.
 - **An OpenAI-compatible server**, for example Ollama behind a tunnel, with a model that takes images.
+- **OpenAI, Anthropic, OpenRouter, Hugging Face.** An API key of each (Hugging Face: a fine-grained token with permission for Inference Providers) with some credit. Set a monthly limit when connecting.
+- **Runpod.** A serverless endpoint with the vLLM worker and a model that takes images: its endpoint ID and an API key.
+- **Modal.** A deployed vLLM server that is not `unauthenticated`: its address and a proxy token (`wk-…`, `ws-…`).
+- **Vast.ai.** An instance with vLLM: its `trycloudflare.com` address and its `WEB_PASSWORD` or `OPEN_BUTTON_TOKEN`.
+
+Not confirmed by any documentation we found, so worth a look when a key is there: that Hugging Face's router and Workers AI take pictures as data URLs (their schemas only say `url`), and what they answer to a bad token.
 
 ## Departures from the design
 - **No Vectorize and no clustering Workflow for faces.** The connection has no Vectorize permission, and exact comparison is enough for one library. A Durable Object keeps what a Workflow would have to read again at every step.
@@ -45,4 +53,5 @@ Each needs a model of the owner's. In the console open AI, connect it, choose it
 - `ai_connection` and `ai_route` are `photos_ai_connection` and `photos_library.ai_optin` in the photos control shard, not rows of the integrations context, which holds only the key: photos-worker is the only one to use them.
 - Results have their own table instead of `derivative` rows, whose `kind` check cannot be changed in SQLite and which has no place for text. Tags are kept with the caption that came with them.
 - The breaker is a smaller one than storage's ConnectionGovernor, because all of a tenant's calls already come from one object.
+- Vast.ai's own serverless proxy is not offered: its documentation says it refuses pictures. An address by number and port is refused too, because its certificate is self-signed.
 - A server without a sign-in can be connected, with a plain warning; the design's home agent route comes with PXG.
