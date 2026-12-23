@@ -4,8 +4,8 @@
 // a photo's files with a key that is open. No React.
 //
 // Keys are in the page's memory and nowhere else: closing the tab forgets them.
-// What stays in the browser is each library's `keyId`, which opens nothing, and the
-// names of those the person said are not encrypted. By the first a server that says a library is not encrypted any more, or gives out
+// What stays in the browser is each library's `keyId`, which opens nothing, and a
+// mark of the name of those the person said are not encrypted. By the first a server that says a library is not encrypted any more, or gives out
 // another key for it, is not believed without its owner.
 
 import { readMetadata, type MediaMetadata } from "@saas/media";
@@ -57,15 +57,29 @@ function knowsEncrypted(): boolean {
   readMarks();
   return [...page.keys()].some((k) => k.startsWith(ENCRYPTED));
 }
+/** Enough to tell one name from another, without leaving names in the browser for its next user. */
+function nameMark(name: string): string {
+  let [a, b] = [0xdeadbeef, 0x41c6ce57];
+  for (const c of name) {
+    a = Math.imul(a ^ c.codePointAt(0)!, 2654435761);
+    b = Math.imul(b ^ c.codePointAt(0)!, 1597334677);
+  }
+  return `n${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}`;
+}
+/** A library that is encrypted and one that is not are never to go by one name: nobody could tell which they add to. */
+export const sameNameEncrypted = (all: PhotosLibrary[] | undefined, name: string, self: { id?: string; encryption: unknown }): boolean =>
+  (all ?? []).some((l) => l.id !== self.id && l.name.trim().toLowerCase() === name.trim().toLowerCase() && Boolean(l.encryption || self.encryption));
+export const SAME_NAME = "Another library has that name, and one of the two is encrypted. Choose another, so that you can tell them apart.";
+
 /**
  * The server chooses libraries' ids and says their names, so it could show an
  * encrypted one as another that is not. Whoever has used an encrypted library here
  * is therefore asked once for each library that is not, and again when it goes by
  * another name, before anything goes there.
  */
-export const plainUnsaid = (libraryId: string, name: string): boolean => knowsEncrypted() && kept(PLAIN + libraryId) !== name;
+export const plainUnsaid = (libraryId: string, name: string): boolean => knowsEncrypted() && kept(PLAIN + libraryId) !== nameMark(name);
 /** The person knows that the library they see by this name is not encrypted. */
-export const sayPlain = (libraryId: string, name: string): void => keep(PLAIN + libraryId, name);
+export const sayPlain = (libraryId: string, name: string): void => keep(PLAIN + libraryId, nameMark(name));
 
 /** In a library this browser knows as encrypted, a photo that is not: the server can see it, and could have put it there. `lookingAt`: the library it is shown as part of, whatever it says itself. */
 export const isBare = (a: Pick<PhotoAsset, "libraryId" | "encrypted">, lookingAt: string | null = null): boolean => !a.encrypted && [a.libraryId, lookingAt].some((id) => id !== null && knownKey(id) !== null);

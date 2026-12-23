@@ -1,5 +1,5 @@
 import type { PolicyRule } from "@saas/contracts/placement";
-import { FIELDS, formOf, locksToAccept, newRule, PRESETS, presetRules, ruleText, rulesOf, serverProblems, warningText, type Field } from "@web-console-next/components/photos/policy";
+import { FIELDS, formOf, locksToAccept, locksWhere, newRule, PRESETS, presetRules, ruleText, rulesOf, serverProblems, warningText, type Field } from "@web-console-next/components/photos/policy";
 import { parsePolicy } from "../../../packages/placement/src/policy";
 
 const ulid = (n: number) => String(n).padStart(26, "0");
@@ -116,6 +116,12 @@ describe("locks and pieces", () => {
     expect(asked(was.rules, true)).toBe(1);
     expect(asked([other!, locked(30, "governance")])).toBe(0);
   });
+  it("are found where copies are about to move", () => {
+    const pools = [{ id: POOLS[0]!, connectionIds: ["a", "b"] }, { id: POOLS[1]!, connectionIds: ["c"] }];
+    const n = (at: { connection?: string; pool?: string }, mode: "compliance" | "governance" = "compliance") => locksWhere([{ rules: [locked(30, mode)] }], pools, at).length;
+    expect([n({}), n({ connection: "a" }), n({ connection: "c" }), n({ pool: POOLS[0]! }), n({ pool: POOLS[1]! }), n({}, "governance")]).toEqual([1, 1, 0, 1, 0, 0]);
+  });
+
   it("are said in the sentence", () => {
     const names = { pool: (id: string) => (id === POOLS[0] ? "Ours" : "Off site"), album: () => "", person: () => "" };
     expect(ruleText(locked(30), names)).toBe("Every photo: 1 copy in Ours. The copy in Ours is locked for 30 days, and nobody can take that back.");

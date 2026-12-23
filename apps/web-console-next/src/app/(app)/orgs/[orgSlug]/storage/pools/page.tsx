@@ -17,7 +17,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { HardLockDialog } from "@/components/photos/hard-lock-dialog";
+import { HardLockDialog, useMovedLocks } from "@/components/photos/hard-lock-dialog";
 import { Field, LoadError, Meter, Notice, PageHeader, SectionTabs } from "@/components/photos/page-parts";
 import { connectionStatus, photosErrorMessage, spaceOf } from "@/components/photos/photos";
 import { hardLocks, type HardLock } from "@/components/photos/policy";
@@ -40,12 +40,13 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
   const { busy, problem, setProblem, run } = useStorageAction(orgId);
   /** The pool being changed; "new" for one that is made. */
   const [editing, setEditing] = React.useState<StoragePool | "new" | null>(null);
-  const [asking, setAsking] = React.useState<{ what: "delete" | "rebalance"; pool: StoragePool } | null>(null);
+  const [asking, setAsking] = React.useState<{ what: "delete"; pool: StoragePool } | { what: "rebalance"; pool: StoragePool | null } | null>(null);
   /** The locks a changed pool brings to other storage, until a person has answered. */
   const [locking, setLocking] = React.useState<{ locks: HardLock[]; answer: (yes: boolean) => void } | null>(null);
   const cons = connections.data;
   const byId = new Map(cons?.map((c) => [c.id, c]));
   const names = { pool: (id: string) => pools.data?.find((p) => p.id === id)?.name ?? "a removed pool", connection: (id: string) => byId.get(id)?.label ?? "a removed connection" };
+  const movedLocks = useMovedLocks(orgId);
   const going = (p: StoragePool) => rebalances.data?.some((r) => r.state === "running" && r.poolId === p.id) ?? false;
 
   const save = async (f: PoolForm): Promise<boolean> => {
@@ -65,9 +66,14 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
       }
       setProblem(null);
       const locks = now.data.flatMap((p) => hardLocks(p.rules)).filter((x) => x.lock.pool === editing.id);
-      if (!(await new Promise<boolean>((answer) => setLocking({ locks, answer })))) return false;
-      r = await send(true);
+      // Gone meanwhile: there is nothing to say yes to.
+      if (locks.length === 0) r = await send(false);
+      else {
+        if (!(await new Promise<boolean>((answer) => setLocking({ locks, answer })))) return false;
+        r = await send(true);
+      }
     }
+    if (!r.ok && r.error.code === "policy_invalid") setProblem({ code: "policy_invalid", text: "A policy locks photos in this pool, and without that connection no bucket in it could. Keep one that was made with Object Lock, or change the policy first." });
     return r.ok;
   };
 
@@ -126,7 +132,10 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
         manage={manage}
         busy={busy}
         canStart={(cons?.length ?? 0) > 1}
-        onStart={() => run(() => client.storagePlacement.rebalance(orgId), "Rebalancing has started.")}
+        onStart={async () => {
+          if (movedLocks({})) setAsking({ what: "rebalance", pool: null });
+          else await run(() => client.storagePlacement.rebalance(orgId), "Rebalancing has started.");
+        }}
         onCancel={(r) => run(() => client.storagePlacement.cancelRebalance(orgId, r.id), "Stopped. Copies that had not begun to move stay where they are.")}
       />
 
@@ -144,17 +153,19 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
         <ConfirmDialog
           open
           onOpenChange={(open) => !open && setAsking(null)}
-          title={asking.what === "delete" ? "Delete this pool?" : "Rebalance this pool?"}
-          description={asking.what === "delete" ? "Its connections and the photos on them stay as they are. A pool that a policy uses cannot be deleted." : `Copies move until they lie as “${STRATEGIES[asking.pool.strategy].label}” would put them now. Each is checked in its new place before the old file is deleted. It uses traffic, and you can stop it.`}
-          resourceName={asking.pool.name}
+          title={asking.what === "delete" ? "Delete this pool?" : asking.pool ? "Rebalance this pool?" : "Rebalance all storage?"}
+          description={asking.what === "delete" ? "Its connections and the photos on them stay as they are. A pool that a policy uses cannot be deleted." : `Copies move until they lie ${asking.pool ? `as “${STRATEGIES[asking.pool.strategy].label}” would put them now` : "where your policies want them"}. Each is checked in its new place before the old file is deleted. It uses traffic, and you can stop it.`}
+          resourceName={asking.pool?.name}
           confirmLabel={asking.what === "delete" ? "Delete" : "Rebalance"}
           destructive={asking.what === "delete"}
           onConfirm={async () => {
             const { what, pool } = asking;
-            if (what === "delete") await run(() => client.storagePlacement.deletePool(orgId, pool.id), `${pool.name} was deleted.`);
-            else await run(() => client.storagePlacement.rebalance(orgId, { poolId: pool.id }), "Rebalancing has started.");
+            if (what === "delete") await run(() => client.storagePlacement.deletePool(orgId, asking.pool.id), `${asking.pool.name} was deleted.`);
+            else await run(() => client.storagePlacement.rebalance(orgId, pool ? { poolId: pool.id } : {}), "Rebalancing has started.");
           }}
-        />
+        >
+          {asking.what === "rebalance" && movedLocks(asking.pool ? { pool: asking.pool.id } : {})}
+        </ConfirmDialog>
       )}
     </div>
   );

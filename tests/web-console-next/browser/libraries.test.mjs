@@ -261,5 +261,22 @@ test("the ways around a policy that bring photos to such a lock ask too", async 
   await edit.getByRole("button", { name: "Save" }).click();
   await edit.waitFor({ state: "detached" });
   assert.deepEqual([(await pool()).name, (await pool()).connectionIds.includes(out)], ["Renamed", false]);
+
+  // Emptying a connection makes its copies anew elsewhere, and locks those.
+  await send("PATCH", `/storage/pools/${was.id}`, { connectionIds: was.connectionIds, acceptCompliance: true });
+  const full = (await api("/storage/connections")).find((c) => c.label === "Backblaze");
+  await page.goto(`${AT}/storage/${full.id}`);
+  await page.getByRole("button", { name: "Empty it" }).click();
+  await page.getByRole("dialog").getByText(/locked again in its new place, for up to 2 days/).waitFor();
+  await settle(page);
+  assert.deepEqual(await faults(page), []);
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  // Whoever makes a library while such a policy is everybody's is told.
+  await send("PATCH", `/storage/policies/${locked.id}`, { isDefault: true, acceptCompliance: true });
+  await page.goto(`${AT}/libraries/new`);
+  await page.getByText("Its photos will be locked").waitFor();
+  await settle(page);
+  assert.deepEqual(await faults(page), []);
   assert.deepEqual(page.problems, []);
 });

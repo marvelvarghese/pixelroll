@@ -1,5 +1,5 @@
 import { encryptFile, newFileId, newLibraryKey, openMetadata, PixelRoll, type LibraryKey } from "@saas/sdk";
-import { aboutFile, asPicture, gateOf, isBare, knownKey, LockedError, offersEncryption, openFile, plainUnsaid, readMarks, rememberKey, safeType, sayPlain, tooLargeToEncrypt } from "@web-console-next/components/photos/encryption";
+import { aboutFile, asPicture, gateOf, isBare, knownKey, LockedError, offersEncryption, openFile, plainUnsaid, readMarks, rememberKey, safeType, sameNameEncrypted, sayPlain, tooLargeToEncrypt } from "@web-console-next/components/photos/encryption";
 import { sendWith } from "@web-console-next/components/photos/send-file";
 import { CANCELLED, type Progress, type Target } from "@web-console-next/components/photos/upload-queue";
 
@@ -120,6 +120,11 @@ describe("sending to a library", () => {
       expect(w.asked).toEqual([]);
     }
   });
+  test("an encrypted library and another never go by one name", () => {
+    const all = [{ id: "a", name: "Photos", encryption: null }, { id: "b", name: "Papers", encryption: { keyId: "0" } }] as never;
+    const clash = (name: string, encrypted: boolean, id?: string) => sameNameEncrypted(all, name, { ...(id ? { id } : {}), encryption: encrypted ? {} : null });
+    expect([clash(" photos", true), clash("Papers", false), clash("Photos", false), clash("Papers", true, "b"), clash("Other", true)]).toEqual([true, true, false, false, false]);
+  });
   test("what is known of a library outlives the browser's storage, and one that is not encrypted is asked about by its name", () => {
     const store = new Map<string, string>();
     const real = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -137,6 +142,7 @@ describe("sending to a library", () => {
       expect([isBare({ libraryId: "lib_mine" }), isBare({ libraryId: "lib_new" }), isBare({ libraryId: "lib_new" }, "lib_mine")]).toEqual([true, false, true]);
       expect(plainUnsaid("lib_new", "Home")).toBe(true);
       sayPlain("lib_new", "Home");
+      expect([...store.values()].join()).not.toContain("Home");
       expect([plainUnsaid("lib_new", "Home"), plainUnsaid("lib_new", "Family (encrypted)"), plainUnsaid("lib_other", "Home")]).toEqual([false, true, true]);
       rememberKey("lib_mine", null);
       expect(plainUnsaid("lib_other", "Home")).toBe(false);

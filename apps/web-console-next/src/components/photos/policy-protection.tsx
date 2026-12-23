@@ -38,6 +38,7 @@ export function RuleProtection({ rule, i, pools, wrong, onChange }: { rule: Rule
             </div>
             <ChoiceCards legend="Who can take the lock off" name={`${id}-lock-mode`} value={lock.mode} onChange={(mode) => onChange({ lock: { ...lock, mode } })} choices={MODES} />
             <p className="text-sm text-muted-foreground">Until the days are over the copy takes up space that has to be paid for, also when you delete the photo or stop using PixelRoll. Photos you have already are locked too.</p>
+            {lock.mode === "compliance" && <p className="text-sm text-muted-foreground">So are photos that fit the rule later, and nobody is asked then: those put in an album it names, marked as a favourite, or old enough with time. While this policy is used for every library, it also holds for libraries made later.</p>}
           </div>
         )}
       </Option>

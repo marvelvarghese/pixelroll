@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SAME_NAME, sameNameEncrypted } from "@/components/photos/encryption";
 import { EncryptionCard } from "@/components/photos/encryption-card";
 import { LibraryDownload } from "@/components/photos/library-download";
 import { LibraryPeopleCard } from "@/components/photos/library-people-card";
@@ -52,6 +53,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
   const mine = library.role === "owner";
   const { busy, problem, setProblem, run } = useStorageAction(orgId);
   const policies = usePolicies(orgId);
+  const tenant = useTenant(orgId);
   const names = usePolicyNames(orgId);
   /** The policy that was chosen, while its locks are asked about. */
   const [locking, setLocking] = React.useState<{ policyId: string | null; locks: ReturnType<typeof hardLocks> } | null>(null);
@@ -67,13 +69,16 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
     return null;
   };
   /** The server says when a policy brings a lock nobody can take off: then the person is asked, and it is sent again with their yes. */
-  const follow = async (policyId: string | null, accepted = false) => {
+  const follow = async (policyId: string | null, accepted = false, again = false) => {
     const code = await change({ policyId, ...(accepted ? { acceptCompliance: true } : {}) }, "Saved. Its photos are looked at again.");
-    if (code !== "confirmation_required" || accepted) return;
+    if (code !== "confirmation_required" || accepted || again) return;
     const now = await wrap(() => client.storagePlacement.policies(orgId));
     if (!now.ok) return setProblem({ code: now.error.code, text: photosErrorMessage(now.error.code, "The policies could not be read. Try again in a moment.") });
     setProblem(null);
-    setLocking({ policyId, locks: hardLocks(now.data.find((p) => (policyId ? p.id === policyId : p.isDefault))?.rules ?? []) });
+    const locks = hardLocks(now.data.find((p) => (policyId ? p.id === policyId : p.isDefault))?.rules ?? []);
+    // Gone meanwhile: there is nothing to say yes to.
+    if (locks.length === 0) return follow(policyId, false, true);
+    setLocking({ policyId, locks });
   };
   const uses = ai.data?.optedIn ? Object.values(ai.data.routes).filter((r) => r && r.length > 0).length : 0;
 
@@ -95,6 +100,7 @@ function Page({ orgId, slug, library }: { orgId: string; slug: string; library: 
                   className="space-y-4"
                   onSubmit={(e) => {
                     e.preventDefault();
+                    if (sameNameEncrypted(tenant.data?.libraries, name, library)) return setProblem({ code: "", text: SAME_NAME });
                     if (name.trim() && name.trim() !== library.name) void change({ name: name.trim() }, "Saved.");
                   }}
                 >

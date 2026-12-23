@@ -211,6 +211,10 @@ export const hardLocks = (rules: PolicyRule[]): HardLock[] => rules.filter((r): 
 export const locksToAccept = (now: { rules: PolicyRule[]; isDefault: boolean }, before: { rules: PolicyRule[]; isDefault: boolean } | null): HardLock[] =>
   before && before.isDefault === now.isDefault && sameRules(now.rules, before.rules) ? [] : hardLocks(now.rules);
 
+/** Of those, the ones whose copies are where something is about to move: on a connection, in a pool, or anywhere. */
+export const locksWhere = (policies: { rules: PolicyRule[] }[], pools: Pick<StoragePool, "id" | "connectionIds">[], at: { connection?: string; pool?: string }): HardLock[] =>
+  policies.flatMap((p) => hardLocks(p.rules)).filter((r) => (at.pool === undefined || r.lock.pool === at.pool) && (at.connection === undefined || pools.some((p) => p.id === r.lock.pool && p.connectionIds.includes(at.connection!))));
+
 export interface Preset {
   id: "one" | "two" | "three";
   label: string;

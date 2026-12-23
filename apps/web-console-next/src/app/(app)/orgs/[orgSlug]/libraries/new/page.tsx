@@ -16,8 +16,10 @@ import { WhatIsKnown } from "@/components/photos/encryption-card";
 import { ChoiceCards, Field, Notice, PageHeader } from "@/components/photos/page-parts";
 import { photosErrorMessage } from "@/components/photos/photos";
 import { saveBlob } from "@/components/photos/save-file";
-import { offersEncryption, sayPlain } from "@/components/photos/encryption";
-import { photosKeys, useTenant } from "@/components/photos/storage-data";
+import { offersEncryption, SAME_NAME, sameNameEncrypted, sayPlain } from "@/components/photos/encryption";
+import { hardLocks, ruleText } from "@/components/photos/policy";
+import { usePolicyNames } from "@/components/photos/policy-names";
+import { photosKeys, usePolicies, useTenant } from "@/components/photos/storage-data";
 import { encryptionProblem, usePassphrase } from "@/components/photos/unlock";
 import { useVault } from "@/components/photos/vault";
 import { wrap } from "@/lib/api";
@@ -50,8 +52,11 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
   const qc = useQueryClient();
   const vault = useVault();
   const passphrase = usePassphrase();
+  const tenant = useTenant(orgId);
+  const lasting = hardLocks(usePolicies(orgId).data?.find((p) => p.isDefault)?.rules ?? []);
+  const names = usePolicyNames(orgId);
   // Off until the server says that this PixelRoll offers it; it refuses otherwise too.
-  const offered = offersEncryption(useTenant(orgId).data);
+  const offered = offersEncryption(tenant.data);
   const [name, setName] = React.useState("");
   const [noName, setNoName] = React.useState(false);
   const [kind, setKind] = React.useState<Kind>("plain");
@@ -106,6 +111,8 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
     setNoName(!name.trim());
     const secret = kind === "encrypted" ? passphrase.read() : "";
     if (!name.trim() || secret === null) return;
+    if (sameNameEncrypted(tenant.data?.libraries, name, { encryption: kind === "encrypted" })) return setProblem(SAME_NAME);
+    setProblem(null);
     setBusy(true);
     if (kind === "plain") {
       const library = await create(null);
@@ -190,7 +197,7 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
             <Button type="submit" loading={busy} disabled={!understood || !typed.trim()}>
               Make the library
             </Button>
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => (setTyped(""), setChecking(false))}>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => (setTyped(""), setPasted(false), setChecking(false))}>
               Show the key again
             </Button>
           </div>
@@ -223,6 +230,11 @@ function NewLibrary({ orgId, slug }: { orgId: string; slug: string }) {
           {passphrase.fields}
           <WhatIsKnown />
         </>
+      )}
+      {lasting.length > 0 && (
+        <Notice tone="warning" title="Its photos will be locked">
+          {lasting.map((r) => ruleText(r, names)).join(" ")} That is this workspace’s policy, also for a new library. You can choose another one on the library’s page before you add photos.
+        </Notice>
       )}
       {problem && <Notice tone="error">{problem}</Notice>}
       <Button type="submit" loading={busy}>
