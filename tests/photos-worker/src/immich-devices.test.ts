@@ -1,7 +1,8 @@
 import { IMMICH_OPERATIONS } from "@saas/contracts/immich-operations";
+import { route as gateway } from "@immich-gateway-worker/router";
 import { served } from "@immich-gateway-worker/immich/surface";
-import { ANN, BEN, immichWorld, OWNER, uuidOf } from "./immich-world";
-import { pass, restoreGlobals } from "./hub-world";
+import { ANN, BEN, emailOf, immichWorld, OWNER, uuidOf } from "./immich-world";
+import { ORG, OTHER_ORG, pass, restoreGlobals } from "./hub-world";
 
 // PXK-2: pausing, deleting, ending a device, and API keys, each at once.
 
@@ -201,5 +202,52 @@ describe("every operation served", () => {
       const [method, path] = name.split(" ") as [string, string];
       expect({ name, status: (await w.app("home", ann, path.replace(/\{[^}]+\}/g, "x"), { method, ...(method === "GET" ? {} : { body: {} }) })).status }).toEqual({ name, status: 403 });
     }
+  });
+});
+
+describe("someone who leaves the workspace", () => {
+  const ORG_PATH = (org: string, user: string) => `/v1/internal/organizations/${org}/members/${user}:ended`;
+  const call = (w: Awaited<ReturnType<typeof home>>, user: string, over: { host?: string; headers?: Record<string, string>; method?: string; org?: string } = {}) =>
+    gateway(new Request(`https://${over.host ?? "immich-gateway.internal"}${ORG_PATH(over.org ?? ORG, user)}`, { method: over.method ?? "POST", headers: over.headers ?? { "x-internal-actor": "membership-worker", "x-request-id": "req_1" } }), w.env as never);
+
+  it("comes back to nothing they had: no device, password, key, or place on a server for chosen people", async () => {
+    const w = await home();
+    const chosen = await w.createServer("chosen", { access: "members", members: [{ userId: ANN, role: "user" }] });
+    const ann = await w.signIn(ANN, w.server, "home");
+    const there = await w.signIn(ANN, chosen, "chosen");
+    const password = await w.passwordFor(ANN, w.server.id);
+    const key = (await w.app<Key>("home", ann, "/api-keys", { method: "POST", body: { permissions: ["all"] } })).body.secret;
+    const photo = await w.backUp("home", ann);
+    await w.app("home", ann, "/sync/stream", { method: "POST", body: { types: ["AssetsV2"] } });
+    const works = async () => [
+      (await w.app("home", ann, "/users/me")).status, (await w.app("chosen", there, "/users/me")).status, (await w.app("home", null, "/users/me", { headers: { "x-api-key": key } })).status,
+      (await w.app("home", null, "/auth/login", { method: "POST", body: { email: emailOf(ANN), password } })).status,
+    ];
+    expect(await works()).toEqual([200, 200, 200, 201]);
+    const role = w.roles.get(ANN)!;
+    w.roles.delete(ANN);
+    expect(await works()).toEqual([401, 401, 401, 401]);
+    // Without the call, all of it would work again.
+    const done = await call(w, ANN);
+    expect([done.status, ((await done.json()) as { data: object }).data]).toEqual([200, { sessions: 3, appPasswords: expect.any(Number), apiKeys: 1, servers: 1 }]);
+    w.roles.set(ANN, role);
+    expect(await works()).toEqual([401, 401, 401, 401]);
+    for (const t of ["immich_session", "immich_session_device", "immich_sync_ack", "immich_api_key", "immich_app_password", "immich_oauth_code", "immich_server_member"]) {
+      expect([t, (await w.control.prepare(`SELECT count(*) AS n FROM ${t} WHERE user_id = ?`).bind(ANN).first<{ n: number }>())!.n]).toEqual([t, 0]);
+    }
+    // Again, it does no harm; nobody else lost anything, and she signs in anew to her own photos.
+    expect((await call(w, ANN)).status).toBe(200);
+    expect((await w.app("home", w.owner, "/users/me")).status).toBe(200);
+    expect((await w.app("home", await w.signIn(ANN, w.server, "home"), `/assets/${photo}`)).status).toBe(200);
+    expect((await w.platform(ANN, `/${chosen.id}/app-passwords`, "POST", {})).status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("is membership-worker's to say, over its binding, of its own workspace", async () => {
+    const w = await home();
+    const from = { "x-internal-actor": "membership-worker" };
+    for (const over of [{ host: "gw.test" }, { headers: {} }, { headers: { "x-internal-actor": "api-edge" } }, { headers: { ...from, "x-actor-subject-id": OWNER } }]) expect([over, (await call(w, OWNER, over)).status]).toEqual([over, 404]);
+    expect((await call(w, OWNER, { method: "GET", headers: from })).status).toBe(405);
+    expect((await call(w, OWNER, { org: OTHER_ORG })).status).toBe(200); // Photos is not set up there: nothing to end
+    expect((await w.app("home", w.owner, "/users/me")).status).toBe(200);
   });
 });
