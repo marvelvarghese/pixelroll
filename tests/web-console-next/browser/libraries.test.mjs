@@ -31,7 +31,7 @@ test("a policy built in the form is the same JSON through the API, and in the fo
   await page.getByLabel("Rule 2, number of copies 1").fill("0");
   await page.getByRole("button", { name: "Save" }).click();
   await page.getByText("1 to 10.").waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Rule 2, number of copies 1");
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Rule 2, number of copies 1");
   await page.getByLabel("Rule 2, number of copies 1").fill("3");
   await page.getByRole("button", { name: "Move rule 2 up" }).click();
   await page.getByLabel("Name").fill("Safe & sound");

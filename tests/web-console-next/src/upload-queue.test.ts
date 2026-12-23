@@ -1,0 +1,97 @@
+import { UploadQueue, type Sent, type Target, type UploadItem } from "@web-console-next/components/photos/upload-queue";
+
+const TO: Target = { orgId: "org_1", libraryId: "lib_1" };
+const file = (name: string, size = 100) => ({ name, size, lastModified: 0 }) as File;
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+function world(atOnce = 2) {
+  const going = new Map<string, { ok: (s?: Partial<Sent["asset"]> & { duplicate?: boolean }) => void; fail: (code?: string) => void; tell: (n: number, checking?: boolean) => void; signal: AbortSignal }>();
+  const arrived: string[] = [];
+  const o = { broken: false };
+  const queue = new UploadQueue({
+    atOnce,
+    arrived: async (i: UploadItem) => {
+      if (o.broken) throw Object.assign(new Error("no"), { code: "not_found" });
+      arrived.push(i.file.name);
+    },
+    send: (f, _t, how) =>
+      new Promise((resolve, reject) => {
+        going.set(f.name, {
+          ok: ({ duplicate = false, ...asset } = {}) => resolve({ asset: { id: `ast_${f.name}`, trashedAt: null, ...asset } as Sent["asset"], duplicate }),
+          fail: (code) => reject(code ? Object.assign(new Error(code), { code }) : new Error("cut off")),
+          tell: (n, checking = false) => how.onProgress(n, checking),
+          signal: how.signal,
+        });
+        how.signal.addEventListener("abort", () => reject(how.signal.reason));
+      }),
+  });
+  const states = () => queue.items().map((i) => `${i.file.name} ${i.state}`);
+  return { queue, going, arrived, states, o };
+}
+
+test("so many at once, the rest in their turn, and each ends as what it was", async () => {
+  const w = world();
+  w.queue.add(["a", "b", "c", "d"].map((n) => file(n)), TO);
+  expect(w.states()).toEqual(["a sending", "b sending", "c waiting", "d waiting"]);
+  w.going.get("a")!.ok();
+  await tick();
+  expect([...w.going.keys()]).toEqual(["a", "b", "c"]);
+  w.going.get("b")!.ok({ duplicate: true });
+  w.going.get("c")!.ok({ duplicate: true, trashedAt: "2024-01-01T00:00:00.000Z" });
+  await tick();
+  w.going.get("d")!.fail();
+  await tick();
+  expect(w.states()).toEqual(["a added", "b already", "c trashed", "d failed"]);
+  expect(w.arrived).toEqual(["a", "b"]);
+  expect(w.queue.busy()).toBe(false);
+  w.queue.restored(["ast_c"]);
+  expect(w.states()[2]).toBe("c already");
+  expect(w.arrived).toEqual(["a", "b", "c"]);
+});
+
+test("what would stop every file stops them all at once, and all are tried again", async () => {
+  const w = world(1);
+  w.queue.add([file("a"), file("b"), file("c")], TO);
+  w.going.get("a")!.fail("no_connections");
+  await tick();
+  expect(w.states()).toEqual(["a failed", "b failed", "c failed"]);
+  expect(w.going.size).toBe(1);
+  w.queue.retry();
+  expect(w.states()).toEqual(["a sending", "b waiting", "c waiting"]);
+  w.going.get("a")!.fail("unsupported_media_type");
+  await tick();
+  expect(w.states()).toEqual(["a failed", "b sending", "c waiting"]);
+});
+
+test("one that did not get into its album has failed, and is tried again", async () => {
+  const w = world();
+  w.o.broken = true;
+  w.queue.add([file("a")], { ...TO, albumId: "alb_1" });
+  w.going.get("a")!.ok();
+  await tick();
+  expect(w.states()).toEqual(["a failed"]);
+  w.o.broken = false;
+  w.queue.retry();
+  w.going.get("a")!.ok({ duplicate: true });
+  await tick();
+  expect(w.states()).toEqual(["a already"]);
+});
+
+test("cancelled is cancelled, whatever comes of it, and the numbers leave it out", async () => {
+  const w = world();
+  w.queue.add([file("a", 1000), file("b", 1000), file("c", 1000)], TO);
+  w.going.get("a")!.tell(1000);
+  const [a, b] = w.queue.items();
+  w.queue.cancel(a!.id);
+  expect(w.going.get("a")!.signal.aborted).toBe(true);
+  w.going.get("a")!.tell(500);
+  await tick();
+  expect(w.states()).toEqual(["a cancelled", "b sending", "c sending"]);
+  expect(w.queue.totals()).toMatchObject({ files: 2, bytes: 2000, sent: 0 });
+  w.queue.cancel();
+  await tick();
+  expect(w.states()).toEqual(["a cancelled", "b cancelled", "c cancelled"]);
+  expect(b!.id).not.toBe(a!.id);
+  w.queue.add([file("d")], TO);
+  expect(w.states()).toEqual(["d sending"]);
+});

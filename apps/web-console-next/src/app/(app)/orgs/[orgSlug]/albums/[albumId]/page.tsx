@@ -19,7 +19,8 @@ import { GridSkeleton, PhotosView } from "@/components/photos/photos-view";
 import { saveBlob } from "@/components/photos/save-file";
 import { spanOf } from "@/components/photos/sharing";
 import { plural } from "@/components/photos/storage";
-import { photosKeys, usePhotosQuery } from "@/components/photos/storage-data";
+import { photosKeys, usePhotosQuery, useTenant } from "@/components/photos/storage-data";
+import { useUpload } from "@/components/photos/uploads";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -58,6 +59,8 @@ function Shown({ orgId, slug, album }: { orgId: string; slug: string; album: Pho
     count.current = album.assetCount;
   }, [album.assetCount, source]);
 
+  const own = useTenant(orgId).data?.libraries.find((l) => l.role === "owner");
+  const upload = useUpload({ target: own ? { orgId, libraryId: own.id, albumId: id } : null, onArrive: () => void source.reload() });
   const albums = useAlbumActs(orgId, slug);
   const again = () => void qc.invalidateQueries({ queryKey: [...photosKeys.all(orgId), "library", "albums"] });
   const attempt = async (work: () => Promise<unknown>, done: string | null) => {
@@ -121,10 +124,11 @@ function Shown({ orgId, slug, album }: { orgId: string; slug: string; album: Pho
         }
       >
         {role === "owner" && (
-          <Button onClick={() => setOpen("share")}>
+          <Button variant="outline" onClick={() => setOpen("share")}>
             <Share2 aria-hidden /> Share
           </Button>
         )}
+        {role !== "viewer" && upload.button}
         {album.assetCount > 0 && (
           <Button variant="outline" loading={busy !== null} onClick={() => void download()}>
             {busy === null && <Download aria-hidden />} {busy ?? "Download"}
@@ -161,7 +165,7 @@ function Shown({ orgId, slug, album }: { orgId: string; slug: string; album: Pho
         mayTakeOut={role !== "viewer"}
         mayCover={role === "owner"}
         side={(a) => <AlbumTalk orgId={orgId} album={album} assetId={a.id} people={people} className="mb-6 border-b pb-6" />}
-        empty={<EmptyState icon={Images} title="Nothing in this album yet" description={role === "viewer" ? "Photos show up here when they are added." : "Choose photos in your timeline, then add them to this album."} {...(role === "viewer" ? {} : { primaryAction: { label: "Choose photos", href: `/orgs/${slug}/photos` } })} />}
+        empty={<EmptyState icon={Images} title="Nothing in this album yet" description={role === "viewer" ? "Photos show up here when they are added." : "Upload some here, or choose photos in your timeline and add them."} {...(role === "viewer" ? {} : { primaryAction: { label: "Choose photos", href: `/orgs/${slug}/photos` } })} />}
       />
       {album.shared && <AlbumTalk orgId={orgId} album={album} people={people} className="max-w-xl border-t pt-6" />}
 

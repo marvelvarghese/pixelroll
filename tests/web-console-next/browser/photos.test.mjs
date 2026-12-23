@@ -156,12 +156,12 @@ test("a file uploaded again that is in the trash can be restored there and then"
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC", "base64");
   const pick = () => page.getByTestId("upload-input").setInputFiles({ name: "Dot.png", mimeType: "image/png", buffer: png });
   await pick();
-  await page.getByText("1 photo uploaded.").waitFor();
+  await page.getByText("1 photo uploaded").waitFor();
   const { data } = await (await fetch(`${API}/v1/organizations/${ORG}/photos/search`, { method: "POST", headers: { authorization: "Bearer usr_owner", "content-type": "application/json" }, body: JSON.stringify({ filename: "Dot.png" }) })).json();
   await call("POST", "/photos/assets:trash", { assetIds: [data[0].id] });
   await pick();
   await page.getByText("1 photo is in the trash").waitFor();
-  await page.getByRole("button", { name: "Restore" }).click();
+  await page.getByRole("region", { name: "Uploads" }).getByRole("button", { name: "Restore" }).click();
   await page.getByText("1 photo restored").first().waitFor();
   assert.equal((await call("GET", `/photos/assets/${data[0].id}`)).trashedAt, null);
 });

@@ -52,7 +52,7 @@ test("a bucket's form says what is wrong where it is wrong, and a refused key ke
   const go = page.getByRole("button", { name: "Connect Another S3-compatible service" });
   await go.click();
   await page.getByText("Enter the endpoint.").waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement?.id), "key-endpoint");
+  await page.waitForFunction(() => document.activeElement?.id === "key-endpoint");
   await page.getByLabel("Endpoint").fill("https://attic.test");
   await page.getByLabel("Bucket").fill("photos");
   await page.getByLabel("Access key ID").fill("AKIAWRONG");
