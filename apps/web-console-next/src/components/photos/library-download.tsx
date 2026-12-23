@@ -79,14 +79,17 @@ export function LibraryDownload({ orgId, library }: { orgId: string; library: Ph
     <Card id="download" className="scroll-mt-20">
       <CardHeader>
         <CardTitle>Download everything</CardTitle>
-        <CardDescription>The originals as ZIP files, without the trash.</CardDescription>
+        <CardDescription>The originals as ZIP files, archived and locked photos too. Not the trash.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         {problem && <Notice tone="error">{problem}</Notice>}
         {library.encryption && (
-          <More>
-            <p>They come encrypted. The script decrypt-photos.mjs, which is part of PixelRoll’s source, opens them with your recovery key. A photo you download from the timeline is opened for you.</p>
-          </More>
+          <>
+            <p>The files are encrypted. You need your recovery key to open them.</p>
+            <More>
+              <p>They come encrypted. The script decrypt-photos.mjs, which is part of PixelRoll’s source, opens them with your recovery key. A photo you download from the timeline is opened for you.</p>
+            </More>
+          </>
         )}
         {archives === null ? (
           <Button variant="outline" loading={busy === "plan"} onClick={() => void plan()}>
