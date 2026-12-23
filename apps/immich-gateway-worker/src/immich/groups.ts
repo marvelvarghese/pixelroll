@@ -6,7 +6,7 @@ import { ImmichError, immichError, immichJson } from "./http.js";
 import { librariesOn, serverLibraries } from "./native.js";
 import { PINNED, versionFor } from "./versions.js";
 import { visitorOf, type Visitor } from "./visitor.js";
-import { on, type Handler, type ServerRequest } from "./surface.js";
+import { addressAt, baseOf, on, type Handler, type ServerRequest } from "./surface.js";
 
 // PX-19: the groups the pinned app needs to sign in and look around (immich-
 // server design §2.3, USED-ENDPOINTS.md): server, public config, auth, OAuth,
@@ -42,7 +42,7 @@ export function sessionOf(u: AppUser): string {
 /** The session's cookies, for a client that is a browser. */
 function withCookies(r: ServerRequest, token: string, type: "password" | "oauth", body: unknown): Response {
   const res = immichJson(body, r.op.status);
-  const path = r.url.pathname.slice(0, r.url.pathname.indexOf("/api/")) || "/";
+  const path = baseOf(r) || "/";
   const age = 400 * 86_400;
   for (const [name, value, readable] of [["immich_access_token", token, false], ["immich_auth_type", type, false], ["immich_is_authenticated", "true", true]] as const) {
     res.headers.append("set-cookie", `${name}=${value}; Path=${path}; Max-Age=${age}; Secure; SameSite=Lax${readable ? "" : "; HttpOnly"}`);
@@ -110,7 +110,8 @@ on("GET", "/server/features", async (r) => {
 
 on("GET", "/server/config", (r) =>
   immichJson({
-    externalDomain: "", isInitialized: true, isOnboarded: true, loginPageMessage: `PixelRoll · ${r.server.name}`, maintenanceMode: false,
+    // The app puts `/share/<key>` after this; without it, after the host alone, where no server is.
+    externalDomain: addressAt(r.env, r.url, baseOf(r)), isInitialized: true, isOnboarded: true, loginPageMessage: `PixelRoll · ${r.server.name}`, maintenanceMode: false,
     mapDarkStyleUrl: mapStyles(r.env)?.dark ?? "", mapLightStyleUrl: mapStyles(r.env)?.light ?? "", minFaces: MIN_FACES, oauthButtonText: "Sign in with PixelRoll", publicUsers: false, trashDays: 30, userDeleteDelay: 7,
   }),
 );

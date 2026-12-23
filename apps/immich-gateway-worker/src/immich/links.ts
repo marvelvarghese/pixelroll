@@ -8,7 +8,7 @@ import { signedIn } from "./groups.js";
 import { bodyOf, ImmichError, immichJson } from "./http.js";
 import { nativeJson, NativeError, sending } from "./native.js";
 import { passCookie } from "./share-page.js";
-import { on, type ServerRequest } from "./surface.js";
+import { baseOf, on, type ServerRequest } from "./surface.js";
 import { doorOf, enter, seal, unlock, unseal, visitorAssets, type Visitor } from "./visitor.js";
 
 // Shared links (PXK-5), for the person who makes them. A link is PixelRoll's,
@@ -110,7 +110,7 @@ on("POST", "/shared-links/login", async (r) => {
     throw err instanceof NativeError && err.code === "validation_failed" ? new ImmichError(400, "Shared link is not password protected") : err;
   });
   const res = immichJson(await visited(r, await enter(r, { ...door, pass })), r.op.status);
-  res.headers.append("set-cookie", passCookie(cookie, r.url.pathname.slice(0, r.url.pathname.indexOf("/api/"))));
+  res.headers.append("set-cookie", passCookie(cookie, baseOf(r)));
   return res;
 });
 

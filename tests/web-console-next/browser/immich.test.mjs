@@ -75,7 +75,10 @@ test("a link made in the app opens at the address it gives, and is in the consol
   const album = (await app("POST", "/albums", { albumName: "Lisbon", assetIds: [photo.id] })).body;
   const link = await app("POST", "/shared-links", { type: "ALBUM", albumId: album.id, slug: "lisbon", description: "From the app" });
   assert.equal(link.status, 201);
-  for (const at of [`${address}/share/${link.body.key}`, `${address}/s/lisbon`]) {
+  // Where the app says it is: after the address in the server's config, or the host alone without one.
+  const { externalDomain } = (await app("GET", "/server/config")).body;
+  const ways = [`${externalDomain || new URL(address).origin}/share/${link.body.key}`, `${externalDomain || new URL(address).origin}/s/lisbon`];
+  for (const at of ways) {
     const guest = await open(browser, { who: null, viewport: PHONE });
     assert.equal((await guest.goto(at)).status(), 200);
     await guest.getByRole("heading", { name: "Lisbon" }).waitFor();
@@ -94,7 +97,7 @@ test("a link made in the app opens at the address it gives, and is in the consol
   await page.getByRole("button", { name: "New link to Lisbon in its place" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Make new link" }).click();
   await page.getByText("Your new link is ready").waitFor();
-  for (const at of [`${address}/share/${link.body.key}`, `${address}/s/lisbon`]) assert.equal((await fetch(at)).status, 404, at);
+  for (const at of ways) assert.equal((await fetch(at)).status, 404, at);
 });
 
 test("what a server shows, pausing and deleting it take effect in the app at once", async () => {
