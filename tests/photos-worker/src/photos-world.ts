@@ -97,5 +97,15 @@ export async function photosWorld() {
   };
   /** Lets someone into the owner's library. */
   const share = (userId: string, role = "editor") => json(`/libraries/${libraryId}/members/${userId}`, { method: "PUT", body: JSON.stringify({ role }) });
-  return { ...w, settled, share, seen, trouble, queue, run, photos, json, post, libraryId, upload, add };
+  /** Rows like this photo's until there are `count` of them, for tests of many: uploading each would take most of their time. */
+  const copies = async (id: string, count: number): Promise<string[]> => {
+    const db = w.env.DB_IDX_00 as D1Database;
+    const same = "tenant_id, library_id, owner_id, kind, mime, size_bytes, original_name, taken_at, replica_state, pipeline_state, created_at, updated_at";
+    await db
+      .prepare(`WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO photos_asset (id, checksum_sha1, ${same}) SELECT 'ast_' || printf('%026d', i), printf('%040x', i), ${same} FROM n, photos_asset WHERE id = ?`)
+      .bind(count - 1, id)
+      .run();
+    return [id, ...Array.from({ length: count - 1 }, (_, i) => `ast_${String(i + 1).padStart(26, "0")}`)];
+  };
+  return { ...w, copies, settled, share, seen, trouble, queue, run, photos, json, post, libraryId, upload, add };
 }

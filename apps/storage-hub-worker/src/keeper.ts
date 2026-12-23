@@ -143,18 +143,22 @@ export class PlacementKeeper extends DurableObject<Env> {
     if ((await this.ctx.storage.get<Survey>("survey"))?.n !== survey.n) return;
     if (assets.length === PAGE) return this.ctx.storage.put("survey", { ...survey, after: assets.at(-1)!.id, seen: survey.seen + assets.length });
     const byAge = [...layout.policies.values()].some((p) => p.rules.some((r) => r.match.age_gt_days !== undefined));
-    if (survey.why === "regular") await this.recount(ctx, layout);
+    await this.recount(ctx, layout);
     await this.ctx.storage.delete("survey");
     await this.ctx.storage.put("surveyAt", now + (byAge ? SURVEY_EVERY.byAge : SURVEY_EVERY.else));
   }
 
-  /** The ledger's count of what is used, put right from the rows: a call that was lost would otherwise count for ever. */
+  /**
+   * The ledger's count of what is used, put right from the rows after every
+   * survey: a call that was lost would otherwise count for ever, and a workspace
+   * older than the ledger's rules begins with a count that left thumbnails out.
+   */
   private async recount(ctx: TenantContext, layout: Layout): Promise<void> {
     if (!this.env.POOL_LEDGER) return;
     const ledger = ledgerFor(this.env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL);
-    const before = await ledger.call<ConnectionUsage[]>({ op: "all" });
+    const before = new Map((await ledger.call<ConnectionUsage[]>({ op: "all" })).map((u) => [u.connectionId, u]));
     const rows = await bytesByConnection(this.env, ctx);
-    for (const u of before.filter((x) => layout.conns.some((c) => c.id === x.connectionId))) await ledger.call({ op: "recount", connectionId: u.connectionId, usedBytes: rows.get(u.connectionId) ?? 0, changes: u.changes });
+    for (const c of layout.conns) await ledger.call({ op: "recount", connectionId: c.id, usedBytes: rows.get(c.id) ?? 0, changes: before.get(c.id)?.changes ?? 0 });
   }
 
   /** Takes the most urgent photos that are due. `more` when there are others it can go on with. */

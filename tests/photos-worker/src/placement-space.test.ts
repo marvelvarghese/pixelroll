@@ -1,6 +1,7 @@
 import type { StorageConnection } from "@saas/contracts/photos";
 import { Ledger, type LedgerStorage } from "@storage-hub-worker/ledger";
 import { PoolLedger } from "@storage-hub-worker/pool-ledger";
+import { sweepJobs } from "@photos-worker/jobs";
 import { data, pass, restoreGlobals } from "./hub-world";
 import { placementWorld } from "./placement-world";
 
@@ -114,6 +115,59 @@ describe("the count of what is used", () => {
     pass(8 * 24 * HOUR);
     await w.settle();
     expect((await w.connection(a.id)).usedBytes).toBe(all);
+  });
+});
+
+describe("a workspace that had photos before the ledger counted everything", () => {
+  it("starts from what the ledger had, takes uploads without a limit, and counts the rows after the first survey", async () => {
+    const w = await placementWorld();
+    const [a, b] = [await w.bucket("a", "primary"), await w.bucket("b", "backup")];
+    for (let i = 0; i < 3; i++) await w.photo();
+    await w.run();
+    await w.settle();
+    const real = (name: string) => [...w.buckets.get(`${name}.test`)!.objects.entries()].filter(([k]) => !k.includes(".pixelroll/")).reduce((n, [, o]) => n + o.body.byteLength, 0);
+    // As it was left by the version before: one connection with a count that is too low, the other with nothing at all.
+    const [ledger] = [...w.ledgers.all.values()];
+    ledger!.storage.data.clear();
+    ledger!.storage.data.set(`con:${a.id}`, { capBytes: null, usedBytes: 7 });
+    const id = await w.photo();
+    expect((await w.copies(id)).map((c) => c.connection_id).sort()).toEqual([a.id, b.id].sort());
+    await w.run();
+    pass(HOUR);
+    // Any change to a connection starts a survey; it need not wait for the weekly one.
+    await w.patch(b, { priority: 2, mode: "append" });
+    await w.settle();
+    expect((await w.connection(a.id)).usedBytes).toBe(real("a"));
+    expect((await w.connection(b.id)).usedBytes).toBe(real("b"));
+    await w.photo();
+  });
+});
+
+describe("a photo whose thumbnail there is no room for", () => {
+  it("is kept and shown with what its file says, and gets its thumbnail when there is room, however long that takes", async () => {
+    const w = await placementWorld();
+    const a = await w.bucket("a", "primary");
+    const id = await w.photo();
+    await w.patch(a, { capBytes: (await w.connection(a.id)).usedBytes! + 1 });
+    await w.run();
+    const seen = async () => (await w.rows<{ pipeline_state: string; replica_state: string }>("SELECT pipeline_state, replica_state FROM photos_asset WHERE id = ?", id))[0];
+    expect(await seen()).toEqual({ pipeline_state: "failed", replica_state: "ok" });
+    expect(await w.rows("SELECT reason, state FROM photos_job WHERE asset_id = ?", id)).toEqual([{ reason: "quota_exceeded", state: "failed" }]);
+    expect(await w.originals("a")).toHaveLength(1);
+    expect((await w.photos(`/assets/${id}`)).status).toBe(200);
+    // More days than a file that is itself at fault is tried for.
+    for (let day = 1; day <= 8; day++) {
+      pass(24 * HOUR);
+      expect(await sweepJobs(w.env as never, Date.now())).toBe(1);
+      await w.run();
+    }
+    expect((await seen())!.pipeline_state).toBe("failed");
+    await w.patch(a, { capBytes: null });
+    pass(24 * HOUR);
+    await sweepJobs(w.env as never, Date.now());
+    await w.run();
+    expect((await seen())!.pipeline_state).toBe("done");
+    expect(w.on("a").length).toBeGreaterThan(1);
   });
 });
 

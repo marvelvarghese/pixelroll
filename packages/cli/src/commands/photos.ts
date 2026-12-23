@@ -58,11 +58,11 @@ export async function photosUploadCommand(ctx: CommandContext): Promise<CommandR
   for (const file of files) {
     const [body, stat] = await Promise.all([fs.readFile(file), fs.stat(file)]);
     const { asset, duplicate } = await sdk.photos.upload(orgId, libraryId, new Blob([body]), { filename: path.basename(file), takenAt: stat.mtime.toISOString() });
-    done.push({ file, id: asset.id, duplicate });
+    done.push({ file, id: asset.id, duplicate, trashed: asset.trashedAt !== null });
   }
   const albumId = flag(ctx, "album");
   if (albumId !== undefined) await sdk.albums.addAssets(orgId, albumId, done.map((d) => d.id));
-  table(ctx, done, "Uploaded", done.map((d) => ({ id: d.id, file: d.file, note: d.duplicate ? "already there" : "" })));
+  table(ctx, done, "Uploaded", done.map((d) => ({ id: d.id, file: d.file, note: d.trashed ? "in the trash: photos restore brings it back" : d.duplicate ? "already there" : "" })));
   return OK;
 }
 

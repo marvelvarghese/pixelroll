@@ -1,12 +1,15 @@
 import { inflateRawSync } from "node:zlib";
 import type { DownloadPlan, FolderView, MapCluster, MapMarker, PhotoAlbum, PhotoAsset, PhotoAssetDetail, PhotoMemory, PhotoPlace, PhotosStats, PhotoStack, PhotoTag, SharedLink, TimelineBucket, UploadedAsset } from "@saas/contracts/photos";
 import { countryName, nearestPlace } from "@saas/places";
-import { sweepTrash } from "@photos-worker/trash";
+import { NoPreview, previewJpeg } from "@photos-worker/ai/preview";
+import { sweepJobs } from "@photos-worker/jobs";
+import { deleteFiles, erase, sweepTrash } from "@photos-worker/trash";
+import { aiResults, contextForTenant, indexScope } from "@saas/photos-db";
 import { crc32, eachOnce } from "@photos-worker/zip";
 import { route } from "@photos-worker/router";
 import { bytes, exifSegment, jpeg, movie, sof, xmpSegment } from "../../media/src/build";
-import { errorCode, restoreGlobals } from "./hub-world";
-import { photosWorld } from "./photos-world";
+import { errorCode, OTHER_ORG, restoreGlobals } from "./hub-world";
+import { MediaRefusal, photosWorld } from "./photos-world";
 
 afterEach(restoreGlobals);
 
@@ -180,6 +183,30 @@ describe("changing photos", () => {
     for (const bad of [{ takenAt: "2001-07-04" }, { takenAt: "2001-07-04T18:30:00" }, { takenAt: "9999-01-01T00:00:00Z" }, { place: { lat: 91, lon: 0 } }, { rating: 6 }, { visibility: "hidden" }, {}]) expect(await w.code("/assets:update", "POST", { assetIds: [a], ...bad })).toEqual([400, "validation_failed"]);
   });
 
+  it("gives photos from before their town, folder and tags, once", async () => {
+    const w = await world();
+    const a = await w.addPhoto({ words: keywords("Old") });
+    await w.run();
+    const db = w.env.DB_IDX_00 as D1Database;
+    await db.batch(["photos_asset_folder", "photos_asset_tag", "photos_asset_place"].map((t) => db.prepare(`DELETE FROM ${t}`)));
+    const night = Date.UTC(2026, 11, 25, 4);
+    await db.prepare("UPDATE photos_asset_media SET processed_at = ?").bind(night).run();
+    expect(await sweepJobs(w.env as never, night)).toBe(1);
+    expect(await w.run()).toEqual([]);
+    expect((await w.detail(a)).details).toMatchObject({ folder: "2023/05", tags: [{ name: "Old" }] });
+    expect(await sweepJobs(w.env as never, night + 1)).toBe(0);
+  });
+
+  it("keeps what a person changed when a file's picture cannot be made", async () => {
+    const w = await world();
+    w.trouble.images = new Error("down");
+    const a = await w.addPhoto({ at: "2023:05:01 10:00:00" });
+    await w.update([a], { takenAt: "2001-07-04T18:30:00+05:45", place: KATHMANDU });
+    expect(await w.run()).toHaveLength(1);
+    expect(await w.detail(a)).toMatchObject({ takenAt: "2001-07-04T12:45:00.000Z", thumbnail: "icon", details: { make: "Canon", place: { city: "Kathmandu" } } });
+    expect(await w.months()).toEqual({ "2001-07": 1 });
+  });
+
   it("archives and locks: out of the timeline, and locked for its owner alone", async () => {
     const w = await world();
     const [a, b, c] = [await w.addPhoto(), await w.addPhoto(), await w.addPhoto()];
@@ -197,6 +224,26 @@ describe("changing photos", () => {
     expect((await w.update([c], { visibility: "locked" }, BEN)).refused).toEqual([c]);
     expect((await w.update([c], { visibility: "archive" }, BEN)).refused).toEqual([]);
     expect((await w.update([a], { favourite: false }, CY)).refused).toEqual([a]);
+  });
+
+  it("tells an editor nothing about someone's locked photo when they have the same file", async () => {
+    const w = await world();
+    const file = photo();
+    const a = await w.add(file, "image/jpeg", { "x-pixelroll-filename": "private.jpg" });
+    await w.run();
+    await w.share(BEN, "editor");
+    const sha1 = Buffer.from(await crypto.subtle.digest("SHA-1", file as never)).toString("hex");
+    const check = (actor?: string) => w.post<{ found: Record<string, unknown> }>(`/libraries/${w.libraryId}/assets:check`, { checksums: [sha1] }, actor);
+    expect(await check(BEN)).toEqual({ found: { [sha1]: { assetId: a, trashed: false } } });
+    await w.update([a], { visibility: "locked" });
+    expect(await check(BEN)).toEqual({ found: {} });
+    const res = await w.upload(file, "image/jpeg", {}, BEN);
+    const said = await res.text();
+    expect(res.status).toBe(409);
+    for (const word of [a, "private.jpg", "2023", "locked"]) expect(said).not.toContain(word);
+    // Its owner is told, as before.
+    expect(await check()).toEqual({ found: { [sha1]: { assetId: a, trashed: false } } });
+    expect((await w.upload(file, "image/jpeg")).status).toBe(200);
   });
 
   it("locks a live photo's video with it, and shows only the photo", async () => {
@@ -349,6 +396,30 @@ describe("the trash", () => {
     }
     await w.settled();
     expect(await w.rows("photos_asset")).toBe(1);
+
+  });
+
+  it("is not seen by who only looks at the library, by any road; what they added themselves is", async () => {
+    const w = await world();
+    await w.share(CY, "editor");
+    const [anas, cys] = [await w.addPhoto(), await w.add(photo(), "image/jpeg", {}, CY)];
+    await w.post("/assets:trash", { assetIds: [anas, cys] });
+    const sees = async (actor: string) => ({
+      search: (await w.search({ trashed: true }, actor)).sort(),
+      inLibrary: (await w.search({ trashed: true, libraryId: w.libraryId }, actor)).sort(),
+      list: (await w.json<PhotoAsset[]>("/trash", { actor })).map((x) => x.id).sort(),
+      count: (await w.json<PhotosStats>("/statistics", { actor })).trash.total,
+      open: (await Promise.all([anas, cys].map(async (id) => ((await w.photos(`/assets/${id}`, { actor })).status === 200 ? [id] : [])))).flat().sort(),
+    });
+    const both = [anas, cys].sort();
+    expect(await sees(CY)).toEqual({ search: both, inLibrary: both, list: both, count: 2, open: both });
+    await w.share(CY, "viewer");
+    expect(await sees(CY)).toEqual({ search: [cys], inLibrary: [cys], list: [cys], count: 1, open: [cys] });
+    expect((await w.photos(`/assets/${anas}/original`, { actor: CY })).status).toBe(404);
+    // Out of the trash, they see it again.
+    await w.post("/assets:restore", { assetIds: [anas] });
+    expect(await w.search({}, CY)).toEqual([anas]);
+    expect(await w.code("/search", "POST", { trashed: "yes" })).toEqual([400, "validation_failed"]);
   });
 
   it("lets an editor trash and restore, and not destroy what someone else added", async () => {
@@ -373,6 +444,9 @@ describe("the trash", () => {
     await w.post<SharedLink>("/shared-links", { assetIds: [still] });
     await w.post("/stacks", { assetIds: [still, kept, third] });
     await w.update([still], { place: LISBON });
+    const ctx = (await contextForTenant(w.env as never, w.tenantId, "test"))!;
+    const ai = aiResults(w.env as never, ctx);
+    for (const id of [still, kept]) await ai.run(ai.saveStatements({ libraryId: w.libraryId, assetId: id, task: "ocr", modelId: "m", connectionId: "aic_1", body: "passport number", tags: [] }, 1));
     const before = w.s3.objects.size;
     await w.post("/assets:trash", { assetIds: [still] });
     // A second person's page may still show it: a delete that comes twice does no harm.
@@ -384,6 +458,8 @@ describe("the trash", () => {
     expect(before - w.s3.objects.size).toBeGreaterThanOrEqual(6);
     expect([...w.s3.objects.keys()].filter((k) => k.includes(still) || k.includes(clip))).toEqual([]);
     expect(await w.rows("photos_file_delete")).toBe(0);
+    // What a model read in it goes with it.
+    for (const t of ["photos_ai_result", "photos_ai_text"]) expect([t, await w.rows(t)]).toEqual([t, 1]);
     for (const t of ["photos_asset_tag", "photos_asset_place", "photos_asset_edit", "photos_activity"]) expect([t, await w.rows(t)]).toEqual([t, 0]);
     expect(await w.rows("photos_stack_asset")).toBe(2);
     expect((await w.json<PhotoAlbum>(`/albums/${album.id}`)).assetCount).toBe(1);
@@ -407,6 +483,62 @@ describe("the trash", () => {
     await sweepTrash(w.env as never, Date.now() + 33 * day);
     expect(await w.rows("photos_file_delete")).toBe(0);
     expect(w.s3.objects.size).toBe(files - 6);
+  });
+
+  it("never deletes a photo restored in time, nor one claimed by another delete", async () => {
+    const w = await world();
+    const [a, b] = [await w.addPhoto(), await w.addPhoto()];
+    await w.run();
+    const db = w.env.DB_IDX_00 as D1Database;
+    const ctx = (await contextForTenant(w.env as never, w.tenantId, "test"))!;
+    const s = indexScope(w.env as never, ctx);
+    await w.post("/assets:trash", { assetIds: [a, b] });
+    // The cron had read both; then one came back.
+    await w.post("/assets:restore", { assetIds: [a] });
+    expect(await erase(w.env as never, ctx, s, [a, b], "r")).toEqual([b]);
+    expect((await w.photos(`/assets/${a}/original`)).status).toBe(200);
+    // Trashed again only just now, and the cron takes what is 30 days old.
+    await w.post("/assets:trash", { assetIds: [a] });
+    expect(await erase(w.env as never, ctx, s, [a], "r", Date.now() - 1000)).toEqual([]);
+    // Someone else is deleting it: not to be restored, nor deleted twice, unless that stopped long ago.
+    await db.prepare("UPDATE photos_asset SET trashed_at = 7, updated_at = ? WHERE id = ?").bind(Date.now(), a).run();
+    expect(await w.post("/assets:restore", { assetIds: [a] })).toEqual({ changed: [], refused: [a] });
+    expect(await w.post("/assets:delete", { assetIds: [a] })).toEqual({ changed: [], refused: [a] });
+    await db.prepare("UPDATE photos_asset SET updated_at = 0 WHERE id = ?").bind(a).run();
+    expect((await sweepTrash(w.env as never)).photos).toBe(1);
+    expect(w.s3.objects.size).toBe(0);
+  });
+
+  it("never deletes a file that a photo names, and deletes each file once", async () => {
+    const w = await world();
+    const [a, b] = [await w.addPhoto(), await w.addPhoto()];
+    await w.run();
+    const ctx = (await contextForTenant(w.env as never, w.tenantId, "test"))!;
+    const s = indexScope(w.env as never, ctx);
+    await (w.env.DB_IDX_00 as D1Database).prepare("INSERT INTO photos_file_delete (id, tenant_id, connection_id, path, size_bytes, created_at) SELECT 'fdl_' || id, tenant_id, connection_id, path, 1, 0 FROM photos_replica WHERE asset_id = ?").bind(a).run();
+    await deleteFiles(w.env as never, ctx, s, 100, "r");
+    expect(await w.rows("photos_file_delete")).toBe(0);
+    expect((await w.photos(`/assets/${a}/original`)).status).toBe(200);
+
+    await w.post("/assets:trash", { assetIds: [b] });
+    await erase(w.env as never, ctx, s, [b], "r");
+    w.s3.requests.length = 0;
+    await Promise.all([1, 2, 3].map(() => deleteFiles(w.env as never, ctx, s, 100, "r")));
+    expect(w.s3.requests.filter((r) => r.method === "DELETE")).toHaveLength(3);
+  });
+
+  it("keeps a live photo's video for the photo that has it", async () => {
+    const w = await world();
+    const clip = await w.add(movie({ brand: "qt  ", created: Date.UTC(2023, 4, 1) }), "video/quicktime");
+    const [still, other] = [await w.addPhoto({}, { "x-pixelroll-live-video": clip }), await w.addPhoto()];
+    expect((await w.upload(photo(), "image/jpeg", { "x-pixelroll-live-video": clip })).status).toBe(400);
+    await w.run();
+    // As two stills joined at the same moment could have left it.
+    await (w.env.DB_IDX_00 as D1Database).prepare("UPDATE photos_asset_media SET motion_asset_id = ? WHERE asset_id = ?").bind(clip, other).run();
+    await w.post("/assets:trash", { assetIds: [other] });
+    await w.post("/assets:delete", { assetIds: [other] });
+    await w.settled();
+    expect((await w.photos(`/assets/${still}/motion`)).status).toBe(200);
   });
 
   it("drops what the pipeline made of a photo deleted while it ran", async () => {
@@ -445,6 +577,16 @@ describe("storage-hub's delete", () => {
     expect(w.s3.objects.size).toBe(0);
     expect((await w.upload(sized(600), "image/jpeg")).status).toBe(201);
     expect((await w.internal(at, { method: "DELETE" })).status).toBe(400);
+    // Another workspace, or anyone but photos-worker, whatever they say they are.
+    await w.call("/photos/tenants", "POST", undefined, "usr_owner", OTHER_ORG);
+    const other = (await w.control.prepare("SELECT id FROM photos_tenant WHERE id <> ?").bind(w.tenantId).first<{ id: string }>())!.id;
+    const [key] = [...w.s3.objects.keys()];
+    const theirs = `/v1/internal/tenants/${other}/connections/${con.id}/objects?path=${encodeURIComponent(key!)}`;
+    expect(await errorCode(await w.internal(theirs, { method: "DELETE" }))).toEqual([404, "not_found"]);
+    for (const headers of [{ "x-internal-actor": "" }, { "x-internal-actor": "api-edge" }, { "x-internal-actor": "", "x-actor-subject-id": "usr_owner", "x-actor-subject-type": "user" }]) {
+      expect((await w.internal(`${at}?path=${encodeURIComponent(key!)}`, { method: "DELETE", headers })).status).toBeGreaterThanOrEqual(400);
+    }
+    expect([...w.s3.objects.keys()]).toEqual([key]);
     await w.control.prepare("UPDATE storage_connection SET mode = 'ro'").run();
     expect(await errorCode(await w.internal(`${at}?path=x`, { method: "DELETE" }))).toEqual([409, "connection_read_only"]);
   });
@@ -473,8 +615,122 @@ describe("another file for a photo", () => {
 
     expect(((await (await put(w, a, edited)).json()) as { data: UploadedAsset }).data.duplicate).toBe(true);
     expect(await errorCode(await put(w, other, edited))).toEqual([409, "conflict"]);
+    await (w.env.DB_IDX_00 as D1Database).prepare("UPDATE photos_asset SET pipeline_state = 'running' WHERE id = ?").bind(other).run();
+    expect(await errorCode(await put(w, other, photo()))).toEqual([409, "conflict"]);
     expect(await errorCode(await put(w, a, movie(), "video/mp4"))).toEqual([415, "unsupported_media_type"]);
     expect(await errorCode(await put(w, a, photo(), "image/jpeg", BEN))).toEqual([404, "asset_not_found"]);
+  });
+
+  it("given twice at once, takes one and refuses the other, and leaves no file behind", async () => {
+    const w = await world();
+    const a = await w.addPhoto();
+    await w.run();
+    const count = w.s3.objects.size;
+    // Both have read the photo and written their file before either changes a row.
+    const db = w.env.DB_IDX_00 as D1Database;
+    const batch = db.batch.bind(db);
+    let waiting: (() => void)[] | null = [];
+    db.batch = (async (stmts: D1PreparedStatement[]) => {
+      if (waiting) {
+        await new Promise<void>((go) => {
+          waiting!.push(go);
+          if (waiting!.length === 2) {
+            const all = waiting!;
+            waiting = null;
+            all.forEach((f) => f());
+          }
+        });
+      }
+      return batch(stmts);
+    }) as never;
+    const files = [photo({ make: "One" }), photo({ make: "Two" })];
+    const res = await Promise.all(files.map((f) => put(w, a, f)));
+    db.batch = batch;
+    expect(res.map((r) => r.status).sort()).toEqual([200, 409]);
+    const won = res.findIndex((r) => r.status === 200);
+    expect(await errorCode(res[1 - won]!)).toEqual([409, "conflict"]);
+    expect(await w.run()).toEqual([]);
+    await w.settled();
+    expect(await w.detail(a)).toMatchObject({ details: { make: ["One", "Two"][won] } });
+    expect(new Uint8Array(await (await w.photos(`/assets/${a}/original`)).arrayBuffer())).toEqual(files[won]);
+    expect([w.s3.objects.size, await w.rows("photos_file_delete")]).toEqual([count, 0]);
+  });
+
+  it("is refused, and leaves no file, when the photo is trashed or taken up by the pipeline while the file is on its way", async () => {
+    const w = await world();
+    const a = await w.addPhoto();
+    await w.run();
+    const db = w.env.DB_IDX_00 as D1Database;
+    const count = w.s3.objects.size;
+    const batch = db.batch.bind(db);
+    for (const change of ["trashed_at = 1700000000000", "pipeline_state = 'running'"]) {
+      db.batch = (async (stmts: D1PreparedStatement[]) => {
+        db.batch = batch;
+        await db.prepare(`UPDATE photos_asset SET ${change} WHERE id = ?`).bind(a).run();
+        return batch(stmts);
+      }) as never;
+      expect(await errorCode(await put(w, a, photo()))).toEqual([409, "conflict"]);
+      await w.settled();
+      expect([w.s3.objects.size, await w.rows("photos_file_delete")]).toEqual([count, 0]);
+      await db.prepare("UPDATE photos_asset SET trashed_at = NULL WHERE id = ?").bind(a).run();
+    }
+  });
+
+  it("lets go of all that was known only from the old file: its text, place, camera and pictures", async () => {
+    const w = await world();
+    const now = Date.now();
+    // A library whose photos a model reads.
+    await w.control.prepare("INSERT INTO photos_ai_connection (id, tenant_id, provider, integration_ref, label, endpoint, created_by, created_at, updated_at) VALUES ('aic_1', ?, 'openai-compatible', 'r', 'M', 'https://m.test', 'usr_owner', 1, 1)").bind(w.tenantId).run();
+    await w.control.prepare("UPDATE photos_library SET ai_optin = ? WHERE id = ?").bind(JSON.stringify({ optedIn: true, routes: { ocr: ["aic_1"] }, consents: { aic_1: { sendsTo: "m.test", by: "usr_owner", at: "" } } }), w.libraryId).run();
+    w.env.AI_RUNNER = { idFromName: (n: string) => n, get: () => ({ fetch: async () => Response.json({ data: { ok: true } }) }) };
+    const a = await w.addPhoto({ make: "Secretcam" });
+    await w.run();
+    await w.update([a], { title: "Contract" });
+    const db = w.env.DB_IDX_00 as D1Database;
+    // As the file itself would have said it.
+    await db.prepare("UPDATE photos_asset SET geo_lat = 27.7, geo_lon = 85.3 WHERE id = ?").bind(a).run();
+    await db.prepare("INSERT INTO photos_asset_place (asset_id, tenant_id, library_id, city, country) VALUES (?, ?, ?, 'Kathmandu', 'NP')").bind(a, w.tenantId, w.libraryId).run();
+    const ctx = (await contextForTenant(w.env as never, w.tenantId, "test"))!;
+    const ai = aiResults(w.env as never, ctx);
+    await ai.run([...ai.saveStatements({ libraryId: w.libraryId, assetId: a, task: "ocr", modelId: "m", connectionId: "aic_1", body: "account 4711", tags: [] }, now), db.prepare("UPDATE photos_ai_job SET state = 'done', model_id = 'm'")]);
+    const jobs = async () => (await db.prepare("SELECT task, state FROM photos_ai_job").all()).results;
+    expect(await jobs()).toEqual([{ task: "ocr", state: "done" }]);
+
+    expect((await put(w, a, photo({ make: "" }))).status).toBe(200);
+    // At once, before anything is made of the new file.
+    for (const t of ["photos_ai_result", "photos_ai_text", "photos_ai_job", "photos_asset_place"]) expect([t, await w.rows(t)]).toEqual([t, 0]);
+    expect(await w.detail(a)).toMatchObject({ thumbnail: "pending", details: { title: "Contract", place: null } });
+    expect(JSON.stringify(await w.detail(a))).not.toContain("Secretcam");
+    for (const part of ["thumbnail", "preview"]) expect(await w.code(`/assets/${a}/${part}`)).toEqual([404, "not_ready"]);
+    await expect(previewJpeg(w.env as never, ctx, a, 100, "r")).rejects.toBeInstanceOf(NoPreview);
+
+    // No picture can be made of the new one: the old one does not come back for it.
+    w.trouble.images = new MediaRefusal(9523);
+    expect(await w.run()).toHaveLength(1);
+    const picture = async (part: string) => (await w.photos(`/assets/${a}/${part}`)).text();
+    for (const part of ["thumbnail", "preview"]) expect(await picture(part)).not.toMatch(/^webp /);
+    w.trouble.images = undefined;
+    await w.post("/jobs:retry", { assetIds: [a] });
+    expect(await w.run()).toEqual([]);
+    expect(await w.detail(a)).toMatchObject({ thumbnail: "ready", details: { title: "Contract", place: null } });
+    expect(await picture("thumbnail")).toMatch(/^webp /);
+    // And the model is asked about the new file.
+    expect(await jobs()).toEqual([{ task: "ocr", state: "queued" }]);
+  });
+
+  it("whose picture cannot be made takes the old pictures off the storage too", async () => {
+    const w = await world();
+    const a = await w.addPhoto();
+    await w.run();
+    const made = () => [...w.s3.objects.keys()].filter((k) => k.includes(".photos/"));
+    expect(made()).toHaveLength(2);
+    await put(w, a, photo());
+    w.trouble.images = new MediaRefusal(9412);
+    expect(await w.run()).toEqual([]);
+    expect((await w.detail(a)).thumbnail).toBe("icon");
+    await sweepTrash(w.env as never);
+    await w.settled();
+    expect(made()).toEqual([]);
   });
 });
 
@@ -534,23 +790,25 @@ describe("downloads", () => {
     expect(await w.code("/downloads:plan", "POST", { albumId: album.id }, BEN)).toEqual([404, "not_found"]);
   });
 
-  it("gives a link's visitor all of it only where downloads are allowed, and names only where shown", async () => {
+  it("gives a link's visitor all of it only where downloads and details are allowed", async () => {
     const w = await world();
-    const [a, b] = [await w.addPhoto({}, { "x-pixelroll-filename": "secret-name.jpg" }), await w.addPhoto()];
+    const [a, b] = [await w.addPhoto({}, { "x-pixelroll-filename": "one.jpg" }), await w.addPhoto({}, { "x-pixelroll-filename": "two.jpg" })];
     await w.run();
     const album = await w.post<PhotoAlbum>("/albums", { name: "Trip", assetIds: [a, b] });
-    const link = await w.post<SharedLink>("/shared-links", { albumId: album.id, showMetadata: false, allowDownload: true, password: "opensesame" });
+    const link = await w.post<SharedLink>("/shared-links", { albumId: album.id, showMetadata: true, allowDownload: true, password: "opensesame" });
     const visit = (rest: string) => route(new Request(`https://p/v1/public/photos/shares/${link.key}${rest}`), w.env as never);
-    expect(await errorCode(await visit("/archives"))).toEqual([401, "share_password_required"]);
-    expect(await errorCode(await visit("/archives/1"))).toEqual([401, "share_password_required"]);
+    for (const rest of ["/archives", "/archives/1"]) expect(await errorCode(await visit(rest))).toEqual([401, "share_password_required"]);
     await w.patch(`/shared-links/${link.id}`, { password: null });
     expect(((await (await visit("/archives")).json()) as { data: unknown }).data).toEqual([{ count: 2, sizeBytes: expect.any(Number) }]);
     const res = await visit("/archives/1");
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("content-disposition")).toBe('attachment; filename="Trip.zip"');
-    expect(Object.keys(unzip(new Uint8Array(await res.arrayBuffer())))).toEqual(["photo-001.jpg", "photo-002.jpg"]);
+    expect(Object.keys(unzip(new Uint8Array(await res.arrayBuffer()))).sort()).toEqual(["one.jpg", "two.jpg"]);
     expect(await errorCode(await visit("/archives/2"))).toEqual([404, "not_found"]);
-    await w.patch(`/shared-links/${link.id}`, { allowDownload: false });
+    // Hiding the details ends the archives with the downloads: each file in one says where it was taken.
+    await w.patch(`/shared-links/${link.id}`, { showMetadata: false });
+    for (const rest of ["/archives", "/archives/1"]) expect(await errorCode(await visit(rest))).toEqual([403, "share_forbidden"]);
+    await w.patch(`/shared-links/${link.id}`, { showMetadata: true, allowDownload: false });
     for (const rest of ["/archives", "/archives/1"]) expect(await errorCode(await visit(rest))).toEqual([403, "share_forbidden"]);
   });
 

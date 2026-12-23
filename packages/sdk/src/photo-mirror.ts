@@ -79,7 +79,17 @@ export class PhotoMirror {
   private async readLibrary(id: string): Promise<void> {
     this.libraries.add(id);
     // Each kind of photo that is kept apart, and the trash.
-    for (const part of [{ visibility: "timeline" }, { visibility: "archive" }, { visibility: "locked" }, { trashed: true }] as const) {
+    await this.readParts(id, [{ visibility: "timeline" }, { visibility: "archive" }, { visibility: "locked" }, { trashed: true }]);
+  }
+
+  /** Another role in a library: its trash is for those who may change it, and for everyone their own part. */
+  private async readTrash(id: string): Promise<void> {
+    for (const a of this.assets.values()) if (a.libraryId === id && a.trashedAt !== null) this.assets.delete(a.id);
+    await this.readParts(id, [{ trashed: true }]);
+  }
+
+  private async readParts(id: string, parts: ({ visibility: "timeline" | "archive" | "locked" } | { trashed: true })[]): Promise<void> {
+    for (const part of parts) {
       for (let cursor: string | undefined, more = true; more; ) {
         const page = await this.source.photoLibrary.search(this.orgId, { libraryId: id, limit: 500, ...part, ...(cursor ? { cursor } : {}) });
         for (const a of page.data) this.assets.set(a.id, a);
@@ -141,7 +151,7 @@ export class PhotoMirror {
           this.libraries.delete(c.id);
           // One still seen in an album no longer says what only the library's people see.
           for (const a of this.assets.values()) if (a.libraryId === c.id && a.ownerId !== this.userId) this.assets.set(a.id, { ...a, favourite: false, stack: null });
-        } else if (!this.libraries.has(c.id)) await this.unlessGone(() => this.readLibrary(c.id));
+        } else await this.unlessGone(() => (this.libraries.has(c.id) ? this.readTrash(c.id) : this.readLibrary(c.id)));
         break;
       case "partner":
         if (c.sharedWithId !== this.userId) break;

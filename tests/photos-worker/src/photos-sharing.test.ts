@@ -1,5 +1,5 @@
 import type { PhotoActivity, PhotoAlbum, PhotoAsset, PhotoPartners, PhotosLibrary, SharedAsset, SharedLink, SharedView, TimelineBucket } from "@saas/contracts/photos";
-import { exifSegment, jpeg, sof } from "../../media/src/build";
+import { bytes, box, exifSegment, jpeg, movie, sof, u16, u32, xmpSegment, type Tags } from "../../media/src/build";
 import { errorCode, ORG, OTHER_ORG, pass, restoreGlobals } from "./hub-world";
 import { photosWorld } from "./photos-world";
 import { route } from "@photos-worker/router";
@@ -173,14 +173,14 @@ describe("albums", () => {
 
   it("takes 500 photos at once in a few statements, and goes without taking its photos", async () => {
     const w = await world();
-    const ids: string[] = [];
-    for (let i = 0; i < 260; i++) ids.push(await w.add(photo(), "image/jpeg"));
+    const ids = await w.copies(await w.add(photo(), "image/jpeg"), 500);
     const album = await w.album(ids);
-    expect(album.assetCount).toBe(260);
+    expect(album.assetCount).toBe(500);
     const page = (await (await w.photos(`/albums/${album.id}/assets`)).json()) as { data: PhotoAsset[]; meta: { cursor: string } };
-    const rest = (await (await w.photos(`/albums/${album.id}/assets?cursor=${page.meta.cursor}`)).json()) as { data: PhotoAsset[]; meta: { cursor: null } };
-    expect([page.data.length, rest.data.length, rest.meta.cursor]).toEqual([200, 60, null]);
-    expect(new Set([...page.data, ...rest.data].map((a) => a.id)).size).toBe(260);
+    const next = (await (await w.photos(`/albums/${album.id}/assets?cursor=${page.meta.cursor}`)).json()) as typeof page;
+    const rest = (await (await w.photos(`/albums/${album.id}/assets?cursor=${next.meta.cursor}`)).json()) as { data: PhotoAsset[]; meta: { cursor: null } };
+    expect([page.data.length, next.data.length, rest.data.length, rest.meta.cursor]).toEqual([200, 200, 100, null]);
+    expect(new Set([...page.data, ...next.data, ...rest.data].map((a) => a.id)).size).toBe(500);
     await w.ok(`/albums/${album.id}`, "DELETE");
     expect(await w.code(`/albums/${album.id}`)).toEqual([404, "not_found"]);
     expect((await w.photos(`/assets/${ids[0]}`)).status).toBe(200);
@@ -231,12 +231,12 @@ describe("shared links", () => {
     const album = await w.album([a]);
     const l = await link(w, { albumId: album.id, description: "For you" });
     expect(l.key).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(await w.visitJson<SharedView>(l.key)).toEqual({ kind: "album", title: "Trip", description: "For you", assetCount: 1, coverAssetId: a, allowUpload: false, allowDownload: true, showMetadata: false, expiresAt: null });
+    expect(await w.visitJson<SharedView>(l.key)).toEqual({ kind: "album", title: "Trip", description: "For you", assetCount: 1, coverAssetId: a, allowUpload: false, allowDownload: false, showMetadata: false, expiresAt: null });
     const shown = await w.visitJson<SharedAsset[]>(l.key, "/assets");
-    expect(Object.keys(shown[0]!).sort()).toEqual(["durationMs", "height", "id", "kind", "mime", "motion", "playback", "sizeBytes", "thumbnail", "width"]);
+    expect(Object.keys(shown[0]!).sort()).toEqual(["durationMs", "height", "id", "kind", "motion", "playback", "thumbnail", "width"]);
     const thumb = await w.visit(l.key, `/assets/${a}/thumbnail`);
     expect([thumb.status, thumb.headers.get("referrer-policy"), thumb.headers.get("x-robots-tag"), thumb.headers.get("cache-control"), thumb.headers.get("x-pixelroll-replica")]).toEqual([200, "no-referrer", "noindex, nofollow", "private, max-age=600", null]);
-    expect((await w.visit(l.key, `/assets/${a}/original`)).headers.get("content-disposition")).toBeNull();
+    expect(await errorCode(await w.visit(l.key, `/assets/${a}/original`))).toEqual([403, "share_forbidden"]);
     expect(await errorCode(await w.visit(l.key, `/assets/${other}/thumbnail`))).toEqual([404, "asset_not_found"]);
 
     expect(JSON.stringify(await w.json("/shared-links"))).not.toContain(l.key);
@@ -329,6 +329,84 @@ describe("shared links", () => {
     expect((await w.visit(l.key)).status).toBe(200);
     expect((await w.control.prepare("SELECT password_hash FROM photos_shared_link").first<{ password_hash: null }>())!.password_hash).toBeNull();
   }, 30_000);
+
+  it("tells a visitor nothing of where, when or with what, by any part of any file, unless its maker shows it", async () => {
+    const w = await world();
+    const place = "+27.7172+085.3240/";
+    const words: Tags = { 0x010f: { ascii: "SecretCam" }, 0x8769: { ifd: { 0x9003: { ascii: "2023:05:01 10:00:00" }, 0x9011: { ascii: "+00:00" } } }, 0x8825: { ifd: { 1: { ascii: "N" }, 2: { ratio: [[27, 1], [43, 1], [192, 100]] }, 3: { ascii: "E" }, 4: { ratio: [[85, 1], [19, 1], [2640, 100]] } } } };
+    const film = (brand = "isom", more: Uint8Array[] = []) => movie({ brand, created: Date.UTC(2023, 4, 1, 10), extra: [box("udta", box("\xa9xyz", u16(place.length), u16(0), place)), ...more] });
+    const secret = [Uint8Array.from([...u32(27), ...u32(1), ...u32(43), ...u32(1), ...u32(192), ...u32(100)]), new TextEncoder().encode("SecretCam"), new TextEncoder().encode(place)];
+    const holds = (b: Uint8Array) => secret.some((x) => Buffer.from(b).includes(Buffer.from(x)));
+    const still = (n: number) => jpeg(exifSegment({ ...words, 0x0131: { ascii: `n${n}` } }), sof(4000, 3000));
+    const xmp = (length: number) => xmpSegment(`<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" GCamera:MicroVideo="1" GCamera:MicroVideoOffset="${length}"/></rdf:RDF></x:xmpmeta>`);
+
+    const clip = await w.add(film("qt  "), "video/quicktime");
+    const files = {
+      photo: await w.add(still(1), "image/jpeg", { "x-pixelroll-filename": "home.jpg" }),
+      video: await w.add(film("mp42"), "video/mp4"),
+      live: await w.add(still(2), "image/jpeg", { "x-pixelroll-live-video": clip }),
+      motion: await w.add(bytes(jpeg(exifSegment({ ...words, 0x0131: { ascii: "n3" } }), xmp(film("mp41").length), sof(4000, 3000)), film("mp41")), "image/jpeg"),
+    };
+    await w.run();
+    // The originals do say it, or this would prove nothing.
+    for (const id of Object.values(files)) expect([id, holds(new Uint8Array(await (await w.photos(`/assets/${id}/original`)).arrayBuffer()))]).toEqual([id, true]);
+    const album = await w.album(Object.values(files));
+    const l = await link(w, { albumId: album.id });
+    const parts = ["thumbnail", "preview", "original", "playback", "motion"];
+    const look = async (key: string) => {
+      const leaks: string[] = [];
+      for (const [name, id] of Object.entries(files)) for (const part of parts) {
+        const res = await w.visit(key, `/assets/${id}/${part}`);
+        if (holds(new Uint8Array(await res.arrayBuffer())) || res.headers.get("content-disposition")) leaks.push(`${name} ${part}`);
+      }
+      return leaks;
+    };
+    expect(await look(l.key)).toEqual([]);
+    const list = JSON.stringify(await (await w.visit(l.key, "/assets")).json());
+    for (const word of ["home.jpg", "2023", String(Date.UTC(2023, 4, 1, 10)), "SecretCam", "27.7"]) expect(list).not.toContain(word);
+    // What cannot be played is not offered.
+    expect((await w.visitJson<SharedAsset[]>(l.key, "/assets")).filter((x) => x.playback || x.motion)).toEqual([]);
+    // Shown, it is all there: this test looks where it should.
+    await w.ok(`/shared-links/${l.id}`, "PATCH", { showMetadata: true });
+    expect(await look(l.key)).toEqual(["photo original", "video playback", "live motion", "motion motion"].filter((x) => !x.endsWith("original")));
+    await w.ok(`/shared-links/${l.id}`, "PATCH", { allowDownload: true });
+    expect(await look(l.key)).toEqual(["photo original", "video original", "video playback", "live original", "live motion", "motion original", "motion motion"]);
+    await w.ok(`/shared-links/${l.id}`, "PATCH", { showMetadata: false });
+    expect(await look(l.key)).toEqual([]);
+  });
+
+  it("plays a made copy where details are hidden, and pages without saying when a photo was taken", async () => {
+    const w = await world();
+    const hevc = await w.add(movie({ brand: "qt  ", created: Date.UTC(2023, 4, 1, 10), codec: "hvc1" }), "video/quicktime");
+    await w.run();
+    const ids = await w.copies(await w.add(photo(), "image/jpeg"), 220);
+    const album = await w.album([hevc, ...ids]);
+    const l = await link(w, { albumId: album.id });
+    const first = (await (await w.visit(l.key, "/assets")).json()) as { data: SharedAsset[]; meta: { cursor: string } };
+    expect(first.meta.cursor).toBe(first.data.at(-1)!.id);
+    const next = (await (await w.visit(l.key, `/assets?cursor=${first.meta.cursor}`)).json()) as { data: SharedAsset[]; meta: { cursor: string | null } };
+    expect(new Set([...first.data, ...next.data].map((x) => x.id)).size).toBe(221);
+    expect(next.meta.cursor).toBeNull();
+    const outside = await w.add(photo(), "image/jpeg");
+    for (const c of ["x", outside, `1.${ids[0]}`]) expect(await errorCode(await w.visit(l.key, `/assets?cursor=${c}`))).toEqual([400, "validation_failed"]);
+    const shown = [...first.data, ...next.data].find((x) => x.id === hevc);
+    expect(shown).toMatchObject({ playback: "preview" });
+    expect(await (await w.visit(l.key, `/assets/${hevc}/playback`)).text()).toBe("video output");
+  });
+
+  it("gives no downloads without details: refuses to be asked for both, and says when it ended them", async () => {
+    const w = await world();
+    const a = await w.add(photo(), "image/jpeg");
+    expect(await w.code("/shared-links", "POST", { assetIds: [a], allowDownload: true })).toEqual([400, "validation_failed"]);
+    expect(await w.code("/shared-links", "POST", { assetIds: [a], allowDownload: true, showMetadata: false })).toEqual([400, "validation_failed"]);
+    const l = await link(w, { assetIds: [a], allowDownload: true, showMetadata: true });
+    expect(l).toMatchObject({ allowDownload: true, showMetadata: true });
+    expect(await w.ok(`/shared-links/${l.id}`, "PATCH", { showMetadata: false })).toMatchObject({ allowDownload: false, showMetadata: false });
+    expect(await w.code(`/shared-links/${l.id}`, "PATCH", { allowDownload: true })).toEqual([400, "validation_failed"]);
+    // Showing details again does not bring downloads back by itself.
+    expect(await w.ok(`/shared-links/${l.id}`, "PATCH", { showMetadata: true })).toMatchObject({ allowDownload: false, showMetadata: true });
+    await expect(w.control.prepare("UPDATE photos_shared_link SET allow_download = 1, show_metadata = 0").run()).rejects.toThrow(/CHECK/);
+  });
 
   it("allows a download, or names and dates, only where its maker did", async () => {
     const w = await world();
