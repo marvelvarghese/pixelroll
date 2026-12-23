@@ -1,5 +1,5 @@
 import type { StorageHealth } from "@saas/contracts/photos";
-import { controlScope, indexScope, pingDb, repairCounts, resolveTenant } from "@saas/photos-db";
+import { controlScope, indexScope, pingDb, repairCounts, resolveTenant, viewerOf } from "@saas/photos-db";
 import { requireMember } from "./access.js";
 import { CustodyError, startOAuth } from "./custody.js";
 import { manifest, MANIFESTS } from "./manifests.js";
@@ -16,6 +16,7 @@ import { handleTransferAction, handleTransfers, TRANSFER_ACTION_RE, TRANSFERS_RE
 import { handlePool, handlePools, POOL_RE, POOLS_RE } from "./pools.js";
 import { handlePolicies, handlePolicy, handlePolicyDryRun, POLICIES_RE, POLICY_DRY_RUN_RE, POLICY_RE } from "./policies.js";
 import { handleRepairs, REPAIRS_RE } from "./repairs.js";
+import { handleScrub, handleScrubPage, handleScrubs, SCRUB_PAGE_RE, SCRUB_RE, SCRUBS_RE } from "./scrub.js";
 import { wakeKeeper } from "./keeper.js";
 import type { Actor } from "./connections.js";
 import type { Env } from "./env.js";
@@ -35,6 +36,8 @@ const PLACEMENT: [RegExp, Record<string, "read" | "manage">, Handler][] = [
   [POLICIES_RE, { GET: "read", POST: "manage" }, (r, env, org, _id, actor, rid) => handlePolicies(r, env, org, actor, rid)],
   [POLICY_RE, { GET: "read", PATCH: "manage", DELETE: "manage" }, handlePolicy],
   [POLICY_DRY_RUN_RE, { POST: "read" }, handlePolicyDryRun],
+  [SCRUBS_RE, { GET: "read", POST: "manage" }, (r, env, org, _id, actor, rid) => handleScrubs(r, env, org, actor, rid)],
+  [SCRUB_RE, { GET: "read" }, (_r, env, org, id, actor, rid) => handleScrub(env, org, id, actor, async (ctx) => [...(await viewerOf(env, ctx)).libraries.keys()], rid)],
   [REPAIRS_RE, { GET: "read" }, (r, env, org, _id, actor, rid) => handleRepairs(r, env, org, actor, rid)],
 ];
 const CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/([a-z0-9-]{1,40}):connect$/;
@@ -111,6 +114,11 @@ export async function route(request: Request, env: Env): Promise<Response> {
       const { survey } = ((await request.json().catch(() => null)) ?? {}) as { survey?: unknown };
       await wakeKeeper(env, wake[1]!, typeof survey === "string" ? { survey } : {});
       return successResponse({ woken: true }, requestId);
+    }
+    const scrub = SCRUB_PAGE_RE.exec(url.pathname);
+    if (scrub) {
+      if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+      return handleScrubPage(request, env, scrub[1]!, requestId);
     }
     const rf = READ_FIRST_RE.exec(url.pathname);
     if (rf) {

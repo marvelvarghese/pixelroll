@@ -1,7 +1,7 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { listTenantIds } from "@saas/photos-db";
 import type { Env } from "./env.js";
-import { scrubTenant, type ScrubKind } from "./scrub.js";
+import { begin, scrubPages, type ScrubKind } from "./scrub.js";
 import { wakeKeeper } from "./storage-client.js";
 
 // The scrub Workflow (PX-15), one instance per tenant per run. The cron starts
@@ -15,11 +15,19 @@ export interface ScrubParams {
   kind: ScrubKind;
 }
 
+/** Pages in a step, and steps in an instance: a Workflow has at most 1,024 steps. */
+const PAGES = 10;
+const STEPS = 1000;
+
 export class ScrubWorkflow extends WorkflowEntrypoint<Env, ScrubParams> {
   async run(event: WorkflowEvent<ScrubParams>, step: WorkflowStep) {
-    return step.do("scrub", { retries: { limit: 2, delay: "1 minute", backoff: "exponential" }, timeout: "15 minutes" }, () =>
-      scrubTenant(this.env, event.payload.tenantId, event.payload.kind),
-    );
+    const { tenantId, kind } = event.payload;
+    let at = await step.do("begin", async () => begin());
+    for (let i = 1; at.after !== null && i <= STEPS; i++) {
+      const from = at;
+      at = await step.do(`pages ${i}`, { retries: { limit: 5, delay: "1 minute", backoff: "exponential" }, timeout: "15 minutes" }, () => scrubPages(this.env, tenantId, kind, from, PAGES));
+    }
+    return at;
   }
 }
 

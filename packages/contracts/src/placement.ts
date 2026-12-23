@@ -138,3 +138,38 @@ export interface RepairQueue {
   /** Photos of the whole workspace, by reason. */
   counts: Partial<Record<RepairReason, number>>;
 }
+
+/** One pass over the copies (`scr_…`). GET …/storage/scrubs: the last 50, newest first. */
+export interface ScrubRun {
+  id: string;
+  /** full: what each provider says of each copy; sample: 0.5% of them, with every byte read. */
+  kind: "full" | "sample";
+  /** scheduled: weekly and daily; asked: by a person; reconnected: a connection got its access back. */
+  reason: "scheduled" | "asked" | "reconnected";
+  /** Only this connection's copies; null: all. */
+  connectionId: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  checked: number;
+  ok: number;
+  missing: number;
+  /** Copies that are no longer the photo. */
+  mismatch: number;
+  /** Copies whose provider did not answer. */
+  errors: number;
+  /** Of those missing or damaged, how many the photo has again. */
+  repaired: number;
+}
+
+/** POST …/storage/scrubs */
+export interface ScrubInput {
+  connectionId?: string;
+  /** Read every byte, not only what the provider says of it. */
+  read?: boolean;
+}
+
+/** GET …/storage/scrubs/{scr} */
+export interface ScrubRunDetail extends ScrubRun {
+  /** Up to 1,000, of photos in the libraries this person is in. */
+  findings: { assetId: string; connectionId: string; state: "missing" | "damaged"; repairedAt: string | null }[];
+}

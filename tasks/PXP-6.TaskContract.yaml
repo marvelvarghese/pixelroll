@@ -1,0 +1,30 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-6
+  title: "Scrub Workflow"
+spec:
+  goal: "Every copy is checked against its provider weekly, a sample is read in full daily, and nothing a provider says is taken for more than it proves."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/placement/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+    - "apps/notifications-worker/**"
+  doneWhen:
+    - "The weekly scrub finds a copy that was deleted or changed; the daily one reads 0.5% of the copies and finds what the provider does not report."
+    - "A changed checksum alone does not condemn a copy: it is read, and kept when it is the photo."
+    - "A provider that does not answer changes nothing."
+    - "A run goes over any number of copies in pages, and a page done twice counts once."
+    - "An owner or admin can start one; a connection that is signed in to again gets one by itself."
+    - "Whoever connected the storage gets one email for each scrub that found something, which says plainly when a photo is lost."
+    - "Migrations photos_control_011 and photos_index_011 are applied on stage and prod."
+  gates: []

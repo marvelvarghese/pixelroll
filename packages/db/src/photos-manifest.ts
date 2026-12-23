@@ -80,6 +80,13 @@ export const photosControlManifest: MigrationManifest = {
       description: "A tenant's default policy, and which photo's copy a transfer makes",
     },
     {
+      id: "photos_control_011_scrub_findings",
+      context: "storage",
+      path: "photos-control/011_scrub_findings/up.sql",
+      checksum: "d6c9f1d61ece54170516768521f47914a529c90c7dfc7cf60992a90d8ff57efe",
+      description: "What each scrub looked at, and the copies it found missing or damaged",
+    },
+    {
       id: "photos_control_020_shared_links",
       context: "photos",
       path: "photos-control/020_shared_links/up.sql",
@@ -126,6 +133,13 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/010_repairs/up.sql",
       checksum: "31afc814fa02ad3088538d00e137bfa25cc702b8eec9c9b0651cc4135c989e02",
       description: "The repair queue: photos without the copies they should have",
+    },
+    {
+      id: "photos_index_011_pages",
+      context: "storage",
+      path: "photos-index/011_pages/up.sql",
+      checksum: "cb877e4c460779a74500f96e44ba0e418d75bc3252eb4ddf434431ffed6e8f21",
+      description: "Indexes for going over a tenant's photos and copies by id",
     },
     {
       id: "photos_index_020_asset_media",
