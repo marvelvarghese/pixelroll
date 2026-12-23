@@ -27,7 +27,8 @@ before(async () => {
   const { token } = await say("POST", "/invitations", { role: "builder" });
   const { connections, libraryId } = await act("state");
   const [policy] = await say("GET", "/storage/policies");
-  made = { ids, album, link, locked, token, con: connections.r2.id, libraryId, policy };
+  const { id: importId } = await say("POST", `/photos/libraries/${libraryId}/imports`, { kind: "folder", connectionId: connections.r2.id, folder: "Old camera" });
+  made = { ids, album, link, locked, token, con: connections.r2.id, libraryId, policy, importId };
 });
 after(() => browser.close());
 
@@ -43,6 +44,8 @@ const PAGES = {
   "search, found": () => `${AT}/search?kind=image&q=ridge`,
   albums: () => `${AT}/albums`,
   album: (m) => `${AT}/albums/${m.album.id}`,
+  import: () => `${AT}/import`,
+  "one import": (m) => `${AT}/import/${m.importId}`,
   sharing: () => `${AT}/sharing`,
   people: () => `${AT}/people`,
   libraries: () => `${AT}/libraries`,
