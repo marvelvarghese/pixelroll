@@ -2,6 +2,7 @@ import { photosControlManifest, photosIndexManifest } from "@saas/db/photos-mani
 import { contextForTenant, controlScope, indexScope, newId } from "@saas/photos-db";
 import { route as photos } from "@photos-worker/router";
 import { AiRunner } from "@photos-worker/ai/ai-runner";
+import { PeopleIndex } from "@photos-worker/ai/people-index";
 import { enqueueAi } from "@photos-worker/ai/enqueue";
 import { route as gateway } from "@immich-gateway-worker/router";
 import { handleAiCustody } from "@integrations-worker/ai-custody";
@@ -104,13 +105,19 @@ export function chat(say: (c: ModelCall, task: "caption" | "ocr") => unknown = (
   };
 }
 
-function runnerNs(env: () => unknown) {
-  const all = new Map<string, { runner: AiRunner; alarm: number | null }>();
+interface Alarmed {
+  fetch(r: Request): Promise<Response>;
+  alarm(): Promise<void>;
+}
+
+/** Durable Objects of one class, whose alarms go off when a test says so. */
+function objects(make: (ctx: never) => Alarmed) {
+  const all = new Map<string, { runner: Alarmed; alarm: number | null; remake: () => Alarmed }>();
   const at = (name: string) => {
     let o = all.get(name);
     if (!o) {
       const m = new Map<string, unknown>();
-      const slot = { alarm: null as number | null } as { runner: AiRunner; alarm: number | null };
+      const slot = { alarm: null as number | null } as { runner: Alarmed; alarm: number | null; remake: () => Alarmed };
       const storage = {
         get: async (k: string) => structuredClone(m.get(k)),
         put: async (k: string, v: unknown) => void m.set(k, structuredClone(v)),
@@ -119,26 +126,30 @@ function runnerNs(env: () => unknown) {
         getAlarm: async () => slot.alarm,
         setAlarm: async (t: number) => void (slot.alarm = t),
       };
-      slot.runner = new AiRunner({ storage } as never, env() as never);
+      slot.remake = () => make({ storage } as never);
+      slot.runner = slot.remake();
       all.set(name, (o = slot));
     }
     return o;
   };
   return {
     ns: { idFromName: (n: string) => n, get: (n: string) => ({ fetch: (u: string, init?: RequestInit) => at(n).runner.fetch(new Request(u, init)) }) } as unknown as DurableObjectNamespace,
-    /** Fires alarms that are due, until none is. */
-    async run(rounds = 20) {
+    /** Fires alarms due within `ahead` ms, until none is. */
+    async run(ahead = 0, rounds = 50) {
       for (let i = 0; i < rounds; i++) {
-        const due = [...all.values()].filter((o) => o.alarm !== null && o.alarm <= Date.now());
+        const due = [...all.values()].filter((o) => o.alarm !== null && o.alarm <= Date.now() + ahead);
         if (due.length === 0) return;
         for (const o of due) {
           o.alarm = null;
           await o.runner.alarm();
         }
       }
-      throw new Error("the runner never came to rest");
+      throw new Error("the objects never came to rest");
     },
-    alarms: () => [...all.values()].map((o) => o.alarm),
+    /** As a deploy or an eviction does: memory is gone, storage is not. */
+    evict() {
+      for (const o of all.values()) o.runner = o.remake();
+    },
   };
 }
 
@@ -175,8 +186,10 @@ export function aiWorld() {
     }),
   };
   const env: Record<string, unknown> = { ENVIRONMENT: "t", ...shards, MEMBERSHIP_WORKER: membership, INTEGRATIONS_WORKER: integrations, STORAGE_HUB_WORKER: hub, IMAGES };
-  const runner = runnerNs(() => env);
+  const runner = objects((ctx) => new AiRunner(ctx, env as never));
+  const grouping = objects((ctx) => new PeopleIndex(ctx, env as never));
   env.AI_RUNNER = runner.ns;
+  env.PEOPLE_INDEX = grouping.ns;
   const gwEnv = {
     ENVIRONMENT: "t", PUBLIC_GATEWAY_URL: "https://gw.test", CONSOLE_URL: "https://console.test", ...shards, MEMBERSHIP_WORKER: membership,
     PHOTOS_WORKER: { fetch: (u: string, init?: RequestInit) => photos(new Request(u, init), env as never) } as unknown as Fetcher,
@@ -221,14 +234,27 @@ export function aiWorld() {
     return { tenantId: t.tenant.id, libraryId: t.libraries[0]!.id };
   };
 
+  const platform = (path: string, init: RequestInit = {}, who = { actor: OWNER, email: "me@example.com" }) =>
+    gateway(new Request(`https://immich-gateway.internal/v1/organizations/${ORG}${path}`, { ...init, headers: { "x-actor-subject-id": who.actor, "x-actor-email": who.email, "content-type": "application/json" } }), gwEnv as never);
+  const app = (path: string, init: RequestInit = {}) => gateway(new Request(`https://gw.test/s/home/api${path}`, init), gwEnv as never);
+  /** Signs the Immich app in on a new virtual server; gives its way of calling. */
+  let home: Promise<{ id: string }> | null = null;
+  const phone = async (who = { actor: OWNER, email: "me@example.com" }) => {
+    const server = await (home ??= (async () => ((await (await platform("/immich-servers", { method: "POST", body: JSON.stringify({ name: "Home", slug: "home" }) })).json()) as { data: { id: string } }).data)());
+    const pw = ((await (await platform(`/immich-servers/${server.id}/app-passwords`, { method: "POST", body: "{}" }, who)).json()) as { data: { password: string } }).data.password;
+    const login = (await (await app("/auth/login", { method: "POST", body: JSON.stringify({ email: who.email, password: pw }) })).json()) as { accessToken: string };
+    return async <T = Record<string, unknown>>(method: string, path: string, body?: unknown) => {
+      const res = await app(path, { method, headers: { authorization: `Bearer ${login.accessToken}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      const text = await res.text();
+      return { status: res.status, text, type: res.headers.get("content-type"), json: (/^[[{"]/.test(text) && !text.includes("\n{") ? JSON.parse(text) : null) as T };
+    };
+  };
+
   return {
-    env, api, photo, setup, reads, runner, platformDb,
+    env, api, photo, setup, platform, app, phone, grouping, reads, runner, platformDb,
     enqueue: (tenantId: string, assetId: string) => enqueueAi(env as never, tenantId, assetId),
     control: async (tenantId: string) => controlScope(env as never, (await contextForTenant(env as never, tenantId, "test"))!),
     index: async (tenantId: string) => indexScope(env as never, (await contextForTenant(env as never, tenantId, "test"))!),
-    platform: (path: string, init: RequestInit = {}) =>
-      gateway(new Request(`https://immich-gateway.internal/v1/organizations/${ORG}${path}`, { ...init, headers: { "x-actor-subject-id": OWNER, "x-actor-email": "me@example.com", "content-type": "application/json" } }), gwEnv as never),
-    app: (path: string, init: RequestInit = {}) => gateway(new Request(`https://gw.test/s/home/api${path}`, init), gwEnv as never),
   };
 }
 

@@ -10,6 +10,8 @@ import "./immich/resumable.js";
 import "./immich/sync.js";
 import "./immich/keys.js";
 import "./immich/sessions.js";
+import "./immich/search.js";
+import "./immich/people.js";
 import { API_KEYS_RE, APP_PASSWORDS_RE, handleApiKeys, handleAppPasswords, handleOAuthCode, OAUTH_CODES_RE } from "./app-auth.js";
 
 /**

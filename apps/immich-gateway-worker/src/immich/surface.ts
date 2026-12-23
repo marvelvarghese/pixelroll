@@ -46,6 +46,12 @@ export function on(method: string, path: string, handler: Handler): void {
   else exact.set(`${method} ${path}`, route);
 }
 
+/** Routes that tell for themselves whether a path is theirs; tried last. */
+const matched: { method: string; match: (path: string) => boolean; route: Route }[] = [];
+export function onMatch(method: string, match: (path: string) => boolean, handler: Handler): void {
+  matched.push({ method, match, route: { op: { status: 200 } as ImmichOperation, handler } });
+}
+
 /** What is served, by `METHOD /path/{id}`: the conformance report and the tests read it. */
 export const served = (): string[] => [...exact.keys(), ...withParams.map((r) => `${r.method} ${r.parts.join("/")}`)].sort();
 
@@ -63,6 +69,8 @@ function find(method: string, path: string): { route: Route; params: Record<stri
     });
     if (same) return { route: r.route, params };
   }
+  const own = matched.find((m) => m.method === method && m.match(path));
+  if (own) return { route: own.route, params: {} };
   // The pinned API does not list a HEAD, which is a GET without its body.
   if (method === "HEAD") return find("GET", path);
   // Clients of the major before send PUT where this one has PATCH; Immich takes both.

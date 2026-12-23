@@ -125,3 +125,78 @@ export interface AiReindexRequest {
   /** missing: what no model in the route has done. all: everything again. */
   scope?: "missing" | "all";
 }
+
+/** One thing a model said about a photo, or read in it. */
+export interface AiResult {
+  id: string;
+  task: "caption" | "ocr";
+  /** `<provider>:<model>`. */
+  modelId: string;
+  text: string;
+  tags: string[];
+  createdAt: string;
+}
+
+/** GET …/photos/libraries/{lib}/ai/results: what each model has in the library. */
+export interface AiModelResults {
+  task: AiTask;
+  modelId: string;
+  count: number;
+  latestAt: string;
+}
+
+/** GET …/photos/libraries/{lib}/ai/search?q= */
+export interface AiSearchHit {
+  assetId: string;
+  takenAt: string;
+  task: "caption" | "ocr";
+  modelId: string;
+  /** The part of the text around the first word found. */
+  snippet: string;
+}
+
+/** Someone in a library's photos. A name is given by a person; a model only groups faces. */
+export interface Person {
+  id: string;
+  libraryId: string;
+  /** Empty until someone names them. */
+  name: string;
+  /** YYYY-MM-DD */
+  birthDate: string | null;
+  hidden: boolean;
+  favourite: boolean;
+  color: string | null;
+  coverFaceId: string | null;
+  /** How many photos of them can be shown. */
+  photos: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** GET …/photos/libraries/{lib}/people */
+export interface PeopleList {
+  people: Person[];
+  total: number;
+  hidden: number;
+  /** Faces found and not grouped yet. */
+  facesWaiting: number;
+}
+
+/** One face in a photo; the box is in pixels of a picture of `imageWidth` by `imageHeight`. */
+export interface Face {
+  id: string;
+  assetId: string;
+  personId: string | null;
+  imageWidth: number;
+  imageHeight: number;
+  box: { x1: number; y1: number; x2: number; y2: number };
+}
+
+/** GET …/photos/libraries/{lib}/people:changes */
+export interface PeopleChanges<T = Person | Face> {
+  changes: { seq: number; id: string; op: "upsert" | "delete" }[];
+  /** What was upserted, as it is now, by id. */
+  now: Record<string, T>;
+  cursor: number;
+  more: boolean;
+}
