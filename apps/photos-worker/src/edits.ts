@@ -1,5 +1,5 @@
 import { offsetMinutes, type MediaMetadata } from "@saas/media";
-import { bucketOf, editableAssets, type IndexScope } from "@saas/photos-db";
+import { aiPeople, bucketOf, editableAssets, type IndexScope } from "@saas/photos-db";
 import { nearestPlace } from "@saas/places";
 import { assetViews, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
@@ -124,6 +124,8 @@ export async function handleUpdate(request: Request, env: Env, org: string, acto
         stmts.push(s.updateStatement("photos_asset", { id: { in: clips } }, { visibility: b.visibility === "locked" ? "locked" : "hidden", updated_at: now }));
         changed.push(...(await s.select<{ id: string; library_id: string }>("photos_asset", { id: { in: clips } }, { columns: ["id", "library_id"] })));
       }
+      const locking = touched.filter((r) => (r.visibility === "locked") !== (b.visibility === "locked"));
+      if (locking.length) stmts.push(...aiPeople(env, o.ctx).lockingStatements(locking.map((r) => r.id), now));
       for (const r of touched) month(r);
     }
   }

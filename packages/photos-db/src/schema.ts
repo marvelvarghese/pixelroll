@@ -4,6 +4,7 @@
 
 export const CONTROL_TABLES = {
   photos_library: ["id", "tenant_id", "name", "policy_id", "home_connection_id", "ai_optin", "created_at"],
+  photos_library_encryption: ["library_id", "tenant_id", "key_id", "key_check", "kdf", "wrapped_key", "created_by", "created_at", "updated_at", "withdrawn_at"],
   photos_library_member: ["tenant_id", "library_id", "user_id", "role"],
   photos_shared_link: [
     "id", "tenant_id", "owner_id", "kind", "album_id", "key_hash", "password_hash", "description", "allow_upload", "allow_download",
@@ -14,6 +15,11 @@ export const CONTROL_TABLES = {
     "id", "tenant_id", "provider", "integration_ref", "label", "endpoint", "models", "tasks", "call_cap", "state", "created_by",
     "created_at", "updated_at",
   ],
+  photos_upload: [
+    "id", "tenant_id", "user_id", "library_id", "asset_id", "connection_id", "size_bytes", "checksum_sha1", "about", "wanted", "state", "error",
+    "result_id", "expires_at", "created_at", "updated_at",
+  ],
+  photos_camera_folder: ["id", "tenant_id", "user_id", "library_id", "connection_id", "folder", "state", "reason", "checked_at", "created_at"],
   storage_connection: [
     "id", "tenant_id", "provider", "integration_ref", "label", "root_path", "mode", "role", "cap_bytes", "priority",
     "failure_domain", "tier", "health_score", "breaker", "quota_used", "quota_total", "quota_read_at", "state",
@@ -32,6 +38,9 @@ export const CONTROL_TABLES = {
   ],
   immich_server_library: ["tenant_id", "server_id", "library_id", "as_default"],
   immich_server_member: ["tenant_id", "server_id", "user_id", "role"],
+  immich_server_access: ["server_id", "tenant_id", "everyone", "updated_at"],
+  immich_session_device: ["session_id", "tenant_id", "server_id", "user_id", "os", "app_version", "parent_id", "expires_at", "resync"],
+  immich_hostname: ["server_id", "tenant_id", "hostname", "provider_id", "state", "record", "problem", "created_at", "checked_at"],
   immich_session: ["id", "tenant_id", "server_id", "user_id", "token_hash", "device_id", "device_type", "last_seen_at", "created_at"],
   immich_app_password: ["id", "tenant_id", "server_id", "user_id", "email", "label", "password_hash", "created_at", "last_used_at"],
   immich_oauth_code: ["code_hash", "tenant_id", "server_id", "user_id", "email", "redirect_uri", "code_challenge", "expires_at"],
@@ -41,6 +50,8 @@ export const CONTROL_TABLES = {
   storage_rebalance: ["id", "tenant_id", "pool_id", "connection_id", "reason", "state", "after_id", "planned", "moved", "bytes", "freed", "asked_by", "started_at", "finished_at"],
   storage_drain: ["connection_id", "tenant_id", "copies", "started_at", "finished_at"],
   storage_connection_setting: ["connection_id", "tenant_id", "trash_days", "updated_at"],
+  storage_connection_lock: ["connection_id", "tenant_id", "object_lock", "asked_at"],
+  storage_transfer_shard: ["transfer_id", "tenant_id", "shard_index", "k", "m"],
   storage_scrub_scope: ["run_id", "tenant_id", "connection_id", "reason", "asked_by"],
   storage_scrub_finding: ["run_id", "replica_id", "tenant_id", "connection_id", "asset_id", "state", "found_at", "repaired_at"],
   storage_transfer_file: [
@@ -60,17 +71,22 @@ export const INDEX_TABLES = {
     "trashed_at", "visibility", "replica_state", "pipeline_state", "device_asset_id", "device_id", "created_at",
     "updated_at",
   ],
+  photos_asset_encryption: ["asset_id", "tenant_id", "library_id", "key_id", "file_id", "plain_bytes", "metadata"],
   photos_asset_media: [
     "asset_id", "tenant_id", "library_id", "still", "playback", "content_id", "motion_asset_id", "motion_offset",
     "motion_length", "reason", "processed_at",
   ],
   photos_job: ["tenant_id", "asset_id", "kind", "library_id", "state", "attempts", "reason", "updated_at"],
+  photos_media_job: ["asset_id", "tenant_id", "library_id", "state", "attempts", "reason", "lease", "lease_until", "updated_at"],
   photos_bucket_count: ["tenant_id", "library_id", "bucket", "n"],
   photos_derivative: ["id", "tenant_id", "asset_id", "kind", "model_id", "mime", "width", "height", "size_bytes", "created_at"],
   photos_replica: [
     "id", "tenant_id", "asset_id", "derivative_id", "connection_id", "path", "provider_checksum", "checksum_kind",
     "sha256", "size_bytes", "state", "locked_until", "shard_index", "encrypted", "verified_at", "created_at",
   ],
+  photos_erasure: ["asset_id", "tenant_id", "k", "m", "size_bytes", "sha256", "checksum_sha1", "sums", "created_at"],
+  photos_shard: ["id", "tenant_id", "asset_id", "shard_index", "connection_id", "path", "provider_checksum", "checksum_kind", "sha256", "size_bytes", "state", "verified_at", "created_at"],
+  photos_asset_lock: ["asset_id", "pool_id", "tenant_id", "locked_until", "mode", "created_at"],
   photos_copy_move: ["replica_id", "tenant_id", "asset_id", "connection_id", "to_connection_id", "rebalance_id", "size_bytes", "created_at"],
   photos_trash_file: ["id", "tenant_id", "connection_id", "path", "name", "size_bytes", "provider_checksum", "state", "deleted_at", "locked_until", "attempts", "error", "not_before"],
   photos_repair: ["asset_id", "tenant_id", "library_id", "risk", "held", "missing", "reason", "attempts", "not_before", "updated_at"],
@@ -79,6 +95,12 @@ export const INDEX_TABLES = {
     "created_at", "updated_at",
   ],
   photos_ai_result: ["seq", "id", "tenant_id", "library_id", "asset_id", "task", "model_id", "connection_id", "body", "tags", "created_at"],
+  photos_face: [
+    "seq", "id", "tenant_id", "library_id", "asset_id", "model_id", "image_width", "image_height", "x1", "y1", "x2", "y2", "score",
+    "embedding", "person_id", "placed", "by_user", "created_at",
+  ],
+  photos_person: ["id", "tenant_id", "library_id", "name", "birth_date", "hidden", "favourite", "color", "cover_face_id", "created_at", "updated_at"],
+  photos_people_change: ["seq", "tenant_id", "library_id", "entity", "entity_id", "op", "at"],
   photos_album: ["id", "tenant_id", "owner_id", "name", "description", "cover_asset_id", "shared", "created_at", "updated_at"],
   photos_album_asset: ["tenant_id", "album_id", "asset_id", "added_by", "added_at"],
   photos_album_member: ["tenant_id", "album_id", "user_id", "role", "added_by", "added_at"],
@@ -97,6 +119,7 @@ export const INDEX_TABLES = {
   photos_change: ["seq", "id", "tenant_id", "library_id", "entity", "entity_id", "op", "at"],
   photos_device_cursor: ["tenant_id", "user_id", "device_id", "stream_type", "cursor", "acked_at"],
   storage_file: ["tenant_id", "connection_id", "ref", "name", "size_bytes", "checksum", "checksum_kind", "modified_at", "scan"],
+  photos_camera_file: ["tenant_id", "folder_id", "ref", "version", "upload_id", "attempts", "retry_at", "at"],
   storage_file_entry: ["id", "tenant_id", "connection_id", "path", "size", "provider_checksum", "mtime", "seen_at"],
 } as const;
 

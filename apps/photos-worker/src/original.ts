@@ -1,6 +1,6 @@
 import { rangedSource, type ByteSource } from "@saas/media";
 import type { Env } from "./env.js";
-import { readFirst } from "./storage-client.js";
+import { readFirst, type Sources } from "./storage-client.js";
 
 // A photo's original, wherever its copies are: read in ranges for what it says
 // about itself, or as a stream for what is made from it.
@@ -14,11 +14,11 @@ export interface Original {
   stream(): Promise<ReadableStream<Uint8Array>>;
 }
 
-export function storedOriginal(env: Env, tenantId: string, replicas: { connectionId: string; path: string }[], size: number, type: string, requestId: string): Original {
+export function storedOriginal(env: Env, tenantId: string, from: Sources, size: number, type: string, requestId: string): Original {
   const hub = env.STORAGE_HUB_WORKER;
   if (!hub) throw new Error("storage-hub is not bound");
   // The pipeline can wait: a person looking at photos goes first.
-  const get = (range?: { offset: number; length: number }) => readFirst(hub, tenantId, replicas, requestId, "background", range);
+  const get = (range?: { offset: number; length: number }) => readFirst(hub, tenantId, from, requestId, "background", range);
   const bytes = async (offset: number, length: number) => new Uint8Array(await (await get({ offset, length })).arrayBuffer());
   return {
     size,

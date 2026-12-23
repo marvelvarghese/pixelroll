@@ -173,6 +173,19 @@ describe("only previews leave", () => {
     expect(w.reads).toEqual([`.photos/${id}/preview.webp`]);
   });
 
+  it("a job that waited when the library became encrypted sends nothing, and nothing more is queued", async () => {
+    const { w, tenantId, libraryId, on, jobs, add } = await ready();
+    await on();
+    await add();
+    expect(await jobs()).toHaveLength(1);
+    // Both at one moment, each having looked before the other wrote.
+    await (await w.control(tenantId)).insert("photos_library_encryption", { library_id: libraryId, key_id: "0".repeat(16), key_check: "0".repeat(32), kdf: "{}", wrapped_key: "x", created_by: OWNER, created_at: Date.now(), updated_at: Date.now() });
+    await w.runner.run();
+    expect([calls.length, (await jobs()).map((j) => [j.state, j.error])]).toEqual([0, [["skipped", "This library is encrypted: no model can read its photos"]]]);
+    await add();
+    expect(await jobs()).toHaveLength(1);
+  });
+
   it("a photo without a preview is skipped, not sent as it is, and gets another go when it is processed again", async () => {
     const { w, on, add, jobs, tenantId } = await ready();
     await on();

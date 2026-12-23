@@ -5,7 +5,8 @@ import { CustodyError, startOAuth } from "./custody.js";
 import { manifest, MANIFESTS } from "./manifests.js";
 import { handleDryRun } from "./dry-run.js";
 import { ledgerFor } from "./pool-ledger.js";
-import { handleObject, handleReadFirst, OBJECT_RE, READ_FIRST_RE } from "./objects.js";
+import { handleObject, OBJECT_RE } from "./objects.js";
+import { handleReadFirst, READ_FIRST_RE } from "./read.js";
 import { handleStore, STORE_RE } from "./store.js";
 import { CONNECTIONS_RE, handleConnections } from "./connections.js";
 import { FILES_RE, handleFiles, handleRefresh, REFRESH_RE } from "./files.js";
@@ -13,6 +14,7 @@ import { overLimit } from "./limits.js";
 import { CONNECTION_RE, DRAIN_RE, handleConnection, handleDrain, handleReauth, handleTrashEmpty, REAUTH_RE, TRASH_EMPTY_RE } from "./manage.js";
 import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
 import { handleTransferAction, handleTransfers, TRANSFER_ACTION_RE, TRANSFERS_RE } from "./transfers.js";
+import { handleUploadSession, UPLOAD_SESSION_RE } from "./uploads.js";
 import { handlePool, handlePools, POOL_RE, POOLS_RE } from "./pools.js";
 import { handlePolicies, handlePolicy, handlePolicyDryRun, NEW_POLICY_DRY_RUN_RE, POLICIES_RE, POLICY_DRY_RUN_RE, POLICY_RE } from "./policies.js";
 import { handleRebalanceCancel, handleRebalances, POOL_REBALANCE_RE, REBALANCE_CANCEL_RE, REBALANCES_RE } from "./rebalance.js";
@@ -114,6 +116,8 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (obj) return handleObject(request, env, obj[1]!, obj[2]!, requestId);
     const st = STORE_RE.exec(url.pathname);
     if (st) return handleStore(request, env, st[1]!, st[2]!, requestId);
+    const up = UPLOAD_SESSION_RE.exec(url.pathname);
+    if (up) return handleUploadSession(request, env, up[1]!, up[2]!, up[3], requestId);
     const wake = WAKE_RE.exec(url.pathname);
     if (wake) {
       if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);

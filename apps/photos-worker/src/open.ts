@@ -28,6 +28,18 @@ export async function openLibrary(env: Env, org: string, libraryId: string, acto
   return o;
 }
 
+/** Of these photos, those the request is about: all of them, unless it is about some libraries only. */
+export async function inRequest(o: Opened, assetIds: string[]): Promise<Set<string>> {
+  const { scope } = o.viewer;
+  if (!scope || assetIds.length === 0) return new Set(assetIds);
+  const [all, here] = [[...new Set(assetIds)], new Set<string>()];
+  for (let i = 0; i < all.length; i += 5000) for (const r of await o.s.select<{ id: string }>("photos_asset", { id: { in: all.slice(i, i + 5000) }, library_id: { in: [...scope] } }, { columns: ["id"] })) here.add(r.id);
+  return here;
+}
+
+/** Whether the request is about this library: it is about all of them, unless it says which. */
+export const inScope = (o: Opened, libraryId: string): boolean => o.viewer.scope?.includes(libraryId) ?? true;
+
 export async function bodyOf(request: Request): Promise<Record<string, unknown>> {
   const b: unknown = await request.json().catch(() => null);
   return b && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {};

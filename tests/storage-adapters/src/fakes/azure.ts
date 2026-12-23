@@ -32,7 +32,7 @@ export function fakeAzure(opts: { account: string; container: string; key: strin
     } else {
       const own = [...h].filter(([k]) => k.startsWith("x-ms-")).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}:${v}\n`).join("");
       const params = [...u.searchParams].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `\n${k}:${v}`).join("");
-      const parts = [method, "", "", body.byteLength || "", h.get("content-md5") ?? "", h.get("content-type") ?? "", "", "", "", "", "", h.get("range") ?? ""];
+      const parts = [method, "", "", body.byteLength || "", h.get("content-md5") ?? "", h.get("content-type") ?? "", "", "", h.get("if-match") ?? "", h.get("if-none-match") ?? "", "", h.get("range") ?? ""];
       const want = createHmac("sha256", Buffer.from(opts.key, "base64")).update(`${parts.join("\n")}\n${own}/${opts.account}${u.pathname}${params}`, "utf8").digest("base64");
       if (h.get("authorization") !== `SharedKey ${opts.account}:${want}`) return fail(403, "AuthenticationFailed", bare);
     }
@@ -55,7 +55,14 @@ export function fakeAzure(opts: { account: string; container: string; key: strin
       blocks.get(name)!.set(u.searchParams.get("blockid")!, body);
       return new Response(null, { status: 201 });
     }
+    if (method === "GET" && comp === "blocklist") {
+      const mine = blocks.get(name);
+      if (!mine && !blobs.has(name)) return fail(404, "BlobNotFound");
+      const list = [...(mine ?? [])].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, b]) => `<Block><Name>${id}</Name><Size>${b.byteLength}</Size></Block>`).join("");
+      return new Response(`<?xml version="1.0"?><BlockList><UncommittedBlocks>${list}</UncommittedBlocks></BlockList>`);
+    }
     if (method === "PUT" && comp === "blocklist") {
+      if (blobs.has(name) && h.get("if-none-match") === "*") return fail(412, "ConditionNotMet");
       const ids = [...new TextDecoder().decode(body).matchAll(/<Latest>(.*?)<\/Latest>/g)].map((m) => m[1]!);
       const mine = blocks.get(name);
       if (ids.some((i) => !mine?.has(i))) return fail(400, "InvalidBlockList");
@@ -75,6 +82,7 @@ export function fakeAzure(opts: { account: string; container: string; key: strin
     }
     if (method === "PUT") {
       if (h.get("x-ms-blob-type") !== "BlockBlob") return fail(400, "MissingRequiredHeader");
+      if (blobs.has(name) && h.get("if-none-match") === "*") return fail(409, "BlobAlreadyExists");
       blobs.set(name, { body, md5: md5(body) });
       return new Response(null, { status: 201, headers: { "content-md5": md5(body) } });
     }

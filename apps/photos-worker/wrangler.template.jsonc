@@ -70,6 +70,10 @@
           {
             "name": "AI_RUNNER",
             "class_name": "AiRunner"
+          },
+          {
+            "name": "PEOPLE_INDEX",
+            "class_name": "PeopleIndex"
           }
         ]
       },
@@ -78,6 +82,12 @@
           "tag": "v1",
           "new_sqlite_classes": [
             "AiRunner"
+          ]
+        },
+        {
+          "tag": "v2",
+          "new_sqlite_classes": [
+            "PeopleIndex"
           ]
         }
       ],
@@ -110,7 +120,9 @@
       "triggers": {
         "crons": [
           "0 3 * * SUN",
-          "0 4 * * *"
+          "0 4 * * *",
+          "*/5 * * * *",
+          "2-59/5 * * * *"
         ]
       }
     },
@@ -162,6 +174,10 @@
           {
             "name": "AI_RUNNER",
             "class_name": "AiRunner"
+          },
+          {
+            "name": "PEOPLE_INDEX",
+            "class_name": "PeopleIndex"
           }
         ]
       },
@@ -170,6 +186,12 @@
           "tag": "v1",
           "new_sqlite_classes": [
             "AiRunner"
+          ]
+        },
+        {
+          "tag": "v2",
+          "new_sqlite_classes": [
+            "PeopleIndex"
           ]
         }
       ],
@@ -202,7 +224,9 @@
       "triggers": {
         "crons": [
           "0 3 * * SUN",
-          "0 4 * * *"
+          "0 4 * * *",
+          "*/5 * * * *",
+          "2-59/5 * * * *"
         ]
       }
     }

@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXI-9
+  title: "Face detection and embeddings"
+spec:
+  goal: "A library that opted in has the faces in its photos found by a model its owner connected."
+  affects:
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "apps/integrations-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/immich-gateway-worker/**"
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-ai-integrations/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+    - "NOTICE"
+  doneWhen:
+    - "Faces come from Immich's machine-learning server in its own answer format, and are kept with their boxes and embeddings; nothing needs Vectorize."
+    - "A new model's faces take the place of the old ones in the same photo, and a face in the same spot keeps its person."
+    - "8-bit embeddings keep every distance to within a hundredth."
+    - "On stage, with an Immich ML server connected through a Cloudflare Tunnel, uploaded photos get faces (needs the owner's server)."
+  gates: []

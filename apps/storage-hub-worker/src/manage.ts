@@ -44,8 +44,12 @@ async function find(env: Env, org: string, connectionId: string, actor: Actor, r
   return row ? { ctx, row } : errorResponse("not_found", "No such connection", 404, requestId);
 }
 
-const copiesOn = (env: Env, ctx: TenantContext, connectionId: string): Promise<number> =>
-  indexScope(env, ctx).count("photos_replica", { connection_id: connectionId, state: { in: ["ok", "suspect", "pending", "draining"] } });
+/** Copies of photos there, and shards of them: what the photos would lose with it. */
+async function copiesOn(env: Env, ctx: TenantContext, connectionId: string): Promise<number> {
+  const s = indexScope(env, ctx);
+  const [copies, shards] = await Promise.all([s.count("photos_replica", { connection_id: connectionId, state: { in: ["ok", "suspect", "pending", "draining"] } }), s.count("photos_shard", { connection_id: connectionId, state: { in: ["ok", "suspect", "draining"] } })]);
+  return copies + shards;
+}
 
 async function wire(env: Env, ctx: TenantContext, connectionId: string): Promise<StorageConnection> {
   const row = (await controlScope(env, ctx).first<ConnectionRow>("storage_connection", { id: connectionId }))!;
@@ -182,6 +186,7 @@ async function remove(env: Env, ctx: TenantContext, org: string, row: Connection
   await scope.update("storage_connection", { id: row.id }, { state: "removed", updated_at: Date.now() });
   // What is left are copies known to be gone, and those that could not be deleted because it did not answer.
   await indexScope(env, ctx).delete("photos_replica", { connection_id: row.id });
+  await indexScope(env, ctx).delete("photos_shard", { connection_id: row.id });
   // And what is in its trash folder, which is its owner's now: said, because the photos were deleted and their files were not.
   const { files, bytes } = await trashOn(env, ctx, row.id);
   await indexScope(env, ctx).delete("photos_trash_file", { connection_id: row.id });
@@ -273,6 +278,7 @@ export async function handleReauth(request: Request, env: Env, org: string, conn
     const adapter = adapterForRow(minted, row);
 
     const held = await indexScope(env, ctx).select<{ path: string }>("photos_replica", { connection_id: connectionId, state: { in: ["ok", "suspect"] } }, { columns: ["path"], orderBy: [["created_at", "desc"]], limit: 5 });
+    if (held.length === 0) held.push(...(await indexScope(env, ctx).select<{ path: string }>("photos_shard", { connection_id: connectionId, state: { in: ["ok", "suspect"] } }, { columns: ["path"], orderBy: [["created_at", "desc"]], limit: 5 })));
     if (held.length) {
       let reached = false;
       for (const { path } of held) if ((reached = (await adapter.head(path)) !== null)) break;

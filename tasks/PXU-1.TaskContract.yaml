@@ -1,0 +1,31 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXU-1
+  title: "Upload session API and client"
+spec:
+  goal: "A file of any size becomes a photo, survives every interruption, and counts only when what the storage holds is proven."
+  affects:
+    - "apps/api-edge/**"
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "packages/cli/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "packages/upload-client/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "specs/epics/pixelroll-large-uploads/**"
+    - "tasks/**"
+  doneWhen:
+    - "An upload belongs to one person, library and connection, and ends by itself after six days; for anyone else it is not there."
+    - "The whole size is reserved when an upload starts, and given back when it ends without a photo."
+    - "A client that says a wrong checksum, and a storage that keeps other bytes than it was sent, end the upload with no photo and no file."
+    - "An upload cut off at any request goes on from what the storage holds, from the same client or another one."
+    - "No upload address or credential is in a log, an error or a list."
+    - "The CLI sends files over 50 MB this way."
+    - "Migration photos_control_040 is applied on stage and prod."
+  gates: []

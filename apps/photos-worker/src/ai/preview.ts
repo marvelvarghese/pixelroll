@@ -22,7 +22,7 @@ export async function previewJpeg(env: Env, ctx: TenantContext, assetId: string,
   if (!asset || !preview || ofOldFile(asset.pipeline_state, media.get(assetId))) throw new NoPreview();
   const copies = await s.select<{ connection_id: string; path: string }>("photos_replica", { derivative_id: preview.id, state: "ok" }, { columns: ["connection_id", "path"] });
   if (copies.length === 0) throw new Error("no copy of the preview is reachable");
-  const res = await readFirst(env.STORAGE_HUB_WORKER, ctx.tenantId, copies.map((c) => ({ connectionId: c.connection_id, path: c.path })), requestId);
+  const res = await readFirst(env.STORAGE_HUB_WORKER, ctx.tenantId, { replicas: copies.map((c) => ({ connectionId: c.connection_id, path: c.path })) }, requestId, "background");
   const made = await env.IMAGES.input(res.body!).transform({ width: size, height: size, fit: "scale-down" }).output({ format: "image/jpeg", quality: 85 });
   return new Uint8Array(await made.response().arrayBuffer());
 }

@@ -31,11 +31,15 @@ export async function withRoom<T extends { sizeBytes: number }>(env: Env, ctx: T
   }
   // The file is there, so nothing from here on may say it is not.
   if (opts.counted && !opts.counted(written)) await ledger.call({ op: "release", reservationId: id }).catch(() => undefined);
-  else {
-    const u = await ledger.call<ConnectionUsage>({ op: "commit", reservationId: id, actualBytes: written.sizeBytes || bytes, connectionId, other: opts.other === true }).catch(() => null);
-    if (u?.crossed) await highWater(env, ctx, u);
-  }
+  else await landed(env, ctx, { reservationId: id, connectionId, bytes: written.sizeBytes || bytes, other: opts.other === true });
   return written;
+}
+
+/** A file is there to stay: its bytes go from reserved to used. With a `connectionId` they count even when the reservation is no more. */
+export async function landed(env: Env, ctx: TenantContext, f: { reservationId: string; connectionId?: string; bytes: number; other: boolean }): Promise<void> {
+  if (!env.POOL_LEDGER) return;
+  const u = await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call<ConnectionUsage>({ op: "commit", reservationId: f.reservationId, actualBytes: f.bytes, ...(f.connectionId ? { connectionId: f.connectionId } : {}), other: f.other }).catch(() => null);
+  if (u?.crossed) await highWater(env, ctx, u);
 }
 
 export async function giveBack(env: Env, ctx: TenantContext, connectionId: string, bytes: number): Promise<void> {

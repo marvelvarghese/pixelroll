@@ -1,5 +1,6 @@
 import type { StorageConnection } from "@saas/contracts/photos";
-import { restoreGlobals } from "./hub-world";
+import { closeDatabases } from "./d1-sqlite";
+import { pass, restoreGlobals } from "./hub-world";
 import { placementWorld, type PlacementWorld } from "./placement-world";
 
 // What placement does, stopped at each request and database call in turn, once
@@ -54,15 +55,17 @@ async function cut(world: () => Promise<CutWorld>, n: number, when: "before" | "
   // Whatever was half done: each photo has a copy that a row names and that is the photo.
   for (const [id, good] of await w.vouched()) if (good < 1) throw new Error(`cut ${when} ${n}: ${id} has no copy left`);
   // The runtime starts a failed alarm again.
-  for (const o of [...w.keepers.all.values(), ...w.transfers.all.values()]) o.storage.alarmAt ??= Date.now();
+  for (const o of [...w.keepers.all.values(), ...w.transfers.all.values(), ...[...w.uploads.all.values()].filter((u) => u.storage.data.size > 0)]) o.storage.alarmAt ??= Date.now();
+  w.uploads.restart();
   await w.settleFor(9);
   const wrong = await check(w);
   if (wrong) throw new Error(`cut ${when} ${n}: ${wrong}`);
   if ((await w.waiting()).length) throw new Error(`cut ${when} ${n}: ${JSON.stringify(await w.waiting())}`);
   // No file without a row, but for those noted to be deleted.
-  const named = new Set((await w.rows<{ path: string }>("SELECT path FROM photos_replica UNION SELECT path FROM photos_file_delete UNION SELECT path FROM photos_trash_file")).map((x) => x.path));
+  const named = new Set((await w.rows<{ path: string }>("SELECT path FROM photos_replica UNION SELECT path FROM photos_file_delete UNION SELECT path FROM photos_trash_file UNION SELECT path FROM photos_shard")).map((x) => x.path));
   for (const b of w.buckets.keys()) for (const f of w.on(b.replace(".test", ""))) if (!named.has(f)) throw new Error(`cut ${when} ${n}: ${b} holds ${f}, which nothing names`);
   restoreGlobals();
+  closeDatabases();
   return reached;
 }
 /** Every `of`-th moment, from the `nth`; returns how many moments there are. */
@@ -86,6 +89,27 @@ export async function busy(): Promise<CutWorld> {
   await w.patch(cons[1]!, { role: "spare" });
   return { ...w, cons, ids };
 }
+
+/** The same where every copy is too large for one alarm. The queue looks in on those every two minutes, so the clock has to go on. */
+export async function busyLarge(): Promise<CutWorld> {
+  const w = await busy();
+  return {
+    ...w,
+    settle: async () => {
+      for (let i = 0; i < 4; i++) {
+        await w.settle();
+        pass(2 * 60_000 + 1);
+      }
+    },
+  };
+}
+export const busyLargeDone: Check = async (w) => {
+  // One whose very start went unanswered is known to the bucket alone. It holds no bytes, and the bucket's own rule ends it.
+  const left = [...w.buckets.values()].reduce((n, b) => n + [...b.uploads.values()].filter((u) => u.parts.size > 0).length, 0);
+  const kept = [...w.transfers.all.values()].flatMap((q) => [...q.storage.data.keys()].filter((k) => k.startsWith("large:")));
+  const reserved = [...w.ledgers.all.values()].flatMap((l) => [...l.storage.data.keys()].filter((k) => k.startsWith("rsv:")));
+  return (await busyDone(w)) ?? (left + kept.length + reserved.length ? `${left} uploads, ${kept.length} large copies and ${reserved.length} reservations are left` : null);
+};
 
 /** All of `busy` is done: two copies of each photo, on r2 and on the new backup. */
 export const busyDone: Check = async (w) => {

@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-2
+  title: "Pause, resume, delete, session revoke, and API keys per server"
+spec:
+  goal: "A server's manager can stop it, end it, or end one device; a person can make API keys for a server."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+    - "docs/self-host/**"
+  doneWhen:
+    - "Pausing answers 503 to the app at the next request, and the other servers go on; resuming brings the same devices back."
+    - "Deleting ends every session, key, password and unused code of the server, and leaves every photo, album and library."
+    - "A manager sees and ends every device on a server; anyone else, their own only."
+    - "An API key of a server works on that server only, for the permissions it was given, and stops when it is deleted."
+    - "Each of these is in the workspace's audit log, with no secret in it."
+  gates: []
