@@ -1,6 +1,6 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { readMetadata, type MediaMetadata } from "@saas/media";
-import { bucketOf, contextForTenant, indexScope, newId, type IndexScope } from "@saas/photos-db";
+import { bucketOf, contextForTenant, indexScope, newId, replicaChecksumKind, type IndexScope } from "@saas/photos-db";
 import { makeClip, makeStills, needsClip, type MadeFile, type NoStill } from "./derive.js";
 import type { Env } from "./env.js";
 import { pairLivePhoto } from "./live.js";
@@ -176,7 +176,7 @@ export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: M
       stmts.push(
         s.insertStatement("photos_replica", {
           id: newId("rep", now), derivative_id: drv, connection_id: c.connectionId, path: c.path, provider_checksum: c.providerChecksum,
-          checksum_kind: c.checksumKind, size_bytes: f.sizeBytes, state: "ok", verified_at: now, created_at: now,
+          checksum_kind: replicaChecksumKind(c.checksumKind), size_bytes: f.sizeBytes, state: "ok", verified_at: now, created_at: now,
         }),
       );
     }

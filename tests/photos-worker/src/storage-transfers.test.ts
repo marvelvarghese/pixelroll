@@ -1,5 +1,6 @@
 import type { ConnectionFiles, StorageConnection, StorageTransfer } from "@saas/contracts/photos";
 import { TransferQueue } from "@storage-hub-worker/transfer-queue";
+import { fakeBox } from "../../storage-adapters/src/fakes/box";
 import { fakeDrive } from "../../storage-adapters/src/fakes/drive";
 import { fakeDropbox } from "../../storage-adapters/src/fakes/dropbox";
 import { fakeOneDrive } from "../../storage-adapters/src/fakes/onedrive";
@@ -24,6 +25,7 @@ async function world() {
   const dropbox = fakeDropbox({ token: "good" });
   const onedrive = fakeOneDrive({ token: "good" });
   const drive = fakeDrive({ token: "good", scope: "full" });
+  const box = fakeBox({ token: "good" });
   /** Runs before each request to a provider; can throw. */
   const hook: { before?: ((url: URL, method: string) => void) | undefined } = {};
   globalThis.fetch = (async (u: string, i?: RequestInit) => {
@@ -32,6 +34,7 @@ async function world() {
     const bucket = buckets[url.host as keyof typeof buckets];
     if (bucket) return bucket.fetchFn(u, i);
     if (url.host.includes("dropbox")) return dropbox.fetchFn(u, i);
+    if (url.host.includes("box")) return box.fetchFn(u, i);
     if (url.host.includes("google")) return drive.fetchFn(u, i);
     return onedrive.fetchFn(u, i);
   }) as typeof fetch;
@@ -184,6 +187,17 @@ describe("moving a photo's copy", () => {
     while (await dieAt(n)) n++;
     expect(n).toBeGreaterThan(30);
   }, 60_000);
+
+  it("takes a photo's copy to Box, whose SHA-1 the photo's record can only hold as a tag", async () => {
+    const w = await setUp();
+    const box = await w.oauth("box");
+    await w.start("move", w.from, box, [{ ref: w.ref }]);
+    await w.finish();
+    expect((await w.list())[0]).toMatchObject({ state: "done", verifiedBy: "provider" });
+    const now = await w.replica(w.id);
+    expect(now).toMatchObject({ connection_id: box.id, checksum_kind: "etag", state: "ok" });
+    expect(await w.readAt(box.id, now.path)).toBe(PHOTO);
+  });
 
   it("refuses to make two copies into one, and to move a locked one", async () => {
     const w = await setUp();

@@ -375,3 +375,21 @@ describe("WebDAV sign-in custody", () => {
     }
   });
 });
+
+describe("Box OAuth", () => {
+  it("asks for no scope, names the account, and keeps each new refresh token", async () => {
+    const app = { BOX_CLIENT_ID: "box-id", BOX_CLIENT_SECRET: "s", PUBLIC_API_URL: "https://api.test", CONSOLE_URL: "https://console.test" };
+    const { d1 } = platformDb();
+    const asked = new URL(String((await data(await handleOAuthStart("box", post({ orgId: ORG, actorId: "u", access: "app" }), env(d1, app), "r"))).url));
+    expect(asked.origin + asked.pathname).toBe("https://account.box.com/api/oauth2/authorize");
+    expect([asked.searchParams.has("scope"), asked.searchParams.has("code_challenge"), asked.searchParams.get("redirect_uri")]).toEqual([false, false, "https://api.test/ingress/box/callback"]);
+    const res = await handleOAuthCallback("box", new Request(`https://api.test/x?code=c&state=${asked.searchParams.get("state")}`), env(d1, app), "r", async (u) =>
+      u.includes("/users/me") ? Response.json({ login: "ana@example.com" }) : Response.json({ access_token: "a", refresh_token: "b.r1", expires_in: 4000, restricted_to: [] }),
+    );
+    const ref = new URL(res.headers.get("location")!).searchParams.get("storageCredential")!;
+    const used: (string | null)[] = [];
+    const answer = async (_u: string, init?: RequestInit) => (used.push(new URLSearchParams(String(init?.body)).get("refresh_token")), Response.json({ access_token: "a", refresh_token: `b.r${used.length + 1}`, expires_in: 1 }));
+    for (let i = 0; i < 2; i++) expect(await data(await handleMintCredential(ref, post({ orgId: ORG }), env(d1, app), "r", answer))).toMatchObject({ provider: "box", facts: { accountEmail: "ana@example.com", access: "app" } });
+    expect(used).toEqual(["b.r1", "b.r2"]);
+  });
+});

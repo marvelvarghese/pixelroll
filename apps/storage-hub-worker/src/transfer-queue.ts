@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { contextForTenant, controlScope, fileIndex, indexScope, newId, nextTransfer, type QueuedTransfer, type TenantContext } from "@saas/photos-db";
+import { contextForTenant, controlScope, fileIndex, indexScope, newId, nextTransfer, replicaChecksumKind, type QueuedTransfer, type TenantContext } from "@saas/photos-db";
 import { AdapterError, copyFile, removeSource, TransferError, type Copied, type StorageAdapter } from "@saas/storage-adapters";
 import { CustodyError } from "./custody.js";
 import type { Env } from "./env.js";
@@ -223,7 +223,7 @@ export class TransferQueue extends DurableObject<Env> {
       connection_id: t.to_connection_id,
       path: copied.stored.path,
       provider_checksum: copied.stored.providerChecksum,
-      checksum_kind: copied.stored.checksumKind,
+      checksum_kind: replicaChecksumKind(copied.stored.checksumKind),
       state: "ok",
       verified_at: now,
     });
