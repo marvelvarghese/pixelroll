@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 
@@ -153,45 +154,109 @@ func (l *local) Rename(_ context.Context, from, to string, replace bool) error {
 			return inside(err)
 		}
 	}
+	return rename(rootNames{r}, from, to, replace)
+}
+
+// diskNames is what rename does to a disk; a test can have one that takes
+// "IMG.JPG" and "img.jpg" for one name, as those of macOS and Windows do.
+type diskNames interface {
+	link(from, to string) error
+	rename(from, to string) error
+	remove(name string) error
+	there(name string) bool
+	// same says whether two names lead to one file, or one folder.
+	same(a, b string) bool
+	// list is the names in a folder as they are written there.
+	list(dir string) ([]string, error)
+	settle(name string)
+}
+
+func rename(d diskNames, from, to string, replace bool) error {
 	if !replace {
+		if d.same(from, to) {
+			two, err := twoNames(d, from, to)
+			if err != nil {
+				return err
+			}
+			if two {
+				// An earlier move was cut off between the two steps below.
+				d.settle(to)
+				return d.remove(from)
+			}
+			// One name in two spellings: only the spelling changes.
+			err = d.rename(from, to)
+			d.settle(to)
+			return err
+		}
 		// A second name for the file, made only if nothing has it, and then the first
 		// taken away. Disks without second names (FAT) are looked at instead.
-		err := r.Link(from, to)
-		if errors.Is(err, fs.ErrExist) && twoNames(r, from, to) {
-			// It was cut off between the two.
-			err = nil
-		}
+		err := d.link(from, to)
 		if err == nil {
 			// The new name first: never is there a moment without one.
-			settle(r, to)
-			return inside(r.Remove(from))
+			d.settle(to)
+			return d.remove(from)
 		}
-		if errors.Is(err, fs.ErrExist) {
-			return fs.ErrExist
-		}
-		if _, err := r.Lstat(to); err == nil {
+		if errors.Is(err, fs.ErrExist) || d.there(to) {
 			return fs.ErrExist
 		}
 	}
-	if err := r.Rename(from, to); err != nil {
-		return inside(err)
+	if err := d.rename(from, to); err != nil {
+		return err
 	}
-	settle(r, to)
+	d.settle(to)
 	return nil
 }
 
-// settle makes a name survive a power cut too; not every system can.
-func settle(r *os.Root, name string) {
-	if d, err := r.Open(path.Dir(name)); err == nil {
-		_ = d.Sync()
-		d.Close()
+// twoNames says whether a file that two names lead to has both of them. It has
+// not where the disk takes one for the other: removing one would be the end of
+// the file. How many names a file has in all does not tell, since people make
+// some of their own.
+func twoNames(d diskNames, a, b string) (bool, error) {
+	if !d.same(path.Dir(a), path.Dir(b)) {
+		return true, nil
 	}
+	if path.Base(a) == path.Base(b) {
+		return false, nil
+	}
+	all, err := d.list(path.Dir(a))
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(all, path.Base(a)) && slices.Contains(all, path.Base(b)), nil
 }
 
-func twoNames(r *os.Root, a, b string) bool {
-	x, err := r.Lstat(a)
-	y, err2 := r.Lstat(b)
+type rootNames struct{ r *os.Root }
+
+func (d rootNames) link(from, to string) error   { return inside(d.r.Link(from, to)) }
+func (d rootNames) rename(from, to string) error { return inside(d.r.Rename(from, to)) }
+func (d rootNames) remove(name string) error     { return inside(d.r.Remove(name)) }
+
+func (d rootNames) there(name string) bool {
+	_, err := d.r.Lstat(name)
+	return err == nil
+}
+
+func (d rootNames) same(a, b string) bool {
+	x, err := d.r.Lstat(a)
+	y, err2 := d.r.Lstat(b)
 	return err == nil && err2 == nil && os.SameFile(x, y)
+}
+
+func (d rootNames) list(dir string) ([]string, error) {
+	f, err := d.r.Open(dir)
+	if err != nil {
+		return nil, inside(err)
+	}
+	defer f.Close()
+	return f.Readdirnames(-1)
+}
+
+// settle makes a name survive a power cut too; not every system can.
+func (d rootNames) settle(name string) {
+	if f, err := d.r.Open(path.Dir(name)); err == nil {
+		_ = f.Sync()
+		f.Close()
+	}
 }
 
 func (l *local) Remove(_ context.Context, name string) error {

@@ -118,7 +118,16 @@ func opened(t *testing.T, c config.Folder) *Folder {
 
 // each runs a test on every kind of storage that can be had here. dir is where its files are.
 func each(t *testing.T, test func(t *testing.T, c config.Folder, dir string)) {
-	real := func(t *testing.T) string { d, _ := filepath.EvalSymlinks(t.TempDir()); return d }
+	real := func(t *testing.T) string {
+		d := t.TempDir()
+		// A disk that ignores case, where there is one: see local_test.go.
+		if on := os.Getenv("PIXELROLL_TEST_NOCASE_DIR"); on != "" {
+			d, _ = os.MkdirTemp(on, "folder")
+			t.Cleanup(func() { os.RemoveAll(d) })
+		}
+		d, _ = filepath.EvalSymlinks(d)
+		return d
+	}
 	t.Run("local", func(t *testing.T) { d := real(t); test(t, config.Folder{Name: "nas", Kind: config.Local, Path: d}, d) })
 	t.Run("sftp", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
