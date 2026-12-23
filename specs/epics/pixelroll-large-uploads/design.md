@@ -23,11 +23,36 @@ Under `/v1/organizations/{org}/photos`:
 
 On each virtual Immich server's hostname (gateway, PXK): the resumable-upload draft as Immich v4 serves it at `/api/uploads`. A 413 for an oversized body includes the side-door hint.
 
-## 3. The console
-Upload progress with resume in the photos web app; a help page for the side door (turn on OneDrive/Dropbox/Nextcloud camera upload for videos).
+## 3. The side door
+A **camera folder** (`cam_…`) is a folder on a connection that a phone's cloud app fills, with the library its videos go to. Every ten minutes the file index is asked for files over 95 MB in it that nothing was done with yet. Each is fetched by an UploadSession with a `source`: it reads the file in parts from one connection, writes it to another, and proves it as it proves any upload. The photo is recorded as for a person's upload, so the same video is one photo however it came, and the Immich app is told that it is there. The file in the folder is only read.
 
-## 4. Events, secrets, and integrations
-Presigned URLs and Graph `uploadUrl`s are minted per request and short-lived; Drive resumable session URIs are checked to work without a token on the Drive API itself (the research found this only for Cloud Storage and Photos docs). Side-door matching: the file index notices a new file in a connected camera-upload folder and matches it by checksum to a failed app upload.
+`GET`, `POST /photos/camera-folders` and `DELETE /photos/camera-folders/{cam}`, for owners and admins, because the names in someone's cloud are theirs to see. A folder stops when the person who set it up may no longer do so.
 
-## 5. Out of scope
+A 413 says this in words, and the Immich surface adds `x-pixelroll-upload-hint: camera-folders`.
+
+## 4. Videos too large to process
+Media Transformations takes under 100 MB. A larger video keeps an icon and plays from its original, and a job (`photos_media_job`) waits. An agent asks for work, so nothing reaches into a home. Between Workers, under `/v1/internal/tenants/{ten}`:
+
+| Route | |
+|---|---|
+| `POST /media-jobs:claim` `{max?}` | up to ten jobs, each with a lease of 15 minutes |
+| `POST /media-jobs/{ast}:extend` `{lease}` | still at it |
+| `GET /media-jobs/{ast}/original?lease=` | the video, whole or by range |
+| `PUT /media-jobs/{ast}/still?lease=` | a frame (JPEG, PNG, WebP, up to 20 MB); PixelRoll makes the thumbnail and preview from it |
+| `PUT /media-jobs/{ast}/playback?lease=` | H.264 in an MP4, up to 95 MB, without a location |
+| `POST /media-jobs/{ast}:complete` `{lease}` | done; needs a still |
+| `POST /media-jobs/{ast}:fail` `{lease, reason, final?}` | tried up to five times unless `final` |
+
+Whoever serves the agents (home-agent epic) checks which tenant an agent belongs to and calls these. What an agent sends is opened and checked, not believed.
+
+## 5. Copies of large files
+The transfer queue copies files up to 2 GB in one alarm. A larger one goes through an UploadSession with a `source`, and the queue looks in until it is there. So backups, repairs and moves (placement epic) work for files of any size the destination takes.
+
+## 6. The console
+Upload progress with resume, and camera folders, in the photos web app (console epic, on `packages/upload-client` and `sdk.photoUploads`). The help page for the side door is `docs/large-videos.md`.
+
+## 7. Events, secrets, and integrations
+Presigned URLs and Graph `uploadUrl`s are minted per request and short-lived; Drive resumable session URIs are checked to work without a token on the Drive API itself (the research found this only for Cloud Storage and Photos docs).
+
+## 8. Out of scope
 Raising Cloudflare plan limits; a fork of the official app (the immich-server epic decides).

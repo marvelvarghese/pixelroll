@@ -8,7 +8,7 @@
 
 ## Large uploads in Cloudflare's runtime
 
-`node tests/photos-worker/e2e/uploads.mjs [--size-mb 200] [--case direct|closed|killed|worker|dav|draft|tus]` runs photos-worker and storage-hub-worker in workerd, with Chromium in front and real servers behind: a file sent straight to a bucket, to a bucket closed to web pages, after the browser was killed, through PixelRoll, to WebDAV, and by two clients of the resumable-upload draft that are not ours. It checks that what is stored is the same byte for byte. It needs:
+`node tests/photos-worker/e2e/uploads.mjs [--size-mb 200] [--case direct|closed|killed|worker|dav|draft|tus|camera]` runs photos-worker and storage-hub-worker in workerd, with Chromium in front and real servers behind: a file sent straight to a bucket, to a bucket closed to web pages, after the browser was killed, through PixelRoll, to WebDAV, and by two clients of the resumable-upload draft that are not ours. It checks that what is stored is the same byte for byte. It needs:
 
 - MinIO on `http://127.0.0.1:9000` (`S3_URL`), started with `MINIO_ROOT_USER=conformance MINIO_ROOT_PASSWORD=conformance-secret MINIO_API_CORS_ALLOW_ORIGIN='*'` and a bucket `conformance`
 - a WebDAV server on `http://127.0.0.1:9910` (`DAV_URL`), with the user and password `conformance` and `conformance-secret`

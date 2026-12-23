@@ -126,8 +126,12 @@ export async function handleStart(request: Request, env: Env, org: string, lib: 
   return started instanceof Response ? started : successResponse(started.answer, requestId, started.isNew ? 201 : 200);
 }
 
-/** Starts an upload for a person who may add to the library, or finds the one that was cut off. */
-export async function startUpload(env: Env, o: Opened, lib: string, file: { about: KeptAbout; sizeBytes: number; checksum: string | null }, origin: string | null): Promise<{ answer: StartedUpload; isNew: boolean } | Response> {
+/**
+ * Starts an upload for a person who may add to the library, or finds the one that
+ * was cut off. With a `source`, storage-hub fetches the file from there and no
+ * client sends anything; the cron records the photo.
+ */
+export async function startUpload(env: Env, o: Opened, lib: string, file: { about: KeptAbout; sizeBytes: number; checksum: string | null }, origin: string | null, source?: { connectionId: string; ref: string }): Promise<{ answer: StartedUpload; isNew: boolean } | Response> {
   const { ctx, s, requestId } = o;
   const c = controlScope(env, ctx);
   const hub = env.STORAGE_HUB_WORKER;
@@ -148,19 +152,19 @@ export async function startUpload(env: Env, o: Opened, lib: string, file: { abou
   }
   const clip = await clipFor(s, about.liveVideoId, about.mime, lib, ctx.actorId, requestId);
   if (clip instanceof Response) return clip;
-  if ((await c.count("photos_upload", { user_id: ctx.actorId, state: "open" })) >= OPEN_PER_PERSON) {
+  if (!source && (await c.count("photos_upload", { user_id: ctx.actorId, state: "open" })) >= OPEN_PER_PERSON) {
     return errorResponse("too_many_uploads", `You have ${OPEN_PER_PERSON} uploads that are not finished; finish or cancel one`, 409, requestId, { limit: OPEN_PER_PERSON });
   }
   const now = Date.now();
   const id = newId("ups", now);
   const assetId = newId("ast", now);
   const made = await uploadSession<SessionStatus & { connectionId: string; wanted: number }>(hub, ctx.tenantId, id, "open", requestId, {
-    assetId, key: originalKey(assetId, about.takenAt, about.mime), sizeBytes, contentType: about.mime, ...(origin ? { origin } : {}),
+    assetId, key: originalKey(assetId, about.takenAt, about.mime), sizeBytes, contentType: about.mime, ...(origin ? { origin } : {}), ...(source ? { source } : {}),
   });
   if (!made.ok) return refusal(made, requestId);
   const row: UploadRow = {
     id, user_id: ctx.actorId, library_id: lib, asset_id: assetId, connection_id: made.data.connectionId, size_bytes: sizeBytes, checksum_sha1: checksum, about: JSON.stringify(about),
-    wanted: made.data.wanted, state: "open", error: null, result_id: null, expires_at: made.data.expiresAt, created_at: now, updated_at: now,
+    wanted: made.data.wanted, state: source ? "checking" : "open", error: null, result_id: null, expires_at: made.data.expiresAt, created_at: now, updated_at: now,
   };
   try {
     await c.insert("photos_upload", { ...row });

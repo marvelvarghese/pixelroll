@@ -1,4 +1,4 @@
-import type { NewUpload, PhotoUpload, StartedUpload, UploadLinks } from "@saas/contracts/photos";
+import type { CameraFolder, NewCameraFolder, NewUpload, PhotoUpload, StartedUpload, UploadLinks } from "@saas/contracts/photos";
 
 import type { RequestOptions, Transport } from "./transport.js";
 
@@ -43,6 +43,20 @@ export class PhotoUploadsClient {
   /** Every byte is there. While the answer's state is `checking`, ask again. */
   complete(orgId: string, uploadId: string, checksum?: string, opts: RequestOptions = {}): Promise<PhotoUpload> {
     return this.transport.request({ method: "POST", path: this.at(orgId, uploadId, ":complete"), body: { checksum } }, opts);
+  }
+
+  /** Folders that a phone's camera upload fills, whose large files become photos. */
+  cameraFolders(orgId: string, opts: RequestOptions = {}): Promise<CameraFolder[]> {
+    return this.transport.request({ method: "GET", path: `/v1/organizations/${enc(orgId)}/photos/camera-folders` }, opts);
+  }
+
+  addCameraFolder(orgId: string, folder: NewCameraFolder, opts: RequestOptions = {}): Promise<CameraFolder> {
+    return this.transport.request({ method: "POST", path: `/v1/organizations/${enc(orgId)}/photos/camera-folders`, body: folder }, opts);
+  }
+
+  /** The photos it brought stay, and so does the folder. */
+  removeCameraFolder(orgId: string, id: string, opts: RequestOptions = {}): Promise<{ id: string; removed: true }> {
+    return this.transport.request({ method: "DELETE", path: `/v1/organizations/${enc(orgId)}/photos/camera-folders/${enc(id)}` }, opts);
   }
 
   /** Gives up, and leaves nothing on the storage. */

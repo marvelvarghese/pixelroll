@@ -87,6 +87,13 @@ export const photosControlManifest: MigrationManifest = {
       description: "Large uploads in progress: whose they are, for which library, and what they became",
     },
     {
+      id: "photos_control_041_camera_folders",
+      context: "photos",
+      path: "photos-control/041_camera_folders/up.sql",
+      checksum: "94a6f6056a8994f3c51c69c4eb24bc1048e369e370e5148d747ab35d186cacbf",
+      description: "Folders that a phone's camera upload fills, whose large files become photos",
+    },
+    {
       id: "photos_control_060_immich_server_access",
       context: "photos",
       path: "photos-control/060_immich_server_access/up.sql",
@@ -161,6 +168,20 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/022_library_features/up.sql",
       checksum: "82fd11cb7736897b442b9b26db77c30815e2e6e408439e13d12bdb5726e32d3c",
       description: "Tags, stacks, memories, places, folders, edits by hand, and files still to be deleted",
+    },
+    {
+      id: "photos_index_040_camera_files",
+      context: "photos",
+      path: "photos-index/040_camera_files/up.sql",
+      checksum: "507328dcacf3e2d7e724d01c9eb16aaff4dc8830fb0bfe9463993718cd48f443",
+      description: "What was done with each file of a camera folder",
+    },
+    {
+      id: "photos_index_041_media_jobs",
+      context: "photos",
+      path: "photos-index/041_media_jobs/up.sql",
+      checksum: "cbd94d3f9cf8946d9434ca6383de4c7e8e82677cfc3be3a06927ab1d1f8878f4",
+      description: "Videos too large to process here, waiting for a home agent",
     },
   ],
 };

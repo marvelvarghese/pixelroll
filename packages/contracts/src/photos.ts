@@ -338,6 +338,27 @@ export interface PhotoUpload {
   duplicate: boolean;
 }
 
+/**
+ * POST …/photos/camera-folders: a folder on a connection that a phone's camera
+ * upload fills. Files in it too large for the Immich app become photos in the
+ * library. For owners and admins of the workspace.
+ */
+export interface NewCameraFolder {
+  connectionId: string;
+  /** Its path as the connection's files are listed, such as `Pictures/Camera Roll`. */
+  folder: string;
+  libraryId: string;
+}
+
+export interface CameraFolder extends NewCameraFolder {
+  id: string;
+  /** `stopped`: whoever set it up may no longer do so; `reason` says what is missing. */
+  state: "on" | "stopped";
+  reason: "library_forbidden" | "not_a_manager" | "connection_removed" | null;
+  checkedAt: string | null;
+  createdAt: string;
+}
+
 /** An upload to go on with, or the photo that is that same file already. */
 export type StartedUpload = { duplicate: false; upload: PhotoUpload } | { duplicate: true; asset: PhotoAsset };
 
@@ -656,8 +677,31 @@ export interface PhotoChanges {
 /** GET …/photos/jobs */
 export interface PhotosJobs {
   pipeline: { pending: number; running: number; failed: number };
+  /** Videos too large for PixelRoll to make a thumbnail of by itself: `waiting` until a home agent takes them up. */
+  largeVideos: { waiting: number; running: number; failed: number };
   /** The latest 100 that failed. */
   failures: { assetId: string; libraryId: string; originalName: string | null; reason: string; attempts: number; at: string }[];
+}
+
+/**
+ * POST /v1/internal/tenants/{ten}/media-jobs:claim (between Workers): a video for
+ * an agent with ffmpeg. The lease goes with every later call; `:extend` it while
+ * at work.
+ */
+export interface MediaJob {
+  assetId: string;
+  lease: string;
+  leaseUntil: string;
+  mime: string;
+  sizeBytes: number;
+  /** SHA-1 in hex, to know a file that was fetched before. */
+  checksum: string;
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+  /** `still` is needed: a frame. `playback` is welcome: H.264 in an MP4, of at most `maxPlaybackBytes`. */
+  wants: ("still" | "playback")[];
+  maxPlaybackBytes: number;
 }
 
 /** POST …/photos/assets:inspect: what the pipeline would make of a file; nothing is stored. */

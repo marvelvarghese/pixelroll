@@ -49,8 +49,10 @@ import { handleTrash, handleTrashAct, handleTrashAll, TRASH_ACT_RE, TRASH_ALL_RE
 import { FEED_ACK_RE, FEED_RE, handleFeed, handleFeedAck } from "./device-feed.js";
 import { handleTimeline, handleTimelineBucket, TIMELINE_BUCKET_RE, TIMELINE_RE } from "./timeline.js";
 import { handleStart, handleUploadComplete, handleUploadContent, handleUploadLinks, handleUploads, handleUpload as handleLargeUpload, UPLOAD_COMPLETE_RE, UPLOAD_CONTENT_RE, UPLOAD_LINKS_RE, UPLOAD_RE, UPLOADS_RE, UPLOADS_START_RE } from "./uploads.js";
+import { CAMERA_FOLDER_RE, CAMERA_FOLDERS_RE, handleCameraFolder, handleCameraFolders } from "./camera-folders.js";
 import { draftRoutes, isResumable } from "./resumable-draft.js";
 import { handleInspect, INSPECT_RE } from "./inspect.js";
+import { handleMediaJobs, MEDIA_JOBS_RE } from "./media-jobs.js";
 import { handleJobs, handleRetry, JOBS_RE, JOBS_RETRY_RE } from "./jobs.js";
 import { CHANGES_RE, CHECK_RE, CURSORS_RE, VIEW_RE, handleChanges, handleCheck, handleCursors, handleView } from "./feed.js";
 
@@ -89,6 +91,10 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
   if (url.pathname.startsWith("/v1/public/")) {
     return (await visit(request, env, url.pathname, requestId)) ?? errorResponse("not_found", "Route not found", 404, requestId);
   }
+
+  // From another Worker of ours; api-edge forwards nothing under this path.
+  const media = MEDIA_JOBS_RE.exec(url.pathname);
+  if (media) return request.headers.get("x-internal-actor") ? handleMediaJobs(request, bindings, media, requestId) : errorResponse("unauthenticated", "Missing actor", 401, requestId);
 
   // Reached only through api-edge, which authenticates and sets the actor.
   const actorId = request.headers.get("x-actor-subject-id");
@@ -131,6 +137,8 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
     [UPLOAD_LINKS_RE, ["POST"], (m) => handleUploadLinks(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [UPLOAD_CONTENT_RE, ["PUT"], (m) => handleUploadContent(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [UPLOAD_COMPLETE_RE, ["POST"], (m) => handleUploadComplete(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [CAMERA_FOLDERS_RE, ["GET", "POST"], (m) => handleCameraFolders(request, env, m[1]!, actor, requestId)],
+    [CAMERA_FOLDER_RE, ["DELETE"], (m) => handleCameraFolder(env, m[1]!, m[2]!, actor, requestId)],
     [BUCKETS_RE, ["GET"], (m) => handleBuckets(env, m[1]!, m[2]!, actor.id, requestId)],
     [BUCKET_RE, ["GET"], (m) => handleBucket(request, env, m[1]!, m[2]!, m[3]!, actor.id, requestId)],
     // Before the asset itself, whose files are only read there.

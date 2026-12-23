@@ -19,3 +19,9 @@ A bucket needs a CORS rule for the console's origin with `PUT`. Without it uploa
 
 ## PXU-F — Reading back costs time and requests (ACCEPTED)
 A 2 GB file straight to a bucket is read once more by PixelRoll before it counts. The alternative is to believe the client or a checksum of parts, which would make a damaged file a photo.
+
+## PXU-G — What a cloud's camera upload does to a video (RISK)
+Not verified: OneDrive, Dropbox or Nextcloud may convert or strip a video. It is still backed up, but its checksum is then another, and the Immich app goes on trying to send the original. A real phone settles it (owner).
+
+## PXU-H — The Immich app keeps trying a video it cannot send (ACCEPTED)
+Until its bytes come in by the side door, the app shows the video as not backed up. Nothing on the server can change that.

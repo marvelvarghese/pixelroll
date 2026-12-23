@@ -11,7 +11,7 @@ import { UPLOAD_DAYS, type UploadOp, type UploadStatus } from "./upload-session.
 // upload it is and what it becomes; here is where the bytes go. Internal: the
 // edge never forwards these.
 //
-//   POST   /v1/internal/tenants/{ten}/uploads/{ups}            {assetId, key, sizeBytes, contentType, origin?}: chooses a connection, reserves the space
+//   POST   /v1/internal/tenants/{ten}/uploads/{ups}            {assetId, key, sizeBytes, contentType, origin?, source?}: chooses a connection, reserves the space
 //   GET    …/uploads/{ups}?quiet=1                             how it stands; `quiet` first stops a request that is still sending
 //   POST   …/uploads/{ups}/links                               {parts}: where the client sends bytes by itself
 //   PUT    …/uploads/{ups}/content?offset=…&mode=skip|keep|exact  bytes, passed on as they come
@@ -20,6 +20,7 @@ import { UPLOAD_DAYS, type UploadOp, type UploadStatus } from "./upload-session.
 //   DELETE …/uploads/{ups}                                     not wanted; nothing is left of it
 
 export const UPLOAD_SESSION_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/uploads\/(ups_[0-9A-HJKMNP-TV-Z]{26})(?:\/(links|content|complete|forget))?$/;
+const CONNECTION_ID_RE = /^con_[0-9A-HJKMNP-TV-Z]{26}$/;
 const KEY_RE = /^[A-Za-z0-9._\-/]{1,512}$/;
 const DAY = 24 * 60 * 60 * 1000;
 const PARTS_PER_CALL = 100;
@@ -49,10 +50,14 @@ async function ask(env: Env, tenantId: string, uploadId: string, op: UploadOp | 
 async function open(request: Request, env: Env, tenantId: string, uploadId: string, requestId: string): Promise<Response> {
   const ctx = await contextForTenant(env, tenantId, "internal:photos-worker");
   if (!ctx) return errorResponse("tenant_not_found", "No such tenant", 404, requestId);
-  const b = ((await request.json().catch(() => null)) ?? {}) as { assetId?: unknown; key?: unknown; sizeBytes?: unknown; contentType?: unknown; origin?: unknown };
-  const { assetId, key, sizeBytes, contentType, origin } = b;
+  const b = ((await request.json().catch(() => null)) ?? {}) as { assetId?: unknown; key?: unknown; sizeBytes?: unknown; contentType?: unknown; origin?: unknown; source?: { connectionId?: unknown; ref?: unknown } };
+  const { assetId, key, sizeBytes, contentType, origin, source } = b;
   if (typeof assetId !== "string" || typeof key !== "string" || !KEY_RE.test(key) || key.includes("..") || !Number.isSafeInteger(sizeBytes) || (sizeBytes as number) < 1 || typeof contentType !== "string") {
     return errorResponse("validation_failed", "{assetId, key, sizeBytes, contentType}", 400, requestId);
+  }
+  // Another of this workspace's connections: the adapter for it is only given within the tenant.
+  if (source && (typeof source.connectionId !== "string" || !CONNECTION_ID_RE.test(source.connectionId) || typeof source.ref !== "string" || !source.ref || source.ref.length > 1024)) {
+    return errorResponse("validation_failed", "source: {connectionId, ref}", 400, requestId);
   }
   const bytes = sizeBytes as number;
   let conns = await liveConnections(env, ctx);
@@ -76,7 +81,7 @@ async function open(request: Request, env: Env, tenantId: string, uploadId: stri
       refused ??= full();
       continue;
     }
-    const out = await ask(env, tenantId, uploadId, { op: "open", who: { tenantId, connectionId }, key, sizeBytes: bytes, contentType, reservationId, ...(typeof origin === "string" ? { origin } : {}) }, requestId);
+    const out = await ask(env, tenantId, uploadId, { op: "open", who: { tenantId, connectionId }, key, sizeBytes: bytes, contentType, reservationId, ...(typeof origin === "string" ? { origin } : {}), ...(source ? { source: { connectionId: source.connectionId as string, ref: source.ref as string } } : {}) }, requestId);
     if (!(out instanceof Response)) return successResponse({ ...out.data, connectionId, wanted } satisfies OpenedUpload, requestId, 201);
     if (ledger && reservationId) await ledger.call({ op: "release", reservationId }).catch(() => undefined);
     refused = out;

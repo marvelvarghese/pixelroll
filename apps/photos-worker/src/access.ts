@@ -39,3 +39,17 @@ export async function isMember(membership: Fetcher | undefined, userId: string, 
   const ctx = await fetchAuthorizationContext(membership, userId, "user", uuid, requestId);
   return ctx.ok && ctx.memberships.some((m) => m.scope.orgId === uuid);
 }
+
+export type OrgRole = "owner" | "admin" | "member" | "none" | "unknown";
+
+/** What someone is in the workspace, where that decides more than whether they belong; `unknown` when membership does not answer. */
+export async function orgRole(membership: Fetcher | undefined, actor: { id: string; type: string }, orgId: string, requestId: string): Promise<OrgRole> {
+  const uuid = orgUuid(orgId);
+  if (!uuid) return "none";
+  if (!membership) return "unknown";
+  const ctx = await fetchAuthorizationContext(membership, actor.id, actor.type, uuid, requestId);
+  if (!ctx.ok) return "unknown";
+  const mine = ctx.memberships.filter((m) => m.scope.orgId === uuid);
+  const has = (role: string) => mine.some((m) => m.scope.kind === "organization" && m.role === role);
+  return has("owner") ? "owner" : has("admin") ? "admin" : mine.length ? "member" : "none";
+}

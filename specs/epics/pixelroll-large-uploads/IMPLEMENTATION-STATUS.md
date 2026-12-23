@@ -7,8 +7,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXU0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXU1 — Direct uploads | ⚠️ Built; the checks on real accounts are the owner's (below) | PXU1 and PXU2 share one PR |
 | PXU2 — Chunked through the Worker | ⚠️ Built; the check on a real Dropbox is the owner's (below) | the same PR |
-| PXU3 — RUFH and upstream | ⚠️ Built; the run against stage and the message to Immich are the owner's (below) | this PR |
-| PXU4 — Side door and large video processing | | |
+| PXU3 — RUFH and upstream | ⚠️ Built; the run against stage and the message to Immich are the owner's (below) | PXU3's PR |
+| PXU4 — Side door and large video processing | ⚠️ Built; needs a real cloud account, and a home agent, to be seen whole (below) | this PR |
 
 ## As built
 - **PXU-1, the upload.** `photos/uploads` in photos-worker, an UploadSession Durable Object in storage-hub-worker, `sdk.photoUploads`, and `packages/upload-client` for browsers and the CLI. `pixelroll photos upload` uses it for files over 50 MB. The same file started twice is one upload, and a file the library has already is not sent. Fifty unfinished uploads per person.
@@ -22,6 +22,10 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXU-5, every provider.** Dropbox, Box (from 20 MB), Azure and Nextcloud through their own upload sessions. Plain WebDAV, pCloud and small files on Box in parts under `.pixelroll/uploads/`, put together at the end, up to 2 GB. The suite runs on real MinIO, WsgiDAV and Azurite servers, and on fakes of the others.
 - **PXU-6, the resumable-upload draft** (draft-ietf-httpbis-resumable-upload-16, interop version 11): on the native API, `POST …/libraries/{lib}/assets` with `Upload-Complete`, then `HEAD`, `PATCH` and `DELETE` on the upload; on a virtual Immich server, `/api/uploads` as v4.0.1 defines it. What Immich asks of its own server is checked here in tests of our own.
 - **PXU-7, other people's clients.** A client written from the draft alone cuts its connection in the middle of a request, goes on from what `HEAD` says, and is refused when it leaves a gap or sends another file than it announced. It ran in Cloudflare's runtime against a bucket and a WebDAV server, and through the Immich surface. tus-js-client 4.3.1, which speaks an earlier version of the draft, stopped and went on too.
+- **PXU-8, camera folders.** A 300 MB video put in a folder on a WebDAV server became one photo in a bucket in 18 seconds, in Cloudflare's runtime, identical byte for byte. It is fetched in parts over as many alarms as it takes, goes on after a failure from where it was, and leaves nothing when the file changes or goes meanwhile.
+- **PXU-8, the 413.** It names the way that works, in words. `docs/large-videos.md` explains it to people.
+- **PXU-8, large copies.** Copies and moves over 2 GB, which the transfer engine refused. Tested by cutting the queue and the session off at each of their first 30 database calls: the source goes only after the copy is recorded.
+- **PXU-9, videos for an agent.** Jobs with leases, and the routes an agent's server uses. Tested with a stand-in for the agent.
 - **Measured** on one machine, in Cloudflare's runtime (workerd) with Chromium in front and MinIO behind: a 2 GB file from a web page straight to the bucket in 46 seconds, reading back included, and identical byte for byte. 1 GB through PixelRoll to the bucket took 50 seconds, and 1 GB to a WebDAV server 62 seconds, both identical too.
 
 ## Open for the owner
@@ -29,6 +33,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXU-3: 1 GB to a real OneDrive and a real Drive.** Needs the OAuth apps of PXH-4 and PXH-6. Look at `via` in the client's progress: `direct` means that the address takes a web page's bytes, `pixelroll` that it does not and the upload went the other way.
 - **PXU-5: 1 GB to a real Dropbox.** Needs the app of PXH-5. The same for Box, Nextcloud, Azure and pCloud, whose large uploads were tested on fakes or emulators only.
 - **PXU-7: the draft against stage.** Connect a storage there, then run `tests/photos-worker/interop/resumable.mjs` against the API and against a virtual Immich server.
+- **PXU-8: a phone's camera upload.** Turn it on in OneDrive or Dropbox, add the folder, and send a video over 100 MB. It needs the accounts of PXH-5 and PXH-6 with full access. Look at whether the cloud's app keeps the original bytes: if it does, the Immich app stops trying to send that video.
+- **PXU-9: a real thumbnail** needs the home agent (PXG-7).
 - **PXU-7: tell Immich and tus-js-client.** `upstream.md` has the text for each. Nothing was sent.
 
 ## Departures from the design
@@ -47,3 +53,9 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - `max-append-size` is 95 MiB, because Cloudflare refuses a request over 100 MB. Immich's own server has no such limit, so a client that ignores it fails here with 413.
 - Immich's `PUT /uploads/{id}/sidecar` is not built: PixelRoll keeps no sidecar files yet.
 - There was no client from Immich to test with: its pull request changes the server only.
+- **A file over 100 MB never reaches PixelRoll**, so the 413 with the hint is seen only for files between 95 and 100 MB. Above that Cloudflare answers, in its own words. Changing those needs a paid plan and a domain of the product's own.
+- The side door does not match a file to a failed app upload, because PixelRoll never hears of one. It takes every file in the folder that the app could not have sent.
+- Files the app can send are left to it, even when they are in the camera folder: a cloud's app may convert what it uploads, and that would be a second photo.
+- The photo gets its own copies, and the file in the camera folder is not counted as one: its owner may delete it at any time.
+- Nothing runs on a GPU: that would cost money. A video waits for a home agent.
+- A copy from an agent has at most 95 MB, because it arrives in one request.

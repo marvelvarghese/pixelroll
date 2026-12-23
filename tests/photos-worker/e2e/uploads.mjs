@@ -3,13 +3,13 @@
 // What Jest cannot show: streams through service bindings and Durable Objects,
 // CORS, presigned addresses, and what happens when the browser is killed.
 //
-//   node tests/photos-worker/e2e/uploads.mjs [--size-mb 200] [--case direct|closed|killed|worker|dav|draft|tus]
+//   node tests/photos-worker/e2e/uploads.mjs [--size-mb 200] [--case direct|closed|killed|worker|dav|draft|tus|camera]
 //
 // Needs MinIO on S3_URL (docs/runbook.md) and Playwright's Chromium. Not part of
 // `pnpm test`: a CI lane has neither.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { closeSync, mkdtempSync, openAsBlob, openSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -92,11 +92,12 @@ const call = async (path, init) => {
 const libraryId = (await (await call("/tenants", { method: "POST" })).json()).data.libraries[0].id;
 const control = await mf.getD1Database("DB_CONTROL", "hub");
 const { id: tenantId } = await control.prepare("SELECT id FROM photos_tenant").first();
-/** The one connection there is: a bucket or a folder of its own. */
-const connect = async (kind) => {
-  await control.prepare("UPDATE storage_connection SET state = 'removed'").run();
+/** The one connection there is, or another beside it: a bucket or a folder of its own. */
+const connect = async (kind, beside = false) => {
+  if (!beside) await control.prepare("UPDATE storage_connection SET state = 'removed'").run();
   const id = `con_${"0123456789ABCDEFGHJKMNPQRS".split("").map(() => "0123456789ABCDEFGHJKMNPQRSTVWXYZ"[Math.floor(Math.random() * 32)]).join("")}`;
   await control.prepare("INSERT INTO storage_connection (id, tenant_id, provider, integration_ref, label, root_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0)").bind(id, tenantId, kind === "s3" ? "s3-compatible" : "webdav", `isc_${kind}`, id, `e2e-${id}`).run();
+  return id;
 };
 
 // ── the page ────────────────────────────────────────────────────────────────
@@ -244,6 +245,34 @@ const CASES = {
       all[kind] = id;
     }
     return all;
+  },
+  /** A phone's cloud put a video on WebDAV; it becomes a photo in the bucket, once, with nobody sending anything. */
+  async camera() {
+    await connect("s3");
+    const cloud = await connect("webdav", true);
+    await control.prepare("UPDATE storage_connection SET mode = 'ro' WHERE id = ?").bind(cloud).run();
+    const auth = { authorization: `Basic ${Buffer.from("conformance:conformance-secret").toString("base64")}` };
+    for (const dir of [`e2e-${cloud}`, `e2e-${cloud}/Camera Roll`]) await fetch(`${DAV_URL}/${encodeURI(dir)}`, { method: "MKCOL", headers: auth });
+    const name = "Camera Roll/VID_1.mp4";
+    const put = await fetch(`${DAV_URL}/${encodeURI(`e2e-${cloud}/${name}`)}`, { method: "PUT", headers: auth, body: await openAsBlob(fileOf(8).path) });
+    must(put.ok, `the server took no file: ${put.status}`);
+    const index = await mf.getD1Database("DB_IDX_00", "hub");
+    await index.prepare("INSERT INTO storage_file (tenant_id, connection_id, ref, name, size_bytes, checksum, checksum_kind, modified_at, scan) VALUES (?, ?, ?, ?, ?, NULL, 'etag', ?, 1)").bind(tenantId, cloud, `e2e-${cloud}/${name}`, name, SIZE, Date.now() - 3_600_000).run();
+    await call("/camera-folders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ connectionId: cloud, folder: "Camera Roll", libraryId }) });
+    const cron = (await mf.getWorker("photos")).scheduled;
+    let row = null;
+    for (let i = 0; i < 240 && !["done", "failed"].includes(row?.state); i++) {
+      // The clock of the test: what waits for minutes is due now.
+      await control.batch([control.prepare("UPDATE photos_camera_folder SET checked_at = 0"), control.prepare("UPDATE photos_upload SET updated_at = 0 WHERE state = 'checking'")]);
+      await cron({ cron: "*/5 * * * *" });
+      await new Promise((r) => setTimeout(r, 1000));
+      row = await control.prepare("SELECT state, error, result_id FROM photos_upload WHERE library_id = ? ORDER BY created_at DESC LIMIT 1").bind(libraryId).first();
+    }
+    must(row?.state === "done", JSON.stringify(row));
+    const { n } = await control.prepare("SELECT count(*) AS n FROM photos_upload WHERE state <> 'cancelled' AND connection_id IN (SELECT id FROM storage_connection WHERE state <> 'removed')").first();
+    must(n === 1, `fetched ${n} times`);
+    await proveSame({ id: row.result_id }, 8);
+    return { asset: { id: row.result_id } };
   },
   /** tus-js-client, another project's uploader, which speaks an earlier version of the draft (interop version 6). */
   async tus() {
