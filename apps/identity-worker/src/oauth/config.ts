@@ -48,8 +48,9 @@ function parseAllowedConsoleOrigins(env: Env): string[] {
 
 /**
  * Is `rawUrl` a permitted post-login redirect target? Prevents open-redirect:
- * only the configured console origins (plus localhost for dev) may be returned
- * to. We validate the ORIGIN, not the full URL.
+ * only the configured console origins may be returned to, and localhost
+ * where PixelRoll is run to work on it: on stage or prod a link could otherwise
+ * send a person's session to a program on their own computer. We validate the ORIGIN, not the full URL.
  */
 export function isAllowedReturnTo(rawUrl: string, env: Env): boolean {
   let parsed: URL;
@@ -60,7 +61,7 @@ export function isAllowedReturnTo(rawUrl: string, env: Env): boolean {
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
   const origin = parsed.origin;
-  if (LOCALHOST_ORIGIN_RE.test(origin)) return true;
+  if (LOCALHOST_ORIGIN_RE.test(origin) && (isLocalEnv(env) || env.ENVIRONMENT === "dev")) return true;
   return parseAllowedConsoleOrigins(env).includes(origin);
 }
 
