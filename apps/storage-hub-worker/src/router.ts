@@ -1,5 +1,5 @@
 import type { StorageHealth } from "@saas/contracts/photos";
-import { controlScope, indexScope, pingDb, resolveTenant } from "@saas/photos-db";
+import { controlScope, indexScope, pingDb, repairCounts, resolveTenant } from "@saas/photos-db";
 import { requireMember } from "./access.js";
 import { CustodyError, startOAuth } from "./custody.js";
 import { manifest, MANIFESTS } from "./manifests.js";
@@ -15,6 +15,7 @@ import { handleProbe, handleProbes, PROBE_RE, PROBES_RE } from "./probe.js";
 import { handleTransferAction, handleTransfers, TRANSFER_ACTION_RE, TRANSFERS_RE } from "./transfers.js";
 import { handlePool, handlePools, POOL_RE, POOLS_RE } from "./pools.js";
 import { handlePolicies, handlePolicy, handlePolicyDryRun, POLICIES_RE, POLICY_DRY_RUN_RE, POLICY_RE } from "./policies.js";
+import { handleRepairs, REPAIRS_RE } from "./repairs.js";
 import { wakeKeeper } from "./keeper.js";
 import type { Actor } from "./connections.js";
 import type { Env } from "./env.js";
@@ -34,6 +35,7 @@ const PLACEMENT: [RegExp, Record<string, "read" | "manage">, Handler][] = [
   [POLICIES_RE, { GET: "read", POST: "manage" }, (r, env, org, _id, actor, rid) => handlePolicies(r, env, org, actor, rid)],
   [POLICY_RE, { GET: "read", PATCH: "manage", DELETE: "manage" }, handlePolicy],
   [POLICY_DRY_RUN_RE, { POST: "read" }, handlePolicyDryRun],
+  [REPAIRS_RE, { GET: "read" }, (r, env, org, _id, actor, rid) => handleRepairs(r, env, org, actor, rid)],
 ];
 const CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/([a-z0-9-]{1,40}):connect$/;
 
@@ -44,17 +46,19 @@ async function tenantCounts(env: Env, org: string, actorId: string) {
   if (!ctx) return null;
   const c = controlScope(env, ctx);
   const i = indexScope(env, ctx);
-  const [total, tripped, under, lastCopy, lost, last] = await Promise.all([
+  const [total, tripped, under, lastCopy, lost, byReason, last] = await Promise.all([
     c.count("storage_connection", { state: { not: "removed" } }),
     c.count("storage_connection", { breaker: "open" }),
     i.count("photos_asset", { replica_state: "under", trashed_at: null }),
     i.count("photos_asset", { replica_state: "last_copy", trashed_at: null }),
     i.count("photos_asset", { replica_state: "lost", trashed_at: null }),
+    repairCounts(env, ctx),
     c.first<Record<string, number | string>>("storage_scrub_run", {}, { orderBy: [["started_at", "desc"]] }),
   ]);
   return {
     connections: { total, tripped },
     replicas: { underReplicated: under, lastCopy, lost },
+    repairs: { waiting: Object.values(byReason).reduce((n, x) => n + x, 0), byReason },
     lastScrub: last
       ? { kind: String(last.kind), startedAt: new Date(Number(last.started_at)).toISOString(), checked: Number(last.checked), missing: Number(last.missing), mismatch: Number(last.mismatch), repaired: Number(last.repaired) }
       : null,
@@ -133,6 +137,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
       poolLedger,
       connections: counts?.connections ?? { total: 0, tripped: 0 },
       replicas: counts?.replicas ?? { underReplicated: 0, lastCopy: 0, lost: 0 },
+      repairs: counts?.repairs ?? { waiting: 0, byReason: {} },
       lastScrub: counts?.lastScrub ?? null,
     };
     return successResponse(data, requestId);

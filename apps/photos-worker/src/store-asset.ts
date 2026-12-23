@@ -100,5 +100,5 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   if (verified < stored.wanted) await askKeeper(env, ctx, requestId);
   await emit(env, ctx, "photos.asset.created", { kind: "photos_asset", id: assetId }, { assetId, libraryId, kind }, requestId);
   const [asset] = await assetViews(s, [(await s.first<AssetRow>("photos_asset", { id: assetId }))!]);
-  return { asset: { ...asset!, copies: { verified, wanted: stored.wanted } }, duplicate: false, failed: stored.failed };
+  return { asset: asset!, duplicate: false, failed: stored.failed };
 }

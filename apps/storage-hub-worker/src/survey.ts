@@ -1,3 +1,4 @@
+import type { RepairReason } from "@saas/contracts/placement";
 import { indexScope, type Condition, type IndexScope, type TenantContext } from "@saas/photos-db";
 import type { Env } from "./env.js";
 import { ASSET_COLUMNS, factsOf, type AssetRow } from "./facts.js";
@@ -40,20 +41,6 @@ export interface Look {
 
 export const held = (rows: CopyRow[]): HeldCopy[] =>
   rows.flatMap((r) => (r.state === "ok" || r.state === "missing" || r.state === "suspect" ? [{ id: r.id, connectionId: r.connection_id, state: r.state === "ok" ? ("ok" as const) : ("bad" as const), lockedUntil: r.locked_until }] : []));
-
-/** Reasons for a photo to be in the queue, for people and the API. */
-export type RepairReason =
-  | "check" // changed; to be looked at
-  | "copy_missing" // a copy was there and is gone
-  | "copy_damaged" // a copy is not the photo any more
-  | "copy_wanted" // a copy it never had: a new backup, another rule
-  | "copy_moving" // has its copies, but not where they belong, or one too many
-  | "thumbnails" // the photo is safe; a file made from it lacks a copy
-  | "lost" // no copy is left to copy from
-  | "no_connection"
-  | "connections_full"
-  | "connections_unavailable"
-  | "connections_read_only";
 
 const REMOVED = new Set(["draining", "spare", "bad"]);
 /** Copies the keeper takes away by itself; what is merely outside the rules waits for a rebalance. */

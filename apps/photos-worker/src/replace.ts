@@ -89,5 +89,5 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   if (verified < stored.wanted) await askKeeper(env, ctx, requestId);
   wait(deleteFiles(env, ctx, s, 10, requestId));
   const [asset] = await assetViews(s, (await s.select<AssetRow>("photos_asset", { id: assetId })), o.viewer);
-  return successResponse({ asset: { ...asset!, copies: { verified, wanted: stored.wanted } }, duplicate: false, failed: stored.failed } satisfies UploadedAsset, requestId);
+  return successResponse({ asset: asset!, duplicate: false, failed: stored.failed } satisfies UploadedAsset, requestId);
 }

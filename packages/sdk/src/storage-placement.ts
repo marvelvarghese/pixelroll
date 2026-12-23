@@ -1,4 +1,4 @@
-import type { PolicyDryRun, PolicyRule, StoragePolicy, StoragePolicyInput, StoragePool, StoragePoolInput } from "@saas/contracts/placement";
+import type { PolicyDryRun, PolicyRule, RepairQueue, RepairReason, StoragePolicy, StoragePolicyInput, StoragePool, StoragePoolInput } from "@saas/contracts/placement";
 
 import type { RequestOptions, Transport } from "./transport.js";
 
@@ -54,6 +54,11 @@ export class StoragePlacementClient {
 
   deletePolicy(orgId: string, policyId: string, opts: RequestOptions = {}): Promise<{ id: string; deleted: true }> {
     return this.transport.request({ method: "DELETE", path: this.base(orgId, "policies", policyId) }, opts);
+  }
+
+  /** Photos without the copies they should have, most urgent first, of the libraries this person is in; `meta.cursor` is the next page's. */
+  repairs(orgId: string, query: { reason?: RepairReason; cursor?: string } = {}, opts: RequestOptions = {}): Promise<{ data: RepairQueue; meta: { cursor?: string | null } }> {
+    return this.transport.requestWithEnvelope({ method: "GET", path: `/v1/organizations/${enc(orgId)}/storage/repairs`, query: { reason: query.reason, cursor: query.cursor } }, opts);
   }
 
   /** Where the newest photos of this person's libraries would go; with `rules`, by those in place of the saved ones. */
