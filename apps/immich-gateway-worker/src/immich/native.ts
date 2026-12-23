@@ -52,9 +52,9 @@ export function librariesOn(r: ServerRequest): Promise<string[]> {
     ids = controlScope(r.env, r.ctx)
       .select<{ library_id: string }>("immich_server_library", { server_id: r.server.id }, { columns: ["library_id"], orderBy: [["as_default", "desc"], ["library_id", "asc"]] })
       .then(async (rows) => {
-        const all = rows.map((x) => x.library_id);
-        const sealed = await encryptedOf(r.env, r.ctx, all);
-        return all.filter((id) => !sealed.has(id));
+        const on = rows.map((x) => x.library_id);
+        const sealed = await encryptedOf(r.env, r.ctx, on);
+        return on.filter((id) => !sealed.has(id));
       });
     known.set(r, ids);
   }

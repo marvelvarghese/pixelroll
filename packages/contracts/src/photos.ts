@@ -60,6 +60,14 @@ export interface PhotosTenant {
   createdAt: string;
 }
 
+/** POST …/photos/tenants and GET …/photos/tenants/current. */
+export interface PhotosSetup {
+  tenant: PhotosTenant;
+  libraries: PhotosLibrary[];
+  /** Whether a library can become encrypted here; otherwise that answers `feature_off`. Missing: no. Libraries that are encrypted work either way. */
+  encryptedLibraries?: boolean;
+}
+
 export interface PhotosLibrary {
   id: string;
   tenantId: string;
@@ -86,6 +94,17 @@ export interface LibraryEncryption {
   kdf: { name: "PBKDF2"; hash: "SHA-256"; iterations: number; /** base64 */ salt: string };
   /** base64: the library key under AES-256-GCM, its nonce first. */
   wrappedKey: string;
+}
+
+/** PATCH …/photos/libraries/{lib}, by its owner. */
+export interface UpdateLibraryInput {
+  name?: string;
+  /** Which storage policy its photos follow; null: the workspace's default. */
+  policyId?: string | null;
+  /** Needed when the library comes under a policy with a `compliance` lock (`confirmation_required`): nobody can delete those photos before their days are over. */
+  acceptCompliance?: boolean;
+  /** With it: the policy the person saw (`details.policies`). Refused (`conflict`) if it is no longer that version, or another. */
+  acceptedPolicies?: { id: string; version: number }[];
 }
 
 /** POST …/photos/libraries: another library of one's own; with `encryption`, an encrypted one from the start. */

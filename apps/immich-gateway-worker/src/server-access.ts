@@ -30,7 +30,8 @@ export async function mayUse(env: Env, ctx: TenantContext, serverId: string, use
 
 /**
  * Someone new on a server sees their own photos there: if they are in none of
- * its libraries, their own is put on it. Nobody else sees more for it, because
+ * its libraries, their own is put on it, made if they have none that its apps can
+ * read. Nobody else sees more for it, because
  * a library shows itself only to its own members.
  */
 export async function giveLibrary(env: Env, ctx: TenantContext, c: ControlScope, serverId: string, userId: string): Promise<void> {
@@ -38,9 +39,8 @@ export async function giveLibrary(env: Env, ctx: TenantContext, c: ControlScope,
   await ensureLibrary(env, ctx, { id: newId("lib", now), name: "Photos", now, userId });
   const viewer = await viewerOf(env, ctx, userId);
   const on = new Set((await c.select<{ library_id: string }>("immich_server_library", { server_id: serverId }, { columns: ["library_id"] })).map((r) => r.library_id));
-  if ([...viewer.libraries.keys()].some((id) => on.has(id))) return;
-  // One its apps can read: made, if all of theirs are encrypted.
   const sealed = await encryptedOf(env, ctx, [...viewer.libraries.keys()]);
+  if ([...viewer.libraries.keys()].some((id) => on.has(id) && !sealed.has(id))) return;
   let own = (["owner", "editor"] as const).map((r) => [...viewer.libraries].find(([id, role]) => role === r && !sealed.has(id))?.[0]).find(Boolean);
   if (!own && sealed.size > 0) {
     own = newId("lib", now);

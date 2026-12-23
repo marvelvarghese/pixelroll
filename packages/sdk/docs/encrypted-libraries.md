@@ -2,6 +2,8 @@
 
 A library can be encrypted in people's own apps, so that neither PixelRoll nor the services it is stored on can see the photos. `src/photo-encryption.ts` does it, with Web Crypto only.
 
+**Not offered yet.** The server refuses to make a library encrypted (`feature_off`) until people from outside have reviewed how this is put together. `photos.current()` says whether it does (`encryptedLibraries`; missing means no). Libraries that are encrypted already work either way.
+
 ## What is lost with the key
 
 **If you lose both the passphrase and the recovery key, your photos are gone.** Nobody can bring them back: not PixelRoll, not Google or whoever stores the files. There is no reset. Every copy on every service is still there and none of them can be opened.

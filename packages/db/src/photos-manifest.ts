@@ -247,6 +247,13 @@ export const photosIndexManifest: MigrationManifest = {
       description: "Photos whose files are encrypted, and their sealed metadata",
     },
     {
+      id: "photos_index_016_asset_locks",
+      context: "photos",
+      path: "photos-index/016_asset_locks/up.sql",
+      checksum: "791b3732fe35047113a98625df2f6faa3c001e3748e0fb074e99a97d34697530",
+      description: "Until when each photo is locked, for copies made later",
+    },
+    {
       id: "photos_index_020_asset_media",
       context: "photos",
       path: "photos-index/020_asset_media/up.sql",

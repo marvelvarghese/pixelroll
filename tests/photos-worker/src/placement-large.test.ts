@@ -354,6 +354,35 @@ it("does not count the room of large copies that are put off", async () => {
   for (const id of small) expect((await w.copies(id)).map((c) => c.connection_id)).toContain(b2.id);
 });
 
+it.each([true, false])("reads a photo's shards before a whole copy goes, when the other whole copy does not answer (%s)", async (down) => {
+  const w = await placementWorld();
+  const cons: StorageConnection[] = [];
+  for (const name of ["a", "b", "c"]) cons.push(await w.bucket(name, "primary"));
+  const pool = await data<StoragePool>(await w.call("/storage/pools", "POST", { name: "All", connectionIds: cons.map((c) => c.id) }));
+  expect((await w.call("/storage/policies", "POST", { name: "P", isDefault: true, rules: [{ match: { any: true }, copies: [], erasure: { pool: pool.id, k: 2, m: 1 } }] })).status).toBe(201);
+  const id = await w.photo();
+  await w.settle();
+  const shards = await w.rows<{ path: string; connection_id: string }>("SELECT path, connection_id FROM photos_shard WHERE asset_id = ? AND state = 'ok'", id);
+  expect(shards).toHaveLength(3);
+  // Two whole copies are left over, one of them on storage that says nothing; and a shard is rotten under the checksum it had.
+  const file = new Uint8Array(await (await w.photos(`/assets/${id}/original`)).arrayBuffer());
+  const [e, f] = [await w.bucket("e", "backup"), await w.bucket("f", "backup")];
+  const etag = createHash("md5").update(file).digest("hex");
+  for (const [name, c] of [["e", e], ["f", f]] as const) {
+    w.buckets.get(`${name}.test`)!.objects.set(`${name}.jpg`, { body: file, etag, meta: {}, at: 1 } as never);
+    await w.rows("INSERT INTO photos_replica (id, tenant_id, asset_id, connection_id, path, provider_checksum, checksum_kind, sha256, size_bytes, state, created_at) VALUES (?, ?, ?, ?, ?, ?, 'etag', ?, ?, 'ok', 1) RETURNING id", `rep_${name}`, w.tenantId, id, c.id, `${name}.jpg`, etag, hash("sha256", file), file.byteLength);
+  }
+  const at = cons.findIndex((c) => c.id === shards[0]!.connection_id);
+  const store = w.buckets.get(`${"abc"[at]}.test`)!.objects;
+  const o = store.get(shards[0]!.path)!;
+  store.set(shards[0]!.path, { ...o, body: o.body.slice().reverse() });
+  w.buckets.get("f.test")!.down = down;
+  const ctx = (await contextForTenant(w.env as never, w.tenantId, "test"))!;
+  const [row] = await w.rows<CopyRow>("SELECT * FROM photos_replica WHERE id = 'rep_e'");
+  const out = await removeCopy(w.env as never, ctx, await layoutOf(w.env as never, ctx), row!, row!.size_bytes, { groups: [], spread: null, shards: { alone: true } }, "test");
+  expect([out.done, w.buckets.get("e.test")!.objects.has("e.jpg")]).toEqual([!down, down]);
+});
+
 it("reads the one copy that answers before another goes on the strength of it", async () => {
   const w = await placementWorld();
   const [a, b, c] = [await w.bucket("a", "primary"), await w.bucket("b", "backup"), await w.bucket("c", "backup")];
@@ -372,4 +401,29 @@ it("reads the one copy that answers before another goes on the strength of it", 
   expect(out).toMatchObject({ done: false });
   expect(w.originals("a")).toHaveLength(1);
   expect((await w.copies(id)).map((r) => [r.connection_id, r.state]).sort()).toEqual([[a.id, "ok"], [b.id, "ok"], [c.id, "suspect"]].sort());
+});
+
+it("locks the copy of a large upload, and one made in its place until that same date", async () => {
+  TransferQueue.largeFrom = MIB;
+  const w = await world();
+  for (const name of ["vault", "next"]) w.locks.add(name);
+  const [own, vault, next] = [await w.bucket("own", "primary"), await w.bucket("vault", "backup"), await w.bucket("next", "backup")];
+  const pool = async (name: string, c: StorageConnection) => (await data<StoragePool>(await w.call("/storage/pools", "POST", { name, connectionIds: [c.id] }))).id;
+  const [a, b] = [await pool("Own", own), await pool("Vault", vault)];
+  const lock = { pool: b, days: 30, mode: "governance" };
+  expect((await w.call("/storage/policies", "POST", { name: "V", isDefault: true, rules: [{ match: { any: true }, copies: [{ pool: a, count: 1 }, { pool: b, count: 1 }], lock }] })).status).toBe(201);
+  const u = await w.start();
+  await w.send(u);
+  const { id } = (await w.complete(u)).asset!;
+  await w.unread(id);
+  await w.work();
+  const until = async (c: StorageConnection) => (await w.rows<{ locked_until: number | null }>("SELECT locked_until FROM photos_replica WHERE asset_id = ? AND connection_id = ? AND state = 'ok'", id, c.id))[0]?.locked_until;
+  const first = await until(vault);
+  expect(first! - Date.now()).toBeGreaterThan(29 * 86_400_000);
+  expect((await w.call(`/storage/pools/${b}`, "PATCH", { connectionIds: [vault.id, next.id] })).status).toBe(200);
+  pass(10 * 86_400_000);
+  await w.call(`/storage/connections/${vault.id}/drain`, "POST");
+  await w.work();
+  expect([await until(own), await until(next)]).toEqual([null, first]);
+  expect(await w.rows("SELECT locked_until FROM photos_asset_lock WHERE asset_id = ?", id)).toEqual([{ locked_until: first }]);
 });

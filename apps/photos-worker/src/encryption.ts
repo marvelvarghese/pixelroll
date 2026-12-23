@@ -24,6 +24,7 @@ import { readUpload } from "./upload.js";
 //     search or AI from the file, no shared links, no Immich server.
 //
 //   GET|PUT …/photos/libraries/{lib}/encryption      PUT by its owner: while it is empty, or the same key under a new passphrase
+//           Becoming encrypted needs ENCRYPTED_LIBRARIES to be "true", here and in POST …/photos/libraries
 //   PUT     …/photos/assets/{ast}/encrypted/thumbnail | preview     ?width=&height=   body: the encrypted file
 
 const LIB = "(lib_[0-9A-HJKMNP-TV-Z]{26})";
@@ -47,6 +48,15 @@ function bytesOf(v: unknown): Uint8Array | null {
   }
 }
 const only = (o: Record<string, unknown>, keys: string[]): boolean => Object.keys(o).every((k) => keys.includes(k));
+
+/**
+ * Whether libraries can become encrypted here. Off unless it is switched on: it is
+ * not offered before people from outside have reviewed the encryption. Only what
+ * makes a library encrypted asks. One that is encrypted is opened, read, added to
+ * and given a new passphrase whatever this says, and the sweep below goes on.
+ */
+export const mayEncrypt = (env: Env): boolean => env.ENCRYPTED_LIBRARIES === "true";
+const notOffered = (requestId: string) => errorResponse("feature_off", "Encrypted libraries are not offered here yet", 409, requestId);
 
 /** A library is encrypted only after its owner said that they know what is lost with the key, and have it somewhere. Held to here, so that no app can leave it out. */
 const notSaved = (requestId: string) =>
@@ -106,6 +116,8 @@ export async function handleEncryption(request: Request, env: Env, org: string, 
     await c.update("photos_library_encryption", { library_id: lib, key_id: given.keyId }, { kdf: JSON.stringify(given.kdf), wrapped_key: given.wrappedKey, updated_at: now });
     return successResponse(given, requestId);
   }
+  // Not encrypted, or its key was set aside.
+  if (!mayEncrypt(env)) return notOffered(requestId);
   if ((await photos()) > 0) return notEmpty();
   const ai = await c.first<{ ai_optin: string }>("photos_library", { id: lib }, { columns: ["ai_optin"] });
   if (parseAiOptin(ai?.ai_optin).optedIn) return errorResponse("conflict", "AI is on for this library, and could not read encrypted photos; turn it off first", 409, requestId);
@@ -261,11 +273,14 @@ const MAX_LIBRARIES = 20;
 export async function createLibrary(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<{ id: string; ctx: TenantContext } | Response> {
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
+  // A request about some libraries only, as an Immich server's are, makes no other.
+  if (o.viewer.scope) return errorResponse("library_forbidden", "This request is about some libraries only", 403, requestId);
   const b = await bodyOf(request);
   const name = typeof b.name === "string" ? b.name.trim() : "";
   if (!name || name.length > 200) return errorResponse("validation_failed", "name: 1 to 200 characters", 400, requestId);
   const encryption = b.encryption === undefined || b.encryption === null ? null : readEncryption(b.encryption);
   if (typeof encryption === "string") return errorResponse("validation_failed", `encryption.${encryption}`, 400, requestId);
+  if (encryption && !mayEncrypt(env)) return notOffered(requestId);
   if (encryption && b.recoveryKeySaved !== true) return notSaved(requestId);
   if ([...o.viewer.libraries.values()].filter((r) => r === "owner").length >= MAX_LIBRARIES) return errorResponse("quota_exceeded", `A person has up to ${MAX_LIBRARIES} libraries`, 409, requestId);
   const now = Date.now();

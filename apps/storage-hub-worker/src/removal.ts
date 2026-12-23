@@ -92,10 +92,19 @@ async function standing(env: Env, ctx: TenantContext, layout: Layout, id: string
   };
   for (const r of copies) await check(r, copies.length === 1);
   // The others did not answer, or are bad: the photo would rest on this one, as if it were the only one.
-  const alone = good.length === 1 && !good[0]!.read ? good.pop() : undefined;
+  const alone = good.length === 1 && good.length >= e.wanted && !good[0]!.read ? good.pop() : undefined;
   if (alone) await check(alone.r, true);
   if (good.length >= e.wanted) return "ok";
   return changed || !silent ? "copies_missing" : "unreachable";
+}
+
+/** Whether the provider of any of these copies says it is there as it was. */
+async function anyGood(env: Env, ctx: TenantContext, copies: CopyRow[], open: (connectionId: string) => Promise<StorageAdapter>): Promise<boolean> {
+  for (const r of copies) {
+    const v = await open(r.connection_id).then((a) => checkCopy(env, ctx, a, r, { read: false })).catch(() => null);
+    if (v?.state === "ok") return true;
+  }
+  return false;
 }
 
 /** Whether a photo is whole wherever its rule wants it, so that its shards can go (shards.ts). */
@@ -143,8 +152,10 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
     return c && c.state !== "draining" && placeKey(c) !== placeKey(own);
   });
   if (by.shards && row.asset_id) {
-    // Without another whole copy the photo will rest on them, so every byte is read.
-    const st = await shardsStand(env, ctx, layout, row.asset_id, row.sha256, { read: elsewhere.length === 0 }, open);
+    // Without another whole copy the photo will rest on them, so every byte is read. One whose
+    // provider does not say it is there is none; where whole copies are wanted too, `standing` asks.
+    const other = by.shards.alone ? await anyGood(env, ctx, elsewhere, open) : elsewhere.length > 0;
+    const st = await shardsStand(env, ctx, layout, row.asset_id, row.sha256, { read: !other }, open);
     if (!st.complete) return keep(st.silent ? "unreachable" : "copies_missing");
   }
   if (!by.shards?.alone) {

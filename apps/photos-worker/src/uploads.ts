@@ -4,7 +4,7 @@ import { assetViews, type AssetRow } from "./assets.js";
 import { requireMember } from "./access.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
-import { bodyOf, iso, open, openLibrary, type Opened } from "./open.js";
+import { bodyOf, inScope, iso, open, openLibrary, type Opened } from "./open.js";
 import { folderPath } from "./folders.js";
 import { originalKey } from "./original-key.js";
 import { aboutOf, clipFor, HIDDEN, hiddenFile, isHidden, kindOf, recordAsset, sameFile, SEALED, type About, type NewAsset } from "./store-asset.js";
@@ -83,7 +83,7 @@ export async function openUpload(env: Env, org: string, id: string, actorId: str
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
   const row = await controlScope(env, o.ctx).first<UploadRow>("photos_upload", { id, user_id: actorId });
-  if (!row) return errorResponse("upload_not_found", "No such upload", 404, requestId);
+  if (!row || !inScope(o, row.library_id)) return errorResponse("upload_not_found", "No such upload", 404, requestId);
   if (!anyway && !mayAdd(o, row)) return errorResponse("library_forbidden", "You can no longer add to this library", 403, requestId);
   return { o, row };
 }
@@ -189,7 +189,7 @@ export async function handleUploads(env: Env, org: string, actorId: string, requ
   const rows = await controlScope(env, o.ctx).select<UploadRow>("photos_upload", { user_id: actorId, state: { in: ["open", "checking"] } }, { orderBy: [["created_at", "desc"]], limit: OPEN_PER_PERSON });
   const out: PhotoUpload[] = [];
   for (const row of rows) {
-    if (env.LIBRARY_SCOPE && !mayAdd(o, row)) continue;
+    if (!inScope(o, row.library_id)) continue;
     const now = await bring(env, o, row);
     if (now.row.state === "open" || now.row.state === "checking") out.push(await view(o, now.row, now.at));
   }

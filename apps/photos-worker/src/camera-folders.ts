@@ -4,7 +4,7 @@ import { typeOf } from "@saas/media";
 import { orgRole, type OrgRole } from "./access.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
-import { bodyOf, iso, open, openLibrary, type Opened } from "./open.js";
+import { bodyOf, inScope, iso, open, openLibrary, type Opened } from "./open.js";
 import { MAX_UPLOAD } from "./upload.js";
 import { startUpload } from "./uploads.js";
 
@@ -87,7 +87,7 @@ export async function handleCameraFolders(request: Request, env: Env, org: strin
   if (o instanceof Response) return o;
   const c = controlScope(env, o.ctx);
   if (request.method === "GET") {
-    return successResponse((await c.select<Row>("photos_camera_folder", {}, { orderBy: [["created_at", "asc"]], limit: MOST })).map(view), requestId);
+    return successResponse((await c.select<Row>("photos_camera_folder", {}, { orderBy: [["created_at", "asc"]], limit: MOST })).filter((r) => inScope(o, r.library_id)).map(view), requestId);
   }
   const b = await bodyOf(request);
   const folder = folderName(b.folder);
@@ -108,7 +108,9 @@ export async function handleCameraFolders(request: Request, env: Env, org: strin
 export async function handleCameraFolder(env: Env, org: string, id: string, actor: { id: string; type: string }, requestId: string): Promise<Response> {
   const o = await forManager(env, org, actor, requestId);
   if (o instanceof Response) return o;
-  if ((await controlScope(env, o.ctx).delete("photos_camera_folder", { id })) === 0) return errorResponse("not_found", "No such camera folder", 404, requestId);
+  const c = controlScope(env, o.ctx);
+  const row = await c.first<Pick<Row, "library_id">>("photos_camera_folder", { id }, { columns: ["library_id"] });
+  if (!row || !inScope(o, row.library_id) || (await c.delete("photos_camera_folder", { id })) === 0) return errorResponse("not_found", "No such camera folder", 404, requestId);
   await o.s.delete("photos_camera_file", { folder_id: id });
   return successResponse({ id, removed: true }, requestId);
 }

@@ -11,7 +11,8 @@ import type {
   PhotosHealth,
   PhotosJobs,
   PhotosLibrary,
-  PhotosTenant,
+  PhotosSetup,
+  UpdateLibraryInput,
   ConnectionFiles,
   CreateTransfersInput,
   StorageTransfer,
@@ -130,21 +131,21 @@ export class PhotosClient {
   }
 
   /** POST …/photos/tenants: set up photos for the workspace (idempotent). */
-  setup(orgId: string, opts: RequestOptions = {}): Promise<{ tenant: PhotosTenant; libraries: PhotosLibrary[] }> {
+  setup(orgId: string, opts: RequestOptions = {}): Promise<PhotosSetup> {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/photos/tenants` }, opts);
   }
 
   /** GET …/photos/tenants/current */
-  current(orgId: string, opts: RequestOptions = {}): Promise<{ tenant: PhotosTenant; libraries: PhotosLibrary[] }> {
+  current(orgId: string, opts: RequestOptions = {}): Promise<PhotosSetup> {
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/tenants/current` }, opts);
   }
 
-  /** PATCH …/photos/libraries/:lib, by its owner: its name, and which storage policy its photos follow (null: the workspace's default). */
-  updateLibrary(orgId: string, libraryId: string, patch: { name?: string; policyId?: string | null }, opts: RequestOptions = {}): Promise<PhotosLibrary> {
+  /** PATCH …/photos/libraries/:lib, by its owner: its name, and which storage policy its photos follow (null: the workspace's default). `acceptCompliance` where that policy locks for good. */
+  updateLibrary(orgId: string, libraryId: string, patch: UpdateLibraryInput, opts: RequestOptions = {}): Promise<PhotosLibrary> {
     return this.transport.request({ method: "PATCH", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}`, body: patch }, opts);
   }
 
-  /** POST …/photos/libraries: another library of this person's. With `encryption` (from `LibraryKey.wrap`) it is encrypted from the start. */
+  /** POST …/photos/libraries: another library of this person's. With `encryption` (from `LibraryKey.wrap`) it is encrypted from the start, where `current().encryptedLibraries` says that is offered. */
   createLibrary(orgId: string, input: CreateLibraryInput, opts: RequestOptions = {}): Promise<PhotosLibrary> {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/photos/libraries`, body: input }, opts);
   }
@@ -154,7 +155,7 @@ export class PhotosClient {
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/encryption` }, opts);
   }
 
-  /** PUT …/photos/libraries/:lib/encryption: encrypts a library that has no photos yet, or gives its key another passphrase. */
+  /** PUT …/photos/libraries/:lib/encryption: encrypts a library that has no photos yet, where `current().encryptedLibraries` says that is offered, or gives its key another passphrase. */
   setLibraryEncryption(orgId: string, libraryId: string, input: StartEncryptionInput, opts: RequestOptions = {}): Promise<LibraryEncryption> {
     return this.transport.request({ method: "PUT", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/encryption`, body: input }, opts);
   }

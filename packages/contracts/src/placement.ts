@@ -18,6 +18,19 @@ export interface StoragePoolInput {
   name: string;
   strategy?: PlacementStrategy;
   connectionIds: string[];
+  /** With PATCH: needed when a policy locks in this pool with `compliance`, and its strategy or connections change. Its last bucket that can lock is not to be taken out while a policy locks there (400 `policy_invalid`). */
+  acceptCompliance?: boolean;
+  /** With `acceptCompliance`: what the person saw (`details.policies`). The change is refused (`conflict`) if one of them is no longer that version. */
+  acceptedPolicies?: Pick<CompliancePolicy, "id" | "version">[];
+}
+
+/** A policy that locks so that nobody can take it off, in `details.policies` of `confirmation_required` and `conflict`. */
+export interface CompliancePolicy {
+  id: string;
+  name: string;
+  version: number;
+  /** For how many days: the most of its rules, for a pool of those that lock in it. */
+  days: number;
 }
 
 export interface PolicyMatch {
@@ -46,7 +59,16 @@ export interface PolicyRule {
    * delete it, for so many days from when it was locked. Only for buckets made
    * with Object Lock. `governance` can be taken off by an account with a special
    * permission; `compliance` by nobody, not even the bucket's owner, so a policy
-   * with it is refused without `acceptCompliance`.
+   * with it is refused without `acceptCompliance`. So is each call by which such
+   * rules come to count for other photos: PATCH …/storage/policies/{plc} with
+   * `rules` or `isDefault: true`, PATCH …/storage/pools/{pol} with another
+   * `strategy` or other `connectionIds`, and PATCH …/photos/libraries/{lib} with
+   * `policyId`. They answer 409 `confirmation_required`, the last two with the
+   * policies in question (`details.policies`, `CompliancePolicy`).
+   *
+   * The days count from when the photo was first locked in this pool. A copy made
+   * later in its place, by a repair or when a connection is emptied, is locked
+   * until the same date and not at all after it.
    */
   lock?: { pool: string; days: number; mode: "governance" | "compliance" } | null;
   /**
@@ -68,7 +90,7 @@ export interface PolicyProblem {
 export interface StoragePolicy {
   id: string;
   name: string;
-  /** Goes up with each change. */
+  /** Goes up with each change, of its rules, its name or `isDefault`; also when another policy becomes the default in its place. */
   version: number;
   rules: PolicyRule[];
   /** Libraries that name no policy of their own follow this one. */
@@ -83,7 +105,7 @@ export interface StoragePolicyInput {
   name: string;
   rules: PolicyRule[];
   isDefault?: boolean;
-  /** Needed when a rule locks with `compliance`: it cannot be undone before its days are over. */
+  /** Needed when a rule locks with `compliance`: it cannot be undone before its days are over. With PATCH, when `rules` are sent or the policy becomes the default. */
   acceptCompliance?: boolean;
   /** With PATCH: the version that was read. The change is refused if there is a newer one. */
   version?: number;

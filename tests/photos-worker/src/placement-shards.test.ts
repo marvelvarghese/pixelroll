@@ -392,3 +392,19 @@ it("a photo kept as shards that somebody wants rid of leaves none, on any servic
   expect(await w.rows("SELECT * FROM photos_trash_file")).toEqual([]);
   expect((await w.shards(stays)).map((r) => r.state)).toEqual(["ok", "ok", "ok"]);
 });
+
+it("a pool that is only for shards is in use: it is not removed, and what is added to it is put to use", async () => {
+  const w = await sharding(3, 2, 1);
+  const res = await w.call(`/storage/pools/${w.pool.id}`, "DELETE");
+  expect(((await res.clone().json()) as { error: { details: unknown } }).error.details).toEqual({ policies: [{ id: w.policy.id, name: "Shards" }] });
+  expect(await errorCode(res)).toEqual([409, "pool_in_use"]);
+  // Too few connections for its shards, until one is added.
+  expect((await w.call(`/storage/pools/${w.pool.id}`, "PATCH", { connectionIds: w.cons.slice(0, 2).map((c) => c.id) })).status).toBe(200);
+  const id = await w.photo();
+  await w.run();
+  await w.settle();
+  expect(await w.shards(id)).toHaveLength(2);
+  expect((await w.call(`/storage/pools/${w.pool.id}`, "PATCH", { connectionIds: w.cons.map((c) => c.id) })).status).toBe(200);
+  await w.settle();
+  expect((await w.shards(id)).map((s) => s.state)).toEqual(["ok", "ok", "ok"]);
+});

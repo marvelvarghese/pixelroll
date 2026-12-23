@@ -282,15 +282,21 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     await make("/shared-links", { assetIds: [b] });
     const remark = await make(`/albums/${mixed}/activities`, { kind: "comment", assetId: b, text: "Yonder remark" });
     await w.native(OWNER, `/memories/${day}`, send({ saved: true }, "PATCH"));
+    // Files on their way: too large for one request, and in a folder that a phone fills.
+    const upload = (await w.native<{ upload: { id: string } }>(OWNER, `/libraries/${anns}/uploads`, send({ filename: "Yonder.mp4", sizeBytes: 200 * 1024 * 1024, checksum: "b".repeat(40) }))).upload.id;
+    const [{ id: con }] = (await w.control.prepare("SELECT id FROM storage_connection").all<{ id: string }>()).results as [{ id: string }];
+    const camera = await make("/camera-folders", { connectionId: con, folder: "Yonder roll", libraryId: anns });
     const month = day.slice(0, 7);
     const P = known[b]!;
 
     /** By the router's own names: what to ask of each route. A string says why there is nothing to ask. */
     const asks: Record<string, [string, RequestInit?][] | string> = {
       TENANTS_RE: [["/tenants", send({})]], TENANT_CURRENT_RE: [["/tenants/current"]],
+      UPLOADS_START_RE: "adds a file; refused below", UPLOADS_RE: [["/uploads"]], UPLOAD_RE: [[`/uploads/${upload}`]], UPLOAD_LINKS_RE: "adds a file; refused below", UPLOAD_CONTENT_RE: "adds a file; refused below", UPLOAD_COMPLETE_RE: "adds a file; refused below",
+      CAMERA_FOLDERS_RE: [["/camera-folders"]], CAMERA_FOLDER_RE: "takes a folder off; refused below",
       ASSETS_RE: "adds a file; refused below", BUCKETS_RE: [[`/libraries/${anns}/buckets`]], BUCKET_RE: [[`/libraries/${anns}/buckets/${month}`]],
       REPLACE_RE: "changes a file; refused below", ASSET_RE: ["", "/thumbnail", "/preview", "/original"].map((x) => [`/assets/${b}${x}`]),
-      LIBRARY_MEMBERS_RE: [[`/libraries/${anns}/members`]], LIBRARY_MEMBER_RE: "changes people; refused below",
+      LIBRARIES_RE: "makes a library; refused below", ENCRYPTION_RE: "a library's key; refused below", ENCRYPTED_STILL_RE: "adds a file; refused below", LIBRARY_RE: "changes a library; refused below", LIBRARY_MEMBERS_RE: [[`/libraries/${anns}/members`]], LIBRARY_MEMBER_RE: "changes people; refused below",
       TIMELINE_RE: [["/timeline/buckets"]], TIMELINE_BUCKET_RE: [[`/timeline/buckets/${month}`]],
       ALBUMS_RE: [["/albums"]], ALBUM_RE: [[`/albums/${mixed}`], [`/albums/${far}`]], ALBUM_ASSETS_RE: [[`/albums/${mixed}/assets`], [`/albums/${far}/assets`]], ALBUM_REMOVE_RE: "changes an album; refused below", ALBUM_MEMBER_RE: "people of an album, no photos",
       ACTIVITIES_RE: [[`/albums/${mixed}/activities`]], ACTIVITY_COUNT_RE: [[`/albums/${mixed}/activities:count?asset=${b}`]], ACTIVITY_RE: "changes; refused below",
@@ -319,9 +325,9 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     expect(new Set([...routes, ...ai])).toEqual(new Set(Object.keys(asks)));
 
     /** What an answer says of the other library's photos: their ids and words, or counts that only they explain. */
-    const secret = new RegExp(`Yonder|Kathmandu|"NP"|${[b, c, e, gone, P.person, P.face].join("|")}`);
+    const secret = new RegExp(`Yonder|Kathmandu|"NP"|${[b, c, e, gone, P.person, P.face, upload, camera].join("|")}`);
     const ask = async (path: string, init: RequestInit = {}, scope?: string) => {
-      const res = await w.photos(path, { ...init, actor: OWNER, ...(scope === undefined ? {} : { headers: { "x-photos-libraries": scope } }) });
+      const res = await w.photos(path, { ...init, actor: OWNER, headers: { ...(init.headers as Record<string, string>), ...(scope === undefined ? {} : { "x-photos-libraries": scope }) } });
       return { status: res.status, text: Buffer.from(await res.arrayBuffer()).toString("latin1") };
     };
     const told: string[] = [];
@@ -340,13 +346,36 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
 
     // What changes something is refused, and changes nothing.
     const before = await s.select("photos_asset", { library_id: anns });
-        for (const [p, init] of [
+    for (const [p, init] of [
       [`/libraries/${anns}/assets`, { method: "POST", body: w.photo() as never }], [`/assets/${b}/original`, { method: "PUT", body: w.photo() as never }], [`/libraries/${anns}/members/${ADMIN}`, send({ role: "viewer" }, "PUT")],
       ["/stacks", send({ assetIds: [a, b] })], [`/stacks/${farStack}`, { method: "DELETE" }], [`/stacks/${half}`, send({ primaryAssetId: c }, "PATCH")], ["/shared-links", send({ assetIds: [b] })],
       [`/albums/${mixed}/activities/${remark}`, { method: "DELETE" }], [`/libraries/${anns}/assets:check`, send({ checksums: ["a".repeat(40)] })], [`/libraries/${anns}/ai:reindex`, send({})], [`/people/${P.person}:merge`, send({ ids: [known[a]!.person] })], [`/faces/${P.face}`, send({ personId: null }, "PUT")], [`/people/${P.person}`, { method: "DELETE" }],
     ] as [string, RequestInit][]) expect([p, init.method, (await ask(p, init, own)).status >= 400]).toEqual([p, init.method, true]);
+    // An upload of theirs to the other library is not there, however it is asked, and stays as it was; so does the folder.
+    const draft = { "upload-draft-interop-version": "8", "upload-complete": "?0" };
+    const bytes = { method: "PUT", body: w.photo() as never };
+    for (const [p, init] of [
+      [`/libraries/${anns}/uploads`, send({ filename: "x.mp4", sizeBytes: 200 * 1024 * 1024 })], [`/libraries/${anns}/assets`, { method: "POST", headers: { ...draft, "upload-length": "9999999", "content-type": "video/mp4" } }],
+      [`/uploads/${upload}/links`, send({ parts: [1] })], [`/uploads/${upload}/content?offset=0`, bytes], [`/uploads/${upload}/complete`, send({})], [`/uploads/${upload}`, { method: "DELETE" }],
+      [`/uploads/${upload}`, { method: "HEAD", headers: draft }], [`/uploads/${upload}`, { method: "PATCH", body: w.photo() as never, headers: { ...draft, "upload-offset": "0", "content-type": "application/partial-upload" } }], [`/uploads/${upload}`, { method: "DELETE", headers: draft }],
+      ["/camera-folders", send({ connectionId: con, folder: "Another", libraryId: anns })], [`/camera-folders/${camera}`, { method: "DELETE" }],
+    ] as [string, RequestInit][]) expect([p, init.method, (await ask(p, init, own)).status]).toEqual([p, init.method, 404]);
+    expect((await w.control.prepare("SELECT id, state FROM photos_upload").all()).results).toEqual([{ id: upload, state: "open" }]);
+    expect((await w.control.prepare("SELECT id FROM photos_camera_folder").all()).results).toEqual([{ id: camera }]);
+    expect([(await ask(`/uploads/${upload}`, { method: "HEAD", headers: draft }, anns)).status, (await ask(`/uploads/${upload}`, { method: "DELETE" }, anns)).status, (await ask(`/camera-folders/${camera}`, { method: "DELETE" }, anns)).status]).toEqual([204, 200, 200]);
     for (const [p, body] of [["/tags:assign", { tagIds: [tag], assetIds: [c] }], ["/tags:unassign", { tagIds: [tag], assetIds: [b] }], ["/assets:update", { assetIds: [b], favourite: true }], ["/assets:trash", { assetIds: [b] }], ["/assets:restore", { assetIds: [gone] }], ["/assets:delete", { assetIds: [gone] }], ["/stacks:remove", { assetIds: [b] }], [`/albums/${mixed}/assets:remove`, { assetIds: [b] }], ["/trash:empty", {}], ["/trash:restore", {}], ["/jobs:retry", {}]] as const) await ask(p, send(body), own);
     expect(await s.select("photos_asset", { library_id: anns })).toEqual(before);
+    // Their own library, where the request is about the other: not found, and otherwise theirs to change.
+    const rename = send({ name: "Renamed" }, "PATCH");
+    expect([(await ask(`/libraries/${own}`, rename, anns)).status, (await ask(`/libraries/${own}`, rename)).status]).toEqual([404, 200]);
+    const key = { keyId: "0".repeat(16), keyCheck: "0".repeat(32), kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 600_000, salt: btoa("0".repeat(16)) }, wrappedKey: btoa("0".repeat(60)) };
+    const why = async (path: string, init: RequestInit, scope?: string) => ((x) => [x.status, (JSON.parse(x.text) as { error: { message: string } }).error.message])(await ask(path, init, scope));
+    // Not encrypted, both; only without the limit is that said.
+    for (const init of [{}, send(key, "PUT")]) expect(await why(`/libraries/${own}/encryption`, init, anns)).toEqual([404, "No such library"]);
+    expect((await why(`/libraries/${own}/encryption`, {}))[1]).not.toBe("No such library");
+    const picture = { method: "PUT", body: w.photo() as never };
+    expect([(await ask(`/assets/${a}/encrypted/thumbnail?width=9&height=9`, picture, anns)).status, (await ask(`/assets/${a}/encrypted/thumbnail?width=9&height=9`, picture)).status]).toEqual([404, 409]);
+    expect([(await ask("/libraries", send({ name: "More" }), own)).status, (await ask("/libraries", send({ name: "More" }))).status]).toEqual([403, 201]);
     // A stack over both: taken apart here, it stays together there.
     expect((await ask(`/stacks/${half}`, { method: "DELETE" }, own)).status).toBe(200);
     expect(await Promise.all([d, c, e].map((x) => s.count("photos_stack_asset", { asset_id: x })))).toEqual([0, 1, 1]);
