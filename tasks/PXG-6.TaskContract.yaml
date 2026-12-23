@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXG-6
+  title: "ML proxy"
+spec:
+  goal: "An Immich machine-learning server on the home network finds faces and text for PixelRoll, reached only through the agent."
+  affects:
+    - "apps/agent/**"
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-home-agent/**"
+    - "tasks/**"
+  doneWhen:
+    - "Faces are found with a server that only the agent can reach."
+    - "The agent asks the one address its user set, for predictions only, and follows no redirect."
+    - "Photos wait while the agent is away. Locked photos are never sent."
+  gates: []
