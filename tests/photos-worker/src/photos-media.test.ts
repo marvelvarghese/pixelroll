@@ -1,5 +1,6 @@
 import type { InspectedFile, PhotoAsset, PhotoAssetDetail, PhotosJobs, TimelineBucket } from "@saas/contracts/photos";
 import { sweepJobs } from "@photos-worker/jobs";
+import { bareWebp } from "@photos-worker/derive";
 import { contentDisposition, parseRange } from "@photos-worker/serve";
 import { box, bytes, exifSegment, jpeg, movie, sof, tiff, u32, xmpSegment } from "../../media/src/build";
 import { errorCode, pass, restoreGlobals } from "./hub-world";
@@ -166,6 +167,20 @@ describe("video", () => {
   });
 });
 
+describe("a made picture", () => {
+  const chunk = (type: string, body: Uint8Array) => bytes(type, u32(body.length, true), body, body.length % 2 ? [0] : []);
+  const riff = (...c: Uint8Array[]) => bytes("RIFF", u32(4 + c.reduce((n, x) => n + x.length, 0), true), "WEBP", ...c);
+  it("keeps no words of the original, and is still a whole WebP", () => {
+    const picture = chunk("VP8 ", new Uint8Array(33).fill(5));
+    const head = (flags: number) => chunk("VP8X", Uint8Array.from([flags, 0, 0, 0, 9, 0, 0, 9, 0, 0]));
+    const profile = chunk("ICCP", new Uint8Array(6));
+    const given = riff(head(0x2c), profile, picture, chunk("EXIF", new TextEncoder().encode("SecretCam")), chunk("XMP ", new Uint8Array(4)));
+    expect(bareWebp(given)).toEqual(riff(head(0x20), profile, picture));
+    for (const as of [riff(picture), new TextEncoder().encode("webp 250"), given.subarray(0, 30)]) expect(bareWebp(as).length).toBeLessThanOrEqual(as.length);
+    expect(bareWebp(riff(picture))).toEqual(riff(picture));
+  });
+});
+
 describe("live photos", () => {
   it.each(["still first", "video first"])("joins an iPhone's two files into one item, %s", async (order) => {
     const w = await photosWorld();
@@ -207,6 +222,32 @@ describe("live photos", () => {
     await w.run();
     expect(await w.json<PhotoAssetDetail>(`/assets/${still}`)).toMatchObject({ kind: "live", motion: true, details: { motionAssetId: clip } });
     expect(await w.json(`/libraries/${w.libraryId}/buckets`)).toEqual([{ bucket: "2023-05", count: 1 }]);
+  });
+
+  it("reads photos from before again, once: those of the first pipeline, and RAW files with half their height", async () => {
+    const w = await photosWorld();
+    await w.connect();
+    const raw = tiff({ 0x0100: { long: [4028] }, 0x0101: { long: [1324] }, 0x010f: { ascii: "NIKON" }, 0x8769: { ifd: { 0x9003: { ascii: "2002:05:01 10:00:00" }, 0x9011: { ascii: "+00:00" } } } });
+    const [d1x, first, fine] = [await w.add(raw, "image/x-nikon-nef"), await w.add(photo("2015:05:01 10:00:00"), "image/jpeg"), await w.add(photo(), "image/jpeg")];
+    await w.run();
+    const db = w.env.DB_IDX_00 as D1Database;
+    await db.batch([
+      db.prepare("UPDATE photos_asset SET height = 1324 WHERE id = ?").bind(d1x),
+      db.prepare("UPDATE photos_asset SET exif = NULL WHERE id = ?").bind(first),
+      db.prepare("DELETE FROM photos_asset_media WHERE asset_id = ?").bind(first),
+      db.prepare("UPDATE photos_asset_media SET processed_at = 1 WHERE asset_id = ?").bind(d1x),
+    ]);
+    const night = Date.UTC(2026, 11, 25, 4);
+    expect(await sweepJobs(w.env as never, night)).toBe(2);
+    // Its picture is there all the while.
+    expect(await text(await w.photos(`/assets/${first}/thumbnail`))).toBe("webp 250");
+    expect(w.queue.map((q) => q.params.assetId).sort()).toEqual([d1x, first].sort());
+    expect(await w.run()).toEqual([]);
+    expect(await w.json<PhotoAssetDetail>(`/assets/${d1x}`)).toMatchObject({ width: 4028, height: 2648 });
+    expect(await w.json<PhotoAssetDetail>(`/assets/${first}`)).toMatchObject({ details: { make: expect.stringContaining("Maker") } });
+    await db.prepare("UPDATE photos_asset_media SET processed_at = ?").bind(night).run();
+    expect(await sweepJobs(w.env as never, night + 86_400_000)).toBe(0);
+    expect(fine).toBeTruthy();
   });
 
   it("gives Images a HEIC motion photo without its video, nor the head of the video's box", async () => {

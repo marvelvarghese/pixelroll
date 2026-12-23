@@ -119,6 +119,17 @@ export class AiResults {
     return gone!.meta.changes ?? 0;
   }
 
+  /** Drops everything models said about these photos, for the batch that deletes them: the text read in one must not outlive it. */
+  forgetStatements(assetIds: string[]): D1PreparedStatement[] {
+    const which = "tenant_id = ?1 AND asset_id IN (SELECT value FROM json_each(?2))";
+    const ids = JSON.stringify(assetIds);
+    return [
+      this.bind(`DELETE FROM photos_ai_text WHERE rowid IN (SELECT seq FROM photos_ai_result WHERE ${which})`, ids),
+      this.bind(`DELETE FROM photos_ai_result WHERE ${which}`, ids),
+      this.bind(`DELETE FROM photos_ai_job WHERE ${which}`, ids),
+    ];
+  }
+
   /** Drops results and jobs of photos that are no longer there. */
   async sweep(): Promise<void> {
     const gone = "tenant_id = ?1 AND NOT EXISTS (SELECT 1 FROM photos_asset a WHERE a.id = asset_id)";

@@ -49,8 +49,10 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
   const takenAt = Number.isFinite(takenHeader) ? takenHeader : now;
   const [sha1, sha256] = await Promise.all([sha("SHA-1", bytes), sha("SHA-256", bytes)]);
 
-  const duplicate = async (): Promise<UploadedAsset | null> => {
+  const duplicate = async (): Promise<UploadedAsset | Response | null> => {
     const dup = await s.first<AssetRow>("photos_asset", { library_id: libraryId, checksum_sha1: sha1 });
+    // Someone else's locked photo: that this file is here, and all else about it, is for them alone.
+    if (dup?.visibility === "locked" && dup.owner_id !== ownerId) return errorResponse("conflict", "This file could not be added to the library", 409, requestId);
     return dup && { asset: (await assetViews(s, [dup]))[0]!, duplicate: true };
   };
   const known = await duplicate();

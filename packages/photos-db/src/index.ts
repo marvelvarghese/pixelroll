@@ -24,3 +24,4 @@ export { trashByConnection, trashStatements } from "./trash.js";
 export type { TrashFile } from "./trash.js";
 export { bytesByConnection, nextTransfer, repairCounts, repairCountsOn } from "./transfers.js";
 export type { QueuedTransfer, TransferKind } from "./transfers.js";
+export { outdatedAssets } from "./outdated.js";

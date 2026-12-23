@@ -28,6 +28,26 @@ describe("a RAW's size", () => {
   });
 });
 
+describe("when a photo was taken, exactly", () => {
+  const at = (more: Tags) => read(jpeg(exifSegment({ 0x8769: { ifd: { 0x9003: { ascii: "2023:05:01 10:00:00" }, ...more } } }), sof(4000, 3000)));
+  it.each([["348", 348], ["5", 500], ["07", 70], ["123456", 123], ["  ", 0], ["x", 0]])("reads %j after the point", async (digits, ms) => {
+    const m = await at({ 0x9291: { ascii: digits }, 0x9011: { ascii: "+02:00" } });
+    expect(m?.takenAt).toBe(Date.UTC(2023, 4, 1, 8) + ms);
+  });
+
+  /** Nikon's own notes: a TIFF of their own, whose tag 0x24 is minutes from UTC and summer time. */
+  const nikon = (clock: number[]) => bytes("Nikon\0", [2, 0x10, 0, 0], "MM", [0, 42], u32(8), u16(1), u16(0x24), u16(7), u32(4), clock, u32(0), new Uint8Array(20));
+  it.each([
+    ["in winter", [0x01, 0x4a, 0, 0], "+05:30"],
+    ["in summer", [0xfe, 0xd4, 1, 0], "-04:00"], // Philadelphia: 300 minutes behind, and an hour on
+    ["that is no zone", [0x7f, 0xff, 0, 0], undefined],
+  ])("takes a Nikon's zone %s from its own notes", async (_, clock, want) => {
+    expect((await at({ 0x927c: { raw: nikon(clock) } }))?.offsetTimeOriginal).toBe(want);
+    // The standard tag, where there is one, comes first.
+    expect((await at({ 0x927c: { raw: nikon(clock) }, 0x9011: { ascii: "+09:00" } }))?.offsetTimeOriginal).toBe("+09:00");
+  });
+});
+
 describe("EXIF in a JPEG", () => {
   it.each([["big", false], ["little", true]])("reads %s-endian tags, place and time, and turns the size", async (_, le) => {
     const m = await read(jpeg(exifSegment(CAMERA, le), sof(4000, 3000)));
