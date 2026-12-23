@@ -133,7 +133,7 @@ export async function handleStart(request: Request, env: Env, org: string, lib: 
  * was cut off. With a `source`, storage-hub fetches the file from there and no
  * client sends anything; the cron records the photo.
  */
-export async function startUpload(env: Env, o: Opened, lib: string, file: { about: KeptAbout; sizeBytes: number; checksum: string | null }, origin: string | null, source?: { connectionId: string; ref: string }): Promise<{ answer: StartedUpload; isNew: boolean } | Response> {
+export async function startUpload(env: Env, o: Opened, lib: string, file: { about: KeptAbout; sizeBytes: number; checksum: string | null }, origin: string | null, source?: { connectionId: string; ref: string }, background = false): Promise<{ answer: StartedUpload; isNew: boolean } | Response> {
   const { ctx, s, requestId } = o;
   const c = controlScope(env, ctx);
   const hub = env.STORAGE_HUB_WORKER;
@@ -166,7 +166,7 @@ export async function startUpload(env: Env, o: Opened, lib: string, file: { abou
   const made = await uploadSession<SessionStatus & { connectionId: string; wanted: number; lock?: true; shards?: true }>(hub, ctx.tenantId, id, "open", requestId, {
     assetId, key: originalKey(assetId, about.takenAt, about.mime), sizeBytes, contentType: about.mime,
     facts: { libraryId: lib, kind: kindOf(about.mime), mime: about.mime, ownerId: ctx.actorId, takenAt: about.takenAt, favourite: about.favourite },
-    ...(origin ? { origin } : {}), ...(source ? { source } : {}),
+    ...(origin ? { origin } : {}), ...(source ? { source } : {}), ...(background ? { background } : {}),
   });
   if (!made.ok) return refusal(made, requestId);
   const { lock, shards } = made.data;

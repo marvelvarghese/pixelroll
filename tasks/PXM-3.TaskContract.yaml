@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXM-3
+  title: "Immich import Workflow"
+spec:
+  goal: "An Immich library comes over with its albums, favourites, archive, tags, people and corrected dates, and nothing on the server is changed."
+  affects:
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "packages/photos-db/**"
+    - "packages/media/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-import/**"
+    - "tasks/**"
+  doneWhen:
+    - "Importing a sample library reproduces its albums and favourites, and every photo reaches its policy's copy count."
+    - "An import killed at any database call or request ends as if it had not been: each photo once, with one file, in its albums."
+    - "Run twice, it adds nothing and fills the albums it made."
+    - "What the source says over the file's own words outlives processing the photo again."
+    - "Another person's photos come only when asked for; locked and trashed ones never."
+    - "Every file that was not added is listed with why."
+    - "Migrations photos_index_070 and 071 are applied on stage and prod."
+  gates: []

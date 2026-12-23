@@ -4,9 +4,9 @@ import { orgRole } from "../access.js";
 import { folderPath } from "../folders.js";
 import { OURS_RE } from "../storage-names.js";
 import { digestObject, lookAtFiles, StorageCallError, type Digest } from "../storage-client.js";
-import { recordAsset, sameFile, type About } from "../store-asset.js";
-import { notNow, sealed, settle, TRIES } from "./items.js";
-import type { ItemRow, Job, Source } from "./job.js";
+import { recordAsset, type About } from "../store-asset.js";
+import { known, notNow, sealed, settle, TRIES } from "./items.js";
+import type { ItemRow, Job, Outcome, Source } from "./job.js";
 
 // Photos in a folder on a connection, taken in where they are (import design
 // §1; PXM-1). The file becomes the photo's first copy, and stays the person's:
@@ -40,58 +40,57 @@ interface Detail {
   more?: Record<string, unknown>;
 }
 
-export const folder: Source = {
-  async allowed({ o, row: r }) {
-    const role = await orgRole(o.env.MEMBERSHIP_WORKER, { id: r.user_id, type: r.user_id.startsWith("usr_") ? "user" : "service_principal" }, o.ctx.orgId, o.requestId);
-    if (role === "unknown") return "unknown";
-    // The names in someone's cloud are for those who may browse it.
-    if (role !== "owner" && role !== "admin") return "not_a_manager";
-    const { connectionId } = JSON.parse(r.source) as FolderSource;
-    const c = await controlScope(o.env, o.ctx).first<{ state: string }>("storage_connection", { id: connectionId }, { columns: ["state"] });
-    if (!c || c.state === "removed") return "connection_removed";
-    return c.state === "paused" ? "connection_paused" : null;
-  },
-
-  async find(j) {
-    const { o, row: r, cursor } = j;
-    const { connectionId, folder: under } = sourceOf(j);
-    const hub = o.env.STORAGE_HUB_WORKER!;
-    if (!cursor.looked) {
-      const look = await lookAtFiles(hub, o.ctx.tenantId, connectionId, r.created_at, cursor.asked !== true, o.requestId);
-      cursor.asked = true;
-      if (!look.ready) return { next: "wait", ms: LOOK_AGAIN_MS, ...(look.error ? { problem: "storage_unavailable" as const } : { progress: true }) };
-      cursor.looked = true;
-    }
-    const files = await fileIndex(o.env, o.ctx, connectionId).under(under, (cursor.after as { name: string; ref: string } | undefined) ?? null, FILES);
-    const theirs = files.filter((f) => !OURS_RE.test(f.name));
-    const photos = theirs.filter((f) => typeOf("", f.name) !== null);
-    if (photos.length) await o.s.atomically([o.s.insertManyStatement("photos_import_item", photos.map((f) => ({ import_id: r.id, ...row(f), updated_at: Date.now() })), { skip: true })]);
-    cursor.other = (cursor.other ?? 0) + theirs.length - photos.length;
-    const last = files.at(-1);
-    if (last) cursor.after = { name: last.name, ref: last.ref };
-    return files.length === FILES ? { next: "more" } : { next: "done" };
-  },
-
-  async take(j) {
-    const { o, row: r } = j;
-    const items = await o.s.select<ItemRow>("photos_import_item", { import_id: r.id, state: "pending" }, { orderBy: [["ref", "asc"]], limit: ITEMS });
-    if (items.length === 0) return { next: "done" };
-    const queue: ItemRow[] = [];
-    for (let bytes = 0; items.length && (queue.length === 0 || bytes + items[0]!.size_bytes <= BYTES); bytes += queue.at(-1)!.size_bytes) queue.push(items.shift()!);
-    const later: ItemRow[] = [];
-    let took = 0;
-    const work = async (): Promise<void> => {
-      // The storage does not answer: the rest would only wait for the same.
-      for (let i = queue.shift(); i && later.length === 0; i = queue.shift()) (await one(j, i)) ? took++ : later.push(i);
-    };
-    await Promise.all(Array.from({ length: AT_ONCE }, work));
-    if (later.length === 0) return { next: "more" };
-    // While all of it is out of reach no file is to blame; otherwise each has a few tries.
-    const { breaker } = (await controlScope(o.env, o.ctx).first<{ breaker: string }>("storage_connection", { id: sourceOf(j).connectionId }, { columns: ["breaker"] })) ?? { breaker: "open" };
-    if (breaker !== "open") for (const i of later) await notNow(j, i, "storage_unavailable");
-    return { next: "wait", ms: 0, problem: "storage_unavailable", progress: took > 0 };
-  },
+export const folder: Source = async (j) => {
+  const { o, row: r } = j;
+  const role = await orgRole(o.env.MEMBERSHIP_WORKER, { id: r.user_id, type: r.user_id.startsWith("usr_") ? "user" : "service_principal" }, o.ctx.orgId, o.requestId);
+  if (role === "unknown") return "unknown";
+  // The names in someone's cloud are for those who may browse it.
+  if (role !== "owner" && role !== "admin") return "not_a_manager";
+  const { connectionId } = JSON.parse(r.source) as FolderSource;
+  const c = await controlScope(o.env, o.ctx).first<{ state: string }>("storage_connection", { id: connectionId }, { columns: ["state"] });
+  if (!c || c.state === "removed") return "connection_removed";
+  return c.state === "paused" ? "connection_paused" : { find: () => find(j), take: () => take(j) };
 };
+
+async function find(j: Job): Promise<Outcome> {
+  const { o, row: r, cursor } = j;
+  const { connectionId, folder: under } = sourceOf(j);
+  const hub = o.env.STORAGE_HUB_WORKER!;
+  if (!cursor.looked) {
+    const look = await lookAtFiles(hub, o.ctx.tenantId, connectionId, r.created_at, cursor.asked !== true, o.requestId);
+    cursor.asked = true;
+    if (!look.ready) return { next: "wait", ms: LOOK_AGAIN_MS, ...(look.error ? { problem: "storage_unavailable" as const } : { progress: true }) };
+    cursor.looked = true;
+  }
+  const files = await fileIndex(o.env, o.ctx, connectionId).under(under, (cursor.after as { name: string; ref: string } | undefined) ?? null, FILES);
+  const theirs = files.filter((f) => !OURS_RE.test(f.name));
+  const photos = theirs.filter((f) => typeOf("", f.name) !== null);
+  if (photos.length) await o.s.atomically([o.s.insertManyStatement("photos_import_item", photos.map((f) => ({ import_id: r.id, ...row(f), updated_at: Date.now() })), { skip: true })]);
+  cursor.other = (cursor.other ?? 0) + theirs.length - photos.length;
+  const last = files.at(-1);
+  if (last) cursor.after = { name: last.name, ref: last.ref };
+  return files.length === FILES ? { next: "more" } : { next: "done" };
+}
+
+async function take(j: Job): Promise<Outcome> {
+  const { o, row: r } = j;
+  const items = await o.s.select<ItemRow>("photos_import_item", { import_id: r.id, state: "pending" }, { orderBy: [["ref", "asc"]], limit: ITEMS });
+  if (items.length === 0) return { next: "done" };
+  const queue: ItemRow[] = [];
+  for (let bytes = 0; items.length && (queue.length === 0 || bytes + items[0]!.size_bytes <= BYTES); bytes += queue.at(-1)!.size_bytes) queue.push(items.shift()!);
+  const later: ItemRow[] = [];
+  let took = 0;
+  const work = async (): Promise<void> => {
+    // The storage does not answer: the rest would only wait for the same.
+    for (let i = queue.shift(); i && later.length === 0; i = queue.shift()) (await one(j, i)) ? took++ : later.push(i);
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, work));
+  if (later.length === 0) return { next: "more" };
+  // While all of it is out of reach no file is to blame; otherwise each has a few tries.
+  const { breaker } = (await controlScope(o.env, o.ctx).first<{ breaker: string }>("storage_connection", { id: sourceOf(j).connectionId }, { columns: ["breaker"] })) ?? { breaker: "open" };
+  if (breaker !== "open") for (const i of later) await notNow(j, i, "storage_unavailable");
+  return { next: "wait", ms: 0, problem: "storage_unavailable", progress: took > 0 };
+}
 
 /** Takes one file in. False when its storage does not answer now. */
 async function one(j: Job, item: ItemRow): Promise<boolean> {
@@ -108,14 +107,8 @@ async function one(j: Job, item: ItemRow): Promise<boolean> {
     if (!here || (here.visibility === "locked" && here.owner_id !== r.user_id)) return end("skipped", "in_use");
     return here.trashed_at === null ? end("duplicate", "in_library", here.id) : end("skipped", "in_trash", here.id);
   }
-  const known = async (sha1: string): Promise<boolean> => {
-    const same = await sameFile(s, r.library_id, sha1, r.user_id);
-    if (!same) return false;
-    if (same === "hidden") return end("skipped", "not_added");
-    return same.asset.trashedAt ? end("skipped", "in_trash", same.asset.id) : end("duplicate", "in_library", same.asset.id);
-  };
   // Some storage tells the hash: a file that is here already need not be read.
-  if (detail.sha1 && (await known(detail.sha1))) return true;
+  if (detail.sha1 && (await known(j, item, detail.sha1))) return true;
 
   let read: Digest;
   try {
@@ -136,7 +129,7 @@ async function one(j: Job, item: ItemRow): Promise<boolean> {
     await s.update("photos_import_item", { import_id: r.id, ref: item.ref, state: "pending" }, { detail: JSON.stringify({ ...detail, more: read.more }) });
     return true;
   }
-  if (await known(read.sha1)) return true;
+  if (await known(j, item, read.sha1)) return true;
 
   const { file, sha1, sha256 } = read;
   const parts = item.name.split("/");

@@ -3,12 +3,13 @@ import { isRawType, isVideoType, typeOf } from "@saas/media";
 import { bucketOf, encryptedOf, newId, replicaChecksumKind, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import { change } from "./changes.js";
+import type { Edits } from "./edits.js";
 import { ENCRYPTED_TYPE, readEncryptedUpload } from "./encryption.js";
 import type { Env } from "./env.js";
 import { emit } from "./events.js";
 import { errorResponse } from "./http.js";
 import { startPipeline } from "./jobs.js";
-import { joinLivePhoto } from "./live.js";
+import { joining } from "./live.js";
 import { ASSET_ID_RE } from "./open.js";
 import { folderPath } from "./folders.js";
 import { monthFolder, originalKey } from "./original-key.js";
@@ -47,6 +48,8 @@ export interface About {
   deviceAssetId: string | null;
   /** Where it goes from the start; the timeline when nothing is said. */
   visibility?: "archive" | "locked";
+  /** What is known better than the file knows it (PXM-3): kept as a person's changes are. */
+  edits?: Edits;
 }
 
 /** What the request says about its file, or why it cannot be taken. */
@@ -158,6 +161,8 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
       ...short(s, { id: a.id, library_id: libraryId }, { copies: a.copies, wanted: a.wanted, failed: [], ...(a.reasons ? { reasons: a.reasons } : {}), ...(a.lock ? { lock: a.lock } : {}), ...(a.shards ? { shards: a.shards } : {}) }, now),
       // A month counts what its timeline shows.
       s.bucketDelta(libraryId, bucketOf(about.takenAt), about.visibility ? 0 : 1),
+      ...(about.edits && Object.keys(about.edits).length ? [s.insertStatement("photos_asset_edit", { asset_id: a.id, edits: JSON.stringify(about.edits), updated_by: ownerId, updated_at: now })] : []),
+      ...(a.clip ? joining(s, { id: a.id, library_id: libraryId, kind }, a.clip, about.visibility === "locked", now) : []),
       ...(a.also ?? []),
       change(s, "asset", a.id, "upsert", now, libraryId),
     ]);
@@ -170,10 +175,11 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
   if (((await encryptedOf(env, ctx, [libraryId])).get(libraryId) ?? null) !== (encrypted?.keyId ?? null)) {
     // The library became encrypted while this was on its way (encryption.ts): it is not kept. Or the
     // other way round: it did not after all, and nobody could look up the key to this photo.
+    // Its video is a photo of its own again: it goes the way of whatever else was here before.
+    if (a.clip) await s.atomically([s.updateStatement("photos_asset_media", { asset_id: a.id }, { motion_asset_id: null }), s.updateStatement("photos_asset", { id: a.clip.id }, { visibility: a.clip.visibility }), s.bucketRecount(libraryId, bucketOf(a.clip.taken_at))]);
     await erase(env, ctx, s, [a.id], requestId, undefined, undefined, { unwanted: true, files: "caller" });
     return encrypted ? "unsealed" : "sealed";
   }
-  if (a.clip) await joinLivePhoto(s, { id: a.id, library_id: libraryId, owner_id: ownerId, kind, mime: about.mime, taken_at: about.takenAt }, a.clip, now);
   if (!encrypted) await startPipeline(env, ctx.tenantId, a.id);
   if ((verified < a.wanted || a.lock || a.shards) && !a.quiet) await askKeeper(env, ctx, requestId);
   await emit(env, ctx, "photos.asset.created", { kind: "photos_asset", id: a.id }, { assetId: a.id, libraryId, kind }, requestId);

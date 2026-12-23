@@ -56,7 +56,7 @@ export async function openAlbum(env: Env, org: string, albumId: string, actorId:
 const text = (v: unknown, most: number): string | null => (typeof v === "string" && [...v.trim()].length <= most ? v.trim() : null);
 
 /** Statements that put photos in an album, for those not in it yet; each is a change of its own. */
-async function adding(o: Opened, albumId: string, assetIds: string[], now: number): Promise<{ statements: D1PreparedStatement[]; added: string[]; refused: string[] }> {
+export async function adding(o: Opened, albumId: string, assetIds: string[], now: number): Promise<{ statements: D1PreparedStatement[]; added: string[]; refused: string[] }> {
   const allowed = new Set((await editableAssets<AssetRow>(o.env, o.ctx, o.viewer, assetIds)).filter((a) => a.trashed_at === null && a.visibility !== "locked" && a.visibility !== "hidden").map((a) => a.id));
   const inIt = new Set((await o.s.select<{ asset_id: string }>("photos_album_asset", { album_id: albumId, asset_id: { in: assetIds } }, { columns: ["asset_id"] })).map((r) => r.asset_id));
   const added = assetIds.filter((id) => allowed.has(id) && !inIt.has(id));
