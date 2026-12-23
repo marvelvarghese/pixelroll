@@ -43,6 +43,10 @@
           {
             "name": "UPLOAD_SESSION",
             "class_name": "UploadSession"
+          },
+          {
+            "name": "AGENT_SESSION",
+            "class_name": "AgentSession"
           }
         ]
       },
@@ -75,6 +79,12 @@
           "tag": "v5",
           "new_sqlite_classes": [
             "UploadSession"
+          ]
+        },
+        {
+          "tag": "v7",
+          "new_sqlite_classes": [
+            "AgentSession"
           ]
         }
       ]
@@ -153,6 +163,10 @@
           {
             "name": "UPLOAD_SESSION",
             "class_name": "UploadSession"
+          },
+          {
+            "name": "AGENT_SESSION",
+            "class_name": "AgentSession"
           }
         ]
       },
@@ -185,6 +199,12 @@
           "tag": "v5",
           "new_sqlite_classes": [
             "UploadSession"
+          ]
+        },
+        {
+          "tag": "v7",
+          "new_sqlite_classes": [
+            "AgentSession"
           ]
         }
       ]
@@ -263,6 +283,10 @@
           {
             "name": "UPLOAD_SESSION",
             "class_name": "UploadSession"
+          },
+          {
+            "name": "AGENT_SESSION",
+            "class_name": "AgentSession"
           }
         ]
       },
@@ -295,6 +319,12 @@
           "tag": "v5",
           "new_sqlite_classes": [
             "UploadSession"
+          ]
+        },
+        {
+          "tag": "v7",
+          "new_sqlite_classes": [
+            "AgentSession"
           ]
         }
       ]

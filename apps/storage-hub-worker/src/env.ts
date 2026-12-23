@@ -14,6 +14,8 @@ export interface Env extends ShardEnv {
   TRANSFER_QUEUE?: DurableObjectNamespace;
   /** UploadSession Durable Objects: large uploads in progress, one each. */
   UPLOAD_SESSION?: DurableObjectNamespace;
+  /** AgentSession Durable Objects: the channel of each home agent (PXG-2). */
+  AGENT_SESSION?: DurableObjectNamespace;
   /** membership-worker: is the actor a member of the org. */
   MEMBERSHIP_WORKER?: Fetcher;
   /** The platform database, for the audit trail only. */
