@@ -40,6 +40,7 @@ Two reviews by readers who had not written it, one for ways to lose a photo and 
 - **Workspaces from before the ledger.** It starts from the count each connection had, which left out thumbnails, and is put right from the rows after the first survey, which the daily scrub starts at the latest. A connection without a limit takes uploads throughout. One whose thumbnails bring it over its owner's limit then takes no more, as it should.
 - **No room for a thumbnail.** The photo is kept and shown with its date and place; its pictures are tried again every day for as long as it takes. A video whose short preview had no room plays from the original, and gets none later.
 - **A copy that lands while its photo is deleted for good** is deleted again by whoever made it; if the provider refuses at that moment it is noted and tried for a month. One case is left: the copy was cut off before it was finished and its connection does not answer when that is cleaned up. The file then stays, under PixelRoll's folder.
+- **A copy went on the strength of one that was not read.** With two others of which one was enough, one that did not answer and one that was damaged without its provider saying so, the good copy was deleted. When only one of the others answers and is good, its bytes are read before it counts. Found while the next epics were reviewed.
 - **Someone's locked photo was named** in the repair queue to others in the library. No more.
 
 ## Departures from the design

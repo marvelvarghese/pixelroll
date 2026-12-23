@@ -196,3 +196,23 @@ describe("two at once", () => {
     }
   });
 });
+
+it("reads the one copy that answers before another goes on the strength of it", async () => {
+  const w = await placementWorld();
+  const [a, b, c] = [await w.bucket("a", "primary"), await w.bucket("b", "backup"), await w.bucket("c", "backup")];
+  const id = await w.photo();
+  await w.settle();
+  expect(await w.copies(id)).toHaveLength(3);
+  // c holds other bytes under the checksum it had; b says nothing at the moment. One copy is enough, on either.
+  const [key] = w.originals("c");
+  const o = w.buckets.get("c.test")!.objects.get(key!)!;
+  w.buckets.get("c.test")!.objects.set(key!, { ...o, body: o.body.slice().reverse() });
+  w.buckets.get("b.test")!.down = true;
+  const ctx = (await contextForTenant(w.env as never, w.tenantId, "test"))!;
+  const layout = await layoutOf(w.env as never, ctx);
+  const [row] = await w.rows<CopyRow>("SELECT * FROM photos_replica WHERE asset_id = ? AND connection_id = ?", id, a.id);
+  const out = await removeCopy(w.env as never, ctx, layout, row!, row!.size_bytes, { groups: [{ from: [b.id, c.id], count: 1 }], spread: "provider" }, "test");
+  expect(out).toMatchObject({ done: false });
+  expect(w.originals("a")).toHaveLength(1);
+  expect((await w.copies(id)).map((r) => [r.connection_id, r.state]).sort()).toEqual([[a.id, "ok"], [b.id, "ok"], [c.id, "suspect"]].sort());
+});

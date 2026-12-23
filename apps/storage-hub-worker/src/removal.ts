@@ -97,14 +97,13 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
   const e = evaluate(row.asset_id ?? row.derivative_id!, size, held(elsewhere), layout.conns, by.groups, by.spread, now);
   if (e.missing.length || elsewhere.length === 0) return keep("copies_missing");
 
-  let good = 0;
+  const good: { r: CopyRow; read: boolean }[] = [];
   let silent = false;
   let changed = false;
-  const only = elsewhere.length === 1;
-  for (const r of elsewhere) {
+  const check = async (r: CopyRow, read: boolean): Promise<void> => {
     try {
-      const v = await verifyCopy(await open(r.connection_id), { path: r.path, providerChecksum: r.provider_checksum, sizeBytes: r.size_bytes, sha256: r.sha256 }, { read: only });
-      if (v.state === "ok") good++;
+      const v = await verifyCopy(await open(r.connection_id), { path: r.path, providerChecksum: r.provider_checksum, sizeBytes: r.size_bytes, sha256: r.sha256 }, { read });
+      if (v.state === "ok") good.push({ r, read: read || v.read });
       else {
         changed = true;
         await s.update("photos_replica", { id: r.id, state: "ok", path: r.path }, { state: v.state === "missing" ? "missing" : "suspect" });
@@ -112,8 +111,12 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
     } catch {
       silent = true;
     }
-  }
-  if (good < e.wanted) return keep(changed || !silent ? "copies_missing" : "unreachable");
+  };
+  for (const r of elsewhere) await check(r, elsewhere.length === 1);
+  // The others did not answer, or are bad: the photo would rest on this one, as if it were the only one.
+  const alone = good.length === 1 && good.length >= e.wanted && !good[0]!.read ? good.pop() : undefined;
+  if (alone) await check(alone.r, true);
+  if (good.length < e.wanted) return keep(changed || !silent ? "copies_missing" : "unreachable");
   let unsure = false;
   for (const r of elsewhere.filter((x) => x.path === row.path)) {
     const same = await sameFolder(layout, row.connection_id, r.connection_id, open);
