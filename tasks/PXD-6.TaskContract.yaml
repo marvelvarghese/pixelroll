@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-6
+  title: "First steps"
+spec:
+  goal: "Somebody new gets to their first photo."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "Storage, photos and phone are offered after signing up and wait on home; each says by itself when it is done."
+    - "Each can be skipped and all can be put away."
+    - "Who may not add storage is told who can."
+    - "Onboarding still makes the workspace where the login did not, and offers another try when that fails."
+  gates: []

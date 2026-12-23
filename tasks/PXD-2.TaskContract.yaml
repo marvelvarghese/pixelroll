@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-2
+  title: "Shared components and the app's frame"
+spec:
+  goal: "Every page takes the look on without being rewritten."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "Buttons, fields, dialogs, tables, notices, empty states, sidebar, top bar and tab bar are in the new look, with every state they have."
+    - "No component lost a name, a prop or a variant; the branches of PXM, PXG and PXK build with it unchanged."
+    - "A unit test refuses raw colours in the pages' class names."
+  gates: []

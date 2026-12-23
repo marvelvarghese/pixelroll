@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-8
+  title: "Settings, billing and account"
+spec:
+  goal: "The pages behind Settings are PixelRoll's, not the baseline's."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "Every page the Solo profile shows is in the new look, with words for a family and not for an organization."
+    - "What the pages do, and the plans and prices they show, is unchanged."
+    - "Loading, empty, failing and without permission are designed on each."
+  gates: []

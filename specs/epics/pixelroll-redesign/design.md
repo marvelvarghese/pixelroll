@@ -1,0 +1,109 @@
+# pixelroll-redesign: design
+
+Refines the grand design (`../pixelroll-photos-hub/design.md`) §3 and the console's design. Checked against the code of `orun/PXC-console` at 660d13b.
+
+## 1. The resource
+None. No table, no migration, no new route. What a page remembers about first steps that were skipped is in the browser (§5.3).
+
+## 2. The look
+
+### 2.1 How it reaches every page
+The console's pages take their colours from CSS variables in `src/styles/globals.css`, named in `tailwind.config.mjs`, and are put together from `src/components/ui` and `src/components/photos/page-parts.tsx`. The look goes into those four places. A page written against them, on this branch or another, changes with them.
+
+- **Variables keep their names** (`--primary`, `--card`, `--destructive-text` and the rest). New ones are added beside them.
+- **Shared components keep their names, props and variants.** New variants may be added.
+- **A page may not name a colour, a font or a shadow of its own.** A unit test reads the sources and refuses raw colours in class names, with a short list of exceptions (a photo's own backdrop, a provider's mark).
+
+### 2.2 What it consists of
+- **Colour.** Light and dark, each designed. The brand's colour is never red, amber or green: those say whether photos are safe. State is never told by colour alone.
+- **Type.** Two families at most, in the Latin subset, as `woff2` files of ours under the SIL Open Font License, with a fallback of similar width so that the page does not jump. Nothing under 13 px.
+- **Mark.** A symbol that reads at 16 px, a wordmark set in the headline face, an SVG favicon that follows the theme, and PNG icons for phones. The product's name comes from the deployment's settings as it does today, so a fork shows its own.
+- **Motion.** It answers an act or shows a change of state, in 120 to 280 ms. With reduced motion there is none.
+- **Contrast.** 4.5:1 for words, 3:1 for the edges of controls and for the focus ring, in both themes.
+
+The direction itself, with its values, is written here once the owner has chosen.
+
+## 3. The landing page (`/`)
+
+### 3.1 How it is served
+`page.tsx` becomes a server component and sends the whole page as HTML. Somebody who is signed in goes on into the app. The session is in the browser's storage, so the server cannot know: a few lines of script in the page's head look for it and leave before anything is painted. Without script a visitor reads the page and follows its links.
+
+The page does not load the app: no query client, no command palette. Those providers move from the root layout to the layouts that need them.
+
+### 3.2 What it says
+| Said | Because |
+|---|---|
+| Photos stay on storage you own; PixelRoll keeps the index | grand design §1.5, D3 |
+| With a backup connection, every photo is there too | roles, grand design §1.4 |
+| Every copy is asked about weekly, a sample is read in full daily | PXP-6 |
+| A missing or damaged copy is made again from a good one | PXP-7 |
+| A connection is emptied before it is removed | PXP-8 |
+| The services it works with, by name in plain text | the manifests of `packages/storage-adapters`; see risk PXD-B |
+| Own library each, invitations, albums, links with a password | PXC-8, PXC-12 |
+| Backup from the phone with the Immich app, and that we are not affiliated | PXK, NOTICE |
+| Free software under the AGPL v3, with the source link | NOTICE |
+
+One storage means one copy, and the page says so.
+
+**Not said:** smart search (paused), end-to-end encryption (waits for an outside review), prices, numbers of users, ratings, certifications, "never lose a photo". Import and the home agent are added when they are on `main`.
+
+### 3.3 Found and shared
+Title, description, canonical address, Open Graph and Twitter tags, and a preview picture of ours at 1200×630 served from the console. The address comes from the request's host, because there is no domain yet. Only `/` may be indexed: every other page says `noindex`, `/share` and `/join` above all.
+
+## 4. Arriving
+The calls stay as they are: `loginStart`, `loginComplete`, `listOAuthProviders`, `oauthStartUrl`, `resolvePostAuthDestination`, `keptInvitation`.
+
+- **One form, two ways in.** The API does not tell a new address from a known one before the code is entered, and the page does not pretend to. `/login` is for coming back and `/login?new` for signing up: other words, the same steps, and a link between them.
+- **The code step** says where the code went, lets another be sent and the address be changed, and signs in with the Enter key. What goes wrong is said beside the field and stays there.
+- **OAuth** buttons only for providers the API lists.
+- **An invitation** that waits is named on the page ("You are joining a workspace"), and signing in goes to `/join` as today, before first steps.
+- **The token tab** and the choice of API stay out of prod.
+- **Onboarding** makes the personal workspace where the login did not, as today, says what it is doing, and offers another try when it fails.
+
+### 4.1 First steps
+Connect storage, add photos, connect the phone. Each is a link to the page that does it, and says when it is done from what the API knows: a connection exists, a photo exists, an Immich server exists. Each can be skipped, and all can be put away. They are shown after signing up and wait on the home page, in the same component. Who may not connect storage (a member or viewer) is told who can, and is not given the button.
+
+## 5. Home (`/orgs/{slug}/home`)
+
+### 5.1 Where it is
+`orgHomePath` leads here under the Solo profile, so signing in, `/`, the workspace switcher and "back to app" all do. The timeline keeps its address. The sidebar and the phone's tab bar get Home first; the phone's bar holds five, so Search moves into the page for photos and the drawer.
+
+### 5.2 What it shows, and from where
+| Part | Route | When it cannot be read |
+|---|---|---|
+| Copies: last copy, no good copy, missing a copy | `GET storage/health` | "could not be checked", with the last full check if known |
+| What needs you | health, `GET storage/connections`, `GET invitations` | the items that are known, and a line that says some could not be read |
+| Storage used | `GET storage/connections` | "not known" for the one that has no figure; no total is made up |
+| Recent photos | `GET photos/timeline/buckets`, then the newest month | an error with Try again, in its place |
+| On this day | `GET photos/memories` | left out when there are none; an error is said |
+
+Each part loads and fails by itself. `safetyOf` in `components/photos/storage.ts` stays the one place that says what the counts mean, so home and the Storage page cannot disagree.
+
+### 5.3 What leads
+A pure function decides, and unit tests hold it to this order:
+1. Counts not known: "could not be checked". Never green, never 0.
+2. A photo has no good copy.
+3. Photos are down to their last copy.
+4. Photos miss a copy, two or more are left.
+5. No storage: first steps.
+6. Storage and no photos: add photos.
+7. One storage only: every photo has the one copy that was asked for; add a backup.
+8. All copies are there, with the date of the last check.
+
+A connection that needs a person (`breakerReason: auth`), one that is nearly full and an invitation about to end are listed under it. A connection that comes back by itself is told, and not asked about.
+
+First steps that were put away are remembered per workspace in the browser. On another device they show again until they are done, which costs a click.
+
+## 6. The rest
+Settings, billing, account and security, `/share`, `/join`, the Immich authorize page, error and not-found pages. Their behaviour stays. Baseline words that do not fit a family ("Organization", "control plane") are replaced where the Solo profile shows them. Billing keeps its plans and prices as they are.
+
+## 7. States, access, size
+- Every page: loading, empty, failing, partly failing, without permission.
+- WCAG 2.2 AA: no axe fault on any page in either theme; keyboard, visible focus, reduced motion, targets of 24 px or more and 44 px on touch, 320 px without scrolling sideways.
+- The landing page: under 100 kB of script and largest paint under 2.5 s on a slow phone, measured on the production build.
+
+## 8. Events, secrets, and integrations
+None. No analytics. No request to a third party from any page.
+
+## 9. Out of scope
+A custom domain, email templates, a blog or docs site, prices, translations, a phone app, and any change to the API.
