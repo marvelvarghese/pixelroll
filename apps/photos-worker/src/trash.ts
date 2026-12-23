@@ -68,8 +68,8 @@ async function withClips<T extends Slim>(s: IndexScope, rows: T[]): Promise<Slim
 
 const recounts = (s: IndexScope, rows: Slim[]) => [...new Set(rows.map((r) => `${r.library_id} ${bucketOf(r.taken_at)}`))].map((m) => s.bucketRecount(...(m.split(" ") as [string, string])));
 
-/** Answers the ids of the photos that are now where they were to go. */
-async function move(o: Opened, rows: AssetRow[], trashed: boolean): Promise<string[]> {
+/** Answers the ids of the photos that are now where they were to go. `why`, when it was not a person who asked. */
+export async function move(o: Pick<Opened, "env" | "ctx" | "s" | "requestId">, rows: Slim[], trashed: boolean, why?: string): Promise<string[]> {
   const now = Date.now();
   const all = await withClips(o.s, rows);
   if (all.length === 0) return [];
@@ -81,7 +81,7 @@ async function move(o: Opened, rows: AssetRow[], trashed: boolean): Promise<stri
   const ids = { in: rows.map((r) => r.id) };
   const moved = (await o.s.select<{ id: string }>("photos_asset", { id: ids, trashed_at: trashed ? { gt: CLAIMS } : null }, { columns: ["id"] })).map((r) => r.id);
   if (moved.length === 0) return [];
-  await emit(o.env, o.ctx, trashed ? "photos.asset.trashed" : "photos.asset.restored", { kind: "photos_asset", id: moved[0]! }, { assetIds: moved }, o.requestId);
+  await emit(o.env, o.ctx, trashed ? "photos.asset.trashed" : "photos.asset.restored", { kind: "photos_asset", id: moved[0]! }, { assetIds: moved, ...(why ? { why } : {}) }, o.requestId);
   return moved;
 }
 

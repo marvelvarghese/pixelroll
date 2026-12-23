@@ -74,7 +74,8 @@ Of shards and encryption (`placement-shards.test.ts`, `photos-encryption.test.ts
 - **The Immich apps could be given an encrypted library**, and would have sent photos to the server as they are. They never see one now.
 - **Reading a video in parts did not notice that its end was missing.** What reaches the end is given out only when it is the end.
 - **The recovery script passed over photos kept in pieces**, and said all was well. It puts them together, and says so when it finds nothing.
-- **A stop at the wrong moment could leave a plain photo in an encrypted library.** A daily sweep takes it out.
+- **A stop at the wrong moment could leave a plain photo in an encrypted library.** A daily sweep settles it, and never deletes a photo for good: whoever added it may have been told that it is stored. With no encrypted photo there, the library did not become encrypted, and says so (`photos.library.encryption_withdrawn`). Otherwise the plain photo goes to the photo trash for its 30 days, with an event. The coordinating session found that the first version of this sweep deleted such a photo.
+- **The key of a library that did not become encrypted is set aside, not deleted.** An encrypted photo can come in at that very moment, and would be lost with it.
 - **AI and encryption** cannot be on for one library.
 - What a server that cheats could still do is written down in `packages/sdk/docs/encrypted-libraries.md`.
 

@@ -132,7 +132,7 @@ async function wire(v: Visit, rows: AssetRow[]): Promise<SharedAsset[]> {
 
 /** How many photos a visitor finds in the album, and the one on its cover: of those they can see. */
 async function albumFace(v: Visit, album: NonNullable<Visit["album"]>): Promise<{ n: number; cover: string | null }> {
-  if ((await controlScope(v.env, v.ctx).count("photos_library_encryption")) === 0) return { n: album.n, cover: album.chosen ?? album.newest };
+  if ((await controlScope(v.env, v.ctx).count("photos_library_encryption", { withdrawn_at: null })) === 0) return { n: album.n, cover: album.chosen ?? album.newest };
   const rows = await readable(v, await albumPhotos(v.env, v.ctx, album));
   const newest = [...rows].sort((a, b) => b.taken_at - a.taken_at)[0];
   return { n: rows.length, cover: rows.some((r) => r.id === album.chosen) ? album.chosen : (newest?.id ?? null) };

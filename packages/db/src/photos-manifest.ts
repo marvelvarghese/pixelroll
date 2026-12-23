@@ -118,7 +118,7 @@ export const photosControlManifest: MigrationManifest = {
       id: "photos_control_016_library_encryption",
       context: "photos",
       path: "photos-control/016_library_encryption/up.sql",
-      checksum: "297b9afa48a7304d1b9fbeb49f30ec2ace1e531e799e99e2972c45b64246e2a5",
+      checksum: "5a437cb7e3487d48755fce89804ae8e2c595bc71ea6f59d9c80734082e6669de",
       description: "Libraries encrypted in people's own apps: their wrapped keys",
     },
     {

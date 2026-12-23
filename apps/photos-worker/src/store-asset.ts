@@ -118,6 +118,12 @@ export async function storeAsset(request: Request, env: Env, ctx: TenantContext,
     await deleteFiles(env, ctx, s, 20, requestId);
     return errorResponse("encryption_required", "This library takes only files that were encrypted with its key", 409, requestId);
   }
+  if (encrypted && (await encryptedOf(env, ctx, [libraryId])).get(libraryId) !== keyId) {
+    // The other way round: it did not become encrypted after all, and nobody could look up the key to this photo.
+    await erase(env, ctx, s, [assetId], requestId, undefined, undefined, { unwanted: true });
+    await deleteFiles(env, ctx, s, 20, requestId);
+    return errorResponse("conflict", "This library is not encrypted: a photo was added to it before it could be. Look at it again", 409, requestId);
+  }
   if (clip) await joinLivePhoto(s, { id: assetId, library_id: libraryId, owner_id: ownerId, kind, mime, taken_at: takenAt }, clip, now);
   if (!encrypted) await startPipeline(env, ctx.tenantId, assetId);
   if (verified < stored.wanted || stored.lock || stored.shards) await askKeeper(env, ctx, requestId);
