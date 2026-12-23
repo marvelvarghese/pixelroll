@@ -207,7 +207,9 @@ describe("the trash on each service", () => {
     await w.settle();
     expect(trash(w, "b")).toHaveLength(1);
     pass(2 * 60_000);
-    expect((await w.call(`/storage/connections/${b2.id}`, "DELETE")).status).toBe(200);
+    // Its owner is told, and it is on record.
+    expect(await data<unknown>(await w.call(`/storage/connections/${b2.id}`, "DELETE"))).toMatchObject({ id: b2.id, state: "removed", filesLeft: { files: 1 } });
+    expect((await w.events()).find((e) => e.type === "storage.connection.removed")!.payload).toContain('"filesLeft":1');
     pass(20 * DAY);
     await w.settle();
     expect(trash(w, "b")).toHaveLength(1);

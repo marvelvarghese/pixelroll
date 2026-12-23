@@ -1,5 +1,5 @@
 import type {
-  ConnectionProbe,
+  RemovedConnection, ConnectionProbe,
   ConnectionProbeReport,
   InspectedFile,
   LibraryMember,
@@ -279,7 +279,7 @@ export class PhotosClient {
   }
 
   /** DELETE …/storage/connections/:con (409 not_drained while it holds copies). */
-  removeConnection(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<{ id: string; state: "removed" }> {
+  removeConnection(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<RemovedConnection> {
     return this.transport.request({ method: "DELETE", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}` }, opts);
   }
 
