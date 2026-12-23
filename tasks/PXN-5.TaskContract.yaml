@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-5
+  title: "The backup, and the proof of it"
+spec:
+  goal: "New photos and long videos are backed up without anyone thinking of it."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "tests/photos-worker/src/live/**"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "With the app closed, a new photo is in the library by itself; how long it takes is measured and written down."
+    - "A 1 GB video arrives identical although the storage goes away, the network goes away and the phone is restarted while it is sent, with the app closed throughout."
+    - "It goes on from what the server says is there; no address of a part is stored or logged."
+    - "A long video does not hold up photos."
+    - "Wi-Fi only and the charger are kept to."
+    - "What the server refuses is tried again later and later, and the app says what is in the way."
+    - "The automatic backup uses no foreground service."
+  gates: []

@@ -117,6 +117,17 @@ export interface UpdateProfileError {
   details?: Record<string, unknown>;
 }
 
+/**
+ * What somebody gets once it is known who they are: a browser's session unless
+ * the caller hands in another way (a phone's tokens, an app's code). Null: it
+ * could not be made.
+ */
+export type Open<T> = (user: User, how: { method: string; provider?: string; identityId: string | null; challengeId?: string }) => Promise<T | null>;
+export interface OpenedSession {
+  token: string;
+  expiresAt: Date;
+}
+
 const CHALLENGE_TTL_MS = 10 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -138,6 +149,26 @@ export function createAuthService(deps: AuthServiceDeps) {
       occurredAt: now(),
     };
   }
+
+  /** A browser's session, as it always was. */
+  const openSession: Open<OpenedSession> = async (user, how) => {
+    const sessionUuid = generateSessionId();
+    const secret = generateTokenSecret();
+    const at = now();
+    const expiresAt = new Date(at.getTime() + SESSION_TTL_MS);
+    const made = await repo.createSession({ id: sessionUuid, userId: user.id, tokenHash: await hashSha256(secret), expiresAt, createdAt: at });
+    if (!made.ok) return null;
+    const event = await repo.recordSecurityEvent({
+      ...eventBase(),
+      eventType: "session.created",
+      outcome: "success",
+      userId: user.id,
+      sessionId: sessionUuid,
+      ...(how.challengeId ? { challengeId: how.challengeId } : {}),
+      metadata: { method: how.method, ...(how.provider ? { provider: how.provider } : {}) },
+    });
+    return event.ok ? { token: buildSessionToken(sessionUuid, secret), expiresAt } : null;
+  };
 
   async function resolveOrCreateUser(email: string, emailLower: string): Promise<IdentityResult<User>> {
     const existing = await repo.getUserByEmail(emailLower);
@@ -249,7 +280,7 @@ export function createAuthService(deps: AuthServiceDeps) {
       };
     },
 
-    async completeLogin(challengeId: string, code: string): Promise<CompleteLoginResult | CompleteLoginError> {
+    async completeLogin<T extends object = OpenedSession>(challengeId: string, code: string, open: Open<T> = openSession as unknown as Open<T>): Promise<(T & Pick<CompleteLoginResult, "user">) | CompleteLoginError> {
       const challengeUuid = parseChallengePublicId(challengeId);
       if (!challengeUuid) {
         await repo.recordSecurityEvent({
@@ -284,7 +315,7 @@ export function createAuthService(deps: AuthServiceDeps) {
           case "expired":
             return { error: "precondition_failed", message: "Challenge has expired" };
           case "already_consumed":
-            return { error: "precondition_failed", message: "Challenge has already been used" };
+            return { error: "precondition_failed", message: "This code is no longer good. Ask for a new one." };
           default:
             return { error: "internal_error", message: "Failed to complete login" };
         }
@@ -296,49 +327,17 @@ export function createAuthService(deps: AuthServiceDeps) {
         return { error: "internal_error", message: "Failed to resolve user" };
       }
 
-      const sessionUuid = generateSessionId();
-      const secret = generateTokenSecret();
-      const tokenHash = await hashSha256(secret);
-      const currentTime = now();
-      const expiresAt = new Date(currentTime.getTime() + SESSION_TTL_MS);
-
-      const sessionResult = await repo.createSession({
-        id: sessionUuid,
-        userId: challenge.userId,
-        tokenHash,
-        expiresAt,
-        createdAt: currentTime,
-      });
-
-      if (!sessionResult.ok) {
-        return { error: "internal_error", message: "Failed to create session" };
-      }
-
-      const eventResult = await repo.recordSecurityEvent({
-        ...eventBase(),
-        eventType: "session.created",
-        outcome: "success",
-        userId: challenge.userId,
-        sessionId: sessionUuid,
-        challengeId: challengeUuid,
-        metadata: { method: "email_code" },
-      });
-
-      if (!eventResult.ok) {
-        return { error: "internal_error", message: "Failed to record security event" };
-      }
-
       const user = userResult.value;
-      return {
-        token: buildSessionToken(sessionUuid, secret),
-        expiresAt,
-        user: { id: userPublicId(user.id), email: user.email, displayName: user.displayName },
-      };
+      if (user.status !== "active") return { error: "precondition_failed", message: "This account is closed" };
+      const opened = await open(user, { method: "email_code", identityId: null, challengeId: challengeUuid });
+      if (!opened) return { error: "internal_error", message: "Failed to create session" };
+      return { ...opened, user: { id: userPublicId(user.id), email: user.email, displayName: user.displayName } };
     },
 
-    async loginWithOAuth(
+    async loginWithOAuth<T extends object = OpenedSession>(
       input: LoginWithOAuthInput,
-    ): Promise<LoginWithOAuthResult | LoginWithOAuthError> {
+      open: Open<T> = openSession as unknown as Open<T>,
+    ): Promise<(T & Pick<LoginWithOAuthResult, "user">) | LoginWithOAuthError> {
       const { provider, subject } = input;
 
       let userId: string;
@@ -423,42 +422,14 @@ export function createAuthService(deps: AuthServiceDeps) {
         return { error: "internal_error", message: "Failed to resolve user" };
       }
 
-      // 3. Issue a session (same opaque-token model as email login).
-      const sessionUuid = generateSessionId();
-      const secret = generateTokenSecret();
-      const tokenHash = await hashSha256(secret);
-      const currentTime = now();
-      const expiresAt = new Date(currentTime.getTime() + SESSION_TTL_MS);
-
-      const sessionResult = await repo.createSession({
-        id: sessionUuid,
-        userId,
-        tokenHash,
-        expiresAt,
-        createdAt: currentTime,
-      });
-      if (!sessionResult.ok) {
-        return { error: "internal_error", message: "Failed to create session" };
-      }
-
-      const eventResult = await repo.recordSecurityEvent({
-        ...eventBase(),
-        eventType: "session.created",
-        outcome: "success",
-        userId,
-        sessionId: sessionUuid,
-        metadata: { method: "oauth", provider },
-      });
-      if (!eventResult.ok) {
-        return { error: "internal_error", message: "Failed to record security event" };
-      }
-
       const user = userResult.value;
-      return {
-        token: buildSessionToken(sessionUuid, secret),
-        expiresAt,
-        user: { id: userPublicId(user.id), email: user.email, displayName: user.displayName },
-      };
+      if (user.status !== "active") return { error: "internal_error", message: "This account is closed" };
+
+      // 3. A session, or what the caller asked for in its place.
+      const link = await repo.getAuthIdentityByProviderSubject(provider, subject);
+      const opened = await open(user, { method: "oauth", provider, identityId: link.ok ? link.value.id : null });
+      if (!opened) return { error: "internal_error", message: "Failed to create session" };
+      return { ...opened, user: { id: userPublicId(user.id), email: user.email, displayName: user.displayName } };
     },
 
     async getSession(token: string): Promise<GetSessionResult | GetSessionError> {

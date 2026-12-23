@@ -77,6 +77,33 @@ function migratedDatabase(): DatabaseSync {
   return db;
 }
 
+describe("300_identity_devices, over rows from before it", () => {
+  it("leaves a browser's session as it was: no device, good until its own end", async () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON");
+    const run = (dirs: string[]) => dirs.forEach((dir) => splitStatements(readFileSync(join(MIGRATIONS_ROOT, dir, "up.sql"), "utf8")).forEach((s) => db.exec(s)));
+    const before = migrationDirs().filter((d) => d < "300_");
+    expect(before.length).toBeGreaterThan(20);
+    run(before);
+
+    const repo = createIdentityRepository(createSqlExecutor(d1Over(db)));
+    const [user, session] = [asUuid("11111111-1111-4111-8111-111111111111"), asUuid("22222222-2222-4222-8222-222222222222")];
+    db.prepare("INSERT INTO identity_users (id, email, email_lower) VALUES (?, 'a@example.com', 'a@example.com')").run(user);
+    const [now, end] = [new Date(), new Date(Date.now() + 20 * 86_400_000)];
+    expect((await repo.createSession({ id: session, userId: user, tokenHash: "old", expiresAt: end, createdAt: now })).ok).toBe(true);
+    const was = await repo.getSessionWithUserByTokenHash("old");
+    expect(was.ok).toBe(true);
+    const row = db.prepare("SELECT * FROM identity_sessions").get();
+
+    run(migrationDirs().filter((d) => d >= "300_"));
+    expect(await repo.getSessionWithUserByTokenHash("old")).toEqual(was);
+    expect(db.prepare("SELECT * FROM identity_sessions").get()).toEqual({ ...row, device_id: null });
+    expect((await repo.createSession({ id: asUuid("33333333-3333-4333-8333-333333333333"), userId: user, tokenHash: "new", expiresAt: end, createdAt: now })).ok).toBe(true);
+    expect((await repo.getSessionWithUserByTokenHash("new")).ok).toBe(true);
+    expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+});
+
 describe("migrations against a real SQLite engine", () => {
   it("apply cleanly in manifest order", () => {
     expect(() => migratedDatabase()).not.toThrow();
@@ -487,5 +514,41 @@ describe("the writes onboarding makes, against a real SQLite engine", () => {
     expect(twice.ok).toBe(false);
     expect(count("membership_organization_members")).toBe(2);
     expect(count("membership_role_assignments")).toBe(2);
+  });
+
+  it("lets nobody guess a sign-in code: five tries for one, thirty wrong ones in an hour, none after its end", async () => {
+    const repo = createIdentityRepository(executor);
+    const user = "21212121-2121-4212-8212-212121212121";
+    await repo.createUser({ id: user, email: "a@example.com", emailLower: "a@example.com", displayName: null, createdAt: at });
+    const min = (m: number) => new Date(at.getTime() + m * 60_000);
+    const code = (id: string, m = 0) => repo.createLoginChallenge({ id, userId: user, method: "email_code", codeHash: "right", expiresAt: min(m + 10), createdAt: min(m) });
+    const said = async (id: string, hash: string, m = 1) => {
+      const r = await repo.consumeLoginChallenge(id, hash, min(m));
+      return r.ok ? "in" : r.error.kind;
+    };
+
+    await code("c1");
+    for (let i = 0; i < 4; i++) expect(await said("c1", "wrong")).toBe("not_found");
+    expect(await said("c1", "right")).toBe("in");
+    expect(await said("c1", "right")).toBe("already_consumed");
+
+    await code("c2");
+    // At the same moment as well: each is counted.
+    const many = await Promise.all(Array.from({ length: 12 }, () => said("c2", "wrong")));
+    expect(many.filter((r) => r === "not_found")).toHaveLength(5);
+    expect(await said("c2", "right")).toBe("already_consumed");
+
+    await code("c3");
+    expect(await said("c3", "right", 10)).toBe("already_consumed");
+
+    // 4 and 5 were wrong; 21 more make thirty.
+    for (let n = 0; n < 5; n++) {
+      await code(`d${n}`);
+      for (let i = 0; i < 5; i++) await said(`d${n}`, "wrong");
+    }
+    await code("e1");
+    expect(await said("e1", "right")).toBe("already_consumed");
+    await code("e2", 61);
+    expect(await said("e2", "right", 62)).toBe("in");
   });
 });

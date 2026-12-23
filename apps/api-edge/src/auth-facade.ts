@@ -5,6 +5,9 @@ import { cacheApiStore, bearerToken } from "./actor-cache";
 
 const LOGOUT_PATH = "/v1/auth/logout";
 
+/** Where a sign-in code is asked for and tried: these are counted by address, and tightly. */
+const LOGIN_ROUTES: ReadonlySet<string> = new Set(["/v1/auth/login/start", "/v1/auth/login/complete"]);
+
 const AUTH_ROUTES: Record<string, string> = {
   "/v1/auth/login/start": "POST",
   "/v1/auth/login/complete": "POST",
@@ -12,6 +15,10 @@ const AUTH_ROUTES: Record<string, string> = {
   "/v1/auth/resolve": "GET",
   "/v1/auth/logout": "POST",
   "/v1/auth/security-events": "GET",
+  // Phones (PXN-3). Answers with a token are `no-store`, so none is kept for a replay.
+  "/v1/auth/devices": "GET",
+  "/v1/auth/devices:renew": "POST",
+  "/v1/auth/app:exchange": "POST",
 };
 
 const AUTH_MULTI_METHOD_ROUTES: Record<string, Set<string>> = {
@@ -24,6 +31,8 @@ const AUTH_MULTI_METHOD_ROUTES: Record<string, Set<string>> = {
 const OAUTH_PROVIDERS_PATH = "/v1/auth/oauth/providers";
 const OAUTH_START_RE = /^\/v1\/auth\/oauth\/[^/]+\/start$/;
 const OAUTH_CALLBACK_RE = /^\/v1\/auth\/oauth\/[^/]+\/callback$/;
+
+const DEVICE_RE = /^\/v1\/auth\/devices\/[^/]+$/;
 
 function isOAuthRoute(pathname: string): boolean {
   return (
@@ -45,7 +54,7 @@ const FORWARDED_HEADERS = [
 ];
 
 export function isAuthRoute(pathname: string): boolean {
-  return pathname in AUTH_ROUTES || pathname in AUTH_MULTI_METHOD_ROUTES || isOAuthRoute(pathname);
+  return pathname in AUTH_ROUTES || pathname in AUTH_MULTI_METHOD_ROUTES || DEVICE_RE.test(pathname) || isOAuthRoute(pathname);
 }
 
 export async function handleAuthRoute(
@@ -54,7 +63,7 @@ export async function handleAuthRoute(
   requestId: string,
   pathname: string,
 ): Promise<Response> {
-  const expectedMethod = AUTH_ROUTES[pathname];
+  const expectedMethod = AUTH_ROUTES[pathname] ?? (DEVICE_RE.test(pathname) ? "DELETE" : undefined);
   const allowedMethods = AUTH_MULTI_METHOD_ROUTES[pathname];
   const oauth = isOAuthRoute(pathname);
 
@@ -72,7 +81,7 @@ export async function handleAuthRoute(
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
-  return replayOrExecute(request, requestId, env, "auth", async () => {
+  return replayOrExecute(request, requestId, env, LOGIN_ROUTES.has(pathname) ? "auth" : "account", async () => {
     if (!env.IDENTITY_WORKER) {
       return errorResponse(
         "internal_error",

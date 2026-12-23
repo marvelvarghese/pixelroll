@@ -190,6 +190,17 @@ describe("AuthClient", () => {
     expect(calls[0]!.init.body).toBeUndefined();
   });
 
+  it("lists the phones that are signed in, and ends one", async () => {
+    const { fetch, calls } = captureFetch(jsonResponse(envelope([])));
+    const sdk = new PixelRoll({ baseUrl: "https://api.test", fetch });
+    await sdk.auth.devices();
+    await sdk.auth.endDevice("dev_1");
+    expect(calls.map((c) => [c.init.method, c.url])).toEqual([
+      ["GET", "https://api.test/v1/auth/devices"],
+      ["DELETE", "https://api.test/v1/auth/devices/dev_1"],
+    ]);
+  });
+
   it("logout propagates idempotency-key when supplied", async () => {
     const { fetch, calls } = captureFetch(
       jsonResponse(envelope({ success: true })),

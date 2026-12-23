@@ -144,7 +144,7 @@ async function pairAgent(request: Request, env: Env, requestId: string): Promise
   const taken = code.length === 10 ? await takeAgentCode(env, await sha256Hex(code), now) : null;
   const ctx = taken && (await contextForTenant(env, taken.tenantId, taken.createdBy));
   // One answer for a wrong code, a used one and an old one.
-  if (!taken || !ctx) return errorResponse("pairing_code_invalid", "This code does not work. Ask for a new one in PixelRoll, under Storage, Agents", 400, requestId);
+  if (!taken || !ctx) return errorResponse("pairing_code_invalid", "This code does not work. Ask for a new one in PixelRoll, under Settings, Storage, Agents", 400, requestId);
   const scope = controlScope(env, ctx);
   if ((await scope.count("home_agent", { state: "active" })) >= MAX_AGENTS) return errorResponse("agent_limit_reached", `A workspace has at most ${MAX_AGENTS} agents`, 409, requestId);
   const id = newId("agt", now);

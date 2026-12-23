@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-7
+  title: "Signing in"
+spec:
+  goal: "A person signs in once and stays signed in."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "An email code, and Google and GitHub where the server offers them."
+    - "Another server's address can be set, for people who run their own."
+    - "The session is in Android's Keystore; signing out ends it on the server and removes what the app kept, never a photo."
+  gates:
+    - "PXN-3 is on stage, for Google, GitHub and staying signed in."

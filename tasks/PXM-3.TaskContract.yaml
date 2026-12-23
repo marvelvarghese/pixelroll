@@ -8,6 +8,7 @@ spec:
   affects:
     - "apps/photos-worker/**"
     - "apps/storage-hub-worker/**"
+    - "apps/web-console-next/**"
     - "packages/photos-db/**"
     - "packages/media/**"
     - "packages/contracts/**"

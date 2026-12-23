@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-3
+  title: "Sessions for phones, and the way back"
+spec:
+  goal: "A phone stays signed in while it is used, and can be put out at once."
+  affects:
+    - "apps/identity-worker/**"
+    - "apps/api-edge/**"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "A phone's session is renewed while it is used and ends after 60 days without use; a browser's stays as it is."
+    - "Phones are listed by name with their last use, and ending one takes effect at its next request."
+    - "Google and GitHub lead back to the app with a code that works once, for a short time, and only for the app that asked; the session is never in an address."
+    - "Which apps may be returned to comes from a setting, and none is by default."
+  gates: []

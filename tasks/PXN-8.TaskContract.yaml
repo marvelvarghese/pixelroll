@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-8
+  title: "Connecting storage"
+spec:
+  goal: "Somebody who has never seen Cloudflare connects R2 in a few minutes."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "Four steps, each with one thing to do; what Cloudflare shows is pasted at once and sorted."
+    - "Keys are not in logs, saved state, screenshots or, after pasting, the clipboard."
+    - "A wrong key, a wrong bucket and a missing right are each said in words that say what to do."
+    - "The list of storages shows trouble and how full each is."
+    - "Services without a registration say Not available yet."
+  gates:
+    - "To be done: tried with a real R2 account."

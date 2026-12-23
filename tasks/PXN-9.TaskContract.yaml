@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-9
+  title: "Viewing"
+spec:
+  goal: "A photo or video opens at once and in full."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "Swipe, zoom, play, share, favourite, and delete to PixelRoll's trash, which leaves the phone's file and says so."
+    - "A long video plays while it loads."
+    - "It says how many copies there are and whether it is also on this phone."
+  gates: []

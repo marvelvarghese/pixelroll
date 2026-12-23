@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-4
+  title: "Google Play's rules"
+spec:
+  goal: "Every rule of Google Play that applies is met, with proof."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "docs/**"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "Each line of play-compliance.md has a state and a proof, and its page was read again within a month of the listing."
+    - "The declarations, the data safety form, the privacy policy and the listing are drafted from what the app does, and approved by the owner."
+    - "Reviewers sign in without a code by email and see everything."
+    - "No page the app opens leads to a price."
+  gates:
+    - "Whatever makes something public is the owner's."

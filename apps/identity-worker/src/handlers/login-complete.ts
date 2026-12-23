@@ -1,12 +1,15 @@
 import type { Env } from "../env.js";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createIdentityRepository } from "@saas/db/identity";
-import { createAuthService } from "../services/auth.js";
+import { createDeviceRepository, createIdentityRepository } from "@saas/db/identity";
+import { createAuthService, type CompleteLoginError, type CompleteLoginResult, type OpenedSession } from "../services/auth.js";
+import { createDeviceService, deviceInput, type DeviceTokens } from "../services/devices.js";
+import { noStore, tokens } from "./devices.js";
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { extractRequestContext } from "../request-context.js";
 import { ensurePersonalOrg } from "../solo-mode.js";
 
 const CODE_RE = /^\d{6}$/;
+const isDevice = (s: OpenedSession | DeviceTokens): s is DeviceTokens => "renewalToken" in s;
 
 export async function handleLoginComplete(request: Request, env: Env, requestId: string): Promise<Response> {
   let body: unknown;
@@ -20,7 +23,7 @@ export async function handleLoginComplete(request: Request, env: Env, requestId:
     return validationError(requestId, { body: ["Request body must be a JSON object"] });
   }
 
-  const { challengeId, code } = body as { challengeId?: unknown; code?: unknown };
+  const { challengeId, code, device } = body as { challengeId?: unknown; code?: unknown; device?: unknown };
   const errors: Record<string, string[]> = {};
 
   if (typeof challengeId !== "string" || !challengeId.trim()) {
@@ -29,6 +32,10 @@ export async function handleLoginComplete(request: Request, env: Env, requestId:
   if (typeof code !== "string" || !CODE_RE.test(code)) {
     errors["code"] = ["A valid 6-digit code is required"];
   }
+
+  // A phone says so, and gets tokens it can renew in place of a session of 30 days.
+  const phone = device === undefined ? null : deviceInput(device);
+  if (device !== undefined && !phone) errors["device"] = ["A name, and a kind: android, ios or other"];
 
   if (Object.keys(errors).length > 0) {
     return validationError(requestId, errors);
@@ -43,7 +50,10 @@ export async function handleLoginComplete(request: Request, env: Env, requestId:
     const repo = createIdentityRepository(executor);
     const ctx = extractRequestContext(request, requestId);
     const auth = createAuthService({ repo, now: () => new Date(), ctx });
-    const result = await auth.completeLogin(challengeId as string, code as string);
+    const devices = createDeviceService({ devices: createDeviceRepository(executor), repo, now: () => new Date(), ctx });
+    const result: ((OpenedSession | DeviceTokens) & { user: CompleteLoginResult["user"] }) | CompleteLoginError = phone
+      ? await auth.completeLogin(challengeId as string, code as string, devices.open(phone))
+      : await auth.completeLogin(challengeId as string, code as string);
 
     if ("error" in result) {
       const statusMap: Record<string, number> = {
@@ -58,16 +68,8 @@ export async function handleLoginComplete(request: Request, env: Env, requestId:
     // exists before the console loads. No-op (and zero latency) off the profile.
     await ensurePersonalOrg(env, requestId, result.user);
 
-    return successResponse(
-      {
-        token: result.token,
-        tokenType: "bearer" as const,
-        expiresAt: result.expiresAt.toISOString(),
-        user: result.user,
-      },
-      requestId,
-      200,
-    );
+    const session = isDevice(result) ? tokens(result) : { token: result.token, tokenType: "bearer" as const, expiresAt: result.expiresAt.toISOString() };
+    return noStore(successResponse({ ...session, user: result.user }, requestId, 200));
   } catch {
     return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
   } finally {
