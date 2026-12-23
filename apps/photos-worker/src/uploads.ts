@@ -34,6 +34,9 @@ export const UPLOAD_CONTENT_RE = new RegExp(`^${ONE}\\/content$`);
 export const UPLOAD_COMPLETE_RE = new RegExp(`^${ONE}:complete$`);
 
 export const CRON_UPLOADS = "*/5 * * * *";
+/** Who claimed an upload writes its photo within the first, or not at all; after the second another may take it over. A database call ends well within the time between. */
+const RECORD_MS = 60_000;
+const TAKE_OVER_MS = 120_000;
 /** Each holds space on someone's storage. */
 const OPEN_PER_PERSON = 50;
 const MINUTE = 60_000;
@@ -286,7 +289,7 @@ export async function bring(env: Env, o: Opened, row: UploadRow, known?: Session
     const patch = { state: "failed", error: JSON.stringify({ code: "library_forbidden", message: "You can no longer add to this library" }), updated_at: Date.now() };
     const open = { id: row.id, state: { in: ["open", "checking"] } };
     let ended = await c.update("photos_upload", { ...open, result_id: null }, patch);
-    if (!ended && row.result_id && row.updated_at < Date.now() - 2 * MINUTE && !(await s.first("photos_asset", { id: row.asset_id }, { columns: ["id"] }))) ended = await c.update("photos_upload", open, { ...patch, result_id: null });
+    if (!ended && row.result_id && row.updated_at < Date.now() - TAKE_OVER_MS && !(await s.first("photos_asset", { id: row.asset_id }, { columns: ["id"] }))) ended = await c.update("photos_upload", open, { ...patch, result_id: null });
     if (ended) await drop();
     return { row: (await c.first<UploadRow>("photos_upload", { id: row.id })) ?? row, at: null };
   }
@@ -303,14 +306,15 @@ export async function bring(env: Env, o: Opened, row: UploadRow, known?: Session
   if (at.phase !== "stored" || !at.file) return { row, at };
 
   // Claimed, or cancelled a moment ago and its file on the way out.
-  if ((await c.update("photos_upload", { id: row.id, state: { in: ["open", "checking"] } }, { state: "checking", result_id: row.asset_id, updated_at: Date.now() })) === 0) {
+  const claimed = Date.now();
+  if ((await c.update("photos_upload", { id: row.id, state: { in: ["open", "checking"] } }, { state: "checking", result_id: row.asset_id, updated_at: claimed })) === 0) {
     return { row: (await c.first<UploadRow>("photos_upload", { id: row.id })) ?? row, at: null };
   }
   const { liveVideoId, ...about } = aboutIn(row);
   const clip = await clipFor(s, liveVideoId, about.mime, row.library_id, row.user_id, requestId);
   const { file } = at;
   const made = await recordAsset(env, ctx, s, {
-    id: row.asset_id, libraryId: row.library_id, ownerId: row.user_id, about, sha1: file.sha1, sha256: file.sha256, sizeBytes: file.sizeBytes, wanted: row.wanted,
+    id: row.asset_id, libraryId: row.library_id, ownerId: row.user_id, about, sha1: file.sha1, sha256: file.sha256, sizeBytes: file.sizeBytes, wanted: row.wanted, until: claimed + RECORD_MS,
     copies: [{ connectionId: row.connection_id, path: file.path, providerChecksum: file.providerChecksum, checksumKind: file.checksumKind, sizeBytes: file.sizeBytes }],
     // The video may have gone meanwhile; the photo is worth keeping without it.
     clip: clip instanceof Response ? null : clip,

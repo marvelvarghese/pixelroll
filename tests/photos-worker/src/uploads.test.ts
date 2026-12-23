@@ -559,6 +559,26 @@ describe("whose upload it is", () => {
     expect([w.files(), await w.used()]).toEqual([[], 0]);
   });
 
+  it("writes no photo when it comes to it so late that the file may be gone, and does when it is asked again", async () => {
+    const w = await world();
+    const u = await w.start();
+    await w.send(u, [1, 2, 3]);
+    const db = w.env.DB_CONTROL as { prepare: (sql: string) => unknown };
+    const real = db.prepare;
+    let stalls = 1;
+    db.prepare = function (this: unknown, sql: string) {
+      // Between claiming the upload and writing its photo.
+      if (/UPDATE photos_upload SET[^?]*\?[^W]*result_id/.test(sql) && stalls-- > 0) pass(3 * 60_000);
+      return real.call(db, sql);
+    };
+    await w.complete(u).then((r) => expect(r.status).toBeGreaterThanOrEqual(500), () => undefined);
+    expect(stalls).toBe(0);
+    const photos = () => (w.env.DB_IDX_00 as D1Database).prepare("SELECT count(*) AS n FROM photos_asset").first();
+    expect([await photos(), w.files().length]).toEqual([{ n: 0 }, 1]);
+    expect(await w.get(u)).toMatchObject({ state: "done", asset: { copies: { verified: 1 } } });
+    expect(await photos()).toEqual({ n: 1 });
+  });
+
   it("is not finished for someone who has left the workspace, and waits while nobody can say", async () => {
     const w = await world();
     await w.share("usr_admin");

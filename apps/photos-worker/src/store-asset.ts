@@ -85,6 +85,8 @@ export interface NewAsset {
   copies: StoreResult["copies"];
   wanted: number;
   clip: AssetRow | null;
+  /** After this moment the file may have been taken away, so no photo is written. */
+  until?: number;
 }
 
 /**
@@ -98,6 +100,7 @@ export async function recordAsset(env: Env, ctx: TenantContext, s: IndexScope, a
   const verified = a.copies.length;
   const state = verified >= a.wanted ? "ok" : verified === 1 ? "last_copy" : "under";
   const kind = isVideoType(about.mime) ? "video" : isRawType(about.mime) ? "raw" : "image";
+  if (a.until !== undefined && Date.now() > a.until) throw new Error("too late to record this file");
   try {
     await s.atomically([
       s.insertStatement("photos_asset", {
