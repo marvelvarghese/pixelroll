@@ -22,10 +22,13 @@ import app.pixelroll.android.data.Access
 import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.Sync
 import app.pixelroll.engine.ApiError
+import app.pixelroll.engine.End
 import app.pixelroll.engine.FileChanged
 import app.pixelroll.engine.UploadEnded
 import app.pixelroll.engine.Uploader
+import app.pixelroll.engine.Wake
 import app.pixelroll.engine.sha1
+import app.pixelroll.engine.wakes
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -52,17 +55,15 @@ object Backup {
     /** A video this large waits for the charger, unless someone asked for it now. */
     const val LARGE = 200L shl 20
 
-    enum class End { DONE, WAIT, SIGNED_OUT }
-
     /** @param asked someone pressed "Back up now": large videos go too, and what failed is tried at once. */
     suspend fun run(app: App, asked: Boolean): End {
         val p = app.prefs
-        if (!p.backup || p.session == null || p.library == null) return End.DONE
-        // Whoever comes second leaves: the one that runs looks for new photos until there are none.
-        if (!one.tryLock()) return End.DONE
+        if (!p.backup || p.session == null || p.library == null) return End.OFF
+        // Whoever comes second leaves, and looks again: the first may be about to end.
+        if (!one.tryLock()) return End.WAIT
         try {
             val phone = Phone(app)
-            if (phone.access() == Access.NONE) { p.trouble = "access"; return End.DONE }
+            if (phone.access() == Access.NONE) { p.trouble = "access"; return End.NO_ACCESS }
             if (asked) app.db.tryAgain()
             val uploader = Uploader(app.api, p.org!!, p.library!!, p.device)
             look(app, phone)
@@ -160,7 +161,7 @@ object Backup {
     fun plan(app: App) {
         val w = WorkManager.getInstance(app)
         if (!app.prefs.backup || app.prefs.session == null) {
-            for (n in listOf(NOW, LATER, OFTEN, NIGHT)) w.cancelUniqueWork(n)
+            for (n in listOf(NOW, LATER, CHARGER, OFTEN, NIGHT)) w.cancelUniqueWork(n)
             NewPhotos.stop(app)
             return
         }
@@ -185,18 +186,28 @@ object Backup {
         }, Runnable::run)
     }
 
-    /** What failed is due again at a time of its own, and nothing else wakes the app then. */
-    fun later(app: App) {
-        val at = app.db.nextTry(app.prefs.folders, System.currentTimeMillis()) ?: return
-        WorkManager.getInstance(app).enqueueUniqueWork(
-            LATER, ExistingWorkPolicy.REPLACE,
-            OneTimeWorkRequestBuilder<Run>().setConstraints(network(app).build()).setInitialDelay(at - System.currentTimeMillis() + 1000, TimeUnit.MILLISECONDS).build(),
-        )
+    /** For every file that waits, something that comes back to it (Wakes.kt). @return whether the run itself is to be repeated. */
+    fun arrange(app: App, end: End): Boolean {
+        val p = app.prefs
+        val w = WorkManager.getInstance(app)
+        val now = System.currentTimeMillis()
+        for (wake in wakes(end, app.db.unsent(p.folders), LARGE.takeIf { p.largeCharging && !charging(app) }, now)) when (wake) {
+            Wake.Retry -> return true
+            // `trouble` tells them; signing in and allowing the photos open the app, and that starts a run.
+            Wake.Person -> Unit
+            is Wake.At -> w.enqueueUniqueWork(
+                LATER, ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<Run>().setConstraints(network(app).build()).setInitialDelay(wake.time - now + 1000, TimeUnit.MILLISECONDS).build(),
+            )
+            Wake.Charger -> w.enqueueUniqueWork(CHARGER, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<Run>().setConstraints(network(app).setRequiresCharging(true).build()).build())
+        }
+        return false
     }
 
     private fun network(app: App) = Constraints.Builder().setRequiredNetworkType(if (app.prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
     private const val NOW = "backup"
     private const val LATER = "backup-later"
+    private const val CHARGER = "backup-charger"
     private const val OFTEN = "backup-often"
     private const val NIGHT = "backup-charging"
 }
@@ -206,11 +217,8 @@ class Run(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     override suspend fun doWork(): Result {
         val app = App.of(applicationContext)
         if (app.prefs.backup) NewPhotos.watch(app)
-        val end = Backup.run(app, asked = false)
-        if (end == Backup.End.WAIT) return Result.retry()
-        // The last thing done: this run may itself be the one that is replaced.
-        if (end == Backup.End.DONE) Backup.later(app)
-        return Result.success()
+        // Arranging is the last thing done: this run may itself be the one that is replaced.
+        return if (Backup.arrange(app, Backup.run(app, asked = false))) Result.retry() else Result.success()
     }
     // Asked for before Android 12, where work that is to start at once shows itself.
     override suspend fun getForegroundInfo() = Notes.foreground(applicationContext)

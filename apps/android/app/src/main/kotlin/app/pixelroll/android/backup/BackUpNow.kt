@@ -68,8 +68,7 @@ class BackUpNowJob : JobService() {
             val notes = launch { while (true) { show(Backup.sending.value); delay(1000) } }
             val end = Backup.run(app, asked = true)
             notes.cancel()
-            if (end == Backup.End.DONE) Backup.later(app)
-            jobFinished(params, end == Backup.End.WAIT)
+            jobFinished(params, Backup.arrange(app, end))
         }
         return true
     }
@@ -88,9 +87,7 @@ class Asked(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     override suspend fun doWork(): Result {
         setForeground(getForegroundInfo())
         val app = App.of(applicationContext)
-        val end = Backup.run(app, asked = true)
-        if (end == Backup.End.DONE) Backup.later(app)
-        return if (end == Backup.End.WAIT) Result.retry() else Result.success()
+        return if (Backup.arrange(app, Backup.run(app, asked = true))) Result.retry() else Result.success()
     }
     override suspend fun getForegroundInfo() = Notes.foreground(applicationContext)
 }

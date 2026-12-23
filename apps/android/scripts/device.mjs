@@ -29,6 +29,8 @@ const APK = process.env.APK ?? fileURLToPath(new URL("../app/build/outputs/apk/d
 const ADB = process.env.ADB ?? "adb";
 const MINIO = process.env.MINIO ?? "minio";
 const APP = "app.pixelroll.android.debug";
+/** Longer than an emulator without KVM takes to restart. */
+const STILL_MS = Number(process.env.STILL_MINUTES ?? 8) * 60_000;
 const work = mkdtempSync(join(tmpdir(), "device-"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const adb = (...a) => execFileSync(ADB, a, { encoding: "utf8", maxBuffer: 1 << 28 }).trim();
@@ -190,7 +192,19 @@ try {
       const want = await sum(createReadStream(file));
       say(`a video of ${SIZE} bytes`);
       const pending = async () => (await call(`/v1/organizations/${s.org}/photos/uploads`)).find((u) => u.sizeBytes === SIZE);
-      const held = async (share) => until(`${share * 100}% of it`, async () => { const u = await pending(); return u && u.receivedBytes >= SIZE * share && u; }, 1200, 1000);
+      // A slow line may take its time; one on which nothing moves is what is looked for.
+      const moving = async (what, done) => {
+        let [most, since] = [-1, Date.now()];
+        for (;;) {
+          const v = await done().catch(() => null);
+          if (v) return v;
+          const at = (await pending().catch(() => null))?.receivedBytes ?? most;
+          if (at > most) [most, since] = [at, Date.now()];
+          if (Date.now() - since > STILL_MS) throw new Error(`Nothing moved for ${STILL_MS / 60_000} minutes, at ${most} of ${SIZE}, waiting for ${what}`);
+          await sleep(1000);
+        }
+      };
+      const held = (share) => moving(`${share * 100}% of it`, async () => { const u = await pending(); return u && u.receivedBytes >= SIZE * share && u; });
       put(file, "Beach.mp4");
       await close();
       const from = Date.now();
@@ -213,7 +227,7 @@ try {
       await booted();
       reach();
       say("it is up again; nobody opens the app");
-      const done = await until("the video", async () => (await listed(s)).find((a) => a.originalName === "Beach.mp4"), 3600, 2000);
+      const done = await moving("the video", async () => (await listed(s)).find((a) => a.originalName === "Beach.mp4"));
       const after = await call(`/v1/organizations/${s.org}/photos/uploads`);
       const r = await fetch(`${API}/v1/organizations/${s.org}/photos/assets/${done.id}/original`, { headers: { authorization: "Bearer usr_owner" } });
       const { Readable } = await import("node:stream");

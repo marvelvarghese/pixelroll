@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
 import app.pixelroll.engine.Asset
+import app.pixelroll.engine.Unsent
 import app.pixelroll.engine.Safety
 import app.pixelroll.engine.json
 import java.time.Instant
@@ -91,12 +92,12 @@ class Db(context: Context) : SQLiteOpenHelper(context, "photos", null, 1) {
             "SELECT * FROM local WHERE asset_id IS NULL AND folder_id IN ($marks) AND next_try <= $now AND size > $largerThan AND size <= $upTo ORDER BY tries > 0, taken DESC LIMIT 1", folders.toTypedArray(),
         ).use { if (it.moveToFirst()) it.local() else null }
     }
-    /** When the first of those that failed is due. */
-    fun nextTry(folders: Set<String>, now: Long): Long? {
-        if (folders.isEmpty()) return null
+    /** Every file that is to go and has not. */
+    fun unsent(folders: Set<String>): List<Unsent> {
+        if (folders.isEmpty()) return emptyList()
         val marks = folders.joinToString(",") { "?" }
-        return readableDatabase.rawQuery("SELECT min(next_try) FROM local WHERE asset_id IS NULL AND folder_id IN ($marks) AND next_try > $now", folders.toTypedArray())
-            .use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+        return readableDatabase.rawQuery("SELECT size, next_try FROM local WHERE asset_id IS NULL AND size > 0 AND folder_id IN ($marks)", folders.toTypedArray())
+            .use { buildList { while (it.moveToNext()) add(Unsent(it.getLong(0), it.getLong(1))) } }
     }
     fun local(id: Long): Local? = readableDatabase.rawQuery("SELECT * FROM local WHERE id = ?", arrayOf(id.toString())).use { if (it.moveToFirst()) it.local() else null }
     fun localOf(assetId: String): Local? = readableDatabase.rawQuery("SELECT * FROM local WHERE asset_id = ? LIMIT 1", arrayOf(assetId)).use { if (it.moveToFirst()) it.local() else null }
