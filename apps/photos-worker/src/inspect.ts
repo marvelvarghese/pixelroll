@@ -42,7 +42,8 @@ export async function handleInspect(request: Request, env: Env, requestId: strin
     return successResponse(data, requestId);
   } catch (err) {
     const code = (err as { code?: unknown } | null)?.code;
-    console.warn(JSON.stringify({ level: "warn", msg: "photos.inspect_failed", requestId, type, code: typeof code === "number" ? code : null }));
-    return errorResponse("media_unavailable", "The media service did not answer; try again", 502, requestId, typeof code === "number" ? { serviceCode: code } : {});
+    const message = (err instanceof Error ? err.message : String(err)).slice(0, 200);
+    console.warn(JSON.stringify({ level: "warn", msg: "photos.inspect_failed", requestId, type, code: typeof code === "number" ? code : null, error: message }));
+    return errorResponse("media_unavailable", "The media service did not answer; try again", 502, requestId, { ...(typeof code === "number" ? { serviceCode: code } : {}), serviceMessage: message });
   }
 }

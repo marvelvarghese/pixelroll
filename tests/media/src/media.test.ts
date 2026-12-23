@@ -10,6 +10,24 @@ const CAMERA: Tags = {
   0x8825: { ifd: { 1: { ascii: "S" }, 2: { ratio: dms(33, 51, 24.42) }, 3: { ascii: "W" }, 4: { ratio: dms(70, 30, 0) }, 6: { ratio: [[123, 10]] } } },
 };
 
+describe("a RAW's size", () => {
+  // Found by the corpus on stage: a FinePix S7000 states 4048x1520, a D1X 4028x1324.
+  it.each([
+    ["pixels twice as tall as wide", 4028, 1324, undefined, [4028, 2648]],
+    ["the same, held upright", 4028, 1324, 6, [2648, 4028]],
+    ["square pixels", 6000, 4000, undefined, [6000, 4000]],
+    ["a wide crop", 3840, 1600, undefined, [3840, 1600]],
+  ])("is the picture's, for %s", async (_, w, h, turned, want) => {
+    const tags: Tags = { 0x0100: { long: [w] }, 0x0101: { long: [h] }, 0x010f: { ascii: "NIKON" }, ...(turned ? { 0x0112: { short: [turned] } } : {}) };
+    const m = await read(tiff(tags), "image/x-nikon-nef");
+    expect([m?.width, m?.height]).toEqual(want);
+  });
+
+  it("is left alone in a photo that is not a RAW: a panorama is that wide", async () => {
+    expect(await read(jpeg(sof(12000, 2000)))).toMatchObject({ width: 12000, height: 2000 });
+  });
+});
+
 describe("EXIF in a JPEG", () => {
   it.each([["big", false], ["little", true]])("reads %s-endian tags, place and time, and turns the size", async (_, le) => {
     const m = await read(jpeg(exifSegment(CAMERA, le), sof(4000, 3000)));
