@@ -21,6 +21,7 @@ import { forgetKey } from "./keys.js";
 //   GET  …/photos/imports/sources                what can be imported from, and what each asks for
 //   POST …/photos/libraries/{lib}/imports:check  {kind: "immich", url, apiKey}: what is there
 //   POST …/photos/libraries/{lib}/imports        {kind: "folder", connectionId, folder}
+//                                                {kind: "takeout", connectionId, folder}
 //                                                {kind: "immich", url, apiKey, sharedAlbums?}
 //   GET  …/photos/imports                        mine, newest first
 //   GET  …/photos/imports/{imp}
@@ -53,6 +54,10 @@ const SOURCES: ImportSourceManifest[] = [
     notes: "Photos stay where they are and are shown from there. PixelRoll never moves, renames, changes or deletes them.",
   },
   IMMICH,
+  {
+    kind: "takeout", displayName: "Google Takeout", fields: [], options: [], permissions: { required: [], optional: [] },
+    notes: "Ask Google for an export of Google Photos at takeout.google.com, as ZIP files, and put them in a folder on connected storage; Google can send them to Drive, Dropbox, OneDrive or Box itself. PixelRoll reads the photos out of them, with their albums, dates, places and descriptions, and leaves the ZIPs as they are.",
+  },
 ];
 
 export async function importWire(o: Opened, r: ImportRow): Promise<PhotoImport> {
@@ -156,17 +161,17 @@ export async function handleNewImport(request: Request, env: Env, org: string, l
   const kind = b.kind as ImportKind;
   let source: FolderSource | ImmichSource | Response;
   let apiKey: string | null = null;
-  if (kind === "folder") source = await folderSource(o, org, actor, b);
+  if (kind === "folder" || kind === "takeout") source = await folderSource(o, org, actor, b);
   else if (kind === "immich") {
     if (b.sharedAlbums !== undefined && typeof b.sharedAlbums !== "boolean") return errorResponse("validation_failed", "sharedAlbums: true or false", 400, requestId);
     const at = (await needsStorage(o)) ?? (await immichOf(b, requestId));
     if (at instanceof Response) return at;
     apiKey = at.apiKey;
     source = { url: at.url, user: at.checked.user, sharedAlbums: b.sharedAlbums === true };
-  } else return errorResponse("validation_failed", "kind: folder or immich", 400, requestId);
+  } else return errorResponse("validation_failed", "kind: folder, immich or takeout", 400, requestId);
   if (source instanceof Response) return source;
-  const running = await o.s.select<{ source: string; library_id: string }>("photos_import", { state: { in: ["running", "undoing"] } }, { columns: ["source", "library_id"], limit: RUNNING });
-  if (running.some((r) => r.library_id === lib && r.source === JSON.stringify(source))) return errorResponse("conflict", "This is being imported already", 409, requestId);
+  const running = await o.s.select<{ source: string; library_id: string; kind: string }>("photos_import", { state: { in: ["running", "undoing"] } }, { columns: ["source", "library_id", "kind"], limit: RUNNING });
+  if (running.some((r) => r.library_id === lib && r.kind === kind && r.source === JSON.stringify(source))) return errorResponse("conflict", "This is being imported already", 409, requestId);
   if (running.length >= RUNNING) return errorResponse("limit_reached", `Up to ${RUNNING} imports run at one time; wait for one to end`, 409, requestId);
   const now = Date.now();
   const id = newId("imp", now);

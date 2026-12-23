@@ -1,3 +1,4 @@
+import type { ImportProblem } from "@saas/contracts/photos-imports";
 import { typeOf } from "@saas/media";
 import { adoptStatement, controlScope, fileIndex, newId, type IndexedFile } from "@saas/photos-db";
 import { orgRole } from "../access.js";
@@ -40,8 +41,10 @@ interface Detail {
   more?: Record<string, unknown>;
 }
 
-export const folder: Source = async (j) => {
-  const { o, row: r } = j;
+export const folder: Source = async (j) => (await mayRead(j)) ?? { find: () => find(j), take: () => take(j) };
+
+/** Why this person's import may not read the connection (now), or null when it may. */
+export async function mayRead({ o, row: r }: Job): Promise<ImportProblem | "unknown" | null> {
   const role = await orgRole(o.env.MEMBERSHIP_WORKER, { id: r.user_id, type: r.user_id.startsWith("usr_") ? "user" : "service_principal" }, o.ctx.orgId, o.requestId);
   if (role === "unknown") return "unknown";
   // The names in someone's cloud are for those who may browse it.
@@ -49,8 +52,8 @@ export const folder: Source = async (j) => {
   const { connectionId } = JSON.parse(r.source) as FolderSource;
   const c = await controlScope(o.env, o.ctx).first<{ state: string }>("storage_connection", { id: connectionId }, { columns: ["state"] });
   if (!c || c.state === "removed") return "connection_removed";
-  return c.state === "paused" ? "connection_paused" : { find: () => find(j), take: () => take(j) };
-};
+  return c.state === "paused" ? "connection_paused" : null;
+}
 
 async function find(j: Job): Promise<Outcome> {
   const { o, row: r, cursor } = j;

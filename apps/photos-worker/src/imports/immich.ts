@@ -4,9 +4,9 @@ import type { AssetRow } from "../assets.js";
 import { AiCustodyError, mintImportKey } from "../ai/custody.js";
 import { clipFor } from "../store-asset.js";
 import { bring, takeSome, type Detail, type Did } from "./bring.js";
-import { ImmichClient, SourceError, type ImmichAsset } from "./immich-client.js";
+import { ImmichClient, type ImmichAsset } from "./immich-client.js";
 import { notNow, settle } from "./items.js";
-import type { ItemRow, Job, Outcome, Source } from "./job.js";
+import { SourceError, type ItemRow, type Job, type Outcome, type Source } from "./job.js";
 
 // Another Immich server's photos (import design §1, §4; PXM-3): what its
 // key's owner sees in their timeline and archive, their albums, tags and named
