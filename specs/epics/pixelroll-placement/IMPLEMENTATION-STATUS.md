@@ -5,8 +5,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXP0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXP1 — Policy engine and strategies | Built; not yet on stage | |
-| PXP2 — PoolLedger at full breadth | Built; not yet on stage | |
+| PXP1 — Policy engine and strategies | Shipped 2026-12-23; never run with a real storage connection | [#64](https://github.com/marvelvarghese/pixelroll/pull/64) |
+| PXP2 — PoolLedger at full breadth | Shipped 2026-12-23; never run with a real storage connection | [#64](https://github.com/marvelvarghese/pixelroll/pull/64) |
 | PXP3 — Scrub and repair | Built; not yet on stage | |
 | PXP4 — Drain, rebalance and trash | Built; not yet on stage | |
 | PXP5 — Protection: Object Lock, erasure coding, encryption | | |
@@ -28,6 +28,11 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 On SQLite with both real Workers and their Durable Objects, against S3 servers in memory that can be broken. The keeper's work (filling a backup, scrubbing, repairing, emptying a spare, draining, rebalancing, moving to the trash and emptying it) is stopped at each request and database call in turn, once before it is done and once after it is done but before the answer arrives. Each time, every photo still had a good copy that a row names, and everything was finished afterwards with no file left that nothing names.
 
 Moving a file inside a service ran against MinIO, WsgiDAV and Azurite (with the account's key and with a container's token), on this machine and in the storage conformance workflow. For Google Drive, Dropbox, OneDrive, Box and pCloud it ran only against our own fakes.
+
+**On stage and prod (2026-12-23), PXP1 and PXP2:**
+- Seen: the deploy and its migration lanes passed for both, and both answer as healthy. On stage, `tests/photos-worker/stage/placement.mjs` signed in as the test user: the routes for pools, policies, dry runs, repairs, storage health and a library's policy answer from the new tables, and the planner keeps copies apart. The same script failed on them before the deploy.
+- **Not looked at:** the tables on prod, and the keeper's own logs on either. On prod nobody signed in, so its new routes were only seen to refuse a request without a session. That the keeper runs without errors there is not shown.
+- Not possible yet: anything with a photo that is stored, for want of a storage connection.
 
 ## Open for the owner
 - **Real accounts.** Stage has no storage connection, so none of this has run against a real provider. With two connections there: add photos, mark a third connection as backup, and see storage health count no photo short and each photo show one more copy.

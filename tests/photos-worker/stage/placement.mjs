@@ -74,6 +74,8 @@ const groups = {
   async library() {
     const lib = (await expect(200, "GET", "/photos/tenants/current", undefined, (d) => d.libraries.length > 0)).libraries[0];
     await expect(200, "PATCH", `/photos/libraries/${lib.id}`, { name: lib.name }, (d) => d.name === lib.name && d.policyId === lib.policyId);
+    // The policy it follows already: nothing changes. The keeper is asked to look at the workspace's photos; what it does is not seen here.
+    await expect(200, "PATCH", `/photos/libraries/${lib.id}`, { policyId: lib.policyId }, (d) => d.policyId === lib.policyId);
     await expect([400, "validation_failed"], "PATCH", `/photos/libraries/${lib.id}`, { policyId: ghost("plc") });
     await expect([404, "not_found"], "PATCH", `/photos/libraries/${ghost("lib")}`, { name: "x" });
   },
