@@ -42,7 +42,7 @@ describe("an import in words", () => {
 
   it("promises before undoing that a folder's files stay", () => {
     expect(undoText(one({ counts: { ...counts, added: 1 } }))).toMatch(/^1 photo goes to the trash.*files stay in their folder/);
-    expect(undoText(one({ kind: "immich", counts: { ...counts, added: 2 } }))).toMatch(/^2 photos go.*Nothing changes where they came from/);
+    expect(undoText(one({ kind: "immich", counts: { ...counts, added: 2 } }))).toMatch(/^2 photos go.*Nothing changes where they came from.*Albums and tags it made stay, without these photos/);
   });
 
   it("lists what went wrong first, and leaves out empty lists", () => {
