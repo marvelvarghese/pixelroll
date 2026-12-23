@@ -82,7 +82,7 @@ export function EnableEndpointDialog({
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+              <ShieldCheck className="h-4 w-4 text-success-text" />
               Re-enable webhook endpoint
             </DialogTitle>
             <DialogDescription>

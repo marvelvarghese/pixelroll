@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-3
+  title: "The landing page"
+spec:
+  goal: "A visitor learns what PixelRoll does and can sign up."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "The page comes whole from the server and can be read with script switched off."
+    - "Somebody who is signed in goes on into the app and sees nothing of it."
+    - "Each claim on it is in the table of design.md §3.2, and nothing that is listed there as not said is on it."
+    - "It says that one storage means one copy."
+    - "The AGPL notice, the source link and the line about Immich are on it."
+  gates:
+    - "The owner has confirmed which services may be named (risk PXD-B)."

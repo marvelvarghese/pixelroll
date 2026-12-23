@@ -282,6 +282,7 @@ function DropZone({ text, onFiles }: { /** Says where they go. */ text: string; 
   );
 }
 
+const why = (i: UploadItem) => uploadErrorMessage(i.code, i.maxBytes);
 const MARK: Record<UploadItem["state"], { icon: typeof Clock; tone: string; text: string }> = {
   waiting: { icon: Clock, tone: "text-muted-foreground", text: "Waiting" },
   reading: { icon: Loader2, tone: "text-primary motion-safe:animate-spin", text: "Getting it ready" },
@@ -380,7 +381,7 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
       )}
       {t.by.failed > 0 && !busy && (
         <div className="flex items-center gap-3 border-t px-4 py-3 text-sm">
-          <p className="flex-1">{uploadErrorMessage(items.find((i) => i.state === "failed")!.code)}</p>
+          <p className="flex-1">{why(items.find((i) => i.state === "failed")!)}</p>
           <Button variant="outline" size="sm" onClick={() => {
               const unsaid = items.find((i) => i.state === "failed" && i.code === "plain_unsaid");
               if (unsaid) setPlain(unsaid.target);
@@ -399,7 +400,7 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
                 <Icon className={cn("h-4 w-4 shrink-0", tone)} aria-hidden />
                 <div className="min-w-0 flex-1">
                   <p className="truncate">{i.file.name}</p>
-                  <p className="text-xs text-muted-foreground">{i.state === "failed" ? uploadErrorMessage(i.code) : i.state === "sending" && i.bytes > 0 ? `${formatBytes(i.bytes)} of ${formatBytes(i.file.size)}` : i.state === "reading" && i.bytes > 0 ? `${text}, ${Math.floor((100 * i.bytes) / i.file.size)}%` : text}</p>
+                  <p className="text-xs text-muted-foreground">{i.state === "failed" ? why(i) : i.state === "sending" && i.bytes > 0 ? `${formatBytes(i.bytes)} of ${formatBytes(i.file.size)}` : i.state === "reading" && i.bytes > 0 ? `${text}, ${Math.floor((100 * i.bytes) / i.file.size)}%` : text}</p>
                 </div>
                 {!isOver(i) && (
                   <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`Cancel ${i.file.name}`} onClick={() => queue.cancel((x) => x.id === i.id)}>

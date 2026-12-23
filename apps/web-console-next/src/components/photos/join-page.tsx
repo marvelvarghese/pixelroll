@@ -3,11 +3,9 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link2Off, Users } from "lucide-react";
 import type { PreviewInvitationResponse } from "@saas/contracts/membership";
+import { ArriveFrame, ArriveTitle } from "@/components/account/arrive-frame";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { wrap } from "@/lib/api";
@@ -37,9 +35,9 @@ export function JoinPage() {
     return () => window.removeEventListener("hashchange", read);
   }, []);
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-10">
+    <ArriveFrame>
       {invitation === undefined ? <Skeleton className="h-64" /> : invitation === null ? <NoInvitation /> : token ? <Invited invitation={invitation} /> : <SignInFirst />}
-    </main>
+    </ArriveFrame>
   );
 }
 
@@ -62,27 +60,27 @@ function NotNow({ disabled = false }: { disabled?: boolean }) {
 function NoInvitation() {
   const drop = useDrop();
   return (
-    <>
-      <h1 className="sr-only">Invitation</h1>
-      <EmptyState icon={Link2Off} title="This invitation does not work" description="It may have been used, cancelled, or be more than 7 days old, or it was made for another e-mail address. Ask whoever sent it for a new one." primaryAction={{ label: "Go to PixelRoll", onClick: drop }} />
-    </>
+    <div className="space-y-5">
+      <ArriveTitle title="This invitation does not work">It may have been used, cancelled, or be more than 7 days old, or it was made for another e-mail address. Ask whoever sent it for a new one.</ArriveTitle>
+      <Button size="lg" onClick={drop}>
+        Go to PixelRoll
+      </Button>
+    </div>
   );
 }
 
 function SignInFirst() {
   const router = useRouter();
   return (
-    <Card>
-      <CardContent className="space-y-4 pt-6 text-center">
-        <Users className="mx-auto h-8 w-8 text-primary" aria-hidden />
-        <h1 className="text-xl font-semibold tracking-tight">You have been invited</h1>
-        <p className="text-sm text-muted-foreground">Sign in to see who is waiting for you. If you are new here, that makes your account.</p>
+    <div className="space-y-5">
+      <ArriveTitle title="You have been invited">Sign in to see who is waiting for you. If you are new here, that makes your account.</ArriveTitle>
+      <div className="space-y-2">
         <Button className="h-11 w-full" onClick={() => router.push("/login")}>
           Sign in or sign up
         </Button>
         <NotNow />
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -124,7 +122,7 @@ function Invited({ invitation }: { invitation: Invitation }) {
       <div className="space-y-4">
         <NoInvitation />
         {me.data && (
-          <p className="text-center text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             You are signed in as {me.data.email}.{" "}
             <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={other}>
               Use another account
@@ -145,17 +143,14 @@ function Invited({ invitation }: { invitation: Invitation }) {
   const { organization, role, alreadyMember } = found;
   const nameless = me.data !== null && !me.data.displayName?.trim();
   return (
-    <Card>
-      <CardContent className="space-y-5 pt-6">
-        <div className="space-y-2 text-center">
-          <Users className="mx-auto h-8 w-8 text-primary" aria-hidden />
-          <h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">{alreadyMember ? `You are in ${organization.name} already` : `Join ${organization.name}`}</h1>
+    <div className="space-y-6">
+        <ArriveTitle title={alreadyMember ? `You are in ${organization.name} already` : `Join ${organization.name}`}>
           {!alreadyMember && (
-            <p className="text-sm text-muted-foreground">
+            <>
               As {PERSON_ROLE[roleFrom(role)].label.toLowerCase()}. {PERSON_ROLE[roleFrom(role)].help}
-            </p>
+            </>
           )}
-        </div>
+        </ArriveTitle>
         {alreadyMember ? (
           <Button className="h-11 w-full" onClick={() => void enter(organization.slug)}>
             Go to {organization.name}
@@ -180,13 +175,13 @@ function Invited({ invitation }: { invitation: Invitation }) {
               })();
             }}
           >
-            <ul className="space-y-2 rounded-md bg-muted/50 px-4 py-3 text-sm">
-              <li>You get a place for your own photos there, on that workspace&apos;s storage.</li>
-              <li>Joining shows nobody your photos, and shows you nobody else&apos;s. That takes sharing.</li>
-              <li>Your own workspace stays as it is.</li>
+            <ul className="divide-y border-y text-sm [&>li]:py-3">
+              <li>A place for your own photos</li>
+              <li>Nobody sees them until you share</li>
+              <li>Your own workspace stays</li>
             </ul>
             {nameless && (
-              <Field id="join-name" label="Your name" hint="So that the others know who you are. They do not see your e-mail address.">
+              <Field id="join-name" label="Your name" hint="The others see this.">
                 {(p) => <Input {...p} value={name} maxLength={100} autoComplete="name" onChange={(e) => setName(e.target.value)} />}
               </Field>
             )}
@@ -197,13 +192,12 @@ function Invited({ invitation }: { invitation: Invitation }) {
             <NotNow disabled={busy} />
           </form>
         )}
-        <p className="text-center text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Signed in as {me.data?.email ?? "…"}.{" "}
           <button type="button" className="min-h-6 underline underline-offset-2 hover:text-foreground" onClick={other}>
             Use another account
           </button>
         </p>
-      </CardContent>
-    </Card>
+    </div>
   );
 }

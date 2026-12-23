@@ -28,6 +28,8 @@ export interface UploadItem {
   asset?: PhotoAsset;
   /** Why it failed: an API code. */
   code?: string;
+  /** The largest file its storage takes, where that is why. */
+  maxBytes?: number;
 }
 
 export interface Sent {
@@ -127,7 +129,8 @@ export class UploadQueue {
     } catch (e) {
       if (!stop.signal.aborted || this.list.find((x) => x.id === i.id)?.asset) {
         failed = (e as { code?: string }).code ?? "network_error";
-        this.set(i.id, { state: "failed", code: failed });
+        const most = (e as { details?: { maxBytes?: unknown } }).details?.maxBytes;
+        this.set(i.id, { state: "failed", code: failed, ...(typeof most === "number" ? { maxBytes: most } : {}) });
       }
     } finally {
       // Tried again before this one had stopped: the other has the handle now.
@@ -172,6 +175,7 @@ export class UploadQueue {
       if (i.state !== "failed" || !which(i)) return i;
       const again: UploadItem = { ...i, state: "waiting", bytes: 0 };
       delete again.code;
+      delete again.maxBytes;
       return again;
     });
     this.changed();

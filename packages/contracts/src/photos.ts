@@ -347,6 +347,8 @@ export interface StorageProviderPreset {
   region: string;
   variables: { key: string; label: string; placeholder: string }[];
   notes: string;
+  /** The largest file it takes from PixelRoll. Only where that is low enough to matter to somebody with videos. */
+  maxFileBytes?: number;
 }
 
 /** GET …/storage/providers */
@@ -359,9 +361,25 @@ export interface StorageProviderManifest {
   capabilities: StorageProviderCapabilities;
   presets: StorageProviderPreset[];
   /** What an oauth connect can ask for; the first is the default. Empty for keys. */
-  access: { id: string; label: string; notes: string }[];
+  access: { id: string; label: string; notes: string; available?: boolean }[];
   notes: string;
+  /** As in a preset, for a provider without any. */
+  maxFileBytes?: number;
+  /**
+   * Whether an oauth provider can be signed in to here: false until this
+   * deployment's owner has registered an app with it. An `access` entry says it
+   * for itself, as some providers want an app for each. Left out when it is not
+   * known, and for providers that need no app; then the sign-in itself tells.
+   */
+  available?: boolean;
 }
+
+/**
+ * POST /v1/internal/storage-oauth/available on integrations-worker: for each
+ * oauth provider the access levels that can be signed in to. Which setting is
+ * missing is not said.
+ */
+export type OAuthAvailability = Record<string, string[]>;
 
 export interface PhotoAsset {
   id: string;

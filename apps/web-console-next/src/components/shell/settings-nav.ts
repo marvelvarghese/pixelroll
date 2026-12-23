@@ -2,11 +2,11 @@
  * Pure navigation model for the organization Settings surface.
  *
  * Dependency-free (no React, no icons) so the group/link composition is
- * unit-testable and shared by the settings layout's secondary nav rail (desktop)
- * and its horizontal pill bar (mobile). Icon resolution happens in the renderer.
+ * unit-testable; `settingsPlaces` in nav-items.ts puts it on the page of
+ * settings, after what keeps the photos. Icon resolution happens in the renderer.
  *
- * Settings is the dedicated "organization administration" surface: the primary
- * sidebar stays product-focused (Projects, Usage), while everything that
+ * Settings is the dedicated "organization administration" surface: the menu
+ * stays product-focused, while everything that
  * configures the org — identity, people, billing, and developer integrations —
  * lives here behind `/orgs/[slug]/settings/*`.
  */
@@ -26,6 +26,12 @@ const SOLO_SUPPRESSED_PATHS = [
   "/audit",
 ];
 
+/** Whether an address under `orgBase` is one the API edge refuses in Solo. */
+export const soloSuppressed = (to: string, orgBase: string): boolean => {
+  const path = to.split("?")[0]!;
+  return path === `${orgBase}/usage` || SOLO_SUPPRESSED_PATHS.some((p) => path === `${orgBase}/settings${p}`);
+};
+
 export interface SettingsNavLink {
   href: string;
   label: string;
@@ -33,11 +39,6 @@ export interface SettingsNavLink {
   icon: string;
   /** short helper copy shown under the label in the rail. */
   description: string;
-  /**
-   * When true the link is active only on an exact pathname match. Used for the
-   * Settings index (General) so it doesn't stay highlighted on every child page.
-   */
-  exact?: boolean;
 }
 
 export interface SettingsNavGroup {
@@ -60,11 +61,10 @@ export function buildSettingsNav(orgSlug: string, soloMode: boolean = SOLO_MODE)
       label: "Organization",
       links: [
         {
-          href: base,
+          href: `${base}/general`,
           label: "General",
           icon: "Building2",
           description: "Name, slug, and identifiers",
-          exact: true,
         },
         {
           href: `${base}/members`,
@@ -152,18 +152,7 @@ export function buildSettingsNav(orgSlug: string, soloMode: boolean = SOLO_MODE)
     .filter((g) => g.links.length > 0);
 }
 
-/** Flatten the grouped nav into an ordered link list (used by the mobile bar). */
+/** Flatten the grouped nav into an ordered link list (for the page of settings). */
 export function flattenSettingsNav(groups: SettingsNavGroup[]): SettingsNavLink[] {
   return groups.flatMap((g) => g.links);
-}
-
-/**
- * Resolve the active settings link for a pathname. The General (index) link
- * matches exactly; every other link matches when the path is the href or a
- * child of it (so `/settings/webhooks/ep_123` keeps Webhooks active).
- */
-export function isSettingsLinkActive(link: SettingsNavLink, pathname: string | null): boolean {
-  if (!pathname) return false;
-  if (link.exact) return pathname === link.href;
-  return pathname === link.href || pathname.startsWith(`${link.href}/`);
 }

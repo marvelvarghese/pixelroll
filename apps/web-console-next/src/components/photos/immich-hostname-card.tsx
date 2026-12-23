@@ -17,7 +17,7 @@ export function ImmichHostnameCard({ hostname, busy, onAdd, onCheck, onRemove }:
         <CardTitle className="flex flex-wrap items-center gap-2">
           Your own domain {hostname && <Badge variant={hostname.state === "active" ? "success" : "secondary"}>{hostname.state === "active" ? "Working" : "Waiting"}</Badge>}
         </CardTitle>
-        <CardDescription>{hostname ? hostname.hostname : "Use an address of yours, such as photos.your-domain.com. The address above keeps working."}</CardDescription>
+        <CardDescription>{hostname ? hostname.hostname : "Such as photos.your-domain.com"}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {!hostname && (

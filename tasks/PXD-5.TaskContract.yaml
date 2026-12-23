@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-5
+  title: "Sign-up and sign-in"
+spec:
+  goal: "A new person and a returning one each know what to do."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "Signing up and signing in have their own words and address, and lead to each other."
+    - "The API calls are the same as before, OAuth and invitations included, and tests show it."
+    - "What goes wrong is said beside the field; a code can be sent again and the address changed."
+    - "The token tab and the choice of API are not in prod."
+  gates: []

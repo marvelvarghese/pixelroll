@@ -2,9 +2,11 @@
 
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowLeft, ChevronLeft, ChevronRight, Clock, Download, Images, Link2Off, Lock, Play, Upload } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, Images, Play, Upload } from "lucide-react";
 import type { PhotoAsset, SharedAsset, SharedPart, SharedView } from "@saas/contracts/photos";
 import { PixelRoll } from "@saas/sdk";
+import { ArriveFrame, ArriveTitle } from "@/components/account/arrive-frame";
+import { SourceFooter } from "@/components/shell/source-footer";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
@@ -17,7 +19,7 @@ import { Field, Notice } from "./page-parts";
 import { PhotoGrid, useSource } from "./photo-grid";
 import { PhotoImage, PicturesFrom, pictureOf } from "./photo-image";
 import { ListSource } from "./photo-source";
-import { formatBytes, UPLOAD_TYPES } from "./photos";
+import { formatBytes, MOST_WHOLE, UPLOAD_TYPES } from "./photos";
 import { keyFrom } from "./sharing";
 import { plural } from "./storage";
 
@@ -40,25 +42,28 @@ export function SharedPage() {
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
-  return (
-    <div className="mx-auto min-h-dvh w-full max-w-7xl px-4 py-6 md:px-8">
-      <main>{key === undefined ? <Waiting /> : key === null ? <Gone /> : <Shared key={key} linkKey={key} />}</main>
-      <footer className="mt-12 text-center text-xs text-muted-foreground">Shared with PixelRoll</footer>
-    </div>
-  );
+  return key === undefined ? <Waiting /> : key === null ? <Gone /> : <Shared key={key} linkKey={key} />;
 }
 
-const Waiting = () => (
-  <div role="status" aria-label="Loading" className="space-y-4">
-    <Skeleton className="h-8 w-64" />
-    <Skeleton className="h-72 w-full" />
+const Page = ({ children }: { children: React.ReactNode }) => (
+  <div className="mx-auto flex min-h-dvh w-full max-w-7xl flex-col px-4 py-6 md:px-8">
+    <main className="flex-1">{children}</main>
+    <SourceFooter className="mt-12" note="Shared with PixelRoll" />
   </div>
 );
+
+const Waiting = () => (
+  <Page>
+    <div role="status" aria-label="Loading" className="space-y-4">
+      <Skeleton className="h-8 w-64" />
+      <Skeleton className="h-72 w-full" />
+    </div>
+  </Page>
+);
 const Gone = () => (
-  <>
-    <h1 className="sr-only">Shared photos</h1>
-    <EmptyState icon={Link2Off} title="This link does not work" description="It may have been deleted, or part of it is missing. Ask whoever sent it for a new one." />
-  </>
+  <ArriveFrame>
+    <ArriveTitle title="This link does not work">It may have been deleted, or part of it is missing. Ask whoever sent it for a new one.</ArriveTitle>
+  </ArriveFrame>
 );
 
 function Shared({ linkKey }: { linkKey: string }) {
@@ -77,35 +82,36 @@ function Shared({ linkKey }: { linkKey: string }) {
   if (s.at === "gone") return <Gone />;
   if (s.at === "expired") {
     return (
-      <>
-        <h1 className="sr-only">Shared photos</h1>
-        <EmptyState icon={Clock} title="This link has expired" description="Ask whoever sent it for a new one." />
-      </>
+      <ArriveFrame>
+        <ArriveTitle title="This link has expired">Ask whoever sent it for a new one.</ArriveTitle>
+      </ArriveFrame>
     );
   }
   if (s.at === "failed") {
     return (
-      <>
+      <ArriveFrame>
         <h1 className="sr-only">Shared photos</h1>
         <Notice tone="error" title="Could not open the link" action={<Button variant="outline" size="sm" onClick={() => void open()}>Try again</Button>}>
           Check your connection and try again.
         </Notice>
-      </>
+      </ArriveFrame>
     );
   }
   if (s.at === "password") {
     return (
-      <Password
+      <ArriveFrame>
+        <Password
         wrong={s.wrong}
         onTry={async (password) => {
           const r = await wrap(() => api.sharedLinks.unlock(linkKey, password));
           if (r.ok) return open(r.data.pass);
           setS({ at: "password", wrong: r.error.code === "share_password_wrong" ? "That is not the password." : r.error.code === "rate_limited" ? "Too many tries. Wait a while and try again." : "That did not work. Try again." });
         }}
-      />
+        />
+      </ArriveFrame>
     );
   }
-  return <Opened linkKey={linkKey} view={s.view} pass={s.pass} onAgain={() => void open(s.pass)} onLocked={() => setS({ at: "password", wrong: null })} />;
+  return <Page><Opened linkKey={linkKey} view={s.view} pass={s.pass} onAgain={() => void open(s.pass)} onLocked={() => setS({ at: "password", wrong: null })} /></Page>;
 }
 
 function Password({ wrong, onTry }: { wrong: string | null; onTry: (password: string) => Promise<void> }) {
@@ -114,7 +120,7 @@ function Password({ wrong, onTry }: { wrong: string | null; onTry: (password: st
   return (
     <form
       noValidate
-      className="mx-auto mt-[12vh] max-w-sm space-y-5 rounded-xl border bg-card p-6"
+      className="space-y-5"
       onSubmit={(e) => {
         e.preventDefault();
         if (!text) return;
@@ -122,11 +128,7 @@ function Password({ wrong, onTry }: { wrong: string | null; onTry: (password: st
         void onTry(text).finally(() => setBusy(false));
       }}
     >
-      <div className="space-y-2">
-        <Lock className="h-5 w-5 text-primary" aria-hidden />
-        <h1 className="text-lg font-semibold">These photos have a password</h1>
-        <p className="text-sm text-muted-foreground">Whoever sent you the link knows it.</p>
-      </div>
+      <ArriveTitle title="These photos have a password">Whoever sent you the link knows it.</ArriveTitle>
       <Field id="share-password" label="Password" error={wrong ?? undefined}>
         {(p) => <Input {...p} type="password" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} />}
       </Field>
@@ -135,7 +137,7 @@ function Password({ wrong, onTry }: { wrong: string | null; onTry: (password: st
           {wrong}
         </p>
       )}
-      <Button type="submit" className="w-full" loading={busy} disabled={!text}>
+      <Button type="submit" className="h-11 w-full" loading={busy} disabled={!text}>
         Open
       </Button>
     </form>
@@ -200,7 +202,7 @@ function Opened({ linkKey, view, pass, onAgain, onLocked }: { linkKey: string; v
     <PicturesFrom.Provider value={from}>
       <header className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1 basis-72">
-          <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{view.title ?? "Shared photos"}</h1>
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl [overflow-wrap:anywhere]">{view.title ?? "Shared photos"}</h1>
           {view.description && <p className="mt-1 max-w-2xl whitespace-pre-line text-sm [overflow-wrap:anywhere]">{view.description}</p>}
           <p className="mt-1 text-sm text-muted-foreground">{plural(view.assetCount, "photo")}</p>
         </div>
@@ -221,7 +223,7 @@ function Opened({ linkKey, view, pass, onAgain, onLocked }: { linkKey: string; v
       ) : source.status() === "error" ? (
         <Notice tone="error" title="Could not load the photos" action={<Button variant="outline" size="sm" onClick={() => source.retry()}>Try again</Button>} />
       ) : total === 0 ? (
-        <EmptyState icon={Images} title="No photos yet" description="They show up here when they are added." />
+        <EmptyState icon={Images} title="No photos yet" />
       ) : (
         <PhotoGrid ref={grid} orgId="" source={source} label="Shared photos" nameOf={wordsOf} onOpen={(a) => setOpenId(a.id)} />
       )}
@@ -404,7 +406,7 @@ function Original({ assetId, fileOf, hasPass, plain, name }: { assetId: string; 
 }
 
 const WHY: Record<string, string> = {
-  payload_too_large: "This file is too large.",
+  payload_too_large: "Over 95 MB, the most a link takes. Give it to whoever sent you this link.",
   unsupported_media_type: "This kind of file is not taken.",
   quota_exceeded: "This link has taken all the photos it can.",
   rate_limited: "Too many at once. Wait a moment.",
@@ -422,6 +424,11 @@ function Contribute({ linkKey, pass, onAdded }: { linkKey: string; pass: string 
     setOut(null);
     for (const [i, f] of files.entries()) {
       setAt(`Adding ${i + 1} of ${files.length}`);
+      // Not sent at all: it would be refused only once it had arrived.
+      if (f.size > MOST_WHOLE) {
+        now.failed.push({ name: f.name, why: WHY.payload_too_large! });
+        continue;
+      }
       const r = await wrap(() => api.sharedLinks.contribute(linkKey, f, { filename: f.name, takenAt: new Date(f.lastModified).toISOString(), ...(pass ? { pass } : {}) }));
       if (r.ok) now.added++;
       else {
@@ -482,7 +489,7 @@ function Large({ source, assetId, fileOf, plainOf, hasPass, download, onGo, onCl
     if (next) onGo(next.id);
   };
   const s = (a as ReturnType<typeof asPhoto>).shared;
-  const arrow = "absolute top-1/2 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const arrow = "absolute top-1/2 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-scrim text-scrim-foreground hover:bg-scrim-solid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const film = a.playback !== null ? "playback" : moving ? "motion" : null;
   return (
     <DialogPrimitive.Root open onOpenChange={(on) => !on && onClose()}>
@@ -536,7 +543,7 @@ function Large({ source, assetId, fileOf, plainOf, hasPass, download, onGo, onCl
             ) : (
               <p className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">{a.thumbnail === "pending" ? "The picture is getting ready." : "There is no picture of this file to show."}</p>
             )}
-            {(broken || (s.kind === "video" && a.playback === null)) && <p className="absolute inset-x-0 bottom-6 mx-auto w-fit rounded bg-black/75 px-3 py-2 text-sm text-white">This video cannot be played here.</p>}
+            {(broken || (s.kind === "video" && a.playback === null)) && <p className="absolute inset-x-0 bottom-6 mx-auto w-fit rounded bg-scrim px-3 py-2 text-sm text-scrim-foreground">This video cannot be played here.</p>}
             {before && (
               <button type="button" aria-label="Photo before" className={`${arrow} left-2`} onClick={() => go(before)}>
                 <ChevronLeft className="h-6 w-6" aria-hidden />

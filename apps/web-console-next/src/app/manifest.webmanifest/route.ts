@@ -9,15 +9,18 @@ export const dynamic = "force-dynamic";
 export function GET(): Response {
   const config = appConfig();
   const manifest = {
-    name: `${config.productName} Console`,
+    name: config.productName,
     short_name: config.productName,
-    description: "Control plane for your projects, environments, and entitlements.",
-    start_url: "/orgs",
+    description: config.productDescription,
+    start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#09090b",
-    theme_color: "#09090b",
-    orientation: "portrait-primary",
+    background_color: "#ffffff",
+    theme_color: "#00565f",
+    icons: [
+      { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
+      { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+    ],
   };
   return new Response(JSON.stringify(manifest, null, 2), {
     headers: { "content-type": "application/manifest+json; charset=utf-8" },

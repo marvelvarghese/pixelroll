@@ -25,6 +25,9 @@ export function copiesTone(c: PhotoAsset["copies"]): "ok" | "warn" | "bad" {
   return c.verified >= c.wanted ? "ok" : "warn";
 }
 
+/** A limit as people say it: 2 GB, not 2.0 GB. */
+export const limitBytes = (n: number): string => formatBytes(n).replace(".0 ", " ");
+
 export function formatBytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return "—";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -364,20 +367,25 @@ export function photosErrorMessage(code: string | undefined, fallback: string): 
     case "unsupported_media_type":
       return "That file type isn't supported yet.";
     case "payload_too_large":
-      return "This file is too large to upload in one go.";
+      return "This is over 4 GB, too large for one download. Open the photo or video and download it by itself.";
     default:
       return fallback;
   }
 }
 
-/** Why a file did not get into a library. */
-export function uploadErrorMessage(code: string | undefined): string {
+/** The most the API takes in one request. */
+export const MOST_WHOLE = 95 * 1024 * 1024;
+
+/** Why a file did not get into a library. `maxBytes`: the largest that the storage takes, where it said so. */
+export function uploadErrorMessage(code: string | undefined, maxBytes?: number): string {
   switch (code) {
+    case "payload_too_large":
+      return "This file is over 95 MB and has to go in parts. Load the page again, then upload it once more.";
     case "forbidden":
     case "library_forbidden":
       return "You may not add photos to this library.";
     case "large_upload_unsupported":
-      return "Your storage takes no file this large from PixelRoll. Add other storage, or let that service's own app upload it.";
+      return `${maxBytes ? `Your storage takes files of up to ${limitBytes(maxBytes)} from PixelRoll` : "Your storage takes no file this large from PixelRoll"}. Add storage that takes larger ones, then try again.`;
     case "too_many_uploads":
       return "You have 50 uploads that are not finished. Finish or drop some first.";
     case "quota_exceeded":

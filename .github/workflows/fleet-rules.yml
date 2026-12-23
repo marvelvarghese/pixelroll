@@ -25,7 +25,7 @@ jobs:
   fleet-rules:
     name: Fleet rules (public Workers and binding edges)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       # The store ci.yml's lanes fill; restored here, never saved.
       npm_config_store_dir: /home/runner/.pnpm-store

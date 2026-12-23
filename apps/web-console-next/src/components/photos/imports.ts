@@ -1,16 +1,22 @@
 // Imports in words (PXM). No React, so tests/web-console-next can hold them to it.
 
 import type { PhotosLibrary } from "@saas/contracts/photos";
-import type { ImportItem, ImportItemReason, ImportItemState, ImportKind, ImportProblem, PhotoImport } from "@saas/contracts/photos-imports";
+import type { ImportSourceManifest, ImportItem, ImportItemReason, ImportItemState, ImportKind, ImportProblem, PhotoImport } from "@saas/contracts/photos-imports";
 import { plural } from "./storage";
 
 /** What to choose from, the most common first. */
 export const IMPORT_KINDS: { value: ImportKind; label: string; help: string }[] = [
-  { value: "takeout", label: "Google Takeout", help: "Everything from Google Photos, with albums, dates and places, from the ZIP files Google makes for you." },
-  { value: "picker", label: "Choose from Google Photos", help: "Sign in and choose up to 2,000 photos and videos at a time." },
-  { value: "immich", label: "Another Immich server", help: "Photos, albums, favourites and archive. Nothing on that server is changed." },
-  { value: "folder", label: "A folder on your storage", help: "Photos stay in the folder and are shown from there. PixelRoll never moves, changes or deletes them." },
+  { value: "takeout", label: "Google Takeout", help: "Everything, with albums, dates and places." },
+  { value: "picker", label: "Choose from Google Photos", help: "Up to 2,000 at a time." },
+  { value: "immich", label: "Another Immich server", help: "Nothing on that server is changed." },
+  { value: "folder", label: "A folder on your storage", help: "Shown from there. Nothing is moved or changed." },
 ];
+
+/** The same with what the server says cannot be used here yet, below the rest. Knowing nothing takes nothing away. */
+export function importChoices(sources: Pick<ImportSourceManifest, "kind" | "available">[] | null): { value: ImportKind; label: string; help: string; disabled?: boolean }[] {
+  const off = new Set(sources?.filter((s) => s.available === false).map((s) => s.kind));
+  return [...IMPORT_KINDS.filter((k) => !off.has(k.value)), ...IMPORT_KINDS.filter((k) => off.has(k.value)).map((k) => ({ ...k, help: "Not available yet", disabled: true }))];
+}
 
 /** Where an import takes its photos from, as a title. */
 export function importName(i: Pick<PhotoImport, "kind" | "source">, connection: (id: string) => string): string {
@@ -104,7 +110,7 @@ export const IMPORT_REASON: Record<ImportItemReason, string> = {
   source_unavailable: "Could not be fetched",
   scope_insufficient: "PixelRoll may not read it",
   storage_unavailable: "Your storage did not take it",
-  too_large: "Too large for your storage",
+  too_large: "Too large for your storage. Add storage that takes larger files",
   internal_error: "Something went wrong on our side",
 };
 

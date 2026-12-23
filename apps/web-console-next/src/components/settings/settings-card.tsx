@@ -38,7 +38,7 @@ export function SettingsCard({
   return (
     <section
       className={cn(
-        "overflow-hidden rounded-xl border bg-card shadow-sm",
+        "overflow-hidden rounded-xl border bg-card",
         danger && "border-destructive/40",
         className,
       )}
@@ -48,7 +48,7 @@ export function SettingsCard({
           <h2
             className={cn(
               "text-xl font-semibold tracking-tight",
-              danger && "text-destructive",
+              danger && "text-destructive-text",
             )}
           >
             {title}
@@ -69,7 +69,7 @@ export function SettingsCard({
             danger ? "border-destructive/30 bg-destructive/5" : "bg-muted/40",
           )}
         >
-          <div className="text-[13px] text-muted-foreground">{footerHint}</div>
+          <div className="text-sm text-muted-foreground">{footerHint}</div>
           {footerAction != null && (
             <div className="flex shrink-0 items-center justify-end gap-2">{footerAction}</div>
           )}

@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-11
+  title: "Services that cannot be signed in to yet say so"
+spec:
+  goal: "Nobody presses a sign-in that cannot work, and a service comes to life by itself once its app is registered."
+  affects:
+    - "packages/contracts/**"
+    - "apps/integrations-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/web-console-next/**"
+    - "tests/integrations-worker/**"
+    - "tests/photos-worker/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "integrations-worker answers, for each provider and access level, whether it can be signed in to, and never what is missing."
+    - "The list of storage services and that of import sources carry the answer in an optional field, and are whole without it when integrations-worker fails or is slow."
+    - "The console shows such a service as not available yet, below the others and without a link; a connection that exists is not touched."
+    - "Tested: no app registered, all, only Dropbox's app folder, integrations-worker failing and silent, and a connection whose app is gone."
+  gates: []

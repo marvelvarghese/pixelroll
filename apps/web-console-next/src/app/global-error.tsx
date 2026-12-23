@@ -26,49 +26,49 @@ export default function GlobalError({
           minHeight: "100vh",
           display: "grid",
           placeItems: "center",
-          background: "#09090b",
-          color: "#fafafa",
-          fontFamily: "Inter, system-ui, sans-serif",
+          background: "#ffffff",
+          color: "#04292d",
+          fontFamily: "system-ui, sans-serif",
           padding: "1rem",
         }}
       >
         <div style={{ maxWidth: 420, textAlign: "center" }}>
-          <h1 style={{ fontSize: 18, fontWeight: 600, margin: "0 0 8px" }}>Something went wrong</h1>
-          <p style={{ fontSize: 14, color: "#a1a1aa", margin: "0 0 16px" }}>
-            The console hit an unexpected error. Please retry.
+          <h1 style={{ fontSize: 26, fontWeight: 600, margin: "0 0 8px" }}>Something went wrong</h1>
+          <p style={{ fontSize: 16, color: "#43606a", margin: "0 0 16px" }}>
+            This page stopped working. Your photos are not affected.
           </p>
           <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
             <button
               type="button"
               onClick={() => reset()}
               style={{
-                height: 36,
+                height: 44,
                 padding: "0 16px",
-                borderRadius: 8,
-                border: "1px solid #27272a",
+                borderRadius: 999,
+                border: "1px solid #75898c",
                 background: "transparent",
-                color: "#fafafa",
-                fontSize: 14,
+                color: "#04292d",
+                fontSize: 16,
                 cursor: "pointer",
               }}
             >
               Try again
             </button>
             <a
-              href="/orgs"
+              href="/"
               style={{
-                height: 36,
+                height: 44,
                 display: "inline-flex",
                 alignItems: "center",
                 padding: "0 16px",
-                borderRadius: 8,
-                background: "#6d5efc",
+                borderRadius: 999,
+                background: "#00565f",
                 color: "#fff",
-                fontSize: 14,
+                fontSize: 16,
                 textDecoration: "none",
               }}
             >
-              Back to organizations
+              Go to the start
             </a>
           </div>
         </div>

@@ -29,6 +29,7 @@ It is for people who already pay for, or have free space on, several storage ser
    - [`pixelroll-placement`](../pixelroll-placement/) (PXP): policies, PoolLedger, strategies, scrub, repair, drain, Object Lock, erasure coding, encryption
    - [`pixelroll-photos-api`](../pixelroll-photos-api/) (PXA): the native photos API, change feed and asset pipeline
    - [`pixelroll-console`](../pixelroll-console/) (PXC): connections, pools, health, libraries, policies, and the photos web app
+   - [`pixelroll-redesign`](../pixelroll-redesign/) (PXD): the look, the landing page, sign-up and first steps, and home
    - [`pixelroll-large-uploads`](../pixelroll-large-uploads/) (PXU): direct, chunked and RUFH uploads, and the side door
    - [`pixelroll-ai-integrations`](../pixelroll-ai-integrations/) (PXI): capability routing, providers, vectors per model, re-index
    - [`pixelroll-import`](../pixelroll-import/) (PXM): Immich server, Takeout, Google Photos Picker, adopting folders

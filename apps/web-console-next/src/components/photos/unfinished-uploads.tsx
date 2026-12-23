@@ -51,7 +51,7 @@ export function UnfinishedUploads({ orgId }: { orgId: string }) {
   return (
     <section aria-label="Unfinished uploads" className="rounded-lg border px-4 py-3 text-sm">
       <h2 className="font-medium">{plural(left.length, "upload")} not finished</h2>
-      <p className="text-muted-foreground">Choose the same file again and it goes on from where it was. It may also be going on in another tab or device.</p>
+      <p className="text-muted-foreground">Choose the same file again to go on.</p>
       <ul className="mt-2 divide-y">
         {left.map((u) => (
           <li key={u.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">

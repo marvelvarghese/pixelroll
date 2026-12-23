@@ -18,15 +18,15 @@ export const PREFERENCE_CATEGORIES: Array<{
   label: string;
   description: string;
 }> = [
-  { key: "invitation", label: "Invitations", description: "Membership invites and acceptances." },
-  { key: "billing", label: "Billing", description: "Receipts, plan changes, and payment issues." },
+  { key: "invitation", label: "Invitations", description: "" },
+  { key: "billing", label: "Billing", description: "" },
   {
     key: "security",
     label: "Security",
-    description: "Sign-in codes and account alerts. Critical security email may still be delivered.",
+    description: "Critical ones are always sent.",
   },
-  { key: "support", label: "Support", description: "Replies to your support requests." },
-  { key: "product", label: "Product", description: "Feature announcements and product updates." },
+  { key: "support", label: "Support", description: "" },
+  { key: "product", label: "Product", description: "" },
 ];
 
 /** Resolve the effective on/off state per category from the stored rows. */

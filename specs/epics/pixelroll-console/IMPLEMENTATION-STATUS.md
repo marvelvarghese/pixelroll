@@ -10,7 +10,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXC-12 — People, invitations, going between workspaces | ⚠️ Shipped 2026-12-23, on stage and prod; removing somebody not seen there (below) | [#69](https://github.com/marvelvarghese/pixelroll/pull/69) |
 | PXC3 — Photos web app (PXC-7 to PXC-9) | ⚠️ Shipped 2026-12-23, on stage and prod; not seen with real photos | [#69](https://github.com/marvelvarghese/pixelroll/pull/69), [#70](https://github.com/marvelvarghese/pixelroll/pull/70) |
 | PXC4 — Accessibility and states (PXC-10, PXC-11) | ⚠️ Shipped 2026-12-23, on stage and prod; no screen reader was used | [#69](https://github.com/marvelvarghese/pixelroll/pull/69) |
-| PXC-13 — Locks, pieces and encrypted libraries (for PXP5) | Built; not yet on stage | |
+| PXC-13 — Locks, pieces and encrypted libraries (for PXP5) | ⚠️ Shipped 2026-12-23, on stage and prod. Making an encrypted library is off until people from outside have reviewed the encryption | [#72](https://github.com/marvelvarghese/pixelroll/pull/72) |
 
 ## As built
 - **Storage.** The page leads with how many photos are down to their last copy, the same number the API gives. Under it each connection, adding one by signing in or with keys, pools, repairs, scrubs and rebalancing. A connection's own page has its health, its settings, signing in again, emptying it and how far that is, removing it, and its trash. A second connection that may be the same place as another asks before it is added.
@@ -39,6 +39,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **On prod**, only what is there without signing in: the sign-in page, an invitation and a shared link that do not work and say so, and the API refusing whoever is not signed in.
 - **The sign-in page was drawn for the wrong environment first:** for a moment prod said "target: stage" and offered a field for a token. That was so before #69 too, and #70 mended it: prod's page names no other environment now, and neither page has an error.
 - **After #70 (main 6bdb3e4),** the 19 pages, Logout and invitations were gone through again, and `tests/photos-worker/stage/uploads.mjs` passed. A large file sent from a browser, and a camera folder, were not seen: both need a storage connection.
+- **After #72 (main eacb195),** on stage: the API makes no encrypted library, by either way, and the page for a new library does not speak of encryption (`people.mjs encryption`); 21 pages, Logout, invitations and `uploads.mjs` once more. On prod the switch was not looked at, as that needs signing in; no deploy sets it, and unset is off. Locks and pieces were not seen with a real bucket.
 
 ## Not verified
 - **A real bucket with Object Lock**, and pieces on six real services. Tried on servers in memory, with a lock of two days.

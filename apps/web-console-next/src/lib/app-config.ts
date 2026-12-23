@@ -43,8 +43,8 @@ const BUILD_DEPLOY_ENV: string | undefined =
 
 /** This tree's own identity: what a deploy with no runtime `vars` serves. */
 export const DEFAULT_APP_CONFIG: AppConfig = {
-  productName: "pixelroll",
-  productDescription: "Next-gen control plane for your projects, environments, and entitlements.",
+  productName: "PixelRoll",
+  productDescription: "Your photos, on storage that is yours, in more than one place and checked.",
   workersDevSubdomain: "cookpool",
   apiWorkerPrefix: "pixelroll-api-edge",
   storagePrefix: "pixelroll.next",

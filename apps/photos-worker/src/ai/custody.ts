@@ -2,6 +2,8 @@
 // (PXI-1), and that of a server photos are imported from (PXM-2).
 // A secret is held only while it is being used.
 
+import type { OAuthAvailability } from "@saas/contracts/photos";
+
 export class AiCustodyError extends Error {
   constructor(
     readonly status: number,
@@ -43,6 +45,25 @@ export const mintGoogleSignIn = async (f: Fetcher | undefined, orgId: string, re
 };
 export const GOOGLE_PHOTOS = "google-photos";
 export const startGoogleSignIn = (f: Fetcher | undefined, v: { orgId: string; actorId: string; returnTo: string }, requestId: string) => call<{ url: string }>(f, `/${GOOGLE_PHOTOS}/start`, v, requestId, "storage-oauth");
+
+/** The longest that the list of sources waits to hear whether Google Photos can be signed in to. */
+export const AVAILABLE_WAIT = { ms: 1500 };
+/** Whether Google Photos can be signed in to here; null when that cannot be found out, or not soon. */
+export async function googlePhotosAvailable(f: Fetcher | undefined, requestId: string): Promise<boolean | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const can = await Promise.race([
+      call<OAuthAvailability>(f, "/available", {}, requestId, "storage-oauth"),
+      new Promise<null>((r) => (timer = setTimeout(() => r(null), AVAILABLE_WAIT.ms))),
+    ]);
+    const levels = can && Object.hasOwn(can, GOOGLE_PHOTOS) ? can[GOOGLE_PHOTOS] : undefined;
+    return Array.isArray(levels) ? levels.length > 0 : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const IMPORTS = "import-credentials";
 export const storeImportKey = async (f: Fetcher | undefined, v: { orgId: string; actorId: string; provider: string; apiKey: string }, requestId: string) =>

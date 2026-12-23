@@ -3,7 +3,7 @@
 import * as React from "react";
 import type { StorageConnectionDetail, UpdateConnectionInput } from "@saas/contracts/photos";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -49,7 +49,7 @@ export function ConnectionSettingsCard({ connection, busy, onSave }: { connectio
           ))}
         </SelectContent>
       </Select>
-      <p className="text-xs text-muted-foreground">{help}</p>
+      {help && <p className="text-xs text-muted-foreground">{help}</p>}
     </div>
   );
 
@@ -57,7 +57,6 @@ export function ConnectionSettingsCard({ connection, busy, onSave }: { connectio
     <Card>
       <CardHeader>
         <CardTitle>Settings</CardTitle>
-        <CardDescription>What it is used for, and how much of it.</CardDescription>
       </CardHeader>
       <CardContent>
         <form className="space-y-4" onSubmit={(e) => void submit(e)}>
@@ -68,16 +67,14 @@ export function ConnectionSettingsCard({ connection, busy, onSave }: { connectio
           <div className="space-y-1">
             <Label htmlFor="set-cap">Space limit in GB</Label>
             <Input id="set-cap" inputMode="decimal" autoComplete="off" placeholder="No limit" value={form.capGb} onChange={(e) => setForm({ ...form, capGb: e.target.value })} />
-            <p className="text-xs text-muted-foreground">PixelRoll stops adding photos here once it has used this much.</p>
           </div>
           {choice("role", "Use as", ROLE_LABEL, ROLE_HELP[form.role])}
-          {choice("priority", "Priority", PRIORITIES, "Between connections with the same role, a higher one gets more of the photos.")}
-          {choice("mode", "PixelRoll may", MODE_LABEL, form.mode === "ro" || form.mode === "import" ? "No new photos are stored here." : "New photos can be stored here.")}
-          {choice("tier", "Kind of storage", TIER_LABEL, "How quickly files can be read back from it.")}
+          {choice("priority", "Priority", PRIORITIES, "")}
+          {choice("mode", "PixelRoll may", MODE_LABEL, form.mode === "ro" || form.mode === "import" ? "No new photos are stored here." : "")}
+          {choice("tier", "Kind of storage", TIER_LABEL, "")}
           <div className="space-y-1">
             <Label htmlFor="set-location">Where it is</Label>
             <Input id="set-location" autoComplete="off" maxLength={100} placeholder="Home, Frankfurt, …" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
-            <p className="text-xs text-muted-foreground">For your own overview, and for policies that keep copies in different places.</p>
           </div>
           {wrong && <Notice tone="error">{wrong}</Notice>}
           <Button type="submit" disabled={busy || unchanged}>

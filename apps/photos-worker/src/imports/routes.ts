@@ -1,7 +1,7 @@
 import type { ImportCounts, ImportItem, ImportItemState, ImportKind, ImportSourceManifest, PhotoImport } from "@saas/contracts/photos-imports";
 import { controlScope, encryptedOf, importCounts, newId } from "@saas/photos-db";
 import { orgRole } from "../access.js";
-import { AiCustodyError, eraseImportKey, mintGoogleSignIn, startGoogleSignIn, storeImportKey } from "../ai/custody.js";
+import { AiCustodyError, eraseImportKey, googlePhotosAvailable, mintGoogleSignIn, startGoogleSignIn, storeImportKey } from "../ai/custody.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse } from "../http.js";
 import { bodyOf, inScope, iso, open, openLibrary, pageResponse, type Opened } from "../open.js";
@@ -96,7 +96,9 @@ function sourceWire(r: ImportRow): PhotoImport["source"] {
 
 export async function handleImportSources(env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
   const o = await open(env, org, actorId, requestId);
-  return o instanceof Response ? o : successResponse(SOURCES, requestId);
+  if (o instanceof Response) return o;
+  const picker = await googlePhotosAvailable(env.INTEGRATIONS_WORKER, requestId);
+  return successResponse(picker === null ? SOURCES : SOURCES.map((s) => (s.kind === "picker" ? { ...s, available: picker } : s)), requestId);
 }
 
 export async function handleImportConnect(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {

@@ -24,13 +24,13 @@ export function MemoriesStrip({ orgId, memories, onOpen }: { orgId: string; memo
   if (memories.length === 0) return null;
   return (
     <section aria-label="On this day" className="space-y-2">
-      <h2 className="text-sm font-semibold">On this day</h2>
-      <ul className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
+      <h2 className="text-xl font-semibold tracking-tight">On this day</h2>
+      <ul className="-mx-4 flex gap-[var(--wall)] overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
         {memories.map((m) => (
           <li key={m.day} className="shrink-0">
-            <button type="button" onClick={() => onOpen(m)} className="relative block h-36 w-28 overflow-hidden rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:h-44 sm:w-36">
+            <button type="button" onClick={() => onOpen(m)} className="relative block h-40 w-32 overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:h-52 sm:w-44">
               <PhotoImage orgId={orgId} assetId={m.assets[0]!.id} version={pictureOf(m.assets[0]!)} alt="" className="h-full w-full" />
-              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/60 to-transparent p-2.5 pt-8 text-white">
+              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-scrim-solid/90 via-scrim-solid/60 to-transparent p-2.5 pt-8 text-scrim-foreground">
                 <span className="block text-sm font-semibold">{yearsAgo(m.day)}</span>
                 <span className="block text-xs">{plural(m.assets.length, "photo")}</span>
               </span>

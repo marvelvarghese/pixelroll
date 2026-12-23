@@ -53,7 +53,7 @@ export function ArchiveMenu({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem
-            className="text-destructive"
+            className="text-destructive-text"
             onSelect={(e) => {
               e.preventDefault();
               setOpen(true);

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { wrap } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import { Notice } from "./page-parts";
+import { More, Notice } from "./page-parts";
 import { allPieces } from "./photo-rules";
 import { formatBytes, photosErrorMessage } from "./photos";
 import { saveBlob } from "./save-file";
@@ -79,10 +79,18 @@ export function LibraryDownload({ orgId, library }: { orgId: string; library: Ph
     <Card id="download" className="scroll-mt-20">
       <CardHeader>
         <CardTitle>Download everything</CardTitle>
-        <CardDescription>The original files of this library, archived and locked photos too, as ZIP files. What is in the trash is left out.{library.encryption && " They come encrypted. The script decrypt-photos.mjs, which is part of PixelRoll’s source, opens them with your recovery key. A photo you download from the timeline is opened for you."}</CardDescription>
+        <CardDescription>The originals as ZIP files, archived and locked photos too. Not the trash.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         {problem && <Notice tone="error">{problem}</Notice>}
+        {library.encryption && (
+          <>
+            <p>The files are encrypted. You need your recovery key to open them.</p>
+            <More>
+              <p>They come encrypted. The script decrypt-photos.mjs, which is part of PixelRoll’s source, opens them with your recovery key. A photo you download from the timeline is opened for you.</p>
+            </More>
+          </>
+        )}
         {archives === null ? (
           <Button variant="outline" loading={busy === "plan"} onClick={() => void plan()}>
             {busy !== "plan" && <Download aria-hidden />} {busy === "plan" ? `Looking through ${plural(found, "photo")}` : "Prepare the files"}

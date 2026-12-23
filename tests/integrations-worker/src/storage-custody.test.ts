@@ -12,6 +12,7 @@ import {
   validateS3,
   validateWebDav,
 } from "@integrations-worker/storage-custody";
+import { route } from "@integrations-worker/router";
 import type { Env } from "@integrations-worker/env";
 
 // The custody migration on real SQLite (node:sqlite), behind a small D1 shim.
@@ -443,5 +444,38 @@ describe("Azure Blob custody", () => {
     const res = await handleStoreCredential(post({ orgId: ORG, actorId: "u", provider: "azure-blob", credentials: bad }), env(platformDb().d1), "r");
     const { error } = (await res.json()) as { error: { details: { fields: Record<string, unknown> } } };
     expect([res.status, Object.keys(error.details.fields).sort()]).toEqual([400, ["account", "accountKey", "container", "url"]]);
+  });
+});
+
+describe("which providers can be signed in to", () => {
+  const base = { PUBLIC_API_URL: "https://api.test", CONSOLE_URL: "https://console.test" };
+  const all = Object.fromEntries(["GOOGLE_DRIVE", "GOOGLE_PHOTOS", "DROPBOX", "DROPBOX_FULL", "ONEDRIVE", "BOX", "PCLOUD"].flatMap((p) => [[`${p}_CLIENT_ID`, `id-of-${p}`], [`${p}_CLIENT_SECRET`, `secret-of-${p}`]]));
+  const none = { "google-drive": [], dropbox: [], onedrive: [], box: [], pcloud: [], "google-photos": [] };
+  const both = ["app", "full"];
+  const ask = async (over: Record<string, unknown>) => {
+    const res = await route(new Request("https://i.internal/v1/internal/storage-oauth/available", { method: "POST", body: "{}" }), env(platformDb().d1, over));
+    expect(res.status).toBe(200);
+    return res.text();
+  };
+  const can = async (over: Record<string, unknown>) => (JSON.parse(await ask(over)) as { data: Record<string, string[]> }).data;
+
+  it("none, where no app is registered", async () => {
+    expect(await can(base)).toEqual(none);
+  });
+  it("all, where every app is, without a word of the apps themselves", async () => {
+    const text = await ask({ ...base, ...all });
+    expect((JSON.parse(text) as { data: unknown }).data).toEqual({ "google-drive": both, dropbox: both, onedrive: both, box: both, pcloud: both, "google-photos": ["pick"] });
+    expect(text).not.toMatch(/id-of|secret-of|CLIENT/);
+  });
+  it("one level of Dropbox, where only that app is registered", async () => {
+    expect((await can({ ...base, DROPBOX_CLIENT_ID: "a", DROPBOX_CLIENT_SECRET: "b" })).dropbox).toEqual(["app"]);
+    expect((await can({ ...base, DROPBOX_FULL_CLIENT_ID: "a", DROPBOX_FULL_CLIENT_SECRET: "b" })).dropbox).toEqual(["full"]);
+  });
+  it("none with half of a registration, or without what the way out and back needs", async () => {
+    expect(await can({ ...base, BOX_CLIENT_ID: "a" })).toEqual(none);
+    for (const missing of ["PUBLIC_API_URL", "CONSOLE_URL", "STORAGE_CREDENTIALS_KEY"]) expect(await can({ ...base, ...all, [missing]: undefined })).toEqual(none);
+  });
+  it("is asked with POST", async () => {
+    expect((await route(new Request("https://i.internal/v1/internal/storage-oauth/available"), env(platformDb().d1, base))).status).toBe(405);
   });
 });

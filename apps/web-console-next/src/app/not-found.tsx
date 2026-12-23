@@ -1,41 +1,18 @@
-import Link from "next/link";
-import { Compass } from "lucide-react";
+import { Wordmark } from "@/components/brand";
+import { appConfig } from "@/lib/app-config";
 
-/**
- * Designed 404 — every unmatched console URL lands here instead of the
- * unbranded Next.js default. Server component (no session hooks): the route
- * may be hit logged-out, and `/orgs` re-routes through the auth guard anyway.
- */
+/** Every address that leads nowhere. It may be somebody who is signed out: `/` sends the others on. */
 export default function NotFound() {
   return (
-    <div className="grid min-h-screen place-items-center px-4">
-      <div className="w-full max-w-md space-y-5 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <Compass className="h-6 w-6" aria-hidden />
-        </div>
-        <div className="space-y-1.5">
-          <h1 className="text-lg font-semibold tracking-tight">Page not found</h1>
-          <p className="text-sm text-muted-foreground">
-            That address doesn&apos;t match anything in the console. It may have
-            moved, or the link may be stale.
-          </p>
-        </div>
-        <div className="flex items-center justify-center gap-2">
-          <Link
-            href="/orgs"
-            className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90"
-          >
-            Back to organizations
-          </Link>
-          <Link
-            href="/account"
-            className="inline-flex h-9 items-center rounded-md border border-border px-4 text-sm font-medium hover:bg-accent"
-          >
-            Account
-          </Link>
-        </div>
-        <p className="font-mono text-[11px] text-muted-foreground/70">404 · not_found</p>
+    <main className="grid min-h-dvh place-items-center px-4 py-10">
+      <div className="w-full max-w-md space-y-6">
+        <Wordmark name={appConfig().productName} />
+        <h1 className="text-3xl font-semibold leading-tight tracking-tight">There is no page here</h1>
+        <p className="text-muted-foreground">The address may be mistyped, or what was here has moved or been deleted.</p>
+        <a href="/" className="inline-flex min-h-11 items-center rounded-full bg-primary px-6 font-semibold text-primary-foreground hover:brightness-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background dark:hover:brightness-110">
+          Go to the start
+        </a>
       </div>
-    </div>
+    </main>
   );
 }

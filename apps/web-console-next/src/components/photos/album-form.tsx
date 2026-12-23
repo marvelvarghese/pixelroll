@@ -42,7 +42,7 @@ export function AlbumForm({ orgId, album, onClose, onSaved }: { orgId: string; a
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{album ? "Album settings" : "New album"}</DialogTitle>
-          <DialogDescription>{album ? "Everyone who sees the album sees its name and description." : "Only you see it until you share it."}</DialogDescription>
+          <DialogDescription>{album ? "Everyone who sees the album sees this." : "Only you see it until you share it."}</DialogDescription>
         </DialogHeader>
         <form onSubmit={(e) => void save(e)} noValidate className="space-y-4">
           <Field id="album-name" label="Name" error={wrong}>

@@ -1,7 +1,7 @@
 import {
   buildSettingsNav,
   flattenSettingsNav,
-  isSettingsLinkActive,
+  soloSuppressed,
 } from "@web-console-next/components/shell/settings-nav";
 
 describe("buildSettingsNav", () => {
@@ -16,10 +16,10 @@ describe("buildSettingsNav", () => {
     }
   });
 
-  it("exposes General as the exact-match settings index", () => {
-    const general = flattenSettingsNav(buildSettingsNav("acme")).find((l) => l.label === "General")!;
-    expect(general.href).toBe("/orgs/acme/settings");
-    expect(general.exact).toBe(true);
+  it("leaves the settings address itself to the page that leads to all of them", () => {
+    const links = flattenSettingsNav(buildSettingsNav("acme"));
+    expect(links.find((l) => l.label === "General")!.href).toBe("/orgs/acme/settings/general");
+    expect(links.map((l) => l.href)).not.toContain("/orgs/acme/settings");
   });
 
   it("includes the migrated administration surfaces", () => {
@@ -67,7 +67,7 @@ describe("buildSettingsNav under the Solo (M0) profile", () => {
     const hrefs = flattenSettingsNav(solo()).map((l) => l.href);
     expect(hrefs).toEqual(
       expect.arrayContaining([
-        "/orgs/acme/settings", // General
+        "/orgs/acme/settings/general",
         "/orgs/acme/settings/notifications",
         "/orgs/acme/settings/billing",
         "/orgs/acme/settings/config",
@@ -85,23 +85,8 @@ describe("buildSettingsNav under the Solo (M0) profile", () => {
   });
 });
 
-describe("isSettingsLinkActive", () => {
-  const links = flattenSettingsNav(buildSettingsNav("acme"));
-  const general = links.find((l) => l.label === "General")!;
-  const webhooks = links.find((l) => l.label === "Webhooks")!;
-
-  it("matches General only on the exact settings index", () => {
-    expect(isSettingsLinkActive(general, "/orgs/acme/settings")).toBe(true);
-    expect(isSettingsLinkActive(general, "/orgs/acme/settings/members")).toBe(false);
-  });
-
-  it("keeps a section active on its nested detail pages", () => {
-    expect(isSettingsLinkActive(webhooks, "/orgs/acme/settings/webhooks")).toBe(true);
-    expect(isSettingsLinkActive(webhooks, "/orgs/acme/settings/webhooks/ep_123")).toBe(true);
-  });
-
-  it("does not match sibling prefixes or a null pathname", () => {
-    expect(isSettingsLinkActive(webhooks, "/orgs/acme/settings/webhooks-archive")).toBe(false);
-    expect(isSettingsLinkActive(webhooks, null)).toBe(false);
-  });
+it("knows what the edge refuses in Solo, whatever is asked of the page", () => {
+  const no = (to: string) => soloSuppressed(to, "/orgs/acme");
+  expect(["/orgs/acme/settings/members", "/orgs/acme/settings/api-keys?new=1", "/orgs/acme/usage"].map(no)).toEqual([true, true, true]);
+  expect(["/orgs/acme/settings/billing", "/orgs/acme/people", "/orgs/other/settings/members"].map(no)).toEqual([false, false, false]);
 });

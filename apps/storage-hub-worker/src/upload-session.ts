@@ -318,9 +318,9 @@ export class UploadSession extends DurableObject<Env> {
     const ctx = await contextForTenant(this.env, op.who.tenantId, "internal:upload-session");
     if (!ctx) throw new UploadError(404, "tenant_not_found", "No such tenant");
     const { adapter } = await connectionAdapter(this.env, ctx, op.who.connectionId, "upload_open", op.background ? { priority: PRIORITY.background } : {});
-    if (!adapter.resumable || op.sizeBytes > adapter.resumable.maxBytes) throw new UploadError(409, "large_upload_unsupported", "This storage does not take a file this large");
+    if (!adapter.resumable || op.sizeBytes > adapter.resumable.maxBytes) throw tooLarge(adapter.resumable?.maxBytes);
     const only = op.exclusive ? { exclusive: true } : {};
-    const upload = { ...(await adapter.resumable.open(op.key, { sizeBytes: op.sizeBytes, contentType: op.contentType, ...(op.origin ? { origin: op.origin } : {}), ...only })), ...only };
+    const upload = { ...(await adapter.resumable.open(op.key, { sizeBytes: op.sizeBytes, contentType: op.contentType, ...(op.origin ? { origin: op.origin } : {}), ...only }).catch(largest)), ...only };
     this.memory = {
       who: op.who, source: op.source ? { connectionId: op.source.connectionId, ref: op.source.ref, seen: null } : null, phase: "open", upload, offset: 0, tail: 0, hashes: Hashing.start(adapter.capabilities.checksumKind).save(), linked: false, direct: Boolean(adapter.resumable.links) && !op.source,
       ...(op.background ? { background: true } : {}), reservationId: op.reservationId, reservedUntil: Date.now() + RESERVED_MS, other: op.other === true, claimed: null, publishing: false, stored: null, remove: null, read: null, file: null, error: null, untidy: true, attempts: 0, expiresAt: Date.now() + UPLOAD_DAYS * DAY,
@@ -796,6 +796,12 @@ export class UploadSession extends DurableObject<Env> {
   }
 }
 
+/** `maxBytes`: the largest it takes, where that is known. */
+const tooLarge = (maxBytes?: number): UploadError => new UploadError(409, "large_upload_unsupported", "This storage does not take a file this large", maxBytes ? { maxBytes } : {});
+/** A server that takes less than its kind does says so only when it is asked. */
+const largest = (err: unknown): never => {
+  throw err instanceof AdapterError && err.status === 413 ? tooLarge() : err;
+};
 const nameTaken = (): UploadError => new UploadError(409, "name_taken", "Another file has that name there");
 const fetching = (): UploadError => new UploadError(409, "upload_fetches_itself", "PixelRoll fetches this file by itself");
 const notOpen = (s: Saved): UploadError =>

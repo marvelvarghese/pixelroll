@@ -101,6 +101,9 @@ describe("planFeatureLines", () => {
     expect(planFeatureLines("pro").length).toBeGreaterThan(0);
     expect(planFeatureLines("free").length).toBeGreaterThan(0);
     expect(planFeatureLines("nope")).toEqual([]);
+    // Solo has no projects, domains or organizations to sell.
+    expect(planFeatureLines("pro", true)).toEqual(["Up to 20 people"]);
+    expect(planFeatureLines("nope", true)).toEqual([]);
   });
 });
 

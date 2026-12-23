@@ -6,10 +6,10 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 |---|---|---|
 | PXK0: the spec | ✅ Shipped 2026-12-21, with the grand epic's PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXK1: virtual servers at full breadth | ⏳ Live on stage and prod since 2026-12-23, and checked on stage; not tried on a phone or with a real domain | [#62](https://github.com/marvelvarghese/pixelroll/pull/62) |
-| PXK2: the Immich surface over the core | ⏳ Built; not deployed yet | this PR |
-| PXK3: sync and multi-device | ⏳ Built; not deployed yet | this PR |
-| PXK4: conformance, flags and version gate | ⏳ Built; not deployed yet | this PR |
-| PXK5: major upgrade playbook | ⏳ Written, and rehearsed without a release candidate | this PR |
+| PXK2: the Immich surface over the core | ⏳ Live on stage and prod since 2026-12-23, and checked on stage without photos; not tried on a phone | [#73](https://github.com/marvelvarghese/pixelroll/pull/73) |
+| PXK3: sync and multi-device | ⏳ Live on stage and prod since 2026-12-23, and checked on stage without photos; not tried on two phones | [#73](https://github.com/marvelvarghese/pixelroll/pull/73) |
+| PXK4: conformance, flags and version gate | ⏳ Live on stage and prod since 2026-12-23; the version message is not tried on a phone | [#73](https://github.com/marvelvarghese/pixelroll/pull/73) |
+| PXK5: major upgrade playbook | ⏳ Written, and rehearsed without a release candidate | [#73](https://github.com/marvelvarghese/pixelroll/pull/73) |
 
 ## PXK1 as built
 - **Several servers.** A workspace has up to 20. Its owners and admins make and change them; anyone else sees only the servers they may sign in to, and is told there is no other.
@@ -101,7 +101,8 @@ The owner's iPhone (app v4.0.0) could not sign in to PXK1: nothing answered at `
 - The app is known by a cookie for the whole host, and its widgets by the session in the address. Both worked, and are tested now: `immich-address.test.ts` goes from the typed address to a shared link and adds nothing by itself, and `run.mjs` does so on stage.
 
 ## Open and unverified
-- **PXK2 has run only on this machine:** no stage server, no phone, and the local image service returns no real pictures. "A second user sees the shared album in the app and comments" is the owner's to try on two phones.
+- **On stage** the real gateway was walked as the app does it, from the typed address and with its cookie only: an album made, renamed, commented on and synced once; a link opened by its key and by its words, one asking for its password, one closed when deleted; the version answers. The test person there has no storage and no photos, so photos, their pictures, faces, the map and places have run only on this machine. On prod nobody has signed in to a server yet.
+- **"A second user sees the shared album in the app and comments"** is the owner's to try on two phones.
 - **PXK3's "two phones stay in sync"** is shown with simulated phones only. The owner's to try: the pinned app on two phones, and a first sync of a large library. A Worker can make about a thousand calls in one request, so a library of several hundred thousand photos takes more than one sync.
 - **For the photos API (PXA):** the time zone in Sony's maker notes is not read, so those photos can be hours off.
 - **People by hand:** marking a face the models missed, and removing one (`POST` and `DELETE /faces`), are not built. The people in one photo are told only on its own page, not in lists (`withPeople`).
