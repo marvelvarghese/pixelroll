@@ -290,7 +290,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
       TENANTS_RE: [["/tenants", send({})]], TENANT_CURRENT_RE: [["/tenants/current"]],
       ASSETS_RE: "adds a file; refused below", BUCKETS_RE: [[`/libraries/${anns}/buckets`]], BUCKET_RE: [[`/libraries/${anns}/buckets/${month}`]],
       REPLACE_RE: "changes a file; refused below", ASSET_RE: ["", "/thumbnail", "/preview", "/original"].map((x) => [`/assets/${b}${x}`]),
-      LIBRARY_MEMBERS_RE: [[`/libraries/${anns}/members`]], LIBRARY_MEMBER_RE: "changes people; refused below",
+      LIBRARY_RE: "changes a library; refused below", LIBRARY_MEMBERS_RE: [[`/libraries/${anns}/members`]], LIBRARY_MEMBER_RE: "changes people; refused below",
       TIMELINE_RE: [["/timeline/buckets"]], TIMELINE_BUCKET_RE: [[`/timeline/buckets/${month}`]],
       ALBUMS_RE: [["/albums"]], ALBUM_RE: [[`/albums/${mixed}`], [`/albums/${far}`]], ALBUM_ASSETS_RE: [[`/albums/${mixed}/assets`], [`/albums/${far}/assets`]], ALBUM_REMOVE_RE: "changes an album; refused below", ALBUM_MEMBER_RE: "people of an album, no photos",
       ACTIVITIES_RE: [[`/albums/${mixed}/activities`]], ACTIVITY_COUNT_RE: [[`/albums/${mixed}/activities:count?asset=${b}`]], ACTIVITY_RE: "changes; refused below",
@@ -347,6 +347,9 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     ] as [string, RequestInit][]) expect([p, init.method, (await ask(p, init, own)).status >= 400]).toEqual([p, init.method, true]);
     for (const [p, body] of [["/tags:assign", { tagIds: [tag], assetIds: [c] }], ["/tags:unassign", { tagIds: [tag], assetIds: [b] }], ["/assets:update", { assetIds: [b], favourite: true }], ["/assets:trash", { assetIds: [b] }], ["/assets:restore", { assetIds: [gone] }], ["/assets:delete", { assetIds: [gone] }], ["/stacks:remove", { assetIds: [b] }], [`/albums/${mixed}/assets:remove`, { assetIds: [b] }], ["/trash:empty", {}], ["/trash:restore", {}], ["/jobs:retry", {}]] as const) await ask(p, send(body), own);
     expect(await s.select("photos_asset", { library_id: anns })).toEqual(before);
+    // Their own library, where the request is about the other: not found, and otherwise theirs to change.
+    const rename = send({ name: "Renamed" }, "PATCH");
+    expect([(await ask(`/libraries/${own}`, rename, anns)).status, (await ask(`/libraries/${own}`, rename)).status]).toEqual([404, 200]);
     // A stack over both: taken apart here, it stays together there.
     expect((await ask(`/stacks/${half}`, { method: "DELETE" }, own)).status).toBe(200);
     expect(await Promise.all([d, c, e].map((x) => s.count("photos_stack_asset", { asset_id: x })))).toEqual([0, 1, 1]);
