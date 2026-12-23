@@ -14,7 +14,14 @@ export { AiResults, aiResults, plain as plainText, searchWords } from "./ai-resu
 export type { AiHit, AiModelCount } from "./ai-results.js";
 export { FileIndex, fileIndex } from "./file-index.js";
 export type { FolderLine, IndexedFile } from "./file-index.js";
+export { editableAssets, ensureLibrary, leaveLibrary, readableAssets, viewerOf } from "./library-access.js";
+export type { LibraryRole, Viewer } from "./library-access.js";
+export { Albums, sharedLinkByKey, takeLinkTry, takeLinkUpload } from "./albums.js";
+export type { AlbumRole, AlbumRow, SharedLinkRow } from "./albums.js";
+export { AssetQuery, SUGGEST } from "./asset-query.js";
+export type { AssetFilter, AssetPage, PlaceCount, SuggestField } from "./asset-query.js";
 export { nextTransfer } from "./transfers.js";
 export type { QueuedTransfer, TransferKind } from "./transfers.js";
 export { AiPeople, aiPeople } from "./ai-people.js";
 export type { FaceRow, NewFace, PersonRow, WaitingFace } from "./ai-people.js";
+export { outdatedAssets } from "./outdated.js";

@@ -58,7 +58,15 @@ export interface PhotosLibrary {
   name: string;
   policyId: string | null;
   homeConnectionId: string | null;
+  /** What the person asking may do in it. */
+  role: "owner" | "editor" | "viewer";
   createdAt: string;
+}
+
+/** Someone who sees all of a library; an editor also adds to it and changes it. */
+export interface LibraryMember {
+  userId: string;
+  role: "owner" | "editor" | "viewer";
 }
 
 export interface StorageConnection {
@@ -260,6 +268,8 @@ export interface PhotoAsset {
   durationMs: number | null;
   favourite: boolean;
   archived: boolean;
+  /** hidden: the moving half of a live photo. */
+  visibility: "timeline" | "archive" | "hidden" | "locked";
   trashedAt: string | null;
   replicaState: ReplicaState;
   /** "2 of 2" */
@@ -271,6 +281,15 @@ export interface PhotoAsset {
   playback: "preview" | "original" | null;
   /** A live or motion photo: its video is at …/motion. */
   motion: boolean;
+  /** Photos shown as one, and the one that stands for them. */
+  stack: { id: string; primaryAssetId: string; count: number } | null;
+}
+
+/** POST …/photos/libraries/{lib}/assets */
+export interface UploadedAsset {
+  asset: PhotoAsset;
+  duplicate: boolean;
+  failed?: { connectionId: string; error: string }[];
 }
 
 /** GET …/photos/assets/{ast} */
@@ -298,11 +317,288 @@ export interface PhotoAssetDetail extends PhotoAsset {
     localTime: string | null;
     /** "+05:30" */
     timeZone: string | null;
-    place: { lat: number; lon: number; altitude: number | null } | null;
+    place: { lat: number; lon: number; altitude: number | null; city: string | null; state: string | null; country: string | null } | null;
+    /** The asker's own. */
+    tags: { id: string; name: string }[];
+    /** The folder it came from. */
+    folder: string | null;
+    /** What a person changed by hand, over what the file says. */
+    edited: string[];
     motionAssetId: string | null;
     /** Why there is an icon in place of a thumbnail. */
     iconReason: string | null;
   };
+}
+
+/** An album as the person asking sees it. */
+export interface PhotoAlbum {
+  id: string;
+  ownerId: string;
+  name: string;
+  description: string;
+  role: "owner" | "editor" | "viewer";
+  /** With anyone in the workspace. */
+  shared: boolean;
+  assetCount: number;
+  /** The one its owner chose, or the newest photo. */
+  coverAssetId: string | null;
+  /** When its first and last photos were taken. */
+  from: string | null;
+  to: string | null;
+  /** Likes and comments are on. */
+  activity: boolean;
+  order: "asc" | "desc";
+  createdAt: string;
+  updatedAt: string;
+  /** With one album, not in a list. The owner is not among them. */
+  members?: AlbumMember[];
+}
+
+export interface AlbumMember {
+  userId: string;
+  role: "editor" | "viewer";
+  since: string;
+}
+
+/** A like or a comment on an album, or on one photo in it. */
+export interface PhotoActivity {
+  id: string;
+  albumId: string;
+  assetId: string | null;
+  userId: string;
+  kind: "like" | "comment";
+  text: string | null;
+  createdAt: string;
+}
+
+/** GET …/photos/partners */
+export interface PhotoPartners {
+  /** People who see my photos. */
+  sharedWith: { userId: string; since: string }[];
+  /** People whose photos I see, and whether they are among mine in the timeline. */
+  sharedBy: { userId: string; inTimeline: boolean; since: string }[];
+}
+
+/** A link to an album or to some photos, as the person who made it sees it. */
+export interface SharedLink {
+  id: string;
+  kind: "album" | "individual";
+  albumId: string | null;
+  /** Photos in a link to single photos; null in lists and for an album. */
+  assetCount: number | null;
+  description: string | null;
+  hasPassword: boolean;
+  allowUpload: boolean;
+  allowDownload: boolean;
+  /**
+   * Visitors see names and dates, and get files that say where and with what they
+   * were taken. Off, they get only pictures and videos PixelRoll made, which say
+   * none of that: no downloads, and a video plays only if a preview was made.
+   */
+  showMetadata: boolean;
+  /** Photos visitors have added. */
+  uploads: number;
+  expiresAt: string | null;
+  expired: boolean;
+  createdAt: string;
+  /** Only in the answer that makes or renews the link: it is not kept. */
+  key?: string;
+}
+
+/** GET /v1/public/photos/shares/{key}: what a visitor sees first. */
+export interface SharedView {
+  kind: "album" | "individual";
+  title: string | null;
+  description: string | null;
+  assetCount: number;
+  coverAssetId: string | null;
+  allowUpload: boolean;
+  allowDownload: boolean;
+  showMetadata: boolean;
+  expiresAt: string | null;
+}
+
+export interface SharedAsset {
+  id: string;
+  kind: AssetKind;
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+  thumbnail: PhotoAsset["thumbnail"];
+  playback: PhotoAsset["playback"];
+  motion: boolean;
+  /** Where downloads are allowed. */
+  mime?: string;
+  sizeBytes?: number;
+  /** Where the link shows them. */
+  name?: string | null;
+  takenAt?: string;
+}
+
+/** A person's tag; its name is its whole path, "Places/Nepal". */
+export interface PhotoTag {
+  id: string;
+  name: string;
+  color: string | null;
+  createdAt: string;
+}
+
+export interface PhotoStack {
+  id: string;
+  primaryAssetId: string;
+  /** The one that stands for them first. */
+  assets: PhotoAsset[];
+}
+
+/** What was photographed on this day in a year past. */
+export interface PhotoMemory {
+  /** YYYY-MM-DD */
+  day: string;
+  saved: boolean;
+  seen: boolean;
+  assets: PhotoAsset[];
+}
+
+export interface MapMarker {
+  assetId: string;
+  lat: number;
+  lon: number;
+  city: string | null;
+  state: string | null;
+  /** ISO 3166-1 alpha-2 */
+  country: string | null;
+}
+
+export interface MapCluster {
+  count: number;
+  lat: number;
+  lon: number;
+  coverAssetId: string;
+}
+
+export interface PhotoPlace {
+  country: string;
+  countryName: string;
+  state: string | null;
+  city: string | null;
+  count: number;
+  coverAssetId: string;
+}
+
+export interface PhotoCount {
+  total: number;
+  images: number;
+  videos: number;
+  bytes: number;
+}
+
+/** GET …/photos/statistics */
+export interface PhotosStats {
+  timeline: PhotoCount;
+  archive: PhotoCount;
+  trash: PhotoCount;
+  favourites: number;
+  albums: { owned: number; sharedWithMe: number };
+}
+
+export interface FolderView {
+  path: string;
+  folders: { name: string; path: string; count: number }[];
+  assets: PhotoAsset[];
+}
+
+/** POST …/photos/search. Everything given must hold. */
+export interface PhotoSearch {
+  /** Words that must each be in the name, title, description, camera, place or tags. */
+  query?: string;
+  filename?: string;
+  libraryId?: string;
+  kinds?: AssetKind[];
+  takenAfter?: string;
+  takenBefore?: string;
+  addedAfter?: string;
+  addedBefore?: string;
+  make?: string;
+  model?: string;
+  lensModel?: string;
+  city?: string;
+  state?: string;
+  /** ISO 3166-1 alpha-2 */
+  country?: string;
+  /** This tag, or one under it. */
+  tag?: string;
+  folder?: string;
+  /** At least so many stars. */
+  rating?: number;
+  favourite?: boolean;
+  hasPlace?: boolean;
+  notInAlbum?: boolean;
+  /** Default: timeline. */
+  visibility?: "timeline" | "archive" | "locked";
+  trashed?: boolean;
+  /** Only this person's own photos that are in a library they are no longer in. */
+  leftBehind?: boolean;
+  /** One photo for each stack. */
+  collapseStacks?: boolean;
+  order?: "asc" | "desc";
+  by?: "takenAt" | "addedAt";
+  limit?: number;
+  cursor?: string;
+}
+
+/** POST …/photos/assets:update */
+export interface AssetUpdate {
+  favourite?: boolean;
+  visibility?: "timeline" | "archive" | "locked";
+  /** ISO time with its offset: when, on the clock where it was taken. */
+  takenAt?: string;
+  place?: { lat: number; lon: number } | null;
+  title?: string | null;
+  description?: string | null;
+  rating?: number | null;
+}
+
+/** POST …/photos/downloads:plan: the archives to ask for, one after another. */
+export interface DownloadPlan {
+  archives: { count: number; sizeBytes: number; assetIds: string[] }[];
+}
+
+/** One thing that changed, as this person sees it now. A delete: gone, or no longer theirs to see. */
+export type PhotoChange = { at: string } & (
+  | { kind: "asset"; id: string; op: "upsert"; asset: PhotoAsset }
+  | { kind: "asset"; id: string; op: "delete" }
+  /** An album new to a device: its photos are at …/albums/{id}/assets. */
+  | { kind: "album"; id: string; op: "upsert"; album: PhotoAlbum }
+  | { kind: "album"; id: string; op: "delete" }
+  /** The album shows this photo, or no longer does: taken out, trashed or locked. */
+  | { kind: "album_asset"; albumId: string; assetId: string; op: "upsert"; asset: PhotoAsset }
+  | { kind: "album_asset"; albumId: string; assetId: string; op: "delete" }
+  | { kind: "activity"; albumId: string; id: string; op: "upsert"; activity: PhotoActivity }
+  | { kind: "activity"; albumId: string; id: string; op: "delete" }
+  /** A library new to a device: its photos are at …/search with its libraryId. */
+  | { kind: "library"; id: string; op: "upsert"; role: LibraryMember["role"] }
+  /** `favourite` and `stack` of its photos, where they are still seen another way, are no longer this person's to see. */
+  | { kind: "library"; id: string; op: "delete" }
+  /** `inTimeline` only to the one who sees the other's photos. */
+  | { kind: "partner"; sharerId: string; sharedWithId: string; op: "upsert"; inTimeline?: boolean }
+  | { kind: "partner"; sharerId: string; sharedWithId: string; op: "delete" }
+  | { kind: "tag"; id: string; op: "upsert"; tag: PhotoTag }
+  | { kind: "tag"; id: string; op: "delete" }
+  | { kind: "stack"; id: string; op: "upsert"; primaryAssetId: string; assetIds: string[] }
+  | { kind: "stack"; id: string; op: "delete" }
+  | { kind: "memory"; day: string; op: "upsert"; saved: boolean; hidden: boolean; seen: boolean }
+  | { kind: "shared_link"; id: string; op: "upsert"; link: SharedLink }
+  | { kind: "shared_link"; id: string; op: "delete" }
+);
+
+/** GET …/photos/changes */
+export interface PhotoChanges {
+  changes: PhotoChange[];
+  /** Pass it as `since` next, and acknowledge it once these are kept. */
+  cursor: string;
+  more: boolean;
+  /** Read everything again from its own routes, then follow from `cursor`. */
+  reset: boolean;
 }
 
 /** GET …/photos/jobs */
@@ -320,7 +616,8 @@ export interface InspectedFile {
   thumbnail: "ready" | "icon";
   reason: string | null;
   playback: "preview" | "original" | null;
-  made: { kind: string; mime: string; width: number; height: number; sizeBytes: number }[];
+  /** `says`: what a made file still tells of where, when and with what it was taken. It should be nothing. */
+  made: { kind: string; mime: string; width: number; height: number; sizeBytes: number; says: string[] }[];
   thumbnailData: string | null;
 }
 
@@ -338,6 +635,15 @@ export type PhotosErrorCode =
   | "under_replicated"
   | "hostname_taken"
   | "tenant_not_found"
+  | "asset_not_found"
+  | "album_forbidden"
+  | "library_forbidden"
+  | "share_expired"
+  | "share_password_required"
+  | "share_password_wrong"
+  | "share_forbidden"
+  | "conflict"
+  | "feature_off"
   | "scope_insufficient"
   | "credential_in_use"
   | "provider_unavailable"

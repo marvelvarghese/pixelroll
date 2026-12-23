@@ -34,6 +34,9 @@
       "@saas/media": [
         "../../packages/media/src/index.ts"
       ],
+      "@saas/places": [
+        "../../packages/places/src/index.ts"
+      ],
       "@saas/photos-db": [
         "../../packages/photos-db/src/index.ts"
       ],
@@ -48,6 +51,18 @@
       ],
       "@saas/notifications-client": [
         "../../packages/notifications-client/src/index.ts"
+      ],
+      "@saas/sdk": [
+        "../../packages/sdk/src/index.ts"
+      ],
+      "@saas/webhook-verifier": [
+        "../../packages/webhook-verifier/src/index.ts"
+      ],
+      "@cli/*": [
+        "../../packages/cli/src/*.ts"
+      ],
+      "@api-edge/*": [
+        "../../apps/api-edge/src/*.ts"
       ]
     },
     "resolveJsonModule": true

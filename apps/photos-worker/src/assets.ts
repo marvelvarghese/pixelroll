@@ -1,0 +1,120 @@
+import type { PhotoAsset, PhotoAssetDetail } from "@saas/contracts/photos";
+import { isVideoType, offsetMinutes } from "@saas/media";
+import type { IndexScope, Viewer } from "@saas/photos-db";
+import { mediaOf, type MediaRow } from "./media.js";
+import { iso } from "./open.js";
+import type { Served } from "./serve.js";
+
+// Assets as the API shows them, and the files behind their parts.
+
+export interface AssetRow {
+  id: string; library_id: string; owner_id: string; kind: PhotoAsset["kind"]; mime: string; size_bytes: number; original_name: string | null;
+  taken_at: number; width: number | null; height: number | null; duration_ms: number | null; favourite: number; archived: number;
+  trashed_at: number | null; replica_state: PhotoAsset["replicaState"]; pipeline_state: string; visibility: string; tz: string | null; exif: string | null;
+  geo_lat: number | null; geo_lon: number | null; created_at: number; checksum_sha1: string;
+}
+
+export function assetWire(r: AssetRow, copies: { verified: number; wanted: number }, media?: MediaRow): PhotoAsset {
+  return {
+    id: r.id, libraryId: r.library_id, ownerId: r.owner_id, kind: r.kind, mime: r.mime, sizeBytes: r.size_bytes, originalName: r.original_name,
+    takenAt: iso(r.taken_at), width: r.width, height: r.height, durationMs: r.duration_ms, favourite: r.favourite === 1, archived: r.archived === 1,
+    visibility: r.visibility as PhotoAsset["visibility"], trashedAt: r.trashed_at ? iso(r.trashed_at) : null, replicaState: r.replica_state, copies, createdAt: iso(r.created_at),
+    thumbnail: r.pipeline_state === "failed" ? "icon" : r.pipeline_state === "done" ? (media?.still ?? "ready") : "pending",
+    playback: isVideoType(r.mime) ? (media?.playback ?? "original") : null,
+    motion: Boolean(media?.motion_asset_id || media?.motion_length),
+    stack: null,
+  };
+}
+
+/** An asset's camera, words and place. Its tags, folder and edits are for the people whose library it is in. */
+export async function detailOf(s: IndexScope, r: AssetRow, media: MediaRow | undefined, viewer: Viewer): Promise<PhotoAssetDetail["details"]> {
+  const { gps, dateTimeOriginal, offsetTimeOriginal, ...exif } = (r.exif ? JSON.parse(r.exif) : {}) as Record<string, unknown> & { gps?: { alt?: number }; dateTimeOriginal?: string; offsetTimeOriginal?: string };
+  const theirs = r.owner_id === viewer.userId || viewer.libraries.has(r.library_id);
+  const at = { asset_id: r.id };
+  const [town, on, folder, edit] = await Promise.all([
+    s.first<{ city: string; state: string | null; country: string }>("photos_asset_place", at),
+    s.select<{ tag_id: string }>("photos_asset_tag", at, { columns: ["tag_id"] }),
+    theirs ? s.first<{ folder: string }>("photos_asset_folder", at) : null,
+    theirs ? s.first<{ edits: string }>("photos_asset_edit", at) : null,
+  ]);
+  const tags = on.length ? await s.select<{ id: string; name: string }>("photos_tag", { id: { in: on.map((t) => t.tag_id) }, owner_id: viewer.userId }, { columns: ["id", "name"], orderBy: [["name", "asc"]] }) : [];
+  const edited = edit ? (JSON.parse(edit.edits) as Record<string, unknown>) : {};
+  return {
+    ...exif,
+    // The clock where it was taken: as the camera wrote it, or as a person corrected it.
+    localTime: edited.takenAt === undefined ? (dateTimeOriginal ?? null) : new Date(r.taken_at + (offsetMinutes(r.tz ?? "") ?? 0) * 60_000).toISOString().slice(0, 19),
+    timeZone: r.tz ?? offsetTimeOriginal ?? null,
+    place: r.geo_lat !== null && r.geo_lon !== null ? { lat: r.geo_lat, lon: r.geo_lon, altitude: edited.place === undefined ? (gps?.alt ?? null) : null, city: town?.city ?? null, state: town?.state ?? null, country: town?.country ?? null } : null,
+    tags,
+    folder: folder?.folder ?? null,
+    edited: Object.keys(edited).filter((k) => k !== "tz"),
+    motionAssetId: media?.motion_asset_id ?? null,
+    iconReason: media?.still === "icon" ? media.reason : null,
+  };
+}
+
+export async function copiesOf(s: IndexScope, assetIds: string[]): Promise<Map<string, { verified: number; wanted: number }>> {
+  const out = new Map(assetIds.map((id) => [id, { verified: 0, wanted: 0 }]));
+  if (assetIds.length === 0) return out;
+  const reps = await s.select<{ asset_id: string; state: string }>(
+    "photos_replica",
+    { asset_id: { in: assetIds }, state: { not: "trashed" } },
+    { columns: ["asset_id", "state"] },
+  );
+  for (const r of reps) {
+    const c = out.get(r.asset_id)!;
+    c.wanted++;
+    if (r.state === "ok") c.verified++;
+  }
+  return out;
+}
+
+async function stacksOf(s: IndexScope, assetIds: string[]): Promise<Map<string, NonNullable<PhotoAsset["stack"]>>> {
+  const mine = assetIds.length ? await s.select<{ asset_id: string; stack_id: string }>("photos_stack_asset", { asset_id: { in: assetIds } }) : [];
+  if (mine.length === 0) return new Map();
+  const ids = { in: [...new Set(mine.map((m) => m.stack_id))] };
+  const [stacks, all] = await Promise.all([s.select<{ id: string; primary_asset_id: string }>("photos_stack", { id: ids }), s.select<{ stack_id: string }>("photos_stack_asset", { stack_id: ids }, { columns: ["stack_id"] })]);
+  const primary = new Map(stacks.map((k) => [k.id, k.primary_asset_id]));
+  return new Map(mine.map((m) => [m.asset_id, { id: m.stack_id, primaryAssetId: primary.get(m.stack_id)!, count: all.filter((a) => a.stack_id === m.stack_id).length }]));
+}
+
+/**
+ * Assets as the API shows them, in the order given. To someone who sees a photo
+ * through an album or a partner, whether it is a favourite is not said: that is
+ * for the people whose library it is in.
+ */
+export async function assetViews(s: IndexScope, rows: AssetRow[], viewer?: Viewer): Promise<PhotoAsset[]> {
+  const ids = rows.map((r) => r.id);
+  const [copies, media, stacks] = await Promise.all([copiesOf(s, ids), mediaOf(s, ids), stacksOf(s, ids)]);
+  const theirs = (r: AssetRow) => !viewer || r.owner_id === viewer.userId || viewer.libraries.has(r.library_id);
+  return rows.map((r) => ({ ...assetWire(r, copies.get(r.id)!, media.get(r.id)), ...(theirs(r) ? { stack: stacks.get(r.id) ?? null } : { favourite: false }) }));
+}
+
+export type AssetPart = "thumbnail" | "preview" | "original" | "playback" | "motion";
+
+/**
+ * The file behind one of an asset's parts; a string says why there is none.
+ * With `madeOnly`, never the original nor a piece of it, which say where and
+ * when they were taken: only what the pipeline made, which does not.
+ */
+export async function partOf(s: IndexScope, row: AssetRow, media: MediaRow | undefined, part: AssetPart, madeOnly = false): Promise<Served | "icon" | "not_ready" | "not_found"> {
+  const at = async (where: Record<string, string>) => (await s.select<{ connection_id: string; path: string }>("photos_replica", { ...where, state: "ok" }, { columns: ["connection_id", "path"] })).map((r) => ({ connectionId: r.connection_id, path: r.path }));
+  const original = async (r: AssetRow): Promise<Served> => ({ replicas: await at({ asset_id: r.id }), type: r.mime, size: r.size_bytes, filename: r.original_name });
+  const made = async (id: string, kind: string): Promise<Served | null> => {
+    const d = await s.first<{ id: string; mime: string; size_bytes: number }>("photos_derivative", { asset_id: id, kind });
+    return d && { replicas: await at({ derivative_id: d.id }), type: d.mime, size: d.size_bytes };
+  };
+  if (part === "original") return madeOnly ? "not_found" : original(row);
+  if (part === "playback") return isVideoType(row.mime) ? ((await made(row.id, "video_preview")) ?? (madeOnly ? "not_found" : original(row))) : "not_found";
+  if (part === "motion") {
+    if (media?.motion_asset_id) {
+      const clip = await s.first<AssetRow>("photos_asset", { id: media.motion_asset_id });
+      return clip ? ((await made(clip.id, "video_preview")) ?? (madeOnly ? "not_found" : original(clip))) : "not_found";
+    }
+    if (madeOnly) return "not_found";
+    if (!media?.motion_length) return "not_found";
+    return { replicas: await at({ asset_id: row.id }), type: "video/mp4", size: media.motion_length, offset: media.motion_offset! };
+  }
+  const still = await made(row.id, part === "thumbnail" ? "thumb" : "preview");
+  return still ?? (media?.still === "icon" || row.pipeline_state === "failed" ? "icon" : "not_ready");
+}

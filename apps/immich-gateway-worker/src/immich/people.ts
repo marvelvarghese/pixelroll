@@ -41,14 +41,14 @@ function faceResponse(f: Face, p: Person | null) {
 async function find(r: ServerRequest, u: AppUser, id: string | null): Promise<Person | null> {
   if (!id) return null;
   const p = await nativeOrNull<Person>(r, u, `/photos/people/${id}`);
-  return p && (await serverLibraries(r)).includes(p.libraryId) ? p : null;
+  return p && (await serverLibraries(r, u)).includes(p.libraryId) ? p : null;
 }
 
 /** The native faces of a photo in one of this server's libraries; null when there is no such photo here. */
 async function facesOf(r: ServerRequest, u: AppUser, assetId: string | null): Promise<Face[] | null> {
   if (!assetId) return null;
   const a = await nativeOrNull<{ libraryId: string }>(r, u, `/photos/assets/${assetId}`);
-  return a && (await serverLibraries(r)).includes(a.libraryId) ? nativeOrNull<Face[]>(r, u, `/photos/assets/${assetId}/faces`) : null;
+  return a && (await serverLibraries(r, u)).includes(a.libraryId) ? nativeOrNull<Face[]>(r, u, `/photos/assets/${assetId}/faces`) : null;
 }
 
 /** Immich's words for what can be said about a person, in ours; a string is why it cannot. */
@@ -89,7 +89,7 @@ on(
     const all: Person[] = [];
     let [total, hid] = [0, 0];
     // Up to the page asked for and one more, from each library, then as one list.
-    for (const lib of await serverLibraries(r)) {
+    for (const lib of await serverLibraries(r, u)) {
       for (let offset = 0; ; offset += 1000) {
         const l = await nativeOrNull<PeopleList>(r, u, `/photos/libraries/${lib}/people?limit=1000&offset=${offset}${hidden ? "&hidden=1" : ""}`);
         if (!l) break;
@@ -107,7 +107,7 @@ on(
   "POST",
   "/people",
   guarded(async (r, u) => {
-    const [lib] = await serverLibraries(r);
+    const [lib] = await serverLibraries(r, u);
     if (!lib) return immichError(400, "This server exposes no library");
     const v = await patchOf(r, u, await bodyOf(r), null);
     if (typeof v === "string") return immichError(400, v);
@@ -165,7 +165,7 @@ on(
     const name = r.url.searchParams.get("name")?.trim();
     if (!name) return immichError(400, "name is required");
     const out: Person[] = [];
-    for (const lib of await serverLibraries(r)) out.push(...((await nativeOrNull<PeopleList>(r, u, `/photos/libraries/${lib}/people?limit=50&name=${encodeURIComponent(name)}${r.url.searchParams.get("withHidden") === "true" ? "&hidden=1" : ""}`))?.people ?? []));
+    for (const lib of await serverLibraries(r, u)) out.push(...((await nativeOrNull<PeopleList>(r, u, `/photos/libraries/${lib}/people?limit=50&name=${encodeURIComponent(name)}${r.url.searchParams.get("withHidden") === "true" ? "&hidden=1" : ""}`))?.people ?? []));
     return immichJson(out.map(personResponse));
   }),
 );
@@ -247,7 +247,7 @@ onMatch(
 export async function peopleLines(r: ServerRequest, u: AppUser, stream: "PeopleV1" | "AssetFacesV3", after: number): Promise<[string, unknown, number][]> {
   const entity = stream === "PeopleV1" ? "person" : "face";
   const out: [string, unknown, number][] = [];
-  for (const lib of await serverLibraries(r)) {
+  for (const lib of await serverLibraries(r, u)) {
     let from = after;
     for (let page = 0; page < 200; page++) {
       const p = await nativeOrNull<PeopleChanges>(r, u, `/photos/libraries/${lib}/people:changes?entity=${entity}&after=${from}&limit=1000`);

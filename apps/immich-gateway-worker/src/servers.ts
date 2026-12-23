@@ -1,4 +1,4 @@
-import { controlScope, newId, resolveTenant, type TenantContext } from "@saas/photos-db";
+import { controlScope, newId, resolveTenant, viewerOf, type TenantContext } from "@saas/photos-db";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 
@@ -84,7 +84,8 @@ export async function handleServers(request: Request, env: Env, org: string, act
   if ((await c.count("immich_server", { state: { not: "deleted" } })) > 0) {
     return errorResponse("conflict", "This workspace already has an Immich server", 409, requestId);
   }
-  const libs = await c.select<{ id: string }>("photos_library", {}, { columns: ["id"] });
+  // A person puts on a server only libraries they are in.
+  const libs = [...(await viewerOf(env, ctx)).libraries.keys()].map((id) => ({ id }));
   const wanted = Array.isArray(b.libraryIds) && b.libraryIds.length ? (b.libraryIds as unknown[]).map(String) : libs.map((l) => l.id);
   if (wanted.length === 0 || wanted.some((id) => !libs.some((l) => l.id === id))) {
     return errorResponse("library_not_in_workspace", "Pick libraries from this workspace", 400, requestId);

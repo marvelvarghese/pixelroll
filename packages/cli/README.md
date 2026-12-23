@@ -43,6 +43,24 @@ pixelroll api-key create <name> [--scope=SCOPE] [--idempotency-key=KEY]
 pixelroll webhook create <url> [--event=EVENT[,EVENT2,...]] [--idempotency-key=KEY]
 ```
 
+Photos and albums:
+
+```
+pixelroll photos upload <file> [<file>…] [--library=ID] [--album=ID]
+pixelroll photos search [<words>…] [--tag=NAME] [--visibility=archive|locked] [--trashed] [--limit=N] [--cursor=CURSOR]
+pixelroll photos set <id> [<id>…] [--favourite=true|false] [--visibility=timeline|archive|locked] [--title=TEXT] [--description=TEXT]
+pixelroll photos trash <id> [<id>…]
+pixelroll photos restore <id> [<id>…]
+pixelroll photos changes [--device=NAME] [--since=CURSOR]
+pixelroll albums list
+pixelroll albums create <name> [<photo-id>…]
+pixelroll albums add <album-id> <photo-id> [<photo-id>…]
+pixelroll albums remove <album-id> <photo-id> [<photo-id>…]
+```
+
+`photos changes` prints what changed since the same device last ran it. With
+`--output=json`, one JSON object a line.
+
 Cross-resource reads (Task 0101):
 
 ```

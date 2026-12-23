@@ -1,6 +1,7 @@
-import { indexScope, resolveTenant, controlScope, type TenantContext } from "@saas/photos-db";
+import { indexScope, resolveTenant } from "@saas/photos-db";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
+import { openLibrary } from "./open.js";
 import { mediaOf, type MediaRow } from "./media.js";
 
 // The native change feed and device cursors (design §1.2, §2.1; PX-20). The
@@ -68,21 +69,14 @@ export function feedAsset(r: AssetRow, media?: MediaRow): FeedAsset {
   };
 }
 
-async function tenantLib(env: Env, org: string, lib: string, actorId: string, requestId: string): Promise<TenantContext | Response> {
-  const ctx = await resolveTenant(env, org, actorId);
-  if (!ctx) return errorResponse("tenant_not_found", "Photos is not set up for this workspace", 404, requestId);
-  if (!(await controlScope(env, ctx).first("photos_library", { id: lib }))) return errorResponse("not_found", "No such library", 404, requestId);
-  return ctx;
-}
-
 export async function handleChanges(request: Request, env: Env, org: string, lib: string, actorId: string, requestId: string): Promise<Response> {
-  const ctx = await tenantLib(env, org, lib, actorId, requestId);
-  if (ctx instanceof Response) return ctx;
+  const o = await openLibrary(env, org, lib, actorId, requestId);
+  if (o instanceof Response) return o;
   const q = new URL(request.url).searchParams;
   const after = Number(q.get("after") ?? 0);
   const limit = Math.min(Math.max(Number(q.get("limit") ?? 500), 1), 1000);
   if (!Number.isInteger(after) || after < 0) return errorResponse("validation_failed", "after: a sequence number", 400, requestId);
-  const s = indexScope(env, ctx);
+  const { s } = o;
   const changes = await s.select<{ seq: number; entity: string; entity_id: string; op: string; at: number }>(
     "photos_change",
     { library_id: lib, seq: { gt: after } },
@@ -90,8 +84,10 @@ export async function handleChanges(request: Request, env: Env, org: string, lib
   );
   const assetIds = [...new Set(changes.filter((c) => c.entity === "asset").map((c) => c.entity_id))];
   const rows = assetIds.length ? await s.select<AssetRow>("photos_asset", { id: { in: assetIds } }) : [];
+  // A photo its owner locked is gone from everyone else's copy of the library.
+  const seen = (r: AssetRow) => r.visibility !== "locked" || r.owner_id === actorId;
   const media = await mediaOf(s, assetIds);
-  const assets = Object.fromEntries(rows.map((r) => [r.id, feedAsset(r, media.get(r.id))]));
+  const assets = Object.fromEntries(rows.filter(seen).map((r) => [r.id, feedAsset(r, media.get(r.id))]));
   const last = changes.length ? changes[changes.length - 1]!.seq : after;
   return Response.json({
     data: {
@@ -105,17 +101,17 @@ export async function handleChanges(request: Request, env: Env, org: string, lib
 }
 
 export async function handleCheck(request: Request, env: Env, org: string, lib: string, actorId: string, requestId: string): Promise<Response> {
-  const ctx = await tenantLib(env, org, lib, actorId, requestId);
-  if (ctx instanceof Response) return ctx;
+  const o = await openLibrary(env, org, lib, actorId, requestId);
+  if (o instanceof Response) return o;
   const b = (await request.json().catch(() => null)) as { checksums?: unknown } | null;
   const sums = Array.isArray(b?.checksums) ? (b!.checksums as unknown[]).filter((x): x is string => typeof x === "string" && /^[0-9a-f]{40}$/.test(x)).slice(0, 1000) : [];
   if (sums.length === 0) return successResponse({ found: {} }, requestId);
-  const rows = await indexScope(env, ctx).select<{ id: string; checksum_sha1: string; trashed_at: number | null }>(
+  const rows = await o.s.select<{ id: string; checksum_sha1: string; trashed_at: number | null; visibility: string; owner_id: string }>(
     "photos_asset",
     { library_id: lib, checksum_sha1: { in: sums } },
-    { columns: ["id", "checksum_sha1", "trashed_at"] },
+    { columns: ["id", "checksum_sha1", "trashed_at", "visibility", "owner_id"] },
   );
-  return successResponse({ found: Object.fromEntries(rows.map((r) => [r.checksum_sha1, { assetId: r.id, trashed: r.trashed_at !== null }])) }, requestId);
+  return successResponse({ found: Object.fromEntries(rows.filter((r) => r.visibility !== "locked" || r.owner_id === actorId).map((r) => [r.checksum_sha1, { assetId: r.id, trashed: r.trashed_at !== null }])) }, requestId);
 }
 
 export async function handleCursors(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
@@ -157,11 +153,11 @@ export async function handleCursors(request: Request, env: Env, org: string, act
 
 /** GET …/libraries/{lib}/assets:view?ids=a,b: the feed's asset view for given ids (up to 100). */
 export async function handleView(request: Request, env: Env, org: string, lib: string, actorId: string, requestId: string): Promise<Response> {
-  const ctx = await tenantLib(env, org, lib, actorId, requestId);
-  if (ctx instanceof Response) return ctx;
+  const o = await openLibrary(env, org, lib, actorId, requestId);
+  if (o instanceof Response) return o;
   const ids = (new URL(request.url).searchParams.get("ids") ?? "").split(",").filter((x) => /^ast_[0-9A-HJKMNP-TV-Z]{26}$/.test(x)).slice(0, 100);
-  const s = indexScope(env, ctx);
+  const { s } = o;
   const rows = ids.length ? await s.select<AssetRow>("photos_asset", { library_id: lib, id: { in: ids } }) : [];
   const media = await mediaOf(s, rows.map((r) => r.id));
-  return successResponse({ assets: Object.fromEntries(rows.map((r) => [r.id, feedAsset(r, media.get(r.id))])) }, requestId);
+  return successResponse({ assets: Object.fromEntries(rows.filter((r) => r.visibility !== "locked" || r.owner_id === actorId).map((r) => [r.id, feedAsset(r, media.get(r.id))])) }, requestId);
 }

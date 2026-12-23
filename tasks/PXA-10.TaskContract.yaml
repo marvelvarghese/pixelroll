@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-10
+  title: "Memories"
+spec:
+  goal: "A person sees what they photographed on this day in years past."
+  affects:
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "apps/photos-worker/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "The day is the camera's own, whatever its time zone; archived, locked and trashed photos are not in it."
+    - "A memory can be saved, hidden and marked as seen, and that is kept."
+    - "On 100,000 photos the answer reads only the days it is about."
+  gates: []

@@ -2,6 +2,7 @@ import type {
   ConnectionProbe,
   ConnectionProbeReport,
   InspectedFile,
+  LibraryMember,
   PhotoAsset,
   PhotoAssetDetail,
   PhotosHealth,
@@ -50,7 +51,34 @@ export interface UploadMeta {
   takenAt?: string;
   /** For a live photo's still: the asset id of its video, uploaded just before. */
   liveVideoId?: string;
+  /** The folder it is in on the person's own disk, "Camera/2023", for the folder view. */
+  folder?: string;
 }
+
+/** Whose photos, and which: this person's libraries unless it says otherwise. */
+export interface TimelineFilter {
+  libraryId?: string;
+  /** Partners' photos too, those this person wants in their timeline. */
+  partners?: boolean;
+  /** One partner's timeline, and nothing else. */
+  ownerId?: string;
+  visibility?: "timeline" | "archive" | "locked";
+  favourite?: boolean;
+  /** A tag's name; the tags under it count too. */
+  tag?: string;
+  /** One photo for each stack. */
+  collapseStacks?: boolean;
+}
+
+const timelineQuery = (f: TimelineFilter): Record<string, string | undefined> => ({
+  library: f.libraryId,
+  partners: f.partners ? "true" : undefined,
+  owner: f.ownerId,
+  visibility: f.visibility,
+  favourite: f.favourite === undefined ? undefined : String(f.favourite),
+  tag: f.tag,
+  stacks: f.collapseStacks ? "collapse" : undefined,
+});
 
 /**
  * Photos and storage client (design §2.1, §2.2).
@@ -91,6 +119,7 @@ export class PhotosClient {
     // A header holds only Latin-1; the server decodes this.
     if (meta.filename) headers["x-pixelroll-filename"] = encodeURIComponent(meta.filename);
     if (meta.takenAt) headers["x-pixelroll-taken-at"] = meta.takenAt;
+    if (meta.folder) headers["x-pixelroll-folder"] = encodeURIComponent(meta.folder);
     if (meta.liveVideoId) headers["x-pixelroll-live-video"] = meta.liveVideoId;
     const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/assets`, { body: file, headers });
     return ((await res.json()) as { data: UploadResult }).data;
@@ -130,6 +159,30 @@ export class PhotosClient {
     if (filename) headers["x-pixelroll-filename"] = encodeURIComponent(filename);
     const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/assets:inspect`, { body: file, headers });
     return ((await res.json()) as { data: InspectedFile }).data;
+  }
+
+  /** GET …/photos/timeline/buckets: this person's months, across their libraries. */
+  timeline(orgId: string, filter: TimelineFilter = {}, opts: RequestOptions = {}): Promise<TimelineBucket[]> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/timeline/buckets`, query: timelineQuery(filter) }, opts);
+  }
+
+  /** GET …/photos/timeline/buckets/:YYYY-MM, a page of assets. */
+  timelineBucket(orgId: string, bucket: string, filter: TimelineFilter = {}, cursor?: string, opts: RequestOptions = {}) {
+    return this.transport.requestWithEnvelope<PhotoAsset[]>({ method: "GET", path: `${this.org(orgId)}/photos/timeline/buckets/${bucket}`, query: { ...timelineQuery(filter), cursor } }, opts);
+  }
+
+  /** GET …/photos/libraries/:lib/members */
+  libraryMembers(orgId: string, libraryId: string, opts: RequestOptions = {}): Promise<LibraryMember[]> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/members` }, opts);
+  }
+
+  /** Lets someone in the workspace see all of a library, or add to it too. */
+  setLibraryMember(orgId: string, libraryId: string, userId: string, role: "editor" | "viewer", opts: RequestOptions = {}): Promise<LibraryMember> {
+    return this.transport.request({ method: "PUT", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/members/${encodeURIComponent(userId)}`, body: { role } }, opts);
+  }
+
+  removeLibraryMember(orgId: string, libraryId: string, userId: string, opts: RequestOptions = {}): Promise<{ userId: string; removed: true }> {
+    return this.transport.request({ method: "DELETE", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/members/${encodeURIComponent(userId)}` }, opts);
   }
 
   /** An asset's thumbnail, preview or original; a video to play; or a live photo's video. */
@@ -178,7 +231,7 @@ export class PhotosClient {
 
   /** GET …/storage/connections/:con/files: what is in a folder on it, from the file index. */
   connectionFiles(orgId: string, connectionId: string, query: { prefix?: string; cursor?: string; limit?: number } = {}, opts: RequestOptions = {}): Promise<ConnectionFiles> {
-    const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString();
+    const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== "").map(([k, v]): [string, string] => [k, String(v)])).toString();
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/files${q ? `?${q}` : ""}` }, opts);
   }
 
@@ -194,7 +247,7 @@ export class PhotosClient {
 
   /** GET …/storage/transfers, newest first. */
   transfers(orgId: string, query: { state?: TransferState; limit?: number } = {}, opts: RequestOptions = {}): Promise<StorageTransfer[]> {
-    const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString();
+    const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]): [string, string] => [k, String(v)])).toString();
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/transfers${q ? `?${q}` : ""}` }, opts);
   }
 

@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-6
+  title: "Albums and shared albums"
+spec:
+  goal: "A person's photos are their own, and an album shows some of them to the people they choose."
+  affects:
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "apps/photos-worker/**"
+    - "apps/api-edge/**"
+    - "apps/immich-gateway-worker/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "Belonging to a workspace shows nobody else's photos: each person has a library, and sees another only as its member, through an album or as a partner."
+    - "An album has an owner, editors and viewers, held to what each may do; someone it is not shared with is told there is no such album."
+    - "A person adds only photos that are theirs to share."
+    - "Two people on one virtual Immich server each see their own photos."
+  gates: []

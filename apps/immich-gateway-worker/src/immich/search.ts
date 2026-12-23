@@ -55,7 +55,7 @@ on(
     const found: FeedAsset[] = [];
     // Photos of everyone asked for; a photo has to be in every list.
     const lists = await Promise.all(people.map((id) => listed(r, u, `/photos/people/${id}/assets`, {})));
-    for (const lib of await serverLibraries(r)) {
+    for (const lib of await serverLibraries(r, u)) {
       const each = text ? [...lists, await listed(r, u, `/photos/libraries/${lib}/ai/search`, { q: text, in: "ocr" })] : lists;
       const others = each.slice(1).map((l) => new Set(l));
       const ids = (each[0] ?? []).filter((id) => others.every((o) => o.has(id)));

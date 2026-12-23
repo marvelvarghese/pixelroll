@@ -32,6 +32,8 @@ const ALLOWED_HEADERS = [
   "x-pixelroll-device-asset-id",
   "x-pixelroll-favourite",
   "x-pixelroll-live-video",
+  "x-pixelroll-folder",
+  "x-share-pass",
 ].join(", ");
 
 const EXPOSED_HEADERS = [
