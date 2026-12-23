@@ -6,7 +6,7 @@ import type { Env } from "./env.js";
 import { emit } from "./events.js";
 import { errorResponse, successResponse } from "./http.js";
 import { encryptedAssets } from "./encryption.js";
-import { assetIdsOf, bodyOf, iso, open } from "./open.js";
+import { assetIdsOf, bodyOf, inRequest, iso, open } from "./open.js";
 import { hashPassword, newKey, sha256Hex } from "./passwords.js";
 
 // Shared links, for the person who makes them (photos-api design §2; PXA-7).
@@ -143,5 +143,5 @@ export async function handleLink(request: Request, env: Env, org: string, linkId
   }
   if (request.method !== "GET") await o.s.atomically([change(o.s, "shared_link", `${actorId}/${linkId}`, "upsert", now)]);
   const row = (await c.first<SharedLinkRow>("photos_shared_link", mine))!;
-  return successResponse(linkWire(row, row.kind === "album" ? null : await c.count("photos_shared_link_asset", { link_id: linkId }), now, key), requestId);
+  return successResponse(linkWire(row, row.kind === "album" ? null : (await inRequest(o, (await c.select<{ asset_id: string }>("photos_shared_link_asset", { link_id: linkId }, { columns: ["asset_id"] })).map((a) => a.asset_id))).size, now, key), requestId);
 }

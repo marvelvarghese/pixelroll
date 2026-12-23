@@ -105,23 +105,16 @@ spec:
     dryRunCommand: pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --env prod
     deployCommand: pnpm exec wrangler deploy --config wrangler.jsonc --env prod
     # Safety net: ensure the secrets-at-rest encryption key exists on every
-    # deploy target before the worker ships. Generate-if-missing, idempotent —
-    # `wrangler secret list` is the existence probe; the key is generated in
-    # CI, pushed straight to Cloudflare, and never logged or persisted
-    # elsewhere. The MANAGED path is orun secrets: seed SECRET_ENCRYPTION_KEY
+    # deploy target before the worker ships. Made only when Cloudflare says
+    # there is none; when it cannot be asked, the deploy stops
+    # (tooling/deploy/secret-ensure.mjs). The key is generated in CI, pushed
+    # straight to Cloudflare, and never logged or persisted elsewhere.
+    # The MANAGED path is orun secrets: seed SECRET_ENCRYPTION_KEY
     # (escrow the CURRENTLY DEPLOYED value — a fresh key bricks stored data)
     # and the secrets-live step keeps the worker in sync; this pre-deploy
     # probe then always finds the key present and does nothing. Remove it
     # once the key is seeded in orun.
-    preDeployCommand: |
-      for e in stage prod; do
-        if ! pnpm exec wrangler secret list --config wrangler.jsonc --env "$e" 2>/dev/null | grep -q '"SECRET_ENCRYPTION_KEY"'; then
-          echo "Provisioning SECRET_ENCRYPTION_KEY for env $e"
-          openssl rand -hex 32 | pnpm exec wrangler secret put SECRET_ENCRYPTION_KEY --config wrangler.jsonc --env "$e"
-        else
-          echo "SECRET_ENCRYPTION_KEY already present for env $e"
-        fi
-      done
+    preDeployCommand: node ../../tooling/deploy/secret-ensure.mjs SECRET_ENCRYPTION_KEY
     migrationCommand: "echo 'No migrations configured.'"
     smokeCommand: "echo 'No smoke test configured.'"
   labels:

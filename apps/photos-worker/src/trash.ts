@@ -1,5 +1,5 @@
 import type { LockedFiles } from "@saas/contracts/photos";
-import { aiResults, AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, editingOf, indexScope, listTenantIds, newId, noteMadeStatement, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { aiResults, AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, editingOf, indexScope, listTenantIds, newId, noteMadeStatement, aiPeople, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
 import { albumAssetId, changes } from "./changes.js";
@@ -133,6 +133,7 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
     s.updateStatement("photos_asset_media", { motion_asset_id: ids }, { motion_asset_id: null }),
     ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_encryption", "photos_asset_media", "photos_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
     ...aiResults(env, ctx).forgetStatements(ids.in),
+    ...aiPeople(env, ctx).forgetStatements(all, now),
     s.deleteStatement("photos_asset", { id: ids }),
     ...recounts(s, all),
     ...assetChanges(s, all, now, "delete"),

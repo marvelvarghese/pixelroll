@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-3
+  title: "Custom domains through Cloudflare for SaaS"
+spec:
+  goal: "A server can be reached at a hostname its owner has, once Cloudflare for SaaS is turned on."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+    - "docs/self-host/**"
+  doneWhen:
+    - "Without the zone and token configured, custom domains answer feature_off and nothing calls Cloudflare."
+    - "With them, a hostname is added, shows the DNS records its owner must make, and serves the app only when Cloudflare says it is active."
+    - "A hostname belongs to one server; removing it, or deleting the server, gives it back."
+    - "A request on a hostname nobody has is answered 404, and one with api-edge's hostname in a header is not trusted."
+    - "Turning it on, and a first real domain, is open for the owner."
+  gates: []
