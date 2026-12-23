@@ -1,7 +1,9 @@
 import type { Env } from "./env.js";
 import { route } from "./router.js";
+import { scheduledAi } from "./ai/enqueue.js";
 import { scheduledScrub } from "./scrub-workflow.js";
 
+export { AiRunner } from "./ai/ai-runner.js";
 export { AssetPipeline } from "./pipeline.js";
 export { ScrubWorkflow } from "./scrub-workflow.js";
 
@@ -11,5 +13,6 @@ export default {
   },
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(scheduledScrub(env, event.cron));
+    ctx.waitUntil(scheduledAi(env));
   },
 } satisfies ExportedHandler<Env>;

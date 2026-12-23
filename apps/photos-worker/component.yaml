@@ -46,6 +46,7 @@ spec:
             triggerRef: github-pull-request
     # Peer edges stay advisory: runtime calls, not deploy order.
     - component: membership-worker
+    - component: integrations-worker
   # BF6 wiring documents from orun secrets (SEC-JOB): lease-published by
   # the infra components; wire-live renders the wrangler template from
   # these instead of Secrets Manager documents.

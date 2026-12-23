@@ -1,0 +1,171 @@
+import type { AiTask } from "@saas/contracts/photos-ai";
+import {
+  aiJobs, aiResults, aiWorks, contextForTenant, controlScope, indexScope, parseAiConnection, parseAiOptin,
+  type AiConnectionRow, type AiConnectionView, type AiJobRow, type TenantContext,
+} from "@saas/photos-db";
+import type { Env } from "../env.js";
+import { AiCustodyError, mintAiSecrets } from "./custody.js";
+import { admit, report, type CallOutcome, type GovernorState } from "./governor.js";
+import { askModel, ModelError, type Answer, type FetchLike } from "./model-calls.js";
+import { NoPreview, previewJpeg } from "./preview.js";
+import { explain, type StoredStatus } from "./probe.js";
+import { aiProvider, modelId, targetOf } from "./providers.js";
+
+// Runs a tenant's AI jobs (ai-integrations design §4, PXI-3). Before each call
+// it reads the library's opt-in and routes again, so switching AI off, or
+// removing a model, stops the next photo, not only the next upload.
+
+/** Where a connection's pace is kept; the AiRunner Durable Object holds it. */
+export interface Governors {
+  of(connectionId: string): GovernorState;
+  /** Its state changed and must outlive a crash. */
+  changed(connectionId: string): void;
+}
+
+const AT_ONCE = 3;
+const PER_ROUND = 12;
+const MAX_ATTEMPTS = 5;
+/** The longest side of what each task sends; the preview itself is 1440 px. */
+export const SIZE: Record<AiTask, number> = { caption: 1024, ocr: 1440, faces: 1440 };
+
+const BACKOFF_MS = [60_000, 5 * 60_000, 30 * 60_000, 3 * 60 * 60_000];
+
+export interface RunDeps {
+  fetchFn?: FetchLike;
+  now?: () => number;
+}
+
+interface Round {
+  env: Env;
+  ctx: TenantContext;
+  governors: Governors;
+  deps: RunDeps;
+  connections: Map<string, AiConnectionView>;
+  secrets: Map<string, Promise<Record<string, string>>>;
+  previews: Map<string, Promise<Uint8Array>>;
+  requestId: string;
+}
+
+export const outcomeOf = (err: unknown): CallOutcome => {
+  const code = err instanceof ModelError ? err.code : "unavailable";
+  if (code === "auth" || code === "no_credit" || code === "model_not_found") return "auth";
+  return code === "unavailable" || code === "throttled" ? code : "answered";
+};
+
+function once<T>(m: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
+  let p = m.get(key);
+  if (!p) m.set(key, (p = make()));
+  return p;
+}
+
+/** Keeps an answer and marks the job done, together. */
+async function keep(r: Round, j: AiJobRow, c: AiConnectionView, model: string, a: Answer, now: number): Promise<void> {
+  const settled = aiJobs(r.env, r.ctx).settleStatement(j, { state: "done", modelId: model }, now);
+  const results = aiResults(r.env, r.ctx);
+  const base = { libraryId: j.library_id, assetId: j.asset_id, modelId: model, connectionId: c.id };
+  if (a.task === "caption") return results.run([...results.saveStatements({ ...base, task: a.task, body: a.caption, tags: a.tags }, now), settled]);
+  if (a.task === "ocr") return results.run([...results.saveStatements({ ...base, task: a.task, body: a.text, tags: [] }, now), settled]);
+  throw new Error(`nowhere to keep ${a.task}`);
+}
+
+async function runJob(r: Round, j: AiJobRow): Promise<void> {
+  const now = r.deps.now ?? (() => Date.now());
+  const jobs = aiJobs(r.env, r.ctx);
+  const settle = (v: Parameters<typeof jobs.settleStatement>[1]) => jobs.settleStatement(j, v, now()).run();
+  const task = j.task as AiTask;
+
+  const [lib, asset] = await Promise.all([
+    controlScope(r.env, r.ctx).first<{ ai_optin: string }>("photos_library", { id: j.library_id }, { columns: ["ai_optin"] }),
+    indexScope(r.env, r.ctx).first<{ visibility: string }>("photos_asset", { id: j.asset_id, library_id: j.library_id, trashed_at: null }, { columns: ["visibility"] }),
+  ]);
+  const works = aiWorks(parseAiOptin(lib?.ai_optin), r.connections, task);
+  if (works.length === 0) return void (await settle({ state: "skipped", error: "AI is off for this library, or no connected model does this" }));
+  if (!asset || !["timeline", "archive"].includes(asset.visibility)) return void (await settle({ state: "skipped", error: "The photo is in the trash, hidden or locked" }));
+
+  let waitUntil = Infinity;
+  let failure: unknown = null;
+  for (const c of works) {
+    const provider = aiProvider(c.provider);
+    if (!provider) continue;
+    const status = c.tasks[task] as StoredStatus;
+    const governor = r.governors.of(c.id);
+    let jpeg: Uint8Array;
+    try {
+      jpeg = await once(r.previews, `${j.asset_id}:${SIZE[task]}`, () => previewJpeg(r.env, r.ctx, j.asset_id, SIZE[task], r.requestId));
+    } catch (err) {
+      if (err instanceof NoPreview) return void (await settle({ state: "skipped", error: "The photo has no preview" }));
+      failure = err;
+      break;
+    }
+    let secrets: Record<string, string>;
+    try {
+      secrets = await once(r.secrets, c.id, () => mintAiSecrets(r.env.INTEGRATIONS_WORKER, r.ctx.orgId, c.integration_ref, r.requestId));
+    } catch (err) {
+      // Custody being down says nothing about the model; a missing key does.
+      if (err instanceof AiCustodyError && err.status === 404) {
+        report(governor, "auth", now());
+        r.governors.changed(c.id);
+      }
+      failure ??= err;
+      continue;
+    }
+    // From here to the call nothing is awaited, so a cap cannot be passed by two jobs at once.
+    const go = admit(governor, c.call_cap, now());
+    r.governors.changed(c.id);
+    if (!go.ok) {
+      waitUntil = Math.min(waitUntil, go.until);
+      continue;
+    }
+    try {
+      const answer = await askModel(targetOf(provider, c.endpoint, secrets, status.model, status.variant ?? 0), task, jpeg, r.deps.fetchFn);
+      report(governor, "answered", now());
+      return await keep(r, j, c, modelId(c.provider, status.model), answer, now());
+    } catch (err) {
+      if (!(err instanceof ModelError)) throw err;
+      report(governor, outcomeOf(err), now(), err.retryAfterMs);
+      r.governors.changed(c.id);
+      failure = err;
+    }
+  }
+
+  // Nothing was asked: every model is resting or at its cap. That is not an attempt.
+  if (!failure) return jobs.defer(j, Number.isFinite(waitUntil) ? waitUntil : now() + BACKOFF_MS[0]!, false, "Waiting for the model to be available", now());
+  const why = failure instanceof ModelError ? explain(failure) : "The preview or the key could not be read";
+  // A model that is down says nothing about the photo, so such a job is not given up on.
+  const aboutPhoto = failure instanceof ModelError && outcomeOf(failure) === "answered";
+  if (j.attempts >= MAX_ATTEMPTS && (aboutPhoto || !(failure instanceof ModelError))) return void (await settle({ state: "failed", error: why }));
+  const wait = BACKOFF_MS[Math.min(j.attempts, BACKOFF_MS.length) - 1]!;
+  await jobs.defer(j, now() + wait, aboutPhoto || !(failure instanceof ModelError), why, now());
+}
+
+/** Runs one round of due jobs. Returns how many it took; fewer than a full round means no more are due. */
+export async function runRound(env: Env, tenantId: string, governors: Governors, deps: RunDeps = {}): Promise<{ taken: number; full: boolean }> {
+  const ctx = await contextForTenant(env, tenantId, "durable-object:ai-runner");
+  if (!ctx) return { taken: 0, full: false };
+  const now = deps.now ?? (() => Date.now());
+  const jobs = aiJobs(env, ctx);
+  const taken = await jobs.take(PER_ROUND, now());
+  if (taken.length === 0) return { taken: 0, full: false };
+  const rows = await controlScope(env, ctx).select<AiConnectionRow>("photos_ai_connection", { state: "active" });
+  const round: Round = {
+    env, ctx, governors, deps,
+    connections: new Map(rows.map((r) => [r.id, parseAiConnection(r)])),
+    secrets: new Map(),
+    previews: new Map(),
+    requestId: `ai_${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`,
+  };
+  const queue = [...taken];
+  await Promise.all(
+    Array.from({ length: AT_ONCE }, async () => {
+      for (let j = queue.shift(); j; j = queue.shift()) {
+        const job = j;
+        // One job's trouble is its own.
+        await runJob(round, job).catch((err: unknown) => {
+          console.error(JSON.stringify({ at: "ai.runner", task: job.task, error: err instanceof Error ? err.name : "unknown" }));
+          return jobs.defer(job, now() + BACKOFF_MS[1]!, true, "Something went wrong on our side", now()).catch(() => undefined);
+        });
+      }
+    }),
+  );
+  return { taken: taken.length, full: taken.length === PER_ROUND };
+}

@@ -1,5 +1,6 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { bucketOf, contextForTenant, indexScope, newId, type IndexScope } from "@saas/photos-db";
+import { enqueueAi } from "./ai/enqueue.js";
 import type { Env } from "./env.js";
 import { EXIF_SCAN_BYTES, readExif, takenAtMs, type Exif } from "./exif.js";
 import { putObject, readFirst } from "./storage-client.js";
@@ -10,6 +11,7 @@ import { putObject, readFirst } from "./storage-client.js";
 //            and a preview through the Images binding, and write both to
 //            `.photos/<asset>/` on every connection that holds the original
 //   commit → metadata, derivative and replica rows, bucket counts, change feed
+//   ai     → queues AI tasks, if the library opted in (ai/enqueue.ts)
 // Each step is durable: a retry resumes after the last finished step. Nothing
 // is stored on platform storage; derived files live beside the original.
 
@@ -146,6 +148,8 @@ export class AssetPipeline extends WorkflowEntrypoint<Env, PipelineParams> {
     if (!loaded) return { assetId: p.assetId, skipped: true };
     const derived = await step.do("derive", { retries: { limit: 3, delay: "10 seconds", backoff: "exponential" } }, () => deriveStep(this.env, p, loaded, requestId));
     const committed = await step.do("commit", () => commitStep(this.env, p, loaded, derived));
+    // The photo is done; trouble here must not say otherwise.
+    await step.do("ai", () => enqueueAi(this.env, p.tenantId, p.assetId)).catch(() => []);
     return { assetId: p.assetId, ...committed };
   }
 }

@@ -4,12 +4,34 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 
 | Milestone | State | PR |
 |---|---|---|
-| PXI0 — the spec | | |
-| PXI1 — Capability routing and the AI manifest | | |
-| PXI2 — Smart search | | |
+| PXI0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
+| PXI1 — Capability routing and the AI manifest | ⚠️ Built; the checks on real models are the owner's (below) | this PR |
+| PXI2 — Smart search | ⏸ Paused by the owner (PXI-4, PXI-5, PXI-6) | |
 | PXI3 — OCR, captions and tags | | |
 | PXI4 — Faces and people | | |
-| PXI5 — More providers and ask-your-photos | | |
+| PXI5 — More providers and ask-your-photos | PXI-13 and PXI-14 are paused with smart search | |
+
+## Paused
+Smart search was paused by the owner on 2026-12-22, and in-browser CLIP (PXI-13) and "ask your photos" (PXI-14) depend on it. The Cloudflare connection has no Vectorize permission, and nothing here uses Vectorize. `smartSearch` is `false` in the native API's type and in every virtual server's `server/features`. Of PXI-5, only the parts of the Workers AI and Immich ML providers that captions, OCR and faces need are built: no embedding task exists.
+
+## As built
+- **PXI-1, connections.** Providers are manifests in `apps/photos-worker/src/ai/providers.ts`: `immich-ml` (faces, OCR), `openai-compatible` and `workers-ai` (captions, OCR). A connection is probed on two bundled pictures, a line of text and a public-domain NASA portrait, and can do what the answers show. Keys are in integrations custody, in a table of their own. An address must be a public https host name; it is checked when stored and before each call, and redirects are refused.
+- **PXI-2, opt-in.** `photos_library.ai_optin` holds the opt-in, the ordered connections per task, and who agreed to each destination and when. Owners and admins only.
+- **PXI-3, jobs and flags.** The pipeline's last step queues tasks (`ai/enqueue.ts`). One `AiRunner` Durable Object per tenant runs them from `photos_ai_job` and holds each connection's pace, breaker and monthly count. The opt-in is read again before each call. Captions, tags and OCR text are kept per model (`photos_ai_result`).
+
+## Verified
+- The `immich-ml` provider, by its probe, against Immich v4.0.1's own machine-learning server run from its source (`IMMICH_ML_URL=… pnpm --filter @saas/photos-worker-tests test`). Its recorded answers are the fixtures CI uses.
+- Everything else on fakes written from each provider's documentation.
+
+## Open for the owner
+Each needs a model of the owner's. In the console open AI, connect it, choose it for a library, and upload a photo.
+- **An Immich ML server through a Cloudflare Tunnel.** Run `ghcr.io/immich-app/immich-machine-learning:v4.0.1`, publish port 3003 through a tunnel at a host name, and protect that name with Cloudflare Access and a service token (policy action Service Auth). Connect it with "Cloudflare Access service token".
+- **Workers AI.** A Cloudflare account ID and an API token with Workers AI Read and Workers AI Edit.
+- **An OpenAI-compatible server**, for example Ollama behind a tunnel, with a model that takes images.
 
 ## Departures from the design
-None yet.
+- **No Queue.** Jobs are rows in the tenant's index shard, run by a Durable Object with an alarm. It needs no new Cloudflare resource, it makes the monthly cap exact because every call passes one place, and the same row records what was done.
+- `ai_connection` and `ai_route` are `photos_ai_connection` and `photos_library.ai_optin` in the photos control shard, not rows of the integrations context, which holds only the key: photos-worker is the only one to use them.
+- Results have their own table instead of `derivative` rows, whose `kind` check cannot be changed in SQLite and which has no place for text. Tags are kept with the caption that came with them.
+- The breaker is a smaller one than storage's ConnectionGovernor, because all of a tenant's calls already come from one object.
+- A server without a sign-in can be connected, with a plain warning; the design's home agent route comes with PXG.

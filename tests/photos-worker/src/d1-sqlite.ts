@@ -34,21 +34,25 @@ export function d1(manifest: MigrationManifest, log: SqlLog[] = []): D1Database 
         log.push({ sql, params });
         return ((db.prepare(sql).all(...params) as T[])[0] ?? null) as T | null;
       },
-      async run() {
+      runNow() {
         log.push({ sql, params });
         const r = db.prepare(sql).run(...params);
         return { success: true, results: [], meta: { changes: Number(r.changes), duration: 0 } };
+      },
+      async run() {
+        return s.runNow();
       },
     };
     return s;
   };
   return {
     prepare: (sql: string) => prepared(sql),
-    async batch(stmts: { run(): Promise<unknown> }[]) {
+    // In one go, as D1 does: two batches at once never mix.
+    async batch(stmts: { runNow(): unknown }[]) {
       db.exec("BEGIN");
       try {
         const out = [];
-        for (const s of stmts) out.push(await s.run());
+        for (const s of stmts) out.push(s.runNow());
         db.exec("COMMIT");
         return out;
       } catch (e) {

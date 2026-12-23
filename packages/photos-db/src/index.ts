@@ -6,3 +6,9 @@ export { SHARD_COUNT, controlDb, indexDb, resolveTenant, pickShard, createTenant
 export type { ShardEnv, TenantRow, ImmichServerRow } from "./resolve.js";
 export { ulid, newId, bucketOf } from "./ids.js";
 export type { IdPrefix } from "./ids.js";
+export { AiJobs, aiJobs } from "./ai-jobs.js";
+export type { AiJobRow, AiTaskCounts } from "./ai-jobs.js";
+export { aiWorks, BUILT_TASKS, featuresOf, libraryFeatures, parseAiConnection, parseAiOptin } from "./ai-features.js";
+export type { AiConnectionRow, AiConnectionView, AiOptin } from "./ai-features.js";
+export { AiResults, aiResults, searchWords } from "./ai-results.js";
+export type { AiHit, AiModelCount } from "./ai-results.js";
