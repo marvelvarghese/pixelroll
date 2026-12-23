@@ -701,6 +701,8 @@ describe("another file for a photo", () => {
     expect(new Uint8Array(await (await w.photos(`/assets/${a}/original`)).arrayBuffer())).toEqual(files[won]);
     // The file it had is in the trash of its storage; the one that lost left nothing.
     expect([w.s3.objects.size, await w.rows("photos_file_delete"), await w.rows("photos_trash_file")]).toEqual([count + 1, 0, 1]);
+    const holding = (f: Uint8Array) => [...w.s3.objects.values()].filter((o) => Buffer.compare(Buffer.from(o.body), Buffer.from(f)) === 0).length;
+    expect([holding(files[won]!), holding(files[1 - won]!)]).toEqual([1, 0]);
   });
 
   it("is refused, and leaves no file, when the photo is trashed or taken up by the pipeline while the file is on its way", async () => {
