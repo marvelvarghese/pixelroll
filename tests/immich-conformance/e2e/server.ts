@@ -76,7 +76,6 @@ async function elsewhere(method: string, path: string, body: () => Promise<Recor
   if (method === "POST" && path === "/admin/users") return Response.json(adminWire(await join(await body(), false)), { status: 201 });
   if (method === "POST" && path === "/system-metadata/admin-onboarding") return new Response(null, { status: 204 });
   // People come with the AI epic. The asset tests make one before anything else; here they get one that nothing shows.
-  if (method === "POST" && path === "/people") return Response.json({ id: crypto.randomUUID(), name: "", birthDate: null, thumbnailPath: "", isHidden: false }, { status: 201 });
   const one = /^\/admin\/users\/([0-9a-f-]{36})$/.exec(path);
   if (one && method === "DELETE") {
     const p = world.people.get(userOf(one[1]!));
@@ -91,8 +90,26 @@ async function elsewhere(method: string, path: string, body: () => Promise<Recor
 const TABLES: Record<string, string[]> = { api_key: ["immich_api_key"], session: ["immich_session_device", "immich_session"], person: [], person_group: [] };
 /** Those that are in the index. */
 const INDEX_TABLES: Record<string, string[]> = { tag: ["photos_asset_tag", "photos_tag"] };
-async function sql(text: string): Promise<Response> {
-  if (/^(INSERT INTO asset_face|UPDATE "person") /.test(text)) return Response.json({ ok: true });
+let boxes = 0;
+/** A face someone's model found, as the suite writes it. */
+async function face(assetUuid: string, personUuid: string): Promise<Response> {
+  const { fromImmichId } = await import("@saas/contracts/immich-ids");
+  const { aiPeople } = await import("@saas/photos-db");
+  const [asset, person] = [fromImmichId(assetUuid, "ast"), fromImmichId(personUuid, "per")];
+  const people = aiPeople(world.env as never, world.tenant);
+  const p = person && (await people.person(person));
+  if (!asset || !p) return Response.json({ message: "no such person" }, { status: 400 });
+  const id = newId("fac");
+  const x = boxes++ * 10;
+  const env = world.env as unknown as Record<string, D1Database>;
+  await env[`DB_IDX_${String(world.tenant.shardId).padStart(2, "0")}`]!.prepare("INSERT INTO photos_face (id, tenant_id, library_id, asset_id, model_id, image_width, image_height, x1, y1, x2, y2, score, embedding, placed, created_at) VALUES (?, ?, ?, ?, 'test', 100000, 100, ?, 0, ?, 10, 0.9, '', 1, 1)").bind(id, world.tenant.tenantId, p.library_id, asset, x, x + 10).run();
+  await people.assign(p.library_id, [id], p.id, Date.now());
+  return Response.json({ ok: true });
+}
+
+async function sql(text: string, params: string[] = []): Promise<Response> {
+  if (text.startsWith("INSERT INTO asset_face ")) return face(params[0]!, params[1]!);
+  if (text.startsWith('UPDATE "person" ')) return Response.json({ ok: true });
   const tables = [...(/TRUNCATE (.+?) CASCADE/.exec(text)?.[1] ?? "").matchAll(/"(\w+)"/g)].map((m) => m[1]!);
   if (tables.length === 0) return Response.json({ message: "unknown SQL" }, { status: 400 });
   if (tables.includes("user")) {
@@ -140,7 +157,10 @@ async function listen(): Promise<void> {
 
 async function handle(request: Request): Promise<Response> {
   const url = new URL(request.url);
-  if (url.pathname === "/__test/sql") return sql(((await request.json()) as { sql: string }).sql);
+  if (url.pathname === "/__test/sql") {
+    const q = (await request.json()) as { sql: string; params?: string[] };
+    return sql(q.sql, q.params);
+  }
   if (url.pathname === "/__test/events") {
     await settle();
     await listen();

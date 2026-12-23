@@ -81,7 +81,7 @@ function personPatch(b: Record<string, unknown>): { name?: string; birth_date?: 
   return out;
 }
 
-/** GET …/libraries/{lib}/people?hidden=1&name=&limit=&offset=; POST makes one by hand. */
+/** GET …/libraries/{lib}/people?hidden=1&name=&least=&limit=&offset=; POST makes one by hand. */
 export async function libraryPeople(r: AiRequest): Promise<Response> {
   const o = await inLibrary(r, r.request.method === "GET" ? "see" : "edit");
   if (o instanceof Response) return o;
@@ -95,9 +95,10 @@ export async function libraryPeople(r: AiRequest): Promise<Response> {
   const q = r.url.searchParams;
   const [limit, offset] = [Math.max(1, number(q.get("limit"), 1000, PAGE)), number(q.get("offset"), 1e9, 0)];
   const name = q.get("name")?.trim();
+  const least = Math.max(1, number(q.get("least"), 1000, 1));
   const [people, counts, waiting] = await Promise.all([
-    o.people.people(libraryId, { hidden: q.get("hidden") === "1", limit, offset, ...(name ? { name } : {}) }),
-    o.people.counts(libraryId),
+    o.people.people(libraryId, { hidden: q.get("hidden") === "1", limit, offset, least, ...(name ? { name } : {}) }),
+    o.people.counts(libraryId, least),
     o.people.waitingCount(libraryId),
   ]);
   return successResponse({ people: people.map(personWire), total: counts.total, hidden: counts.hidden, facesWaiting: waiting }, r.requestId);

@@ -1,6 +1,7 @@
 import { controlScope, libraryFeatures } from "@saas/photos-db";
 import { sourceUrl } from "@saas/contracts/source";
 import { authenticate, deviceOf, endSessions, isGranted, requireUse, sha256Hex, startSession, userUuid, verifyPassword, type AppUser } from "./auth.js";
+import type { Env } from "../env.js";
 import { ImmichError, immichError, immichJson } from "./http.js";
 import { librariesOn, serverLibraries } from "./native.js";
 import { visitorOf, type Visitor } from "./visitor.js";
@@ -89,10 +90,19 @@ on("GET", "/server/about", (r) => {
  */
 export const aiFeatures = async (r: ServerRequest, u: AppUser | null) => libraryFeatures(controlScope(r.env, r.ctx), u ? await serverLibraries(r, u) : await librariesOn(r));
 
+/** Someone without a name is listed from this many photos on, as in Immich and its app. */
+export const MIN_FACES = 3;
+
+/** The map's styles; one does for both. The app shows no map without them. */
+const mapStyles = (env: Env) => {
+  const [light, dark] = [env.MAP_LIGHT_STYLE_URL, env.MAP_DARK_STYLE_URL].map((s) => (s?.startsWith("https://") ? s : undefined));
+  return light || dark ? { light: light ?? dark!, dark: dark ?? light! } : null;
+};
+
 on("GET", "/server/features", async (r) => {
   const ai = await aiFeatures(r, null);
   return immichJson({
-    configFile: false, duplicateDetection: false, email: false, facialRecognition: ai.faces, importFaces: false, map: false,
+    configFile: false, duplicateDetection: false, email: false, facialRecognition: ai.faces, importFaces: false, map: mapStyles(r.env) !== null,
     oauth: true, oauthAutoLaunch: false, ocr: ai.ocr, passwordLogin: true, realtimeTranscoding: false, reverseGeocoding: true,
     search: true, sidecar: false, smartSearch: ai.smartSearch, trash: true,
   });
@@ -101,7 +111,7 @@ on("GET", "/server/features", async (r) => {
 on("GET", "/server/config", (r) =>
   immichJson({
     externalDomain: "", isInitialized: true, isOnboarded: true, loginPageMessage: `PixelRoll · ${r.server.name}`, maintenanceMode: false,
-    mapDarkStyleUrl: "", mapLightStyleUrl: "", minFaces: 3, oauthButtonText: "Sign in with PixelRoll", publicUsers: false, trashDays: 30, userDeleteDelay: 7,
+    mapDarkStyleUrl: mapStyles(r.env)?.dark ?? "", mapLightStyleUrl: mapStyles(r.env)?.light ?? "", minFaces: MIN_FACES, oauthButtonText: "Sign in with PixelRoll", publicUsers: false, trashDays: 30, userDeleteDelay: 7,
   }),
 );
 

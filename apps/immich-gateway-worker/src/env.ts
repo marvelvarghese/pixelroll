@@ -17,6 +17,9 @@ export interface Env extends ShardEnv {
   SOURCE_URL?: string;
   /** The domain servers are under, as `<slug>.<domain>`, once there is one with a route to this Worker. */
   SERVERS_DOMAIN?: string;
+  /** The map's styles (MapLibre style JSON). Unset: no map, as Immich's own tile service is not ours to use. */
+  MAP_LIGHT_STYLE_URL?: string;
+  MAP_DARK_STYLE_URL?: string;
   /**
    * Cloudflare for SaaS (PXK-3): the zone custom hostnames are added to, a token
    * that may only edit them there (SSL and Certificates: Edit), and the name

@@ -31,6 +31,7 @@ export interface Visitor {
 
 const invalid = () => new ImmichError(401, "Invalid share key");
 export const PASS_COOKIE = "immich_shared_link_token";
+const PASSES_RE = new RegExp(`(?:^|;\\s*)${PASS_COOKIE}=([^;]*)`);
 
 // ── keys, kept encrypted ────────────────────────────────────────────────────
 
@@ -94,7 +95,7 @@ export async function visitFailure(res: Response): Promise<Error> {
 
 /** The passes this browser has for links with a password: `<link id>.<pass>`, with commas between. */
 export function passesOf(request: Request): string[] {
-  const m = new RegExp(`(?:^|;\\s*)${PASS_COOKIE}=([^;]*)`).exec(request.headers.get("cookie") ?? "");
+  const m = PASSES_RE.exec(request.headers.get("cookie") ?? "");
   return (m?.[1] ?? "").split(",").filter((p) => /^shl_[0-9A-Z]{26}\.[\w.-]{1,100}$/.test(p)).slice(-20);
 }
 

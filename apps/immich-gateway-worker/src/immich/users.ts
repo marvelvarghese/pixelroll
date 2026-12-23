@@ -1,5 +1,5 @@
 import { controlScope } from "@saas/photos-db";
-import { requireUse, userIdOf, userUuid, type AppUser } from "./auth.js";
+import { requireUse, userIdOf, userUuid } from "./auth.js";
 import { signedIn } from "./groups.js";
 import { ImmichError } from "./http.js";
 import { on, type ServerRequest } from "./surface.js";
@@ -29,6 +29,12 @@ export interface Known {
 export function userWire(id: string, k?: Known): UserWire {
   const uuid = userUuid(id);
   return { id: uuid, name: k ? (k.name ?? k.email.split("@")[0]!) : "Someone in PixelRoll", email: k?.email ?? "", profileImagePath: "", avatarColor: COLORS[parseInt(uuid.slice(-2), 16) % COLORS.length]!, profileChangedAt: EPOCH };
+}
+
+/** The same in the sync stream. */
+export function syncUser(id: string, k?: Known) {
+  const { id: uuid, name, email, avatarColor, profileChangedAt } = userWire(id, k);
+  return { id: uuid, name, email, avatarColor, profileChangedAt, deletedAt: null, hasProfileImage: false };
 }
 
 /** Everyone who has signed in to this server; read once in a request. */

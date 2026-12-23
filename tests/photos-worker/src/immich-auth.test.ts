@@ -43,7 +43,7 @@ async function world() {
     );
   const app = (path: string, init: RequestInit = {}) => route(new Request(`https://gw.test/s/home/api${path}`, init), env as never);
   const server = await (await platform("/immich-servers", { method: "POST", body: JSON.stringify({ name: "Home", slug: "home" }) })).json() as { data: { id: string } };
-  return { platform, app, serverId: server.data.id };
+  return { platform, app, env, serverId: server.data.id };
 }
 
 const json = async (r: Response) => (await r.json()) as Record<string, unknown>;
@@ -94,11 +94,18 @@ describe("signing the Immich app in", () => {
   });
 
   it("serves the unauthenticated server group in Immich v4.0.1's shapes", async () => {
-    const { app } = await world();
+    const { app, env } = await world();
     const v = await json(await app("/server/version"));
     expectShape("ServerVersionResponseDto", v);
     expect(v).toMatchObject({ major: 4, minor: 0, patch: 1, featureLevel: 5 });
     expectShape("ServerFeaturesDto", await json(await app("/server/features")));
+    // A map only with a style of our own: the app would otherwise ask a tile service that is not ours to use.
+    const map = async () => [((await json(await app("/server/features"))) as { map: boolean }).map, ((await json(await app("/server/config"))) as { mapDarkStyleUrl: string }).mapDarkStyleUrl];
+    expect(await map()).toEqual([false, ""]);
+    Object.assign(env, { MAP_LIGHT_STYLE_URL: "http://tiles.test/a.json" });
+    expect(await map()).toEqual([false, ""]);
+    Object.assign(env, { MAP_LIGHT_STYLE_URL: "https://tiles.test/a.json" });
+    expect(await map()).toEqual([true, "https://tiles.test/a.json"]);
     expectShape("ServerConfigDto", await json(await app("/server/config")));
     expectShape("ServerMediaTypesResponseDto", await json(await app("/server/media-types")));
     expectShape("PublicConfigDto", await json(await app("/public/config")));

@@ -167,7 +167,7 @@ on(
     if (slug && !r.env.IMMICH_LINKS_KEY) throw new ImmichError(400, "This server cannot give links an address of their own");
     if (slug) await freeSlug(r, slug);
     // An original has everything in it that `showMetadata` leaves out.
-    const chosen = { ...choices(b), ...(b.showMetadata === false ? { allowDownload: false } : {}) };
+    const chosen = { allowDownload: true, showMetadata: true, ...choices(b), ...(b.showMetadata === false ? { allowDownload: false } : {}) };
     const made = await nativeJson<SharedLink>(r, u, "/photos/shared-links", sending("POST", { ...chosen, ...what })).catch((err) => {
       throw err instanceof NativeError && err.code === "asset_not_found" ? new ImmichError(400, "Not found or no asset.share access") : err;
     });

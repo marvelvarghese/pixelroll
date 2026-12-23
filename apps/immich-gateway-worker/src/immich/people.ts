@@ -1,7 +1,7 @@
 import { fromImmichId, toImmichId } from "@saas/contracts/immich-ids";
 import type { Face, PeopleList, Person } from "@saas/contracts/photos-ai";
 import { userUuid, type AppUser } from "./auth.js";
-import { signedIn } from "./groups.js";
+import { MIN_FACES, signedIn } from "./groups.js";
 import { bodyOf, flag, ImmichError } from "./http.js";
 import { NativeError, nativeFetch, nativeJson, nativeOrNull, sending, serverLibraries, uploadLibrary } from "./native.js";
 import { on, type ServerRequest } from "./surface.js";
@@ -90,7 +90,7 @@ on("GET", "/people", signedIn(async (r, u) => {
   // Up to the page asked for and one more, from each library, then as one list.
   for (const lib of await serverLibraries(r, u)) {
     for (let offset = 0; ; offset += 1000) {
-      const l = await nativeOrNull<PeopleList>(r, u, `/photos/libraries/${lib}/people?limit=1000&offset=${offset}${hidden ? "&hidden=1" : ""}`);
+      const l = await nativeOrNull<PeopleList>(r, u, `/photos/libraries/${lib}/people?least=${MIN_FACES}&limit=1000&offset=${offset}${hidden ? "&hidden=1" : ""}`);
       if (!l) break;
       all.push(...l.people);
       if (offset === 0) [total, hid] = [total + l.total, hid + l.hidden];

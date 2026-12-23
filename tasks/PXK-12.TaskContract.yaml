@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXK-12
+  title: "Feature flags from capabilities"
+spec:
+  goal: "What a virtual server tells the app it can do is what is built, and what the models connected to its libraries can do."
+  affects:
+    - "apps/immich-gateway-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "tests/**"
+    - "specs/epics/pixelroll-immich-server/**"
+    - "tasks/**"
+  doneWhen:
+    - "`/server/features` and a person's preferences follow connected models; smart search is off, and the map is until a style is configured."
+    - "The app gets people and faces, and finds photos by person and by the text in them, with every other filter."
+    - "What models found is for a library's members, and what they found in a locked photo is for its owner."
+  gates: []

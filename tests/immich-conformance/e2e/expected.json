@@ -9,19 +9,18 @@
     "/albums › PATCH /albums/:id › should be able to update as an editor": "In PixelRoll only an album's owner changes its name and settings"
   },
   "asset": {
-    "/asset › GET /assets/:id › should not send people data for shared links for un-authenticated users": "People and faces are the AI epic's (PXI)",
+    "/asset › GET /assets/:id › should not send people data for shared links for un-authenticated users": "The suite writes a thumbnail's path into Immich's own database and expects it back; the person is there",
     "/asset › PUT /assets/:id › should not allow linking two photos": "PixelRoll pairs live photos when they are uploaded; they cannot be paired or parted later",
     "/asset › PUT /assets/:id › should not allow linking a video owned by another user": "PixelRoll pairs live photos when they are uploaded; they cannot be paired or parted later",
     "/asset › PUT /assets/:id › should link a motion photo": "PixelRoll pairs live photos when they are uploaded; they cannot be paired or parted later",
     "/asset › PUT /assets/:id › should geocode country from gps data in the middle of nowhere": "Skipped upstream",
     "/asset › PUT /assets/:id › should set the negative rating": "PixelRoll has 1 to 5 stars, or none; there is no 'rejected'",
-    "/asset › PUT /assets/:id › should return tagged people": "People and faces are the AI epic's (PXI)",
+    "/asset › PUT /assets/:id › should return tagged people": "The suite writes a thumbnail's path into Immich's own database and expects it back; the person is there",
     "/asset › DELETE /assets › should not delete a shared motion asset": "A video is part of one photo only",
     "/asset › GET /assets/:id/thumbnail › should not include gps data for webp thumbnails": "Reads the picture with ExifTool, which is not part of this run; the image service here makes no real pictures",
     "/asset › GET /assets/:id/thumbnail › should not include gps data for jpeg previews": "PixelRoll's previews are WebP",
     "/asset › POST /assets › should upload and generate a thumbnail for different file types (3)": "JPEG XL is not a type PixelRoll takes",
     "/asset › POST /assets › should upload and generate a thumbnail for different file types (4)": "PixelRoll's metadata reader is not ExifTool: a time without its fraction of a second or its maker's time zone, a size without the sensor's margins, or another name for the lens",
-    "/asset › POST /assets › should upload and generate a thumbnail for different file types (7)": "PixelRoll's metadata reader is not ExifTool: a time without its fraction of a second or its maker's time zone, a size without the sensor's margins, or another name for the lens",
     "/asset › POST /assets › should upload and generate a thumbnail for different file types (8)": "PixelRoll's metadata reader is not ExifTool: a time without its fraction of a second or its maker's time zone, a size without the sensor's margins, or another name for the lens",
     "/asset › POST /assets › should upload and generate a thumbnail for different file types (9)": "PixelRoll's metadata reader is not ExifTool: a time without its fraction of a second or its maker's time zone, a size without the sensor's margins, or another name for the lens",
     "/asset › POST /assets › should upload and generate a thumbnail for different file types (10)": "PixelRoll's metadata reader is not ExifTool: a time without its fraction of a second or its maker's time zone, a size without the sensor's margins, or another name for the lens",
@@ -63,9 +62,6 @@
   },
   "oauth": {
     "*": "Signs in through Immich's own OAuth test server. Here OAuth is PixelRoll's sign-in, which has its own tests (tests/photos-worker/src/immich-auth.test.ts)"
-  },
-  "person": {
-    "*": "People and faces are the AI epic's (PXI)"
   },
   "search": {
     "/search › POST /search/metadata › should search by type (video)": "The video inside a motion photo plays, but is no item of its own with a checksum",

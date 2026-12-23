@@ -19,6 +19,7 @@ export interface Asset {
 const empty = () => ({
   users: new Map<string, Row>(), assets: new Map<string, Asset>(), exifs: new Map<string, { description: string | null; city: string | null }>(), partners: new Map<string, boolean>(), albums: new Map<string, { name: string; thumbnailAssetId: string | null }>(), albumUsers: new Map<string, string>(),
   albumAssets: new Set<string>(), stacks: new Map<string, { primaryAssetId: string }>(), memories: new Map<string, { isSaved: boolean; data: { year: number } }>(), memoryAssets: new Set<string>(), metadata: new Map<string, unknown>(),
+  persons: new Map<string, { name: string; isHidden: boolean; ownerId: string }>(), faces: new Map<string, { assetId: string; personId: string | null }>(),
 });
 
 export function phone(w: ImmichWorld, slug: string, token: string) {
@@ -90,6 +91,13 @@ export function phone(w: ImmichWorld, slug: string, token: string) {
       case "AssetExifV1": case "PartnerAssetExifV1": case "AlbumAssetExifCreateV1":
         must(p.assets, s.assetId!, `${type}: photo`);
         return void p.exifs.set(s.assetId!, d as never);
+      case "PersonV1":
+        must(p.users, s.ownerId!, "person's owner");
+        return void p.persons.set(s.id!, d as never);
+      case "PersonDeleteV1": return void p.persons.delete(s.personId!);
+      // The app's table of faces refers to nothing: it keeps one whose photo it does not have.
+      case "AssetFaceV3": return void p.faces.set(s.id!, d as never);
+      case "AssetFaceDeleteV1": return void p.faces.delete(s.assetFaceId!);
       case "StackV1": return void p.stacks.set(s.id!, d as never);
       case "StackDeleteV1": return void p.stacks.delete(s.stackId!);
       case "AlbumV3": return void p.albums.set(s.id!, d as never);

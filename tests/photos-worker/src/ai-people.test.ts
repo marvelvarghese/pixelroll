@@ -466,6 +466,11 @@ describe("in the Immich app", () => {
     expect((await page()).people.map((p) => p.id).sort()).toEqual([a, b].sort());
     await phone("PATCH", `/people/${b}`, { isHidden: true });
     expect((await page()).people.map((p) => p.id)).toEqual([a]);
+    // A visitor with a link is not told who is in it.
+    const link = (await phone<{ key: string }>("POST", "/shared-links", { type: "INDIVIDUAL", assetIds: [toImmichId(photos[1]!)] })).json;
+    const visit = await w.app(`/assets/${toImmichId(photos[1]!)}?key=${link.key}`, {});
+    expect([visit.status, ((await visit.json()) as { people: P[] }).people]).toEqual([200, []]);
+    for (const path of ["/people", `/people/${a}`, `/people/${a}/thumbnail`, `/faces?id=${toImmichId(photos[1]!)}`]) expect((await w.app(`${path}${path.includes("?") ? "&" : "?"}key=${link.key}`, {})).status).toBe(403);
     const months = (await phone<{ count: number }[]>("GET", `/timeline/buckets?personId=${b}`)).json;
     expect(months.reduce((n, m) => n + m.count, 0)).toBe(3);
   });

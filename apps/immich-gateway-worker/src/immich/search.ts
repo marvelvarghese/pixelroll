@@ -14,6 +14,7 @@ import { visitorAssets } from "./visitor.js";
 
 type Body = Record<string, unknown>;
 const NAMES = ["city", "state", "country", "make", "model", "lensModel"] as const;
+const CURSOR_RE = /^o(\d{1,7})$/;
 const VISIBILITY = ["timeline", "archive", "hidden", "locked"];
 
 export const locked = () => new ImmichError(403, "The locked folder is only in PixelRoll's web app");
@@ -138,7 +139,7 @@ on(
       const order = (b.orderBy ?? {}) as { field?: string; direction?: string };
       const [dir, by] = [order.direction ?? b.order ?? "desc", order.field === "createdAt" ? "addedAt" : order.field === "fileSizeInBytes" ? "size" : "takenAt"];
       if (dir !== "asc" && dir !== "desc") throw new ImmichError(400, "order: asc or desc");
-      const cursor = typeof b.cursor === "string" ? /^o(\d{1,7})$/.exec(b.cursor) : null;
+      const cursor = typeof b.cursor === "string" ? CURSOR_RE.exec(b.cursor) : null;
       if (b.cursor && !cursor) throw new ImmichError(400, "Invalid cursor");
       const offset = cursor ? Number(cursor[1]) : (count(b.page, 1, 100_000, "page") - 1) * size;
       const f = nativeFilter(b);

@@ -1,4 +1,5 @@
-import { fromImmichId } from "@saas/contracts/immich-ids";
+import { fromImmichId, toImmichId } from "@saas/contracts/immich-ids";
+import { aiPeople, aiResults, contextForTenant, type AiPeople } from "@saas/photos-db";
 import { pass, restoreGlobals } from "./hub-world";
 import { phone, type Phone } from "./immich-phone";
 import { ANN, immichWorld, OWNER, uuidOf } from "./immich-world";
@@ -25,6 +26,23 @@ async function play(seed: number, turns: number) {
   await w.connect();
   const server = await w.createServer("home");
   const { below, pick } = dice(seed);
+  const model = (await contextForTenant(w.env as never, w.tenantId, "model"))!;
+  const found = aiPeople(w.env as never, model);
+  /** A model looks at a photo, and someone says or changes who is in it. */
+  const look = async (me: { user: string; app: <T>(path: string, method?: string, body?: unknown) => Promise<{ body: T }> }, uuid: string) => {
+    const [libraryId, assetId] = [await w.libraryOf(me.user), fromImmichId(uuid, "ast")!];
+    const faces = Array.from({ length: below(3) }, (_, i) => ({ x1: i * 100, y1: 0, x2: i * 100 + 50, y2: 50, score: 0.9, embedding: "" }));
+    await aiResults(w.env as never, model).run(await found.saveFacesStatements({ libraryId, assetId, modelId: "m", imageWidth: 1000, imageHeight: 1000, faces }, Date.now()));
+    const [known, inIt] = [await found.people(libraryId, { hidden: true, limit: 100, offset: 0 }), await found.facesOf(assetId)];
+    const [a, b] = [pick(known), pick(known)];
+    const what = below(5);
+    if (what < 2 || !a || !b) await me.app("/people", "POST", { name: `p${known.length}` });
+    else if (what === 2 && a !== b) await me.app("/people/merge", "POST", { ids: [a.id, b.id].map(toImmichId) });
+    else if (what === 3) await me.app(`/people/${toImmichId(a.id)}`, "PUT", { isHidden: below(2) === 0 });
+    else if (below(4) === 0) await me.app(`/people/${toImmichId(a.id)}`, "DELETE");
+    const who = pick(await found.people(libraryId, { hidden: true, limit: 100, offset: 0 }));
+    for (const f of inIt) if (who) await me.app(`/faces/${toImmichId(who.id)}`, "PUT", { id: toImmichId(f.id) });
+  };
   const people = await Promise.all([OWNER, ANN].map(async (user, i) => {
     const token = await w.signIn(user, server, "home");
     const phones = [phone(w, "home", token), ...(i === 0 ? [phone(w, "home", await w.signIn(user, server, "home"))] : [])];
@@ -66,6 +84,7 @@ async function play(seed: number, turns: number) {
       if (s.status === 201) me.stacks.push(s.body.id);
     } else if (what === 18 && me.stacks.length) await me.app(`/stacks/${pick(me.stacks)}`, "DELETE");
     else if (what === 19) await w.run();
+    if (a && me.photos.includes(a) && below(4) === 0) await look(me, a);
     // One of the phones syncs, now and then until its connection breaks.
     if (below(3) === 0) {
       const p = pick([...me.phones, ...other.phones])!;
@@ -74,13 +93,19 @@ async function play(seed: number, turns: number) {
       });
     }
   }
-  return { w, people };
+  return { w, people, found };
 }
 
 type Person = Awaited<ReturnType<typeof play>>["people"][number];
 
 /** What a phone has, beside what the server says it should. */
-async function compare(me: Person, p: Phone) {
+async function compare(me: Person, p: Phone, found: AiPeople, libraryId: string) {
+  const persons = await found.people(libraryId, { hidden: true, limit: 1000, offset: 0 });
+  expect([...p.persons].map(([id, x]) => `${id} ${x.name} ${x.isHidden}`).sort()).toEqual(persons.map((x) => `${toImmichId(x.id)} ${x.name} ${x.hidden === 1}`).sort());
+  for (const uuid of me.photos) {
+    const faces = await found.facesOf(fromImmichId(uuid, "ast")!);
+    expect([...p.faces].flatMap(([id, f]) => (f.assetId === uuid ? [`${id} ${f.personId}`] : [])).sort()).toEqual(faces.map((f) => `${toImmichId(f.id)} ${f.person_id && toImmichId(f.person_id)}`).sort());
+  }
   const own = (await me.app<{ assets: { items: Asset[] } }>("/search/metadata", "POST", { withDeleted: true, size: 1000 })).body.assets.items.filter((a) => a.ownerId === me.uuid);
   const is = (a: { id: string; isFavorite: boolean; visibility: string }, trashed: boolean, words: string | null, stack: string | null) => [a.id, a.isFavorite, a.visibility, trashed, words || null, stack].join(" ");
   expect(p.own(me.uuid).map((a) => is(a, a.deletedAt !== null, p.exifs.get(a.id)!.description, a.stackId)).sort()).toEqual(own.map((a) => is(a, a.isTrashed, a.exifInfo.description, a.stack?.id ?? null)).sort());
@@ -106,11 +131,12 @@ async function compare(me: Person, p: Phone) {
 
 describe("three phones", () => {
   it.each((process.env.SEEDS ?? "1,2,3,4,5,6").split(",").map(Number))("agree with the server in the end (%i)", async (seed) => {
-    const { people } = await play(seed, 90);
+    const { w, people, found } = await play(seed, 90);
     for (const me of people) {
+      const libraryId = await w.libraryOf(me.user);
       for (const p of me.phones) {
         expect(await p.sync()).toBe(true);
-        await compare(me, p);
+        await compare(me, p, found, libraryId);
         for (const id of p.trashedLocally) expect(me.erased.has(id)).toBe(true);
         // And with nothing new, there is nothing to send.
         await p.sync();

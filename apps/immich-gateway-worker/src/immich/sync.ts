@@ -9,7 +9,7 @@ import { bodyOf, ImmichError } from "./http.js";
 import { memoryId } from "./memories.js";
 import { nativeJson, nativeFetch, NativeError, rolesOn, sending } from "./native.js";
 import { faceLine, personLine } from "./people.js";
-import { knownPeople, userWire } from "./users.js";
+import { knownPeople, syncUser } from "./users.js";
 import { on, type ServerRequest } from "./surface.js";
 
 // Sync (PXK-9). The app keeps a copy of everything it shows, and asks for what
@@ -220,15 +220,11 @@ class Sync {
 
   private async *people(): AsyncGenerator<string> {
     const { r, u } = this;
-    const wire = (id: string, k?: Parameters<typeof userWire>[1]) => {
-      const { profileImagePath: _, ...w } = userWire(id, k);
-      return { ...w, deletedAt: null, hasProfileImage: false };
-    };
     const known = await knownPeople(r);
-    const me = { ...wire(u.userId, known.get(u.userId) ?? { user_id: u.userId, email: u.email, name: u.name }), isAdmin: u.isAdmin, pinCode: null, storageLabel: null, quotaSizeInBytes: null, quotaUsageInBytes: 0 };
+    const me = { ...syncUser(u.userId, known.get(u.userId) ?? { user_id: u.userId, email: u.email, name: u.name }), isAdmin: u.isAdmin, pinCode: null, storageLabel: null, quotaSizeInBytes: null, quotaUsageInBytes: 0 };
     yield* this.state("AuthUsersV1", me, () => [line("AuthUserV1", { ...me, oauthId: "" })]);
     yield* this.state("AuthUsersV2", me, () => [line("AuthUserV2", { ...me, oauthId: null })]);
-    const all = [...new Set([u.userId, ...known.keys(), ...this.partners.flatMap((p) => [p.by, p.with])])].sort().map((id) => wire(id, known.get(id)));
+    const all = [...new Set([u.userId, ...known.keys(), ...this.partners.flatMap((p) => [p.by, p.with])])].sort().map((id) => syncUser(id, known.get(id)));
     all.forEach((w) => this.sent.add(w.id));
     yield* this.state("UsersV1", all, () => all.map((w) => line("UserV1", w)));
     const preferences = await preferencesOf(this.r, u);
@@ -325,10 +321,10 @@ class Sync {
     const people = [{ userId: a.ownerId, role: "owner" }, ...(a.members ?? [])];
     // Someone the app has not heard of: they have never signed in to this server.
     for (const p of people) {
-      const { profileImagePath: _, ...user } = userWire(p.userId);
+      const user = syncUser(p.userId);
       if (this.sent.has(user.id)) continue;
       this.sent.add(user.id);
-      yield line("UserV1", { ...user, deletedAt: null, hasProfileImage: false });
+      yield line("UserV1", user);
     }
     for (const p of people) yield line("AlbumUserV1", { albumId: id, userId: userUuid(p.userId), role: p.role });
   }

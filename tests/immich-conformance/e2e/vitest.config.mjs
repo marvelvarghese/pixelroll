@@ -24,7 +24,8 @@ export default defineConfig({
     poolOptions: { threads: { singleThread: true } },
     fileParallelism: false,
     isolate: false,
-    reporters: [["json", { outputFile: process.env.IMMICH_E2E_REPORT }]],
+    // What broke in a setup step is only in the second.
+    reporters: [["json", { outputFile: process.env.IMMICH_E2E_REPORT }], ...(process.env.VERBOSE ? ["default"] : [])],
     silent: true,
   },
   resolve: {

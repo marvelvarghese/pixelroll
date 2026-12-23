@@ -9,6 +9,9 @@ import { peopleIn } from "./people.js";
 import { on, type ServerRequest } from "./surface.js";
 import { visitFailure, visitFetch, visitorAssets, type Visitor } from "./visitor.js";
 
+const OFFSET_RE = /^(?:UTC|GMT)?([+-])(\d{1,2})(?::?(\d{2}))?$/i;
+const ZONE_RE = /(Z|[+-]\d{2}:\d{2})$/;
+
 // PX-20: assets: upload, read, thumbnails and originals, bulk-upload-check,
 // and the timeline. Native ids (`ast_<ULID>`) go on the wire as UUIDs.
 
@@ -310,7 +313,7 @@ on("GET", "/assets/{id}/video/playback", signedIn((r, u) => assetFile(r, u, "pla
 /** "-07:00" of a time as given, or of a zone's name at that time. */
 function offsetOf(at: number, zone: string | undefined): string | null {
   if (zone === undefined) return null;
-  const fixed = /^(?:UTC|GMT)?([+-])(\d{1,2})(?::?(\d{2}))?$/i.exec(zone);
+  const fixed = OFFSET_RE.exec(zone);
   if (fixed) return `${fixed[1]}${fixed[2]!.padStart(2, "0")}:${fixed[3] ?? "00"}`;
   if (/^(utc|gmt|z)$/i.test(zone)) return "+00:00";
   try {
@@ -336,7 +339,7 @@ function changesOf(b: Record<string, unknown>): Record<string, unknown> {
   if (b.dateTimeOriginal !== undefined) {
     const at = Date.parse(String(b.dateTimeOriginal));
     if (!Number.isFinite(at)) throw new ImmichError(400, "dateTimeOriginal: a date and time");
-    const zone = /(Z|[+-]\d{2}:\d{2})$/.exec(String(b.dateTimeOriginal))?.[1];
+    const zone = ZONE_RE.exec(String(b.dateTimeOriginal))?.[1];
     out.takenAt = withOffset(at, offsetOf(at, (b.timeZone as string | undefined) ?? (zone === "Z" ? "UTC" : zone)) ?? "+00:00");
   }
   return out;

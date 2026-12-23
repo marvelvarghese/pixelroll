@@ -10,11 +10,11 @@ Two checks that a virtual Immich server answers as the pinned release's app expe
 node tooling/immich/checkout.mjs ~/immich                             # once: Immich at the pinned commit
 cd tests/immich-conformance
 node e2e/suite.mjs ~/immich                                           # all of it, about half a minute
-PORT=2301 FAILURES=1 node e2e/run.mjs ~/immich album,shared-link      # some files, and what failed
+PORT=2301 VERBOSE=1 FAILURES=1 node e2e/run.mjs ~/immich album,shared-link      # some files, and what failed
 node e2e/shapes.mjs ~/immich                                          # every line of a sync, against the spec
 ```
 
-- `server.ts` is a virtual server made of the real gateway, photos-worker and storage-hub-worker, on SQLite and a bucket in memory. It stands in for what a virtual server leaves to PixelRoll (people signing up and leaving), for the suite's own SQL and websocket (`shims/`), and for making a person, which some files do before anything else.
+- `server.ts` is a virtual server made of the real gateway, photos-worker and storage-hub-worker, on SQLite and a bucket in memory. It stands in for what a virtual server leaves to PixelRoll (people signing up and leaving) and for the suite's own SQL and websocket (`shims/`): a face it writes into Immich's database becomes a face found here.
 - `expected.json` lists the tests that should fail, each with why. **A test that fails without a reason fails the run, and so does one that passes with a reason:** take its line out when its feature comes. Never add a line to hide a failure in something that is built.
 - `suite.mjs` writes `.out/report/immich-e2e.md` and `.json`; CI keeps them, and shows the first on the run's page.
 

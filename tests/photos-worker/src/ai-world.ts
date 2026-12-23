@@ -191,7 +191,7 @@ export function aiWorld() {
   env.AI_RUNNER = runner.ns;
   env.PEOPLE_INDEX = grouping.ns;
   const gwEnv = {
-    ENVIRONMENT: "t", PUBLIC_GATEWAY_URL: "https://gw.test", CONSOLE_URL: "https://console.test", ...shards, MEMBERSHIP_WORKER: membership,
+    ENVIRONMENT: "t", IMMICH_LINKS_KEY: "5e".repeat(32), PUBLIC_GATEWAY_URL: "https://gw.test", CONSOLE_URL: "https://console.test", ...shards, MEMBERSHIP_WORKER: membership,
     PHOTOS_WORKER: { fetch: (u: string, init?: RequestInit) => photos(new Request(u, init), env as never) } as unknown as Fetcher,
   };
 

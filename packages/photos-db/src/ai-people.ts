@@ -243,21 +243,21 @@ export class AiPeople {
     LEFT JOIN photos_face f ON f.tenant_id = p.tenant_id AND f.person_id = p.id
     LEFT JOIN photos_asset a ON a.id = f.asset_id AND a.tenant_id = p.tenant_id AND ${SHOWABLE}`;
 
-  /** People with a photo to show, or a name: favourites first, then named, then by how many photos. */
-  async people(libraryId: string, opts: { hidden: boolean; limit: number; offset: number; name?: string }): Promise<PersonRow[]> {
+  /** People with at least `least` photos to show (one), or a name: favourites first, then named, then by how many photos. */
+  async people(libraryId: string, opts: { hidden: boolean; limit: number; offset: number; name?: string; least?: number }): Promise<PersonRow[]> {
     const res = await this.bind(
       `${this.counted} WHERE p.tenant_id = ?1 AND p.library_id = ?2 AND (?3 = 1 OR p.hidden = 0) AND (?6 IS NULL OR instr(p.name_key, ?6) > 0)
-       GROUP BY p.id HAVING n > 0 OR p.name <> ''
+       GROUP BY p.id HAVING n >= ?7 OR p.name <> ''
        ORDER BY p.hidden, p.favourite DESC, p.name <> '' DESC, n DESC, p.name_key, p.id LIMIT ?4 OFFSET ?5`,
-      libraryId, opts.hidden ? 1 : 0, opts.limit, opts.offset, opts.name ? plain(opts.name) : null,
+      libraryId, opts.hidden ? 1 : 0, opts.limit, opts.offset, opts.name ? plain(opts.name) : null, opts.least ?? 1,
     ).all<PersonRow>();
     return res.results;
   }
 
-  async counts(libraryId: string): Promise<{ total: number; hidden: number }> {
+  async counts(libraryId: string, least = 1): Promise<{ total: number; hidden: number }> {
     const row = await this.bind(
-      `SELECT count(*) AS total, coalesce(sum(hidden), 0) AS hidden FROM (${this.counted} WHERE p.tenant_id = ?1 AND p.library_id = ?2 GROUP BY p.id HAVING n > 0 OR p.name <> '')`,
-      libraryId,
+      `SELECT count(*) AS total, coalesce(sum(hidden), 0) AS hidden FROM (${this.counted} WHERE p.tenant_id = ?1 AND p.library_id = ?2 GROUP BY p.id HAVING n >= ?3 OR p.name <> '')`,
+      libraryId, least,
     ).first<{ total: number; hidden: number }>();
     return row ?? { total: 0, hidden: 0 };
   }

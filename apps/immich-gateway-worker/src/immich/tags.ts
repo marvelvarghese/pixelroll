@@ -7,6 +7,8 @@ import { bodyOf, ImmichError } from "./http.js";
 import { nativeJson, sending } from "./native.js";
 import { on, type ServerRequest } from "./surface.js";
 
+const COLOR_RE = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i;
+
 // Tags (PXK-6). A native tag's name is its whole path; Immich has a tag for
 // each level, so the levels above one are made with it.
 
@@ -29,7 +31,7 @@ function nameOf(v: unknown): string {
 /** "#a1b2c3", with or without its #; null for none. */
 function colorOf(v: unknown): string | null | undefined {
   if (v === undefined || v === null || v === "") return v === undefined ? undefined : null;
-  const m = typeof v === "string" ? /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(v) : null;
+  const m = typeof v === "string" ? COLOR_RE.exec(v) : null;
   if (!m) throw new ImmichError(400, "color: a hex color");
   return `#${m[1]!.length === 3 ? [...m[1]!].map((c) => c + c).join("") : m[1]}`.toLowerCase();
 }
