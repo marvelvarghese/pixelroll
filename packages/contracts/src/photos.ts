@@ -2,6 +2,8 @@
 // baseline `{ data, meta }` envelope. The native API is PixelRoll's own; the
 // Immich gateway maps onto it and never changes these shapes (design §5).
 
+import type { DrainProgress, RepairReason } from "./placement.js";
+
 export interface ProbeResult {
   bound: boolean;
   ok: boolean;
@@ -25,15 +27,21 @@ export interface PhotosHealth {
   };
 }
 
-/** GET /v1/organizations/{org}/storage/health */
+/**
+ * GET /v1/organizations/{org}/storage/health. `connections`, `replicas` and
+ * `repairs` are null, and `status` is degraded, when they could not be counted:
+ * that is not the same as none, and must not be shown as "all is well".
+ */
 export interface StorageHealth {
   service: "storage-hub-worker";
   environment: string;
   status: "ok" | "degraded";
   controlShard: ProbeResult;
   poolLedger: ProbeResult;
-  connections: { total: number; tripped: number };
-  replicas: { underReplicated: number; lastCopy: number; lost: number };
+  connections: { total: number; tripped: number } | null;
+  replicas: { underReplicated: number; lastCopy: number; lost: number } | null;
+  /** Photos in the repair queue, by why they are there; GET …/storage/repairs lists them. */
+  repairs: { waiting: number; byReason: Partial<Record<RepairReason, number>> } | null;
   lastScrub: { kind: string; startedAt: string; checked: number; missing: number; mismatch: number; repaired: number } | null;
 }
 
@@ -52,6 +60,14 @@ export interface PhotosTenant {
   createdAt: string;
 }
 
+/** POST …/photos/tenants and GET …/photos/tenants/current. */
+export interface PhotosSetup {
+  tenant: PhotosTenant;
+  libraries: PhotosLibrary[];
+  /** Whether a library can become encrypted here; otherwise that answers `feature_off`. Missing: no. Libraries that are encrypted work either way. */
+  encryptedLibraries?: boolean;
+}
+
 export interface PhotosLibrary {
   id: string;
   tenantId: string;
@@ -60,7 +76,70 @@ export interface PhotosLibrary {
   homeConnectionId: string | null;
   /** What the person asking may do in it. */
   role: "owner" | "editor" | "viewer";
+  /** Its photos are encrypted in people's own apps, with this key; null: they are not. */
+  encryption: { keyId: string } | null;
   createdAt: string;
+}
+
+/**
+ * GET|PUT …/photos/libraries/{lib}/encryption: what the server keeps of a
+ * library's key. None of it opens a photo without the passphrase, which is never
+ * sent. `@saas/sdk` (photo-encryption.ts) makes and opens it.
+ */
+export interface LibraryEncryption {
+  /** 16 hex digits, made from the key; every encrypted file says them. */
+  keyId: string;
+  /** 32 hex digits: proves that a typed recovery key is this library's. */
+  keyCheck: string;
+  kdf: { name: "PBKDF2"; hash: "SHA-256"; iterations: number; /** base64 */ salt: string };
+  /** base64: the library key under AES-256-GCM, its nonce first. */
+  wrappedKey: string;
+}
+
+/** PATCH …/photos/libraries/{lib}, by its owner. */
+export interface UpdateLibraryInput {
+  name?: string;
+  /** Which storage policy its photos follow; null: the workspace's default. */
+  policyId?: string | null;
+  /** Needed when the library comes under a policy with a `compliance` lock (`confirmation_required`): nobody can delete those photos before their days are over. */
+  acceptCompliance?: boolean;
+  /** With it: the policy the person saw (`details.policies`). Refused (`conflict`) if it is no longer that version, or another. */
+  acceptedPolicies?: { id: string; version: number }[];
+}
+
+/** POST …/photos/libraries: another library of one's own; with `encryption`, an encrypted one from the start. */
+export interface CreateLibraryInput {
+  name: string;
+  encryption?: LibraryEncryption;
+  /** Needed with `encryption`, as in `StartEncryptionInput`. */
+  recoveryKeySaved?: true;
+}
+
+/** PUT …/photos/libraries/{lib}/encryption. A new passphrase for a library that is encrypted needs no `recoveryKeySaved`. */
+export interface StartEncryptionInput extends LibraryEncryption {
+  /**
+   * The person was told that a lost key means lost photos and that PixelRoll
+   * cannot help, and said that they saved the recovery key. Without it a library
+   * does not become encrypted (`consent_required`).
+   */
+  recoveryKeySaved?: true;
+}
+
+/** Header `x-pixelroll-encryption` on an upload to an encrypted library: this as JSON, in base64url. */
+export interface EncryptedUpload {
+  keyId: string;
+  /** 32 hex digits: in the header of each of the photo's files. */
+  fileId: string;
+  /** The file's size before it was encrypted. */
+  plainBytes: number;
+  kind: "image" | "video" | "raw";
+  /** 40 hex digits: the same for the same photo in the same library. */
+  duplicateTag: string;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  /** base64: its name, type, camera and place, encrypted. */
+  metadata?: string;
 }
 
 /** Someone who sees all of a library; an editor also adds to it and changes it. */
@@ -93,6 +172,10 @@ export interface StorageConnection {
   failureDomain: { provider: string | null; location: string | null };
   quotaUsed: number | null;
   quotaTotal: number | null;
+  /** What PixelRoll keeps on it, counted as it is written; null when that is not known. */
+  usedBytes: number | null;
+  /** Over 90% of its own limit or the provider's: new photos go elsewhere while something else can take them. */
+  nearlyFull: boolean;
   state: ConnectionState;
   createdAt: string;
 }
@@ -101,6 +184,26 @@ export interface StorageConnection {
 export interface StorageConnectionDetail extends StorageConnection {
   /** Copies of photos it holds; it can be removed once there are none. */
   copies: number;
+  /** While it is being emptied: how far that is. */
+  drain: DrainProgress | null;
+  /**
+   * Files of deleted photos: they are kept in the folder `.photos/trash` for
+   * `days` and then deleted there too. Until then they take up room.
+   */
+  trash: { days: number; files: number; bytes: number };
+}
+
+/** DELETE …/storage/connections/{con} */
+export interface RemovedConnection {
+  id: string;
+  state: "removed";
+  /**
+   * Files of photos that were deleted for good and had not yet been deleted from
+   * this storage. PixelRoll cannot delete them any more: they stay in its owner's
+   * account, most of them in `.photos/trash`. Empty the trash before removing the
+   * connection (`…/trash:empty`, and wait for `trash.files` to be 0) to leave none.
+   */
+  filesLeft: { files: number; bytes: number };
 }
 
 export interface FileIndexStatus {
@@ -180,6 +283,8 @@ export interface UpdateConnectionInput {
   priority?: number;
   state?: "active" | "paused";
   failureDomain?: { provider?: string; location?: string | null };
+  /** How long files of deleted photos are kept in its trash folder: 0 (not at all) to 90 days. */
+  trashDays?: number;
 }
 
 export type ProbeKind = "auth" | "quota" | "latency" | "write";
@@ -272,8 +377,8 @@ export interface PhotoAsset {
   visibility: "timeline" | "archive" | "hidden" | "locked";
   trashedAt: string | null;
   replicaState: ReplicaState;
-  /** "2 of 2" */
-  copies: { verified: number; wanted: number };
+  /** "2 of 2"; `reason` (a RepairReason) says why there are fewer than wanted. */
+  copies: { verified: number; wanted: number; reason?: RepairReason; /** Until when its provider refuses to delete one of them (Object Lock). */ lockedUntil?: string; /** Kept as shards, any `needed` of which give the photo back; together they count as one copy. */ shards?: { held: number; wanted: number; needed: number } };
   createdAt: string;
   /** pending: being made; ready; icon: there is none to make, so the thumbnail route answers with an icon. */
   thumbnail: "pending" | "ready" | "icon";
@@ -281,6 +386,8 @@ export interface PhotoAsset {
   playback: "preview" | "original" | null;
   /** A live or motion photo: its video is at …/motion. */
   motion: boolean;
+  /** Its files are encrypted: they and `metadata` are for the app that has the library's key. */
+  encrypted?: { keyId: string; fileId: string; plainBytes: number; metadata: string | null };
   /** Photos shown as one, and the one that stands for them. */
   stack: { id: string; primaryAssetId: string; count: number } | null;
 }
@@ -290,7 +397,110 @@ export interface UploadedAsset {
   asset: PhotoAsset;
   duplicate: boolean;
   failed?: { connectionId: string; error: string }[];
+  /** Of a photo whose file was replaced: old files that cannot be deleted yet. */
+  filesLocked?: LockedFiles;
 }
+
+/**
+ * POST …/photos/assets:delete {assetIds, deleteFilesNow?}; `trash:empty` takes
+ * `deleteFilesNow` too, and replacing a file has it in the query.
+ *
+ * Without it the photo's own files stay in `.photos/trash` on each storage for
+ * that connection's days. With it PixelRoll deletes them from every storage as
+ * soon as it answers, and cannot bring them back.
+ *
+ * What the storage service itself keeps is not in PixelRoll's hands: Dropbox,
+ * OneDrive, Box, pCloud and some WebDAV servers have a bin of their own, and a
+ * bucket with versions (every one with Object Lock) keeps the old version. To be
+ * rid of a file there too, its owner empties that bin or removes the version.
+ */
+export interface DeletePhotosInput {
+  assetIds: string[];
+  deleteFilesNow?: boolean;
+}
+
+/** Files under Object Lock: their provider deletes them for nobody before `until`, the last of them. They go then. */
+export interface LockedFiles {
+  files: number;
+  until: string;
+}
+
+/** POST …/photos/libraries/{lib}/uploads: a file too large for one request. */
+export interface NewUpload {
+  filename: string;
+  /** Its media type; the name decides when it is empty. */
+  type?: string;
+  sizeBytes: number;
+  /** SHA-1 in hex. With it, a file that is there already is not sent, and an upload that was cut off goes on. */
+  checksum?: string;
+  takenAt?: string;
+  folder?: string;
+  favourite?: boolean;
+  deviceId?: string;
+  deviceAssetId?: string;
+  /** For a live photo's still: the asset id of its video. */
+  liveVideoId?: string;
+}
+
+export type UploadState = "open" | "checking" | "done" | "failed" | "cancelled";
+
+/** GET …/photos/uploads/{ups} */
+export interface PhotoUpload {
+  id: string;
+  libraryId: string;
+  filename: string | null;
+  /** `checking`: every byte is there, and the file is being proven. Ask again. */
+  state: UploadState;
+  sizeBytes: number;
+  checksum: string | null;
+  /** Every part holds this many bytes, but the last. */
+  partBytes: number;
+  /** Bytes on the person's storage from the start, without a gap. */
+  receivedBytes: number;
+  /** The numbers (from 1) of the parts that are there, where they may come in any order. */
+  parts: number[] | null;
+  /** The bytes can go straight to the storage; ask for `links`. */
+  direct: boolean;
+  /** Through PixelRoll, how much to send in one request, from `receivedBytes` on. */
+  sendBytes: number;
+  createdAt: string;
+  expiresAt: string;
+  error: { code: string; message: string } | null;
+  /** Once it is done: the photo it became, or the one that was there. */
+  asset: PhotoAsset | null;
+  duplicate: boolean;
+}
+
+/**
+ * POST …/photos/camera-folders: a folder on a connection that a phone's camera
+ * upload fills. Files in it too large for the Immich app become photos in the
+ * library. For owners and admins of the workspace.
+ */
+export interface NewCameraFolder {
+  connectionId: string;
+  /** Its path as the connection's files are listed, such as `Pictures/Camera Roll`. */
+  folder: string;
+  libraryId: string;
+}
+
+export interface CameraFolder extends NewCameraFolder {
+  id: string;
+  /** `stopped`: whoever set it up may no longer do so; `reason` says what is missing. */
+  state: "on" | "stopped";
+  reason: "library_forbidden" | "library_encrypted" | "not_a_manager" | "connection_removed" | null;
+  checkedAt: string | null;
+  createdAt: string;
+}
+
+/** An upload to go on with, or the photo that is that same file already. */
+export type StartedUpload = { duplicate: false; upload: PhotoUpload } | { duplicate: true; asset: PhotoAsset };
+
+/** POST …/photos/uploads/{ups}/links. Each address is a secret: it writes this file, and needs no sign-in. */
+export type UploadLinks =
+  /** PUT each part to its own address, in any order. */
+  | { kind: "parts"; parts: { n: number; url: string }[]; expiresAt: number }
+  /** PUT the file to one address in order, `sendBytes` at a time, each with `Content-Range: bytes from-to/size`. */
+  | { kind: "session"; url: string; sendBytes: number };
 
 /** One copy of an original. */
 export interface PhotoReplica {
@@ -639,8 +849,31 @@ export interface PhotoChanges {
 /** GET …/photos/jobs */
 export interface PhotosJobs {
   pipeline: { pending: number; running: number; failed: number };
+  /** Videos too large for PixelRoll to make a thumbnail of by itself: `waiting` until a home agent takes them up. */
+  largeVideos: { waiting: number; running: number; failed: number };
   /** The latest 100 that failed. */
   failures: { assetId: string; libraryId: string; originalName: string | null; reason: string; attempts: number; at: string }[];
+}
+
+/**
+ * POST /v1/internal/tenants/{ten}/media-jobs:claim (between Workers): a video for
+ * an agent with ffmpeg. The lease goes with every later call; `:extend` it while
+ * at work.
+ */
+export interface MediaJob {
+  assetId: string;
+  lease: string;
+  leaseUntil: string;
+  mime: string;
+  sizeBytes: number;
+  /** SHA-1 in hex, to know a file that was fetched before. */
+  checksum: string;
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+  /** `still` is needed: a frame. `playback` is welcome: H.264 in an MP4, of at most `maxPlaybackBytes`. */
+  wants: ("still" | "playback")[];
+  maxPlaybackBytes: number;
 }
 
 /** POST …/photos/assets:inspect: what the pipeline would make of a file; nothing is stored. */
@@ -664,6 +897,13 @@ export interface TimelineBucket {
 
 export type PhotosErrorCode =
   | "not_drained"
+  /** This library takes only files that were encrypted with its key. */
+  | "encryption_required"
+  /** Not for photos that are encrypted: it needs to read them. */
+  | "encrypted"
+  | "library_not_empty"
+  | "locked"
+  | "confirmation_required"
   | "quota_exceeded"
   | "connection_tripped"
   | "policy_invalid"

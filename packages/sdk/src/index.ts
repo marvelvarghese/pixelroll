@@ -23,6 +23,8 @@ import { NotificationsClient } from "./notifications.js";
 import { OrganizationsClient } from "./organizations.js";
 import { ImmichServersClient, PhotosClient } from "./photos.js";
 import { PhotoLibraryClient } from "./photo-library.js";
+import { PhotoUploadsClient } from "./photo-uploads.js";
+import { StoragePlacementClient } from "./storage-placement.js";
 import { AlbumsClient, PartnersClient, SharedLinksClient } from "./photo-sharing.js";
 import { PhotosAiClient } from "./photosAi.js";
 import { ProjectsClient } from "./projects.js";
@@ -47,10 +49,12 @@ export class PixelRoll {
   readonly integrations: IntegrationsClient;
   readonly photos: PhotosClient;
   readonly photoLibrary: PhotoLibraryClient;
+  readonly photoUploads: PhotoUploadsClient;
   readonly albums: AlbumsClient;
   readonly partners: PartnersClient;
   readonly sharedLinks: SharedLinksClient;
   readonly photosAi: PhotosAiClient;
+  readonly storagePlacement: StoragePlacementClient;
   readonly immichServers: ImmichServersClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
@@ -73,10 +77,12 @@ export class PixelRoll {
     this.integrations = new IntegrationsClient(this.transport);
     this.photos = new PhotosClient(this.transport);
     this.photoLibrary = new PhotoLibraryClient(this.transport);
+    this.photoUploads = new PhotoUploadsClient(this.transport);
     this.albums = new AlbumsClient(this.transport);
     this.partners = new PartnersClient(this.transport);
     this.sharedLinks = new SharedLinksClient(this.transport);
     this.photosAi = new PhotosAiClient(this.transport);
+    this.storagePlacement = new StoragePlacementClient(this.transport);
     this.immichServers = new ImmichServersClient(this.transport);
   }
 }
@@ -87,12 +93,14 @@ export { ProjectsClient } from "./projects.js";
 export { ImmichServersClient, PhotosClient } from "./photos.js";
 export { PhotoLibraryClient } from "./photo-library.js";
 export type { Changed, MapQuery } from "./photo-library.js";
+export { PhotoUploadsClient } from "./photo-uploads.js";
+export { StoragePlacementClient } from "./storage-placement.js";
 export { PhotoMirror } from "./photo-mirror.js";
 export type { MirrorSource } from "./photo-mirror.js";
 export { AlbumsClient, PartnersClient, SharedLinksClient } from "./photo-sharing.js";
 export type { AlbumInput, SharedLinkInput } from "./photo-sharing.js";
 export { PhotosAiClient } from "./photosAi.js";
-export type { ImmichAppPassword, ImmichServer, ImmichSession, StorageProviderManifest, CreateConnectionInput, UpdateConnectionInput, UploadResult } from "./photos.js";
+export type { ImmichApiKey, ImmichAppPassword, ImmichHostname, ImmichServer, ImmichServerChoices, ImmichServerMember, ImmichSession, StorageProviderManifest, CreateConnectionInput, UpdateConnectionInput, UploadResult } from "./photos.js";
 export { EnvironmentsClient } from "./environments.js";
 export { MembershipsClient } from "./memberships.js";
 export {
@@ -340,3 +348,26 @@ export type {
   UpdateProfileRequest,
   AuthUser,
 } from "@saas/contracts/auth";
+
+// Encrypted libraries: all of it happens in the app that uses this (photo-encryption.ts).
+export {
+  decryptFile,
+  decryptRange,
+  decryptStream,
+  encryptedSize,
+  encryptFile,
+  encryptStream,
+  LibraryKey,
+  MIN_PASSPHRASE,
+  newFileId,
+  newLibraryKey,
+  openMetadata,
+  openWithPassphrase,
+  openWithRecoveryKey,
+  PhotoEncryptionError,
+  readEncryptedHeader,
+  sealMetadata,
+} from "./photo-encryption.js";
+export type { PhotoEncryptionProblem, PhotoPart, SealedMetadata } from "./photo-encryption.js";
+export { browserStills } from "./photo-stills.js";
+export type { EncryptedUploadMeta, PhotoStill } from "./photos.js";

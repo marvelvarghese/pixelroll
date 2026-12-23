@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-1
+  title: "Policy rules, matching and validation"
+spec:
+  goal: "A policy's rules decide where each photo's copies go, and no rule can ask for less than one."
+  affects:
+    - "packages/placement/**"
+    - "tests/placement/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+    - "pnpm-lock.yaml"
+  doneWhen:
+    - "Ordered rules, the first match wins; a photo no rule matches goes by its connections' roles."
+    - "Every problem in a policy is reported with where it is."
+    - "Comparing a photo's copies with its rule says what is missing and what is too much, and following it never leaves a photo without a copy (3,000 generated worlds)."
+  gates: []

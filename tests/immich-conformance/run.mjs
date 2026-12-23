@@ -21,7 +21,9 @@ import { fileURLToPath } from "node:url";
 import { validate } from "./validate.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const { schemas, version } = JSON.parse(fs.readFileSync(path.join(HERE, "schemas", "immich-px4.json"), "utf8"));
+const read = (file) => JSON.parse(fs.readFileSync(path.join(HERE, "schemas", file), "utf8"));
+const { schemas: base, version } = read("immich-px4.json");
+const schemas = { ...base, ...read("immich-pxi.json").schemas };
 const API = (process.env.API_URL ?? "").replace(/\/+$/, "");
 const EMAIL = process.env.TEST_EMAIL ?? "ci-immich-conformance@pixelroll.test";
 const REPORT = process.env.REPORT_PATH ?? "immich-conformance.json";
@@ -112,6 +114,8 @@ async function main() {
       check(`GET ${p} answers 200`, r.status === 200, String(r.status));
       if (r.json) conforms(`GET ${p}`, schema, r.json);
     }
+    const features = (await app("GET", "/server/features")).json;
+    check("smart search is off (PXI)", features?.smartSearch === false, JSON.stringify(features));
     const about = (await app("GET", "/server/about")).json;
     check("server/about names the source (AGPL-3.0, PXO-1)", typeof about?.sourceUrl === "string" && about.sourceUrl.startsWith("https://"), JSON.stringify(about));
     const v = (await app("GET", "/server/version")).json;
@@ -139,6 +143,18 @@ async function main() {
     const oauth = await app("POST", "/oauth/authorize", { body: { redirectUri: "app.immich:///oauth-callback", state: "x" } });
     conforms("POST /oauth/authorize", "OAuthAuthorizeResponseDto", oauth.json);
 
+    // The app's searches: smart search is not built; text in photos answers with a list.
+    const smart = await app("POST", "/search/smart", { token: t, body: { query: "beach" } });
+    check("POST /search/smart says it is off", smart.status === 400, String(smart.status));
+    const text = await app("POST", "/search/metadata", { token: t, body: { ocr: "total", personIds: [], visibility: "timeline", page: 1, size: 1000 } });
+    check("POST /search/metadata answers 200 for text in photos", text.status === 200, String(text.status));
+    conforms("POST /search/metadata", "SearchResponseDto", text.json);
+
+    // People: a list, empty until a model finds faces.
+    const people = await app("GET", "/people", { token: t });
+    check("GET /people answers 200", people.status === 200, String(people.status));
+    conforms("GET /people", "PeopleResponseDto", people.json);
+
     // 5. Timeline, bulk-upload-check and the sync stream.
     const buckets = await app("GET", "/timeline/buckets", { token: t });
     check("GET /timeline/buckets answers 200", buckets.status === 200, String(buckets.status));
@@ -146,11 +162,11 @@ async function main() {
     const bulk = await app("POST", "/assets/bulk-upload-check", { token: t, body: { assets: [{ id: "x", checksum: Buffer.alloc(20, 7).toString("base64") }] } });
     conforms("POST /assets/bulk-upload-check", "AssetBulkUploadCheckResponseDto", bulk.json);
 
-    const stream = await app("POST", "/sync/stream", { token: t, body: { types: ["AuthUsersV2", "UsersV1", "AssetsV2", "AssetExifsV1"], reset: true } });
+    const stream = await app("POST", "/sync/stream", { token: t, body: { types: ["AuthUsersV2", "UsersV1", "AssetsV2", "AssetExifsV1", "PeopleV1", "AssetFacesV3"], reset: true } });
     check("POST /sync/stream answers JSON lines", stream.status === 200 && stream.headers.get("content-type") === "application/jsonlines+json", `${stream.status} ${stream.headers.get("content-type")}`);
     const lines = stream.text.trim().split("\n").map((l) => JSON.parse(l));
     check("the stream ends with SyncCompleteV1", lines.at(-1)?.type === "SyncCompleteV1");
-    const shapeOf = { AuthUserV2: "SyncAuthUserV2", UserV1: "SyncUserV1", AssetV2: "SyncAssetV2", AssetExifV1: "SyncAssetExifV1", AssetDeleteV1: "SyncAssetDeleteV1" };
+    const shapeOf = { AuthUserV2: "SyncAuthUserV2", UserV1: "SyncUserV1", AssetV2: "SyncAssetV2", AssetExifV1: "SyncAssetExifV1", AssetDeleteV1: "SyncAssetDeleteV1", PersonV1: "SyncPersonV1", PersonDeleteV1: "SyncPersonDeleteV1", AssetFaceV3: "SyncAssetFaceV3", AssetFaceDeleteV1: "SyncAssetFaceDeleteV1" };
     for (const l of lines) {
       if (shapeOf[l.type]) conforms(`sync ${l.type}`, shapeOf[l.type], l.data);
       check(`sync ${l.type} carries an ack`, typeof l.ack === "string" && l.ack.startsWith(`${l.type}|`));
@@ -158,7 +174,40 @@ async function main() {
     const ack = await app("POST", "/sync/ack", { token: t, body: { acks: lines.map((l) => l.ack) } });
     check("POST /sync/ack answers 204", ack.status === 204, String(ack.status));
 
-    // 6. Out.
+    // 6. A second server beside it (PXK1): neither's session opens the other,
+    // pausing one leaves the other going, and deleting it leaves the photos.
+    const two = await api("POST", `/v1/organizations/${org}/immich-servers`, { token, body: { name: "Conformance two", slug: `conformance-two-${org.slice(4, 12)}` } });
+    check("a second server is created", two.status === 201, `${two.status} ${two.json?.error?.code ?? ""}`);
+    if (two.status === 201) {
+      const second = `${two.json.data.url}/api`;
+      const at = async (p, h = {}) => (await fetch(`${second}${p}`, { headers: h })).status;
+      const act = (what, method = "POST") => api(method, `/v1/organizations/${org}/immich-servers/${two.json.data.id}${what}`, { token });
+      try {
+        check("the second server answers", (await at("/server/ping")) === 200);
+        check("the first server's session is refused there", (await at("/users/me", { authorization: `Bearer ${t}` })) === 401);
+        await act(":pause");
+        check("paused, it answers 503", (await at("/server/ping")) === 503);
+        check("the first goes on", (await app("GET", "/users/me", { token: t })).status === 200);
+        await act(":resume");
+        check("resumed, it answers again", (await at("/server/ping")) === 200);
+      } finally {
+        const count = async () => (await api("GET", `/v1/organizations/${org}/photos/statistics`, { token })).json?.data?.timeline?.total;
+        const before = await count();
+        const gone = await act("", "DELETE");
+        check("it is deleted", gone.status === 200, String(gone.status));
+        check("deleted, it is not found", (await at("/server/ping")) === 404);
+        check("no photo went with it", before !== undefined && before === (await count()), String(before));
+      }
+    }
+    const key = await app("POST", "/api-keys", { token: t, body: { name: "conformance", permissions: ["user.read"] } });
+    check("an API key is made", key.status === 201, String(key.status));
+    const byKey = (p) => app("GET", p, { headers: { "x-api-key": key.json?.secret ?? "" } });
+    check("it does what it may", (await byKey("/users/me")).status === 200);
+    check("and nothing else", (await byKey("/timeline/buckets")).status === 403);
+    await app("DELETE", `/api-keys/${key.json?.id}`, { token: t });
+    check("deleted, it opens nothing", (await byKey("/users/me")).status === 401);
+
+    // 7. Out.
     const out = await app("POST", "/auth/logout", { token: t });
     conforms("POST /auth/logout", "LogoutResponseDto", out.json);
     check("the token is dead after logout", (await app("POST", "/auth/validateToken", { token: t })).status === 401);

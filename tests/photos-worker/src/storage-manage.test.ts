@@ -2,7 +2,7 @@ import type { ConnectionProbe, StorageConnection, StorageConnectionDetail } from
 import { fakeAzure } from "../../storage-adapters/src/fakes/azure";
 import { fakeDropbox } from "../../storage-adapters/src/fakes/dropbox";
 import { fakeS3 } from "../../storage-adapters/src/fakes/s3";
-import { data, errorCode, hubWorld, ORG, OTHER_ORG, restoreGlobals } from "./hub-world";
+import { data, errorCode, hubWorld, ORG, OTHER_ORG, pass, restoreGlobals } from "./hub-world";
 
 afterEach(restoreGlobals);
 
@@ -193,6 +193,9 @@ describe("draining and removing", () => {
     expect(await errorCode(await w.call(`/storage/connections/${con.id}`, "PATCH", { state: "paused" }))).toEqual([409, "policy_invalid"]);
     expect(await errorCode(await w.call(`/storage/connections/${con.id}`, "DELETE"))).toEqual([409, "not_drained"]);
     await (w.env.DB_IDX_00 as D1Database).prepare("DELETE FROM photos_replica WHERE connection_id = ?").bind(con.id).run();
+    // Something landed on it a moment ago: the row of another such file may not be written yet.
+    expect(await errorCode(await w.call(`/storage/connections/${con.id}`, "DELETE"))).toEqual([409, "not_drained"]);
+    pass(61_000);
     expect((await w.call(`/storage/connections/${con.id}`, "DELETE")).status).toBe(200);
     expect((await w.call(`/storage/connections/${con.id}`)).status).toBe(404);
   });

@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-3
+  title: "Policy API and dry-run"
+spec:
+  goal: "Owners and admins manage pools and policies over the API and the SDK, and see where photos would go before anything moves."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/placement/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+  doneWhen:
+    - "GET, POST, PATCH and DELETE on pools and policies; members read, owners and admins change."
+    - "A dry run lists the target connections of the newest photos, respects spread, and moves nothing."
+    - "A dry run names no photo of a library the person asking is not in."
+    - "A library's owner chooses its policy; uploads follow it."
+    - "Migration photos_control_010 is applied on stage and prod."
+  gates: []

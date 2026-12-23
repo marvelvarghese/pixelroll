@@ -6,7 +6,8 @@ import { access, albumAssetId, change, changes } from "./changes.js";
 import type { Env } from "./env.js";
 import { emit } from "./events.js";
 import { errorResponse, successResponse } from "./http.js";
-import { ASSET_ID_RE, assetIdsOf, badCursor, bodyOf, cursorAfter, iso, open, pageResponse, readCursor, USER_ID_RE, type Opened } from "./open.js";
+import { ASSET_ID_RE, assetIdsOf, badCursor, bodyOf, cursorAfter, inRequest, iso, open, pageResponse, readCursor, USER_ID_RE, type Opened } from "./open.js";
+import { askKeeper, recheckInAlbum } from "./placement.js";
 
 // Albums, and sharing them inside the workspace (photos-api design §2; PXA-6).
 //
@@ -146,7 +147,9 @@ export async function handleAlbumAssets(request: Request, env: Env, org: string,
   if (!assetIds?.length) return errorResponse("validation_failed", "assetIds: 1 to 500 asset ids", 400, requestId);
   const now = Date.now();
   const add = await adding(o, albumId, assetIds, now);
-  if (add.added.length) await o.s.atomically([...add.statements, o.s.updateStatement("photos_album", { id: albumId }, { updated_at: now }), change(o.s, "album", albumId, "upsert", now)]);
+  const again = await recheckInAlbum(env, o.ctx, o.s, albumId, add.added, now);
+  if (add.added.length) await o.s.atomically([...add.statements, ...again, o.s.updateStatement("photos_album", { id: albumId }, { updated_at: now }), change(o.s, "album", albumId, "upsert", now)]);
+  if (again.length) await askKeeper(env, o.ctx, requestId);
   return successResponse({ added: add.added, refused: add.refused }, requestId);
 }
 
@@ -155,16 +158,19 @@ export async function handleAlbumRemove(request: Request, env: Env, org: string,
   if (o instanceof Response) return o;
   const assetIds = assetIdsOf((await bodyOf(request)).assetIds);
   if (!assetIds?.length) return errorResponse("validation_failed", "assetIds: 1 to 500 asset ids", 400, requestId);
-  const removed = (await o.s.select<{ asset_id: string }>("photos_album_asset", { album_id: albumId, asset_id: { in: assetIds } }, { columns: ["asset_id"] })).map((r) => r.asset_id);
+  const removed = (await o.s.select<{ asset_id: string }>("photos_album_asset", { album_id: albumId, asset_id: { in: [...(await inRequest(o, assetIds))] } }, { columns: ["asset_id"] })).map((r) => r.asset_id);
   const now = Date.now();
   if (removed.length) {
+    const again = await recheckInAlbum(env, o.ctx, o.s, albumId, removed, now);
     await o.s.atomically([
+      ...again,
       o.s.deleteStatement("photos_activity", { album_id: albumId, asset_id: { in: removed } }),
       o.s.deleteStatement("photos_album_asset", { album_id: albumId, asset_id: { in: removed } }),
       o.s.updateStatement("photos_album", { id: albumId }, { updated_at: now }),
       changes(o.s, "album_asset", removed.map((id) => albumAssetId(albumId, id)), "delete", now),
       change(o.s, "album", albumId, "upsert", now),
     ]);
+    if (again.length) await askKeeper(env, o.ctx, requestId);
   }
   return successResponse({ removed }, requestId);
 }

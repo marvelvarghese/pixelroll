@@ -1,14 +1,18 @@
 import type {
-  ConnectionProbe,
+  RemovedConnection, ConnectionProbe,
   ConnectionProbeReport,
+  CreateLibraryInput,
+  EncryptedUpload,
   InspectedFile,
+  LibraryEncryption, StartEncryptionInput,
   LibraryMember,
   PhotoAsset,
   PhotoAssetDetail,
   PhotosHealth,
   PhotosJobs,
   PhotosLibrary,
-  PhotosTenant,
+  PhotosSetup,
+  UpdateLibraryInput,
   ConnectionFiles,
   CreateTransfersInput,
   StorageTransfer,
@@ -22,6 +26,7 @@ import type {
   TimelineBucket,
 } from "@saas/contracts/photos";
 
+import { decryptFile, encryptFile, newFileId, sealMetadata, type LibraryKey } from "./photo-encryption.js";
 import type { Transport, RequestOptions } from "./transport.js";
 
 export type { StorageManifestField, StorageProviderManifest, StorageProviderPreset, UpdateConnectionInput } from "@saas/contracts/photos";
@@ -38,6 +43,8 @@ export interface CreateConnectionInput {
   rootPath?: string;
   capBytes?: number | null;
   priority?: number;
+  /** After `place_unknown`: a connection that may reach the same storage does not answer, and a person says this is another place. */
+  separate?: boolean;
 }
 
 export interface UploadResult {
@@ -53,6 +60,26 @@ export interface UploadMeta {
   liveVideoId?: string;
   /** The folder it is in on the person's own disk, "Camera/2023", for the folder view. */
   folder?: string;
+}
+
+/** A smaller picture of a photo, made in the app: PixelRoll cannot make one of a photo it cannot read. */
+export interface PhotoStill {
+  part: "thumbnail" | "preview";
+  image: Blob;
+  width: number;
+  height: number;
+}
+
+export interface EncryptedUploadMeta {
+  filename?: string;
+  takenAt?: string;
+  kind?: "image" | "video" | "raw";
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  /** Camera, place, words: whatever the app read from the file. Sent encrypted. */
+  details?: Record<string, unknown>;
+  stills?: PhotoStill[];
 }
 
 /** Whose photos, and which: this person's libraries unless it says otherwise. */
@@ -104,13 +131,70 @@ export class PhotosClient {
   }
 
   /** POST …/photos/tenants: set up photos for the workspace (idempotent). */
-  setup(orgId: string, opts: RequestOptions = {}): Promise<{ tenant: PhotosTenant; libraries: PhotosLibrary[] }> {
+  setup(orgId: string, opts: RequestOptions = {}): Promise<PhotosSetup> {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/photos/tenants` }, opts);
   }
 
   /** GET …/photos/tenants/current */
-  current(orgId: string, opts: RequestOptions = {}): Promise<{ tenant: PhotosTenant; libraries: PhotosLibrary[] }> {
+  current(orgId: string, opts: RequestOptions = {}): Promise<PhotosSetup> {
     return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/tenants/current` }, opts);
+  }
+
+  /** PATCH …/photos/libraries/:lib, by its owner: its name, and which storage policy its photos follow (null: the workspace's default). `acceptCompliance` where that policy locks for good. */
+  updateLibrary(orgId: string, libraryId: string, patch: UpdateLibraryInput, opts: RequestOptions = {}): Promise<PhotosLibrary> {
+    return this.transport.request({ method: "PATCH", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}`, body: patch }, opts);
+  }
+
+  /** POST …/photos/libraries: another library of this person's. With `encryption` (from `LibraryKey.wrap`) it is encrypted from the start, where `current().encryptedLibraries` says that is offered. */
+  createLibrary(orgId: string, input: CreateLibraryInput, opts: RequestOptions = {}): Promise<PhotosLibrary> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/photos/libraries`, body: input }, opts);
+  }
+
+  /** GET …/photos/libraries/:lib/encryption: what `openWithPassphrase` needs. */
+  libraryEncryption(orgId: string, libraryId: string, opts: RequestOptions = {}): Promise<LibraryEncryption> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/encryption` }, opts);
+  }
+
+  /** PUT …/photos/libraries/:lib/encryption: encrypts a library that has no photos yet, where `current().encryptedLibraries` says that is offered, or gives its key another passphrase. */
+  setLibraryEncryption(orgId: string, libraryId: string, input: StartEncryptionInput, opts: RequestOptions = {}): Promise<LibraryEncryption> {
+    return this.transport.request({ method: "PUT", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/encryption`, body: input }, opts);
+  }
+
+  /**
+   * Encrypts a photo here and uploads it, with a thumbnail and a preview when they
+   * are given (`browserStills` makes them in a browser). What it is called, its
+   * type and `details` go along encrypted; when it was taken, its kind and its
+   * size in pixels do not, for the timeline.
+   */
+  async uploadEncrypted(orgId: string, libraryId: string, key: LibraryKey, file: Blob, meta: EncryptedUploadMeta = {}): Promise<UploadResult> {
+    const fileId = newFileId();
+    const sealed = await encryptFile(key, fileId, "original", file);
+    const kind = meta.kind ?? (file.type.startsWith("video/") ? "video" : "image");
+    const details = { ...meta.details, ...(meta.filename ? { name: meta.filename } : {}), ...(file.type ? { mime: file.type } : {}) };
+    const about: EncryptedUpload = {
+      keyId: key.keyId, fileId, plainBytes: file.size, kind, duplicateTag: await key.duplicateTag(file), metadata: await sealMetadata(key, fileId, details),
+      ...(meta.width ? { width: meta.width } : {}), ...(meta.height ? { height: meta.height } : {}), ...(meta.durationMs ? { durationMs: meta.durationMs } : {}),
+    };
+    const headers: Record<string, string> = { "content-type": "application/octet-stream", "x-pixelroll-encryption": btoa(JSON.stringify(about)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") };
+    if (meta.takenAt) headers["x-pixelroll-taken-at"] = meta.takenAt;
+    const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/assets`, { body: new Blob([sealed]), headers });
+    const out = ((await res.json()) as { data: UploadResult }).data;
+    // A photo that was there before has its own, made with its own file id.
+    if (!out.duplicate) for (const still of meta.stills ?? []) await this.uploadEncryptedStill(orgId, key, out.asset, still);
+    return out;
+  }
+
+  /** PUT …/photos/assets/:ast/encrypted/thumbnail | preview, encrypted here. Also to make one again that was lost. */
+  async uploadEncryptedStill(orgId: string, key: LibraryKey, asset: Pick<PhotoAsset, "id" | "encrypted">, still: PhotoStill): Promise<void> {
+    if (!asset.encrypted) throw new TypeError("this photo is not encrypted");
+    const sealed = await encryptFile(key, asset.encrypted.fileId, still.part, still.image);
+    await this.transport.raw("PUT", `${this.org(orgId)}/photos/assets/${encodeURIComponent(asset.id)}/encrypted/${still.part}?width=${still.width}&height=${still.height}`, { body: new Blob([sealed]), headers: { "content-type": "application/octet-stream" } });
+  }
+
+  /** One of an encrypted photo's files, decrypted here. */
+  async encryptedFile(orgId: string, key: LibraryKey, asset: Pick<PhotoAsset, "id" | "encrypted">, part: "thumbnail" | "preview" | "original"): Promise<Uint8Array> {
+    if (!asset.encrypted) throw new TypeError("this photo is not encrypted");
+    return decryptFile(key, await this.file(orgId, asset.id, part), { fileId: asset.encrypted.fileId, part });
   }
 
   /** POST …/photos/libraries/:lib/assets, the file as the body. */
@@ -229,6 +313,11 @@ export class PhotosClient {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/drain` }, opts);
   }
 
+  /** POST …/storage/connections/:con/trash:empty: files of deleted photos go from its trash folder now, and cannot be brought back. */
+  emptyConnectionTrash(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<StorageConnectionDetail> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/trash:empty` }, opts);
+  }
+
   /** GET …/storage/connections/:con/files: what is in a folder on it, from the file index. */
   connectionFiles(orgId: string, connectionId: string, query: { prefix?: string; cursor?: string; limit?: number } = {}, opts: RequestOptions = {}): Promise<ConnectionFiles> {
     const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== "").map(([k, v]): [string, string] => [k, String(v)])).toString();
@@ -267,7 +356,7 @@ export class PhotosClient {
   }
 
   /** DELETE …/storage/connections/:con (409 not_drained while it holds copies). */
-  removeConnection(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<{ id: string; state: "removed" }> {
+  removeConnection(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<RemovedConnection> {
     return this.transport.request({ method: "DELETE", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}` }, opts);
   }
 
@@ -285,8 +374,58 @@ export interface ImmichServer {
   url: string;
   state: "active" | "paused";
   appVersion: string;
+  /** Who may sign in: everyone in the workspace, or the server's `members`. */
+  access: "everyone" | "members";
   libraryIds: string[];
+  /** The same libraries; a name only for those the asker is in. */
+  libraries: { id: string; name: string | null }[];
+  /** The asker is one of its people, so may sign the app in. */
+  canSignIn: boolean;
+  /** The asker may change this server: an owner or admin of the workspace. */
+  canManage: boolean;
   createdAt: string;
+  /** For those who may change it: the people chosen for it, and whoever else has signed in. */
+  members?: ImmichServerMember[];
+  /** For those who may change it: how many devices are signed in. */
+  devices?: number;
+  /** Whether a domain of one's own can be added here at all. */
+  customHostnames: boolean;
+  /** For those who may change it. */
+  customHostname?: ImmichHostname | null;
+}
+
+/** A server at its owner's own domain. */
+export interface ImmichHostname {
+  hostname: string;
+  /** Served once `active`: proven to be its owner's, and with a certificate. */
+  state: "pending" | "active";
+  /** What to add at the domain's DNS provider. */
+  records: { type: "CNAME" | "TXT"; name: string; value: string }[];
+  problem: string | null;
+}
+
+/** For Immich's command line and other tools; one person's, for one server. */
+export interface ImmichApiKey {
+  id: string;
+  name: string;
+  permissions: string[];
+  createdAt: string;
+}
+
+export interface ImmichServerMember {
+  userId: string;
+  /** `admin` is what the Immich app shows as an administrator. */
+  role: "admin" | "user";
+  chosen: boolean;
+  email: string | null;
+}
+
+/** What can be chosen about a server. `libraryIds` and `members` replace what was there. */
+export interface ImmichServerChoices {
+  name?: string;
+  libraryIds?: string[];
+  access?: "everyone" | "members";
+  members?: { userId: string; role?: "admin" | "user" }[];
 }
 
 export interface ImmichAppPassword {
@@ -300,7 +439,10 @@ export interface ImmichAppPassword {
 export interface ImmichSession {
   id: string;
   userId: string;
+  email: string | null;
   deviceType: string | null;
+  deviceOs: string | null;
+  appVersion: string | null;
   lastSeenAt: string;
   createdAt: string;
 }
@@ -317,12 +459,21 @@ export class ImmichServersClient {
     return this.transport.request({ method: "GET", path: this.base(orgId) }, opts);
   }
 
-  create(orgId: string, input: { name: string; slug?: string; libraryIds?: string[] }, opts: RequestOptions = {}): Promise<ImmichServer> {
+  create(orgId: string, input: ImmichServerChoices & { name: string; slug?: string }, opts: RequestOptions = {}): Promise<ImmichServer> {
     return this.transport.request({ method: "POST", path: this.base(orgId), body: input }, opts);
   }
 
   rename(orgId: string, id: string, name: string, opts: RequestOptions = {}): Promise<ImmichServer> {
     return this.transport.request({ method: "PATCH", path: `${this.base(orgId)}/${encodeURIComponent(id)}`, body: { name } }, opts);
+  }
+
+  get(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichServer> {
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/${encodeURIComponent(id)}` }, opts);
+  }
+
+  /** Whoever is no longer let in is signed out, and their app passwords there end. */
+  update(orgId: string, id: string, input: ImmichServerChoices, opts: RequestOptions = {}): Promise<ImmichServer> {
+    return this.transport.request({ method: "PATCH", path: `${this.base(orgId)}/${encodeURIComponent(id)}`, body: input }, opts);
   }
 
   pause(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichServer> {
@@ -363,5 +514,32 @@ export class ImmichServersClient {
 
   revokeSession(orgId: string, id: string, sessionId: string, opts: RequestOptions = {}): Promise<{ id: string; revoked: true }> {
     return this.transport.request({ method: "DELETE", path: `${this.base(orgId)}/${encodeURIComponent(id)}/sessions/${encodeURIComponent(sessionId)}` }, opts);
+  }
+
+  /** The signed-in user's API keys for this server. */
+  apiKeys(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichApiKey[]> {
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/${encodeURIComponent(id)}/api-keys` }, opts);
+  }
+
+  /** Creates an API key, for everything when `permissions` is left out; the response is the only time it is shown. */
+  createApiKey(orgId: string, id: string, input: { name?: string; permissions?: string[] }, opts: RequestOptions = {}): Promise<ImmichApiKey & { secret: string }> {
+    return this.transport.request({ method: "POST", path: `${this.base(orgId)}/${encodeURIComponent(id)}/api-keys`, body: input }, opts);
+  }
+
+  deleteApiKey(orgId: string, id: string, keyId: string, opts: RequestOptions = {}): Promise<{ id: string; deleted: true }> {
+    return this.transport.request({ method: "DELETE", path: `${this.base(orgId)}/${encodeURIComponent(id)}/api-keys/${encodeURIComponent(keyId)}` }, opts);
+  }
+
+  /** The server's own domain, as Cloudflare has it now; null for none. */
+  hostname(orgId: string, id: string, opts: RequestOptions = {}): Promise<ImmichHostname | null> {
+    return this.transport.request({ method: "GET", path: `${this.base(orgId)}/${encodeURIComponent(id)}/custom-hostname` }, opts);
+  }
+
+  setHostname(orgId: string, id: string, hostname: string, opts: RequestOptions = {}): Promise<ImmichHostname> {
+    return this.transport.request({ method: "PUT", path: `${this.base(orgId)}/${encodeURIComponent(id)}/custom-hostname`, body: { hostname } }, opts);
+  }
+
+  removeHostname(orgId: string, id: string, opts: RequestOptions = {}): Promise<{ hostname: string; removed: true }> {
+    return this.transport.request({ method: "DELETE", path: `${this.base(orgId)}/${encodeURIComponent(id)}/custom-hostname` }, opts);
   }
 }

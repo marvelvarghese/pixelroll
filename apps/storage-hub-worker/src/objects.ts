@@ -1,14 +1,14 @@
-import { contextForTenant, controlScope, type TenantContext } from "@saas/photos-db";
-import { AdapterError, readFirst, type StorageAdapter } from "@saas/storage-adapters";
+import { contextForTenant, controlScope, indexScope, type TenantContext } from "@saas/photos-db";
+import { AdapterError, type StorageAdapter } from "@saas/storage-adapters";
 import { adapterForRow, CustodyError, mintCredential } from "./custody.js";
 import type { Env } from "./env.js";
 import { governed, governorFor, runner, type GovernorClient } from "./governed.js";
 import { PRIORITY, type Reported } from "./governor.js";
 import { breakerChanged } from "./health.js";
 import { errorResponse, successResponse } from "./http.js";
-import { ledgerFor } from "./pool-ledger.js";
+import { LedgerError } from "./ledger.js";
 import { manifest } from "./manifests.js";
-import { DEFAULT_POOL } from "./store.js";
+import { giveBack, withRoom } from "./space.js";
 
 // Internal object routes (service binding only; api-edge never forwards
 // /v1/internal/…): photos-worker reads and writes a tenant's files on a
@@ -18,10 +18,9 @@ import { DEFAULT_POOL } from "./store.js";
 //        with &path=…, the file at that path is replaced; `key` is used if it is gone
 //   GET  /v1/internal/tenants/{ten}/connections/{con}/objects?path=…
 //   DELETE /v1/internal/tenants/{ten}/connections/{con}/objects?path=…&size=…   what is not there is not an error
-//   POST /v1/internal/tenants/{ten}/objects:read-first  {replicas: [{connectionId, path}], range?: {offset, length}}
+// Reading a photo wherever it is: read.ts.
 
 export const OBJECT_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/connections\/(con_[0-9A-HJKMNP-TV-Z]{26})\/objects$/;
-export const READ_FIRST_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/objects:read-first$/;
 const KEY_RE = /^[A-Za-z0-9._\-/]{1,512}$/;
 const MAX_INTERNAL_BYTES = 95 * 1024 * 1024;
 
@@ -67,7 +66,7 @@ export async function connectionAdapter(env: Env, ctx: TenantContext, connection
 }
 
 /** photos-worker says when a call can wait: repair, or background work such as a scrub. */
-function priorityOf(request: Request): number {
+export function priorityOf(request: Request): number {
   const p = request.headers.get("x-storage-priority");
   return p === "background" || p === "repair" ? PRIORITY[p] : PRIORITY.interactive;
 }
@@ -83,6 +82,7 @@ function custodyError(err: unknown, requestId: string): Response {
     const [code, status] = ADAPTER_CODES[err.code] ?? ["upstream_error", 502];
     return errorResponse(code, err.message, status, requestId);
   }
+  if (err instanceof LedgerError && err.code === "quota_exceeded") return errorResponse("quota_exceeded", "This connection has no room for the file", 409, requestId);
   return errorResponse("upstream_error", String(err), 502, requestId);
 }
 
@@ -109,17 +109,19 @@ export async function handleObject(request: Request, env: Env, tenantId: string,
       const type = request.headers.get("content-type") ?? "application/octet-stream";
       const path = url.searchParams.get("path");
       // Where a file is known by an id, one that was deleted cannot be written to again.
-      const replaced = path && (await adapter.head(path)) ? await adapter.overwrite(path, body, type) : null;
-      const stored = replaced ?? (await adapter.put(key, body, type));
+      const old = path ? await adapter.head(path) : null;
+      const stored = await withRoom(env, ctx, connectionId, body.byteLength, () => (old ? adapter.overwrite(path!, body, type) : adapter.put(key, body, type)));
+      if (old) await giveBack(env, ctx, connectionId, old.sizeBytes);
       return successResponse(stored, requestId, 201);
     }
     if (request.method === "DELETE") {
       const path = url.searchParams.get("path") ?? "";
       if (!path || path.length > 512) return errorResponse("validation_failed", "Invalid path", 400, requestId);
       if (row.mode !== "rw") return errorResponse("connection_read_only", "Connection does not take deletes", 409, requestId);
+      if ((await indexScope(env, ctx).count("photos_replica", { connection_id: connectionId, path, locked_until: { gt: Date.now() } })) > 0) return errorResponse("locked", "This copy is locked against removal", 409, requestId);
       await adapter.delete(path);
       const bytes = Number(url.searchParams.get("size") ?? 0);
-      if (env.POOL_LEDGER && Number.isSafeInteger(bytes) && bytes > 0) await ledgerFor(env.POOL_LEDGER, tenantId, DEFAULT_POOL).call({ op: "free", connectionId, bytes }).catch(() => undefined);
+      if (Number.isSafeInteger(bytes)) await giveBack(env, ctx, connectionId, bytes);
       return successResponse({ deleted: true }, requestId);
     }
     if (request.method === "GET") {
@@ -136,31 +138,5 @@ export async function handleObject(request: Request, env: Env, tenantId: string,
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   } catch (err) {
     return custodyError(err, requestId);
-  }
-}
-
-export async function handleReadFirst(request: Request, env: Env, tenantId: string, requestId: string): Promise<Response> {
-  const ctx = await context(env, tenantId, requestId);
-  if (ctx instanceof Response) return ctx;
-  const body = (await request.json().catch(() => null)) as { replicas?: { connectionId?: unknown; path?: unknown }[]; range?: { offset?: unknown; length?: unknown } } | null;
-  const want = (body?.replicas ?? []).filter((r) => typeof r.connectionId === "string" && typeof r.path === "string").slice(0, 8);
-  if (want.length === 0) return errorResponse("validation_failed", "replicas: [{connectionId, path}]", 400, requestId);
-  const range = body?.range;
-  const whole = (n: unknown, min: number): n is number => Number.isSafeInteger(n) && (n as number) >= min;
-  if (range && !(whole(range.offset, 0) && whole(range.length, 1))) return errorResponse("validation_failed", "range: {offset, length}", 400, requestId);
-  const opened = await Promise.allSettled(want.map((r) => connectionAdapter(env, ctx, r.connectionId as string, requestId, { priority: priorityOf(request) })));
-  const replicas = opened.flatMap((o, i) => (o.status === "fulfilled" ? [{ adapter: o.value.adapter, path: want[i]!.path as string }] : []));
-  if (replicas.length === 0) return errorResponse("not_found", "No replica's connection is usable", 404, requestId);
-  try {
-    const w = await readFirst(replicas, range ? { offset: range.offset as number, length: range.length as number } : undefined);
-    return new Response(w.response.body, {
-      headers: {
-        "content-type": w.response.headers.get("content-type") ?? "application/octet-stream",
-        "x-pixelroll-replica": w.connection,
-        "x-pixelroll-replica-latency-ms": String(w.latencyMs),
-      },
-    });
-  } catch {
-    return errorResponse("not_found", "No replica answered with the bytes", 404, requestId);
   }
 }

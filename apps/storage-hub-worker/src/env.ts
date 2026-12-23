@@ -12,6 +12,10 @@ export interface Env extends ShardEnv {
   FILE_INDEXER?: DurableObjectNamespace;
   /** TransferQueue Durable Objects: copies and moves between connections, one per tenant. */
   TRANSFER_QUEUE?: DurableObjectNamespace;
+  /** UploadSession Durable Objects: large uploads in progress, one each. */
+  UPLOAD_SESSION?: DurableObjectNamespace;
+  /** PlacementKeeper Durable Objects: sees to it that every photo has its copies, one per tenant. */
+  PLACEMENT_KEEPER?: DurableObjectNamespace;
   /** membership-worker: is the actor a member of the org. */
   MEMBERSHIP_WORKER?: Fetcher;
   /** The platform database, for the audit trail only. */

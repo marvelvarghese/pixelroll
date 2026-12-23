@@ -27,6 +27,14 @@ spec:
         - mode: advisory
           when:
             triggerRef: github-pull-request
+    # ENFORCED ON MAIN: placing a photo reads tables a migration makes, so the
+    # migrations are applied before this deploys. A pull request applies none.
+    - component: db-migrate
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
     # ENFORCED ON MAIN: policy-worker's pre-deploy places a placeholder for
     # every binding target that does not exist yet
     # (tooling/deploy/fleet-stubs.mjs), so a first deploy carries its full

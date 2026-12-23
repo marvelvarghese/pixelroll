@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-13
+  title: "Client-side encryption"
+spec:
+  goal: "A library can be encrypted in people's own apps, so that neither PixelRoll nor a storage provider can read its photos."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/placement/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+    - "apps/immich-gateway-worker/**"
+  doneWhen:
+    - "An encrypted library's objects are unreadable in the provider's own app, and hold nothing of the photo, its name or its place."
+    - "Only Web Crypto and published constructions: PBKDF2, HKDF, AES-GCM and Tink's streaming format, which Tink itself reads."
+    - "The server never gets a passphrase or a key, refuses a request that holds one, and refuses a file that is not encrypted."
+    - "The recovery key alone restores the library, on another device and without PixelRoll."
+    - "A changed, shortened or swapped file is refused."
+    - "What is lost with the key is said in plain words (packages/sdk/docs/encrypted-libraries.md)."
+  gates: []

@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXP-14
+  title: "Hedged reads and fallback across copies"
+spec:
+  goal: "A photo is read from the copy that answers first, without asking them all."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/placement/**"
+    - "packages/sdk/**"
+    - "packages/storage-adapters/**"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/pixelroll-placement/**"
+    - "tasks/**"
+  doneWhen:
+    - "One copy is asked while it answers in time; the next when it is slow or fails."
+    - "A body that breaks off goes on from another copy at the byte where it stopped."
+    - "When no whole copy answers, or there is none, the photo is read from its shards, going round those that are slow or gone."
+    - "A connection that was slow or failed is asked after the others."
+  gates: []

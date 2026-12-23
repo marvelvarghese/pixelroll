@@ -146,6 +146,32 @@ describe("tenancy: no caller string reaches SQL as an identifier", () => {
   });
 });
 
+describe("writes that depend on other rows", () => {
+  const repair = (id: string, risk = 1) => ({ asset_id: id, library_id: "lib_1", risk, reason: "check", updated_at: NOW });
+
+  it("insertWhen looks only at the tenant's own rows, and decides in one statement", async () => {
+    const { e, a, b } = await twoTenants();
+    const [s, t] = [indexScope(e, a), indexScope(e, b)];
+    const put = async (scope: typeof s, id: string, when: Parameters<typeof s.insertWhenStatement>[2]) => (await scope.atomically([scope.insertWhenStatement("photos_repair", repair(id), when)]))[0];
+    expect(await put(s, "ast_b1", { exists: [["photos_asset", { id: "ast_b1" }]] })).toBe(0);
+    expect(await put(s, "ast_a1", { exists: [["photos_asset", { id: "ast_a1" }]], absent: [["photos_repair", { asset_id: "ast_a1" }]] })).toBe(1);
+    expect(await put(s, "ast_a1", { absent: [["photos_repair", { asset_id: "ast_a1" }]] })).toBe(0);
+    expect(await t.count("photos_repair")).toBe(0);
+    expect(() => s.insertWhenStatement("photos_repair", repair("x"), {})).toThrow(/condition/);
+    expect(() => s.insertWhenStatement("photos_repair", { ...repair("x"), tenant_id: b.tenantId }, { exists: [["photos_asset", {}]] })).toThrow(/tenant_id/);
+  });
+
+  it("upsertMany changes what is there, and never another tenant's row", async () => {
+    const { e, a, b } = await twoTenants();
+    const [s, t] = [indexScope(e, a), indexScope(e, b)];
+    await s.atomically([s.upsertManyStatement("photos_repair", ["asset_id"], [repair("ast_1"), repair("ast_2")])]);
+    await s.atomically([s.upsertManyStatement("photos_repair", ["asset_id"], [repair("ast_2", 9), repair("ast_3", 9)])]);
+    await t.atomically([t.upsertManyStatement("photos_repair", ["asset_id"], [repair("ast_1", 5)])]);
+    expect((await s.select("photos_repair", {}, { columns: ["asset_id", "risk"], orderBy: [["asset_id", "asc"]] })).map((r) => [r.asset_id, r.risk])).toEqual([["ast_1", 1], ["ast_2", 9], ["ast_3", 9]]);
+    expect(() => s.upsertManyStatement("photos_repair", ["asset_id"], [])).toThrow();
+  });
+});
+
 describe("tenant resolution and shards", () => {
   it("resolves a tenant from org and project, and nothing for an unknown org", async () => {
     const { e, a } = await twoTenants();

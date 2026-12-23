@@ -17,7 +17,23 @@ export type StorageEvent =
   | "storage.connection.reconnected"
   | "storage.connection.drained"
   | "storage.connection.removed"
-  | "storage.transfer.requested";
+  | "storage.transfer.requested"
+  | "storage.pool.created"
+  | "storage.pool.updated"
+  | "storage.pool.removed"
+  | "storage.pool.high_water"
+  | "storage.policy.updated"
+  | "storage.rebalance.requested"
+  | "photos.replica.lost"
+  | "photos.replica.repaired";
+
+/** What an event is about: a connection, unless it says otherwise. */
+export interface Subject {
+  id: string;
+  label: string;
+  kind?: string;
+  provider?: string;
+}
 
 const id = (): string => crypto.randomUUID().replace(/-/g, "");
 
@@ -26,7 +42,7 @@ export async function audit(
   env: Env,
   ctx: TenantContext,
   type: StorageEvent,
-  connection: { id: string; label: string; provider: string },
+  connection: Subject,
   description: string,
   opts: { actor?: { type: string; id: string }; requestId?: string; payload?: Record<string, unknown> } = {},
 ): Promise<void> {
@@ -43,10 +59,10 @@ export async function audit(
         actorType: opts.actor?.type ?? "system",
         actorId: opts.actor?.id ?? "storage-hub-worker",
         orgId: org,
-        subjectKind: "storage_connection",
+        subjectKind: connection.kind ?? "storage_connection",
         subjectId: connection.id,
         requestId: opts.requestId ?? `hub_${id()}`,
-        payload: { label: connection.label, provider: connection.provider, ...opts.payload },
+        payload: { label: connection.label, ...(connection.provider ? { provider: connection.provider } : {}), ...opts.payload },
       },
       audit: { id: id(), category: "storage", description },
     });
@@ -56,22 +72,23 @@ export async function audit(
   }
 }
 
-/** "Reconnect …": the provider refuses the credential, and only a person can give a new one. */
-export async function askToReconnect(env: Env, ctx: TenantContext, connection: { id: string; label: string }, to: { email: string; userId: string | null }, trippedAt: number): Promise<boolean> {
+async function mail(env: Env, ctx: TenantContext, templateKey: string, to: { email: string }, templateData: Record<string, string | number>, once: string[]): Promise<boolean> {
   const org = orgUuid(ctx.orgId);
   if (!org) return false;
   const r = await enqueueNotification(
     env,
     { internalActor: "storage-hub-worker", actorSubjectType: "system", actorSubjectId: "storage-hub-worker", requestId: `hub_${id()}` },
-    {
-      orgId: org,
-      category: "product",
-      templateKey: "storage.connection.reconnect",
-      templateData: { label: connection.label, trippedAt: new Date(trippedAt).toISOString() },
-      recipient: { channel: "email", address: to.email.toLowerCase() },
-      // Once per outage, however many calls notice it.
-      idempotencyKey: buildIdempotencyKey("storage.connection.reconnect", connection.id, String(trippedAt)),
-    },
+    { orgId: org, category: "product", templateKey, templateData, recipient: { channel: "email", address: to.email.toLowerCase() }, idempotencyKey: buildIdempotencyKey(templateKey, ...once) },
   );
   return r.ok;
+}
+
+/** "Reconnect …": the provider refuses the credential, and only a person can give a new one. Once per outage, however many calls notice it. */
+export function askToReconnect(env: Env, ctx: TenantContext, connection: { id: string; label: string }, to: { email: string; userId: string | null }, trippedAt: number): Promise<boolean> {
+  return mail(env, ctx, "storage.connection.reconnect", to, { label: connection.label, trippedAt: new Date(trippedAt).toISOString() }, [connection.id, String(trippedAt)]);
+}
+
+/** Copies on a connection were found missing or damaged. Once for each scrub. */
+export function sayDamaged(env: Env, ctx: TenantContext, connection: { id: string; label: string }, to: { email: string; userId: string | null }, found: { runId: string; copies: number; lost: number }): Promise<boolean> {
+  return mail(env, ctx, "storage.copies.damaged", to, { label: connection.label, copies: found.copies, lost: found.lost }, [found.runId, connection.id]);
 }

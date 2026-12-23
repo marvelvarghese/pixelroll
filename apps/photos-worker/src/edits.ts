@@ -1,11 +1,12 @@
 import { offsetMinutes, type MediaMetadata } from "@saas/media";
-import { bucketOf, editableAssets, type IndexScope } from "@saas/photos-db";
+import { aiPeople, bucketOf, editableAssets, type IndexScope } from "@saas/photos-db";
 import { nearestPlace } from "@saas/places";
 import { assetViews, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { mediaOf } from "./media.js";
 import { assetIdsOf, bodyOf, open } from "./open.js";
+import { askKeeper, recheck } from "./placement.js";
 import { assetChanges } from "./tags.js";
 
 // Changing photos (PXA-12): favourite, archive and lock, and what the file got
@@ -123,6 +124,8 @@ export async function handleUpdate(request: Request, env: Env, org: string, acto
         stmts.push(s.updateStatement("photos_asset", { id: { in: clips } }, { visibility: b.visibility === "locked" ? "locked" : "hidden", updated_at: now }));
         changed.push(...(await s.select<{ id: string; library_id: string }>("photos_asset", { id: { in: clips } }, { columns: ["id", "library_id"] })));
       }
+      const locking = touched.filter((r) => (r.visibility === "locked") !== (b.visibility === "locked"));
+      if (locking.length) stmts.push(...aiPeople(env, o.ctx).lockingStatements(locking.map((r) => r.id), now));
       for (const r of touched) month(r);
     }
   }
@@ -149,7 +152,10 @@ export async function handleUpdate(request: Request, env: Env, org: string, acto
   }
   for (const m of months) stmts.push(s.bucketRecount(...(m.split(" ") as [string, string])));
   stmts.push(...assetChanges(s, changed, now));
-  await s.atomically(stmts);
+  // A favourite, or a photo that turns out to be older, may be under another rule.
+  const again = b.favourite !== undefined || edits.takenAt !== undefined ? await recheck(env, o.ctx, s, touched, now) : [];
+  await s.atomically([...stmts, ...again]);
+  if (again.length) await askKeeper(env, o.ctx, requestId);
   const after = await editableAssets<AssetRow>(env, o.ctx, o.viewer, ids.in);
   return successResponse({ assets: await assetViews(s, after, o.viewer), refused }, requestId);
 }

@@ -28,7 +28,7 @@ const fail = (status: number, code: string, headers: Record<string, string> = {}
 
 export function fakeOneDrive(opts: { token: string; total?: number; access?: "app" | "full" }): FakeOneDrive {
   const items = new Map<string, Item>([["ROOT", { id: "ROOT", name: "root", parent: null, body: null }]]);
-  const sessions = new Map<string, { parent: string; name: string; id: string | null; size: number | null; got: Uint8Array[]; at: number }>();
+  const sessions = new Map<string, { parent: string; name: string; id: string | null; size: number | null; got: Uint8Array[]; at: number; only: boolean }>();
   const log: string[] = [];
   let n = 0;
   let epoch = 1;
@@ -101,6 +101,7 @@ export function fakeOneDrive(opts: { token: string; total?: number; access?: "ap
       const s = sessions.get(u.pathname.slice(1));
       if (!s) return fail(404, "itemNotFound");
       if (method === "DELETE") return sessions.delete(u.pathname.slice(1)), new Response(null, { status: 204 });
+      if (method === "GET") return Response.json({ expirationDateTime: "2027-01-01T00:00:00Z", nextExpectedRanges: [`${s.at}-`] });
       const m = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(h.get("content-range") ?? "")!;
       const body = new Uint8Array(init!.body as Uint8Array);
       const [from, to, size] = [Number(m[1]), Number(m[2]) + 1, Number(m[3])];
@@ -111,6 +112,7 @@ export function fakeOneDrive(opts: { token: string; total?: number; access?: "ap
       s.got.push(body);
       s.at = to;
       if (to < size) return Response.json({ nextExpectedRanges: [`${to}-`] }, { status: 202 });
+      if (s.only && child(s.parent, s.name)) return fail(409, "nameAlreadyExists");
       sessions.delete(u.pathname.slice(1));
       return save(s.parent, s.name, new Uint8Array(Buffer.concat(s.got)));
     }
@@ -150,12 +152,18 @@ export function fakeOneDrive(opts: { token: string; total?: number; access?: "ap
       const target = missing ?? (id ? { parent: items.get(id)!.parent!, name: items.get(id)!.name } : null);
       if (!target) return fail(404, "itemNotFound");
       const s = `s${++n}`;
-      sessions.set(s, { ...target, id, size: null, got: [], at: 0 });
+      const only = String(init?.body ?? "").includes('"@microsoft.graph.conflictBehavior":"fail"');
+      if (only && child(target.parent, target.name)) return fail(409, "nameAlreadyExists");
+      sessions.set(s, { ...target, id, size: null, got: [], at: 0, only });
       return Response.json({ uploadUrl: `https://up.1drv.test/${s}` });
     }
     if (!id) return fail(404, "itemNotFound");
     const item = items.get(id)!;
     if (rest === "/content") return new Response(null, { status: 302, headers: { location: `https://files.1drv.test/d?id=${encodeURIComponent(id)}` } });
+    if (rest === "/children" && method === "POST") {
+      const { name } = JSON.parse(String(init!.body)) as { name: string };
+      return child(id, name) ? fail(409, "nameAlreadyExists") : Response.json(wire(items.get(add(name, id))!), { status: 201 });
+    }
     if (rest === "/children") return page([...items.values()].filter((i) => i.parent === id).map(wire), u, Number(u.searchParams.get("$top") ?? 200));
     if (rest === "/delta") {
       const token = u.searchParams.get("token")!;
@@ -168,6 +176,16 @@ export function fakeOneDrive(opts: { token: string; total?: number; access?: "ap
       const value = slice.filter((x) => gone.has(x) || under(x, id!)).map((x) => (items.has(x) ? wire(items.get(x)!) : { id: x, deleted: {} }));
       const to = at + slice.length;
       return Response.json({ value, ...(to < log.length ? { "@odata.nextLink": link(to) } : { "@odata.deltaLink": link(to) }) });
+    }
+    if (method === "PATCH") {
+      const { name, parentReference } = JSON.parse(String(init!.body)) as { name: string; parentReference: { id: string } };
+      if (/["*:<>?\\|]/.test(name)) return fail(400, "invalidRequest");
+      if (!items.has(parentReference.id)) return fail(404, "itemNotFound");
+      const there = child(parentReference.id, name);
+      if (there && there.id !== id) return fail(409, "nameAlreadyExists");
+      Object.assign(item, { name, parent: parentReference.id });
+      log.push(id);
+      return Response.json(wire(item));
     }
     if (method === "DELETE") return remove(id), new Response(null, { status: 204 });
     return Response.json(wire(item));

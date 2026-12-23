@@ -17,7 +17,9 @@ import {
   type StoredObject,
   type UploadOptions,
   type UploadSession,
+  type PutOptions,
 } from "./types.js";
+import type { OpenUpload, ResumableUploads } from "./resumable.js";
 
 // OneDrive adapter over Microsoft Graph v1.0, for personal and for work or
 // school accounts. A file's `path` is its driveItem id, which survives a
@@ -38,6 +40,8 @@ const DRIVE = `${GRAPH}/me/drive`;
 const APP = `${DRIVE}/special/approot`;
 /** Fragments are multiples of 320 KiB and under 60 MiB. */
 const PART = 32 * 320 * 1024;
+/** What a browser sends at a time: the most that is still under 60 MiB, in whole parts. */
+const DIRECT_FRAGMENT = 5 * PART;
 const ID_RE = /^[A-Za-z0-9!_.-]{1,256}$/;
 const SELECT = "$select=id,name,size,file,folder,parentReference,lastModifiedDateTime";
 
@@ -143,9 +147,10 @@ export class OneDriveAdapter implements StorageAdapter {
     };
   }
 
-  private async write(base: string, body: Uint8Array, contentType: string, what: string, isNew: boolean): Promise<StoredObject> {
-    if (body.byteLength > PART) {
-      const s = await this.session(base, body.byteLength, isNew);
+  private async write(base: string, body: Uint8Array, contentType: string, what: string, isNew: boolean, exclusive = false): Promise<StoredObject> {
+    // Graph documents no way to say it for a file sent in one request, and a session takes one of any size but none.
+    if (body.byteLength > PART || (exclusive && body.byteLength > 0)) {
+      const s = await this.session(base, body.byteLength, isNew, exclusive);
       try {
         for (let at = 0; at < body.byteLength; at += PART) await s.write(body.subarray(at, at + PART));
         return await s.complete();
@@ -159,8 +164,8 @@ export class OneDriveAdapter implements StorageAdapter {
     return this.stored((await res.json()) as Item);
   }
 
-  async put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
-    return this.write(this.keyUrl(key), body, contentType, "upload", true);
+  async put(key: string, body: Uint8Array, contentType: string, opts: PutOptions = {}): Promise<StoredObject> {
+    return this.write(this.keyUrl(key), body, contentType, "upload", true, opts.exclusive);
   }
 
   async overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
@@ -168,7 +173,7 @@ export class OneDriveAdapter implements StorageAdapter {
   }
 
   async startUpload(key: string, opts: UploadOptions): Promise<UploadSession> {
-    return this.session(this.keyUrl(key), opts.sizeBytes, true);
+    return this.session(this.keyUrl(key), opts.sizeBytes, true, opts.exclusive);
   }
 
   /**
@@ -176,11 +181,11 @@ export class OneDriveAdapter implements StorageAdapter {
    * may refuse a request to it that carries the token, so none is sent. The
    * file appears with the last fragment.
    */
-  private async session(base: string, sizeBytes: number, isNew: boolean): Promise<UploadSession> {
+  private async session(base: string, sizeBytes: number, isNew: boolean, exclusive = false): Promise<UploadSession> {
     const res = await this.call(`${base}/createUploadSession`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }),
+      body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": exclusive ? "fail" : "replace" } }),
     });
     if (!res.ok) throw await this.failed("start upload", res);
     const { uploadUrl } = (await res.json()) as { uploadUrl?: string };
@@ -210,6 +215,80 @@ export class OneDriveAdapter implements StorageAdapter {
       },
     };
   }
+
+  private sessionUrl(u: OpenUpload): string {
+    if (!u.ref.url?.startsWith("https://")) throw new AdapterError(this.provider, 400, "not an upload session", { code: "invalid" });
+    return u.ref.url;
+  }
+
+  /** How far a session is; null when it is not there: done, dropped or too old. */
+  private async sessionBytes(u: OpenUpload): Promise<number | null> {
+    const res = await this.fetchFn(this.sessionUrl(u), { method: "GET" });
+    if (res.status === 404 || res.status === 410) {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.ok) throw await this.failed("upload status", res);
+    const { nextExpectedRanges } = (await res.json()) as { nextExpectedRanges?: string[] };
+    const next = Number(nextExpectedRanges?.[0]?.split("-")[0]);
+    return Number.isFinite(next) ? next : u.sizeBytes;
+  }
+
+  /**
+   * Upload sessions, taken up again by any later call or by a browser: the
+   * address is the permission to write this one file. Each fragment puts off
+   * the session's end. The file appears with the last one, under its key.
+   */
+  readonly resumable: ResumableUploads = {
+    // OneDrive's own limit on one file.
+    maxBytes: 250_000_000_000,
+    publishesWhole: true,
+    open: async (key, opts) => {
+      const res = await this.call(`${this.keyUrl(key)}/createUploadSession`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": opts.exclusive ? "fail" : "replace" } }),
+      });
+      if (!res.ok) throw await this.failed("start upload", res);
+      const { uploadUrl } = (await res.json()) as { uploadUrl?: string };
+      const u: OpenUpload = { key, sizeBytes: opts.sizeBytes, contentType: opts.contentType, partBytes: PART, ref: { url: uploadUrl ?? "" } };
+      this.sessionUrl(u);
+      return u;
+    },
+    append: async (u, offset, part) => {
+      const end = offset + part.byteLength;
+      const res = await this.fetchFn(this.sessionUrl(u), { method: "PUT", headers: { "content-range": `bytes ${offset}-${end - 1}/${u.sizeBytes}` }, body: new Uint8Array(part) });
+      if (res.ok) {
+        await res.body?.cancel();
+        return u;
+      }
+      const err = await this.failed("upload", res);
+      // 416 is its word for bytes it has; a session that is gone may have ended with them.
+      if (res.status !== 416 && err.code !== "not_found") throw err;
+      const held = await this.resumable.held(u);
+      if (held === null || held.bytes < end) throw err;
+      return u;
+    },
+    held: async (u) => {
+      const bytes = await this.sessionBytes(u);
+      if (bytes !== null) return { bytes, parts: null };
+      return (await this.find(u.key))?.sizeBytes === u.sizeBytes ? { bytes: u.sizeBytes, parts: null } : null;
+    },
+    finish: async (u) => {
+      const o = await this.find(u.key);
+      if (!o) throw new AdapterError(this.provider, 400, `upload is not finished (${(await this.sessionBytes(u)) ?? 0} of ${u.sizeBytes} bytes)`, { code: "invalid" });
+      return o;
+    },
+    cancel: async (u) => {
+      const res = await this.fetchFn(this.sessionUrl(u), { method: "DELETE" });
+      // While it is there, whoever has its address can still finish the file.
+      if (!res.ok && res.status !== 404 && res.status !== 410) throw await this.failed("cancel upload", res);
+      await res.body?.cancel();
+      const o = u.exclusive ? null : await this.find(u.key);
+      if (o) await this.delete(o.path);
+    },
+    links: async (u) => ({ kind: "session", url: this.sessionUrl(u), sendBytes: DIRECT_FRAGMENT }),
+  };
 
   /**
    * Graph answers with a redirect to a short-lived address that needs no token.
@@ -262,6 +341,48 @@ export class OneDriveAdapter implements StorageAdapter {
     const res = await this.call(this.itemUrl(path), { method: "DELETE" });
     if (!res.ok && res.status !== 404) throw await this.failed("delete", res);
     await res.body?.cancel();
+  }
+
+  async move(path: string, key: string): Promise<StoredObject | null> {
+    checkKey(this.provider, key);
+    const at = key.lastIndexOf("/");
+    const res = await this.call(`${this.itemUrl(path)}?${SELECT}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: key.slice(at + 1), parentReference: { id: await this.folder(key.slice(0, Math.max(0, at))) } }),
+    });
+    if (res.status === 404) {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.ok) throw await this.failed("move", res);
+    return this.stored((await res.json()) as Item);
+  }
+
+  /** The id of a folder of ours, made if need be. */
+  private async folder(dir: string): Promise<string> {
+    const look = async (): Promise<string | null> => {
+      const res = await this.call(`${dir ? this.keyUrl(dir) : APP}?${SELECT}`);
+      if (res.status === 404) {
+        await res.body?.cancel();
+        return null;
+      }
+      if (!res.ok) throw await this.failed("folder", res);
+      return ((await res.json()) as Item).id;
+    };
+    const there = await look();
+    if (there) return there;
+    const at = dir.lastIndexOf("/");
+    const res = await this.call(`${this.itemUrl(await this.folder(dir.slice(0, Math.max(0, at))))}/children`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: dir.slice(at + 1), folder: {}, "@microsoft.graph.conflictBehavior": "fail" }),
+    });
+    if (res.ok) return ((await res.json()) as Item).id;
+    // Made by someone else meanwhile.
+    const now = res.status === 409 ? await look() : null;
+    if (!now) throw await this.failed("create folder", res);
+    return now;
   }
 
   /** The app folder's id; asking for it creates it. */

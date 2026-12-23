@@ -58,7 +58,7 @@ export function fakeDrive(opts: { token: string; limit?: number; scope?: "app" |
   const pick = (f: FakeDriveFile, fields: string | null): Record<string, unknown> => {
     // Without `fields`, Drive returns kind, id, name and mimeType only.
     const all: Record<string, unknown> = { id: f.id, name: f.name, mimeType: f.mimeType, parents: f.parents, trashed: f.trashed, modifiedTime: f.modifiedTime };
-    if (!f.mimeType.startsWith("application/vnd.google-apps.")) Object.assign(all, { md5Checksum: md5(f.body), size: String(f.body.byteLength) });
+    if (!f.mimeType.startsWith("application/vnd.google-apps.")) Object.assign(all, { md5Checksum: md5(f.body), sha1Checksum: createHash("sha1").update(f.body).digest("hex"), size: String(f.body.byteLength) });
     if (Object.keys(f.appProperties).length) all.appProperties = f.appProperties;
     const want = (fields ?? "id,name,mimeType").split(",");
     return Object.fromEntries(Object.entries(all).filter(([k]) => want.includes(k)));
@@ -73,9 +73,14 @@ export function fakeDrive(opts: { token: string; limit?: number; scope?: "app" |
       // The session URI is the permission; no token is asked for.
       const sess = sessions.get(upload);
       const t = targets.get(upload);
+      // Asked again, a session that is done says so.
+      if (!sess && t && files.get(t.file.id)?.body.byteLength === t.size && method === "PUT") return Response.json(pick(t.file, t.fields));
       if (!sess || !t) return driveError(404, "notFound");
       if (method === "DELETE") return sessions.delete(upload), new Response(null, { status: 499 });
-      const r = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(h.get("content-range") ?? "")!;
+      const range = h.get("content-range") ?? "";
+      const far = () => new Response(null, { status: 308, headers: sess.received ? { range: `bytes=0-${sess.received - 1}` } : {} });
+      if (range === `bytes */${t.size}`) return far();
+      const r = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(range)!;
       const chunk = new Uint8Array(init!.body as Uint8Array);
       const end = Number(r[2]) + 1;
       if (Number(r[1]) !== sess.received || Number(r[3]) !== t.size || end - sess.received !== chunk.byteLength) return driveError(400, "badContentRange");
@@ -173,6 +178,24 @@ export function fakeDrive(opts: { token: string; limit?: number; scope?: "app" |
     const m = /^\/drive\/v3\/files\/([^/]+)$/.exec(u.pathname);
     const f = m ? files.get(m[1]!) : undefined;
     if (!visible(f)) return driveError(404, "notFound");
+    if (method === "PATCH") {
+      const { name, appProperties } = JSON.parse(String(init!.body)) as { name?: string; appProperties?: Record<string, string | null> };
+      const next = { ...f.appProperties };
+      for (const [k, v] of Object.entries(appProperties ?? {})) {
+        if (v === null) delete next[k];
+        else if (Buffer.byteLength(k + v) > 124) return driveError(400, "propertyTooLong");
+        else next[k] = v;
+      }
+      const leave = (u.searchParams.get("removeParents") ?? "").split(",");
+      const add = u.searchParams.get("addParents");
+      if (add && !files.has(add)) return driveError(404, "notFound");
+      f.parents = [...f.parents.filter((x) => !leave.includes(x)), ...(add ? [add] : [])];
+      // A file is in one folder.
+      if (f.parents.length !== 1) return driveError(403, "cannotAddParent");
+      Object.assign(f, { name: name ?? f.name, appProperties: next });
+      touch(f.id);
+      return Response.json(pick(f, fields));
+    }
     if (method === "DELETE") return files.delete(f.id), touch(f.id), new Response(null, { status: 204 });
     if (u.searchParams.get("alt") !== "media") return Response.json(pick(f, fields));
     const r = /^bytes=(\d+)-(\d*)$/.exec(h.get("range") ?? "");
