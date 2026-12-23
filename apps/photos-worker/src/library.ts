@@ -145,9 +145,9 @@ export async function handleAsset(request: Request, env: Env, org: string, asset
 }
 
 /** One of an asset's files, for a caller who has checked that it may be seen. */
-export async function assetFile(request: Request, env: Env, ctx: TenantContext, s: IndexScope, row: AssetRow, part: AssetPart, requestId: string): Promise<Response> {
+export async function assetFile(request: Request, env: Env, ctx: TenantContext, s: IndexScope, row: AssetRow, part: AssetPart, requestId: string, madeOnly = false): Promise<Response> {
   const media = (await mediaOf(s, [row.id])).get(row.id);
-  const file = await partOf(s, row, media, part);
+  const file = await partOf(s, row, media, part, madeOnly);
   if (file === "icon") return iconResponse(isVideoType(row.mime) ? "video" : "photo");
   if (file === "not_ready") return errorResponse("not_ready", "The thumbnail is still being made", 404, requestId);
   if (file === "not_found") return errorResponse("not_found", part === "motion" ? "Not a live photo" : "Not a video", 404, requestId);
