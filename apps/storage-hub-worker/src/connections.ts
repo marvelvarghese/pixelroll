@@ -18,7 +18,7 @@ import { DEFAULT_POOL } from "./store.js";
 
 export const CONNECTIONS_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections$/;
 /** Who runs a provider, for spreading copies: one outage or one lost account takes all of it. */
-const COMPANY: Record<string, string> = { "google-drive": "google", onedrive: "microsoft" };
+const COMPANY: Record<string, string> = { "google-drive": "google", onedrive: "microsoft", "azure-blob": "microsoft" };
 export const ROLES = ["primary", "backup", "spare"] as const;
 export const CHECK_KEY = ".pixelroll/connection-check";
 
@@ -68,6 +68,7 @@ export function domainOf(provider: string, facts: Record<string, unknown>, ref: 
     const host = new URL(String(facts.endpoint)).host;
     return { provider: `s3:${s3PresetForEndpoint(String(facts.endpoint))?.id ?? host}`, account: `${host}/${String(facts.bucket)}`, location: host };
   }
+  if (provider === "azure-blob") return { provider: COMPANY[provider]!, account: `${String(facts.account)}/${String(facts.container)}`, location: new URL(String(facts.url)).host };
   if (provider === "webdav") {
     const host = new URL(String(facts.url)).host;
     return { provider: `webdav:${host}`, account: `${String(facts.username)}@${host}`, location: host };

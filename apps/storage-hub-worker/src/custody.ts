@@ -1,4 +1,4 @@
-import { BoxAdapter, DriveAdapter, DropboxAdapter, OneDriveAdapter, PCloudAdapter, S3Adapter, WebDavAdapter, type StorageAdapter } from "@saas/storage-adapters";
+import { AzureBlobAdapter, BoxAdapter, DriveAdapter, DropboxAdapter, OneDriveAdapter, PCloudAdapter, S3Adapter, WebDavAdapter, type StorageAdapter } from "@saas/storage-adapters";
 
 // The custody client: storage-hub stores and mints credentials through
 // integrations-worker's internal routes (PX-12) and never keeps a secret.
@@ -6,6 +6,7 @@ import { BoxAdapter, DriveAdapter, DropboxAdapter, OneDriveAdapter, PCloudAdapte
 export type Minted =
   | { kind: "s3"; provider: "s3-compatible"; facts?: Record<string, unknown>; endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string }
   | { kind: "basic"; provider: "webdav"; facts?: Record<string, unknown>; url: string; username: string; password: string }
+  | { kind: "account_key"; provider: "azure-blob"; facts?: Record<string, unknown>; url: string; account: string; container: string; accountKey: string }
   | { kind: "oauth"; provider: "google-drive" | "dropbox" | "onedrive" | "box" | "pcloud"; accessToken: string; expiresIn: number; facts: { accountEmail?: string; access?: "app" | "full"; apiHost?: string } };
 
 export class CustodyError extends Error {
@@ -72,6 +73,7 @@ export function adapterFrom(minted: Minted, conn: { label: string; rootPath: str
     });
   }
   if (minted.kind === "basic") return new WebDavAdapter({ url: minted.url, username: minted.username, password: minted.password, rootPath: conn.rootPath, label: conn.label });
+  if (minted.kind === "account_key") return new AzureBlobAdapter({ url: minted.url, account: minted.account, container: minted.container, accountKey: minted.accountKey, rootPath: conn.rootPath, label: conn.label });
   const access = minted.facts.access ?? "app";
   if (minted.provider === "dropbox") return new DropboxAdapter({ accessToken: minted.accessToken, root: conn.rootPath, access, label: conn.label });
   if (minted.provider === "onedrive") return new OneDriveAdapter({ accessToken: minted.accessToken, access, label: conn.label });

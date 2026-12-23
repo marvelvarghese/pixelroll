@@ -1,0 +1,246 @@
+import { hasherFor, hashOf } from "./hash.js";
+import { checkKey, failure, rangedResponse, rangeHeader, trimSlashes, underRoot } from "./http.js";
+import { uriEncode } from "./sigv4.js";
+import {
+  AdapterError,
+  defaultFetch,
+  type AdapterCapabilities,
+  type AdapterErrorCode,
+  type FetchFn,
+  type FileEntry,
+  type GetOptions,
+  type ListOptions,
+  type ListPage,
+  type StorageAdapter,
+  type StoredObject,
+  type UploadOptions,
+  type UploadSession,
+} from "./types.js";
+import { decodeEntities, elements, text } from "./xml.js";
+
+// Azure Blob Storage adapter (https://learn.microsoft.com/rest/api/storageservices).
+// One container; a file's `path` is its blob name. It signs in with the
+// account's key (Shared Key) or with a SAS token, which can be limited to the
+// one container and to a time, and is the better choice.
+//
+// Azure keeps a blob's MD5. For a blob sent whole it computes it; for one sent
+// in blocks it checks the MD5 of each block and keeps the whole's as it is told.
+
+export interface AzureConfig {
+  /** The blob service's address, such as https://account.blob.core.windows.net. */
+  url: string;
+  account: string;
+  container: string;
+  /** An account key, or a SAS token ("sv=…&sig=…"). */
+  accountKey: string;
+  rootPath?: string;
+  label?: string;
+}
+
+const VERSION = "2021-12-02";
+const MIB = 1024 * 1024;
+const PART = 8 * MIB;
+const MAX_BLOCKS = 50_000;
+
+export const AZURE_CAPABILITIES: AdapterCapabilities = {
+  checksumKind: "md5",
+  quotaApi: false,
+  objectLock: false,
+  presign: false,
+  uploadSession: true,
+  delta: false,
+  maxPartBytes: 64 * MIB,
+  rateLimitHint: { requestsPerSecond: 50, concurrency: 8 },
+};
+
+export const isSas = (key: string): boolean => /(^|[?&])sig=/.test(key);
+
+const bytesOf = (b64: string): Uint8Array => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+const base64 = (b: Uint8Array): string => btoa(String.fromCharCode(...b));
+const hexToBase64 = (hex: string): string => base64(new Uint8Array((hex.match(/../g) ?? []).map((h) => parseInt(h, 16))));
+const base64ToHex = (b64: string): string => [...bytesOf(b64)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const md5Of = (header: string | null): string | null => (header ? base64ToHex(header) : null);
+
+/** Azure's word for a failure is in a header, also where there is no body. */
+function classify(status: number, code: string): AdapterErrorCode | undefined {
+  // A wrong key and an expired SAS are both 403, as is a key that may not do this.
+  if (code === "AuthenticationFailed" || code === "InvalidAuthenticationInfo" || code === "AccountIsDisabled" || code === "NoAuthenticationInformation") return "auth";
+  if (code === "ServerBusy" || code === "OperationTimedOut") return "throttled";
+  // Without its container a connection is wrong, not merely short of a file.
+  if (code === "ContainerNotFound" || code === "ContainerBeingDeleted" || code === "InvalidResourceName") return "invalid";
+  if (code === "Md5Mismatch") return "unavailable";
+  return status === 503 ? "throttled" : undefined;
+}
+
+export class AzureBlobAdapter implements StorageAdapter {
+  readonly provider = "azure-blob";
+  readonly label: string;
+  readonly capabilities = AZURE_CAPABILITIES;
+  private readonly root: string;
+  private readonly base: string;
+  private readonly sas: [string, string][] | null;
+  private key: Promise<CryptoKey> | null = null;
+
+  constructor(
+    private readonly cfg: AzureConfig,
+    private readonly fetchFn: FetchFn = defaultFetch,
+    private readonly now: () => Date = () => new Date(),
+  ) {
+    this.label = cfg.label ?? `${cfg.account}/${cfg.container}`;
+    this.root = trimSlashes(cfg.rootPath ?? "");
+    this.base = `${cfg.url.replace(/\/+$/, "")}/${uriEncode(cfg.container, false)}`;
+    this.sas = isSas(cfg.accountKey) ? [...new URLSearchParams(cfg.accountKey.replace(/^\?/, ""))] : null;
+  }
+
+  private keyFor(key: string): string {
+    checkKey(this.provider, key);
+    return this.root ? `${this.root}/${key}` : key;
+  }
+
+  private blobUrl(path: string, params: Record<string, string> = {}): URL {
+    return this.withParams(new URL(`${this.base}/${uriEncode(checkKey(this.provider, path), true)}`), params);
+  }
+
+  private withParams(url: URL, params: Record<string, string>): URL {
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    // URLSearchParams writes a space as `+`, which Azure takes for a plus.
+    url.search = url.search.replace(/\+/g, "%20");
+    return url;
+  }
+
+  private async send(method: string, url: URL, extra: Record<string, string> = {}, body?: Uint8Array): Promise<Response> {
+    const headers: Record<string, string> = { ...extra, "x-ms-version": VERSION, "x-ms-date": this.now().toUTCString() };
+    if (this.sas) this.withParams(url, Object.fromEntries(this.sas));
+    else headers.authorization = `SharedKey ${this.cfg.account}:${await this.sign(method, url, headers, body?.byteLength ?? 0)}`;
+    // Redirects are not followed: the key's signature, or the SAS, would go along.
+    return this.fetchFn(url.toString(), { method, headers, redirect: "manual", ...(body ? { body: new Uint8Array(body) } : {}) });
+  }
+
+  private async sign(method: string, url: URL, headers: Record<string, string>, length: number): Promise<string> {
+    const h = (name: string) => headers[name] ?? "";
+    const own = Object.keys(headers).filter((k) => k.startsWith("x-ms-")).sort().map((k) => `${k}:${headers[k]!.replace(/\s+/g, " ").trim()}\n`).join("");
+    const params = [...url.searchParams].map(([k, v]) => [k.toLowerCase(), v] as const).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, v]) => `\n${k}:${v}`).join("");
+    const what = [method, "", "", length ? String(length) : "", h("content-md5"), h("content-type"), "", "", h("if-match"), h("if-none-match"), "", h("range")].join("\n");
+    this.key ??= crypto.subtle.importKey("raw", bytesOf(this.cfg.accountKey) as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const signature = await crypto.subtle.sign("HMAC", await this.key, new TextEncoder().encode(`${what}\n${own}/${this.cfg.account}${url.pathname}${params}`));
+    return base64(new Uint8Array(signature));
+  }
+
+  private failed(what: string, res: Response): Promise<AdapterError> {
+    const code = res.headers.get("x-ms-error-code") ?? "";
+    return failure(this.provider, what, res, (status) => classify(status, code), () => code);
+  }
+
+  private async write(path: string, body: Uint8Array, contentType: string, what: string): Promise<StoredObject> {
+    const md5 = hashOf("md5", body);
+    const res = await this.send("PUT", this.blobUrl(path), { "x-ms-blob-type": "BlockBlob", "content-type": contentType, "content-md5": hexToBase64(md5) }, body);
+    if (!res.ok) throw await this.failed(what, res);
+    await res.body?.cancel();
+    // Azure computes this one itself.
+    return { path, providerChecksum: md5Of(res.headers.get("content-md5")), checksumKind: "md5", sizeBytes: body.byteLength };
+  }
+
+  async put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
+    return this.write(this.keyFor(key), body, contentType, "put");
+  }
+
+  async overwrite(path: string, body: Uint8Array, contentType: string): Promise<StoredObject> {
+    return this.write(path, body, contentType, "overwrite");
+  }
+
+  /** Blocks, each checked by its MD5 as it arrives, and then a list that makes them the blob. Blocks never listed are dropped by Azure after a week. */
+  async startUpload(key: string, opts: UploadOptions): Promise<UploadSession> {
+    const path = this.keyFor(key);
+    const partBytes = Math.max(PART, Math.ceil(opts.sizeBytes / MAX_BLOCKS / MIB) * MIB);
+    const whole = hasherFor("md5");
+    // Ids of one length, new for each upload: two uploads of one name must not share blocks.
+    const upload = crypto.randomUUID().slice(0, 8);
+    const ids: string[] = [];
+    let sent = 0;
+    let done = false;
+    return {
+      partBytes,
+      write: async (part) => {
+        const id = btoa(`${upload}-${String(ids.length).padStart(6, "0")}`);
+        const res = await this.send("PUT", this.blobUrl(path, { comp: "block", blockid: id }), { "content-md5": hexToBase64(hashOf("md5", part)) }, part);
+        if (!res.ok) throw await this.failed("block", res);
+        await res.body?.cancel();
+        ids.push(id);
+        whole.update(part);
+        sent += part.byteLength;
+      },
+      complete: async () => {
+        const md5 = whole.digest();
+        const xml = `<?xml version="1.0" encoding="utf-8"?><BlockList>${ids.map((i) => `<Latest>${i}</Latest>`).join("")}</BlockList>`;
+        const res = await this.send("PUT", this.blobUrl(path, { comp: "blocklist" }), { "x-ms-blob-content-type": opts.contentType, "x-ms-blob-content-md5": hexToBase64(md5) }, new TextEncoder().encode(xml));
+        if (!res.ok) throw await this.failed("complete upload", res);
+        await res.body?.cancel();
+        done = true;
+        return { path, providerChecksum: md5, checksumKind: "md5", sizeBytes: sent, verified: true };
+      },
+      abort: async () => {
+        if (done) await this.delete(path);
+      },
+    };
+  }
+
+  async get(path: string, opts: GetOptions = {}): Promise<Response | null> {
+    const res = await this.send("GET", this.blobUrl(path), opts.range ? { range: rangeHeader(opts.range) } : {});
+    if (res.status === 404 && res.headers.get("x-ms-error-code") !== "ContainerNotFound") {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.ok) throw await this.failed("download", res);
+    return rangedResponse(res, opts.range);
+  }
+
+  async find(key: string): Promise<StoredObject | null> {
+    return this.head(this.keyFor(key));
+  }
+
+  async head(path: string): Promise<StoredObject | null> {
+    const res = await this.send("HEAD", this.blobUrl(path));
+    if (res.status === 404 && res.headers.get("x-ms-error-code") !== "ContainerNotFound") return null;
+    if (!res.ok) throw await this.failed("head", res);
+    // With a hierarchical namespace a folder is there as a blob too.
+    if (res.headers.get("x-ms-resource-type") === "directory" || res.headers.get("x-ms-meta-hdi_isfolder") === "true") return null;
+    const modified = Date.parse(res.headers.get("last-modified") ?? "");
+    return { path, providerChecksum: md5Of(res.headers.get("content-md5")), checksumKind: "md5", sizeBytes: Number(res.headers.get("content-length") ?? 0), modifiedAt: Number.isFinite(modified) ? modified : null };
+  }
+
+  async delete(path: string): Promise<void> {
+    const res = await this.send("DELETE", this.blobUrl(path));
+    if (!res.ok && res.status !== 404) throw await this.failed("delete", res);
+    await res.body?.cancel();
+  }
+
+  async list(opts: ListOptions = {}): Promise<ListPage> {
+    const prefix = `${this.root ? `${this.root}/` : ""}${opts.prefix ?? ""}`;
+    const url = this.withParams(new URL(this.base), {
+      restype: "container",
+      comp: "list",
+      maxresults: String(Math.min(5000, Math.max(1, opts.limit ?? 5000))),
+      ...(prefix ? { prefix } : {}),
+      ...(opts.cursor ? { marker: opts.cursor } : {}),
+    });
+    const res = await this.send("GET", url);
+    if (!res.ok) throw await this.failed("list", res);
+    const xml = await res.text();
+    const entries: FileEntry[] = [];
+    for (const b of elements(xml, "Blob")) {
+      const raw = /<Name(\s[^>]*)?>([\s\S]*?)<\/Name>/.exec(b);
+      if (!raw || text(b, "ResourceType") === "directory") continue;
+      const path = /encoded="?true/i.test(raw[1] ?? "") ? decodeURIComponent(raw[2]!) : decodeEntities(raw[2]!);
+      const name = underRoot(this.root, path);
+      if (!name || path.endsWith("/")) continue;
+      const modified = Date.parse(text(b, "Last-Modified") ?? "");
+      entries.push({ path, name, providerChecksum: md5Of(text(b, "Content-MD5")), checksumKind: "md5", sizeBytes: Number(text(b, "Content-Length") ?? 0), modifiedAt: Number.isFinite(modified) ? modified : null });
+    }
+    return { entries, cursor: text(xml, "NextMarker") || null };
+  }
+
+  /** Azure Storage has no quota to report. */
+  async quota(): Promise<null> {
+    return null;
+  }
+}

@@ -1,4 +1,5 @@
 import type { ConnectionProbe, StorageConnection, StorageConnectionDetail } from "@saas/contracts/photos";
+import { fakeAzure } from "../../storage-adapters/src/fakes/azure";
 import { fakeDropbox } from "../../storage-adapters/src/fakes/dropbox";
 import { fakeS3 } from "../../storage-adapters/src/fakes/s3";
 import { data, errorCode, hubWorld, ORG, OTHER_ORG, restoreGlobals } from "./hub-world";
@@ -96,6 +97,22 @@ describe("reconnecting", () => {
     const events = await w.events();
     expect(events.slice(-2).map((e) => [e.type, e.actor_id])).toEqual([["storage.connection.reconnected", "usr_admin"], ["storage.connection.restored", "storage-hub-worker"]]);
     expect(JSON.stringify(events)).not.toContain("a-new-secret");
+  });
+
+  it("needs only the new token when an Azure SAS token has ended", async () => {
+    const w = await hubWorld();
+    const key = Buffer.alloc(64, 7).toString("base64");
+    const azure = fakeAzure({ account: "acc", container: "photos", key, sig: "old" });
+    const renewed = fakeAzure({ account: "acc", container: "photos", key, sig: "new" });
+    globalThis.fetch = azure.fetchFn as typeof fetch;
+    const place = { url: "https://acc.blob.core.windows.net", account: "acc", container: "photos" };
+    const con = await w.connect({ provider: "azure-blob", label: "Azure", rootPath: "pix", credentials: { ...place, accountKey: "sv=1&sig=old" } });
+    expect(con).toMatchObject({ provider: "azure-blob", account: "acc/photos", rootPath: "pix", failureDomain: { provider: "microsoft", location: "acc.blob.core.windows.net" } });
+    globalThis.fetch = renewed.fetchFn as typeof fetch;
+    await w.internal(`/v1/internal/tenants/${w.tenantId}/connections/${con.id}/objects?path=pix/x`);
+    expect(await w.connection(con.id)).toMatchObject({ breaker: "open", breakerReason: "auth" });
+    const res = await w.call(`/storage/connections/${con.id}:reauth`, "POST", { credentials: { accountKey: "sv=1&sig=new" } });
+    expect([res.status, await data(res)]).toMatchObject([200, { breaker: "closed", account: "acc/photos" }]);
   });
 
   it("refuses a key that does not reach the copies it holds, and keeps the old one", async () => {
