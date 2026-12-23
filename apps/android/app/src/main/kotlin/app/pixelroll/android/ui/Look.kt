@@ -72,7 +72,7 @@ private val type = Typography().let { t ->
         bodySmall = t.bodySmall.of(plain).copy(fontSize = 13.sp),
         labelLarge = t.labelLarge.of(plain).copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp),
         labelMedium = t.labelMedium.of(plain).copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-        labelSmall = t.labelSmall.of(plain).copy(fontSize = 13.sp),
+        labelSmall = t.labelSmall.of(plain).copy(fontSize = 13.sp, letterSpacing = 0.sp),
     )
 }
 
