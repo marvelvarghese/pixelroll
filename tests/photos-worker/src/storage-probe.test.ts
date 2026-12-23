@@ -3,6 +3,8 @@ import { photosControlManifest, photosIndexManifest } from "@saas/db/photos-mani
 import { route as photos } from "@photos-worker/router";
 import { route as hub } from "@storage-hub-worker/router";
 import { fakeS3, xmlError } from "../../storage-adapters/src/fakes/s3";
+import { ConnectionGovernor } from "@storage-hub-worker/connection-governor";
+import { readFirst } from "@photos-worker/storage-client";
 import { d1 } from "./d1-sqlite";
 
 // Probing a connection and who may change one (PXH-3), through the real
@@ -138,5 +140,56 @@ describe("who may change storage", () => {
     const { env } = await world();
     const row = await env.DB_CONTROL.prepare("SELECT failure_domain FROM storage_connection").first<{ failure_domain: string }>();
     expect(JSON.parse(row!.failure_domain)).toMatchObject({ provider: "s3:b2", location: "s3.us-west-004.backblazeb2.com" });
+  });
+});
+
+/** The Durable Object itself, over an in-memory storage. */
+function governors(): DurableObjectNamespace {
+  const objects = new Map<string, ConnectionGovernor>();
+  return {
+    idFromName: (n: string) => n,
+    get: (n: string) => {
+      if (!objects.has(n)) {
+        const m = new Map<string, unknown>();
+        const storage = { get: async (k: string) => structuredClone(m.get(k)), put: async (k: string, v: unknown) => void m.set(k, structuredClone(v)) };
+        objects.set(n, new ConnectionGovernor({ storage } as never, {} as never));
+      }
+      return { fetch: (u: string, i?: RequestInit) => objects.get(n)!.fetch(new Request(u, i)) };
+    },
+  } as unknown as DurableObjectNamespace;
+}
+
+describe("a connection that loses its access", () => {
+  it("trips, shows it, and reads fall back to another copy", async () => {
+    const { env, call, con } = await world();
+    Object.assign(env, { CONNECTION_GOVERNOR: governors() });
+    const second = ((await (await call("/storage/connections", "POST", { provider: "s3-compatible", label: "R2", credentials: { endpoint: "https://acc.r2.cloudflarestorage.com", bucket: "photos", accessKeyId: "AKIAGOOD", secretAccessKey: "secret-secret" } })).json()) as { data: StorageConnection }).data;
+    s3.objects.set("pixelroll/a.jpg", { body: new Uint8Array([7]), etag: "e", meta: {}, at: 0 });
+    const tenant = (await env.DB_CONTROL.prepare("SELECT id FROM photos_tenant").first<{ id: string }>())!.id;
+    const bucketHosts: string[] = [];
+    // The first provider refuses the key; the second answers.
+    globalThis.fetch = (async (u: string, i?: RequestInit) => (bucketHosts.push(new URL(u).host), new URL(u).host.includes("backblaze") ? xmlError(403, "InvalidAccessKeyId") : s3.fetchFn(u, i))) as typeof fetch;
+    const hubBinding = { fetch: (u: string, i?: RequestInit) => hub(new Request(u, i), env as never) } as unknown as Fetcher;
+    const read = async () => {
+      const res = await readFirst(hubBinding, tenant, [con, second].map((c) => ({ connectionId: c.id, path: "pixelroll/a.jpg" })), "r");
+      return [new Uint8Array(await res.arrayBuffer())[0], res.headers.get("x-pixelroll-replica")];
+    };
+    expect(await read()).toEqual([7, second.id]);
+    await new Promise((r) => setTimeout(r, 20)); // the losing copy's report
+    const seen = ((await (await call("/storage/connections")).json()) as { data: StorageConnection[] }).data;
+    expect(seen.map((c) => [c.label, c.breaker])).toEqual([["B2", "open"], ["R2", "closed"]]);
+    bucketHosts.length = 0;
+    expect(await read()).toEqual([7, second.id]);
+    expect(bucketHosts).toEqual(["acc.r2.cloudflarestorage.com"]); // the tripped one is left alone
+    const direct = await hub(new Request(`https://h/v1/internal/tenants/${tenant}/connections/${con.id}/objects?path=x`, { headers: { "x-internal-actor": "photos-worker" } }), env as never);
+    expect([direct.status, ((await direct.json()) as { error: { code: string } }).error.code]).toEqual([409, "connection_tripped"]);
+    // A check reaches it although the breaker is open: it stays open while the
+    // key is refused, and closes once the key works.
+    const check = async () => (await report(await call(`/storage/connections/${con.id}:probe`, "POST"))).connection.breaker;
+    expect(await check()).toBe("open");
+    globalThis.fetch = s3.fetchFn as typeof fetch;
+    expect(await check()).toBe("closed");
+    s3.objects.clear();
+    globalThis.fetch = (async (input: string, init?: RequestInit) => broken?.(init?.method ?? "GET") ?? s3.fetchFn(input, init)) as typeof fetch;
   });
 });

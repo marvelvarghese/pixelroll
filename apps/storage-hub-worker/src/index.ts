@@ -1,6 +1,7 @@
 import type { Env } from "./env.js";
 import { route } from "./router.js";
 
+export { ConnectionGovernor } from "./connection-governor.js";
 export { PoolLedger } from "./pool-ledger.js";
 
 export default {
