@@ -164,8 +164,10 @@ type diskNames interface {
 	rename(from, to string) error
 	remove(name string) error
 	there(name string) bool
-	// same says whether two names lead to one file, or one folder.
+	// same says whether two names lead to one file. A link is itself, and not what it leads to.
 	same(a, b string) bool
+	// sameFolder says whether two names lead to one folder, through links too.
+	sameFolder(a, b string) (bool, error)
 	// list is the names in a folder as they are written there.
 	list(dir string) ([]string, error)
 	settle(name string)
@@ -209,10 +211,15 @@ func rename(d diskNames, from, to string, replace bool) error {
 
 // twoNames says whether a file that two names lead to has both of them. It has
 // not where the disk takes one for the other: removing one would be the end of
-// the file. How many names a file has in all does not tell, since people make
-// some of their own.
+// the file. One folder can have two names as well: by a link, by a mount, or by
+// its case. How many names a file has in all does not tell, since people make
+// some of their own. What cannot be looked at is an error, and nothing is removed.
 func twoNames(d diskNames, a, b string) (bool, error) {
-	if !d.same(path.Dir(a), path.Dir(b)) {
+	one, err := d.sameFolder(path.Dir(a), path.Dir(b))
+	if err != nil {
+		return false, err
+	}
+	if !one {
 		return true, nil
 	}
 	if path.Base(a) == path.Base(b) {
@@ -239,7 +246,21 @@ func (d rootNames) there(name string) bool {
 func (d rootNames) same(a, b string) bool {
 	x, err := d.r.Lstat(a)
 	y, err2 := d.r.Lstat(b)
-	return err == nil && err2 == nil && os.SameFile(x, y)
+	// Some disks (ReFS, some network ones) give two files one number, and a name is
+	// removed on this word: one file has one size and one time, too.
+	return err == nil && err2 == nil && os.SameFile(x, y) && x.Size() == y.Size() && x.ModTime().Equal(y.ModTime())
+}
+
+func (d rootNames) sameFolder(a, b string) (bool, error) {
+	x, err := d.r.Stat(a)
+	if err != nil {
+		return false, inside(err)
+	}
+	y, err := d.r.Stat(b)
+	if err != nil {
+		return false, inside(err)
+	}
+	return os.SameFile(x, y), nil
 }
 
 func (d rootNames) list(dir string) ([]string, error) {
