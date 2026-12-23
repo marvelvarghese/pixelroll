@@ -9,6 +9,7 @@ Not publicly routable: reached through `api-edge` under `/v1/organizations/{org}
 - **cloudflare-d1**: the photos control shard (`DB_CONTROL`).
 - **membership-worker**: org membership.
 - **integrations-worker**: custody of connection credentials.
+- **notifications-worker**: reconnect emails.
 - **policy-worker**: deploy order only; its pre-deploy places the binding targets on a fresh account.
 
 ## Depended on by

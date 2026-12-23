@@ -21,6 +21,10 @@ describe("buildBreadcrumbs", () => {
     ]);
   });
 
+  it("does not show a storage connection's id", () => {
+    expect(buildBreadcrumbs({ ...org, pathname: "/orgs/acme/storage/con_01ARZ3NDEKTSV4RRFFQ69G5FAV" }).slice(1)).toEqual([{ label: "Storage", href: "/orgs/acme/storage" }, { label: "Connection" }]);
+  });
+
   it("links a project crumb onward to its environments list", () => {
     const crumbs = buildBreadcrumbs({
       ...org,

@@ -1,10 +1,13 @@
 import type {
+  ConnectionProbe,
   ConnectionProbeReport,
   PhotoAsset,
   PhotosHealth,
   PhotosLibrary,
   PhotosTenant,
   StorageConnection,
+  StorageConnectionDetail,
+  UpdateConnectionInput,
   StorageHealth,
   StorageProviderManifest,
   TimelineBucket,
@@ -12,7 +15,7 @@ import type {
 
 import type { Transport, RequestOptions } from "./transport.js";
 
-export type { StorageManifestField, StorageProviderManifest, StorageProviderPreset } from "@saas/contracts/photos";
+export type { StorageManifestField, StorageProviderManifest, StorageProviderPreset, UpdateConnectionInput } from "@saas/contracts/photos";
 
 export interface CreateConnectionInput {
   /** A provider id from `providers()`. */
@@ -111,13 +114,36 @@ export class PhotosClient {
   }
 
   /** PATCH …/storage/connections/:con */
-  updateConnection(orgId: string, connectionId: string, patch: Partial<Pick<CreateConnectionInput, "label" | "role" | "capBytes" | "priority">> & { state?: "active" | "paused" }, opts: RequestOptions = {}): Promise<StorageConnection> {
+  updateConnection(orgId: string, connectionId: string, patch: UpdateConnectionInput, opts: RequestOptions = {}): Promise<StorageConnection> {
     return this.transport.request({ method: "PATCH", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}`, body: patch }, opts);
+  }
+
+  /** GET …/storage/connections/:con, with how many copies it holds. */
+  connection(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<StorageConnectionDetail> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}` }, opts);
+  }
+
+  /**
+   * POST …/storage/connections/:con:reauth: a new credential for the same
+   * storage. For keys, fields left out that are not secret stay as they were.
+   */
+  reconnect(orgId: string, connectionId: string, input: { credentials: Record<string, string> } | { integrationRef: string }, opts: RequestOptions = {}): Promise<StorageConnection> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}:reauth`, body: input }, opts);
+  }
+
+  /** POST …/storage/connections/:con/drain: nothing new goes to it, so that it can be emptied and removed. */
+  drainConnection(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<StorageConnectionDetail> {
+    return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/drain` }, opts);
   }
 
   /** POST …/storage/connections/:con:probe: checks its credential, quota, speed and a write. */
   probeConnection(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<ConnectionProbeReport> {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}:probe` }, opts);
+  }
+
+  /** GET …/storage/connections/:con/probes: its health history, newest first. */
+  connectionProbes(orgId: string, connectionId: string, opts: RequestOptions = {}): Promise<ConnectionProbe[]> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(connectionId)}/probes` }, opts);
   }
 
   /** DELETE …/storage/connections/:con (409 not_drained while it holds copies). */
@@ -126,7 +152,7 @@ export class PhotosClient {
   }
 
   /** POST …/storage/connections/:provider:connect → the consent URL to send the browser to. */
-  connectStorage(orgId: string, provider: string, input: { returnTo: string; access?: string }, opts: RequestOptions = {}): Promise<{ url: string }> {
+  connectStorage(orgId: string, provider: string, input: { returnTo: string; access?: string; reconnect?: boolean }, opts: RequestOptions = {}): Promise<{ url: string }> {
     return this.transport.request({ method: "POST", path: `${this.org(orgId)}/storage/connections/${encodeURIComponent(provider)}:connect`, body: input }, opts);
   }
 }

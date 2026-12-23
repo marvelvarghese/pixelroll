@@ -1,8 +1,12 @@
 import { contextForTenant, controlScope, type TenantContext } from "@saas/photos-db";
-import { readFirst, type StorageAdapter } from "@saas/storage-adapters";
-import { adapterFrom, CustodyError, mintCredential } from "./custody.js";
+import { AdapterError, readFirst, type StorageAdapter } from "@saas/storage-adapters";
+import { adapterForRow, CustodyError, mintCredential } from "./custody.js";
 import type { Env } from "./env.js";
+import { governed, governorFor, runner, type GovernorClient } from "./governed.js";
+import { PRIORITY, type Reported } from "./governor.js";
+import { breakerChanged } from "./health.js";
 import { errorResponse, successResponse } from "./http.js";
+import { manifest } from "./manifests.js";
 
 // Internal object routes (service binding only; api-edge never forwards
 // /v1/internal/…): photos-worker reads and writes a tenant's files on a
@@ -27,17 +31,41 @@ interface ConnectionRow {
   mode: string;
 }
 
-/** The adapter for a tenant's connection, with a credential minted for this call. */
-export async function connectionAdapter(env: Env, ctx: TenantContext, connectionId: string, requestId: string): Promise<{ adapter: StorageAdapter; row: ConnectionRow }> {
+/** A connection's governor; null where the Durable Object is not bound. */
+export function governorOf(env: Env, ctx: TenantContext, row: { id: string; provider: string }): GovernorClient | null {
+  const hint = manifest(row.provider)?.capabilities.rateLimitHint;
+  return env.CONNECTION_GOVERNOR && hint ? governorFor(env.CONNECTION_GOVERNOR, ctx.tenantId, row.id, hint) : null;
+}
+
+/**
+ * The adapter for a tenant's connection, with a credential minted for this
+ * call and every request paced by the connection's governor. A check a person
+ * asked for is `ungoverned`: it must reach a connection whose breaker is open.
+ */
+export async function connectionAdapter(env: Env, ctx: TenantContext, connectionId: string, requestId: string, opts: { priority?: number; ungoverned?: boolean } = {}): Promise<{ adapter: StorageAdapter; row: ConnectionRow }> {
   const row = await controlScope(env, ctx).first<ConnectionRow>("storage_connection", { id: connectionId });
   if (!row || row.state === "removed") throw new CustodyError(404, "not_found", "No such connection");
-  const minted = await mintCredential(env.INTEGRATIONS_WORKER, ctx.orgId, row.integration_ref, requestId);
-  const adapter = adapterFrom(minted, {
-    label: row.id,
-    rootPath: row.provider === "google-drive" ? "" : row.root_path,
-    ...(row.provider === "google-drive" ? { folderId: row.root_path } : {}),
-  });
-  return { adapter, row };
+  const governor = governorOf(env, ctx, row);
+  const onTransition = (t: NonNullable<Reported["transition"]>) => breakerChanged(env, ctx, row.id, t.to, t.reason);
+  let adapter: StorageAdapter;
+  try {
+    adapter = adapterForRow(await mintCredential(env.INTEGRATIONS_WORKER, ctx.orgId, row.integration_ref, requestId), row);
+  } catch (err) {
+    // The provider took the grant back: no request was made, but the breaker must know.
+    if (governor && err instanceof CustodyError && err.code === "connection_tripped") {
+      const r = await governor.report(null, "auth").catch(() => null);
+      if (r?.transition) await onTransition(r.transition).catch(() => undefined);
+    }
+    throw err;
+  }
+  const pace = { ...(opts.priority === undefined ? {} : { priority: opts.priority }), onTransition };
+  return { adapter: governor && !opts.ungoverned ? governed(adapter, runner(governor, pace)) : adapter, row };
+}
+
+/** photos-worker says when a call can wait: repair, or background work such as a scrub. */
+function priorityOf(request: Request): number {
+  const p = request.headers.get("x-storage-priority");
+  return p === "background" || p === "repair" ? PRIORITY[p] : PRIORITY.interactive;
 }
 
 async function context(env: Env, tenantId: string, requestId: string): Promise<TenantContext | Response> {
@@ -47,15 +75,27 @@ async function context(env: Env, tenantId: string, requestId: string): Promise<T
 
 function custodyError(err: unknown, requestId: string): Response {
   if (err instanceof CustodyError) return errorResponse(err.code, err.message, err.status, requestId);
+  if (err instanceof AdapterError) {
+    const [code, status] = ADAPTER_CODES[err.code] ?? ["upstream_error", 502];
+    return errorResponse(code, err.message, status, requestId);
+  }
   return errorResponse("upstream_error", String(err), 502, requestId);
 }
+
+/** The API's word for a provider's failure (storage-hub design §2). */
+const ADAPTER_CODES: Partial<Record<AdapterError["code"], [string, number]>> = {
+  auth: ["connection_tripped", 409],
+  scope: ["scope_insufficient", 403],
+  throttled: ["provider_rate_limited", 429],
+  quota: ["quota_exceeded", 409],
+};
 
 export async function handleObject(request: Request, env: Env, tenantId: string, connectionId: string, requestId: string): Promise<Response> {
   const ctx = await context(env, tenantId, requestId);
   if (ctx instanceof Response) return ctx;
   const url = new URL(request.url);
   try {
-    const { adapter, row } = await connectionAdapter(env, ctx, connectionId, requestId);
+    const { adapter, row } = await connectionAdapter(env, ctx, connectionId, requestId, { priority: priorityOf(request) });
     if (request.method === "PUT") {
       if (row.mode !== "rw" && row.mode !== "append") return errorResponse("connection_read_only", "Connection does not take writes", 409, requestId);
       const key = url.searchParams.get("key") ?? "";
@@ -88,7 +128,7 @@ export async function handleReadFirst(request: Request, env: Env, tenantId: stri
   const body = (await request.json().catch(() => null)) as { replicas?: { connectionId?: unknown; path?: unknown }[] } | null;
   const want = (body?.replicas ?? []).filter((r) => typeof r.connectionId === "string" && typeof r.path === "string").slice(0, 8);
   if (want.length === 0) return errorResponse("validation_failed", "replicas: [{connectionId, path}]", 400, requestId);
-  const opened = await Promise.allSettled(want.map((r) => connectionAdapter(env, ctx, r.connectionId as string, requestId)));
+  const opened = await Promise.allSettled(want.map((r) => connectionAdapter(env, ctx, r.connectionId as string, requestId, { priority: priorityOf(request) })));
   const replicas = opened.flatMap((o, i) => (o.status === "fulfilled" ? [{ adapter: o.value.adapter, path: want[i]!.path as string }] : []));
   if (replicas.length === 0) return errorResponse("not_found", "No replica's connection is usable", 404, requestId);
   try {

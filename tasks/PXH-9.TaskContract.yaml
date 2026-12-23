@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXH-9
+  title: "Health score and probes"
+spec:
+  goal: "Every storage connection has a health score and a history of checks, is checked on schedule, comes back by itself after an outage, and asks its owner to reconnect it when only they can help."
+  affects:
+    - "apps/storage-hub-worker/**"
+    - "apps/notifications-worker/**"
+    - "packages/contracts/**"
+    - "packages/db/**"
+    - "packages/photos-db/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "specs/epics/pixelroll-storage-hub/**"
+    - "tasks/**"
+  doneWhen:
+    - "The score falls to 0 while the breaker is open, and reflects recent checks, pace, latency and a nearly full account."
+    - "A lost credential trips the breaker, is audited, and sends one reconnect email to whoever connected it, however many calls notice."
+    - "A connection nobody uses is checked every six hours, and one whose provider was down closes its breaker without anyone acting."
+    - "GET …/connections/{con}/probes shows the history to members only."
+    - "Migration photos_control_006 is applied on stage and prod."
+  gates: []

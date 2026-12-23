@@ -51,6 +51,20 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "c4755530bad39bcb778e95f5fa37d5f1f5d26519c6fe7021b475086ba63f3de7",
       description: "Connection probes: what each check of a storage connection found",
     },
+    {
+      id: "photos_control_006_connection_health",
+      context: "storage",
+      path: "photos-control/006_connection_health/up.sql",
+      checksum: "3925053b4a11a0b5763c98a00746cb8512ebd34205a6c8413c3108a8d360726d",
+      description: "Connection health: who to tell, why a breaker is open, the last check and its latency",
+    },
+    {
+      id: "photos_control_007_connection_creator",
+      context: "storage",
+      path: "photos-control/007_connection_creator/up.sql",
+      checksum: "fa01ce650525a59e8c59f9ad6af5e87a003480bf4bd4267ead491e2e700dad9c",
+      description: "Index for the limit on storage connections per person",
+    },
   ],
 };
 

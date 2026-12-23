@@ -1,0 +1,76 @@
+import { createSqlExecutor } from "@saas/db/d1";
+import { createEventsRepository } from "@saas/db/events";
+import { buildIdempotencyKey, enqueueNotification } from "@saas/notifications-client";
+import type { TenantContext } from "@saas/photos-db";
+import { orgUuid } from "./access.js";
+import type { Env } from "./env.js";
+
+// Telling people about storage (grand design §4): the audit trail, and an
+// email to whoever connected it when only they can fix it. Both are best
+// effort: neither may fail what they report on.
+
+export type StorageEvent =
+  | "storage.connection.created"
+  | "storage.connection.updated"
+  | "storage.connection.tripped"
+  | "storage.connection.restored"
+  | "storage.connection.reconnected"
+  | "storage.connection.drained"
+  | "storage.connection.removed";
+
+const id = (): string => crypto.randomUUID().replace(/-/g, "");
+
+/** One audit entry. `payload` holds facts for people, never a credential or a provider's message. */
+export async function audit(
+  env: Env,
+  ctx: TenantContext,
+  type: StorageEvent,
+  connection: { id: string; label: string; provider: string },
+  description: string,
+  opts: { actor?: { type: string; id: string }; requestId?: string; payload?: Record<string, unknown> } = {},
+): Promise<void> {
+  const org = orgUuid(ctx.orgId);
+  if (!env.PLATFORM_DB || !org) return;
+  try {
+    const result = await createEventsRepository(createSqlExecutor(env.PLATFORM_DB)).appendEventWithAudit({
+      event: {
+        id: id(),
+        type,
+        version: 1,
+        source: "storage-hub-worker",
+        occurredAt: new Date(),
+        actorType: opts.actor?.type ?? "system",
+        actorId: opts.actor?.id ?? "storage-hub-worker",
+        orgId: org,
+        subjectKind: "storage_connection",
+        subjectId: connection.id,
+        requestId: opts.requestId ?? `hub_${id()}`,
+        payload: { label: connection.label, provider: connection.provider, ...opts.payload },
+      },
+      audit: { id: id(), category: "storage", description },
+    });
+    if (!result.ok) console.warn(JSON.stringify({ level: "warn", msg: "storage.audit_failed", type, connection: connection.id, error: result.error }));
+  } catch (err) {
+    console.warn(JSON.stringify({ level: "warn", msg: "storage.audit_failed", type, connection: connection.id, error: err instanceof Error ? err.name : "unknown" }));
+  }
+}
+
+/** "Reconnect …": the provider refuses the credential, and only a person can give a new one. */
+export async function askToReconnect(env: Env, ctx: TenantContext, connection: { id: string; label: string }, to: { email: string; userId: string | null }, trippedAt: number): Promise<boolean> {
+  const org = orgUuid(ctx.orgId);
+  if (!org) return false;
+  const r = await enqueueNotification(
+    env,
+    { internalActor: "storage-hub-worker", actorSubjectType: "system", actorSubjectId: "storage-hub-worker", requestId: `hub_${id()}` },
+    {
+      orgId: org,
+      category: "product",
+      templateKey: "storage.connection.reconnect",
+      templateData: { label: connection.label, trippedAt: new Date(trippedAt).toISOString() },
+      recipient: { channel: "email", address: to.email.toLowerCase() },
+      // Once per outage, however many calls notice it.
+      idempotencyKey: buildIdempotencyKey("storage.connection.reconnect", connection.id, String(trippedAt)),
+    },
+  );
+  return r.ok;
+}
