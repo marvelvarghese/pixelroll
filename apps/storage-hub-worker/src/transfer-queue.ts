@@ -7,8 +7,7 @@ import { indexer } from "./file-indexer.js";
 import { wakeKeeper } from "./keeper.js";
 import { LedgerError } from "./ledger.js";
 import { connectionAdapter } from "./objects.js";
-import { ledgerFor } from "./pool-ledger.js";
-import { DEFAULT_POOL } from "./placement.js";
+import { giveBack, withRoom } from "./space.js";
 
 // The transfer engine (grand design §1.3; PXH-12). One Durable Object per
 // tenant takes transfers from the queue in the control database, a few at a
@@ -218,21 +217,21 @@ export class TransferQueue extends DurableObject<Env> {
     // A move that was cut off after its source was removed.
     if (moves && t.target_ref && held.length === 0 && !(await from.adapter.head(t.source_ref)) && (await to.adapter.head(t.target_ref))) return;
 
-    // Thumbnails and the like are not counted against a connection's limit.
-    const ledger = env.POOL_LEDGER && !t.derivative_id ? ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL) : null;
-    const reservation = ledger ? await ledger.call<{ id: string }>({ op: "reserve", connectionId: t.to_connection_id, bytes: Math.max(1, t.size_bytes) }) : null;
-    let copied: Copied;
-    try {
-      copied = await copyFile(from.adapter, t.source_ref, to.adapter, t.target_name, {
-        same: moves && !t.began ? "refuse" : "keep",
-        begin: async () => void (await scope.update("storage_transfer_file", { transfer_id: t.id }, { began: 1 })),
-      });
-    } catch (err) {
-      if (ledger && reservation) await ledger.call({ op: "release", reservationId: reservation.id }).catch(() => undefined);
-      throw err;
-    }
-    // One that was there before is counted already, unless we were cut off before we could.
-    if (ledger && reservation) await ledger.call(copied.already && !(t.began && !t.target_ref) ? { op: "release", reservationId: reservation.id } : { op: "commit", reservationId: reservation.id, actualBytes: copied.stored.sizeBytes }).catch(() => undefined);
+    const copied: Copied & { sizeBytes: number } = await withRoom(
+      env,
+      ctx,
+      t.to_connection_id,
+      t.size_bytes,
+      async () => {
+        const c = await copyFile(from.adapter, t.source_ref, to.adapter, t.target_name, {
+          same: moves && !t.began ? "refuse" : "keep",
+          begin: async () => void (await scope.update("storage_transfer_file", { transfer_id: t.id }, { began: 1 })),
+        });
+        return { ...c, sizeBytes: c.stored.sizeBytes };
+      },
+      // One that was there before is counted already, unless we were cut off before we could.
+      { counted: (c) => !c.already || (Boolean(t.began) && !t.target_ref), other: !t.asset_id && held.length === 0 },
+    );
     await scope.update("storage_transfer_file", { transfer_id: t.id }, {
       target_ref: copied.stored.path,
       checksum: copied.stored.providerChecksum,
@@ -247,7 +246,7 @@ export class TransferQueue extends DurableObject<Env> {
 
     if (held.length) await this.repoint(ctx, t, held, copied, to.adapter);
     await removeSource(from.adapter, t.source_ref, copied.source);
-    if (ledger && held.length) await ledger.call({ op: "free", connectionId: t.from_connection_id, bytes: copied.source.sizeBytes }).catch(() => undefined);
+    if (held.length) await giveBack(env, ctx, t.from_connection_id, copied.source.sizeBytes);
     await fileIndex(env, ctx, t.from_connection_id).forget([{ path: t.source_ref }]);
   }
 
@@ -261,7 +260,7 @@ export class TransferQueue extends DurableObject<Env> {
     if ((await s.count("photos_replica", here)) > 0) return;
     const undo = async (err: Error): Promise<never> => {
       await to.delete(path).catch(() => undefined);
-      if (this.env.POOL_LEDGER && !t.derivative_id) await ledgerFor(this.env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call({ op: "free", connectionId: t.to_connection_id, bytes: sizeBytes }).catch(() => undefined);
+      await giveBack(this.env, ctx, t.to_connection_id, sizeBytes);
       throw err;
     };
     const of = t.derivative_id ? { derivative_id: t.derivative_id } : { asset_id: t.asset_id };
@@ -279,7 +278,7 @@ export class TransferQueue extends DurableObject<Env> {
       ),
       ...(old ? [s.deleteStatement("photos_replica", { id: t.replaces, state: { in: ["missing", "suspect"] } })] : []),
       // What took a damaged copy's name is still there; it is no use to anyone.
-      ...(old?.state === "suspect" ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: t.derivative_id ? 0 : old.size_bytes, created_at: now })] : []),
+      ...(old?.state === "suspect" ? [s.insertStatement("photos_file_delete", { id: newId("fdl", now), connection_id: t.to_connection_id, path: old.path, size_bytes: old.size_bytes, created_at: now })] : []),
       s.insertStatement("photos_change", { id: newId("chg", now), entity: "replica", entity_id: id, op: "upsert", at: now }),
     ]);
     if (written === 0) return undo(new TransferError("source_changed", "the photo was deleted or changed meanwhile"));

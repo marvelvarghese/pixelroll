@@ -100,3 +100,41 @@ export interface PolicyDryRun {
   spilled: number;
   warnings: PolicyProblem[];
 }
+
+/** Why a photo is in the repair queue. */
+export type RepairReason =
+  /** It was changed; which copies it should have is about to be looked at. */
+  | "check"
+  | "copy_missing"
+  /** A copy is not the photo any more. */
+  | "copy_damaged"
+  /** A copy it has not had yet: a new backup, another rule, an upload that got fewer than it should. */
+  | "copy_wanted"
+  /** It has its copies, but one is not where it belongs, or is one too many. */
+  | "copy_moving"
+  /** The photo is safe; a thumbnail of it lacks a copy. */
+  | "thumbnails"
+  /** No copy is left to copy from. */
+  | "lost"
+  | UnplacedReason;
+
+/** A photo that has not got the copies it should have. */
+export interface RepairItem {
+  assetId: string;
+  libraryId: string;
+  /** Good copies it has, and how many more it should have. */
+  held: number;
+  missing: number;
+  reason: RepairReason;
+  /** Times a copy failed since it last worked. */
+  attempts: number;
+  /** Null when it is its turn now. */
+  nextTryAt: string | null;
+}
+
+/** GET …/storage/repairs?reason=&cursor=: most urgent first, of the libraries this person is in. */
+export interface RepairQueue {
+  items: RepairItem[];
+  /** Photos of the whole workspace, by reason. */
+  counts: Partial<Record<RepairReason, number>>;
+}

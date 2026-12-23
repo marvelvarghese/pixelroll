@@ -3,8 +3,8 @@ import { AdapterError, verifyCopy } from "@saas/storage-adapters";
 import { CustodyError } from "./custody.js";
 import type { Env } from "./env.js";
 import { connectionAdapter } from "./objects.js";
-import { DEFAULT_POOL, evaluate, placeKey, type CopyGroup, type Layout, type Spread } from "./placement.js";
-import { ledgerFor } from "./pool-ledger.js";
+import { evaluate, placeKey, type CopyGroup, type Layout, type Spread } from "./placement.js";
+import { giveBack } from "./space.js";
 import { COPY_COLUMNS, held, type CopyRow } from "./survey.js";
 
 // Taking one of a photo's copies away. The rule everything here serves: never
@@ -92,7 +92,7 @@ export async function removeCopy(env: Env, ctx: TenantContext, layout: Layout, r
     const ours = there && there.sizeBytes === row.size_bytes && (there.providerChecksum === null || row.provider_checksum === null || there.providerChecksum === row.provider_checksum);
     if (there && ours) {
       await adapter.delete(row.path);
-      if (env.POOL_LEDGER && row.asset_id) await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call({ op: "free", connectionId: row.connection_id, bytes: row.size_bytes }).catch(() => undefined);
+      await giveBack(env, ctx, row.connection_id, row.size_bytes);
     }
     await fileIndex(env, ctx, row.connection_id).forget([{ path: row.path }]);
   } catch (err) {

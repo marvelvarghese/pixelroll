@@ -30,9 +30,7 @@ export async function recheckInAlbum(env: Env, ctx: TenantContext, s: IndexScope
 export function short(s: IndexScope, asset: { id: string; library_id: string }, stored: StoreResult, now: number): D1PreparedStatement[] {
   const [held, missing] = [stored.copies.length, stored.wanted - stored.copies.length];
   if (missing <= 0) return [];
-  // A provider that failed just now is tried again at once; a place that is not there is waited for.
-  const reason = stored.failed.length ? "copy_wanted" : (stored.reasons?.[0] ?? "no_connection");
-  return [s.upsertStatement("photos_repair", ["asset_id"], { asset_id: asset.id, library_id: asset.library_id, risk: held === 1 ? 5 : 20, held, missing, reason, attempts: 0, not_before: 0, updated_at: now })];
+  return [s.upsertStatement("photos_repair", ["asset_id"], { asset_id: asset.id, library_id: asset.library_id, risk: held === 1 ? 5 : 20, held, missing, reason: stored.reasons?.[0] ?? "copy_wanted", attempts: 0, not_before: 0, updated_at: now })];
 }
 
 export const askKeeper = (env: Env, ctx: TenantContext, requestId: string): Promise<void> => wakeKeeper(env.STORAGE_HUB_WORKER, ctx.tenantId, requestId);

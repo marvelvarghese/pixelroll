@@ -11,6 +11,8 @@ import { breakerChanged, refreshScore, saveHealth } from "./health.js";
 import { indexer } from "./file-indexer.js";
 import { errorResponse, successResponse } from "./http.js";
 import { connectionAdapter, governorOf } from "./objects.js";
+import type { ConnectionUsage } from "./ledger.js";
+import { highWater } from "./space.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { DEFAULT_POOL } from "./placement.js";
 
@@ -102,6 +104,11 @@ export async function probeConnection(env: Env, ctx: TenantContext, row: Connect
     scope.insertStatement("storage_connection_probe", { id: p.id, connection_id: row.id, kind: p.kind, ok: p.ok ? 1 : 0, latency_ms: p.latencyMs, error: p.error, at }),
   );
   if (results.some((r) => r.kind === "quota" && r.ok)) {
+    // Only the provider's own figures: the others are the ledger's already.
+    if (env.POOL_LEDGER && quota.source === "provider" && quota.usedBytes !== null) {
+      const u = await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call<ConnectionUsage>({ op: "quota", connectionId: row.id, used: quota.usedBytes, total: quota.totalBytes }).catch(() => null);
+      if (u?.crossed) await highWater(env, ctx, u);
+    }
     statements.push(scope.updateStatement("storage_connection", { id: row.id }, { quota_used: quota.usedBytes, quota_total: quota.totalBytes, quota_read_at: at, updated_at: at }));
   }
   statements.push(scope.deleteStatement("storage_connection_probe", { connection_id: row.id, at: { lt: at - KEEP_MS } }));

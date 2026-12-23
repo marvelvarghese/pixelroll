@@ -21,6 +21,7 @@ export type StorageEvent =
   | "storage.pool.created"
   | "storage.pool.updated"
   | "storage.pool.removed"
+  | "storage.pool.high_water"
   | "storage.policy.updated";
 
 /** What an event is about: a connection, unless it says otherwise. */

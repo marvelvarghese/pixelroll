@@ -6,9 +6,9 @@ import { governed, governorFor, runner, type GovernorClient } from "./governed.j
 import { PRIORITY, type Reported } from "./governor.js";
 import { breakerChanged } from "./health.js";
 import { errorResponse, successResponse } from "./http.js";
-import { ledgerFor } from "./pool-ledger.js";
+import { LedgerError } from "./ledger.js";
 import { manifest } from "./manifests.js";
-import { DEFAULT_POOL } from "./placement.js";
+import { giveBack, withRoom } from "./space.js";
 
 // Internal object routes (service binding only; api-edge never forwards
 // /v1/internal/…): photos-worker reads and writes a tenant's files on a
@@ -83,6 +83,7 @@ function custodyError(err: unknown, requestId: string): Response {
     const [code, status] = ADAPTER_CODES[err.code] ?? ["upstream_error", 502];
     return errorResponse(code, err.message, status, requestId);
   }
+  if (err instanceof LedgerError && err.code === "quota_exceeded") return errorResponse("quota_exceeded", "This connection has no room for the file", 409, requestId);
   return errorResponse("upstream_error", String(err), 502, requestId);
 }
 
@@ -109,8 +110,9 @@ export async function handleObject(request: Request, env: Env, tenantId: string,
       const type = request.headers.get("content-type") ?? "application/octet-stream";
       const path = url.searchParams.get("path");
       // Where a file is known by an id, one that was deleted cannot be written to again.
-      const replaced = path && (await adapter.head(path)) ? await adapter.overwrite(path, body, type) : null;
-      const stored = replaced ?? (await adapter.put(key, body, type));
+      const old = path ? await adapter.head(path) : null;
+      const stored = await withRoom(env, ctx, connectionId, body.byteLength, () => (old ? adapter.overwrite(path!, body, type) : adapter.put(key, body, type)));
+      if (old) await giveBack(env, ctx, connectionId, old.sizeBytes);
       return successResponse(stored, requestId, 201);
     }
     if (request.method === "DELETE") {
@@ -119,7 +121,7 @@ export async function handleObject(request: Request, env: Env, tenantId: string,
       if (row.mode !== "rw") return errorResponse("connection_read_only", "Connection does not take deletes", 409, requestId);
       await adapter.delete(path);
       const bytes = Number(url.searchParams.get("size") ?? 0);
-      if (env.POOL_LEDGER && Number.isSafeInteger(bytes) && bytes > 0) await ledgerFor(env.POOL_LEDGER, tenantId, DEFAULT_POOL).call({ op: "free", connectionId, bytes }).catch(() => undefined);
+      if (Number.isSafeInteger(bytes)) await giveBack(env, ctx, connectionId, bytes);
       return successResponse({ deleted: true }, requestId);
     }
     if (request.method === "GET") {

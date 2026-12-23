@@ -171,7 +171,7 @@ describe("one connection's page", () => {
   const GB = 1024 ** 3;
   const con: StorageConnection = {
     id: "con_1", provider: "webdav", label: "NAS", account: "ana@nas.test", access: null, rootPath: "pixelroll", mode: "rw", role: "backup", capBytes: 10 * GB, priority: 5, tier: "hot",
-    healthScore: 1, breaker: "closed", breakerReason: null, latencyMs: 90, checkedAt: null, failureDomain: { provider: "webdav:nas.test", location: "Home" }, quotaUsed: 5 * GB, quotaTotal: null, state: "active", createdAt: "2026-12-22T00:00:00Z",
+    healthScore: 1, breaker: "closed", breakerReason: null, latencyMs: 90, checkedAt: null, failureDomain: { provider: "webdav:nas.test", location: "Home" }, quotaUsed: 5 * GB, quotaTotal: null, usedBytes: 5 * GB, nearlyFull: false, state: "active", createdAt: "2026-12-22T00:00:00Z",
   };
 
   it.each<[Partial<StorageConnection>, string]>([

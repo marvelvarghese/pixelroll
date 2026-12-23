@@ -12,7 +12,8 @@ import { overLimit } from "./limits.js";
 import { manifest, MANIFESTS } from "./manifests.js";
 import { connectionAdapter } from "./objects.js";
 import { ledgerFor } from "./pool-ledger.js";
-import { DEFAULT_POOL } from "./placement.js";
+import type { ConnectionUsage } from "./ledger.js";
+import { DEFAULT_POOL, fillOf, HIGH_WATER } from "./placement.js";
 
 // Storage connections (design §2.2, §3; PX-16): list and add. Adding one
 // proves it works: a small file is written and deleted before the row exists.
@@ -78,11 +79,21 @@ export function domainOf(provider: string, facts: Record<string, unknown>, ref: 
   return { provider: COMPANY[provider] ?? provider, account: typeof facts.accountEmail === "string" ? facts.accountEmail : ref, access: typeof facts.access === "string" ? facts.access : "app", ...(provider === "pcloud" ? { location: facts.apiHost === "eapi.pcloud.com" ? "Europe" : "United States" } : {}) };
 }
 
+/** Over the high-water mark, by its own limit or the provider's. */
+const nearlyFull = (u: ConnectionUsage): boolean => u.full || (fillOf({ capBytes: u.capBytes, usedBytes: u.usedBytes, quotaUsed: u.quotaUsed, quotaTotal: u.quotaTotal }) ?? 0) >= HIGH_WATER;
+
+/** What the ledger has for each of a tenant's connections; none where it cannot be asked. */
+export async function usageOf(env: Env, ctx: TenantContext): Promise<Map<string, ConnectionUsage>> {
+  if (!env.POOL_LEDGER) return new Map();
+  const all = await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call<ConnectionUsage[]>({ op: "all" }).catch(() => []);
+  return new Map((Array.isArray(all) ? all : []).map((u) => [u.connectionId, u]));
+}
+
 export function healthOf(env: Env, ctx: TenantContext, connectionId: string): Promise<HealthRow | null> {
   return controlScope(env, ctx).first<HealthRow>("storage_connection_health", { connection_id: connectionId });
 }
 
-export function toWire(r: ConnectionRow, h: HealthRow | null = null): StorageConnection {
+export function toWire(r: ConnectionRow, h: HealthRow | null = null, u: ConnectionUsage | null = null): StorageConnection {
   const domain = domainOfRow(r);
   const oauth = manifest(r.provider)?.connect === "oauth";
   return {
@@ -106,6 +117,8 @@ export function toWire(r: ConnectionRow, h: HealthRow | null = null): StorageCon
     failureDomain: { provider: domain.provider ?? null, location: domain.location ?? null },
     quotaUsed: r.quota_used,
     quotaTotal: r.quota_total,
+    usedBytes: u?.usedBytes ?? null,
+    nearlyFull: u !== null && nearlyFull(u),
     state: r.state,
     createdAt: new Date(r.created_at).toISOString(),
   };
@@ -146,8 +159,9 @@ export async function handleConnections(request: Request, env: Env, org: string,
   const scope = controlScope(env, ctx);
   if (request.method === "GET") {
     const rows = await scope.select<ConnectionRow>("storage_connection", { state: { not: "removed" } }, { orderBy: [["created_at", "asc"]] });
+    const used = await usageOf(env, ctx);
     const health = new Map((await scope.select<HealthRow>("storage_connection_health")).map((h) => [h.connection_id, h]));
-    return successResponse(rows.map((r) => toWire(r, health.get(r.id) ?? null)), requestId);
+    return successResponse(rows.map((r) => toWire(r, health.get(r.id) ?? null, used.get(r.id) ?? null)), requestId);
   }
   if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
 

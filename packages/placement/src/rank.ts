@@ -29,7 +29,7 @@ export function rendezvousScore(assetId: string, conn: Pick<PlacementConnection,
 }
 
 /** How full it is, 0 to 1 and over, by its own limit or the provider's, whichever is nearer. Null when neither is known. */
-export function fillOf(c: PlacementConnection): number | null {
+export function fillOf(c: Pick<PlacementConnection, "capBytes" | "usedBytes" | "quotaUsed" | "quotaTotal">): number | null {
   const own = c.capBytes ? c.usedBytes / c.capBytes : null;
   const theirs = c.quotaTotal && c.quotaUsed != null ? c.quotaUsed / c.quotaTotal : null;
   return own === null ? theirs : theirs === null ? own : Math.max(own, theirs);

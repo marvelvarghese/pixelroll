@@ -1,4 +1,4 @@
-import { controlDb, type ShardEnv } from "./resolve.js";
+import { controlDb, indexDb, type ShardEnv } from "./resolve.js";
 import type { TenantContext } from "./scope.js";
 
 // The transfer queue's one question that needs a join (PXH-12). Everything else
@@ -42,4 +42,19 @@ export async function nextTransfer(env: ShardEnv, ctx: TenantContext, now: numbe
   if (transfer) return { transfer, dueAt: now };
   const due = await db.prepare(`SELECT min(f.not_before) AS at ${queued}`).bind(ctx.tenantId).first<{ at: number | null }>();
   return { transfer: null, dueAt: due?.at ?? null };
+}
+
+/** Bytes on each connection by the photos' own rows: what the capacity ledger should say. A copy that is missing takes none. */
+export async function bytesByConnection(env: ShardEnv, ctx: TenantContext): Promise<Map<string, number>> {
+  const rows = await indexDb(env, ctx.shardId)
+    .prepare("SELECT connection_id, sum(size_bytes) AS n FROM photos_replica WHERE tenant_id = ? AND state <> 'missing' GROUP BY connection_id")
+    .bind(ctx.tenantId)
+    .all<{ connection_id: string; n: number }>();
+  return new Map(rows.results.map((r) => [r.connection_id, r.n]));
+}
+
+/** How many photos are in the repair queue, by why. */
+export async function repairCounts(env: ShardEnv, ctx: TenantContext): Promise<Record<string, number>> {
+  const rows = await indexDb(env, ctx.shardId).prepare("SELECT reason, count(*) AS n FROM photos_repair WHERE tenant_id = ? GROUP BY reason").bind(ctx.tenantId).all<{ reason: string; n: number }>();
+  return Object.fromEntries(rows.results.map((r) => [r.reason, r.n]));
 }

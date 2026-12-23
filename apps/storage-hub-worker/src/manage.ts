@@ -1,7 +1,7 @@
 import type { StorageConnection, StorageConnectionDetail } from "@saas/contracts/photos";
 import { controlScope, indexScope, type TenantContext } from "@saas/photos-db";
 import { audit } from "./alerts.js";
-import { CHECK_KEY, domainOf, domainOfRow, fail, healthOf, ROLES, tenant, toWire, type Actor, type ConnectionRow, type Domain } from "./connections.js";
+import { CHECK_KEY, domainOf, domainOfRow, fail, healthOf, ROLES, tenant, toWire, usageOf, type Actor, type ConnectionRow, type Domain } from "./connections.js";
 import { adapterForRow, CustodyError, mintCredential, revokeCredential, storeCredential } from "./custody.js";
 import type { Env } from "./env.js";
 import { breakerChanged, saveHealth } from "./health.js";
@@ -10,7 +10,9 @@ import { errorResponse, successResponse } from "./http.js";
 import { wakeKeeper } from "./keeper.js";
 import { manifest, type StorageManifest } from "./manifests.js";
 import { governorOf } from "./objects.js";
+import type { ConnectionUsage } from "./ledger.js";
 import { ledgerFor } from "./pool-ledger.js";
+import { highWater } from "./space.js";
 import { probeConnection } from "./probe.js";
 import { DEFAULT_POOL } from "./placement.js";
 
@@ -41,7 +43,7 @@ const copiesOn = (env: Env, ctx: TenantContext, connectionId: string): Promise<n
 
 async function wire(env: Env, ctx: TenantContext, connectionId: string): Promise<StorageConnection> {
   const row = (await controlScope(env, ctx).first<ConnectionRow>("storage_connection", { id: connectionId }))!;
-  return toWire(row, await healthOf(env, ctx, connectionId));
+  return toWire(row, await healthOf(env, ctx, connectionId), (await usageOf(env, ctx)).get(connectionId) ?? null);
 }
 
 async function detail(env: Env, ctx: TenantContext, connectionId: string): Promise<StorageConnectionDetail> {
@@ -121,9 +123,8 @@ async function change(request: Request, env: Env, ctx: TenantContext, row: Conne
   if (changed.length) {
     await controlScope(env, ctx).update("storage_connection", { id: row.id }, { ...patch, updated_at: Date.now() });
     if (patch.cap_bytes !== undefined && env.POOL_LEDGER) {
-      const ledger = ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL);
-      const u = await ledger.call<{ usedBytes: number }>({ op: "usage", connectionId: row.id });
-      await ledger.call({ op: "set", connectionId: row.id, capBytes: patch.cap_bytes as number | null, usedBytes: u.usedBytes });
+      const u = await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call<ConnectionUsage>({ op: "set", connectionId: row.id, capBytes: patch.cap_bytes as number | null });
+      if (u.crossed) await highWater(env, ctx, u);
     }
     await audit(env, ctx, "storage.connection.updated", row, `Storage connection "${row.label}" changed`, { actor, requestId, payload: { changed } });
   }

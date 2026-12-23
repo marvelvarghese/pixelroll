@@ -1,20 +1,23 @@
-import { contextForTenant } from "@saas/photos-db";
-import { connectionAdapter } from "./objects.js";
+import { contextForTenant, type TenantContext } from "@saas/photos-db";
+import { hashOf, provesContent } from "@saas/storage-adapters";
 import type { Env } from "./env.js";
-import { errorResponse, successResponse } from "./http.js";
-import { ledgerFor } from "./pool-ledger.js";
-import { DEFAULT_POOL, groupsFor, layoutOf, place } from "./placement.js";
 import { readFacts } from "./facts.js";
+import { errorResponse, successResponse } from "./http.js";
+import { connectionAdapter } from "./objects.js";
+import { evaluate, groupsFor, layoutOf, roleGroups, wantedOf, type Missing } from "./placement.js";
+import { isFull, withRoom } from "./space.js";
 
 // Storing an asset's original copies (design §1.3, PX-16): placement by its
-// library's policy, or by role, capacity reserved in the PoolLedger, the copies written in
-// parallel, reservations committed for copies that landed and released for
-// the rest. Internal: photos-worker calls it during an upload.
+// library's policy, or by role; its bytes reserved on each connection first; the
+// copies written side by side; and what did not land sent somewhere else that
+// may hold it. Internal: photos-worker calls it during an upload.
 //
 //   POST /v1/internal/tenants/{ten}/assets/{ast}:store?key=…&facts=…   body: bytes
 //        facts: {libraryId, kind, mime, ownerId, takenAt, favourite}, for the policy's rules
 
 export const STORE_RE = /^\/v1\/internal\/tenants\/(ten_[0-9A-HJKMNP-TV-Z]{26})\/assets\/(ast_[0-9A-HJKMNP-TV-Z]{26}):store$/;
+/** A copy that nowhere takes is left to the repair queue rather than keep a person waiting. */
+const ROUNDS = 4;
 const KEY_RE = /^[A-Za-z0-9._\-/]{1,512}$/;
 
 export interface StoredCopy {
@@ -36,30 +39,52 @@ export async function handleStore(request: Request, env: Env, tenantId: string, 
   const contentType = request.headers.get("content-type") ?? "application/octet-stream";
 
   const layout = await layoutOf(env, ctx);
-  const { conns } = layout;
-  if (conns.length === 0) return errorResponse("no_connections", "Add a storage connection before uploading", 409, requestId);
+  if (layout.conns.length === 0) return errorResponse("no_connections", "Add a storage connection before uploading", 409, requestId);
   const about = readFacts(q.get("facts"), body.byteLength);
-  const by = about && groupsFor(layout.policyOf(about.libraryId), about.facts, layout.pools, conns, Date.now());
-  const plan = by ? place(assetId, body.byteLength, conns, by.groups, by.spread) : place(assetId, body.byteLength, conns);
-  if (plan.targets.length === 0) return errorResponse("under_replicated", "No connection can take this file", 409, requestId);
+  const by = about ? groupsFor(layout.policyOf(about.libraryId), about.facts, layout.pools, layout.conns, Date.now()) : { groups: roleGroups(layout.conns), spread: "provider" as const };
 
-  const ledger = env.POOL_LEDGER ? ledgerFor(env.POOL_LEDGER, tenantId, DEFAULT_POOL) : null;
-  const results = await Promise.all(
-    plan.targets.map(async (connectionId) => {
-      let reservation: { id: string } | null = null;
-      try {
-        if (ledger) reservation = await ledger.call<{ id: string }>({ op: "reserve", connectionId, bytes: Math.max(1, body.byteLength) });
-        const { adapter } = await connectionAdapter(env, ctx, connectionId, requestId);
-        const stored = await adapter.put(key, body, contentType);
-        if (ledger && reservation) await ledger.call({ op: "commit", reservationId: reservation.id, actualBytes: body.byteLength });
-        return { ok: true as const, copy: { connectionId, path: stored.path, providerChecksum: stored.providerChecksum, checksumKind: stored.checksumKind, sizeBytes: stored.sizeBytes } };
-      } catch (err) {
-        if (ledger && reservation) await ledger.call({ op: "release", reservationId: reservation.id }).catch(() => undefined);
-        return { ok: false as const, connectionId, error: err instanceof Error ? err.message : String(err) };
-      }
-    }),
-  );
-  const copies = results.flatMap((r) => (r.ok ? [r.copy] : []));
-  const failed = results.flatMap((r) => (r.ok ? [] : [{ connectionId: r.connectionId, error: r.error }]));
-  return successResponse({ wanted: plan.wanted, copies, failed, spilled: plan.spilled }, requestId, copies.length ? 201 : 502);
+  // What is known of the connections changes as they answer: one that is full or
+  // does not take the file is passed over, and its copy goes to the next, or to
+  // a spare.
+  let conns = layout.conns;
+  const copies: StoredCopy[] = [];
+  const failed = new Map<string, string>();
+  let plan: Missing[] = [];
+  let spilled = 0;
+  for (let round = 0; round < ROUNDS; round++) {
+    const held = copies.map((c) => ({ id: c.connectionId, connectionId: c.connectionId, state: "ok" as const }));
+    plan = evaluate(assetId, body.byteLength, held, conns, by.groups, by.spread).missing;
+    const targets = plan.flatMap((m) => (m.target ? [{ id: m.target, spilled: m.spilled }] : []));
+    if (targets.length === 0) break;
+    await Promise.all(
+      targets.map(async (t) => {
+        try {
+          copies.push(await write(env, ctx, t.id, key, body, contentType, requestId));
+          if (t.spilled) spilled++;
+        } catch (err) {
+          failed.set(t.id, isFull(err) ? "quota_exceeded" : err instanceof Error ? err.message : String(err));
+          conns = conns.map((c) => (c.id !== t.id ? c : isFull(err) ? { ...c, capBytes: 0 } : { ...c, breaker: "open" as const }));
+        }
+      }),
+    );
+  }
+  const reasons = plan.flatMap((m) => (m.reason ? [m.reason] : []));
+  if (copies.length === 0 && failed.size === 0) return errorResponse("under_replicated", "No connection can take this file", 409, requestId, { reasons });
+  // Full everywhere is not a failure of ours or the provider's: it says what to do.
+  if (copies.length === 0 && [...failed.values()].every((e) => e === "quota_exceeded")) return errorResponse("quota_exceeded", "No connection has room for this file", 409, requestId);
+  return successResponse({ wanted: wantedOf(by.groups), copies, failed: [...failed].map(([connectionId, error]) => ({ connectionId, error })), spilled, ...(reasons.length ? { reasons } : {}) }, requestId, copies.length ? 201 : 502);
+}
+
+/** One copy, with its bytes reserved first and its content checked against what the provider says it got. */
+async function write(env: Env, ctx: TenantContext, connectionId: string, key: string, body: Uint8Array, contentType: string, requestId: string): Promise<StoredCopy> {
+  const { adapter } = await connectionAdapter(env, ctx, connectionId, requestId);
+  const stored = await withRoom(env, ctx, connectionId, body.byteLength, async () => {
+    const s = await adapter.put(key, body, contentType);
+    if (provesContent(s, { providerHash: hashOf(s.checksumKind, body) }) === false) {
+      await adapter.delete(s.path).catch(() => undefined);
+      throw new Error(`${adapter.provider}: what it holds is not what was sent`);
+    }
+    return s;
+  });
+  return { connectionId, path: stored.path, providerChecksum: stored.providerChecksum, checksumKind: stored.checksumKind, sizeBytes: stored.sizeBytes };
 }

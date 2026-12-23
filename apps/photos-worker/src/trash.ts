@@ -87,8 +87,7 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, rows: S
   const made = { in: (await s.select<{ id: string }>("photos_derivative", { asset_id: ids }, { columns: ["id"] })).map((d) => d.id) };
   const columns = ["connection_id", "path", "size_bytes"];
   const [originals, previews] = await Promise.all([s.select<File>("photos_replica", { asset_id: ids }, { columns }), s.select<File>("photos_replica", { derivative_id: made }, { columns })]);
-  // Only originals count against a connection's limit, so only they give bytes back.
-  const files = [...originals, ...previews.map((p) => ({ ...p, size_bytes: 0 }))];
+  const files = [...originals, ...previews];
   // People who saw it only in an album hear that the album has it no more.
   const placed = await s.select<{ album_id: string; asset_id: string }>("photos_album_asset", { asset_id: ids }, { columns: ["album_id", "asset_id"] });
   // In the control shard, so not in the same batch: first, because a link must not outlive its photo.

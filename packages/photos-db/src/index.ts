@@ -14,5 +14,5 @@ export { Albums, sharedLinkByKey, takeLinkTry, takeLinkUpload } from "./albums.j
 export type { AlbumRole, AlbumRow, SharedLinkRow } from "./albums.js";
 export { AssetQuery, SUGGEST } from "./asset-query.js";
 export type { AssetFilter, AssetPage, PlaceCount, SuggestField } from "./asset-query.js";
-export { nextTransfer } from "./transfers.js";
+export { bytesByConnection, nextTransfer, repairCounts } from "./transfers.js";
 export type { QueuedTransfer, TransferKind } from "./transfers.js";

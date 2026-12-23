@@ -1,9 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 import { extensionOf } from "@saas/media";
-import { contextForTenant, controlScope, indexScope, type TenantContext } from "@saas/photos-db";
+import { bytesByConnection, contextForTenant, controlScope, indexScope, type TenantContext } from "@saas/photos-db";
 import type { Env } from "./env.js";
 import { ASSET_COLUMNS, factsOf, type AssetRow } from "./facts.js";
-import { groupsFor, layoutOf, type Layout } from "./placement.js";
+import type { ConnectionUsage } from "./ledger.js";
+import { DEFAULT_POOL, groupsFor, layoutOf, type Layout } from "./placement.js";
+import { ledgerFor } from "./pool-ledger.js";
 import { removeCopy } from "./removal.js";
 import { albumsOf, assetPage, look, makeable, note, reasonOf, removable, type CopyRow, type Item, type Look } from "./survey.js";
 import { wakeTransfers } from "./transfer-queue.js";
@@ -141,8 +143,18 @@ export class PlacementKeeper extends DurableObject<Env> {
     if ((await this.ctx.storage.get<Survey>("survey"))?.n !== survey.n) return;
     if (assets.length === PAGE) return this.ctx.storage.put("survey", { ...survey, after: assets.at(-1)!.id, seen: survey.seen + assets.length });
     const byAge = [...layout.policies.values()].some((p) => p.rules.some((r) => r.match.age_gt_days !== undefined));
+    if (survey.why === "regular") await this.recount(ctx, layout);
     await this.ctx.storage.delete("survey");
     await this.ctx.storage.put("surveyAt", now + (byAge ? SURVEY_EVERY.byAge : SURVEY_EVERY.else));
+  }
+
+  /** The ledger's count of what is used, put right from the rows: a call that was lost would otherwise count for ever. */
+  private async recount(ctx: TenantContext, layout: Layout): Promise<void> {
+    if (!this.env.POOL_LEDGER) return;
+    const ledger = ledgerFor(this.env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL);
+    const before = await ledger.call<ConnectionUsage[]>({ op: "all" });
+    const rows = await bytesByConnection(this.env, ctx);
+    for (const u of before.filter((x) => layout.conns.some((c) => c.id === x.connectionId))) await ledger.call({ op: "recount", connectionId: u.connectionId, usedBytes: rows.get(u.connectionId) ?? 0, changes: u.changes });
   }
 
   /** Takes the most urgent photos that are due. `more` when there are others it can go on with. */
@@ -207,7 +219,7 @@ export class PlacementKeeper extends DurableObject<Env> {
       if (!from) return [];
       return makeable(i).map((m) => {
         // The next photo in this round is placed with this one already counted.
-        at.get(m.target!)!.usedBytes += i.derivative ? 0 : from.size_bytes;
+        at.get(m.target!)!.usedBytes += from.size_bytes;
         // A name nobody has: nothing is written over, and a file still waiting to be deleted takes nothing with it.
         const unique = crypto.randomUUID().slice(0, 8);
         return {

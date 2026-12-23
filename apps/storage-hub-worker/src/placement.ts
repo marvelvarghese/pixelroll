@@ -1,8 +1,7 @@
 import { controlScope, type TenantContext } from "@saas/photos-db";
 import type { PlacementConnection, PolicyRules, Pool, Strategy } from "@saas/placement";
 import type { Env } from "./env.js";
-import type { ConnectionUsage } from "./ledger.js";
-import { ledgerFor } from "./pool-ledger.js";
+import { usageOf } from "./connections.js";
 
 // The world as placement sees it (packages/placement): a tenant's connections
 // with what is used on them, its pools, and which policy each library follows.
@@ -20,8 +19,6 @@ interface ConnRow {
   breaker: PlacementConnection["breaker"];
   priority: number;
   cap_bytes: number | null;
-  quota_used: number | null;
-  quota_total: number | null;
   failure_domain: string;
   root_path: string;
 }
@@ -36,19 +33,12 @@ export interface Layout {
   policyOf(libraryId: string): PolicyRules | null;
 }
 
-/** Bytes used and reserved on each connection, as the ledger knows them; none where it cannot be asked. */
-async function usages(env: Env, ctx: TenantContext): Promise<Map<string, ConnectionUsage>> {
-  if (!env.POOL_LEDGER) return new Map();
-  const all = await ledgerFor(env.POOL_LEDGER, ctx.tenantId, DEFAULT_POOL).call<ConnectionUsage[]>({ op: "all" }).catch(() => []);
-  return new Map((Array.isArray(all) ? all : []).map((u) => [u.connectionId, u]));
-}
-
 export async function liveConnections(env: Env, ctx: TenantContext): Promise<PlacementConnection[]> {
   const scope = controlScope(env, ctx);
   const [rows, health, used] = await Promise.all([
     scope.select<ConnRow>("storage_connection", { state: { not: "removed" } }),
     scope.select<{ connection_id: string; latency_ms: number | null }>("storage_connection_health", {}, { columns: ["connection_id", "latency_ms"] }),
-    usages(env, ctx),
+    usageOf(env, ctx),
   ]);
   const latency = new Map(health.map((h) => [h.connection_id, h.latency_ms]));
   return rows.map((r) => ({
@@ -61,8 +51,9 @@ export async function liveConnections(env: Env, ctx: TenantContext): Promise<Pla
     capBytes: r.cap_bytes,
     usedBytes: (used.get(r.id)?.usedBytes ?? 0) + (used.get(r.id)?.reservedBytes ?? 0),
     failureDomain: JSON.parse(r.failure_domain || "{}") as PlacementConnection["failureDomain"],
-    quotaUsed: r.quota_used,
-    quotaTotal: r.quota_total,
+    // The ledger's, not the row's: it knows what was written since the reading.
+    quotaUsed: used.get(r.id)?.full ? (used.get(r.id)!.quotaTotal ?? 1) : (used.get(r.id)?.quotaUsed ?? null),
+    quotaTotal: used.get(r.id)?.quotaTotal ?? (used.get(r.id)?.full ? 1 : null),
     latencyMs: latency.get(r.id) ?? null,
     rootPath: r.root_path,
   }));
