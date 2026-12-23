@@ -2,6 +2,7 @@ import { newId } from "@saas/photos-db";
 import { hashPassword, newAppPassword, newToken, sha256Hex } from "./immich/auth.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
+import { createKey, deleteKey, permissionsOf, type KeyRow } from "./immich/keys.js";
 import { giveLibrary, mayUse } from "./server-access.js";
 import { openServer, type Asker } from "./servers.js";
 
@@ -9,10 +10,13 @@ import { openServer, type Asker } from "./servers.js";
 //   GET|POST /v1/organizations/{org}/immich-servers/{ims}/app-passwords
 //   DELETE   /v1/organizations/{org}/immich-servers/{ims}/app-passwords/{iap}
 //   POST     /v1/organizations/{org}/immich-servers/{ims}/oauth-codes
+//   GET|POST /v1/organizations/{org}/immich-servers/{ims}/api-keys          (PXK-2)
+//   DELETE   /v1/organizations/{org}/immich-servers/{ims}/api-keys/{iak}
 // Whoever may use the server (server-access.ts) signs in for themselves only.
 
 export const APP_PASSWORDS_RE = /^\/v1\/organizations\/([^/]+)\/immich-servers\/(ims_[0-9A-HJKMNP-TV-Z]{26})\/app-passwords(?:\/(iap_[0-9A-HJKMNP-TV-Z]{26}))?$/;
 export const OAUTH_CODES_RE = /^\/v1\/organizations\/([^/]+)\/immich-servers\/(ims_[0-9A-HJKMNP-TV-Z]{26})\/oauth-codes$/;
+export const API_KEYS_RE = /^\/v1\/organizations\/([^/]+)\/immich-servers\/(ims_[0-9A-HJKMNP-TV-Z]{26})\/api-keys(?:\/(iak_[0-9A-HJKMNP-TV-Z]{26}))?$/;
 const APP_REDIRECT_RE = /^app\.immich:\/\/\/oauth-callback$/;
 const CODE_TTL_MS = 5 * 60 * 1000;
 
@@ -91,4 +95,27 @@ export async function handleOAuthCode(request: Request, env: Env, org: string, s
   to.searchParams.set("code", code);
   if (typeof b.state === "string" && b.state.length <= 200) to.searchParams.set("state", b.state);
   return successResponse({ redirect: to.toString() }, requestId, 201);
+}
+
+/** A person's own API keys for a server: for Immich's command line and other tools. */
+export async function handleApiKeys(request: Request, env: Env, org: string, serverId: string, keyId: string | undefined, actor: Actor, requestId: string): Promise<Response> {
+  const l = await load(env, org, serverId, actor, requestId);
+  if (l.error) return l.error;
+  const wire = (k: KeyRow) => ({ id: k.id, name: k.name, permissions: JSON.parse(k.permissions) as string[], createdAt: new Date(k.created_at).toISOString() });
+  if (keyId) {
+    if (request.method !== "DELETE") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+    return (await deleteKey(env, l.ctx, l.server, actor.id, keyId, requestId)) ? successResponse({ id: keyId, deleted: true }, requestId) : errorResponse("not_found", "No such API key", 404, requestId);
+  }
+  if (request.method === "GET") return successResponse((await l.c.select<KeyRow>("immich_api_key", { server_id: serverId, user_id: actor.id }, { orderBy: [["id", "desc"]] })).map(wire), requestId);
+  if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  const b = ((await request.json().catch(() => null)) ?? {}) as { name?: unknown; permissions?: unknown };
+  const permissions = b.permissions === undefined ? ["all"] : permissionsOf(b.permissions);
+  if (!permissions) return errorResponse("validation_failed", "permissions: one or more of Immich's permissions", 400, requestId);
+  if (!actor.email) return errorResponse("validation_failed", "Your account has no email address", 400, requestId);
+  await giveLibrary(env, l.ctx, l.c, serverId, actor.id);
+  // Who the key speaks for, for someone who has not signed the app in.
+  await l.c.atomically([l.c.insertManyStatement("immich_user", [{ server_id: serverId, user_id: actor.id, email: actor.email.toLowerCase(), created_at: Date.now() }], { skip: true })]);
+  const made = await createKey(env, l.ctx, l.server, actor.id, typeof b.name === "string" && b.name.trim() ? b.name.trim().slice(0, 100) : "API key", permissions, requestId);
+  // The only time the key is shown.
+  return made ? successResponse({ ...wire(made.row), secret: made.secret }, requestId, 201) : errorResponse("quota_exceeded", "Up to 50 API keys per server; delete one first", 409, requestId);
 }

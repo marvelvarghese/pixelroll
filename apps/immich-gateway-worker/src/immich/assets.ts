@@ -4,7 +4,7 @@ import { userUuid } from "./auth.js";
 import { signedIn } from "./groups.js";
 import { immichError, immichJson } from "./http.js";
 import { NativeError, nativeFetch, nativeJson, serverLibraries, uploadLibrary } from "./native.js";
-import { on, onMatch, type ServerRequest } from "./surface.js";
+import { on, type ServerRequest } from "./surface.js";
 
 // PX-20: assets: upload, read, thumbnails and originals, bulk-upload-check,
 // and the timeline. Native ids (`ast_<ULID>`) go on the wire as UUIDs.
@@ -67,16 +67,6 @@ export function assetResponse(a: FeedAsset) {
   };
 }
 
-function nativeFail(err: unknown): Response {
-  if (err instanceof NativeError) {
-    if (err.code === "no_connections") return immichError(400, "This server has no storage yet. Ask its owner to add storage in PixelRoll.");
-    if (err.status === 404) return immichError(404, "Not found");
-    if (err.status === 413) return immichError(413, "File too large", { "x-pixelroll-upload-hint": "/v1/storage/uploads" });
-    if (err.status === 415) return immichError(400, "Unsupported file type");
-  }
-  return immichError(500, "The photo could not be stored");
-}
-
 /** Fetch one asset's state through the native feed's asset view. */
 async function getAsset(r: ServerRequest, u: AppUser, immichId: string): Promise<FeedAsset | null> {
   const id = fromImmichId(immichId, "ast");
@@ -119,8 +109,8 @@ on(
       if (typeof v === "string" && v) headers[header] = v;
     }
     const res = await nativeFetch(r, u, `/photos/libraries/${lib}/assets`, { method: "POST", body: file.stream(), headers, duplex: "half" } as RequestInit);
-    const body = (await res.json().catch(() => null)) as { data?: { asset: { id: string }; duplicate: boolean }; error?: { code?: string } } | null;
-    if (!res.ok || !body?.data) return nativeFail(new NativeError(res.status, body?.error?.code ?? "upstream_error"));
+    const body = (await res.json().catch(() => null)) as { data?: { asset: { id: string }; duplicate: boolean }; error?: { code?: string; message?: string } } | null;
+    if (!res.ok || !body?.data) throw new NativeError(res.status, body?.error?.code ?? "upstream_error", body?.error?.message);
     return immichJson({ id: toImmichId(body.data.asset.id), status: body.data.duplicate ? "duplicate" : "created" }, body.data.duplicate ? 200 : 201);
   }),
 );
@@ -150,22 +140,28 @@ on(
 
 // ── read ────────────────────────────────────────────────────────────────────
 
-const ASSET_PATH_RE = /^\/assets\/([0-9a-f-]{36})(?:\/(thumbnail|original|video\/playback))?$/;
-
-async function assetRoute(r: ServerRequest, u: AppUser): Promise<Response> {
-  const m = ASSET_PATH_RE.exec(r.path)!;
-  const a = await getAsset(r, u, m[1]!);
+async function assetFile(r: ServerRequest, u: AppUser, kind: "thumbnail" | "original"): Promise<Response> {
+  const a = await getAsset(r, u, r.params.id!);
   if (!a) return immichError(404, "Asset not found");
-  if (!m[2]) return immichJson(assetResponse(a));
   const size = r.url.searchParams.get("size");
-  const part = m[2] === "thumbnail" ? (size === "preview" || size === "fullsize" ? "preview" : "thumbnail") : "original";
+  const part = kind === "thumbnail" ? (size === "preview" || size === "fullsize" ? "preview" : "thumbnail") : "original";
   let res = await nativeFetch(r, u, `/photos/assets/${a.id}/${part}`);
   if (res.status === 404 && part !== "original") res = await nativeFetch(r, u, `/photos/assets/${a.id}/original`);
   if (!res.ok) return immichError(res.status === 404 ? 404 : 502, "No copy of this photo is reachable right now");
   return new Response(res.body, { headers: { "content-type": res.headers.get("content-type") ?? "application/octet-stream", "cache-control": "private, max-age=86400" } });
 }
 
-onMatch("GET", (p) => ASSET_PATH_RE.test(p), signedIn(assetRoute));
+on(
+  "GET",
+  "/assets/{id}",
+  signedIn(async (r, u) => {
+    const a = await getAsset(r, u, r.params.id!);
+    return a ? assetResponse(a) : immichError(404, "Asset not found");
+  }),
+);
+on("GET", "/assets/{id}/thumbnail", signedIn((r, u) => assetFile(r, u, "thumbnail")));
+on("GET", "/assets/{id}/original", signedIn((r, u) => assetFile(r, u, "original")));
+on("GET", "/assets/{id}/video/playback", signedIn((r, u) => assetFile(r, u, "original")));
 
 // ── timeline ────────────────────────────────────────────────────────────────
 

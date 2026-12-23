@@ -7,6 +7,8 @@ export interface Env extends ShardEnv {
   /** The native photos API (PX-19, PX-20 translate onto it). */
   PHOTOS_WORKER?: Fetcher;
   STORAGE_HUB_WORKER?: Fetcher;
+  /** The platform database: this Worker only adds audit entries to it. */
+  PLATFORM_DB?: D1Database;
   /** The console, where "Login with OAuth" confirms the sign-in. */
   CONSOLE_URL?: string;
   /** Where virtual servers are reached until the product has a domain: `<url>/s/<slug>`. */

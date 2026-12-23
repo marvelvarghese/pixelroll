@@ -1,5 +1,6 @@
 import { controlScope, viewerOf, type LibraryRole } from "@saas/photos-db";
 import type { AppUser } from "./auth.js";
+import { immichError } from "./http.js";
 import type { ServerRequest } from "./surface.js";
 
 // Calls to the native photos API (design §2.3: the gateway never reads the
@@ -9,9 +10,22 @@ export class NativeError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** What the native API said, in words meant for people. */
+    readonly said = "",
   ) {
     super(`native: ${code} (${status})`);
   }
+}
+
+/** The native API's refusal as Immich would put it: what is not there, or not theirs, is a 400 there. */
+export function nativeFailure(err: NativeError): Response {
+  if (err.code === "no_connections") return immichError(400, "This server has no storage yet. Ask its owner to add storage in PixelRoll.");
+  if (err.code === "feature_off") return immichError(400, "This is not turned on for this server");
+  if (err.status === 413) return immichError(413, err.said || "File too large", { "x-pixelroll-upload-hint": "/v1/storage/uploads" });
+  if (err.status === 415) return immichError(400, "Unsupported file type");
+  if (err.status === 503) return immichError(503, "PixelRoll cannot answer right now. Try again in a moment.", { "retry-after": "30" });
+  if (err.status >= 500) return immichError(500, "Something went wrong. Try again.");
+  return immichError(err.status === 403 || err.status === 404 || err.status === 409 ? 400 : err.status, err.said || "Not found or no access");
 }
 
 export async function nativeFetch(r: ServerRequest, u: AppUser, path: string, init: RequestInit = {}): Promise<Response> {
@@ -41,8 +55,8 @@ export function librariesOn(r: ServerRequest): Promise<string[]> {
 
 export async function nativeJson<T>(r: ServerRequest, u: AppUser, path: string, init: RequestInit = {}): Promise<T> {
   const res = await nativeFetch(r, u, path, init);
-  const body = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string } } | null;
-  if (!res.ok || !body || body.data === undefined) throw new NativeError(res.status, body?.error?.code ?? "upstream_error");
+  const body = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string; message?: string } } | null;
+  if (!res.ok || !body || body.data === undefined) throw new NativeError(res.ok ? 502 : res.status, body?.error?.code ?? "upstream_error", body?.error?.message);
   return body.data;
 }
 

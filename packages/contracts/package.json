@@ -25,6 +25,7 @@
     "./integrations": "./src/integrations.ts",
     "./idempotency": "./src/idempotency.ts",
     "./immich-ids": "./src/immich-ids.ts",
+    "./immich-operations": "./src/immich-operations.ts",
     "./photos": "./src/photos.ts",
     "./source": "./src/source.ts"
   },

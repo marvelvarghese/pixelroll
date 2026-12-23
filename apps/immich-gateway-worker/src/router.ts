@@ -6,7 +6,9 @@ import { handleSurface, SURFACE_RE } from "./immich/surface.js";
 import "./immich/groups.js";
 import "./immich/assets.js";
 import "./immich/sync.js";
-import { APP_PASSWORDS_RE, handleAppPasswords, handleOAuthCode, OAUTH_CODES_RE } from "./app-auth.js";
+import "./immich/keys.js";
+import "./immich/sessions.js";
+import { API_KEYS_RE, APP_PASSWORDS_RE, handleApiKeys, handleAppPasswords, handleOAuthCode, OAUTH_CODES_RE } from "./app-auth.js";
 
 /**
  * The hostname api-edge uses on its service binding (photos-facade.ts). This
@@ -42,6 +44,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
     [SERVER_RE, (m, asker) => handleServer(request, env, m[1]!, m[2]!, m[3], asker, requestId)],
     [SESSIONS_RE, (m, asker) => handleSessions(request, env, m[1]!, m[2]!, m[3], asker, requestId)],
     [APP_PASSWORDS_RE, (m, asker) => handleAppPasswords(request, env, m[1]!, m[2]!, m[3], { ...asker, email }, requestId)],
+    [API_KEYS_RE, (m, asker) => handleApiKeys(request, env, m[1]!, m[2]!, m[3], { ...asker, email }, requestId)],
     [OAUTH_CODES_RE, (m, asker) => handleOAuthCode(request, env, m[1]!, m[2]!, { ...asker, email }, requestId)],
   ];
   for (const [ROUTE_RE, handler] of routes) {

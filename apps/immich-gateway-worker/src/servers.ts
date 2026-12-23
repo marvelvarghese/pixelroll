@@ -1,7 +1,9 @@
 import { controlScope, ensureLibrary, newId, resolveTenant, viewerOf, type ControlScope, type Scalar, type TenantContext } from "@saas/photos-db";
 import { standingOf } from "./access.js";
 import type { Env } from "./env.js";
+import { audit } from "./events.js";
 import { errorResponse, successResponse } from "./http.js";
+import { endSessions } from "./immich/auth.js";
 import { forEveryone, signOut } from "./server-access.js";
 
 // Virtual Immich servers, the platform surface (immich-server design §2; PX-17, PXK-1):
@@ -231,10 +233,11 @@ export async function handleServers(request: Request, env: Env, org: string, ask
     if (/UNIQUE/i.test(String(err))) return errorResponse("hostname_taken", `“${slug}” is taken; pick another`, 409, requestId);
     throw err;
   }
+  await audit(env, ctx, "immich.server.created", { id, name: chosen.name! }, `Created the Immich server “${chosen.name!}”`, { actorId: asker.id, requestId, payload: { libraryIds, access: (chosen.everyone ?? true) ? "everyone" : "members" } });
   return successResponse(await wire(env, ctx, (await c.first<Row>("immich_server", { id }))!, asker), requestId, 201);
 }
 
-async function change(request: Request, env: Env, ctx: TenantContext, c: ControlScope, row: Row, requestId: string): Promise<Response | null> {
+async function change(request: Request, env: Env, ctx: TenantContext, c: ControlScope, row: Row, actorId: string, requestId: string): Promise<Response | null> {
   const at = { server_id: row.id };
   const [libs, had, everyone] = await Promise.all([
     c.select<{ library_id: string }>("immich_server_library", at, { columns: ["library_id"] }),
@@ -261,6 +264,9 @@ async function change(request: Request, env: Env, ctx: TenantContext, c: Control
     if (out.length) stmts.push(...signOut(c, row.id, out));
   }
   await c.atomically(stmts);
+  await audit(env, ctx, "immich.server.updated", { id: row.id, name: chosen.name ?? row.name }, `Changed the Immich server “${chosen.name ?? row.name}”`, {
+    actorId, requestId, payload: { changed: Object.keys(chosen).map((k) => (k === "everyone" ? "access" : k)), ...(chosen.libraryIds ? { libraryIds: chosen.libraryIds } : {}), ...(chosen.members ? { memberIds: chosen.members.map((m) => m.userId) } : {}) },
+  });
   return null;
 }
 
@@ -279,11 +285,18 @@ export async function handleServer(request: Request, env: Env, org: string, id: 
       ...(["immich_user", "immich_server_member", "immich_server_library", "immich_server_access"] as const).map((t) => c.deleteStatement(t, { server_id: id })),
       c.updateStatement("immich_server", { id }, { state: "deleted", updated_at: now }),
     ]);
+    await audit(env, ctx, "immich.server.deleted", row, `Deleted the Immich server “${row.name}”`, { actorId: asker.id, requestId });
     return successResponse({ id, state: "deleted" }, requestId);
   }
-  if (action) await c.update("immich_server", { id }, { state: action === "pause" ? "paused" : "active", updated_at: now });
+  if (action) {
+    const state = action === "pause" ? "paused" : "active";
+    if (row.state !== state) {
+      await c.update("immich_server", { id }, { state, updated_at: now });
+      await audit(env, ctx, action === "pause" ? "immich.server.paused" : "immich.server.resumed", row, `${action === "pause" ? "Paused" : "Resumed"} the Immich server “${row.name}”`, { actorId: asker.id, requestId });
+    }
+  }
   else {
-    const refused = await change(request, env, ctx, c, row, requestId);
+    const refused = await change(request, env, ctx, c, row, asker.id, requestId);
     if (refused) return refused;
   }
   return successResponse(await wire(env, ctx, (await c.first<Row>("immich_server", { id }))!, asker), requestId);
@@ -296,18 +309,26 @@ export async function handleSessions(request: Request, env: Env, org: string, id
   const { c } = o;
   const whose = { server_id: id, ...(asker.manager ? {} : { user_id: asker.id }) };
   if (!sessionId && request.method === "GET") {
-    const rows = await c.select<{ id: string; user_id: string; device_type: string | null; last_seen_at: number; created_at: number }>("immich_session", whose, {
-      columns: ["id", "user_id", "device_type", "last_seen_at", "created_at"],
-      orderBy: [["last_seen_at", "desc"]],
-      limit: 1000,
-    });
+    const [rows, about, people] = await Promise.all([
+      c.select<{ id: string; user_id: string; device_type: string | null; last_seen_at: number; created_at: number }>("immich_session", whose, { columns: ["id", "user_id", "device_type", "last_seen_at", "created_at"], orderBy: [["last_seen_at", "desc"]], limit: 1000 }),
+      c.select<{ session_id: string; os: string | null; app_version: string | null; expires_at: number | null }>("immich_session_device", whose, { columns: ["session_id", "os", "app_version", "expires_at"] }),
+      c.select<{ user_id: string; email: string }>("immich_user", whose, { columns: ["user_id", "email"] }),
+    ]);
+    const device = new Map(about.map((d) => [d.session_id, d]));
+    const email = new Map(people.map((p) => [p.user_id, p.email]));
     return successResponse(
-      rows.map((r) => ({ id: r.id, userId: r.user_id, deviceType: r.device_type, lastSeenAt: new Date(r.last_seen_at).toISOString(), createdAt: new Date(r.created_at).toISOString() })),
+      rows
+        .filter((r) => (device.get(r.id)?.expires_at ?? Infinity) > Date.now())
+        .map((r) => ({
+          id: r.id, userId: r.user_id, email: email.get(r.user_id) ?? null, deviceType: r.device_type, deviceOs: device.get(r.id)?.os ?? null, appVersion: device.get(r.id)?.app_version ?? null,
+          lastSeenAt: new Date(r.last_seen_at).toISOString(), createdAt: new Date(r.created_at).toISOString(),
+        })),
       requestId,
     );
   }
   if (sessionId && request.method === "DELETE") {
-    const n = await c.delete("immich_session", { ...whose, id: sessionId });
+    const n = await endSessions(env, o.ctx, { ...whose, id: sessionId });
+    if (n) await audit(env, o.ctx, "immich.session.revoked", o.row, `Signed a device out of the Immich server “${o.row.name}”`, { actorId: asker.id, requestId, payload: { sessionId } });
     return n ? successResponse({ id: sessionId, revoked: true }, requestId) : errorResponse("not_found", "No such session", 404, requestId);
   }
   return errorResponse("unsupported", "Method not allowed", 405, requestId);
