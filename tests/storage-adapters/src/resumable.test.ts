@@ -1,4 +1,4 @@
-import { BoxAdapter, DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, WebDavAdapter, type FetchFn, type OpenUpload } from "@saas/storage-adapters";
+import { AzureBlobAdapter, BoxAdapter, DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, WebDavAdapter, type FetchFn, type OpenUpload } from "@saas/storage-adapters";
 import { sampleBytes } from "@saas/storage-adapters/conformance";
 import { fakeBox } from "./fakes/box";
 import { fakeDrive } from "./fakes/drive";
@@ -265,4 +265,21 @@ describe("WebDAV", () => {
     await expect(a.resumable.finish(u)).rejects.toMatchObject({ code: "invalid" });
     expect(dav.files.has(`PixelRoll/${KEY}`)).toBe(false);
   });
+});
+
+it("never asks a Worker to hold more than 32 MiB at once, even for the largest file a storage takes", async () => {
+  const s3 = fakeS3({ bucket: "photos", accessKeyId: "AKIAGOOD" });
+  const dav = fakeWebDav({ user: "me", pass: "p", chunks: "take", base: "/remote.php/dav/files/me" });
+  const adapters = [
+    new S3Adapter({ endpoint: "https://s3.test", bucket: "photos", region: "auto", accessKeyId: "AKIAGOOD", secretAccessKey: "secret" }, s3.fetchFn),
+    new WebDavAdapter({ url: "https://dav.test/remote.php/dav/files/me", username: "me", password: "p", rootPath: "PixelRoll" }, dav.fetchFn),
+    new DropboxAdapter({ accessToken: "t" }, fakeDropbox({ token: "t" }).fetchFn),
+    new DriveAdapter({ accessToken: "t", folderId: "ourfolder0001" }, fakeDrive({ token: "t" }).fetchFn),
+    new OneDriveAdapter({ accessToken: "t" }, fakeOneDrive({ token: "t" }).fetchFn),
+    new AzureBlobAdapter({ url: "https://acct.blob.core.windows.net", account: "acct", container: "photos", accountKey: "a2V5" } as never, async () => new Response(null, { status: 404 })),
+  ];
+  for (const a of adapters) {
+    const u = await a.resumable.open(KEY, { sizeBytes: a.resumable.maxBytes, contentType: type });
+    expect([a.provider, u.partBytes <= 32 * MIB]).toEqual([a.provider, true]);
+  }
 });

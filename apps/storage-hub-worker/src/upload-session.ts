@@ -447,7 +447,7 @@ export class UploadSession extends DurableObject<Env> {
     const ours = s.hashes && s.offset === sizeBytes ? Hashing.from(kind, s.hashes).digests() : null;
     if (!s.stored) {
       // Where the provider wants to be told, and checks it: what was announced will do.
-      s.stored = await uploads.finish(s.upload, ours?.sha1 ?? s.claimed ?? undefined);
+      s.stored = await uploads.finish(s.upload, ours ?? (s.claimed ? { sha1: s.claimed, own: null } : undefined));
       await this.save();
     }
     const o = s.stored;

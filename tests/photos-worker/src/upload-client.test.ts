@@ -16,9 +16,10 @@ afterEach(restoreGlobals);
 
 type Cut = (what: "api" | "storage", method: string, url: string) => "before" | "after" | null;
 
-async function world(cut: Cut = () => null) {
+async function world(cut: Cut = () => null, provider?: Parameters<Awaited<ReturnType<typeof photosWorld>>["connectTo"]>[0]) {
   const w = await photosWorld();
-  await w.connect();
+  const other = provider && (await w.connectTo(provider));
+  if (!provider) await w.connect();
   const sent = { api: 0, storage: 0, parts: [] as number[] };
   const lost = () => new TypeError("Failed to fetch");
   const through = async (what: "api" | "storage", url: string, init: RequestInit | undefined, go: () => Promise<Response>): Promise<Response> => {
@@ -42,7 +43,7 @@ async function world(cut: Cut = () => null) {
       const bytes = init!.body as Uint8Array;
       sent.storage += bytes.byteLength;
       sent.parts.push(Number(new URL(url).searchParams.get("partNumber")));
-      return w.s3.fetchFn(url, init);
+      return (other?.fetchFn ?? w.s3.fetchFn)(url, init);
     })) as typeof fetch;
   const source: FileSource = { name: "Holiday.mov", type: "video/quicktime", size: body.byteLength, slice: async (a, b) => body.slice(a, b) };
   const upload = (over: Partial<UploadFileOptions> = {}, src = source) => uploadFile(sdk.photoUploads, src, { orgId: ORG, libraryId: w.libraryId, fetch: storage, sleep: () => new Promise((r) => setTimeout(r, 1)), ...over });
@@ -129,4 +130,25 @@ it("gives up on a storage that never answers, and leaves the upload to go on wit
   const w = await world((what, method, url) => (what === "storage" ? "before" : what === "api" && method === "PUT" && url.includes("/content") ? "before" : null));
   await expect(w.upload()).rejects.toThrow("Failed to fetch");
   expect(await w.sdk.photoUploads.list(ORG)).toHaveLength(1);
+});
+
+describe("to each provider that is not a bucket", () => {
+  // Drive and OneDrive let the browser send; the others need PixelRoll's credential.
+  it.each([
+    ["dropbox", "pixelroll"],
+    ["box", "pixelroll"],
+    ["webdav", "pixelroll"],
+    ["pcloud", "pixelroll"],
+    ["google-drive", "direct"],
+    ["onedrive", "direct"],
+  ] as const)("%s, %s, through a network that keeps failing", async (provider, way) => {
+    let x = 4711;
+    const random = () => (x = (x * 48271) % 2147483647) / 2147483647;
+    const w = await world(() => (random() < 0.12 ? "before" : random() < 0.12 ? "after" : null), provider);
+    const via = new Set<unknown>();
+    const { asset } = await w.upload({ onProgress: (p) => p.via && via.add(p.via) });
+    expect(await w.stored(asset.id)).toBe(sha1(body));
+    expect([...via]).toEqual([way]);
+    expect(way === "direct" ? w.sent.api : w.sent.storage).toBe(0);
+  }, 60_000);
 });

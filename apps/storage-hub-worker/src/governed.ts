@@ -111,7 +111,7 @@ export function governed(a: StorageAdapter, run: <T>(work: () => Promise<T>) => 
     open: (key, opts) => run(() => r.open(key, opts)),
     append: (u, offset, part) => run(() => r.append(u, offset, part)),
     held: (u) => run(() => r.held(u)),
-    finish: (u, sha1) => run(() => r.finish(u, sha1)),
+    finish: (u, sums) => run(() => r.finish(u, sums)),
     cancel: (u) => r.cancel(u),
     ...(r.links ? { links: (u, parts) => r.links!(u, parts) } : {}),
   });

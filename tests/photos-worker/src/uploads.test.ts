@@ -224,15 +224,23 @@ describe("a check that is cut off", () => {
     const u = await w.start();
     await w.send(u, [1, 2, 3]);
     const real = globalThis.fetch;
-    globalThis.fetch = (async (url: string, i?: RequestInit) => (new Headers(i?.headers).has("range") ? new Promise<Response>(() => undefined) : real(url, i))) as typeof fetch;
+    let reading = 0;
+    globalThis.fetch = (async (url: string, i?: RequestInit) => (new Headers(i?.headers).has("range") ? (reading++, new Promise<Response>(() => undefined)) : real(url, i))) as typeof fetch;
+    const wait = async (ready: () => boolean) => {
+      while (!ready()) await new Promise((r) => setTimeout(r, 5));
+    };
     void w.complete(u).then(undefined, () => undefined);
-    await new Promise((r) => setTimeout(r, 200));
-    for (let i = 0; i < 12; i++) {
+    await wait(() => reading === 1);
+    for (let n = 2; n <= 12; n++) {
       w.uploads.restart();
       pass(21 * 60_000);
       void w.uploads.ring();
-      await new Promise((r) => setTimeout(r, 40));
+      await wait(() => reading === n);
     }
+    w.uploads.restart();
+    pass(21 * 60_000);
+    await w.uploads.ring();
+    expect(reading).toBe(12);
     expect(await w.get(u)).toMatchObject({ state: "failed", error: { code: "storage_unavailable" } });
     expect([w.files(), await w.reserved()]).toEqual([[], 0]);
   }, 60_000);
@@ -398,6 +406,29 @@ describe("a large upload, through PixelRoll", () => {
     expect(await w.reserved()).toBe(1);
   });
 
+  it("asks Box's last part again when its answer was lost, because Box wants the whole file's checksum", async () => {
+    const w = await photosWorld();
+    await w.connectTo("box");
+    const box = sampleBytes(21_000_000, 41);
+    const { upload: u } = (await w.post<StartedUpload>(`/libraries/${w.libraryId}/uploads`, file({ sizeBytes: box.byteLength, checksum: sha1(box) }))) as { upload: PhotoUpload };
+    const real = globalThis.fetch;
+    let lose = true;
+    globalThis.fetch = (async (url: string, i?: RequestInit) => {
+      const res = await real(url, i);
+      if (lose && new Headers(i?.headers).get("content-range")?.includes(`-${box.byteLength - 1}/`)) throw ((lose = false), new TypeError("connection lost"));
+      return res;
+    }) as typeof fetch;
+    const send = (at: number) => w.photos(`/uploads/${u.id}/content?offset=${at}`, { method: "PUT", body: box.subarray(at) as never });
+    expect((await send(0)).status).toBe(502);
+    const complete = () => w.photos(`/uploads/${u.id}:complete`, { method: "POST", body: "{}" });
+    const early = await complete();
+    expect(early.status).toBe(409);
+    const { error } = (await early.json()) as { error: { code: string; details: { receivedBytes: number } } };
+    expect(error.code).toBe("upload_incomplete");
+    expect((await send(error.details.receivedBytes)).status).toBe(200);
+    expect(await data<PhotoUpload>(await complete())).toMatchObject({ state: "done" });
+  }, 60_000);
+
   it("goes back to what the storage has when that is less than was thought", async () => {
     const w = await world();
     const u = await w.start();
@@ -553,10 +584,20 @@ describe("whose upload it is", () => {
     await w.send(a, [1, 2, 3]);
     const { parts } = await w.post<{ parts: { n: number; url: string }[] }>(`/uploads/${b.id}/links`, { parts: [1, 2, 3] }, "usr_admin");
     for (const { n, url } of parts) await w.s3.fetchFn(url, { method: "PUT", body: body.slice((n - 1) * PART, n * PART) });
+    // The upload that was not needed is done before its file is taken away: anyone
+    // who looks in between is told of the photo, and not of a failure.
+    const states: unknown[] = [];
+    const hub = w.env.STORAGE_HUB_WORKER as { fetch: (u: string, i?: RequestInit) => Promise<Response> };
+    const real = hub.fetch;
+    hub.fetch = async (u, i) => {
+      if (i?.method === "DELETE" && u.includes("/uploads/")) states.push(await w.control.prepare("SELECT state FROM photos_upload WHERE id = ?").bind(/ups_\w+/.exec(u)![0]).first());
+      return real(u, i);
+    };
     const [x, y] = await Promise.all([w.complete(a), w.complete(b, sha1(body), "usr_admin")]);
     const [p, q] = [await data<PhotoUpload>(x), await data<PhotoUpload>(y)];
     expect(p.asset!.id).toBe(q.asset!.id);
     expect([p.duplicate, q.duplicate].sort()).toEqual([false, true]);
+    expect(states).toEqual([{ state: "done" }]);
     expect([w.files().length, await w.used()]).toEqual([1, body.byteLength]);
   });
 

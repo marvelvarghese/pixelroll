@@ -5,8 +5,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXU0 — the spec | ✅ Shipped with PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXU1 — Direct uploads | ⚠️ Built; the checks on real accounts are the owner's (below) | this PR |
-| PXU2 — Chunked through the Worker | | |
+| PXU1 — Direct uploads | ⚠️ Built; the checks on real accounts are the owner's (below) | PXU1's PR |
+| PXU2 — Chunked through the Worker | ⚠️ Built; the check on a real Dropbox is the owner's (below) | this PR |
 | PXU3 — RUFH and upstream | | |
 | PXU4 — Side door and large video processing | | |
 
@@ -18,12 +18,14 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXU-1, on the edge.** An answer marked `no-store` is no longer kept for replay under an `Idempotency-Key`. Upload addresses would have been stored for a day.
 - **PXU-2, S3 and R2.** Files up to 312 GiB, in 16 MiB parts, larger for files over 156 GiB, each at an address signed for that part and its exact length. The suite runs on a real MinIO in CI.
 - **PXU-3, Drive and OneDrive.** One session address, sent to in order. Tested on fakes made from the providers' documentation.
-- **Until PXU2** a large file goes to a bucket, Drive or OneDrive; other connections are passed over for it.
-- **Measured** on one machine, in Cloudflare's runtime (workerd) with Chromium in front and MinIO behind: a 2 GB file from a web page straight to the bucket in 46 seconds, reading back included, and identical byte for byte.
+- **PXU-4, going on.** A browser killed in the middle of an upload, and opened again, sent the rest from its last part: checked with a real Chromium, directly to a bucket and through PixelRoll. One part is in memory at a time. When a part is refused, the storage is asked what it still has, so an upload it has forgotten ends at once and is started again by the client.
+- **PXU-5, every provider.** Dropbox, Box (from 20 MB), Azure and Nextcloud through their own upload sessions. Plain WebDAV, pCloud and small files on Box in parts under `.pixelroll/uploads/`, put together at the end, up to 2 GB. The suite runs on real MinIO, WsgiDAV and Azurite servers, and on fakes of the others.
+- **Measured** on one machine, in Cloudflare's runtime (workerd) with Chromium in front and MinIO behind: a 2 GB file from a web page straight to the bucket in 46 seconds, reading back included, and identical byte for byte. 1 GB through PixelRoll to the bucket took 50 seconds, and 1 GB to a WebDAV server 62 seconds, both identical too.
 
 ## Open for the owner
 - **PXU-2: a real R2 bucket.** Add one on stage, give it a CORS rule (`packages/upload-client/docs/runbook.md`), and send a 2 GB video from a browser. Cloudflare's documentation does not say that presigned addresses work for a part of a multipart upload; S3's does.
 - **PXU-3: 1 GB to a real OneDrive and a real Drive.** Needs the OAuth apps of PXH-4 and PXH-6. Look at `via` in the client's progress: `direct` means that the address takes a web page's bytes, `pixelroll` that it does not and the upload went the other way.
+- **PXU-5: 1 GB to a real Dropbox.** Needs the app of PXH-5. The same for Box, Nextcloud, Azure and pCloud, whose large uploads were tested on fakes or emulators only.
 
 ## Departures from the design
 - The routes are under `/photos/uploads`, not `/storage/uploads`: an upload is somebody's photo before it is a file, and photos-worker is what knows who may add to a library.
@@ -32,3 +34,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - The client's checksum can come at the end, so that a client need not read a file twice.
 - Only the first copy is made during the upload. The other copies are placement's (PXP).
 - An upload straight to the storage has a SHA-256 only when it was read back.
+- Parts are the size the provider wants (8 to 32 MiB), and up to 50 MB of them go in one request. A fixed 50 MB chunk would have to be held in memory whole.
+- Azure takes no bytes straight from a browser: an address that may write a block may also replace the whole file.
+- Plain WebDAV and pCloud have no way to go on with a half-sent file, so every byte travels three times there, and a file may have at most 2 GB: putting it together is one request that has to fit in one alarm.
+- Nextcloud forgets an upload that is idle for a day; the upload then starts again.
