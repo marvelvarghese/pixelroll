@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -87,6 +88,8 @@ func New(server *url.URL, token string, log *slog.Logger) *Client {
 	t.ForceAttemptHTTP2 = false
 	t.Protocols = new(http.Protocols)
 	t.Protocols.SetHTTP1(true)
+	// A clone offers what the original did, HTTP/2 first, and a server that has it would answer in it.
+	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}
 	return &Client{
 		Server: server, Token: token, Log: log,
 		PingEvery: 25 * time.Second, PongWithin: 20 * time.Second, BackoffMin: time.Second, BackoffMax: 5 * time.Minute,
