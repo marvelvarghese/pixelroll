@@ -7,6 +7,8 @@ spec:
   goal: "Every test of the pinned Immich release's e2e API suite is run for each change, and is a pass, an expected fail with its reason, or a fail."
   affects:
     - ".github/workflows/immich-conformance.yml"
+    - ".gitignore"
+    - "pnpm-lock.yaml"
     - "apps/immich-gateway-worker/**"
     - "tests/immich-conformance/**"
     - "tooling/immich/**"

@@ -11,6 +11,7 @@ spec:
     - "packages/contracts/**"
     - "packages/db/**"
     - "packages/photos-db/**"
+    - "packages/places/**"
     - "tests/**"
     - "specs/epics/pixelroll-immich-server/**"
     - "tasks/**"
