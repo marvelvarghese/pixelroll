@@ -172,7 +172,19 @@ const pcloud: OAuthProvider = {
   },
 };
 
-export const OAUTH_PROVIDERS: Record<string, OAuthProvider> = Object.fromEntries([googleDrive, dropbox, onedrive, box, pcloud].map((p) => [p.id, p]));
+// Not storage: a person's sign-in to choose photos in Google Photos (PXM-5), kept
+// by the same flow. The scope covers what they pick and nothing else. A client of
+// its own, so that ending this never touches a Drive connection.
+const googlePhotos: OAuthProvider = {
+  ...googleDrive,
+  id: "google-photos",
+  displayName: "Google Photos",
+  client: (env) => pair(env.GOOGLE_PHOTOS_CLIENT_ID, env.GOOGLE_PHOTOS_CLIENT_SECRET),
+  access: { pick: [`${DRIVE}photospicker.mediaitems.readonly`, "openid", "email"] },
+  required: () => [`${DRIVE}photospicker.mediaitems.readonly`],
+};
+
+export const OAUTH_PROVIDERS: Record<string, OAuthProvider> = Object.fromEntries([googleDrive, dropbox, onedrive, box, pcloud, googlePhotos].map((p) => [p.id, p]));
 
 export function oauthProvider(id: string): OAuthProvider | null {
   return Object.hasOwn(OAUTH_PROVIDERS, id) ? OAUTH_PROVIDERS[id]! : null;

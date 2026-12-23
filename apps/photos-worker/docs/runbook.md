@@ -39,6 +39,8 @@ For an Immich server: `source_unavailable` is a server that does not answer from
 
 For a Takeout: a ZIP listed as `damaged` was cut short on its way to the storage, or is a part of an export that is not a ZIP by itself; `not_takeout` has nothing of Google Photos in it. A `.tgz` export is not read: ask Google for ZIP files. A photo whose sidecar is in a ZIP that is not there comes in with the date in its file, or else in its name.
 
+Choosing from Google Photos: `provider_not_configured` until `GOOGLE_PHOTOS_CLIENT_ID` and `GOOGLE_PHOTOS_CLIENT_SECRET` are set for integrations-worker; `selection_expired` when nothing was chosen in time or Google has dropped the selection, and a new import is the way on.
+
 ## Videos wait for a thumbnail
 
 `largeVideos.waiting` in `GET …/photos/jobs` counts videos too large for PixelRoll to make a thumbnail of. They wait for a home agent and are not a fault.
