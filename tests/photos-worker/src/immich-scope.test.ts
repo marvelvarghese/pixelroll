@@ -385,7 +385,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     const bytes = { method: "PUT", body: w.photo() as never };
     for (const [p, init] of [
       [`/libraries/${anns}/uploads`, send({ filename: "x.mp4", sizeBytes: 200 * 1024 * 1024 })], [`/libraries/${anns}/assets`, { method: "POST", headers: { ...draft, "upload-length": "9999999", "content-type": "video/mp4" } }],
-      [`/uploads/${upload}/links`, send({ parts: [1] })], [`/uploads/${upload}/content?offset=0`, bytes], [`/uploads/${upload}/complete`, send({})], [`/uploads/${upload}`, { method: "DELETE" }],
+      [`/uploads/${upload}/links`, send({ parts: [1] })], [`/uploads/${upload}/content?offset=0`, bytes], [`/uploads/${upload}:complete`, send({})], [`/uploads/${upload}`, { method: "DELETE" }],
       [`/uploads/${upload}`, { method: "HEAD", headers: draft }], [`/uploads/${upload}`, { method: "PATCH", body: w.photo() as never, headers: { ...draft, "upload-offset": "0", "content-type": "application/partial-upload" } }], [`/uploads/${upload}`, { method: "DELETE", headers: draft }],
       ["/camera-folders", send({ connectionId: con, folder: "Another", libraryId: anns })], [`/camera-folders/${camera}`, { method: "DELETE" }],
     ] as [string, RequestInit][]) expect([p, init.method, (await ask(p, init, own)).status]).toEqual([p, init.method, 404]);
