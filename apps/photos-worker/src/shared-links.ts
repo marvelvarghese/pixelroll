@@ -34,6 +34,19 @@ function wire(r: SharedLinkRow, assetCount: number | null, now: number, key?: st
   };
 }
 
+/**
+ * A downloaded file says where and when it was taken, and with what, so a link
+ * that keeps those back gives no downloads. Asking for both is refused; hiding
+ * the details of a link that had downloads ends them, and the answer says so.
+ */
+function settleDownloads(chosen: Record<string, string | number | null>, was?: SharedLinkRow): string | null {
+  const details = (chosen.show_metadata ?? was?.show_metadata ?? 0) === 1;
+  if (details) return null;
+  if (chosen.allow_download === 1) return "allowDownload needs showMetadata: a file that is downloaded says where and when it was taken";
+  chosen.allow_download = 0;
+  return null;
+}
+
 /** The choices a link has, checked; a string says what is wrong with them. */
 async function choices(b: Record<string, unknown>, now: number): Promise<Record<string, string | number | null> | string> {
   const out: Record<string, string | number | null> = {};
@@ -72,7 +85,8 @@ export async function handleLinks(request: Request, env: Env, org: string, actor
   }
   const b = await bodyOf(request);
   const chosen = await choices(b, now);
-  if (typeof chosen === "string") return errorResponse("validation_failed", chosen, 400, requestId);
+  const refused = typeof chosen === "string" ? chosen : settleDownloads(chosen);
+  if (typeof chosen === "string" || refused) return errorResponse("validation_failed", refused!, 400, requestId);
   if ((b.albumId === undefined) === (b.assetIds === undefined)) return errorResponse("validation_failed", "albumId, or assetIds, and not both", 400, requestId);
   if ((await c.count("photos_shared_link", { owner_id: actorId })) >= MAX_LINKS) return errorResponse("quota_exceeded", `A person has up to ${MAX_LINKS} shared links; delete some`, 409, requestId);
 
@@ -120,6 +134,8 @@ export async function handleLink(request: Request, env: Env, org: string, linkId
     const chosen = await choices(await bodyOf(request), now);
     if (typeof chosen === "string") return errorResponse("validation_failed", chosen, 400, requestId);
     const link = (await c.first<SharedLinkRow>("photos_shared_link", mine))!;
+    const refused = settleDownloads(chosen, link);
+    if (refused) return errorResponse("validation_failed", refused, 400, requestId);
     if (chosen.allow_upload && link.kind !== "album") return errorResponse("validation_failed", "Only a link to an album takes uploads", 400, requestId);
     await c.update("photos_shared_link", mine, { ...chosen, updated_at: now });
   }
