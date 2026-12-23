@@ -31,11 +31,11 @@ export interface Safety {
   unknown?: boolean;
 }
 
-export function safetyOf(h: Pick<StorageHealth, "replicas" | "connections">, connections: StorageConnection[] | null): Safety {
+export function safetyOf(h: Pick<StorageHealth, "replicas">, connections: StorageConnection[] | null): Safety {
+  // Not counted is not none.
+  if (!h.replicas) return { lastCopy: 0, missing: 0, lost: 0, tone: "warning", unknown: true, text: "PixelRoll could not check just now whether every photo has its copies. It tries again by itself." };
   const { lastCopy, underReplicated: missing, lost } = h.replicas;
   const base = { lastCopy, missing, lost };
-  // The API answers with nothing but zeros when it could not count.
-  if (h.connections.total === 0 && connections?.length) return { ...base, tone: "warning", unknown: true, text: "PixelRoll could not count them just now. It is tried again by itself." };
   if (lost > 0) return { ...base, tone: "destructive", text: `${plural(lost, "photo has", "photos have")} no good copy that PixelRoll can reach.` };
   if (lastCopy > 0) return { ...base, tone: "destructive", text: "They have one good copy left, and should have more. PixelRoll copies them first." };
   if (missing > 0) return { ...base, tone: "warning", text: "Every photo has two copies or more, but some should have another." };

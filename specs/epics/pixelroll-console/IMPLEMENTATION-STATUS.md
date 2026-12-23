@@ -22,7 +22,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 
 ## How it was tested
 - Unit tests in `tests/web-console-next/src`, and for the Workers in `tests/{membership-worker,api-edge,policy-engine,db,config-worker}`.
-- **In a browser**, `tests/web-console-next/browser`: 55 tests on a production build of the console against the real edge, membership, photos and storage Workers on SQLite, with S3 servers in memory. They cover storage, libraries, photos, sharing, people and uploads; each list page empty, loading, failing, partly failing and without permission; and axe on every new page, light and dark, wide and at phone width, with no fault of any severity. How to run them is in `tests/web-console-next/docs/runbook.md`.
+- **In a browser**, `tests/web-console-next/browser`: 57 tests on a production build of the console against the real edge, membership, photos and storage Workers on SQLite, with S3 servers in memory. They cover storage, libraries, photos, sharing, people and uploads; each list page empty, loading, failing, partly failing and without permission; and axe on every new page, light and dark, wide and at phone width, with no fault of any severity. How to run them is in `tests/web-console-next/docs/runbook.md`.
 - **50,000 photos**, production build, headless Chromium: a frame took 17 ms in the middle and none over 50 ms while scrolling; with the processor slowed four times, 16 to 23 ms. A jump across nine years reads one page, in 0.2 to 1 second.
 - Every page was looked at in light and dark, wide and at phone width.
 
@@ -47,10 +47,10 @@ Two readers who had not written it, one for who can see and do what and one for 
 - **A bulk act that failed half way** said nothing had happened. It says what was done, and the rest stays chosen.
 - **New photos of a long month did not show** after others of it had been read.
 - **Cancelled uploads went on**, and an album that did not take its photos said so for one of them only.
-- **Numbers that could not be counted** were shown as 0. The page now says it does not know.
+- **Numbers that could not be counted** were shown as 0. The API now answers null, and the pages say that it could not be checked.
 - **Late answers** could reopen the viewer, bring back a selection, or post a comment on the next photo.
 
-Left as it is: a video or download of a shared link carries the link's key and pass in its address, because a browser cannot send them any other way there (PXA's API). Our code writes them to no log; Cloudflare's own request logs were not checked.
+The password of a shared link opened a pass that stood in the address of its videos and downloads. Now each of those has a ticket for that one file, good for minutes (PXA-7), and the pass goes in a header only. The link's own key is in those addresses still; the page sends no referrer.
 
 ## Departures from the design
 - **The photos web app is part of the console, not an app of its own.** The plan left it open. An own app would need its own address, sign-in for that address (the session belongs to one origin), entries in the edge's CORS and sign-in lists, and another deploy lane, and would share almost every component. The pages are a route group; the two that need no workspace, `/share` and `/join`, are outside it.

@@ -51,7 +51,7 @@ export function useTrashDays(orgId: string, enabled: boolean): number | null {
 export function useStorageHealth(orgId: string) {
   const { client } = useSession();
   // While copies are being made the numbers go down as one looks; and a page left open tells when that changes.
-  return usePhotosQuery(orgId, ["storage", "health"], () => client.photos.storageHealth(orgId), { poll: (h) => (h && h.repairs.waiting > 0 ? 5000 : 30_000) });
+  return usePhotosQuery(orgId, ["storage", "health"], () => client.photos.storageHealth(orgId), { poll: (h) => ((h?.repairs?.waiting ?? 0) > 0 ? 5000 : 30_000) });
 }
 export function useProviders(orgId: string) {
   const { client } = useSession();

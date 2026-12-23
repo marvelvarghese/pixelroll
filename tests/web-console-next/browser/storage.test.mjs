@@ -148,3 +148,20 @@ test("a member sees how storage is doing, and nothing to change it with", async 
   await page.getByText(/only owners and admins/).waitFor();
   assert.deepEqual(page.problems, []);
 });
+
+test("when it cannot be counted how many copies there are, no page says that all is well", async () => {
+  const page = await open(browser);
+  await page.route(`${API}/**/storage/health`, async (r) => {
+    const res = await r.fetch();
+    const j = await res.json();
+    return r.fulfill({ response: res, json: { ...j, data: { ...j.data, status: "degraded", connections: null, replicas: null, repairs: null, lastScrub: null } } });
+  });
+  for (const path of ["/storage", "/storage/health"]) {
+    await page.goto(`${AT}${path}`);
+    await page.getByText("could not check just now whether every photo has its copies").waitFor();
+    for (const id of ["last-copy", "missing", "lost"]) assert.equal(await page.getByTestId(id).innerText(), "?");
+    assert.equal(await page.getByText(/Every photo has|Nothing is waiting/).count(), 0);
+  }
+  await page.getByText("PixelRoll could not count them just now.").waitFor();
+  assert.deepEqual(page.problems, []);
+});
