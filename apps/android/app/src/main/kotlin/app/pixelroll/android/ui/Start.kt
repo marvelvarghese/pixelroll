@@ -105,21 +105,19 @@ fun SignIn(app: App) {
     fun finish() = go {
         val s = app.api.loginComplete(challenge, code.trim(), App.deviceName(app))
         val p = app.prefs
-        // The first requests need the session, and nothing is shown until they are answered.
+        // With the new session, but not kept yet: once it is, this page is gone and what it still does with it.
+        val api = Api(p.server, app.http) { s.token }
+        val orgs = api.organizations()
+        val org = orgs.find { it.slug == s.user.lastOrgSlug } ?: orgs.first()
+        val setup = api.setup(org.id)
+        val storage = api.connections(org.id).any { it.state != "removed" }
+        p.org = org.id
+        p.library = (setup.libraries.firstOrNull { it.role == "owner" && it.encryption == null } ?: setup.libraries.firstOrNull { it.role != "viewer" && it.encryption == null })?.id
+        p.hasStorage = storage
+        p.name = s.user.displayName
+        p.email = s.user.email
+        // Last: this is what being signed in is.
         p.held = Session.held(s, System.currentTimeMillis())
-        try {
-            val orgs = app.api.organizations()
-            val org = orgs.find { it.slug == s.user.lastOrgSlug } ?: orgs.first()
-            val setup = app.api.setup(org.id)
-            p.org = org.id
-            p.library = (setup.libraries.firstOrNull { it.role == "owner" && it.encryption == null } ?: setup.libraries.firstOrNull { it.role != "viewer" && it.encryption == null })?.id
-            p.hasStorage = app.api.connections(org.id).any { it.state != "removed" }
-            p.name = s.user.displayName
-            p.email = s.user.email
-        } catch (e: Exception) {
-            p.signOut()
-            throw e
-        }
     }
 
     Page(
