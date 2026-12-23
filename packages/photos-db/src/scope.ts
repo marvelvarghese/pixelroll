@@ -277,11 +277,24 @@ export class TenantScope<T extends Table> {
       .bind(this.ctx.tenantId, libraryId, bucket, Date.UTC(year, month - 1, 1), Date.UTC(year, month, 1));
   }
 
+  /**
+   * Put first in a batch, it undoes the whole batch unless such a row is there
+   * at that moment; `heldBack` tells that error from others.
+   */
+  onlyIfStatement(t: T, where: Where): D1PreparedStatement {
+    const table = this.table(t);
+    const w = whereSql(table, this.ctx, where);
+    return this.db.prepare(`SELECT json(CASE WHEN EXISTS (SELECT 1 FROM ${table} WHERE ${w.sql}) THEN '1' ELSE 'changed' END)`).bind(...w.params);
+  }
+
   /** Runs this scope's statements atomically (D1 batch); how many rows each changed. */
   async atomically(statements: D1PreparedStatement[]): Promise<number[]> {
     return (await this.db.batch(statements)).map((r) => r.meta?.changes ?? 0);
   }
 }
+
+/** Whether a batch was undone by its `onlyIfStatement`. */
+export const heldBack = (err: unknown): boolean => /malformed JSON/i.test(String(err));
 
 export type ControlScope = TenantScope<ControlTable>;
 export type IndexScope = TenantScope<IndexTable>;

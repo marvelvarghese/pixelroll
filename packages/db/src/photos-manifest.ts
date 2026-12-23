@@ -104,7 +104,7 @@ export const photosControlManifest: MigrationManifest = {
       id: "photos_control_020_shared_links",
       context: "photos",
       path: "photos-control/020_shared_links/up.sql",
-      checksum: "70d71582b6e23b469d72f7518875660f08b0445a3922dd8699f21b8dbfef61dd",
+      checksum: "ac446c7883c3c628dd9ff435488ef2112e106c6805db5dd7566fce9f4d39a532",
       description: "Shared links to an album or photos, by the hash of their key",
     },
     {

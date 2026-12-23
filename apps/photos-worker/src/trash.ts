@@ -1,4 +1,4 @@
-import { AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, indexScope, listTenantIds, newId, type IndexScope, type TenantContext } from "@saas/photos-db";
+import { aiResults, AssetQuery, bucketOf, contextForTenant, controlScope, editableAssets, editingOf, indexScope, listTenantIds, newId, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { assetViews, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
 import { albumAssetId, changes } from "./changes.js";
@@ -129,6 +129,7 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
     ...(await leaving(s, ids.in, now)),
     s.updateStatement("photos_asset_media", { motion_asset_id: ids }, { motion_asset_id: null }),
     ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_media", "photos_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
+    ...aiResults(env, ctx).forgetStatements(ids.in),
     s.deleteStatement("photos_asset", { id: ids }),
     ...recounts(s, all),
     ...assetChanges(s, all, now, "delete"),
@@ -187,17 +188,14 @@ export async function handleTrashAct(request: Request, env: Env, wait: Wait, org
 /** For work a person need not wait for; what does not finish is done by the cron. */
 export type Wait = (work: Promise<unknown>) => void;
 
-/** Libraries whose trash a person may empty. */
-const editing = (o: Opened) => [...o.viewer.libraries].filter(([, role]) => role !== "viewer").map(([id]) => id);
-
 export async function handleTrash(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
   const after = readCursor(new URL(request.url).searchParams.get("cursor"));
   if (after === "bad") return badCursor(requestId);
-  // Someone who only looks at a library does not go through its bin. The moving
+  // Of a library they only look at, only their own. The moving
   // half of a live photo is not listed: it comes and goes with its still.
-  const rows = await new AssetQuery(env, o.ctx).page<AssetRow>({ userId: actorId, libraryIds: editing(o), trashed: true, shown: true }, { order: "desc", limit: PAGE, after });
+  const rows = await new AssetQuery(env, o.ctx).page<AssetRow>({ userId: actorId, libraryIds: [...o.viewer.libraries.keys()], trashed: editingOf(o.viewer), shown: true }, { order: "desc", limit: PAGE, after });
   return pageResponse(await assetViews(o.s, rows, o.viewer), cursorAfter(rows, PAGE), requestId);
 }
 
@@ -205,8 +203,10 @@ export async function handleTrashAll(env: Env, wait: Wait, org: string, action: 
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
   const size = action === "empty" ? BATCH : 500;
-  const libraryIds = editing(o).filter((l) => action === "restore" || o.viewer.libraries.get(l) === "owner");
-  const rows = await new AssetQuery(env, o.ctx).page<AssetRow>({ userId: actorId, libraryIds, trashed: true, shown: true }, { order: "desc", limit: size });
+  const all = [...o.viewer.libraries.keys()];
+  const owned = all.filter((l) => o.viewer.libraries.get(l) === "owner");
+  const which = action === "empty" ? { libraryIds: owned, trashed: owned } : { libraryIds: all, trashed: editingOf(o.viewer) };
+  const rows = await new AssetQuery(env, o.ctx).page<AssetRow>({ userId: actorId, ...which, shown: true }, { order: "desc", limit: size });
   if (rows.length && action === "restore") await move(o, rows, false);
   if (rows.length && action === "empty") {
     await erase(env, o.ctx, o.s, rows.map((r) => r.id), requestId);

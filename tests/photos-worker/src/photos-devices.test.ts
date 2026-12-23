@@ -173,6 +173,15 @@ describe("several devices", () => {
 
     await ana.photos.setLibraryMember(ORG, w.libraryId, BEN, "editor");
     await same(w, BEN, ben);
+    // The trash is for those who may change the library: it goes, and comes, with that.
+    await ana.photoLibrary.trash(ORG, [x]);
+    for (const role of ["viewer", "editor"] as const) {
+      await ana.photos.setLibraryMember(ORG, w.libraryId, BEN, role);
+      await same(w, BEN, ben);
+      expect(ben.assets.has(x)).toBe(role === "editor");
+    }
+    await ana.photoLibrary.restore(ORG, [x]);
+    await same(w, BEN, ben);
     expect([...ben.assets.keys()].sort()).toEqual([x, z].sort());
     await ana.photos.removeLibraryMember(ORG, w.libraryId, BEN);
     await same(w, BEN, ben);

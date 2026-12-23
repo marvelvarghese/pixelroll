@@ -2,6 +2,7 @@ import { controlScope, libraryFeatures } from "@saas/photos-db";
 import { sourceUrl } from "@saas/contracts/source";
 import { authenticate, sha256Hex, startSession, userUuid, verifyPassword, type AppUser } from "./auth.js";
 import { immichError, immichJson } from "./http.js";
+import { librariesOn, serverLibraries } from "./native.js";
 import { on, type ServerRequest } from "./surface.js";
 
 // PX-19: the groups the pinned app needs to sign in and look around (immich-
@@ -51,15 +52,15 @@ on("GET", "/server/about", (r) => {
   });
 });
 
-/** What the server's libraries can do with the models connected to them (PXI-3). */
-export const aiFeatures = async (r: ServerRequest) => {
-  const control = controlScope(r.env, r.ctx);
-  const on = await control.select<{ library_id: string }>("immich_server_library", { server_id: r.server.id }, { columns: ["library_id"] });
-  return libraryFeatures(control, on.map((l) => l.library_id));
-};
+/**
+ * What the server's libraries can do with the models connected to them
+ * (PXI-3): this person's libraries, or all on the server where Immich asks
+ * without a session. Which library it is, is never said.
+ */
+export const aiFeatures = async (r: ServerRequest, u: AppUser | null) => libraryFeatures(controlScope(r.env, r.ctx), u ? await serverLibraries(r, u) : await librariesOn(r));
 
 on("GET", "/server/features", async (r) => {
-  const ai = await aiFeatures(r);
+  const ai = await aiFeatures(r, null);
   return immichJson({
     configFile: false, duplicateDetection: false, email: false, facialRecognition: ai.faces, importFaces: false, map: false,
     oauth: true, oauthAutoLaunch: false, ocr: ai.ocr, passwordLogin: true, realtimeTranscoding: false, reverseGeocoding: false,
@@ -200,8 +201,8 @@ on(
 on(
   "GET",
   "/users/me/preferences",
-  signedIn(async (r) => {
-    const people = (await aiFeatures(r)).faces;
+  signedIn(async (r, u) => {
+    const people = (await aiFeatures(r, u)).faces;
     return immichJson({
       albums: { defaultAssetOrder: "desc" },
       appriseNotifications: { albumInvite: false, albumUpdate: false, enabled: false, tag: "", urls: [], useServerConfig: true },
