@@ -286,6 +286,10 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     const upload = (await w.native<{ upload: { id: string } }>(OWNER, `/libraries/${anns}/uploads`, send({ filename: "Yonder.mp4", sizeBytes: 200 * 1024 * 1024, checksum: "b".repeat(40) }))).upload.id;
     const [{ id: con }] = (await w.control.prepare("SELECT id FROM storage_connection").all<{ id: string }>()).results as [{ id: string }];
     const camera = await make("/camera-folders", { connectionId: con, folder: "Yonder roll", libraryId: anns });
+    // An import into the other library: its folder and the names of its files.
+    const brought = "imp_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    await s.insert("photos_import", { id: brought, library_id: anns, user_id: OWNER, kind: "folder", source: JSON.stringify({ connectionId: con, folder: "Yonder box/" }), state: "done", phase: "done", credential_ref: null, created_at: 1, updated_at: 1 });
+    await s.insert("photos_import_item", { import_id: brought, ref: "1", name: "Yonder box/1.jpg", size_bytes: 1, state: "added", asset_id: b, updated_at: 1 });
     const month = day.slice(0, 7);
     const P = known[b]!;
 
@@ -294,6 +298,8 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
       TENANTS_RE: [["/tenants", send({})]], TENANT_CURRENT_RE: [["/tenants/current"]],
       UPLOADS_START_RE: "adds a file; refused below", UPLOADS_RE: [["/uploads"]], UPLOAD_RE: [[`/uploads/${upload}`]], UPLOAD_LINKS_RE: "adds a file; refused below", UPLOAD_CONTENT_RE: "adds a file; refused below", UPLOAD_COMPLETE_RE: "adds a file; refused below",
       CAMERA_FOLDERS_RE: [["/camera-folders"]], CAMERA_FOLDER_RE: "takes a folder off; refused below",
+      LIBRARY_IMPORTS_RE: "adds files; refused below", LIBRARY_CHECK_RE: "asks another server; refused below", IMPORT_SOURCES_RE: "no photos", IMPORT_CONNECT_RE: "a sign-in, no photos",
+      IMPORTS_RE: [["/imports"]], IMPORT_RE: [[`/imports/${brought}`]], IMPORT_ITEMS_RE: [[`/imports/${brought}/items`]], IMPORT_ACT_RE: "changes photos; refused below",
       ASSETS_RE: "adds a file; refused below", BUCKETS_RE: [[`/libraries/${anns}/buckets`]], BUCKET_RE: [[`/libraries/${anns}/buckets/${month}`]],
       REPLACE_RE: "changes a file; refused below", ASSET_RE: ["", "/thumbnail", "/preview", "/original"].map((x) => [`/assets/${b}${x}`]),
       LIBRARIES_RE: "makes a library; refused below", ENCRYPTION_RE: "a library's key; refused below", ENCRYPTED_STILL_RE: "adds a file; refused below", LIBRARY_RE: "changes a library; refused below", LIBRARY_MEMBERS_RE: [[`/libraries/${anns}/members`]], LIBRARY_MEMBER_RE: "changes people; refused below",
@@ -325,7 +331,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
     expect(new Set([...routes, ...ai])).toEqual(new Set(Object.keys(asks)));
 
     /** What an answer says of the other library's photos: their ids and words, or counts that only they explain. */
-    const secret = new RegExp(`Yonder|Kathmandu|"NP"|${[b, c, e, gone, P.person, P.face, upload, camera].join("|")}`);
+    const secret = new RegExp(`Yonder|Kathmandu|"NP"|${[b, c, e, gone, P.person, P.face, upload, camera, brought].join("|")}`);
     const ask = async (path: string, init: RequestInit = {}, scope?: string) => {
       const res = await w.photos(path, { ...init, actor: OWNER, headers: { ...(init.headers as Record<string, string>), ...(scope === undefined ? {} : { "x-photos-libraries": scope }) } });
       return { status: res.status, text: Buffer.from(await res.arrayBuffer()).toString("latin1") };
@@ -359,6 +365,8 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
       [`/uploads/${upload}/links`, send({ parts: [1] })], [`/uploads/${upload}/content?offset=0`, bytes], [`/uploads/${upload}/complete`, send({})], [`/uploads/${upload}`, { method: "DELETE" }],
       [`/uploads/${upload}`, { method: "HEAD", headers: draft }], [`/uploads/${upload}`, { method: "PATCH", body: w.photo() as never, headers: { ...draft, "upload-offset": "0", "content-type": "application/partial-upload" } }], [`/uploads/${upload}`, { method: "DELETE", headers: draft }],
       ["/camera-folders", send({ connectionId: con, folder: "Another", libraryId: anns })], [`/camera-folders/${camera}`, { method: "DELETE" }],
+      [`/libraries/${anns}/imports`, send({ kind: "folder", connectionId: con, folder: "Another" })], [`/libraries/${anns}/imports:check`, send({ kind: "immich", url: "https://photos.example.com", apiKey: "k".repeat(20) })],
+      ...["cancel", "resume", "undo"].map((act) => [`/imports/${brought}:${act}`, send({})]),
     ] as [string, RequestInit][]) expect([p, init.method, (await ask(p, init, own)).status]).toEqual([p, init.method, 404]);
     expect((await w.control.prepare("SELECT id, state FROM photos_upload").all()).results).toEqual([{ id: upload, state: "open" }]);
     expect((await w.control.prepare("SELECT id FROM photos_camera_folder").all()).results).toEqual([{ id: camera }]);
