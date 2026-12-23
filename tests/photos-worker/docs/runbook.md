@@ -6,6 +6,8 @@
 
 `API_URL=https://… node tests/photos-worker/stage/groups.mjs [group]` walks every group of the native photos API as the stage test user, and as a shared link's visitor. No storage is connected there, so nothing is uploaded; it leaves nothing behind. Run it after a deploy of photos-worker.
 
+`API_URL=https://… node tests/photos-worker/stage/placement.mjs [group]` does the same for storage policies, pools, repairs, scrubs and rebalances. It changes nothing. Run it after a deploy of storage-hub-worker.
+
 ## Large uploads in Cloudflare's runtime
 
 `node tests/photos-worker/e2e/uploads.mjs [--size-mb 200] [--case direct|closed|killed|worker|dav|draft|tus|camera]` runs photos-worker and storage-hub-worker in workerd, with Chromium in front and real servers behind: a file sent straight to a bucket, to a bucket closed to web pages, after the browser was killed, through PixelRoll, to WebDAV, and by two clients of the resumable-upload draft that are not ours. It checks that what is stored is the same byte for byte. It needs:
