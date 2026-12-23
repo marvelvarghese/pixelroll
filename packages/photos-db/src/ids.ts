@@ -21,7 +21,7 @@ export function ulid(now = Date.now(), random: (n: number) => Uint8Array = (n) =
   return time + rand;
 }
 
-export type IdPrefix = "ten" | "lib" | "ast" | "drv" | "rep" | "alb" | "chg" | "con" | "pol" | "plc" | "trf" | "fil" | "ims" | "iss" | "iak" | "iap" | "scr" | "prb" | "act" | "shl" | "tag" | "stk" | "fdl" | "rbl" | "bin";
+export type IdPrefix = "ten" | "lib" | "ast" | "drv" | "rep" | "alb" | "chg" | "con" | "pol" | "plc" | "trf" | "fil" | "ims" | "iss" | "iak" | "iap" | "scr" | "prb" | "act" | "shl" | "tag" | "stk" | "fdl" | "rbl" | "bin" | "aic" | "air" | "fac" | "per";
 
 export function newId(prefix: IdPrefix, now?: number): string {
   return `${prefix}_${ulid(now)}`;

@@ -10,6 +10,10 @@ export const CONTROL_TABLES = {
     "show_metadata", "uploads", "misses", "refuse_until", "expires_at", "created_at", "updated_at",
   ],
   photos_shared_link_asset: ["link_id", "tenant_id", "asset_id"],
+  photos_ai_connection: [
+    "id", "tenant_id", "provider", "integration_ref", "label", "endpoint", "models", "tasks", "call_cap", "state", "created_by",
+    "created_at", "updated_at",
+  ],
   storage_connection: [
     "id", "tenant_id", "provider", "integration_ref", "label", "root_path", "mode", "role", "cap_bytes", "priority",
     "failure_domain", "tier", "health_score", "breaker", "quota_used", "quota_total", "quota_read_at", "state",
@@ -70,6 +74,11 @@ export const INDEX_TABLES = {
   photos_copy_move: ["replica_id", "tenant_id", "asset_id", "connection_id", "to_connection_id", "rebalance_id", "size_bytes", "created_at"],
   photos_trash_file: ["id", "tenant_id", "connection_id", "path", "name", "size_bytes", "provider_checksum", "state", "deleted_at", "locked_until", "attempts", "error", "not_before"],
   photos_repair: ["asset_id", "tenant_id", "library_id", "risk", "held", "missing", "reason", "attempts", "not_before", "updated_at"],
+  photos_ai_job: [
+    "tenant_id", "library_id", "asset_id", "task", "state", "priority", "attempts", "not_before", "error", "model_id",
+    "created_at", "updated_at",
+  ],
+  photos_ai_result: ["seq", "id", "tenant_id", "library_id", "asset_id", "task", "model_id", "connection_id", "body", "tags", "created_at"],
   photos_album: ["id", "tenant_id", "owner_id", "name", "description", "cover_asset_id", "shared", "created_at", "updated_at"],
   photos_album_asset: ["tenant_id", "album_id", "asset_id", "added_by", "added_at"],
   photos_album_member: ["tenant_id", "album_id", "user_id", "role", "added_by", "added_at"],

@@ -1,4 +1,5 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
+import { enqueueAi } from "./ai/enqueue.js";
 import { readMetadata, type MediaMetadata } from "@saas/media";
 import { bucketOf, contextForTenant, indexScope, newId, replicaChecksumKind, type IndexScope } from "@saas/photos-db";
 import { editsOf, overlay, placing, withEdits } from "./edits.js";
@@ -16,6 +17,7 @@ import { fileDeletes } from "./trash.js";
 //   stills   → a thumbnail and a preview, or an icon and why
 //   clip     → for a short video a browser may not play, a preview it can
 //   commit   → metadata, derivative and replica rows, bucket counts, the change
+//   ai       → queues AI tasks, if the library opted in (ai/enqueue.ts)
 //   pair     → a Live Photo's still and video become one item
 // Each step is durable: a retry resumes after the last finished one, and any
 // step may run twice. Made files are written to `.photos/<asset>/` on every
@@ -259,6 +261,8 @@ export class AssetPipeline extends WorkflowEntrypoint<Env, PipelineParams> {
       const clip = about && loaded.asset.mime.startsWith("video/") && needsClip(loaded.asset.size_bytes, about) ? await step.do("clip", RETRY, () => clipStep(this.env, p, loaded, about, requestId)).catch(() => null) : null;
       const committed = await step.do("commit", RETRY, () => commitStep(this.env, p, loaded, meta, stills, clip));
       if (!committed) return { assetId: p.assetId, skipped: true };
+      // The photo is done; trouble here must not say otherwise.
+      await step.do("ai", () => enqueueAi(this.env, p.tenantId, p.assetId)).catch(() => []);
       if (meta?.contentId) await step.do("pair", RETRY, async () => pairLivePhoto(await scopeFor(this.env, p.tenantId), p.assetId));
       return { assetId: p.assetId, ...committed };
     } catch (err) {
