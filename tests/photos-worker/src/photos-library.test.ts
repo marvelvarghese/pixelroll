@@ -181,6 +181,16 @@ describe("changing photos", () => {
     for (const bad of [{ takenAt: "2001-07-04" }, { takenAt: "2001-07-04T18:30:00" }, { takenAt: "9999-01-01T00:00:00Z" }, { place: { lat: 91, lon: 0 } }, { rating: 6 }, { visibility: "hidden" }, {}]) expect(await w.code("/assets:update", "POST", { assetIds: [a], ...bad })).toEqual([400, "validation_failed"]);
   });
 
+  it("keeps what a person changed when a file's picture cannot be made", async () => {
+    const w = await world();
+    w.trouble.images = new Error("down");
+    const a = await w.addPhoto({ at: "2023:05:01 10:00:00" });
+    await w.update([a], { takenAt: "2001-07-04T18:30:00+05:45", place: KATHMANDU });
+    expect(await w.run()).toHaveLength(1);
+    expect(await w.detail(a)).toMatchObject({ takenAt: "2001-07-04T12:45:00.000Z", thumbnail: "icon", details: { make: "Canon", place: { city: "Kathmandu" } } });
+    expect(await w.months()).toEqual({ "2001-07": 1 });
+  });
+
   it("archives and locks: out of the timeline, and locked for its owner alone", async () => {
     const w = await world();
     const [a, b, c] = [await w.addPhoto(), await w.addPhoto(), await w.addPhoto()];
