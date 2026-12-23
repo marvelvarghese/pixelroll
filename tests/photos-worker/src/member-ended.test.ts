@@ -30,6 +30,11 @@ async function world() {
   const album = await on<PhotoAlbum>(ANA, "POST", "/albums", { name: "Ana's", assetIds: [anas] });
   for (const p of [BEN, CY]) await on(ANA, "PUT", `/albums/${album.id}/members/${p}`, { role: "editor" });
   for (const p of [BEN, CY]) await on(ANA, "PUT", `/libraries/${w.libraryId}/members/${p}`, { role: "editor" });
+  const bensAlbum = await on<PhotoAlbum>(BEN, "POST", "/albums", { name: "Ben's", assetIds: [bens] });
+  await on(BEN, "PUT", `/albums/${bensAlbum.id}/members/${CY}`, { role: "editor" });
+  await on(CY, "POST", `/albums/${bensAlbum.id}/activities`, { kind: "comment", text: "Nice" });
+  await on(BEN, "PUT", `/libraries/${benLib}/members/${CY}`, { role: "viewer" });
+  const sharing = async (usr: string) => ((await (await route(new Request(`https://p/v1/internal/organizations/${ORG}/members/${usr}/sharing`, { headers: { "x-internal-actor": "membership-worker" } }), w.env as never)).json()) as { data: unknown }).data;
   const visit = async (l: SharedLink) => (await route(new Request(`https://p/v1/public/photos/shares/${l.key}`), w.env as never)).status;
   const ended = (usr: string, headers: Record<string, string> = { "x-internal-actor": "membership-worker" }, org = ORG, method = "POST") => route(new Request(`https://p/v1/internal/organizations/${org}/members/${usr}:ended`, { method, headers }), w.env as never);
   const real = w.env.MEMBERSHIP_WORKER as Fetcher;
@@ -43,7 +48,7 @@ async function world() {
     const p = await on<PhotoPartners>(who, "GET", "/partners");
     return [p.sharedWith.map((x) => x.userId).sort(), p.sharedBy.map((x) => x.userId).sort()];
   };
-  return { ...w, on, library, benLib: benLib!, anas, bens, link, anasLink, album, visit, ended, without, down, partners };
+  return { ...w, on, library, benLib: benLib!, anas, bens, link, anasLink, album, bensAlbum, sharing, visit, ended, without, down, partners };
 }
 
 describe("a person who leaves the workspace", () => {
@@ -52,9 +57,15 @@ describe("a person who leaves the workspace", () => {
     expect((await w.photos(`/assets/${w.bens}`)).status).toBe(200);
     expect([await w.visit(w.link), await w.visit(w.anasLink)]).toEqual([200, 200]);
     const since = (await w.json<PhotoChanges>("/changes?since=now")).cursor;
+    // What the page says before.
+    expect(await w.sharing(BEN)).toEqual({ links: 1, partners: 2, ownAlbums: 1, libraries: [{ id: w.benLib, name: expect.any(String), people: [CY] }] });
     w.without(BEN);
     const res = await w.ended(BEN);
-    expect([res.status, ((await res.json()) as { data: unknown }).data]).toEqual([200, { links: 1, partners: 2, albums: 1, libraries: 1 }]);
+    expect([res.status, ((await res.json()) as { data: unknown }).data]).toEqual([200, { links: 1, partners: 2, albums: 1, libraries: 1, ownAlbums: 1 }]);
+    expect(await w.sharing(BEN)).toEqual({ links: 0, partners: 0, ownAlbums: 0, libraries: [{ id: w.benLib, name: expect.any(String), people: [CY] }] });
+    // His album is his alone; his library is still open to who was in it.
+    expect(await errorCode(await w.photos(`/albums/${w.bensAlbum.id}`, { actor: CY }))).toEqual([404, "not_found"]);
+    expect((await w.photos(`/assets/${w.bens}`, { actor: CY })).status).toBe(200);
 
     // At once, though "still a member" is remembered for a minute.
     expect([await w.visit(w.link), await w.visit(w.anasLink)]).toEqual([404, 200]);
@@ -67,11 +78,14 @@ describe("a person who leaves the workspace", () => {
     expect((await w.json<PhotoChanges>(`/changes?since=${since}`)).changes).toContainEqual(expect.objectContaining({ kind: "partner", op: "delete", sharerId: BEN, sharedWithId: ANA }));
 
     // Again does no harm; and back in the workspace he has his own, and nothing else.
-    expect(((await (await w.ended(BEN)).json()) as { data: unknown }).data).toEqual({ links: 0, partners: 0, albums: 0, libraries: 0 });
+    expect(((await (await w.ended(BEN)).json()) as { data: unknown }).data).toEqual({ links: 0, partners: 0, albums: 0, libraries: 0, ownAlbums: 0 });
     w.without();
     expect(await w.library(BEN)).toEqual([w.benLib]);
     expect((await w.on<PhotoAsset[]>(BEN, "POST", "/search", {})).map((a) => a.id)).toEqual([w.bens]);
-    expect([await w.partners(BEN), await w.on(BEN, "GET", "/albums"), await w.on(BEN, "GET", "/shared-links")]).toEqual([[[], []], [], []]);
+    expect([await w.partners(BEN), await w.on(BEN, "GET", "/shared-links")]).toEqual([[[], []], []]);
+    // His album is there with its photo and its comment, shared with nobody.
+    expect(await w.on(BEN, "GET", "/albums")).toEqual([expect.objectContaining({ id: w.bensAlbum.id, shared: false, assetCount: 1 })]);
+    expect(await w.on(BEN, "GET", `/albums/${w.bensAlbum.id}/activities`)).toHaveLength(1);
     expect(await errorCode(await w.photos(`/assets/${w.anas}`, { actor: BEN }))).toEqual([404, "asset_not_found"]);
     expect(await w.visit(w.link)).toBe(404);
   });
@@ -91,6 +105,7 @@ describe("a person who leaves the workspace", () => {
     const w = await world();
     for (const h of [{}, { "x-internal-actor": "api-edge" }, { "x-actor-subject-id": ANA, "x-actor-subject-type": "user" }, { "x-internal-actor": "membership-worker", "x-actor-subject-id": ANA }] as Record<string, string>[]) {
       expect(await errorCode(await w.ended(BEN, h))).toEqual([404, "not_found"]);
+      expect(await errorCode(await route(new Request(`https://p/v1/internal/organizations/${ORG}/members/${BEN}/sharing`, { headers: h }), w.env as never))).toEqual([404, "not_found"]);
     }
     expect((await w.ended(BEN, undefined, ORG, "GET")).status).toBe(405);
     expect((await w.ended("nobody")).status).toBe(404);
@@ -100,6 +115,15 @@ describe("a person who leaves the workspace", () => {
     expect((await w.ended(BEN, undefined, OTHER_ORG)).status).toBe(200);
     expect(await w.visit(w.link)).toBe(200);
     expect(await w.partners(ANA)).toEqual([[CY], [BEN]]);
+  });
+
+  it("is found by the nightly check when only an album of theirs is shared", async () => {
+    const w = await world();
+    await w.ended(BEN);
+    await w.on(BEN, "PUT", `/albums/${w.bensAlbum.id}/members/${CY}`, { role: "viewer" });
+    w.without(BEN);
+    expect(await sweepMembers(w.env as never)).toBe(1);
+    expect((await w.photos(`/albums/${w.bensAlbum.id}`, { actor: CY })).status).toBe(404);
   });
 
   it("is found by the nightly check if the report was lost; no answer from membership ends nothing", async () => {

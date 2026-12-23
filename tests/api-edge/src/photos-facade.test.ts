@@ -187,6 +187,24 @@ describe("the storage hub's internal routes", () => {
   });
 });
 
+describe("photos-worker's internal routes", () => {
+  it("are not reached from outside, by their path, a way round it, or a header", async () => {
+    const internal = `internal/organizations/org_${"0".repeat(32)}/members/usr_1`;
+    for (const end of [":ended", "/sharing"]) {
+      for (const p of [`/v1/${internal}${end}`, `/v1/organizations/org_1/photos/../../../${internal}${end}`, `/v1/organizations/org_1/photos/%2e%2e/%2e%2e/%2e%2e/${internal}${end}`, `/v1/public/photos/shares/../../../${internal}${end}`]) {
+        const { pathname } = new URL(p, "https://edge.test");
+        expect([p, isPhotosRoute(pathname), isShareRoute(pathname)]).toEqual([p, false, false]);
+      }
+    }
+    const { fetcher, calls } = createFakeFetcher();
+    const r = req("/v1/organizations/org_1/photos/tenants/current", "GET");
+    r.headers.set("x-internal-actor", "membership-worker");
+    await handlePhotosRoute(r, createEnv({ PHOTOS_WORKER: fetcher }) as never, "req_1", new URL(r.url).pathname);
+    expect(calls).toHaveLength(1);
+    expect(new Headers(calls[0]!.init.headers).get("x-internal-actor")).toBeNull();
+  });
+});
+
 describe("a shared link's visitor", () => {
   const visitor = (rest: string, init: RequestInit = {}) => new Request(`https://edge.test/v1/public/photos/shares/${"k".repeat(43)}${rest}`, init);
 
