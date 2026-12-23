@@ -59,6 +59,7 @@ export type RouteFamily =
   | "notifications"
   | "integrations"
   | "photos"
+  | "share"
   | "storage";
 
 interface BucketLimits {
@@ -87,6 +88,12 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   photos: {
     identity: { limit: 600, windowSec: 60 },
     org: { limit: 3000, windowSec: 60 },
+  },
+  // A shared link's visitors, by address: a page is a screen of thumbnails.
+  // Wrong passwords are counted per link as well, in photos-worker.
+  share: {
+    identity: { limit: 300, windowSec: 60 },
+    org: { limit: 300, windowSec: 60 },
   },
   storage: {
     identity: { limit: 60, windowSec: 60 },
@@ -568,7 +575,8 @@ async function deriveIdentityKey(
   request: Request,
   routeFamily: RouteFamily,
 ): Promise<string> {
-  const auth = request.headers.get("authorization");
+  // Nobody checks a visitor's token, so a new made-up one must not be a new bucket.
+  const auth = routeFamily === "share" ? null : request.headers.get("authorization");
   if (auth && auth.startsWith("Bearer ")) {
     const token = auth.slice("Bearer ".length).trim();
     if (token.length > 0) {

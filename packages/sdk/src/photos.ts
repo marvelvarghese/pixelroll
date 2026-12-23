@@ -2,6 +2,7 @@ import type {
   ConnectionProbe,
   ConnectionProbeReport,
   InspectedFile,
+  LibraryMember,
   PhotoAsset,
   PhotoAssetDetail,
   PhotosHealth,
@@ -51,6 +52,25 @@ export interface UploadMeta {
   /** For a live photo's still: the asset id of its video, uploaded just before. */
   liveVideoId?: string;
 }
+
+/** Whose photos, and which: this person's libraries unless it says otherwise. */
+export interface TimelineFilter {
+  libraryId?: string;
+  /** Partners' photos too, those this person wants in their timeline. */
+  partners?: boolean;
+  /** One partner's timeline, and nothing else. */
+  ownerId?: string;
+  visibility?: "timeline" | "archive" | "locked";
+  favourite?: boolean;
+}
+
+const timelineQuery = (f: TimelineFilter): Record<string, string | undefined> => ({
+  library: f.libraryId,
+  partners: f.partners ? "true" : undefined,
+  owner: f.ownerId,
+  visibility: f.visibility,
+  favourite: f.favourite === undefined ? undefined : String(f.favourite),
+});
 
 /**
  * Photos and storage client (design §2.1, §2.2).
@@ -130,6 +150,30 @@ export class PhotosClient {
     if (filename) headers["x-pixelroll-filename"] = encodeURIComponent(filename);
     const res = await this.transport.raw("POST", `${this.org(orgId)}/photos/assets:inspect`, { body: file, headers });
     return ((await res.json()) as { data: InspectedFile }).data;
+  }
+
+  /** GET …/photos/timeline/buckets: this person's months, across their libraries. */
+  timeline(orgId: string, filter: TimelineFilter = {}, opts: RequestOptions = {}): Promise<TimelineBucket[]> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/timeline/buckets`, query: timelineQuery(filter) }, opts);
+  }
+
+  /** GET …/photos/timeline/buckets/:YYYY-MM, a page of assets. */
+  timelineBucket(orgId: string, bucket: string, filter: TimelineFilter = {}, cursor?: string, opts: RequestOptions = {}) {
+    return this.transport.requestWithEnvelope<PhotoAsset[]>({ method: "GET", path: `${this.org(orgId)}/photos/timeline/buckets/${bucket}`, query: { ...timelineQuery(filter), cursor } }, opts);
+  }
+
+  /** GET …/photos/libraries/:lib/members */
+  libraryMembers(orgId: string, libraryId: string, opts: RequestOptions = {}): Promise<LibraryMember[]> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/members` }, opts);
+  }
+
+  /** Lets someone in the workspace see all of a library, or add to it too. */
+  setLibraryMember(orgId: string, libraryId: string, userId: string, role: "editor" | "viewer", opts: RequestOptions = {}): Promise<LibraryMember> {
+    return this.transport.request({ method: "PUT", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/members/${encodeURIComponent(userId)}`, body: { role } }, opts);
+  }
+
+  removeLibraryMember(orgId: string, libraryId: string, userId: string, opts: RequestOptions = {}): Promise<{ userId: string; removed: true }> {
+    return this.transport.request({ method: "DELETE", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/members/${encodeURIComponent(userId)}` }, opts);
   }
 
   /** An asset's thumbnail, preview or original; a video to play; or a live photo's video. */

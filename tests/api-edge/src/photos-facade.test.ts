@@ -1,4 +1,4 @@
-import { isPhotosRoute, handlePhotosRoute } from "@api-edge/photos-facade";
+import { handlePhotosRoute, handleShareRoute, isPhotosRoute, isShareRoute } from "@api-edge/photos-facade";
 
 interface FetchCall {
   url: string;
@@ -168,5 +168,35 @@ describe("photos files through the edge", () => {
     const res = await handlePhotosRoute(r, createEnv({ PHOTOS_WORKER: fetcher }) as never, "req_1", new URL(r.url).pathname);
     expect(new Headers(calls[0]!.init.headers).get("range")).toBe("bytes=4-7");
     expect([res.status, res.headers.get("content-range")]).toEqual([206, "bytes 4-7/100"]);
+  });
+});
+
+describe("a shared link's visitor", () => {
+  const visitor = (rest: string, init: RequestInit = {}) => new Request(`https://edge.test/v1/public/photos/shares/${"k".repeat(43)}${rest}`, init);
+
+  it("needs no session, and cannot say who they are", async () => {
+    const { fetcher, calls } = createFakeFetcher();
+    const r = visitor("/assets?cursor=1", { headers: { authorization: "Bearer whatever", cookie: "s=1", "x-actor-subject-id": "usr_evil", "x-internal-actor": "photos-worker", "x-share-pass": "p" } });
+    const res = await handleShareRoute(r, createEnv({ PHOTOS_WORKER: fetcher, IDENTITY_WORKER: createThrowingFetcher() }) as never, "req_1", new URL(r.url).pathname);
+    expect(res.status).toBe(200);
+    expect(calls[0]!.url).toBe(`https://photos.internal/v1/public/photos/shares/${"k".repeat(43)}/assets?cursor=1`);
+    expect([...new Headers(calls[0]!.init.headers).keys()].sort()).toEqual(["x-request-id", "x-share-pass"]);
+  });
+
+  it("is limited by address, whatever token they make up", async () => {
+    const env = createEnv() as never;
+    const ask = (n: number, ip: string) => handleShareRoute(visitor("", { headers: { authorization: `Bearer made-up-${n}`, "CF-Connecting-IP": ip } }), env, "req_1", "/v1/public/photos/shares/x");
+    const statuses: number[] = [];
+    for (let i = 0; i < 310; i++) statuses.push((await ask(i, "203.0.113.9")).status);
+    expect(statuses.filter((s) => s === 429).length).toBeGreaterThan(0);
+    expect((await ask(1, "203.0.113.10")).status).toBe(200);
+  });
+
+  it("reaches nothing else, and changes nothing with PUT or DELETE", async () => {
+    expect(isShareRoute("/v1/public/photos/shares/abc/assets")).toBe(true);
+    for (const p of ["/v1/public/photos/shares", "/v1/public/photos/jobs", "/v1/organizations/org_1/photos/albums"]) expect(isShareRoute(p)).toBe(false);
+    expect(isPhotosRoute("/v1/public/photos/shares/abc")).toBe(false);
+    const r = visitor("", { method: "DELETE" });
+    expect((await handleShareRoute(r, createEnv() as never, "req_1", new URL(r.url).pathname)).status).toBe(405);
   });
 });
