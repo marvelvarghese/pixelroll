@@ -43,12 +43,28 @@ export function JoinPage() {
   );
 }
 
-function NoInvitation() {
+/** Out of here, without the invitation: signing in later does not lead back to it. It stays good until it is used or over. */
+function useDrop() {
   const router = useRouter();
+  return () => {
+    keepInvitation(null);
+    router.push("/");
+  };
+}
+function NotNow({ disabled = false }: { disabled?: boolean }) {
+  return (
+    <Button type="button" variant="ghost" className="h-11 w-full" disabled={disabled} onClick={useDrop()}>
+      Not now
+    </Button>
+  );
+}
+
+function NoInvitation() {
+  const drop = useDrop();
   return (
     <>
       <h1 className="sr-only">Invitation</h1>
-      <EmptyState icon={Link2Off} title="This invitation does not work" description="It may have been used, cancelled, or be more than 7 days old, or it was made for another e-mail address. Ask whoever sent it for a new one." primaryAction={{ label: "Go to PixelRoll", onClick: () => router.push("/") }} />
+      <EmptyState icon={Link2Off} title="This invitation does not work" description="It may have been used, cancelled, or be more than 7 days old, or it was made for another e-mail address. Ask whoever sent it for a new one." primaryAction={{ label: "Go to PixelRoll", onClick: drop }} />
     </>
   );
 }
@@ -64,6 +80,7 @@ function SignInFirst() {
         <Button className="h-11 w-full" onClick={() => router.push("/login")}>
           Sign in or sign up
         </Button>
+        <NotNow />
       </CardContent>
     </Card>
   );
@@ -177,6 +194,7 @@ function Invited({ invitation }: { invitation: Invitation }) {
             <Button type="submit" className="h-11 w-full" loading={busy} disabled={nameless && !name.trim()}>
               Join
             </Button>
+            <NotNow disabled={busy} />
           </form>
         )}
         <p className="text-center text-xs text-muted-foreground">

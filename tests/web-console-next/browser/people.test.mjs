@@ -30,6 +30,9 @@ async function signIn(page, email) {
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
+/** Invitations that wait in the tab. */
+const kept = (page) => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.endsWith(".invitation")));
+
 test("somebody without an account opens the link, signs up, joins, and can go between two workspaces", async () => {
   const page = await open(browser);
   await page.goto(`${AT}/people`);
@@ -92,6 +95,38 @@ test("a link for one address does not work for another, and a cancelled one for 
   await guest.getByLabel("Your name").fill("Noor");
   await guest.getByRole("button", { name: "Join", exact: true }).click();
   await guest.getByText("This invitation does not work").waitFor();
+  // Left behind, it does not lead whoever signs in next in this tab back to it.
+  await guest.getByRole("button", { name: "Go to PixelRoll" }).click();
+  await guest.waitForURL(/\/orgs\//);
+  assert.deepEqual(await kept(guest), []);
+});
+
+test("saying not now leaves the invitation as good as it was", async () => {
+  const page = await open(browser);
+  await page.goto(`${AT}/people`);
+  const link = await invite(page);
+  for (const who of [null, "usr_viewer"]) {
+    const guest = await open(browser, { who });
+    await guest.goto(link);
+    // One who is in already has nothing to say no to.
+    if (who) {
+      await guest.getByText("in Menon family already").waitFor();
+      assert.equal(await guest.getByRole("button", { name: "Not now" }).count(), 0);
+      continue;
+    }
+    await guest.getByRole("button", { name: "Not now" }).click();
+    await guest.waitForURL((u) => u.pathname !== "/join");
+    assert.deepEqual(await kept(guest), []);
+    await guest.goto(link);
+    await guest.getByRole("button", { name: "Sign in or sign up" }).click();
+    await signIn(guest, "later@example.com");
+    await guest.getByRole("button", { name: "Not now" }).click();
+    await guest.waitForURL(/\/orgs\//);
+    assert.deepEqual(await kept(guest), []);
+    await guest.goto(link);
+    await guest.getByRole("button", { name: "Join", exact: true }).waitFor();
+  }
+  assert.ok((await api("/invitations")).data.invitations.some((i) => i.status === "pending"));
 });
 
 test("a member sees who is here but manages nobody; an admin cannot make an owner", async () => {

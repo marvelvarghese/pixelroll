@@ -22,7 +22,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 
 ## How it was tested
 - Unit tests in `tests/web-console-next/src`, and for the Workers in `tests/{membership-worker,api-edge,policy-engine,db,config-worker}`.
-- **In a browser**, `tests/web-console-next/browser`: 54 tests on a production build of the console against the real edge, membership, photos and storage Workers on SQLite, with S3 servers in memory. They cover storage, libraries, photos, sharing, people and uploads; each list page empty, loading, failing, partly failing and without permission; and axe on every new page, light and dark, wide and at phone width, with no fault of any severity. How to run them is in `tests/web-console-next/docs/runbook.md`.
+- **In a browser**, `tests/web-console-next/browser`: 55 tests on a production build of the console against the real edge, membership, photos and storage Workers on SQLite, with S3 servers in memory. They cover storage, libraries, photos, sharing, people and uploads; each list page empty, loading, failing, partly failing and without permission; and axe on every new page, light and dark, wide and at phone width, with no fault of any severity. How to run them is in `tests/web-console-next/docs/runbook.md`.
 - **50,000 photos**, production build, headless Chromium: a frame took 17 ms in the middle and none over 50 ms while scrolling; with the processor slowed four times, 16 to 23 ms. A jump across nine years reads one page, in 0.2 to 1 second.
 - Every page was looked at in light and dark, wide and at phone width.
 
@@ -55,7 +55,7 @@ Left as it is: a video or download of a shared link carries the link's key and p
 ## Departures from the design
 - **The photos web app is part of the console, not an app of its own.** The plan left it open. An own app would need its own address, sign-in for that address (the session belongs to one origin), entries in the edge's CORS and sign-in lists, and another deploy lane, and would share almost every component. The pages are a route group; the two that need no workspace, `/share` and `/join`, are outside it.
 - **People and invitations are new (PXC-12).** The owner asked for families and groups. The Solo profile stays on: only the routes for members and invitations opened, and projects, metering, API keys, webhooks and integrations still answer 404. `specs/profiles/solo-m0.md` has the details.
-- **The Free plan lets in six people, not five.** The owner decided. Migration `260_billing_free_six_people` changes workspaces that have the plan already; overrides, other plans and other numbers stay.
+- **The Free plan lets in six people, not five.** The owner decided. Migration `260_billing_free_six_people` changes workspaces that have the plan already; overrides, other plans and other numbers stay. A workspace made after the migration ran and before the new billing Worker is live gets five; look for one after the deploy.
 - **No email is sent for an invitation.** Whoever invites passes the link on. The answer that makes it has the secret once, only under the Solo profile, and is not stored anywhere.
 - **A place is a name in a list, not a dot on a map.** A map would send where people's private photos were taken to whoever serves its tiles.
 - **The grid is square.** The height of the whole timeline then follows from the number of photos in each month, so it is right before a photo has loaded and the scroll bar does not jump.
