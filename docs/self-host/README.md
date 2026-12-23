@@ -119,6 +119,7 @@ deploy; the Worker that needs it says so when it is missing.
 | `DROPBOX_CLIENT_ID`, `DROPBOX_CLIENT_SECRET` | integrations | Connecting Dropbox as photo storage: an app with App folder access. |
 | `DROPBOX_FULL_CLIENT_ID`, `DROPBOX_FULL_CLIENT_SECRET` | integrations | Optional: a second Dropbox app with Full Dropbox access, for reading photos already there. |
 | `ONEDRIVE_CLIENT_ID`, `ONEDRIVE_CLIENT_SECRET` | integrations | Connecting OneDrive (personal, work or school) as photo storage. |
+| `BOX_CLIENT_ID`, `BOX_CLIENT_SECRET` | integrations | Connecting Box as photo storage. |
 | `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` | billing | Paid plans through Polar; leave unset for a free instance. |
 | `GITHUB_APP_*` | integrations | The GitHub App integration; not used by the photos product. |
 
@@ -162,11 +163,13 @@ the OAuth consent screen, and create a "Web application" client.
 **GitHub (sign-in).** Create an OAuth app; its callback URL is
 `https://pixelroll-api-edge-<env>.<subdomain>.workers.dev/v1/auth/oauth/github/callback`.
 
-**Dropbox and Microsoft (OneDrive).** Not supported yet: the storage hub
-connects S3-compatible buckets and Google Drive today. When they land, they
-will follow the same pattern (your app in each provider's console, its
-redirect URI on your API edge, its id and secret as workspace secrets), and
-each provider's developer terms apply to your instance.
+**Dropbox, OneDrive and Box.** Each needs an app of your own in the
+provider's console, with the redirect URI
+`https://pixelroll-api-edge-<env>.<subdomain>.workers.dev/ingress/<provider>/callback`
+(`dropbox`, `onedrive` or `box`) and its id and secret as workspace secrets
+(the table above). What to choose in each console is in the storage hub's
+`specs/epics/pixelroll-storage-hub/IMPLEMENTATION-STATUS.md`, under "Open for
+the owner". Each provider's developer terms apply to your instance.
 
 **S3-compatible storage (R2, B2, MinIO, AWS).** No client to register: a
 user adds a bucket's endpoint and keys on the console's Storage page, and

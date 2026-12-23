@@ -1,5 +1,5 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
-import { bucketOf, contextForTenant, indexScope, newId, type IndexScope } from "@saas/photos-db";
+import { bucketOf, contextForTenant, indexScope, newId, type IndexScope, replicaChecksumKind } from "@saas/photos-db";
 import type { Env } from "./env.js";
 import { EXIF_SCAN_BYTES, readExif, takenAtMs, type Exif } from "./exif.js";
 import { putObject, readFirst } from "./storage-client.js";
@@ -119,7 +119,7 @@ export async function commitStep(env: Env, p: PipelineParams, loaded: Loaded, d:
           connection_id: c.connectionId,
           path: c.path,
           provider_checksum: c.providerChecksum,
-          checksum_kind: c.checksumKind,
+          checksum_kind: replicaChecksumKind(c.checksumKind),
           size_bytes: f.sizeBytes,
           state: "ok",
           verified_at: now,

@@ -1,4 +1,4 @@
-import { DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, WebDavAdapter, type StorageAdapter } from "@saas/storage-adapters";
+import { BoxAdapter, DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, WebDavAdapter, type StorageAdapter } from "@saas/storage-adapters";
 
 // The custody client: storage-hub stores and mints credentials through
 // integrations-worker's internal routes (PX-12) and never keeps a secret.
@@ -6,7 +6,7 @@ import { DriveAdapter, DropboxAdapter, OneDriveAdapter, S3Adapter, WebDavAdapter
 export type Minted =
   | { kind: "s3"; provider: "s3-compatible"; facts?: Record<string, unknown>; endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string }
   | { kind: "basic"; provider: "webdav"; facts?: Record<string, unknown>; url: string; username: string; password: string }
-  | { kind: "oauth"; provider: "google-drive" | "dropbox" | "onedrive"; accessToken: string; expiresIn: number; facts: { accountEmail?: string; access?: "app" | "full" } };
+  | { kind: "oauth"; provider: "google-drive" | "dropbox" | "onedrive" | "box"; accessToken: string; expiresIn: number; facts: { accountEmail?: string; access?: "app" | "full" } };
 
 export class CustodyError extends Error {
   constructor(
@@ -49,10 +49,13 @@ export function startOAuth(integrations: Fetcher | undefined, provider: string, 
   return call<{ url: string }>(integrations, `/v1/internal/storage-oauth/${provider}/start`, { orgId, actorId, ...opts }, requestId);
 }
 
-/** The adapter for a stored connection. Drive keeps its folder's id where the others keep a path. */
+/** Providers that know PixelRoll's folder by an id, kept where the others keep a path. */
+export const FOLDER_BY_ID = new Set(["google-drive", "box"]);
+
+/** The adapter for a stored connection. */
 export function adapterForRow(minted: Minted, row: { id: string; provider: string; root_path: string }): StorageAdapter {
-  const drive = row.provider === "google-drive";
-  return adapterFrom(minted, { label: row.id, rootPath: drive ? "" : row.root_path, ...(drive ? { folderId: row.root_path } : {}) });
+  const byId = FOLDER_BY_ID.has(row.provider);
+  return adapterFrom(minted, { label: row.id, rootPath: byId ? "" : row.root_path, ...(byId ? { folderId: row.root_path } : {}) });
 }
 
 /** The adapter for one connection, from a credential minted for this call. */
@@ -72,6 +75,7 @@ export function adapterFrom(minted: Minted, conn: { label: string; rootPath: str
   const access = minted.facts.access ?? "app";
   if (minted.provider === "dropbox") return new DropboxAdapter({ accessToken: minted.accessToken, root: conn.rootPath, access, label: conn.label });
   if (minted.provider === "onedrive") return new OneDriveAdapter({ accessToken: minted.accessToken, access, label: conn.label });
-  if (!conn.folderId) throw new CustodyError(409, "connection_tripped", "Google Drive connection has no folder yet");
+  if (!conn.folderId) throw new CustodyError(409, "connection_tripped", "This connection has no folder yet");
+  if (minted.provider === "box") return new BoxAdapter({ accessToken: minted.accessToken, folderId: conn.folderId, access, label: conn.label });
   return new DriveAdapter({ accessToken: minted.accessToken, folderId: conn.folderId, access, label: conn.label });
 }

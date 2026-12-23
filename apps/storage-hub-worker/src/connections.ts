@@ -1,7 +1,7 @@
 import { controlScope, newId, resolveTenant, type TenantContext } from "@saas/photos-db";
 import type { StorageConnection } from "@saas/contracts/photos";
-import { createDriveFolder, s3PresetForEndpoint } from "@saas/storage-adapters";
-import { adapterFrom, CustodyError, mintCredential, revokeCredential, storeCredential } from "./custody.js";
+import { createBoxFolder, createDriveFolder, s3PresetForEndpoint } from "@saas/storage-adapters";
+import { adapterForRow, CustodyError, FOLDER_BY_ID, mintCredential, revokeCredential, storeCredential } from "./custody.js";
 import { audit } from "./alerts.js";
 import type { Env } from "./env.js";
 import { saveHealth } from "./health.js";
@@ -89,7 +89,7 @@ export function toWire(r: ConnectionRow, h: HealthRow | null = null): StorageCon
     // Without a name for the account the domain holds a credential ref, which is nobody's to see.
     account: domain.account && !domain.account.startsWith("isc_") ? domain.account : null,
     access: oauth ? (domain.access ?? "app") : null,
-    rootPath: r.provider === "google-drive" ? "" : r.root_path,
+    rootPath: FOLDER_BY_ID.has(r.provider) ? "" : r.root_path,
     mode: r.mode,
     role: r.role,
     capBytes: r.cap_bytes,
@@ -174,15 +174,16 @@ export async function handleConnections(request: Request, env: Env, org: string,
       ref = b.integrationRef;
       const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);
       if (minted.kind !== "oauth" || minted.provider !== m.id) return errorResponse("validation_failed", `Not a ${m.displayName} credential`, 400, requestId);
-      // Drive addresses its folder by id. Dropbox's App folder app and OneDrive
+      // Drive and Box address its folder by id. Dropbox's App folder app and OneDrive
       // are in their own folder already.
       if (m.id === "google-drive") rootPath = await createDriveFolder(minted.accessToken, "PixelRoll");
+      else if (m.id === "box") rootPath = await createBoxFolder(minted.accessToken, "PixelRoll");
       else rootPath = m.id === "dropbox" && minted.facts.access === "full" ? "PixelRoll" : "";
       failureDomain = domainOf(m.id, minted.facts, ref);
     }
     // Prove it: write and delete a small file.
     const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);
-    const adapter = adapterFrom(minted, { label, rootPath: m.id === "google-drive" ? "" : rootPath, ...(m.id === "google-drive" ? { folderId: rootPath } : {}) });
+    const adapter = adapterForRow(minted, { id: label, provider: m.id, root_path: rootPath });
     const probe = await adapter.put(CHECK_KEY, new TextEncoder().encode(`pixelroll ${new Date().toISOString()}`), "text/plain");
     await adapter.delete(probe.path);
   } catch (err) {
