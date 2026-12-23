@@ -14,10 +14,10 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **PXM-1, whose file it is.** `photos_adopted_file` names every file taken in this way. Deleting the photo for good, emptying the trash, replacing its file, draining, rebalancing, repairing, changed roles and undoing all leave it where it is; `assets:delete`, `trash:empty` and a replace say how many, if any (`filesLeft`). It moves only when a person moves that file themselves, and it is theirs in the new place too.
 - **PXM-1, stopping and going on.** `:cancel`, `:resume`, `:undo` (what was added goes to the trash). Tested by killing the import before and after each of its database calls and requests: it always ended with each file one photo and every file as it was.
 - **PXM-2, the server and its key.** `GET …/photos/imports/sources` describes what can be imported from; `…/imports:check` asks a server its version, whose key it is, what the key lacks and how much is there. The address must be https to a public host name, is checked before every call, and a redirect is not followed. The key is with integrations-worker, encrypted, in a table of its own; it is erased when the import is done or undone, or a month after it stopped.
-- **PXM-3, an Immich server.** The key owner's timeline and archive, albums, tags, named people, favourites, live photos, and the dates, places, descriptions and stars that differ from what the file says; those are kept as a person's own changes, so processing a photo again does not undo them. A file here already is known by its SHA-1 and not fetched. Files over 24 MB go through a large upload and are taken up where they were cut off. Run again, an import fills the album it made before.
+- **PXM-3, an Immich server.** The key owner's timeline and archive, albums, tags, named people, favourites, live photos, and the dates, places, descriptions and stars that differ from what the file says; those are kept as a person's own changes, so processing a photo again does not undo them. A file here already is known by its SHA-1 and not fetched. Files over 16 MB go through a large upload and are taken up where they were cut off. Run again, an import fills the album it made before.
 - **PXM-3, other people's photos.** Those in the key owner's albums are listed as `not_yours`, unless the person asks for shared albums. Locked photos are not seen by any key, and the server's trash is left alone.
 - **PXM-4, a Google Takeout.** The ZIPs of an export in a folder on a connection, read by range where they are and left as they are. Lists of files are read from all of them first, so a photo, its sidecar and its album may each be in another ZIP. Dates, places, descriptions, favourites, archive, people (as tags) and albums come from the sidecars, under every name Google is known to give them. Locked photos stay locked; those in Google's trash stay behind. A photo that is in a year's folder and in albums comes once.
-- **PXM-4, archives nobody should trust.** A name in a ZIP is never a place to write to; every offset and size is checked against the archive; a file is unpacked no further than its stated size, and one up to 24 MB must match its checksum. A bad file or ZIP is listed as `damaged` and the rest goes on.
+- **PXM-4, archives nobody should trust.** A name in a ZIP is never a place to write to; every offset and size is checked against the archive; a file is unpacked no further than its stated size, and one up to 16 MB must match its checksum. A bad file or ZIP is listed as `damaged` and the rest goes on.
 - **PXM-5, choosing in Google Photos.** `…/imports:connect` sends the person to Google; the import then opens a selection, waits for the choice, and copies what was chosen. Only the person who signed in can use the sign-in, for one import, and it is erased when that ends. A photo is known by Google's id for it, so choosing it again adds nothing. Without a Google client it answers `provider_not_configured`.
 - **PXM-1, not in the way.** Reads go at background pace, and an import waits while 200 photos of the library are still to be processed.
 
@@ -31,7 +31,7 @@ The Takeout import was run on archives made for the tests (split, ZIP64, hostile
 ## Open for the owner
 - **PXM1: a real Drive.** Needs the OAuth app of PXH-4 with `full` access. Adopt a folder of 10,000 photos, see them in the timeline, and see in Drive that the originals are where they were.
 
-- **PXM2: a server of your own on stage.** Needs a storage connection there, and an Immich server that the internet can reach.
+- **PXM2: a server of your own on stage.** Needs a storage connection there, and an Immich server that the internet can reach. Import it, and compare albums, favourites and dates.
 
 - **PXM3: a real Takeout.** Export a test account's Google Photos as ZIP files into a folder on a connection, import it, and compare dates and albums.
 
@@ -49,3 +49,6 @@ The Takeout import was run on archives made for the tests (split, ZIP64, hostile
 - **An adopted file is never locked** (Object Lock), because its owner could not delete it any more. A photo whose only copy in the rule's pool is the adopted file has no lock.
 - **Undo is by way of the trash**, so that it can itself be undone.
 - **A deleted photo's file can be taken in again**: starting a new import of the folder brings it back.
+
+## Left for later
+- **Bringing people over as people.** Now they come as tags. With the faces of PXI-10 in place, a named person of an Immich server could be matched to the faces found here by where they are in a photo.
