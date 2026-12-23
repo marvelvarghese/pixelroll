@@ -5,7 +5,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXA0: the spec | ✅ Shipped 2026-12-21, with the grand epic's PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
-| PXA1: pipeline at full breadth | ⏳ Built; the corpus on stage follows the deploy (below) | this PR |
+| PXA1: pipeline at full breadth | ✅ Shipped 2026-12-23; the corpus ran on stage (below) | [#56](https://github.com/marvelvarghese/pixelroll/pull/56) |
 | PXA2: albums, sharing and partners | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
 | PXA3: library features | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
 | PXA4: change feed and multi-device | ⏳ Built; the web app that uses it is PXC's | this PR |
@@ -22,6 +22,12 @@ As-built ≠ intent. This file records what actually shipped, and every place th
   - A burst taken in one second could lose photos between two pages of a month.
   - A file name outside Latin-1 failed in the SDK and in the Immich gateway.
   - The same file sent twice at once answered 500.
+
+- **The corpus on stage (2026-12-23), with the real Images and Media Transformations:** 200 of 204 files got a thumbnail. Two more got the icon they should. It found what no fake had, fixed with PXA2:
+  - A HEIC motion photo was refused (9516): the picture was cut 8 bytes too late, with the head of the video's box still on it.
+  - Seven RAW files from older cameras (Fujifilm SuperCCD, Nikon D1X) stated half their height.
+  - A file whose picture could not be made lost its date, place and camera too. It now keeps them.
+  - A fragmented MP4 is refused every time, without a code. It plays from the original and is listed as a failed job; `assets:inspect` now says what the service said, to settle how it should be shown.
 
 ## PXA2 as built
 - **Whose photos are whose.** Until now everyone in a workspace saw every photo in it. Now each person has a library of their own, made on their first visit, and sees another's photos only as a member of that library (`PUT …/libraries/{lib}/members/{usr}`), through an album, or as a partner. One SQL condition says so (`packages/photos-db/src/library-access.ts`), and every read that names a photo uses it. Locked photos are their owner's alone.
@@ -40,7 +46,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **Places:** `packages/places` has every town of 5,000 people or more from GeoNames (CC BY 4.0, credited in `NOTICE`), so a photo's coordinates are sent to nobody. A photo inside a far larger city is named after the city.
 - **Search, map and statistics** look only at a person's own libraries. Words are looked for in the name, title, description, camera, place and tags.
 - **Changes by hand** (`…/photos/assets:update`): favourite, archive, lock, and when, where, title, description and stars. They are kept apart from what the file says, so reading it again does not undo them. The file itself is not changed.
-- **Trash:** 30 days, then the 04:00 UTC cron deletes for good. A photo's rows go in one batch; its files are noted in that batch and deleted right after, and again later if the provider was down (30 tries, at most a day apart). An editor of a library can trash and restore any photo in it; only whoever added a photo, or the library's owner, can delete it for good or replace its file.
+- **Trash:** 30 days, then the 04:00 UTC cron deletes for good. A photo's rows go in one batch; its files are noted in that batch and deleted right after, and again later if the provider was down (30 tries, at most a day apart). An editor of a library can trash and restore any photo in it; only whoever added a photo, or the library's owner, can delete it for good or replace its file. A photo is claimed before it is deleted, so one restored at the same moment is kept, and a file that any photo names is never deleted.
 - **Replace** (`PUT …/assets/{id}/original`): the new file is on storage before the old one goes.
 - **Downloads:** `downloads:plan` splits photos into archives of up to 500 files and 2 GB; `downloads:archive` streams one as a ZIP. A shared link that allows downloads has `/archives`.
 - **Folders:** the folder an upload names (`x-pixelroll-folder`), or else the month its original is filed under.
@@ -74,6 +80,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 ## Open and unverified
 - **For the console (PXC):** the pages for albums, partners and links, and the public share page. PXA2's "in PixelRoll's web app" is proven through the API and the SDK until then. The page's address should carry the key after a `#`, so that it reaches no server log but ours.
 - **Also for the console (PXC):** the pages for tags, stacks, memories, search, the map, the trash, folders and downloads.
+- **Uploading a file that is in the trash** answers `duplicate` with the trashed photo (`trashedAt` is set) and does not restore it, so that a phone's backup does not undo a delete. An app where a person picks the file should offer to restore it (PXC, PXM).
 - **For the Immich server (PXK):** `SharedLinkResponseDto.key` can be answered only when a link is made or renewed.
 - **The owner's:** the same corpus uploaded to a real connection, on stage and prod.
 - **Real iPhone files.** We may publish none, so HEIC, MOV and Live Photos are made with the same structures by `tests/media/corpus/generate.py`. A photo from a real iPhone, live and not, should be tried.
