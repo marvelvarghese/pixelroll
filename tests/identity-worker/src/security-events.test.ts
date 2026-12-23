@@ -13,6 +13,7 @@ if (typeof globalThis.crypto.randomUUID !== "function") {
 
 import { handleSecurityEvents } from "../../../apps/identity-worker/src/handlers/security-events";
 import { createAuthService } from "../../../apps/identity-worker/src/services/auth";
+import { parseUserPublicId } from "../../../apps/identity-worker/src/ids";
 
 interface JsonResp {
   data: { securityEvents: PublicSecurityEvent[] };
@@ -35,7 +36,7 @@ async function setupAuthenticatedUser(repo: ReturnType<typeof createFakeReposito
   const completeResult = await auth.completeLogin(loginResult.challengeId, loginResult.rawCode);
   if ("error" in completeResult) throw new Error("completeLogin failed");
 
-  return { token: completeResult.token, userId: completeResult.user.id };
+  return { token: completeResult.token, userId: parseUserPublicId(completeResult.user.id)! };
 }
 
 function makeEnv(db: D1Database = {} as D1Database): Env {
@@ -79,7 +80,7 @@ describe("GET /v1/auth/security-events", () => {
   });
 
   describe("successful listing", () => {
-    it("returns empty list when no security events", async () => {
+    it("lists the sign-in itself", async () => {
       const repo = createFakeRepository();
       const { token } = await setupAuthenticatedUser(repo);
 
@@ -91,7 +92,7 @@ describe("GET /v1/auth/security-events", () => {
       );
       expect(response.status).toBe(200);
       const json = (await response.json()) as JsonResp;
-      expect(json.data.securityEvents).toEqual([]);
+      expect(json.data.securityEvents.map((e) => e.eventType).sort()).toEqual(["login.challenge.created", "session.created"]);
       expect(json.meta.requestId).toBe("req_test3");
       expect(json.meta.cursor).toBeNull();
     });
@@ -122,8 +123,9 @@ describe("GET /v1/auth/security-events", () => {
       );
       expect(response.status).toBe(200);
       const json = (await response.json()) as JsonResp;
-      expect(json.data.securityEvents).toHaveLength(1);
-      const event = json.data.securityEvents[0]!;
+      // After the two of the sign-in, which are newer.
+      expect(json.data.securityEvents).toHaveLength(3);
+      const event = json.data.securityEvents[2]!;
       expect(event.eventType).toBe("login.challenge.created");
       expect(event.outcome).toBe("success");
       expect(event.occurredAt).toBe("2026-01-15T10:05:00.000Z");
@@ -143,6 +145,7 @@ describe("GET /v1/auth/security-events", () => {
         eventType: "login.challenge.created",
         outcome: "success",
         userId: "other-user-id",
+        requestId: "req_other",
         occurredAt: new Date("2026-01-15T10:05:00.000Z"),
         metadata: {},
         redactPaths: [],
@@ -156,11 +159,8 @@ describe("GET /v1/auth/security-events", () => {
       );
       expect(response.status).toBe(200);
       const json = (await response.json()) as JsonResp;
-      // The events from setupAuthenticatedUser's login flow are recorded via auth service,
-      // but the "other-user-id" event should NOT appear
-      for (const event of json.data.securityEvents) {
-        expect(event.eventType).not.toBe("other-user-id"); // event is filtered by userId
-      }
+      expect(json.data.securityEvents).toHaveLength(2);
+      expect(json.data.securityEvents.map((e) => e.requestId)).not.toContain("req_other");
     });
   });
 
@@ -358,7 +358,7 @@ describe("GET /v1/auth/security-events", () => {
       expect(response.status).toBe(200);
       const json = (await response.json()) as JsonResp;
       const event = json.data.securityEvents.find(
-        (e: PublicSecurityEvent) => e.eventType === "login.challenge.created" && e.metadata.method === "email_code",
+        (e: PublicSecurityEvent) => e.occurredAt === "2026-01-15T13:00:00.000Z",
       );
       expect(event).toBeDefined();
       expect(event!.metadata.codeHash).toBe("[REDACTED]");

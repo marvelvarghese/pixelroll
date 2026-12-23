@@ -102,6 +102,9 @@ describe("a phone", () => {
     expect((await renew(c.renewalToken)).status).toBe(401);
     expect(await open(c.token)).toBe(401);
     expect(events().at(-1)).toContain('device.ended {"why":"copied"');
+    // And the person finds it in Security activity.
+    const seen = (await ask("GET", "/v1/auth/security-events", undefined, (await phone("copied@example.com")).token)).json.data as unknown as { securityEvents: { eventType: string; metadata: unknown }[] };
+    expect(seen.securityEvents.find((x) => x.eventType === "device.ended")?.metadata).toMatchObject({ why: "copied" });
   });
 
   it("two renewals at once leave one line", async () => {
