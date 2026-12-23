@@ -380,6 +380,12 @@ describe("people in a library", () => {
     await refused({ actor: VIEWER }, all.slice(6), 403);
     expect((await w.api("GET", `/people/${a!.id}`, undefined, { actor: VIEWER })).status).toBe(200);
     expect((await list()).people.map((p) => p.name)).toEqual(["", ""]);
+    // Who is in a locked photo is for its owner alone.
+    const s = await w.index(tenantId);
+    expect((await w.api("GET", `/assets/${photos[0]}/faces`, undefined, { actor: VIEWER })).status).toBe(200);
+    await s.update("photos_asset", { id: photos[0]! }, { visibility: "locked" });
+    expect((await w.api("GET", `/assets/${photos[0]}/faces`, undefined, { actor: VIEWER })).status).toBe(404);
+    expect((await w.api("GET", `/assets/${photos[0]}/faces`)).status).toBe(200);
     // An editor of the library may, whatever they are in the workspace.
     await (await w.control(tenantId)).update("photos_library_member", { library_id: libraryId, user_id: VIEWER }, { role: "editor" });
     expect((await w.api("PATCH", `/people/${a!.id}`, { name: "Ana" }, { actor: VIEWER })).status).toBe(200);

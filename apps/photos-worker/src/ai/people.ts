@@ -3,7 +3,7 @@ import { aiPeople, controlScope, indexScope, type AiPeople, type FaceRow, type P
 import { errorResponse, successResponse } from "../http.js";
 import { readFirst } from "../storage-client.js";
 import { tenantOf } from "./connections.js";
-import { refuseLibrary, type LibraryNeed } from "./library-access.js";
+import { refuseAsset, refuseLibrary, type LibraryNeed } from "./library-access.js";
 import type { AiRequest } from "./routes.js";
 
 // People and faces (ai-integrations design §2, PXI-10): the native routes that
@@ -201,9 +201,7 @@ export async function personThumbnail(r: AiRequest): Promise<Response> {
 export async function assetFaces(r: AiRequest): Promise<Response> {
   const o = await open(r);
   if (o instanceof Response) return o;
-  const asset = await indexScope(r.env, o.ctx).first<{ library_id: string }>("photos_asset", { id: r.params[0]! }, { columns: ["library_id"] });
-  if (!asset) return missing("asset", r);
-  const refused = await refuseLibrary(r.env, o.ctx, asset.library_id, "see", r.requestId, "asset");
+  const refused = await refuseAsset(r.env, o.ctx, r.params[0]!, r.requestId);
   if (refused) return refused;
   return successResponse((await o.people.facesOf(r.params[0]!)).map(faceWire), r.requestId);
 }
