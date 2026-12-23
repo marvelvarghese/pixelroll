@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXG-7
+  title: "ffmpeg transcode task"
+spec:
+  goal: "A video too large for Cloudflare gets a real thumbnail and a copy that plays everywhere, made at home."
+  affects:
+    - "apps/agent/**"
+    - "apps/api-edge/**"
+    - "apps/photos-worker/**"
+    - "apps/storage-hub-worker/**"
+    - "packages/contracts/**"
+    - "tests/**"
+    - "docs/**"
+    - "specs/epics/pixelroll-home-agent/**"
+    - "tasks/**"
+  doneWhen:
+    - "A 2 GB video gets a thumbnail and a preview transcode through the agent."
+    - "ffmpeg runs with fixed arguments, without a shell or a network, within limits of time, size and memory."
+    - "Work that an agent had taken goes back to the queue when it is gone or revoked."
+    - "The playable copy carries no location."
+  gates: []
