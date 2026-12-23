@@ -58,9 +58,11 @@ pixelroll-agent folder add server sftp://me@server/srv/pixelroll --key ~/.ssh/id
 
 The first word after `add` is the name PixelRoll will see. For a NAS it asks for the password. For SFTP it shows the server's key once; compare it with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server.
 
-Use an empty folder: PixelRoll may change and delete files in it. To let it read a folder with your own files and change nothing, add `--read-only`.
+Use an empty folder: PixelRoll may change and delete files in it. To bring in photos you already have, offer their folder with `--read-only`: PixelRoll then sees all of it and changes nothing. Add it as storage, then choose it under **Import**. In any other folder it looks only at the folder `pixelroll` in it.
 
 Then add the folder in PixelRoll, under **Storage → Add storage → Folder at home**. Leave the hidden file `.pixelroll-folder` where it is: it is how the agent knows that the right disk is connected.
+
+Two copies on one disk or one NAS are lost together. PixelRoll refuses to add a folder twice, also when another computer offers it or when it lies in one you added before. It cannot tell that two separate folders are on the same NAS when two computers offer them: do not use those as each other's backup.
 
 ### Faces and text
 
@@ -70,7 +72,7 @@ If you run [Immich's machine-learning container](https://docs.immich.app/guides/
 pixelroll-agent ml set http://192.168.1.20:3003
 ```
 
-and add it in PixelRoll under **AI**, as **Immich machine learning at home**. PixelRoll sends previews of the photos in libraries for which you turn it on. Locked photos are never sent.
+and add it in PixelRoll under **AI → Connect a model**, as **Immich machine learning at home**. PixelRoll sends previews of the photos in libraries for which you turn it on. Locked photos are never sent.
 
 ### Large videos
 
@@ -102,6 +104,8 @@ Settings you change later are picked up by themselves within seconds.
 
 Nothing is lost. PixelRoll reads your photos from their other copies, and what should be done at home waits. When the computer is back, it goes on by itself. Keep at least one more copy somewhere else: a photo that is only at home cannot be seen while the computer is off.
 
+After seven days PixelRoll stops counting on the copies there and makes others, if you have storage with room for them: a second backup or a spare. Without any, photos show as short of a copy, and you cannot empty another storage until the computer is back. If it will never be back, open its storage in PixelRoll and choose **Empty it**, then remove it.
+
 ## See how it is
 
 - **Storage → Agents** shows whether it is there, its version and what it offers.
@@ -123,4 +127,4 @@ pixelroll-agent service remove
 
 then run the command it shows, and delete the program and its settings folder. If you cannot get at the computer, choose **Revoke** in **Storage → Agents**: from that moment the agent can do nothing more.
 
-Your folders and the files in them stay as they are. Before you remove an agent for good, move the copies on it elsewhere with **Empty this storage** in PixelRoll, or keep the folder for another agent: pair the new computer and choose **Reconnect** on the storage.
+Your folders and the files in them stay as they are. Before you remove an agent for good, move the copies on it elsewhere: open the storage in PixelRoll and choose **Empty it**. Or keep the folder for another agent: pair the new computer, add the folder there, and choose it under **Reconnect** on the storage's page. A folder that another storage already uses is refused, because it would hold one copy and not two. If that other storage does not answer, PixelRoll asks you whether this is another place.

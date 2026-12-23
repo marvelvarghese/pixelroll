@@ -24,6 +24,7 @@ const SUITES = {
   encryption: { ENCRYPTED_LIBRARIES: "true", PHOTOS: "6" },
   immich: { ENCRYPTED_LIBRARIES: "true", PHOTOS: "6" },
   import: { PHOTOS: "3" },
+  agents: { PHOTOS: "12" },
   states: { PHOTOS: "12" },
   a11y: { PHOTOS: "12" },
 };

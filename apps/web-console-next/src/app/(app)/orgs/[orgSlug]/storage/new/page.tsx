@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ChevronRight, Cloud, HardDrive, Search, Server, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ChevronRight, Cloud, HardDrive, House, Search, Server, type LucideIcon } from "lucide-react";
 import type { StorageConnection } from "@saas/contracts/photos";
 import { OrgScope } from "@/components/shell/org-scope";
 import { Button } from "@/components/ui/button";
@@ -13,9 +13,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ChoiceCards, Field, LoadError, Notice, PageHeader } from "@/components/photos/page-parts";
 import { askedFields, defaultRole, emptyKeys, keysCredentials, readConnectReturn, type KeysForm } from "@/components/photos/photos";
 import { canManage } from "@/components/photos/problems";
+import { FolderChoice } from "@/components/photos/folder-choice";
+import { readFolder } from "@/components/photos/agents";
 import { RoleChoice } from "@/components/photos/role-choice";
 import { useAddConnection } from "@/components/photos/same-place-dialog";
-import { useConnections, useProviders, useStorageAction } from "@/components/photos/storage-data";
+import { useAgents, useConnections, useProviders, useStorageAction } from "@/components/photos/storage-data";
 import { OPTION_GROUPS, findOptions, storageOptions, type StorageOption } from "@/components/photos/storage";
 import { useSession } from "@/lib/session";
 
@@ -79,8 +81,8 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
         <Link className="inline-flex items-center gap-1.5 rounded text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={here}>
           <ArrowLeft className="h-4 w-4" aria-hidden /> All services
         </Link>
-        <PageHeader title={`Connect ${chosen.name}`} description={chosen.provider.connect === "oauth" ? chosen.provider.notes : undefined} />
-        {chosen.provider.connect === "oauth" ? <SignIn key={chosen.id} orgId={orgId} slug={slug} option={chosen} options={options} /> : <Keys key={chosen.id} orgId={orgId} slug={slug} option={chosen} role={role} />}
+        <PageHeader title={chosen.group === "home" ? "Connect a folder at home" : `Connect ${chosen.name}`} description={chosen.provider.connect === "keys" ? undefined : chosen.provider.notes} />
+        {chosen.provider.connect === "oauth" ? <SignIn key={chosen.id} orgId={orgId} slug={slug} option={chosen} options={options} /> : chosen.provider.connect === "agent" ? <AtHome orgId={orgId} slug={slug} option={chosen} role={role} /> : <Keys key={chosen.id} orgId={orgId} slug={slug} option={chosen} role={role} />}
       </div>
     );
   }
@@ -93,7 +95,7 @@ function Inner({ orgId, slug, manage }: { orgId: string; slug: string; manage: b
   );
 }
 
-const GROUP_ICON: Record<StorageOption["group"], LucideIcon> = { drive: Cloud, cloud: HardDrive, own: Server };
+const GROUP_ICON: Record<StorageOption["group"], LucideIcon> = { drive: Cloud, cloud: HardDrive, own: Server, home: House };
 
 function Picker({ options, here }: { options: StorageOption[]; here: string }) {
   const [typed, setTyped] = React.useState("");
@@ -238,6 +240,53 @@ function Finish({ orgId, slug, option, integrationRef, role: suggested }: { orgI
       </Card>
       {dialog}
     </div>
+  );
+}
+
+/** A folder on a computer of theirs, which its agent offers. */
+function AtHome({ orgId, slug, option, role: suggested }: { orgId: string; slug: string; option: StorageOption; role: Role }) {
+  const router = useRouter();
+  const agents = useAgents(orgId, 10_000);
+  const action = useStorageAction(orgId);
+  const { busy, problem } = action;
+  const { add, dialog } = useAddConnection(orgId, action, (c) => router.replace(`/orgs/${slug}/storage/${c.id}`));
+  const [folder, setFolder] = React.useState("");
+  const [role, setRole] = React.useState<Role>(suggested);
+  const [label, setLabel] = React.useState("");
+  const some = agents.data?.some((a) => a.folders.length > 0) ?? false;
+  const chosen = readFolder(folder);
+  const at = agents.data?.find((a) => a.id === chosen?.agentId);
+  const name = at?.name;
+  const reads = at?.folders.find((f) => f.name === chosen?.folder)?.readOnly ?? false;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chosen) return;
+    await add({ provider: option.provider.id, ...chosen, role, label: label.trim() || name || option.name });
+  };
+
+  return (
+    <Card>
+      <CardContent className="p-6">
+        <form className="space-y-5" onSubmit={(e) => void submit(e)}>
+          <FolderChoice agents={agents} slug={slug} value={folder} onChange={setFolder} />
+          {some && (
+            <>
+              <RoleChoice first={suggested === "primary"} value={role} onChange={setRole} />
+              <Field id="home-label" label="Name (optional)" hint="How it shows up here.">
+                {(p) => <Input {...p} autoComplete="off" maxLength={80} placeholder={name ?? option.name} value={label} onChange={(e) => setLabel(e.target.value)} />}
+              </Field>
+              {problem && <Notice tone="error">{problem.text}</Notice>}
+              <Button type="submit" loading={busy} disabled={!chosen}>
+                {busy ? "Trying it out" : "Connect this folder"}
+              </Button>
+              <p className="text-xs text-muted-foreground">{reads ? "PixelRoll reads this folder and changes nothing in it. Bring its photos into a library with Import." : "PixelRoll keeps its files in a folder named pixelroll in it, and leaves everything else alone."}</p>
+            </>
+          )}
+        </form>
+        {dialog}
+      </CardContent>
+    </Card>
   );
 }
 
