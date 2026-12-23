@@ -1,6 +1,6 @@
 import { controlScope, newId, resolveTenant, type TenantContext } from "@saas/photos-db";
 import type { StorageConnection } from "@saas/contracts/photos";
-import { createBoxFolder, createDriveFolder, s3PresetForEndpoint } from "@saas/storage-adapters";
+import { createBoxFolder, createDriveFolder, createPCloudFolder, s3PresetForEndpoint } from "@saas/storage-adapters";
 import { adapterForRow, CustodyError, FOLDER_BY_ID, mintCredential, revokeCredential, storeCredential } from "./custody.js";
 import { audit } from "./alerts.js";
 import type { Env } from "./env.js";
@@ -72,7 +72,7 @@ export function domainOf(provider: string, facts: Record<string, unknown>, ref: 
     const host = new URL(String(facts.url)).host;
     return { provider: `webdav:${host}`, account: `${String(facts.username)}@${host}`, location: host };
   }
-  return { provider: COMPANY[provider] ?? provider, account: typeof facts.accountEmail === "string" ? facts.accountEmail : ref, access: typeof facts.access === "string" ? facts.access : "app" };
+  return { provider: COMPANY[provider] ?? provider, account: typeof facts.accountEmail === "string" ? facts.accountEmail : ref, access: typeof facts.access === "string" ? facts.access : "app", ...(provider === "pcloud" ? { location: facts.apiHost === "eapi.pcloud.com" ? "Europe" : "United States" } : {}) };
 }
 
 export function healthOf(env: Env, ctx: TenantContext, connectionId: string): Promise<HealthRow | null> {
@@ -174,10 +174,11 @@ export async function handleConnections(request: Request, env: Env, org: string,
       ref = b.integrationRef;
       const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);
       if (minted.kind !== "oauth" || minted.provider !== m.id) return errorResponse("validation_failed", `Not a ${m.displayName} credential`, 400, requestId);
-      // Drive and Box address its folder by id. Dropbox's App folder app and OneDrive
+      // Drive, Box and pCloud address its folder by id. Dropbox's App folder app and OneDrive
       // are in their own folder already.
       if (m.id === "google-drive") rootPath = await createDriveFolder(minted.accessToken, "PixelRoll");
       else if (m.id === "box") rootPath = await createBoxFolder(minted.accessToken, "PixelRoll");
+      else if (m.id === "pcloud") rootPath = await createPCloudFolder(minted.accessToken, minted.facts.apiHost ?? "", "PixelRoll");
       else rootPath = m.id === "dropbox" && minted.facts.access === "full" ? "PixelRoll" : "";
       failureDomain = domainOf(m.id, minted.facts, ref);
     }
