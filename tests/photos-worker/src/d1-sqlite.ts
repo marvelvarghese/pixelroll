@@ -10,7 +10,7 @@ type MigrationManifest = typeof photosControlManifest;
 // layer: prepare/bind/all/first/run and batch.
 
 type Stmt = { run(...p: unknown[]): { changes: number | bigint }; all(...p: unknown[]): unknown[] };
-type Db = { exec(sql: string): void; prepare(sql: string): Stmt };
+type Db = { exec(sql: string): void; prepare(sql: string): Stmt; close(): void };
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as { DatabaseSync: new (p: string) => Db };
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..", "packages/db/src/migrations");
@@ -20,8 +20,20 @@ export interface SqlLog {
   params: unknown[];
 }
 
+const open = new Set<Db>();
+/**
+ * Closes every database this test file has opened. Node does not see the memory
+ * they hold, and so does not hurry to free it: a file that makes hundreds of
+ * worlds closes each one's when it is done with it.
+ */
+export function closeDatabases(): void {
+  for (const db of open) db.close();
+  open.clear();
+}
+
 export function d1(manifest: MigrationManifest, log: SqlLog[] = []): D1Database {
   const db = new DatabaseSync(":memory:");
+  open.add(db);
   for (const m of manifest.migrations) db.exec(readFileSync(resolve(ROOT, m.path), "utf8"));
   const prepared = (sql: string, params: unknown[] = []) => {
     const s = {
