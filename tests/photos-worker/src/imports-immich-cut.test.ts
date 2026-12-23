@@ -4,6 +4,7 @@ import { sweepImports } from "@photos-worker/imports/engine";
 import { sweepJobs } from "@photos-worker/jobs";
 import { sweepUploads } from "@photos-worker/uploads";
 import { movie } from "../../media/src/build";
+import { closeDatabases } from "./d1-sqlite";
 import { pass, restoreGlobals } from "./hub-world";
 import { immichWorld, KEY } from "./immich-source";
 import { killedAt, liveClip, liveStill, shot } from "./imports-world";
@@ -57,6 +58,7 @@ async function killed(n: number, when: "before" | "after", large: boolean): Prom
   if (!large) expect([say, await w.rows("SELECT kind, visibility AS v FROM photos_asset ORDER BY kind")]).toEqual([say, [{ kind: "image", v: "timeline" }, { kind: "live", v: "timeline" }, { kind: "video", v: "hidden" }]]);
   if (state !== "done") expect([say, (await w.grants()).at(-1)!.status]).toEqual([say, "revoked"]);
   restoreGlobals();
+  closeDatabases();
   return reached;
 }
 
