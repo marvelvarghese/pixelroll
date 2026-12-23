@@ -3,6 +3,7 @@ import { aiJobs, aiPeople, aiResults, contextForTenant, controlScope, indexScope
 import { runRound } from "@photos-worker/ai/runner";
 import { exifSegment, jpeg, sof } from "../../media/src/build";
 import { restoreGlobals } from "./hub-world";
+import mlOcr from "./fixtures/immich-ml-ocr.json";
 import { photosWorld } from "./photos-world";
 
 // A photo whose file is replaced: what was known of the old picture goes, and
@@ -76,4 +77,26 @@ it("asked for again before the new file is processed, the old preview is not sen
   // Being processed puts it in the queue again.
   await w.run();
   expect(await jobs()).toEqual([["caption", "queued"], ["faces", "queued"], ["ocr", "queued"]]);
+});
+
+it("an answer about the old picture that comes after the replacing is not kept, whether or not the new one waits by then", async () => {
+  for (const processed of [false, true]) {
+    const { w, s, id, jobs, replace } = await known();
+    const custody = w.env.INTEGRATIONS_WORKER as Fetcher;
+    // The storage connection's own keys come from there too.
+    w.env.INTEGRATIONS_WORKER = { fetch: async (u: string, init?: RequestInit) => (u.includes("/ai-credentials/") ? Response.json({ data: { secrets: { url: "https://ml.test", auth: "none" } } }) : custody.fetch(u, init)) };
+    await s.update("photos_ai_job", { asset_id: id, task: "ocr" }, { state: "queued" });
+    let asked = 0;
+    const model = async () => {
+      asked++;
+      await replace();
+      if (processed) await w.run();
+      return Response.json(mlOcr);
+    };
+    const governor = { month: "", calls: 0, pausedUntil: 0, reason: null, failures: 0, trips: 0 };
+    await runRound(w.env as never, w.tenantId, { of: () => governor, changed: () => undefined }, { fetchFn: model as never });
+    expect(asked).toBe(1);
+    expect(await s.select("photos_ai_result")).toEqual([]);
+    expect(await jobs()).toEqual(processed ? [["caption", "queued"], ["faces", "queued"], ["ocr", "queued"]] : []);
+  }
 });
