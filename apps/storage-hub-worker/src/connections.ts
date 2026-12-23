@@ -14,6 +14,8 @@ import { DEFAULT_POOL } from "./store.js";
 
 export const CONNECTIONS_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections$/;
 export const CONNECTION_RE = /^\/v1\/organizations\/([^/]+)\/storage\/connections\/(con_[0-9A-HJKMNP-TV-Z]{26})$/;
+/** Who runs a provider, for spreading copies: one outage or one lost account takes all of it. */
+const COMPANY: Record<string, string> = { "google-drive": "google", onedrive: "microsoft" };
 const ROLES = ["primary", "backup", "spare"] as const;
 export const CHECK_KEY = ".pixelroll/connection-check";
 
@@ -116,10 +118,11 @@ export async function handleConnections(request: Request, env: Env, org: string,
       ref = b.integrationRef;
       const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);
       if (minted.kind !== "oauth" || minted.provider !== m.id) return errorResponse("validation_failed", `Not a ${m.displayName} credential`, 400, requestId);
-      // Drive addresses its folder by id. An App folder app already is in its own folder.
+      // Drive addresses its folder by id. Dropbox's App folder app and OneDrive
+      // are in their own folder already.
       if (m.id === "google-drive") rootPath = await createDriveFolder(minted.accessToken, "PixelRoll");
-      else rootPath = minted.facts.access === "full" ? "PixelRoll" : "";
-      failureDomain = { provider: m.id === "google-drive" ? "google" : m.id, account: minted.facts.accountEmail ?? ref, access: minted.facts.access ?? "app" };
+      else rootPath = m.id === "dropbox" && minted.facts.access === "full" ? "PixelRoll" : "";
+      failureDomain = { provider: COMPANY[m.id] ?? m.id, account: minted.facts.accountEmail ?? ref, access: minted.facts.access ?? "app" };
     }
     // Prove it: write and delete a small file.
     const minted = await mintCredential(env.INTEGRATIONS_WORKER, org, ref, requestId);

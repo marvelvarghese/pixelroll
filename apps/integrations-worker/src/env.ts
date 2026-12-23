@@ -38,6 +38,9 @@ export interface Env {
   /** Optional second Dropbox app, with Full Dropbox access, for "read everything". */
   DROPBOX_FULL_CLIENT_ID?: string;
   DROPBOX_FULL_CLIENT_SECRET?: string;
+  /** Microsoft Entra app for OneDrive, personal and work or school. */
+  ONEDRIVE_CLIENT_ID?: string;
+  ONEDRIVE_CLIENT_SECRET?: string;
   /** Public API origin (the OAuth redirect URI's base) and the console origin. */
   PUBLIC_API_URL?: string;
   CONSOLE_URL?: string;

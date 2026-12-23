@@ -200,7 +200,7 @@ async function accessToken(env: Env, provider: OAuthProvider, client: { id: stri
   if (!res.ok || !t.access_token) {
     await unlock();
     // Only the provider saying so means the grant is gone; anything else may pass.
-    return { error: t.error === "invalid_grant" ? "refused" : "unavailable" };
+    return { error: t.error === "invalid_grant" || t.error === "interaction_required" ? "refused" : "unavailable" };
   }
   const expiresAt = Date.now() + (t.expires_in ?? 3600) * 1000;
   const envelope = t.refresh_token && t.refresh_token !== current ? JSON.stringify(await enc.encrypt(JSON.stringify({ refreshToken: t.refresh_token }))) : row.envelope;
@@ -225,6 +225,9 @@ export async function handleRevokeCredential(ref: string, request: Request, env:
     .run();
   return (r.meta.changes ?? 0) > 0 ? successResponse({ ref, status: "revoked" }, requestId) : errorResponse("not_found", "No such credential", 404, requestId);
 }
+
+/** Microsoft answers with full or short names, in either case. */
+const scopeName = (s: string): string => s.replace(/^https:\/\/graph\.microsoft\.com\//i, "").toLowerCase();
 
 const redirectUri = (env: Env, provider: OAuthProvider): string => `${env.PUBLIC_API_URL!.replace(/\/+$/, "")}/ingress/${provider.id}/callback`;
 
@@ -319,8 +322,8 @@ export async function handleOAuthCallback(providerId: string, request: Request, 
   }
   if (!res.ok || !t.refresh_token) return back({ connectError: "exchange_failed" });
   // A person can untick what was asked for; a grant without it would only fail later.
-  const granted = typeof t.scope === "string" ? t.scope.split(/\s+/) : null;
-  if (granted && provider.required(row.access).some((s) => !granted.includes(s))) return back({ connectError: "scope" });
+  const granted = typeof t.scope === "string" ? t.scope.split(/\s+/).map(scopeName) : null;
+  if (granted && provider.required(row.access).some((s) => !granted.includes(scopeName(s)))) return back({ connectError: "scope" });
   const ref = await store(env, {
     orgId: row.org_id,
     provider: provider.id,

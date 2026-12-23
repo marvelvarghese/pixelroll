@@ -3,10 +3,10 @@
 // console builds its "Add connection" form from these; storage-hub builds an
 // adapter from a manifest plus a credential minted from custody.
 import type { StorageProviderManifest } from "@saas/contracts/photos";
-import { DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS } from "@saas/storage-adapters";
+import { DRIVE_CAPABILITIES, DROPBOX_CAPABILITIES, ONEDRIVE_CAPABILITIES, S3_CAPABILITIES, S3_PRESETS } from "@saas/storage-adapters";
 
 export interface StorageManifest extends StorageProviderManifest {
-  id: "s3-compatible" | "google-drive" | "dropbox";
+  id: "s3-compatible" | "google-drive" | "dropbox" | "onedrive";
 }
 
 export const MANIFESTS: StorageManifest[] = [
@@ -51,6 +51,19 @@ export const MANIFESTS: StorageManifest[] = [
       { id: "full", label: "Read the whole Dropbox", notes: "PixelRoll can also list and read the photos already in the Dropbox. Dropbox has no read-only version of this: PixelRoll writes only to its own folder, but the permission allows more." },
     ],
     notes: "New files go to PixelRoll's own folder.",
+  },
+  {
+    id: "onedrive",
+    displayName: "OneDrive",
+    connect: "oauth",
+    fields: [],
+    capabilities: ONEDRIVE_CAPABILITIES,
+    presets: [],
+    access: [
+      { id: "app", label: "Only PixelRoll's folder", notes: "PixelRoll sees its own folder under Apps, and nothing else in the OneDrive." },
+      { id: "full", label: "Read the whole OneDrive", notes: "PixelRoll can also list and read the photos already in the OneDrive. It can write only to its own folder." },
+    ],
+    notes: "Personal and work or school accounts. New files go to PixelRoll's folder under Apps.",
   },
 ];
 

@@ -301,3 +301,35 @@ describe("Dropbox OAuth", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("OneDrive OAuth", () => {
+  const app = { ONEDRIVE_CLIENT_ID: "entra-id", ONEDRIVE_CLIENT_SECRET: "s", PUBLIC_API_URL: "https://api.test", CONSOLE_URL: "https://console.test" };
+  const finish = async (d1: D1Database, access: string, scope: string) => {
+    const u = new URL(String((await data(await handleOAuthStart("onedrive", post({ orgId: ORG, actorId: "u", access }), env(d1, app), "r"))).url));
+    const claims = `x.${btoa(JSON.stringify({ preferred_username: "me@work.example" }))}.y`;
+    const res = await handleOAuthCallback("onedrive", new Request(`https://api.test/x?code=c&state=${u.searchParams.get("state")}`), env(d1, app), "r", async () => Response.json({ access_token: "a", refresh_token: "m.r1", id_token: claims, scope }));
+    return { asked: u, back: new URL(res.headers.get("location")!).searchParams };
+  };
+
+  it("asks for its own folder, and for reading the rest only when that is chosen", async () => {
+    const { asked } = await finish(platformDb().d1, "app", "Files.ReadWrite.AppFolder");
+    expect(asked.origin + asked.pathname).toBe("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
+    expect(asked.searchParams.get("scope")).toBe("offline_access openid email Files.ReadWrite.AppFolder");
+    expect((await finish(platformDb().d1, "full", "Files.ReadWrite.AppFolder Files.Read")).asked.searchParams.get("scope")).toMatch(/ Files\.Read$/);
+  });
+
+  it("knows a granted scope in either spelling, and notices a missing one", async () => {
+    const long = "openid https://graph.microsoft.com/Files.ReadWrite.AppFolder https://graph.microsoft.com/files.read";
+    expect((await finish(platformDb().d1, "full", long)).back.get("storageCredential")).toMatch(/^isc_/);
+    expect((await finish(platformDb().d1, "full", "openid Files.ReadWrite.AppFolder")).back.get("connectError")).toBe("scope");
+  });
+
+  it("keeps the new refresh token Microsoft gives with each use", async () => {
+    const { d1 } = platformDb();
+    const ref = (await finish(d1, "app", "Files.ReadWrite.AppFolder")).back.get("storageCredential")!;
+    const used: (string | null)[] = [];
+    const answer = async (_u: string, init?: RequestInit) => (used.push(new URLSearchParams(String(init?.body)).get("refresh_token")), Response.json({ access_token: "a", refresh_token: `m.r${used.length + 1}`, expires_in: 1 }));
+    for (let i = 0; i < 3; i++) await handleMintCredential(ref, post({ orgId: ORG }), env(d1, app), "r", answer);
+    expect(used).toEqual(["m.r1", "m.r2", "m.r3"]);
+  });
+});

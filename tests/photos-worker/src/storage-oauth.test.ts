@@ -4,6 +4,7 @@ import { route as photos } from "@photos-worker/router";
 import { route as hub } from "@storage-hub-worker/router";
 import { fakeDrive } from "../../storage-adapters/src/fakes/drive";
 import { fakeDropbox } from "../../storage-adapters/src/fakes/dropbox";
+import { fakeOneDrive } from "../../storage-adapters/src/fakes/onedrive";
 import { d1 } from "./d1-sqlite";
 
 // Connecting an OAuth provider through the real routers (PXH-4): the grant the
@@ -21,9 +22,11 @@ afterEach(() => {
 
 async function world(opts: { limit?: number; provider?: string; access?: string } = {}) {
   const dropbox = fakeDropbox({ token: "ya29" });
+  const onedrive = fakeOneDrive({ token: "ya29", access: opts.access === "full" ? "full" : "app" });
   const drive = fakeDrive({ token: "ya29", limit: opts.limit ?? 15_000_000_000 });
   // Folder creation goes to files.create without an upload.
   globalThis.fetch = (async (u: string, i?: RequestInit) => {
+    if (/microsoft\.com$|1drv\.test$/.test(new URL(u).host)) return onedrive.fetchFn(u, i);
     if (new URL(u).host.endsWith("dropboxapi.com")) return dropbox.fetchFn(u, i);
     if (i?.method === "POST" && new URL(u).pathname === "/drive/v3/files") {
       const meta = JSON.parse(String(i.body)) as { name: string; mimeType: string };
@@ -47,7 +50,7 @@ async function world(opts: { limit?: number; provider?: string; access?: string 
     return path.startsWith("/photos") ? photos(req, env as never) : hub(req, env as never);
   };
   await call("/photos/tenants", "POST");
-  return { call, drive, dropbox, revoked, started };
+  return { call, drive, dropbox, onedrive, revoked, started };
 }
 const body = async <T>(r: Response) => (await r.json()) as { data: T; error: { code: string } };
 
@@ -102,4 +105,15 @@ it.each([
 it("does not take one provider's sign-in for another", async () => {
   const { call } = await world({ provider: "dropbox" });
   expect((await call("/storage/connections", "POST", { provider: "google-drive", integrationRef: REF })).status).toBe(400);
+});
+
+it.each(["app", "full"])("connects OneDrive with %s access and reads its quota", async (access) => {
+  const { call, onedrive } = await world({ provider: "onedrive", access });
+  const res = await call("/storage/connections", "POST", { provider: "onedrive", integrationRef: REF });
+  expect(res.status).toBe(201);
+  const con = (await body<StorageConnection>(res)).data;
+  expect(con).toMatchObject({ provider: "onedrive", label: "OneDrive", access, rootPath: "" });
+  const r = (await body<ConnectionProbeReport>(await call(`/storage/connections/${con.id}:probe`, "POST"))).data;
+  expect(r).toMatchObject({ ok: true, checksumKind: "quickxor", quota: { usedBytes: 0, totalBytes: 5_000_000_000, source: "provider" } });
+  expect(onedrive.files()).toEqual([]);
 });
