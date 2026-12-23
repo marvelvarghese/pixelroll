@@ -22,6 +22,9 @@
       "@photos-worker/*": [
         "../../apps/photos-worker/src/*.ts"
       ],
+      "@integrations-worker/*": [
+        "../../apps/integrations-worker/src/*.ts"
+      ],
       "@storage-hub-worker/*": [
         "../../apps/storage-hub-worker/src/*.ts"
       ],

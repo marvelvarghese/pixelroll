@@ -61,7 +61,7 @@ describe("PERF6 edge gate Server-Timing", () => {
     const downstream = () => Promise.resolve(Response.json({ ok: true }));
     const req = new Request("https://api.example.com/v1/organizations/org_t/projects", {
       method: "POST",
-      headers: { "content-type": "application/json", "idempotency-key": VALID_KEY },
+      headers: { "content-type": "application/json", authorization: "Bearer caller-A", "idempotency-key": VALID_KEY },
       body: "{}",
     });
 

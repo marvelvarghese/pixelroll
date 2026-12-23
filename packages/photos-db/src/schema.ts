@@ -10,6 +10,10 @@ export const CONTROL_TABLES = {
     "show_metadata", "uploads", "misses", "refuse_until", "expires_at", "created_at", "updated_at",
   ],
   photos_shared_link_asset: ["link_id", "tenant_id", "asset_id"],
+  photos_ai_connection: [
+    "id", "tenant_id", "provider", "integration_ref", "label", "endpoint", "models", "tasks", "call_cap", "state", "created_by",
+    "created_at", "updated_at",
+  ],
   storage_connection: [
     "id", "tenant_id", "provider", "integration_ref", "label", "root_path", "mode", "role", "cap_bytes", "priority",
     "failure_domain", "tier", "health_score", "breaker", "quota_used", "quota_total", "quota_read_at", "state",
@@ -63,6 +67,17 @@ export const INDEX_TABLES = {
     "id", "tenant_id", "asset_id", "derivative_id", "connection_id", "path", "provider_checksum", "checksum_kind",
     "sha256", "size_bytes", "state", "locked_until", "shard_index", "encrypted", "verified_at", "created_at",
   ],
+  photos_ai_job: [
+    "tenant_id", "library_id", "asset_id", "task", "state", "priority", "attempts", "not_before", "error", "model_id",
+    "created_at", "updated_at",
+  ],
+  photos_ai_result: ["seq", "id", "tenant_id", "library_id", "asset_id", "task", "model_id", "connection_id", "body", "tags", "created_at"],
+  photos_face: [
+    "seq", "id", "tenant_id", "library_id", "asset_id", "model_id", "image_width", "image_height", "x1", "y1", "x2", "y2", "score",
+    "embedding", "person_id", "placed", "by_user", "created_at",
+  ],
+  photos_person: ["id", "tenant_id", "library_id", "name", "birth_date", "hidden", "favourite", "color", "cover_face_id", "created_at", "updated_at"],
+  photos_people_change: ["seq", "tenant_id", "library_id", "entity", "entity_id", "op", "at"],
   photos_album: ["id", "tenant_id", "owner_id", "name", "description", "cover_asset_id", "shared", "created_at", "updated_at"],
   photos_album_asset: ["tenant_id", "album_id", "asset_id", "added_by", "added_at"],
   photos_album_member: ["tenant_id", "album_id", "user_id", "role", "added_by", "added_at"],

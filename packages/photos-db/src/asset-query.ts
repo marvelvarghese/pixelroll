@@ -19,8 +19,11 @@ export interface AssetFilter {
   visibility?: "timeline" | "archive" | "hidden" | "locked";
   /** Not the moving half of a live photo; always so for `locked`, where it is locked with its still. */
   shown?: boolean;
-  /** In the trash, or not (the default). */
-  trashed?: boolean;
+  /**
+   * In the trash, and not elsewhere: of these libraries, which are those the
+   * person may change, and their own photos in any. Left out: not in the trash.
+   */
+  trashed?: string[];
   favourite?: boolean;
   kinds?: string[];
   takenFrom?: number;
@@ -101,7 +104,7 @@ export class AssetQuery {
     if (f.visibility) parts.push(`a.visibility = ${p(f.visibility)}`);
     if (f.shown) parts.push("a.visibility <> 'hidden'");
     if (f.shown || f.visibility === "locked") parts.push(`(a.visibility <> 'locked' OR NOT EXISTS (SELECT 1 FROM photos_asset_media m WHERE m.tenant_id = ${p(this.ctx.tenantId)} AND m.motion_asset_id = a.id))`);
-    parts.push(f.trashed ? "a.trashed_at IS NOT NULL" : "a.trashed_at IS NULL");
+    parts.push(f.trashed ? `a.trashed_at IS NOT NULL AND (a.owner_id = ${p(f.userId)} OR a.library_id IN ${list(f.trashed)})` : "a.trashed_at IS NULL");
     if (f.favourite !== undefined) parts.push(`a.favourite = ${p(f.favourite ? 1 : 0)}`);
     if (f.kinds?.length) parts.push(`a.kind IN ${list(f.kinds)}`);
     if (f.takenFrom !== undefined) parts.push(`a.taken_at >= ${p(f.takenFrom)}`);
@@ -138,7 +141,13 @@ export class AssetQuery {
     }
     if (f.folder !== undefined) parts.push(`EXISTS (SELECT 1 FROM photos_asset_folder d WHERE d.asset_id = a.id AND d.tenant_id = ${t()} AND d.folder = ${p(f.folder)})`);
     if (f.loose) parts.push(`NOT EXISTS (SELECT 1 FROM photos_album_asset x WHERE x.asset_id = a.id AND x.tenant_id = ${t()})`);
-    if (f.collapse) parts.push(`NOT EXISTS (SELECT 1 FROM photos_stack_asset x JOIN photos_stack k ON k.id = x.stack_id WHERE x.asset_id = a.id AND x.tenant_id = ${t()} AND k.primary_asset_id <> a.id)`);
+    if (f.collapse) {
+      // Where the one that stands for a stack is not shown at all, the first of those that are does.
+      const first = this.env.LIBRARY_SCOPE
+        ? ` AND EXISTS (SELECT 1 FROM photos_stack_asset y JOIN photos_asset b ON b.id = y.asset_id WHERE y.stack_id = k.id AND y.tenant_id = ${t()} AND b.library_id IN ${list([...this.env.LIBRARY_SCOPE])} AND (b.id = k.primary_asset_id OR b.id < a.id))`
+        : "";
+      parts.push(`NOT EXISTS (SELECT 1 FROM photos_stack_asset x JOIN photos_stack k ON k.id = x.stack_id WHERE x.asset_id = a.id AND k.primary_asset_id <> a.id${first} AND x.tenant_id = ${t()})`);
+    }
     return { sql: parts.join(" AND "), params };
   }
 
