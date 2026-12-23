@@ -60,18 +60,22 @@ async function claim(request: Request, s: IndexScope, requestId: string, now: nu
   const { max } = await bodyOf(request);
   const most = Number.isInteger(max) ? Math.min(PER_CLAIM, Math.max(1, max as number)) : 1;
   const out: MediaJob[] = [];
-  // Those of videos in the trash, or being run again, are passed over and put behind the others.
+  // Those of videos in the trash, or being run again, are passed over and put behind the others for the
+  // next claim. In this one they are known by name: a job as new as this claim is no later than they are.
+  const passed = new Set<string>();
   for (let page = 0; page < PAGES && out.length < most; page++) {
-    const jobs = await s.select<JobRow>("photos_media_job", { state: "running", lease_until: { lt: now } }, { orderBy: [["updated_at", "asc"]], limit: PER_CLAIM });
-    if (jobs.length < PER_CLAIM) jobs.push(...(await s.select<JobRow>("photos_media_job", { state: "pending" }, { orderBy: [["updated_at", "asc"]], limit: PER_CLAIM - jobs.length })));
+    const next = async (where: Parameters<typeof s.select>[1], n: number) => (await s.select<JobRow>("photos_media_job", where, { orderBy: [["updated_at", "asc"]], limit: n + passed.size })).filter((j) => !passed.has(j.asset_id)).slice(0, n);
+    const jobs = await next({ state: "running", lease_until: { lt: now } }, PER_CLAIM);
+    if (jobs.length < PER_CLAIM) jobs.push(...(await next({ state: "pending" }, PER_CLAIM - jobs.length)));
     if (jobs.length === 0) break;
     const assets = new Map((await s.select<Asset>("photos_asset", { id: { in: jobs.map((j) => j.asset_id) }, trashed_at: null, pipeline_state: "done" })).map((a) => [a.id, a]));
-    let passed = 0;
+    const before = passed.size;
     for (const j of jobs) {
       const a = assets.get(j.asset_id);
       const was = { ...key(j.asset_id), state: j.state, lease: j.lease, updated_at: j.updated_at };
       if (!a) {
-        passed += await s.update("photos_media_job", was, { state: "pending", lease: null, lease_until: null, updated_at: now });
+        passed.add(j.asset_id);
+        await s.update("photos_media_job", was, { state: "pending", lease: null, lease_until: null, updated_at: now });
         continue;
       }
       if (j.attempts >= ATTEMPTS) {
@@ -84,7 +88,7 @@ async function claim(request: Request, s: IndexScope, requestId: string, now: nu
       const won = await s.update("photos_media_job", was, { state: "running", attempts: j.attempts + 1, lease, lease_until: now + LEASE_MS, reason: null, updated_at: now });
       if (won) out.push({ assetId: a.id, lease, leaseUntil: new Date(now + LEASE_MS).toISOString(), mime: a.mime, sizeBytes: a.size_bytes, checksum: a.checksum_sha1, width: a.width, height: a.height, durationMs: a.duration_ms, wants: ["still", "playback"], maxPlaybackBytes: MAX_UPLOAD });
     }
-    if (passed === 0) break;
+    if (passed.size === before) break;
   }
   return successResponse(out, requestId);
 }
