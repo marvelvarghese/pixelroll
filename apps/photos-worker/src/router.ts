@@ -37,6 +37,15 @@ import {
 import { handlePartner, handlePartners, PARTNER_RE, PARTNERS_RE } from "./partners.js";
 import { visit } from "./share-visit.js";
 import { handleLink, handleLinks, LINK_RE, LINK_RENEW_RE, LINKS_RE } from "./shared-links.js";
+import { ARCHIVE_RE, handleArchive, handlePlan, PLAN_RE } from "./downloads.js";
+import { handleUpdate, UPDATE_RE } from "./edits.js";
+import { FOLDERS_RE, handleFolders } from "./folders.js";
+import { handleMemories, handleMemory, handleSavedMemories, MEMORIES_RE, MEMORIES_SAVED_RE, MEMORY_RE } from "./memories.js";
+import { handleReplace, REPLACE_RE } from "./replace.js";
+import { CLUSTERS_RE, FEATURE_OFF_RE, featureOff, handleMap, handlePlaces, handleSearch, handleStats, handleSuggest, MARKERS_RE, PLACES_RE, SEARCH_RE, STATS_RE, SUGGEST_RE } from "./search.js";
+import { handleStack, handleStacks, handleStacksRemove, STACK_RE, STACKS_RE, STACKS_REMOVE_RE } from "./stacks.js";
+import { handleTag, handleTags, handleTagsAssign, TAG_RE, TAGS_ASSIGN_RE, TAGS_RE } from "./tags.js";
+import { handleTrash, handleTrashAct, handleTrashAll, TRASH_ACT_RE, TRASH_ALL_RE, TRASH_RE, type Wait } from "./trash.js";
 import { handleTimeline, handleTimelineBucket, TIMELINE_BUCKET_RE, TIMELINE_RE } from "./timeline.js";
 import { handleInspect, INSPECT_RE } from "./inspect.js";
 import { handleJobs, handleRetry, JOBS_RE, JOBS_RETRY_RE } from "./jobs.js";
@@ -44,7 +53,16 @@ import { CHANGES_RE, CHECK_RE, CURSORS_RE, VIEW_RE, handleChanges, handleCheck, 
 
 const HEALTH_RE = /^\/v1\/organizations\/([^/]+)\/photos\/health$/;
 
-export async function route(request: Request, env: Env): Promise<Response> {
+/** Work that goes on after the answer. What fails is tried again by a cron. */
+function waiter(ctx: ExecutionContext | undefined): Wait {
+  return (work) => {
+    const quiet = work.catch((err: unknown) => console.warn(JSON.stringify({ level: "warn", msg: "photos.background_failed", error: err instanceof Error ? err.name : "unknown" })));
+    ctx?.waitUntil(quiet);
+  };
+}
+
+export async function route(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  const wait = waiter(ctx);
   const url = new URL(request.url);
   const requestId = requestIdOf(request);
 
@@ -92,6 +110,8 @@ export async function route(request: Request, env: Env): Promise<Response> {
     [ASSETS_RE, ["POST"], (m) => handleUpload(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [BUCKETS_RE, ["GET"], (m) => handleBuckets(env, m[1]!, m[2]!, actor.id, requestId)],
     [BUCKET_RE, ["GET"], (m) => handleBucket(request, env, m[1]!, m[2]!, m[3]!, actor.id, requestId)],
+    // Before the asset itself, whose files are only read there.
+    ...(request.method === "PUT" ? ([[REPLACE_RE, ["PUT"], (m) => handleReplace(request, env, wait, m[1]!, m[2]!, actor.id, requestId)]] as [RegExp, string[], (m: RegExpExecArray) => Promise<Response>][]) : []),
     [ASSET_RE, ["GET"], (m) => handleAsset(request, env, m[1]!, m[2]!, m[3], actor.id, requestId)],
     [LIBRARY_MEMBERS_RE, ["GET"], (m) => handleLibraryMembers(env, m[1]!, m[2]!, actor.id, requestId)],
     [LIBRARY_MEMBER_RE, ["PUT", "DELETE"], (m) => handleLibraryMember(request, env, m[1]!, m[2]!, m[3]!, actor.id, requestId)],
@@ -110,6 +130,28 @@ export async function route(request: Request, env: Env): Promise<Response> {
     [LINKS_RE, ["GET", "POST"], (m) => handleLinks(request, env, m[1]!, actor.id, requestId)],
     [LINK_RE, ["GET", "PATCH", "DELETE"], (m) => handleLink(request, env, m[1]!, m[2]!, false, actor.id, requestId)],
     [LINK_RENEW_RE, ["POST"], (m) => handleLink(request, env, m[1]!, m[2]!, true, actor.id, requestId)],
+    [UPDATE_RE, ["POST"], (m) => handleUpdate(request, env, m[1]!, actor.id, requestId)],
+    [TAGS_RE, ["GET", "POST"], (m) => handleTags(request, env, m[1]!, actor.id, requestId)],
+    [TAG_RE, ["PATCH", "DELETE"], (m) => handleTag(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [TAGS_ASSIGN_RE, ["POST"], (m) => handleTagsAssign(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [STACKS_RE, ["GET", "POST"], (m) => handleStacks(request, env, m[1]!, actor.id, requestId)],
+    [STACK_RE, ["GET", "PATCH", "DELETE"], (m) => handleStack(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [STACKS_REMOVE_RE, ["POST"], (m) => handleStacksRemove(request, env, m[1]!, actor.id, requestId)],
+    [MEMORIES_RE, ["GET"], (m) => handleMemories(request, env, m[1]!, actor.id, requestId)],
+    [MEMORIES_SAVED_RE, ["GET"], (m) => handleSavedMemories(env, m[1]!, actor.id, requestId)],
+    [MEMORY_RE, ["PATCH"], (m) => handleMemory(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [SEARCH_RE, ["POST"], (m) => handleSearch(request, env, m[1]!, actor.id, requestId)],
+    [SUGGEST_RE, ["GET"], (m) => handleSuggest(request, env, m[1]!, actor.id, requestId)],
+    [MARKERS_RE, ["GET"], (m) => handleMap(request, env, m[1]!, false, actor.id, requestId)],
+    [CLUSTERS_RE, ["GET"], (m) => handleMap(request, env, m[1]!, true, actor.id, requestId)],
+    [PLACES_RE, ["GET"], (m) => handlePlaces(request, env, m[1]!, actor.id, requestId)],
+    [STATS_RE, ["GET"], (m) => handleStats(env, m[1]!, actor.id, requestId)],
+    [FOLDERS_RE, ["GET"], (m) => handleFolders(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [TRASH_ACT_RE, ["POST"], (m) => handleTrashAct(request, env, wait, m[1]!, m[2]!, actor.id, requestId)],
+    [TRASH_RE, ["GET"], (m) => handleTrash(request, env, m[1]!, actor.id, requestId)],
+    [TRASH_ALL_RE, ["POST"], (m) => handleTrashAll(env, wait, m[1]!, m[2]!, actor.id, requestId)],
+    [PLAN_RE, ["POST"], (m) => handlePlan(request, env, m[1]!, actor.id, requestId)],
+    [ARCHIVE_RE, ["POST"], (m) => handleArchive(request, env, m[1]!, actor.id, requestId)],
     [INSPECT_RE, ["POST"], () => handleInspect(request, env, requestId)],
     [JOBS_RE, ["GET"], (m) => handleJobs(request, env, m[1]!, actor.id, requestId)],
     [JOBS_RETRY_RE, ["POST"], (m) => handleRetry(request, env, m[1]!, actor.id, requestId)],
@@ -117,6 +159,8 @@ export async function route(request: Request, env: Env): Promise<Response> {
     [VIEW_RE, ["GET"], (m) => handleView(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [CHECK_RE, ["POST"], (m) => handleCheck(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [CURSORS_RE, ["GET", "PUT", "DELETE"], (m) => handleCursors(request, env, m[1]!, actor.id, requestId)],
+    // Last: the AI epic's own routes come before it, as they are built.
+    [FEATURE_OFF_RE, ["GET", "POST", "PATCH", "PUT", "DELETE"], () => Promise.resolve(featureOff(requestId))],
   ];
   for (const [ROUTE_RE, methods, handler] of routes) {
     const m = ROUTE_RE.exec(url.pathname);

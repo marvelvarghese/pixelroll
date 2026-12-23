@@ -4,6 +4,7 @@ import { isMember } from "./access.js";
 import { assetViews, type AssetRow } from "./assets.js";
 import { albumAssetId, change, changes } from "./changes.js";
 import type { Env } from "./env.js";
+import { emit } from "./events.js";
 import { errorResponse, successResponse } from "./http.js";
 import { ASSET_ID_RE, assetIdsOf, badCursor, bodyOf, cursorAfter, iso, open, pageResponse, readCursor, USER_ID_RE, type Opened } from "./open.js";
 
@@ -186,5 +187,6 @@ export async function handleAlbumMember(request: Request, env: Env, org: string,
     o.s.upsertStatement("photos_album_member", ["album_id", "user_id"], { album_id: albumId, user_id: userId, role, added_by: actorId, added_at: was?.added_at ?? now }),
     change(o.s, "album", albumId, "upsert", now),
   ]);
+  if (!was) await emit(env, o.ctx, "photos.album.shared", { kind: "photos_album", id: albumId }, { albumId, userId, role }, requestId);
   return successResponse({ userId, role, since: iso(was?.added_at ?? now) } satisfies AlbumMember, requestId);
 }

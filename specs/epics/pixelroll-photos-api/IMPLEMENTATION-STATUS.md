@@ -7,7 +7,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXA0: the spec | ✅ Shipped 2026-12-21, with the grand epic's PX0 | [#3](https://github.com/marvelvarghese/pixelroll/pull/3) |
 | PXA1: pipeline at full breadth | ⏳ Built; the corpus on stage follows the deploy (below) | this PR |
 | PXA2: albums, sharing and partners | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
-| PXA3: library features | | |
+| PXA3: library features | ⏳ Built; its pages in the web app are PXC's (below) | this PR |
 | PXA4: change feed and multi-device | | |
 
 ## PXA1 as built
@@ -33,7 +33,24 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 - **The Immich gateway** shows each person the libraries they are in; someone new on a server gets their own.
 - **Schema:** `photos_index_021` and `photos_control_020`.
 
+## PXA3 as built
+- **Tags** are one person's, named by their whole path ("Places/Nepal"). A file's own keywords become its owner's tags the first time it is read.
+- **Stacks:** a photo is in one at most. `?stacks=collapse` on a timeline, and `collapseStacks` in a search, show one photo for each.
+- **Memories** are worked out when asked for, by the day on the camera's own clock. Only what a person says about one (saved, hidden, seen) is stored.
+- **Places:** `packages/places` has every town of 5,000 people or more from GeoNames (CC BY 4.0, credited in `NOTICE`), so a photo's coordinates are sent to nobody. A photo inside a far larger city is named after the city.
+- **Search, map and statistics** look only at a person's own libraries. Words are looked for in the name, title, description, camera, place and tags.
+- **Changes by hand** (`…/photos/assets:update`): favourite, archive, lock, and when, where, title, description and stars. They are kept apart from what the file says, so reading it again does not undo them. The file itself is not changed.
+- **Trash:** 30 days, then the 04:00 UTC cron deletes for good. A photo's rows go in one batch; its files are noted in that batch and deleted right after, and again later if the provider was down (30 tries, at most a day apart).
+- **Replace** (`PUT …/assets/{id}/original`): the new file is on storage before the old one goes.
+- **Downloads:** `downloads:plan` splits photos into archives of up to 500 files and 2 GB; `downloads:archive` streams one as a ZIP. A shared link that allows downloads has `/archives`.
+- **Folders:** the folder an upload names (`x-pixelroll-folder`), or else the month its original is filed under.
+- **Events:** `photos.asset.created`, `.trashed`, `.restored`, `.deleted`, `photos.album.shared` and `photos.link.created`, with ids and no names. A webhook can subscribe to them.
+- **Schema:** `photos_index_022`.
+
 ## Departures from the design
+- **Memories have no nightly job and no table of their own days.** Computed on request they are right at once after an import, and the query seeks to each day in the timeline's index instead of reading the library.
+- **Photos from before PXA3** have no place name and no folder row until their file is read again. PixelRoll had no users then, so nothing was backfilled.
+- **An archived photo, and a stack, are the library's**, not each person's: everyone in a shared library sees the same.
 - **Shared links are in the control shard**, not the index shard (design §1): a visitor has only the key, and it has to find the tenant.
 - **A link's key is shown once.** Only its hash is kept (design §1), so a list of links cannot show them again; `:renew` gives a new key.
 - **A visitor's upload** goes to the album owner's own library, up to 1,000 for a link.
@@ -45,6 +62,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 
 ## Open and unverified
 - **For the console (PXC):** the pages for albums, partners and links, and the public share page. PXA2's "in PixelRoll's web app" is proven through the API and the SDK until then. The page's address should carry the key after a `#`, so that it reaches no server log but ours.
+- **Also for the console (PXC):** the pages for tags, stacks, memories, search, the map, the trash, folders and downloads.
 - **For the Immich server (PXK):** `SharedLinkResponseDto.key` can be answered only when a link is made or renewed.
 - **The owner's:** the same corpus uploaded to a real connection, on stage and prod.
 - **Real iPhone files.** We may publish none, so HEIC, MOV and Live Photos are made with the same structures by `tests/media/corpus/generate.py`. A photo from a real iPhone, live and not, should be tried.

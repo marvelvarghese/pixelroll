@@ -12,14 +12,14 @@ const STORAGE_RE = /^\/v1\/organizations\/[^/]+\/storage(?:\/.*)?$/;
 // Virtual Immich servers (PX-17): immich-gateway-worker owns them.
 const IMMICH_RE = /^\/v1\/organizations\/[^/]+\/immich-servers(?:\/.*)?$/;
 
-// What an upload says about its file (photos-api design §2), and a player's ranges.
 // A shared link's visitors (photos-api design §2): no session, so no actor.
 const SHARE_RE = /^\/v1\/public\/photos\/shares\/[^/]+(?:\/.*)?$/;
 const SHARE_HEADERS = ["content-type", "range", "x-share-pass", "x-pixelroll-filename", "x-pixelroll-taken-at"];
 
+// What an upload says about its file (photos-api design §2), and a player's ranges.
 const FORWARDED_HEADERS = [
   "content-type", "traceparent", "idempotency-key", "range",
-  "x-pixelroll-filename", "x-pixelroll-taken-at", "x-pixelroll-device-id", "x-pixelroll-device-asset-id", "x-pixelroll-favourite", "x-pixelroll-live-video",
+  "x-pixelroll-filename", "x-pixelroll-taken-at", "x-pixelroll-device-id", "x-pixelroll-device-asset-id", "x-pixelroll-favourite", "x-pixelroll-live-video", "x-pixelroll-folder",
 ];
 const ALLOWED_METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"];
 

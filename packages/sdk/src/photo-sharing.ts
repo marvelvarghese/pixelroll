@@ -186,6 +186,16 @@ export class SharedLinksClient {
     return `${this.visit(key)}/assets/${enc(assetId)}/${part}${pass ? `?pass=${enc(pass)}` : ""}`;
   }
 
+  /** What the link's photos fill as ZIP files, where it allows downloads. */
+  archives(key: string, pass?: string, opts: RequestOptions = {}): Promise<{ count: number; sizeBytes: number }[]> {
+    return this.transport.request({ method: "GET", path: `${this.visit(key)}/archives` }, withPass(pass, opts));
+  }
+
+  /** The path of one of them, from 1, for a download link under the API's address. */
+  archivePath(key: string, n: number, pass?: string): string {
+    return `${this.visit(key)}/archives/${n}${pass ? `?pass=${enc(pass)}` : ""}`;
+  }
+
   /** A visitor's photo, where the link takes them. */
   async contribute(key: string, file: Blob, meta: { filename?: string; takenAt?: string; pass?: string } = {}): Promise<{ accepted: true }> {
     const headers: Record<string, string> = { "content-type": file.type || "application/octet-stream" };

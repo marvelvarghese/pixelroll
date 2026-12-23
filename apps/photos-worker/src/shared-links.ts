@@ -3,6 +3,7 @@ import { Albums, controlScope, editableAssets, newId, type SharedLinkRow } from 
 import type { AssetRow } from "./assets.js";
 import { change } from "./changes.js";
 import type { Env } from "./env.js";
+import { emit } from "./events.js";
 import { errorResponse, successResponse } from "./http.js";
 import { assetIdsOf, bodyOf, iso, open } from "./open.js";
 import { hashPassword, newKey, sha256Hex } from "./passwords.js";
@@ -95,6 +96,7 @@ export async function handleLinks(request: Request, env: Env, org: string, actor
     ...(assetIds.length ? [c.insertManyStatement("photos_shared_link_asset", assetIds.map((a) => ({ link_id: id, asset_id: a })))] : []),
   ]);
   await o.s.atomically([change(o.s, "shared_link", id, "upsert", now)]);
+  await emit(env, o.ctx, "photos.link.created", { kind: "photos_shared_link", id }, { linkId: id, albumId }, requestId);
   return successResponse(wire((await c.first<SharedLinkRow>("photos_shared_link", { id }))!, albumId ? null : assetIds.length, now, key), requestId, 201);
 }
 

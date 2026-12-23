@@ -153,7 +153,7 @@ describe("photos facade: forwarding", () => {
 describe("photos files through the edge", () => {
   it("passes on what an upload says about its file, and nothing a caller invents", async () => {
     const { fetcher, calls } = createFakeFetcher();
-    const sent = { "content-type": "image/jpeg", "x-pixelroll-filename": "a.jpg", "x-pixelroll-taken-at": "2023-05-01T10:00:00Z", "x-pixelroll-live-video": "ast_1" };
+    const sent = { "content-type": "image/jpeg", "x-pixelroll-filename": "a.jpg", "x-pixelroll-taken-at": "2023-05-01T10:00:00Z", "x-pixelroll-live-video": "ast_1", "x-pixelroll-folder": "Trips" };
     const r = new Request("https://edge.test/v1/organizations/org_1/photos/libraries/lib_1/assets", { method: "POST", body: "x", headers: { ...sent, authorization: "Bearer sps_ses_test", "x-actor-subject-id": "usr_evil", "x-internal-actor": "photos-worker" } });
     await handlePhotosRoute(r, createEnv({ PHOTOS_WORKER: fetcher }) as never, "req_1", new URL(r.url).pathname);
     const got = new Headers(calls[0]!.init.headers);

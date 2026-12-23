@@ -2,7 +2,7 @@ import type { LibraryMember, PhotoAssetDetail, PhotosLibrary, PhotosTenant, Time
 import { isVideoType } from "@saas/media";
 import { AssetQuery, controlScope, createTenant, ensureLibrary, leaveLibrary, newId, readableAssets, resolveTenant, viewerOf, type IndexScope, type TenantContext } from "@saas/photos-db";
 import { isMember } from "./access.js";
-import { assetViews, detailWire, partOf, type AssetPart, type AssetRow } from "./assets.js";
+import { assetViews, detailOf, partOf, type AssetPart, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { iconResponse } from "./icons.js";
@@ -135,7 +135,7 @@ export async function handleAsset(request: Request, env: Env, org: string, asset
   if (!row) return errorResponse("asset_not_found", "No such asset", 404, requestId);
   if (part) return assetFile(request, env, o.ctx, o.s, row, part as AssetPart, requestId);
   const media = (await mediaOf(o.s, [assetId])).get(assetId);
-  const data: PhotoAssetDetail = { ...(await assetViews(o.s, [row], o.viewer))[0]!, details: detailWire(row, media) };
+  const data: PhotoAssetDetail = { ...(await assetViews(o.s, [row], o.viewer))[0]!, details: await detailOf(o.s, row, media, o.viewer) };
   return successResponse(data, requestId);
 }
 

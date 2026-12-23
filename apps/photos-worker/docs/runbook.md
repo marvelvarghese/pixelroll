@@ -27,6 +27,10 @@ A 404 on the route for a signed-in user means they are not a member of that org.
 
 An icon is not a failure: `details.iconReason` on the asset says why there is no picture (`no_preview`: a RAW without one; `too_large`, `too_long`: over what the services take; `refused_<code>`).
 
+## Deleted photos' files are still on storage
+
+`photos_file_delete` on the tenant's index shard has a row for each file still to be deleted, with the last `error` and when it is tried next (`not_before`). The 04:00 UTC cron tries again, up to 30 times. `connection_read_only` means the connection was made read-only: its files stay until it is writable. After 30 tries the row stays and is not tried again; set `attempts` to 0 once the cause is gone.
+
 ## Redeploy
 
 Merge a change under `apps/photos-worker/`; or the CI workflow's manual run with `component=photos-worker`.

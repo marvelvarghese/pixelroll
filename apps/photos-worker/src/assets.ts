@@ -1,5 +1,5 @@
 import type { PhotoAsset, PhotoAssetDetail } from "@saas/contracts/photos";
-import { isVideoType } from "@saas/media";
+import { isVideoType, offsetMinutes } from "@saas/media";
 import type { IndexScope, Viewer } from "@saas/photos-db";
 import { mediaOf, type MediaRow } from "./media.js";
 import { iso } from "./open.js";
@@ -18,20 +18,36 @@ export function assetWire(r: AssetRow, copies: { verified: number; wanted: numbe
   return {
     id: r.id, libraryId: r.library_id, ownerId: r.owner_id, kind: r.kind, mime: r.mime, sizeBytes: r.size_bytes, originalName: r.original_name,
     takenAt: iso(r.taken_at), width: r.width, height: r.height, durationMs: r.duration_ms, favourite: r.favourite === 1, archived: r.archived === 1,
-    trashedAt: r.trashed_at ? iso(r.trashed_at) : null, replicaState: r.replica_state, copies, createdAt: iso(r.created_at),
+    visibility: r.visibility as PhotoAsset["visibility"], trashedAt: r.trashed_at ? iso(r.trashed_at) : null, replicaState: r.replica_state, copies, createdAt: iso(r.created_at),
     thumbnail: r.pipeline_state === "failed" ? "icon" : r.pipeline_state === "done" ? (media?.still ?? "ready") : "pending",
     playback: isVideoType(r.mime) ? (media?.playback ?? "original") : null,
     motion: Boolean(media?.motion_asset_id || media?.motion_length),
+    stack: null,
   };
 }
 
-export function detailWire(r: AssetRow, media: MediaRow | undefined): PhotoAssetDetail["details"] {
+/** An asset's camera, words and place. Its tags, folder and edits are for the people whose library it is in. */
+export async function detailOf(s: IndexScope, r: AssetRow, media: MediaRow | undefined, viewer: Viewer): Promise<PhotoAssetDetail["details"]> {
   const { gps, dateTimeOriginal, offsetTimeOriginal, ...exif } = (r.exif ? JSON.parse(r.exif) : {}) as Record<string, unknown> & { gps?: { alt?: number }; dateTimeOriginal?: string; offsetTimeOriginal?: string };
+  const theirs = r.owner_id === viewer.userId || viewer.libraries.has(r.library_id);
+  const at = { asset_id: r.id };
+  const [town, on, folder, edit] = await Promise.all([
+    s.first<{ city: string; state: string | null; country: string }>("photos_asset_place", at),
+    s.select<{ tag_id: string }>("photos_asset_tag", at, { columns: ["tag_id"] }),
+    theirs ? s.first<{ folder: string }>("photos_asset_folder", at) : null,
+    theirs ? s.first<{ edits: string }>("photos_asset_edit", at) : null,
+  ]);
+  const tags = on.length ? await s.select<{ id: string; name: string }>("photos_tag", { id: { in: on.map((t) => t.tag_id) }, owner_id: viewer.userId }, { columns: ["id", "name"], orderBy: [["name", "asc"]] }) : [];
+  const edited = edit ? (JSON.parse(edit.edits) as Record<string, unknown>) : {};
   return {
     ...exif,
-    localTime: dateTimeOriginal ?? null,
+    // The clock where it was taken: as the camera wrote it, or as a person corrected it.
+    localTime: edited.takenAt === undefined ? (dateTimeOriginal ?? null) : new Date(r.taken_at + (offsetMinutes(r.tz ?? "") ?? 0) * 60_000).toISOString().slice(0, 19),
     timeZone: r.tz ?? offsetTimeOriginal ?? null,
-    place: r.geo_lat !== null && r.geo_lon !== null ? { lat: r.geo_lat, lon: r.geo_lon, altitude: gps?.alt ?? null } : null,
+    place: r.geo_lat !== null && r.geo_lon !== null ? { lat: r.geo_lat, lon: r.geo_lon, altitude: edited.place === undefined ? (gps?.alt ?? null) : null, city: town?.city ?? null, state: town?.state ?? null, country: town?.country ?? null } : null,
+    tags,
+    folder: folder?.folder ?? null,
+    edited: Object.keys(edited).filter((k) => k !== "tz"),
     motionAssetId: media?.motion_asset_id ?? null,
     iconReason: media?.still === "icon" ? media.reason : null,
   };
@@ -53,6 +69,15 @@ export async function copiesOf(s: IndexScope, assetIds: string[]): Promise<Map<s
   return out;
 }
 
+async function stacksOf(s: IndexScope, assetIds: string[]): Promise<Map<string, NonNullable<PhotoAsset["stack"]>>> {
+  const mine = assetIds.length ? await s.select<{ asset_id: string; stack_id: string }>("photos_stack_asset", { asset_id: { in: assetIds } }) : [];
+  if (mine.length === 0) return new Map();
+  const ids = { in: [...new Set(mine.map((m) => m.stack_id))] };
+  const [stacks, all] = await Promise.all([s.select<{ id: string; primary_asset_id: string }>("photos_stack", { id: ids }), s.select<{ stack_id: string }>("photos_stack_asset", { stack_id: ids }, { columns: ["stack_id"] })]);
+  const primary = new Map(stacks.map((k) => [k.id, k.primary_asset_id]));
+  return new Map(mine.map((m) => [m.asset_id, { id: m.stack_id, primaryAssetId: primary.get(m.stack_id)!, count: all.filter((a) => a.stack_id === m.stack_id).length }]));
+}
+
 /**
  * Assets as the API shows them, in the order given. To someone who sees a photo
  * through an album or a partner, whether it is a favourite is not said: that is
@@ -60,9 +85,9 @@ export async function copiesOf(s: IndexScope, assetIds: string[]): Promise<Map<s
  */
 export async function assetViews(s: IndexScope, rows: AssetRow[], viewer?: Viewer): Promise<PhotoAsset[]> {
   const ids = rows.map((r) => r.id);
-  const [copies, media] = await Promise.all([copiesOf(s, ids), mediaOf(s, ids)]);
+  const [copies, media, stacks] = await Promise.all([copiesOf(s, ids), mediaOf(s, ids), stacksOf(s, ids)]);
   const theirs = (r: AssetRow) => !viewer || r.owner_id === viewer.userId || viewer.libraries.has(r.library_id);
-  return rows.map((r) => ({ ...assetWire(r, copies.get(r.id)!, media.get(r.id)), ...(theirs(r) ? {} : { favourite: false }) }));
+  return rows.map((r) => ({ ...assetWire(r, copies.get(r.id)!, media.get(r.id)), ...(theirs(r) ? { stack: stacks.get(r.id) ?? null } : { favourite: false }) }));
 }
 
 export type AssetPart = "thumbnail" | "preview" | "original" | "playback" | "motion";

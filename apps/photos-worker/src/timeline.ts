@@ -10,7 +10,7 @@ import { timelinePartners } from "./partners.js";
 // A person's timeline across their libraries (photos-api design §2), with their
 // partners' photos in it if they want them, or one partner's alone.
 //
-//   GET …/photos/timeline/buckets             ?library=&partners=true&owner=&visibility=&favourite=
+//   GET …/photos/timeline/buckets             ?library=&partners=true&owner=&visibility=&favourite=&tag=&stacks=collapse
 //   GET …/photos/timeline/buckets/{YYYY-MM}   the same, and cursor=
 
 export const TIMELINE_RE = /^\/v1\/organizations\/([^/]+)\/photos\/timeline\/buckets$/;
@@ -31,13 +31,18 @@ async function filterOf(o: Opened, q: URLSearchParams): Promise<AssetFilter | Re
     visibility: visibility as NonNullable<AssetFilter["visibility"]>,
     ...(favourite === null ? {} : { favourite: favourite === "true" }),
   };
+  const tag = q.get("tag");
+  if (tag !== null) filter.tag = tag;
+  const stacks = q.get("stacks");
+  if (stacks !== null && stacks !== "collapse") return bad("stacks: collapse, or leave it out");
+  if (stacks) filter.collapse = true;
   if (owner !== null && owner !== o.ctx.actorId) {
     // Which are their favourites is their own business.
     if (favourite !== null) return bad("favourite: only for your own photos");
     if (!USER_ID_RE.test(owner) || !(await o.s.first("photos_partner", { sharer_id: owner, shared_with_id: o.ctx.actorId }))) return errorResponse("not_found", "They do not share their photos with you", 404, o.requestId);
     return { ...filter, libraryIds: [], partnerIds: [owner] };
   }
-  if (q.get("partners") === "true" && visibility === "timeline" && favourite === null && library === null) filter.partnerIds = await timelinePartners(o);
+  if (q.get("partners") === "true" && tag === null && visibility === "timeline" && favourite === null && library === null) filter.partnerIds = await timelinePartners(o);
   return filter;
 }
 

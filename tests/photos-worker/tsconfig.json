@@ -31,6 +31,9 @@
       "@saas/media": [
         "../../packages/media/src/index.ts"
       ],
+      "@saas/places": [
+        "../../packages/places/src/index.ts"
+      ],
       "@saas/photos-db": [
         "../../packages/photos-db/src/index.ts"
       ],

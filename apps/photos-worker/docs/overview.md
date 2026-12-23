@@ -7,6 +7,8 @@ Not publicly routable: reached only through `api-edge` service bindings, under `
 ## Depends on
 
 - **media** (package): what a file says about itself.
+- **places** (package): the nearest town to a photo.
+- **db** (package) and the platform database (`PLATFORM_DB`): events for webhooks. Without it nothing else fails.
 - **storage-hub-worker**: storage connections and placement, over a service binding.
 - **cloudflare-d1**: the photos index shards (`DB_IDX_00` …), published in the `WIRING_CLOUDFLARE_D1` wiring.
 - **membership-worker**: org membership.

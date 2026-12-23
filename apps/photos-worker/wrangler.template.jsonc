@@ -29,6 +29,11 @@
       },
       "d1_databases": [
         {
+          "binding": "PLATFORM_DB",
+          "database_name": "pixelroll-stage",
+          "database_id": "@@wiring(cloudflare-d1/stage:d1_database_id)@@"
+        },
+        {
           "binding": "DB_CONTROL",
           "database_name": "pixelroll-stage-photos-control",
           "database_id": "@@wiring(cloudflare-d1/stage:photos_control_id)@@"
@@ -95,6 +100,11 @@
         "ENVIRONMENT": "prod"
       },
       "d1_databases": [
+        {
+          "binding": "PLATFORM_DB",
+          "database_name": "pixelroll-prod",
+          "database_id": "@@wiring(cloudflare-d1/prod:d1_database_id)@@"
+        },
         {
           "binding": "DB_CONTROL",
           "database_name": "pixelroll-prod-photos-control",

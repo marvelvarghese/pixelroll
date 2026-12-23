@@ -40,7 +40,8 @@
       "^@saas/storage-adapters$": "<rootDir>/../../packages/storage-adapters/src/index.ts",
       "^@saas/db/(.*)$": "<rootDir>/../../packages/db/src/$1",
       "^@saas/notifications-client$": "<rootDir>/../../packages/notifications-client/src/index.ts",
-      "^@saas/media$": "<rootDir>/../../packages/media/src/index.ts"
+      "^@saas/media$": "<rootDir>/../../packages/media/src/index.ts",
+      "^@saas/places$": "<rootDir>/../../packages/places/src/index.ts"
     },
     "transform": {
       "^.+\\.ts$": [

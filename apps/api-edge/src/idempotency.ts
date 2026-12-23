@@ -241,8 +241,9 @@ export async function replayOrExecute(
         // --- Cache miss: execute downstream, then store to KV (global) + L1. ---
         const fresh = await downstream();
 
-        // Only cache "successful" final responses (skip 5xx — transient).
-        if (fresh.status < 500) {
+        // Only cache "successful" final responses (skip 5xx — transient), and
+        // never an archive: it is gigabytes, streamed, and changes nothing.
+        if (fresh.status < 500 && fresh.headers.get("content-type") !== "application/zip") {
           try {
             const envelope = await buildEnvelope(fresh, requestId);
             // `buildEnvelope` operates on a clone, so `fresh` is still streamable.

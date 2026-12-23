@@ -86,7 +86,7 @@ describe("asset pipeline", () => {
     expect(puts.map((x) => new URL(x.url).searchParams.get("key"))).toEqual([
       `.photos/${assetId}/thumb.webp`, `.photos/${assetId}/thumb.webp`, `.photos/${assetId}/preview.webp`, `.photos/${assetId}/preview.webp`,
     ]);
-    expect(out.derivatives).toBe(2);
+    expect(out?.derivatives).toBe(2);
 
     const a = (await s.first<Record<string, unknown>>("photos_asset", { id: assetId }))!;
     expect(a.pipeline_state).toBe("done");
