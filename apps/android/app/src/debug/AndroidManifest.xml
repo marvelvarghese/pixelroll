@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <!-- Also in the shrunk build that is only measured: adb may ask where its time goes. -->
+        <profileable android:shell="true" />
         <!-- For scripts/device.mjs, in debug builds only: adb signs the app in to a local PixelRoll. -->
         <receiver android:name=".DebugSetup" android:exported="true" android:permission="android.permission.DUMP" />
     </application>
