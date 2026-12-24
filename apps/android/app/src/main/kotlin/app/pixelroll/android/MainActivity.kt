@@ -50,6 +50,7 @@ import app.pixelroll.android.ui.ListPage
 import app.pixelroll.android.ui.OutPage
 import app.pixelroll.android.ui.PixelRollTheme
 import app.pixelroll.android.ui.R2Page
+import app.pixelroll.android.ui.SearchPage
 import app.pixelroll.android.ui.SettingsPage
 import app.pixelroll.android.ui.SignIn
 import app.pixelroll.android.ui.StoragePage
@@ -139,12 +140,13 @@ private fun MainActivity.Pages(app: App) {
 
     fun back() { open.removeLastOrNull() }
     /** The tabs are beside each other, and Back from one goes to the photos. */
-    fun go(to: String) { if (to == "wall" || to == "albums") open.clear(); if (to != "wall") open += to }
+    fun go(to: String) { if (to in listOf("wall", "albums", "search")) open.clear(); if (to != "wall") open += to }
     BackHandler(open.isNotEmpty()) { back() }
     val here = open.lastOrNull() ?: "wall"
     keep.SaveableStateProvider(here) {
         when {
             here.startsWith("photo|") -> here.split("|").let { (_, from, key) -> Viewer(app, from, key, ::back) }
+            here == "search" -> SearchPage(app, { open += "photo|search|$it" }, ::go)
             here == "albums" -> AlbumsPage(app, ::go)
             here.startsWith("album:") || here in listOf("favourites", "archive", "trash") -> ListPage(app, here, { open += "photo|$here|$it" }, ::go, ::back)
             here.startsWith("choose:") -> WallPage(app, here.removePrefix("choose:"), { }, { }, ::back)

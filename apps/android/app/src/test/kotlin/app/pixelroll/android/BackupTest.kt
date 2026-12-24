@@ -344,4 +344,46 @@ class BackupTest {
         app.prefs.backup = false
         assertEquals(null, Backup.hold(app))
     }
+
+    @Test fun `what was deleted while the file was not on the phone stays out when the file comes back`() = runBlocking<Unit> {
+        media.put(Shot(1))
+        backUp()
+        val was = library.photos.values.single()
+        erase()
+        // Added again from elsewhere: it is in the library, and the file leaves the phone.
+        library.photos["ast_new"] = FakeLibrary.Photo("ast_new", was.sum)
+        library.reset = true
+        Sync.run(app.api, "org_1", app.db)
+        media.shots.clear()
+        Backup.lookAtAll(app)
+        assertEquals(null, app.db.local(1))
+        library.photos.remove("ast_new")
+        app.db.drop("ast_new")
+        media.put(Shot(8))
+        media.shots[8] = Shot(8, bytes = Shot(1).bytes)
+        Backup.lookAtAll(app)
+        backUp()
+        assertEquals(listOf(1, 1), listOf(library.came.size, out()))
+    }
+    @Test fun `the same when it was only ever sent once, and was gone from the phone before`() {
+        media.put(Shot(1))
+        backUp()
+        media.shots.clear()
+        Backup.lookAtAll(app)
+        erase()
+        media.put(Shot(9, bytes = Shot(1).bytes))
+        Backup.lookAtAll(app)
+        backUp()
+        assertEquals(listOf(1, 1), listOf(library.came.size, out()))
+    }
+    @Test fun `a photo this phone never had says nothing of a file that comes one day`() = runBlocking<Unit> {
+        val sum = java.security.MessageDigest.getInstance("SHA-1").digest(Shot(1).bytes).joinToString("") { "%02x".format(it) }
+        library.photos["ast_web"] = FakeLibrary.Photo("ast_web", sum)
+        Sync.run(app.api, "org_1", app.db)
+        library.photos.remove("ast_web")
+        app.db.drop("ast_web")
+        media.put(Shot(1))
+        backUp()
+        assertEquals(1, library.came.size)
+    }
 }

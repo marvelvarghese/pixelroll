@@ -60,14 +60,16 @@ const server = createServer(async (req, res) => {
   res.end(Buffer.from(await r.arrayBuffer()));
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const PHOTOS = 8797;
-const photos = spawn("node", ["tests/photos-worker/console-stack.mjs"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, SCENE: "large", PHOTOS: "300", PORT: String(PHOTOS) } });
-for (let i = 0; ; i++) {
-  if ((await fetch(`http://127.0.0.1:${PHOTOS}/__test/state`).catch(() => null))?.ok) break;
-  if (i > 60) throw new Error("The photo server did not start");
+/** The photos' real Workers: many photos as rows, and few real ones with places, cameras and a video, for Search. */
+const [PHOTOS, SCENE] = [8797, 8798];
+const photos = [["large", PHOTOS], ["demo", SCENE]].map(([scene, port]) =>
+  spawn("node", ["tests/photos-worker/console-stack.mjs"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, SCENE: scene, PHOTOS: scene === "large" ? "300" : "60", PORT: String(port) } }));
+for (const port of [PHOTOS, SCENE]) for (let i = 0; ; i++) {
+  if ((await fetch(`http://127.0.0.1:${port}/__test/state`).catch(() => null))?.ok) break;
+  if (i > 90) throw new Error("The photo server did not start");
   await new Promise((r) => setTimeout(r, 1000));
 }
 const gradle = spawn("./gradlew", [":engine:test", "--tests", "*.Live*Test", "--rerun", ":app:testDebugUnitTest", "--tests", "*.Live*Test", "--rerun", "--console=plain", ...process.argv.slice(2)], {
-  cwd: here(".."), stdio: "inherit", env: { ...process.env, PIXELROLL_LIVE: `http://127.0.0.1:${server.address().port}`, PIXELROLL_LIBRARY: `http://127.0.0.1:${PHOTOS}` },
+  cwd: here(".."), stdio: "inherit", env: { ...process.env, PIXELROLL_LIVE: `http://127.0.0.1:${server.address().port}`, PIXELROLL_LIBRARY: `http://127.0.0.1:${PHOTOS}`, PIXELROLL_SCENE: `http://127.0.0.1:${SCENE}` },
 });
-gradle.on("exit", (code) => { photos.kill(); process.exit(code ?? 1); });
+gradle.on("exit", (code) => { photos.forEach((p) => p.kill()); process.exit(code ?? 1); });

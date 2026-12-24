@@ -280,11 +280,11 @@ fun Acts(all: List<Act>, start: (Act) -> Unit) = Column(Modifier.fillMaxWidth())
     }
 }
 
-/** Sharing and Search come when they do something. */
+/** Sharing comes when it does something. */
 @Composable
 fun Tabs(here: String, open: (String) -> Unit) = Box {
     NavigationBar(containerColor = MaterialTheme.colorScheme.background) {
-        for ((name, icon, words) in listOf(Triple("wall", Icons.Picture, R.string.photos), Triple("albums", Icons.Album, R.string.albums)))
+        for ((name, icon, words) in listOf(Triple("wall", Icons.Picture, R.string.photos), Triple("albums", Icons.Album, R.string.albums), Triple("search", Icons.Find, R.string.search)))
             NavigationBarItem(here == name, { if (here != name) open(name) }, { Sign(icon, null) }, label = { Text(stringResource(words)) })
     }
 }

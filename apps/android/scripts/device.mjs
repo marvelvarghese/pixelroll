@@ -430,6 +430,18 @@ try {
       await press("Trash");
       await page("trash", "Trash");
       await press("Back");
+      await press("Search");
+      await page("search", "Places");
+      await press("Nepal");
+      await page("found", /^Photo, /);
+      await press("Camera");
+      await page("cameras", "X-T5");
+      await press("X-T5");
+      await see(/^Photo, /);
+      await press("When");
+      await see(String(new Date().getFullYear()));
+      await shot(`when-${night === "yes" ? "dark" : "light"}`);
+      sh("input keyevent BACK");
       await press("Photos");
       await press("Settings");
       await page("settings", "Backup");

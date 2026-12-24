@@ -167,6 +167,9 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     /** Which of them there are and this person may see, wherever they are. At most 500. The answer has more, in a shape of its own, which is not Asset's. */
     suspend fun known(org: String, assets: List<String>): Set<String> = send<Viewed>("POST", "${at(org)}/photos/assets:view", ids(assets)).assets.keys
     suspend fun asset(org: String, id: String): Asset = get("${at(org)}/photos/assets/${enc(id)}")
+    /** What there is to look for: `field` is model, city and others; the most frequent first. */
+    suspend fun suggestions(org: String, field: String): List<Suggestion> = get("${at(org)}/photos/search/suggestions?field=${enc(field)}")
+    suspend fun places(org: String): List<Place> = get("${at(org)}/photos/places")
     suspend fun trash(org: String, ids: List<String>): Did = act(org, "trash", ids)
     suspend fun restore(org: String, ids: List<String>): Did = act(org, "restore", ids)
     /** For good. Only what is in the trash, and only for whoever added it or owns its library. */
