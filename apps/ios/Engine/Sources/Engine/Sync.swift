@@ -13,9 +13,11 @@ public actor Sync {
     /** Whoever comes second waits for the first. */
     public func run() async throws {
         if let running { return try await running.value }
-        let t = Task { try await tell(); try await read(); try await readAlbums() }
+        let t = Task {
+            defer { running = nil }
+            try await tell(); try await read(); try await readAlbums()
+        }
         running = t
-        defer { running = nil }
         try await t.value
     }
 

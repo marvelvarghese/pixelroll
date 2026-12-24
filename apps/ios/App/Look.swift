@@ -69,7 +69,7 @@ struct Filled: View {
     init(_ solid: Solid, _ size: CGFloat = 24) { self.solid = solid; self.size = size }
     var body: some View { Drawn(Engine.path(solid.rawValue), solid == .mark ? 32 : 24).fill().frame(width: solid == .mark ? size * 23 / 32 : size, height: size).accessibilityHidden(true) }
 }
-private struct Drawn: Shape {
+private struct Drawn: Shape, @unchecked Sendable {
     let drawing: CGPath, field: CGFloat
     init(_ p: CGPath, _ field: CGFloat) { drawing = p; self.field = field }
     func path(in r: CGRect) -> Path { Path(drawing).applying(CGAffineTransform(scaleX: r.height / field, y: r.height / field)) }

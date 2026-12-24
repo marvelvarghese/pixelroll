@@ -6,7 +6,7 @@ import SwiftUI
 
 /** Does to a picture what somebody chose. The first photo is never touched. */
 enum Darkroom {
-    nonisolated(unsafe) static let context = CIContext(options: [.cacheIntermediates: false])
+    static let context = CIContext(options: [.cacheIntermediates: false])
 
     static func light(_ i: CIImage, _ e: Edit) -> CIImage {
         var o = i

@@ -180,7 +180,7 @@ final class TileHost: UIView {
                 if let had = tiles[p.id] { t = had } else { t = spare.take(); tiles[p.id] = t; insertSubview(t, at: 0); t.act = { [weak wall] t, a in wall?.act(t, a) ?? false } }
                 if t.frame != f { t.frame = f }
                 t.show(p, side: L.columns == 1 ? max(f.width, f.height) : f.width, picked: wall.chosen.contains(p.id))
-                t.isHidden = wall.hidden == p.id
+                t.isHidden = wall.hiddenPhoto == p.id
                 t.layoutIfNeeded()
             }
             var gone = heads
@@ -235,7 +235,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     var room = UIEdgeInsets.zero { didSet { if room != oldValue { relay(keepEnd: true) } } }
     var saysHowMany = false
     var showsYears = false
-    private(set) var hidden: String?
+    private(set) var hiddenPhoto: String?
 
     private(set) var picking = false
     private(set) var chosen = Chosen()
@@ -401,7 +401,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     func photo(_ id: String) -> Photo? { index[id].map { photos[$0] } }
     /** Where a photo is, seen from the wall. */
     func rect(_ id: String) -> CGRect? { index[id].map { layout.frames[$0].offsetBy(dx: 0, dy: -scroll.contentOffset.y) } }
-    func hide(_ id: String?) { hidden = id; for (k, t) in host.tiles { t.isHidden = k == id } }
+    func hide(_ id: String?) { hiddenPhoto = id; for (k, t) in host.tiles { t.isHidden = k == id } }
     /** Scrolls, without anybody seeing it, until a photo is where one can see it. */
     func reveal(_ id: String) {
         guard let i = index[id] else { return }

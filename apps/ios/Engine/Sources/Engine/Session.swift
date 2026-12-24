@@ -44,9 +44,12 @@ public actor Session: Tokens {
         while let r = renewing { _ = try? await r.value }
         guard let held = keep.read() else { return nil }
         if fine(held, refused) { return held.token }
-        let t = Task { try await self.renew(held, refused) }
+        let t = Task {
+            // Taken away here and not by who waits: whoever waits would find it still there, and wait for it for ever.
+            defer { renewing = nil }
+            return try await renew(held, refused)
+        }
         renewing = t
-        defer { renewing = nil }
         return try await t.value
     }
 

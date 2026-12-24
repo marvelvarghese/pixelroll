@@ -33,7 +33,7 @@ public struct AlbumRow: Identifiable, Hashable, Sendable {
     public init(id: String, title: String, source: Source, count: Int, cover: String?, shared: Bool = false, role: String? = nil) { self.id = id; self.title = title; self.source = source; self.count = count; self.cover = cover; self.shared = shared; self.role = role }
 }
 /** `onlyHere`: not in the library. `unsafe`: sent, and not yet with as many copies as wanted. */
-public struct Counts: Equatable, Sendable { public var photos = 0, videos = 0, safe = 0, unsafe = 0, onlyHere = 0, freeable = 0, freeableBytes: Int64 = 0 }
+public struct Counts: Equatable, Sendable { public init() {}; public var photos = 0, videos = 0, safe = 0, unsafe = 0, onlyHere = 0, freeable = 0, freeableBytes: Int64 = 0 }
 /** Something somebody did that the server does not know yet. */
 public struct Waiting: Equatable, Sendable { public enum What: String, Sendable { case favourite, visibility, description, taken, trash, restore }; public let n: Int, what: What, ids: [String], value: String? }
 public struct Found: Hashable, Identifiable, Sendable { public let name: String; public let count: Int; public let cover: String; public var id: String { name } }
