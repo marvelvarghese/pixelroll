@@ -108,6 +108,7 @@ fun SearchPage(app: App, photo: (String) -> Unit, open: (String) -> Unit) {
                 Chip(asked.place?.name ?: stringResource(R.string.place), asked.place != null) { sheet = "place" }
                 Chip(asked.camera ?: stringResource(R.string.camera), asked.camera != null) { sheet = "camera" }
                 for ((kind, name) in listOf(Search.Kind.PHOTOS to R.string.photos, Search.Kind.VIDEOS to R.string.videos)) Chip(stringResource(name), asked.kind == kind) { ask(asked.copy(kind = if (asked.kind == kind) null else kind)) }
+                Chip(stringResource(R.string.favourites), asked.favourites) { ask(asked.copy(favourites = !asked.favourites)) }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth().imePadding()) {

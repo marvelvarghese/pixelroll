@@ -8,7 +8,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXN1: it backs up (PXN-1, PXN-5, PXN-8) | Built; what was measured is below | #80 |
 | PXN2: the first release | Begun: a wall, viewing, what is safe, and signing in with an email code are there in a first form | #80 |
 | Server: phones that stay signed in (PXN-3), deleting an account (PXN-2) | On `main`. Deleting is on for stage and test addresses, off on prod | #77, #79 |
-| PXN3: together | Begun: albums, selecting many, archive and trash, Account | #80 |
+| PXN3: together | Begun: albums, selecting many, archive and trash, Account, Search | #80 |
 | PXN4: Google Play | The checklist is written; its state is in `play-compliance.md` | |
 
 Nothing is published. No account, release key or listing was made, and no code of another project's app is here.
@@ -18,7 +18,7 @@ Nothing is published. No account, release key or listing was made, and no code o
 - **The backup** is started by a new photo, a network, the clock, the charger, a restart, or a person. Long videos have a lane of their own.
 - **Connecting R2**: four steps; what Cloudflare shows is pasted and sorted. Tried against a real S3 server for a wrong bucket, a wrong key and a right one; never against Cloudflare.
 - **The local server for tests** (`tests/photos-worker/src/live/console-stack.ts`) can store to a real S3 server, so that a phone sends to it directly.
-- **Deleted stays deleted.** A photo somebody deletes from the library for good is not sent again from this phone: not by a look at everything, nor by "Back up now", a new storage, signing in again, or the phone listing the file anew. The app remembers its checksum. Backup says how many are only on the phone for that reason, and there they can be picked and sent again. One that is added again from elsewhere is tied to the phone's by the checksum the server now gives with every photo, and is there once.
+- **Deleted stays deleted.** A photo somebody deletes from the library for good is not sent again from this phone: not by a look at everything, nor by "Back up now", a new storage, signing in again, or the phone listing the file anew. The app remembers its checksum. Backup says how many are only on the phone for that reason, and there they can be picked and sent again. This holds for a file that was not on the phone when its photo was deleted, too. One that is added again from elsewhere is tied to the phone's by the checksum the server now gives with every photo, and is there once.
 - **Account**: the phones that are signed in, ending another one, and "Delete account", which opens the web page and is there only where the server deletes accounts.
 - **What photos wait for** is said on Backup when it is not in the app's hands: a network, Wi-Fi, the charger, or a network on which Android found no internet. There Android starts nothing by itself, and "Back up now" does.
 - **One way to sign out** ends what runs, waits for it, and takes the library off the phone. The list of the phone's own photos stays only for the same person, workspace and server.
@@ -51,7 +51,7 @@ Nothing is published. No account, release key or listing was made, and no code o
 
 ## Departures from the design
 - Signing in with Google or GitHub is not in the app. The server's part (phones that stay signed in, and the way back into an app) is on `main` since #77. The app renews its session and tells of a copied sign-in when the server can; with a server that cannot, it keeps its session of 30 days. The app's sign-in code and the real api-edge and identity-worker were run against each other on 2026-12-23: renewal with 20 requests at once, a cut line, a copied token, ending a phone from another, signing out (PXN-3).
-- The tabs Sharing and Search are not shown until they do something.
+- The tab Sharing is not shown until it does something. Search has no map: neither has the web.
 - Videos play in Android's own player, which knows less than a modern one.
 
 ## Not tested

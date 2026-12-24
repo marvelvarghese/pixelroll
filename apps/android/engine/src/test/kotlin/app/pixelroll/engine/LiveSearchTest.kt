@@ -49,6 +49,10 @@ class LiveSearchTest {
         assertTrue(places.any { it.name == "Nepal" && it.coverAssetId != null })
         for (p in places) assertEquals(p.name, p.count, find(org, Search(place = p)).size)
 
+        val liked = all.take(2).map { it.id }
+        api.favourite(org, liked, true)
+        assertEquals(liked.toSet(), find(org, Search(favourites = true)).map { it.id }.toSet())
+
         val p = places.first()
         val both = find(org, Search(place = p, camera = "X-T5", kind = Search.Kind.PHOTOS)).map { it.id }.toSet()
         assertEquals(find(org, Search(place = p)).map { it.id }.toSet() intersect find(org, Search(camera = "X-T5")).map { it.id }.toSet(), both)
