@@ -20,6 +20,10 @@ export function SourceFooter({ className = "", note }: { className?: string; not
       <a href={sourceUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
         Source code
       </a>
+      <span aria-hidden> · </span>
+      <a href="/third-party.txt" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
+        Work of others
+      </a>
     </footer>
   );
 }

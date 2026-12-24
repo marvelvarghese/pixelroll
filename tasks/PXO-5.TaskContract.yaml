@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXO-5
+  title: "Licence review: what ships, whose it is, and the notices that go with it"
+spec:
+  goal: "Every dependency, font, picture and derived file that PixelRoll hands to people is known with its licence, carries the notice it asks for, and what only the owner or a lawyer can decide is listed."
+  affects:
+    - "NOTICE"
+    - "tooling/attribution/**"
+    - "apps/agent/**"
+    - "apps/web-console-next/**"
+    - "apps/photos-worker/src/ai/samples.ts"
+    - "tests/web-console-next/**"
+    - "tests/photos-worker/src/**"
+    - "specs/epics/pixelroll-open-source/**"
+    - "tasks/**"
+  doneWhen:
+    - "The home agent and the console hand out the licence texts of the code in them, and a test fails when a dependency is there without its text."
+    - "specs/epics/pixelroll-open-source/licence-review.md says what was found, what could not be checked, and what the owner has to decide."
+  gates: []

@@ -140,13 +140,14 @@ test("the line about storage says how it is, and never safe where that is not kn
   const cases = [
     [(p) => p.route(HEALTH, (r) => (r.request().method() === "OPTIONS" ? r.continue() : r.fulfill({ status: 500, headers: { "access-control-allow-origin": "*" }, json: { error: { code: "internal_error", message: "raw", details: {}, requestId: "r" } } }))), /Could not be checked/],
     [(p) => change(p, HEALTH, replicas({ lost: 1 })), /Storage needs you/],
-    [(p) => change(p, CONNECTIONS, () => []), /No storage yet/],
+    [(p) => change(p, CONNECTIONS, () => []), /^\s*No storage\s*$/],
     [async () => undefined, /All safe/],
   ];
   for (const [prepare, says] of cases) {
     const page = await home({}, prepare);
     const line = page.getByTestId("storage-line");
     await line.filter({ hasText: says }).waitFor();
+    if (says.test("No storage")) assert.equal(await line.locator("span").last().evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length; }), 1, "on one line");
     if (!says.test("All safe")) assert.doesNotMatch(await line.innerText(), /safe/i);
     await fine(page);
     await line.click();

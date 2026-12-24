@@ -8,6 +8,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXO1 — Licence, notice and attribution check | ✅ Shipped 2026-12-22 | [#33](https://github.com/marvelvarghese/pixelroll/pull/33) (`5469c98`), [#34](https://github.com/marvelvarghese/pixelroll/pull/34) |
 | PXO2 — Community files | ✅ Shipped 2026-12-22; the repository description is the owner's (below) | [#35](https://github.com/marvelvarghese/pixelroll/pull/35), [#36](https://github.com/marvelvarghese/pixelroll/pull/36) |
 | PXO3 — Self-host guide | ⚠️ Guide shipped 2026-12-22; the fresh-account run is the owner's (below) | [#37](https://github.com/marvelvarghese/pixelroll/pull/37) |
+| Licence review (task PXO-5) | Done 2026-12-24 as [licence-review.md](licence-review.md), not legal advice; the comparison with Immich and the lawyer's look are open | |
 
 ## Departures from the design
 - **The repository was public before the licence landed.** Decision PXO-A asked for the licence, notices and their review before the repository went public; `marvelvarghese/pixelroll` was already public when PXO1 started (2026-12-22). PXO1 shipped as soon as possible after; the legal review itself (risk PXO-A) is still owed by the owner.
