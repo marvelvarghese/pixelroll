@@ -75,6 +75,27 @@ As built (PR 4 and 5):
 - **The last mail** goes to the address in the account's own row, which goes right after; nothing else keeps it.
 - **Backups:** Cloudflare can put D1 back to any minute of the last 30 days (7 on the free plan), and nothing can be taken out of that. The page says so.
 
+- **On stage, for test addresses alone.** Stage gives the code to whoever asks for it, so there an address proves nothing. With `DEBUG_DELIVERY` anywhere but local and dev, only `…@pixelroll.test` can be deleted; for everybody else it is as on prod.
+- **`ACCOUNT_DELETION_UNDO_DAYS` only delays.** Nothing stops a deletion in those days yet, so it is not to be set before there is a way to, which the owner decides.
+
+What is kept outside the databases, and what becomes of it when a workspace ends (`ended.ts` in storage-hub-worker, `account-deleted.ts` in photos-worker; the test looks into every kind):
+
+| Where | What it held | Afterwards |
+|---|---|---|
+| UploadSession | a file's name and path, and its last bytes | called off and cleared. Those of a person who leaves a workspace that goes on clear themselves, within days |
+| TransferQueue | the names of the sessions of its large copies | sessions ended, cleared |
+| AgentSession | which agent, a hash of its token | channel closed, cleared |
+| ConnectionGovernor, FileIndexer | ids of tenant and connection, how fast it answers, how far it read | cleared |
+| PoolLedger | ids of connections, bytes used | cleared |
+| PlacementKeeper | id of the tenant, what to look at next | cleared |
+| PeopleIndex | ids of tenant and library; in memory, faces as numbers | cleared, memory too |
+| AiRunner | ids of the tenant and its models, calls counted | cleared |
+| RateLimiterDO (api-edge) | counts, in memory only | gone when it is put out of memory |
+| Workflow runs (photos, imports, checks) | ids, and what a step answered | Cloudflare deletes them, after 30 days at most |
+| KV of api-edge | answers kept for a repeated request | 24 hours |
+
+**What was given at a provider** is taken back there, once no file needs it, at Google, Dropbox and Box: one try, and nothing waits for it. Not where another workspace is connected to the same account, for it would lose it too. OneDrive and pCloud have no documented call for one app, and access keys (R2, S3, Azure, WebDAV) end only where they were made: open is to say so in the last mail.
+
 ### Where a person is
 Read from every migration on 2026-12-24: the tables with a person's id, name, address or IP. The test of PXN-2 reads the schema the same way, so a new table with such a column fails it until somebody says here what becomes of it.
 

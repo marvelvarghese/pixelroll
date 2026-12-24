@@ -17,7 +17,7 @@ export interface DeletionWorkspace {
 export interface DeletionPreview {
   email: string;
   workspaces: DeletionWorkspace[];
-  /** Days in which it can still be stopped. */
+  /** Days before anything is erased. They only delay it: nothing stops it in them. */
   undoDays: number;
   /** The files PixelRoll wrote for the workspaces that end, by the storage they are on. Null: they could not be counted now. */
   storage: DeletionStorage[] | null;

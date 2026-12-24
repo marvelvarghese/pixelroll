@@ -29,8 +29,15 @@ export const STUCK_AFTER = 10;
 const CALLS = 150;
 
 export const deletionOn = (env: Env): boolean => env.ACCOUNT_DELETION === "on";
+/**
+ * Whether this person can. Where codes are given to whoever asks for them, an
+ * address proves nothing: anybody could delete the account, and the files on
+ * the storage, of somebody they know. There it is for test addresses alone.
+ */
+const TEST_ADDRESS = /^[^@\s]+@pixelroll\.test$/i;
+export const deletionFor = (env: Env, email: string): boolean => deletionOn(env) && (env.DEBUG_DELIVERY !== "true" || env.ENVIRONMENT === "local" || env.ENVIRONMENT === "dev" || TEST_ADDRESS.test(email));
 const wholeDays = (v: string | undefined, or: number): number => (v !== undefined && /^\d{1,3}$/.test(v) ? Number(v) : or);
-/** Days in which a deletion can be stopped. */
+/** Days before anything is erased. They only delay it: there is no way yet to stop one in them. */
 export const undoDays = (env: Env): number => wholeDays(env.ACCOUNT_DELETION_UNDO_DAYS, 0);
 /** How long it is kept that somebody, no longer known who, signed in. */
 const eventDays = (env: Env): number => wholeDays(env.ACCOUNT_DELETION_KEEP_EVENTS_DAYS, 90);
@@ -68,6 +75,7 @@ async function through(worker: Fetcher | undefined, url: string, requestId: stri
 
 const PHOTOS = "https://photos.internal/v1/internal/organizations";
 const GATEWAY = "https://immich-gateway.internal/v1/internal/organizations";
+const GRANTS = "https://integrations.internal/v1/internal/storage-grants";
 const BILLING = "https://billing.internal/v1/internal/billing/organizations";
 
 /** What is on whose storage, of these workspaces together; null when it cannot be said now. */
@@ -90,7 +98,12 @@ async function workspaceEnds(env: Env, db: SqlExecutor, w: DeletionWorkspace, re
     billing: await through(env.BILLING_WORKER, `${BILLING}/${org}:ended`, requestId, b),
   };
   // Asked once more, right before: nobody is in it.
-  if (Object.values(how).every((x) => x === "done") && (await endingWorkspace(db, w.orgId, new Date()))) await eraseWorkspace(db, w.orgId);
+  if (Object.values(how).every((x) => x === "done") && (await endingWorkspace(db, w.orgId, new Date()))) {
+    // No file needs them any more. Once, and what comes of it changes nothing.
+    b.spend();
+    await ask(env.INTEGRATIONS_WORKER, `${GRANTS}/${org}:ended`, requestId);
+    await eraseWorkspace(db, w.orgId);
+  }
   return how;
 }
 

@@ -76,6 +76,14 @@ export class ConnectionGovernor extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
+    // Whose it was has ended (ended.ts). A call that comes late begins anew, and finds no tenant.
+    if (request.method === "DELETE") {
+      this.governor = null;
+      this.known = false;
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      return Response.json({ data: null });
+    }
     const op = (await request.json().catch(() => null)) as GovernorOp | null;
     if (!op || typeof op !== "object") return Response.json({ error: { code: "invalid", message: "Bad request" } }, { status: 400 });
     if (op.who) await this.remember(op.who);

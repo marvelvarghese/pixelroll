@@ -96,6 +96,14 @@ export class PeopleIndex extends DurableObject<Env> {
 
   /** Wakes it for new faces. */
   async fetch(request: Request): Promise<Response> {
+    // Its library is gone, and the faces it has in memory with it (account-deleted.ts).
+    if (request.method === "DELETE") {
+      this.byModel.clear();
+      this.upTo = 0;
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      return Response.json({ data: { ok: true } });
+    }
     const who = (await request.json().catch(() => null)) as Who | null;
     if (!who?.tenantId || !who.libraryId) return Response.json({ error: { code: "invalid", message: "Bad request" } }, { status: 400 });
     await this.ctx.storage.put("who", who);
@@ -103,6 +111,11 @@ export class PeopleIndex extends DurableObject<Env> {
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 2000);
     return Response.json({ data: { ok: true } });
   }
+}
+
+/** A library that is gone: nothing of it is kept, in memory either. */
+export async function forgetPeople(env: Env, tenantId: string, libraryId: string): Promise<void> {
+  await env.PEOPLE_INDEX?.get(env.PEOPLE_INDEX.idFromName(`${tenantId}:${libraryId}`)).fetch("https://people-index.internal/", { method: "DELETE" });
 }
 
 export async function wakePeople(env: Env, tenantId: string, libraryId: string): Promise<void> {

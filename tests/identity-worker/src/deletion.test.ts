@@ -43,7 +43,7 @@ function world(over: Record<string, unknown> = {}) {
   const worker = (name: string) => ({
     fetch: async (u: string, init?: RequestInit) => {
       const path = new URL(u).pathname;
-      calls.push(`${name} ${path.split("/organizations/")[1]}`);
+      calls.push(`${name} ${path.split(/\/(?:organizations|storage-grants)\//)[1]}`);
       expect(new Headers(init?.headers).get("x-internal-actor")).toBe("identity-worker");
       const a = says[name]?.(path) ?? { done: true };
       return typeof a === "number" ? new Response("{}", { status: a }) : Response.json({ data: a });
@@ -54,7 +54,7 @@ function world(over: Record<string, unknown> = {}) {
   let atOnce = true;
   const env = {
     ENVIRONMENT: "local", DEBUG_DELIVERY: "false", ACCOUNT_DELETION: "on", PLATFORM_DB: { prepare, batch },
-    PHOTOS_WORKER: worker("photos"), IMMICH_GATEWAY_WORKER: worker("gateway"), BILLING_WORKER: worker("billing"),
+    INTEGRATIONS_WORKER: worker("grants"), PHOTOS_WORKER: worker("photos"), IMMICH_GATEWAY_WORKER: worker("gateway"), BILLING_WORKER: worker("billing"),
     NOTIFICATIONS_WORKER: { fetch: async (_u: string, i?: RequestInit) => (mailWorks ? (mail.push(JSON.parse(String(i?.body)) as never), Response.json({ data: { notification: { id: `n${mail.length}` } } }, { status: 201 })) : new Response("{}", { status: 500 })) },
     ...over,
   } as unknown as Env;
@@ -105,6 +105,23 @@ describe("asking for it", () => {
     }
   });
 
+  it("where codes are given to whoever asks, it is for test addresses alone; only local and dev are otherwise", async () => {
+    for (const [environment, email, may] of [
+      ["stage", "ana@example.com", false], ["stage", "ana@pixelroll.test", true], ["stage", "Ana@PixelRoll.test", true], ["stage", "ana@pixelroll.test.example.com", false], ["stage", "ana@notpixelroll.test", false], ["stage", "ana@x.pixelroll.test", false],
+      [undefined, "ana@example.com", false], ["", "ana@example.com", false], ["Local", "ana@example.com", false], ["preview", "ana@example.com", false],
+      ["local", "ana@example.com", true], ["dev", "ana@example.com", true],
+    ] as const) {
+      const w = world({ DEBUG_DELIVERY: "true", ENVIRONMENT: environment });
+      const c = (await w.ask("POST", "/v1/auth/login/start", undefined, { email })).body.data as { challengeId: string; delivery: { code: string } };
+      const { token } = (await w.ask("POST", "/v1/auth/login/complete", undefined, { challengeId: c.challengeId, code: c.delivery.code })).body.data as { token: string };
+      const codes = w.get<{ n: number }>("SELECT count(*) AS n FROM identity_login_challenges")[0]!.n;
+      const said = [(await w.ask("GET", "/v1/auth/account/deletion", token)).status, (await w.ask("POST", "/v1/auth/account/deletion:code", token)).status, (await w.ask("POST", "/v1/auth/account/deletion", token, { confirm: email, challengeId: c.challengeId, code: c.delivery.code, files: "delete" })).status];
+      expect([environment, email, said]).toEqual([environment, email, may ? [200, 200, 422] : [404, 404, 404]]);
+      if (!may) expect(w.get("SELECT count(*) AS n FROM identity_login_challenges")).toEqual([{ n: codes }]);
+      expect(w.get("SELECT count(*) AS n FROM identity_deletions")).toEqual([{ n: 0 }]);
+    }
+  });
+
   it("says what would go, and takes no more than exactly what is asked for", async () => {
     const w = world();
     const ana = await w.person("ana@example.com");
@@ -146,6 +163,21 @@ describe("asking for it", () => {
 });
 
 describe("a deleted account", () => {
+  it("what was given at providers is taken back last, and a refusal changes nothing; closed twice at once says so", async () => {
+    const w = world();
+    const ana = await w.person("ana@example.com");
+    const alone = w.org("a", { [ana.id]: "owner" });
+    w.says.grants = () => 500;
+    const codes = [];
+    for (let i = 0; i < 2; i++) codes.push([((await w.ask("POST", "/v1/auth/account/deletion:code", ana.token)).body.data as { challengeId: string }).challengeId, w.code()]);
+    const both = await Promise.all(codes.map(([challengeId, code]) => w.ask("POST", "/v1/auth/account/deletion", ana.token, { confirm: "ana@example.com", challengeId, code, files: "keep" })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, expect.any(Number)]);
+    expect(both.find((r) => r.status !== 200)!.body.error.code).toMatch(/^(account_closed|code_wrong|not_found|unauthenticated)$/);
+    await w.settled();
+    expect(w.calls.at(-1)).toBe(`grants ${alone.pub}:ended`);
+    expect(w.get("SELECT state FROM identity_deletions")).toEqual([{ state: "done" }]);
+  });
+
   it("is closed at once, says so by its own code, and is gone when all is done; the address is free then", async () => {
     const w = world();
     const phone = (await w.signIn("ana@example.com", { name: "Ana's phone", kind: "android" })).body.data as { token: string; renewalToken: string; user: { id: string } };

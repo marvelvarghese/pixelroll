@@ -47,6 +47,3 @@ CREATE TABLE IF NOT EXISTS identity_deletion_workspaces (
 );
 
 CREATE INDEX IF NOT EXISTS deletion_workspaces_org_idx ON identity_deletion_workspaces (org_id);
-
--- An event is deleted only when no entry points at it, which D1 looks up by this column alone.
-CREATE INDEX IF NOT EXISTS audit_entries_event_id_idx ON events_audit_entries (event_id);

@@ -112,6 +112,13 @@ export async function deleteObject(hub: Fetcher, tenantId: string, connectionId:
   if (!res.ok) await fail(res);
 }
 
+/** What storage-hub's own objects keep of a workspace that ends; false while there is more. */
+export async function endTenant(hub: Fetcher, tenantId: string, requestId: string): Promise<{ done: boolean; soon?: boolean }> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}:ended`, { method: "POST", headers: headers(requestId) });
+  if (!res.ok) return fail(res);
+  return ((await res.json()) as { data: { done: boolean; soon?: boolean } }).data;
+}
+
 /** Is the file index of a connection as the connection was at `since`? With `start`, it is asked to look. */
 export async function lookAtFiles(hub: Fetcher, tenantId: string, connectionId: string, since: number, start: boolean, requestId: string): Promise<{ ready: boolean; error: string | null }> {
   const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/connections/${connectionId}/files:look`, { method: "POST", headers: headers(requestId, { "content-type": "application/json" }), body: JSON.stringify({ since, start }) });

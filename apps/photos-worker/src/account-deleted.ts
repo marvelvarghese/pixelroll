@@ -1,13 +1,16 @@
 import type { ErasureStep, FilesToGo } from "@saas/contracts/deletion";
 import { createSqlExecutor } from "@saas/db/d1";
 import { endingWorkspace, leavingWorkspace, noteWorkspace, type DeletionWorkspace } from "@saas/db/erasure";
-import { controlScope, endAgents, erasePersonRows, eraseTenant, filesToGo, forgetTenant, indexScope, ownedLibraries, privateAssets, releaseFiles, resolveTenant, shutTenant, type TenantContext } from "@saas/photos-db";
+import { controlScope, erasePersonRows, eraseTenant, filesToGo, forgetTenant, indexScope, ownedLibraries, privateAssets, releaseFiles, resolveTenant, shutTenant, type TenantContext } from "@saas/photos-db";
 import { orgUuid } from "./access.js";
 import { eraseImportKey } from "./ai/custody.js";
+import { forgetRunner } from "./ai/ai-runner.js";
+import { forgetPeople } from "./ai/people-index.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { endMember } from "./member-ended.js";
 import { askKeeper } from "./placement.js";
+import { endTenant } from "./storage-client.js";
 import { deleteFiles, erase } from "./trash.js";
 
 // The photos of an account that is deleted (PXN-2). From identity-worker only,
@@ -62,7 +65,13 @@ async function workspaceEnds(env: Env, ctx: TenantContext, w: DeletionWorkspace,
     if (files.left === null) return { done: false, soon: files.soon };
     if (files.left > 0) await noteWorkspace(db, w, { filesLeft: files.left });
   }
-  await endAgents(env, ctx, now);
+  // What Durable Objects keep: these rows say which there are. Nothing is asked of the storage after this.
+  if (env.STORAGE_HUB_WORKER) {
+    const hub = await endTenant(env.STORAGE_HUB_WORKER, ctx.tenantId, requestId);
+    if (!hub.done) return { done: false, soon: hub.soon === true };
+  }
+  for (const l of await controlScope(env, ctx).select<{ id: string }>("photos_library", {}, { columns: ["id"] })) await forgetPeople(env, ctx.tenantId, l.id);
+  await forgetRunner(env, ctx.tenantId);
   // Cloudflare still has a name of theirs: only this row says which (immich-gateway-worker gives it back).
   if ((await controlScope(env, ctx).count("immich_hostname")) > 0) return { done: false, soon: false };
   const { rows, done } = await eraseTenant(env, ctx);
@@ -97,6 +106,7 @@ async function personLeaves(env: Env, ctx: TenantContext, w: DeletionWorkspace, 
   await askKeeper(env, ctx, requestId);
   await deleteFiles(env, ctx, s, FILES, requestId, now);
   if ((await privateAssets(env, ctx, userId, alone, 1)).length) return { done: false, soon: true };
+  for (const id of alone) await forgetPeople(env, ctx.tenantId, id);
   await erasePersonRows(env, ctx, userId);
   return { done: true };
 }

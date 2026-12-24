@@ -1,11 +1,14 @@
 import type { DeletionPreview } from "@saas/contracts/deletion";
+import { AiRunner } from "@photos-worker/ai/ai-runner";
+import { PeopleIndex } from "@photos-worker/ai/people-index";
 import { route as gateway } from "@immich-gateway-worker/router";
 import { route as photos } from "@photos-worker/router";
 import type { Env as IdentityEnv } from "../../../apps/identity-worker/src/env";
 import { route as identity } from "../../../apps/identity-worker/src/router";
 import { runDeletions } from "../../../apps/identity-worker/src/services/deletion";
 import { exifSegment, jpeg, sof } from "../../media/src/build";
-import { ORG, orgUuid, OTHER_ORG, pass, restoreGlobals } from "./hub-world";
+import { agentWorld } from "./agent-world";
+import { objects, ORG, orgUuid, OTHER_ORG, pass, restoreGlobals } from "./hub-world";
 import { photosWorld } from "./photos-world";
 
 // Deleting an account from the button to the last row, with the real
@@ -117,5 +120,56 @@ describe("an account, deleted the whole way", () => {
     }
     // Ben goes on as before.
     expect((await w.ask("GET", "/v1/auth/session", ben.token)).status).toBe(200);
+  });
+});
+
+describe("what Durable Objects keep", () => {
+  it.each(["keep", "delete"] as const)("%s: every kind held something of the workspace, and none does afterwards; another workspace's are as they were", async (choice) => {
+    const base = await world();
+    const runner = objects((s) => new AiRunner({ storage: s } as never, base.env as never) as never);
+    const people = objects((s) => new PeopleIndex({ storage: s } as never, base.env as never) as never);
+    Object.assign(base.env, { AI_RUNNER: runner.ns, PEOPLE_INDEX: people.ns });
+    const w = await agentWorld(base);
+    const con = await w.connect();
+    await w.call("/photos/tenants", "POST", undefined, "usr_owner", OTHER_ORG);
+    await w.connect({ rootPath: "other" }, "usr_owner", OTHER_ORG);
+    await w.add(photo(), "image/jpeg");
+    await w.run();
+    const agent = await w.atHome();
+    // An upload that stopped half way: its name, its path, and bytes of the photo.
+    const up = "ups_00000000000000000000000001";
+    const opened = await w.internal(`/v1/internal/tenants/${w.tenantId}/uploads/${up}`, { method: "POST", body: JSON.stringify({ assetId: "ast_00000000000000000000000001", key: "original/holiday.mov", sizeBytes: 30_000_000, contentType: "video/quicktime" }) });
+    expect(opened.status).toBeLessThan(300);
+    await w.control.prepare("INSERT INTO photos_upload (id, tenant_id, user_id, library_id, asset_id, connection_id, size_bytes, about, wanted, state, expires_at, created_at, updated_at) VALUES (?, ?, 'usr_owner', ?, 'ast_00000000000000000000000001', ?, 30000000, '{}', 1, 'open', 9e15, 1, 1)").bind(up, w.tenantId, w.libraryId, con.id).run();
+    const go = (ns: unknown, name: string, body: unknown) => (ns as DurableObjectNamespace).get(name as never).fetch("https://x/", { method: "POST", body: JSON.stringify(body) });
+    await go(runner.ns, w.tenantId, { tenantId: w.tenantId, op: "report", connectionId: "aic_1", outcome: "ok" });
+    await go(people.ns, `${w.tenantId}:${w.libraryId}`, { tenantId: w.tenantId, libraryId: w.libraryId });
+    await go(w.env.TRANSFER_QUEUE, w.tenantId, { tenantId: w.tenantId });
+    await go(w.env.PLACEMENT_KEEPER, w.tenantId, { tenantId: w.tenantId, survey: "test" });
+    await go(w.env.FILE_INDEXER, `${w.tenantId}:${con.id}`, { op: "ensure", who: { tenantId: w.tenantId, connectionId: con.id } });
+    await go(w.env.POOL_LEDGER, `${w.tenantId}:default`, { op: "set", connectionId: con.id, capBytes: null, usedBytes: 5 });
+
+    const kinds = { runner, people, uploads: w.uploads, queue: w.transfers, keepers: w.keepers, indexers: w.indexers, governors: w.governors, ledgers: w.ledgers, sessions: w.sessions };
+    const held = (mine: boolean) => Object.fromEntries(Object.entries(kinds).map(([k, o]) => [k, [...o.all].filter(([name, x]) => (name.startsWith(w.tenantId) || name === agent.agentId) === mine && (x.storage.data.size > 0 || (mine && x.storage.alarmAt !== null))).length]));
+    for (const [k, n] of Object.entries(held(true))) expect([k, n > 0]).toEqual([k, true]);
+    const others = held(false);
+    expect(Object.values(others).reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
+
+    const ana = await w.person("ana@example.com", "usr_owner", { [ORG]: "owner" });
+    expect((await w.remove(ana, choice)).status).toBe(200);
+    expect(await w.cron(4)).toBe(1);
+    expect(held(true)).toEqual(Object.fromEntries(Object.keys(kinds).map((k) => [k, 0])));
+    expect(held(false)).toEqual(others);
+    // The machine at home is cut off, and its token opens nothing.
+    expect((await w.side("GET", "/channel", agent.token, { headers: { upgrade: "websocket" } })).status).toBe(401);
+  });
+
+  it("storage-hub-worker forgets nothing without a deleted account", async () => {
+    const w = await world();
+    await w.connect();
+    const before = [...w.governors.all.values()].map((x) => x.storage.data.size);
+    expect((await w.internal(`/v1/internal/tenants/${w.tenantId}:ended`, { method: "POST" })).status).toBe(409);
+    expect((await w.internal(`/v1/internal/tenants/${w.tenantId}:ended`, { method: "POST", headers: { "x-internal-actor": "someone" } })).status).not.toBe(200);
+    expect([...w.governors.all.values()].map((x) => x.storage.data.size)).toEqual(before);
   });
 });

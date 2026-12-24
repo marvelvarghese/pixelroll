@@ -8,7 +8,7 @@ import { errorResponse, extractBearerToken, notFound, successResponse, validatio
 import { orgPublicId, parseChallengePublicId, parseUserPublicId } from "../ids.js";
 import { extractRequestContext } from "../request-context.js";
 import { createAuthService } from "../services/auth.js";
-import { deletionOn, filesOf, runDeletions, undoDays } from "../services/deletion.js";
+import { deletionFor, deletionOn, filesOf, runDeletions, undoDays } from "../services/deletion.js";
 import { noStore } from "./devices.js";
 
 // Deleting one's own account (PXN-2):
@@ -17,7 +17,8 @@ import { noStore } from "./devices.js";
 //   POST /v1/auth/account/deletion         {confirm, challengeId, code, files}: closes it, now
 //
 // Being signed in is not enough: a phone left on a table is that too. Where it
-// is not turned on (`ACCOUNT_DELETION`), there is no such route.
+// is not turned on (`ACCOUNT_DELETION`), there is no such route; nor, where codes
+// are given to whoever asks, for anybody but test addresses (`deletionFor`).
 
 export const DELETION_PATH = "/v1/auth/account/deletion";
 export const DELETION_CODE_PATH = `${DELETION_PATH}:code`;
@@ -35,6 +36,7 @@ export async function handleDeletion(request: Request, env: Env, requestId: stri
     const bearer = extractBearerToken(request);
     const who = bearer ? await auth.getSession(bearer) : null;
     if (!who || "error" in who) return errorResponse("unauthenticated", "Sign in again", 401, requestId);
+    if (!deletionFor(env, who.user.email)) return notFound(requestId, path);
     const userId = parseUserPublicId(who.user.id)!;
 
     if (path === DELETION_CODE_PATH) {
@@ -81,9 +83,16 @@ export async function handleDeletion(request: Request, env: Env, requestId: stri
     if (over.length) return handOver();
     if (!(await auth.proveDeletion(userId, b!.challengeId as string, (b!.code as string).trim()))) return errorResponse("code_wrong", "That code is not right, or no longer good", 422, requestId);
 
+    // Once more, by the address as it is now: after this it is done.
+    const user = await repo.getUserById(userId);
+    if (!user.ok || !deletionFor(env, user.value.email)) return notFound(requestId, path);
     const now = new Date();
     const id = crypto.randomUUID();
-    if (!(await closeAccount(db, { id, userId, files: b!.files as DeletionFiles, now, undoDays: undoDays(env) }))) return handOver();
+    if (!(await closeAccount(db, { id, userId, files: b!.files as DeletionFiles, now, undoDays: undoDays(env) }))) {
+      // Somebody came into a workspace a moment ago, or it was closed from elsewhere.
+      over.push(...(await workspacesOf(db, userId)).filter((w) => w.what === "hand_over"));
+      return over.length ? handOver() : errorResponse("account_closed", "This account is closed already", 409, requestId);
+    }
     wait?.(runDeletions(env, AT_ONCE_MS, id));
     return noStore(successResponse({ startsAt: new Date(now.getTime() + undoDays(env) * 86_400_000).toISOString() } satisfies DeleteAccountResponse, requestId));
   } catch {

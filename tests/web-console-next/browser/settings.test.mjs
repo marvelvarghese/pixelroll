@@ -227,3 +227,14 @@ test("a workspace that others are in is handed over first; where accounts cannot
   await off.getByRole("heading", { level: 1, name: "Not possible yet" }).waitFor();
   await off.context().close();
 });
+
+test("in a workspace that goes on, the storage is not theirs, and the page says who can open what stays there", async () => {
+  const club = { email: "asha@example.com", undoDays: 0, storage: [], encryptedLibraries: 0, workspaces: [{ id: "org_2", slug: "club", name: "Hiking club", people: 4, what: "goes_on" }] };
+  const page = await visit(PAGES.delete, { viewport: PHONE }, { "auth/account/deletion": club });
+  await page.getByText("Files left on the storage of Hiking club").waitFor();
+  assert.equal(await page.getByText(/your own storage|Your subscription ends|Nothing on your storage/).count(), 0);
+  await check(page, "delete-goes-on");
+  await page.getByRole("radio", { name: /Delete them too/ }).check();
+  assert.equal(await page.getByText("Files left on the storage of Hiking club").count(), 0);
+  await page.context().close();
+});

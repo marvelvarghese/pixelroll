@@ -74,11 +74,6 @@ export async function shutTenant(env: ShardEnv, ctx: TenantContext, now: number)
   await indexDb(env, ctx.shardId).prepare("UPDATE photos_import SET state = 'cancelled', run = run + 1, updated_at = ?2, finished_at = ?2 WHERE tenant_id = ?1 AND state IN ('running', 'undoing')").bind(t, now).run();
 }
 
-/** Home agents, once no file on theirs is to be deleted any more: that goes through them. */
-export async function endAgents(env: ShardEnv, ctx: TenantContext, now: number): Promise<void> {
-  await controlDb(env).prepare("UPDATE home_agent SET state = 'revoked', updated_at = ?2 WHERE tenant_id = ?1 AND state <> 'revoked'").bind(ctx.tenantId, now).run();
-}
-
 /** Where the files are named that PixelRoll wrote to a person's storage. */
 const FILES = { photos_replica: "locked_until", photos_shard: "NULL", photos_trash_file: "locked_until" } as const;
 

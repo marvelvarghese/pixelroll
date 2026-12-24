@@ -26,6 +26,7 @@
     "OAUTH_REDIRECT_BASE_URL": "http://localhost:8787",
     "OAUTH_ALLOWED_CONSOLE_ORIGINS": "http://localhost:3000",
     "SOLO_MODE": "true",
+    // With DEBUG_DELIVERY, anywhere but here and dev, for @pixelroll.test alone.
     // People can delete their account (PXN-2). Not set for prod: there it has
     // no route and erases nothing, until it was reviewed and mail is delivered.
     "ACCOUNT_DELETION": "on"
@@ -92,6 +93,10 @@
         {
           "binding": "BILLING_WORKER",
           "service": "pixelroll-billing-worker-stage"
+        },
+        {
+          "binding": "INTEGRATIONS_WORKER",
+          "service": "pixelroll-integrations-worker-stage"
         }
       ]
     },

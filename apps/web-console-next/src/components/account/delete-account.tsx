@@ -51,7 +51,7 @@ function Goes({ workspaces }: { workspaces: DeletionWorkspace[] }) {
       <ul className="list-disc space-y-1.5 pl-5 text-sm">
         {ends.length > 0 && <li><strong className="font-semibold">{names(ends)}</strong>: albums, people, shared links and settings</li>}
         {goesOn.length > 0 && <li>You leave <strong className="font-semibold">{names(goesOn)}</strong>. Photos in libraries you share stay with the others. Photos only you could see are deleted.</li>}
-        <li>Your subscription ends now</li>
+        {ends.length > 0 && <li>Your subscription ends now</li>}
         <li>Phones, API keys, Immich passwords and home agents are signed out</li>
       </ul>
       <p className="text-sm text-muted-foreground">We keep invoices, as the law asks. Backups go within 30 days.</p>
@@ -76,6 +76,8 @@ export function DeleteAccount() {
 
   if (preview.loading) return <Skeleton className="h-64 w-full" />;
   if (!preview.data) return preview.error?.code === "not_found" ? <Notice title="Accounts cannot be deleted here yet" /> : <LoadError what="your account" error={preview.error ?? { code: "internal_error", message: "" }} onRetry={preview.reload} />;
+  const others = preview.data.workspaces.filter((w) => w.what === "goes_on");
+  const ends = preview.data.workspaces.some((w) => w.what === "ends");
   const { workspaces, email, storage, encryptedLibraries } = preview.data;
   const first = workspaces.filter((w) => w.what === "hand_over");
 
@@ -137,16 +139,17 @@ export function DeleteAccount() {
       <Goes workspaces={workspaces} />
       <div className="space-y-2">
         <ChoiceCards<DeletionFiles>
-          legend="Your photo files, on your own storage"
+          legend={ends || others.length === 0 ? "Your photo files, on your own storage" : "The files of photos only you could see"}
           name="files"
           value={files}
           onChange={setFiles}
           {...(storage?.length ? { hint: storage.map((s) => `${s.files.toLocaleString("en")} ${s.files === 1 ? "file" : "files"} on ${s.name}`).join(", ") } : {})}
           choices={[
-            { value: "keep", label: "Leave them there", help: "Nothing on your storage is touched." },
+            { value: "keep", label: "Leave them there", help: ends || others.length === 0 ? "Nothing on your storage is touched." : "" },
             { value: "delete", label: "Delete them too", help: "Every file PixelRoll put there goes, for good. Files that were there before stay." },
           ]}
         />
+        {others.length > 0 && files !== "delete" && <Notice tone="warning" title={`Files left on the storage of ${names(others)}`}>Whoever owns that storage can open them, private and locked photos too. You no longer can.</Notice>}
         {encryptedLibraries > 0 && files !== "delete" && <Notice tone="warning" title="Encrypted photos cannot be opened after this">Download them first if you want to keep them.</Notice>}
         {asked && !files && <p role="alert" className="text-sm font-medium text-destructive-text">Choose one</p>}
       </div>
@@ -168,7 +171,7 @@ export function DeleteAccount() {
           >
             <DialogHeader>
               <DialogTitle>Delete your account?</DialogTitle>
-              <DialogDescription>{files === "delete" ? "Your account and your photo files go, for good." : "Your account goes, for good. Your photo files stay on your storage."}</DialogDescription>
+              <DialogDescription>{files === "delete" ? "Your account and your photo files go, for good." : "Your account goes, for good. Your photo files stay where they are."}</DialogDescription>
             </DialogHeader>
             <Field id="delete-code" label={`Code sent to ${sent?.emailHint ?? ""}`} error={wrong.code}>
               {(p) => <Input {...p} autoComplete="one-time-code" inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} />}

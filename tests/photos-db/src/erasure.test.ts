@@ -1,5 +1,5 @@
 import { photosControlManifest, photosIndexManifest } from "@saas/db/photos-manifest";
-import { contextForTenant, createTenant, endAgents, erasePersonRows, eraseTenant, forgetTenant, ownedLibraries, privateAssets, releaseFiles, shutTenant, type ShardEnv } from "@saas/photos-db";
+import { contextForTenant, createTenant, erasePersonRows, eraseTenant, forgetTenant, ownedLibraries, privateAssets, releaseFiles, shutTenant, type ShardEnv } from "@saas/photos-db";
 import { inOrder, KEYED } from "../../../packages/photos-db/src/erasure";
 import { d1 } from "./d1-sqlite";
 
@@ -237,7 +237,5 @@ describe("the files of a workspace", () => {
     expect(Object.keys(await left(w.control, open, w.b.tenantId))).toEqual(open);
     // A home agent still has files to take away.
     expect(await all(w.control, "SELECT 1 FROM home_agent WHERE state = 'revoked'")).toEqual([]);
-    await endAgents(w.env, w.a, 9);
-    expect(await all(w.control, "SELECT DISTINCT tenant_id FROM home_agent WHERE state = 'revoked'")).toEqual([{ tenant_id: w.a.tenantId }]);
   });
 });
