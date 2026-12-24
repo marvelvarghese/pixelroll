@@ -29,4 +29,12 @@ class ChosenTest {
         assertEquals(0, c.within(setOf("p1")).size)
         assertEquals(listOf(2), c.drag(9, key).numbers())
     }
+
+    @Test fun `a list that changes under the finger does not end what it draws`() {
+        val key = { i: Int -> "p$i" }
+        val c = Chosen(setOf("old")).hold(2, key).within(setOf("p1", "p2", "p3", "new")) { if (it == "old") "new" else null }
+        assertEquals(setOf("new", "p2"), c.keys)
+        assertEquals(setOf("new", "p2", "p3"), c.drag(3, key).keys)
+        assertEquals(setOf("new", "p2"), c.drag(3, key).drag(2, key).keys)
+    }
 }

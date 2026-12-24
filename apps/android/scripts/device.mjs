@@ -169,6 +169,14 @@ const pictures = () => {
   return n / (b.length / 3);
 };
 
+/** Whether the switch in the line with these words is on; null when there is none. */
+const switched = (words) => {
+  const nodes = [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => ({ n, b: /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(n)?.slice(1).map(Number) }));
+  const at = nodes.find(({ n }) => attr(n, "text") === words)?.b;
+  const line = at && nodes.find(({ n, b }) => attr(n, "checkable") === "true" && b[1] <= at[1] && b[3] >= at[3]);
+  return line ? attr(line.n, "checked") === "true" : null;
+};
+
 /** What the app and Android make of it: the run's end, and what would start it again. */
 const stands = () => {
   const jobs = quiet(() => sh(`dumpsys jobscheduler ${APP}`));
@@ -318,6 +326,8 @@ try {
     const s = await server("demo");
     // An emulator has keys of its own, and then shows none.
     quiet(() => sh("settings put secure show_ime_with_hard_keyboard 1"));
+    // What offers a way back stays longer for whoever asks Android for that, and a slow machine is one.
+    sh("settings put secure accessibility_interactive_ui_timeout_ms 60000");
     out.pages = [];
     for (const night of (process.env.NIGHTS ?? "no yes").split(" ")) {
       sh(`cmd uimode night ${night}`);
@@ -327,6 +337,7 @@ try {
       sh(`pm clear ${APP}`);
       for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION"]) quiet(() => sh(`pm revoke ${APP} android.permission.${p}`));
       const page = async (name, words) => { await see(words); await shot(`${name}-${night === "yes" ? "dark" : "light"}`); out.pages.push(name); };
+      put(picture(`first-${night}.jpg`, night === "no" ? 21 : 22), `first-${night}.jpg`);
       // A new person: another server, an email, a code.
       sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
       await page("welcome", "Continue with email");
@@ -361,8 +372,14 @@ try {
       for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION"]) sh(`pm grant ${APP} android.permission.${p}`);
       await press("Agree");
       await page("folders", "Start");
-      await press("Not now");
+      // Through this page and not past it: a switch shows what was chosen, Start starts, and a photo arrives.
+      await until("the camera's folder on", () => switched("Camera") === true, 60);
+      if (switched("Only on Wi-Fi") !== true) throw new Error("Only on Wi-Fi is not on to begin with");
+      await press("Only on Wi-Fi");
+      await until("Only on Wi-Fi off", () => switched("Only on Wi-Fi") === false, 30);
+      await press("Start");
       await see("Settings");
+      await until("the first photo in the library", async () => (await listed(s)).some((a) => a.originalName === `first-${night}.jpg`), 300);
       await until("the library", () => Number(/library (\d+)/.exec(ask("state"))?.[1]) > 60, 120);
       await page("wall", /^Photo, /);
       await press(/^Photo, /);
@@ -407,7 +424,6 @@ try {
       sh(`input swipe ${ax} ${ay} ${ax} ${ay} 1500`);
       await see("1 selected");
       await press("Archive");
-      // Offered for ten seconds, in which a slow machine looks once.
       await press("Undo");
       await until("the photo back on the wall", () => (screen().match(/content-desc="(Photo|Video), /g) ?? []).length >= before, 60);
       await press("Albums");
@@ -426,7 +442,7 @@ try {
       await until("the other phone gone", async () => (await call("/v1/auth/devices")).length === 1, 60);
       await press("Back");
       await press("Backup");
-      await page("backup", "Turn on");
+      await page("backup", "Back up now");
       await press("Back");
       await press("Storage");
       await page("storage", "Family R2");

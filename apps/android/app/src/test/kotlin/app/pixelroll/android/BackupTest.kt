@@ -269,4 +269,52 @@ class BackupTest {
         assertEquals(null, app.db.local(1)!!.assetId)
         assertEquals(1, out())
     }
+
+    // One answer that cannot be read
+    @Test fun `a photo that cannot be read is left out, and the rest of the library is there`() = runBlocking<Unit> {
+        for (n in 1L..3) media.put(Shot(n))
+        backUp()
+        val (odd, hidden) = library.photos.values.toList()
+        library.odd += odd.id
+        // Sent, not on the wall, and not to be read either.
+        library.odd += hidden.id
+        hidden.visibility = "locked"
+        library.reset = true
+        Sync.run(app.api, "org_1", app.db)
+        assertEquals("nothing is missing from the wall", 3, app.db.wall().size)
+        assertEquals("and none of them counts as deleted", listOf(0, 3), listOf(onlyHere(), (1L..3).count { app.db.local(it)!!.assetId != null }))
+        assertTrue(app.db.word("cursor:org_1") != null)
+    }
+    @Test fun `a change that cannot be read is no word of a photo being deleted, and what follows it counts`() = runBlocking<Unit> {
+        media.put(Shot(1)); media.put(Shot(2))
+        backUp()
+        val (one, two) = library.photos.keys.toList()
+        library.says = """{"kind":"asset","id":"$one","op":"upsert","asset":{"id":"$one","takenAt":7}},{"kind":"asset","id":"$two","op":"delete"}"""
+        Sync.run(app.api, "org_1", app.db)
+        assertEquals(listOf(one), app.db.wall().mapNotNull { it.assetId })
+        assertTrue(app.db.asset(one) != null)
+    }
+    @Test fun `it is known when the library was last read, also when it never was`() = runBlocking<Unit> {
+        assertEquals(null, Sync.last(app.db))
+        library.out = true
+        assertTrue(runCatching { Sync.run(app.api, "org_1", app.db) }.isFailure)
+        val first = Sync.last(app.db)!!
+        app.db.word("read", "5")
+        assertTrue(runCatching { Sync.run(app.api, "org_1", app.db) }.isFailure)
+        assertEquals("a failure is no reading", 5L, Sync.last(app.db))
+        library.out = false
+        Sync.run(app.api, "org_1", app.db)
+        assertTrue(Sync.last(app.db)!! >= first)
+    }
+
+    @Test fun `a session that is over is told of, also when there is nothing to send`() {
+        media.put(Shot(1))
+        backUp()
+        library.out = true
+        assertEquals(End.SIGNED_OUT, backUp())
+        assertEquals("signin", app.prefs.trouble)
+        library.out = false
+        assertEquals(End.DONE, backUp())
+        assertEquals(null, app.prefs.trouble)
+    }
 }

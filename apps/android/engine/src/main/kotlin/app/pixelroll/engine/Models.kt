@@ -1,9 +1,15 @@
 package app.pixelroll.engine
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 
 // The shapes of packages/contracts (auth.ts, photos.ts, membership.ts) that the
 // app reads. Only what it uses; a field it does not know is passed over.
@@ -74,12 +80,12 @@ data class Album(
 }
 /** What a change to many photos did. `refused`: not theirs to change, or gone. */
 data class Did(val done: List<String>, val refused: Int)
-@Serializable internal data class Viewed(val assets: Map<String, Asset>)
+@Serializable internal data class Viewed(val assets: Map<String, JsonElement>)
 @Serializable internal data class Added(val added: List<String>, val refused: List<String>)
 @Serializable internal data class Removed(val removed: List<String>)
 @Serializable internal data class Acted(val changed: List<String>, val refused: List<String>)
 @Serializable internal data class Emptied(val more: Boolean = false)
-@Serializable internal data class Updated(val assets: List<Asset>, val refused: List<String>)
+@Serializable internal data class Updated(@Serializable(with = Readable::class) val assets: List<Asset>, val refused: List<String>)
 
 @Serializable data class UploadedAsset(val asset: Asset, val duplicate: Boolean = false)
 
@@ -144,8 +150,21 @@ data class Connection(
 
 @Serializable data class NewConnection(val provider: String, val label: String, val role: String, val credentials: Map<String, String>)
 
-@Serializable data class AssetList(val data: List<Asset>, val meta: Meta = Meta()) { @Serializable data class Meta(val cursor: String? = null) }
-@Serializable data class Change(val kind: String, val id: String? = null, val op: String? = null, val asset: Asset? = null)
+/** One photo, or null where this app cannot read what the server says of it. */
+fun readable(e: JsonElement): Asset? = try { json.decodeFromJsonElement(Asset.serializer(), e) } catch (_: IllegalArgumentException) { null }
+
+/** One photo that cannot be read is left out, and the others are there all the same. */
+internal object Readable : KSerializer<List<Asset>> {
+    private val all = ListSerializer(Asset.serializer())
+    override val descriptor = all.descriptor
+    override fun serialize(encoder: Encoder, value: List<Asset>) = all.serialize(encoder, value)
+    override fun deserialize(decoder: Decoder) = (decoder as JsonDecoder).decodeJsonElement().jsonArray.mapNotNull(::readable)
+}
+
+@Serializable data class AssetList(@Serializable(with = Readable::class) val data: List<Asset>, val meta: Meta = Meta()) { @Serializable data class Meta(val cursor: String? = null) }
+@Serializable data class Change(val kind: String, val id: String? = null, val op: String? = null, val asset: JsonElement? = null) {
+    val readable: Asset? get() = asset?.let(::readable)
+}
 @Serializable data class Changes(val changes: List<Change>, val cursor: String, val more: Boolean = false, val reset: Boolean = false)
 
 @Serializable internal data class Envelope<T>(val data: T)

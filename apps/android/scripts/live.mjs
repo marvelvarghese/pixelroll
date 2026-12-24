@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The app's engine against this repository's own server, on SQLite: signing in
 // with api-edge and identity-worker, photos with the console's local server.
-// It runs engine's Live…Test, which are skipped without it.
+// It runs engine's and app's Live…Test, which are skipped without it.
 //
 //   node scripts/live.mjs
 //
@@ -67,7 +67,7 @@ for (let i = 0; ; i++) {
   if (i > 60) throw new Error("The photo server did not start");
   await new Promise((r) => setTimeout(r, 1000));
 }
-const gradle = spawn("./gradlew", [":engine:test", "--tests", "*.Live*Test", "--rerun", "--console=plain", ...process.argv.slice(2)], {
+const gradle = spawn("./gradlew", [":engine:test", "--tests", "*.Live*Test", "--rerun", ":app:testDebugUnitTest", "--tests", "*.Live*Test", "--rerun", "--console=plain", ...process.argv.slice(2)], {
   cwd: here(".."), stdio: "inherit", env: { ...process.env, PIXELROLL_LIVE: `http://127.0.0.1:${server.address().port}`, PIXELROLL_LIBRARY: `http://127.0.0.1:${PHOTOS}` },
 });
 gradle.on("exit", (code) => { photos.kill(); process.exit(code ?? 1); });

@@ -86,7 +86,9 @@ fun Grid(app: App, tiles: List<Tile>, chosen: Chosen, picking: Boolean, choose: 
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val r = rows ?: return
+    // Under a finger the wall stands still. What arrived meanwhile is there when it is lifted.
+    var still by remember { mutableStateOf<Rows?>(null) }
+    val r = still ?: rows ?: return
     val now by rememberUpdatedState(chosen)
     val key = { i: Int -> r.tiles[i].key }
     /** The photo under a finger; on a day's name, the day's first. */
@@ -132,7 +134,9 @@ fun Grid(app: App, tiles: List<Tile>, chosen: Chosen, picking: Boolean, choose: 
             Modifier.fillMaxSize().testTag("wall").pointerInput(r) {
                 val edge = 72.dp.toPx()
                 awaitEachGesture {
+                    still = null
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    still = r
                     // Moved, let go or joined by a second finger: not held.
                     val other = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                         while (true) {
@@ -140,9 +144,10 @@ fun Grid(app: App, tiles: List<Tile>, chosen: Chosen, picking: Boolean, choose: 
                             if (e.changes.size > 1 || e.changes.any { !it.pressed || (it.position - down.position).getDistance() > viewConfiguration.touchSlop }) break
                         }
                     }
-                    if (other != null) return@awaitEachGesture
+                    val first = if (other == null) at(down.position, size.width) else null
+                    if (first == null) { still = null; return@awaitEachGesture }
                     wide = size.width
-                    choose(now.hold(at(down.position, size.width) ?: return@awaitEachGesture, key))
+                    choose(now.hold(first, key))
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     do {
                         // Seen here before the photos and the scrolling see it, and kept from them.
@@ -157,6 +162,7 @@ fun Grid(app: App, tiles: List<Tile>, chosen: Chosen, picking: Boolean, choose: 
                     } while (e.changes.any { it.pressed })
                     finger = null
                     pull = 0f
+                    still = null
                 }
             },
             list, verticalArrangement = Arrangement.spacedBy(WALL),

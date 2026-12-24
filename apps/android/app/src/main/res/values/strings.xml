@@ -105,6 +105,8 @@
     <string name="turn_off">Turn off</string>
     <string name="last_run">Last run %1$s</string>
     <string name="not_run">It has not run for a while. Open the battery settings and allow this app to work in the background.</string>
+    <string name="not_read">Your library may have changed</string>
+    <string name="not_read_more">It was last read %1$s. Tap to try again.</string>
     <string name="battery_settings">Battery settings</string>
     <string name="trouble_access">The app may not see your photos.</string>
     <string name="trouble_signin">Sign in again to go on.</string>

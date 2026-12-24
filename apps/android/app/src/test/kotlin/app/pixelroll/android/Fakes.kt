@@ -62,13 +62,17 @@ class FakeLibrary : AutoCloseable {
     /** The files that came, by checksum, as often as they came. */
     val came: MutableList<String> = Collections.synchronizedList(mutableListOf())
     var reset = false
+    /** Photos of which it says what no app can read. */
+    val odd = mutableSetOf<String>()
+    /** What the feed says next, once. */
+    @Volatile var says = ""
     var out = false
     /** An upload waits here when it is set, until it is counted down. */
     @Volatile var hold: CountDownLatch? = null
     @Volatile var arrived = CountDownLatch(1)
     val url get() = server.url("/").toString()
 
-    private fun json(p: Photo) = """{"id":"${p.id}","libraryId":"${p.library}","checksum":"${p.sum}","ownerId":"usr_1","kind":"image","mime":"image/jpeg","sizeBytes":${sizes[p.sum] ?: 1},"takenAt":"2026-12-24T00:00:00Z","visibility":"${p.visibility}","trashedAt":${if (p.trashed) "\"2026-12-24T00:00:00Z\"" else "null"},"replicaState":"ok","copies":{"verified":1,"wanted":1}}"""
+    private fun json(p: Photo) = if (p.id in odd) """{"id":"${p.id}","takenAt":7}""" else """{"id":"${p.id}","libraryId":"${p.library}","checksum":"${p.sum}","ownerId":"usr_1","kind":"image","mime":"image/jpeg","sizeBytes":${sizes[p.sum] ?: 1},"takenAt":"2026-12-24T00:00:00Z","visibility":"${p.visibility}","trashedAt":${if (p.trashed) "\"2026-12-24T00:00:00Z\"" else "null"},"replicaState":"ok","copies":{"verified":1,"wanted":1}}"""
     private val sizes = HashMap<String, Int>()
     private fun ok(data: String, cursor: String? = null) = MockResponse(body = """{"data":$data,"meta":{"requestId":"r","cursor":${cursor?.let { "\"$it\"" }}}}""")
 
@@ -79,9 +83,11 @@ class FakeLibrary : AutoCloseable {
                 if (out) return MockResponse(401, body = """{"error":{"code":"unauthenticated","message":"Sign in again"}}""")
                 return when {
                     path.endsWith("/tenants") -> ok("""{"libraries":[{"id":"lib_1","name":"Photos","role":"owner"}]}""")
-                    path.endsWith("/changes") -> if (reset && request.url.queryParameter("since") != "now") { reset = false; ok("""{"changes":[],"cursor":"c0","more":false,"reset":true}""") } else ok("""{"changes":[],"cursor":"c1","more":false,"reset":false}""")
-                    path.endsWith("/search") -> ok("[" + photos.values.toList().filter { it.visibility == "timeline" && !it.trashed }.joinToString(",", transform = ::json) + "]")
-                    path.endsWith("assets:view") -> Regex("ast_\\w+").findAll(request.body!!.utf8()).mapNotNull { photos[it.value] }.toList().let { all -> ok("""{"assets":{${all.joinToString(",") { "\"${it.id}\":${json(it)}" }}}}""") }
+                    path.endsWith("/changes") -> if (reset && request.url.queryParameter("since") != "now") { reset = false; ok("""{"changes":[],"cursor":"c0","more":false,"reset":true}""") } else ok("""{"changes":[${says.also { says = "" }}],"cursor":"c1","more":false,"reset":false}""")
+                    path.endsWith("/trash") -> ok("[" + photos.values.toList().filter { it.trashed }.joinToString(",", transform = ::json) + "]")
+                    path.endsWith("/search") -> ok("[" + request.body!!.utf8().let { b -> photos.values.toList().filter { "\"visibility\":\"${it.visibility}\"" in b && !it.trashed } }.joinToString(",", transform = ::json) + "]")
+                    path.endsWith("assets:view") -> Regex("ast_\\w+").findAll(request.body!!.utf8()).mapNotNull { photos[it.value] }.toList().let { all -> ok("""{"assets":{${all.joinToString(",") { "\"${it.id}\":{\"id\":\"${it.id}\",\"takenAt\":1}" }}}}""") }
+                    "/photos/assets/ast_" in path -> photos[path.substringAfterLast('/')]?.let { ok(json(it)) } ?: MockResponse(404, body = """{"error":{"code":"not_found","message":"none"}}""")
                     path.endsWith("/libraries/lib_1/assets") -> {
                         val body = request.body!!.toByteArray()
                         arrived.countDown()

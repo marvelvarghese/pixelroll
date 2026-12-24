@@ -45,6 +45,7 @@ import app.pixelroll.android.data.Access
 import app.pixelroll.android.data.Counts
 import app.pixelroll.android.data.LocalThumb
 import app.pixelroll.android.data.Phone
+import app.pixelroll.android.data.Sync
 import app.pixelroll.engine.Connection
 import app.pixelroll.engine.Health
 import app.pixelroll.engine.Safety
@@ -114,6 +115,12 @@ fun BackupPage(app: App, back: () -> Unit, open: (String) -> Unit) {
             "no_connections" -> Unit
             "no_room", "quota_exceeded", "storage_full" -> Line(stringResource(R.string.trouble_full), stringResource(R.string.add_storage), Icons.Alert, onClick = { open("r2") })
             else -> Line(stringResource(R.string.trouble_other), null, Icons.Alert)
+        }
+        val read by produceState<Long?>(null, changed) { value = withContext(Dispatchers.IO) { Sync.last(app.db) } }
+        read?.takeIf { System.currentTimeMillis() - it > TimeUnit.DAYS.toMillis(1) }?.let { at ->
+            Line(stringResource(R.string.not_read), stringResource(R.string.not_read_more, DateUtils.getRelativeTimeSpanString(at).toString()), Icons.Alert, end = { }, onClick = {
+                app.scope.launch { try { withContext(Dispatchers.IO) { Sync.run(app.api, app.prefs.org!!, app.db) } } catch (e: Exception) { app.say(Say(app.getString(wordsFor(e)))) } }
+            })
         }
         val last = app.prefs.lastRun
         if (on && last > 0 && System.currentTimeMillis() - last > TimeUnit.DAYS.toMillis(2)) Line(
