@@ -27,7 +27,6 @@ import UIKit
         ready.totalCostLimit = 120 << 20
         any.countLimit = 600
         any.totalCostLimit = 60 << 20
-        images.allowsCachingHighQualityImages = false
         disk = URL.cachesDirectory.appending(path: "pictures")
         try? FileManager.default.createDirectory(at: disk, withIntermediateDirectories: true)
     }
@@ -158,8 +157,7 @@ import UIKit
             o.isNetworkAccessAllowed = true
             o.deliveryMode = .automatic
             images.requestPlayerItem(forVideo: a, options: o) { i, _ in
-                nonisolated(unsafe) let item = i
-                DispatchQueue.main.async { done(item) }
+                DispatchQueue.main.async { done(i) }
             }
             return
         }

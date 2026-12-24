@@ -81,10 +81,10 @@ final class TileView: UIView {
             tick.transform = on ? (bounds.width < 70 ? CGAffineTransform(scaleX: 0.7, y: 0.7) : .identity) : CGAffineTransform(scaleX: 0.001, y: 0.001)
         }
         guard animated else { change(); tick.isHidden = !on; return }
-        if after > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in if self?.picked == on { animate(.menus, change) } } } else { animate(.menus, change) }
+        if after > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in if self?.picked == on { glide(.menus, change) } } } else { glide(.menus, change) }
     }
     /** It was held: it gives a little jump before it steps back. */
-    func jump() { inner.transform = CGAffineTransform(scaleX: 1.1, y: 1.1); animate(.menus) { self.inner.transform = CGAffineTransform(scaleX: 0.88, y: 0.88) } }
+    func jump() { inner.transform = CGAffineTransform(scaleX: 1.1, y: 1.1); glide(.menus) { self.inner.transform = CGAffineTransform(scaleX: 0.88, y: 0.88) } }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -273,6 +273,8 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         years.wall = self
         addSubview(years)
         gestures()
+        // The colours that are kept as they were drawn are those of the light or the dark.
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (w: WallView, _: UITraitCollection) in w.host.forgetWhatIsShown(); if w.bounds.width > 0 { w.paint(again: true) } }
         NotificationCenter.default.addObserver(self, selector: #selector(edited), name: .pictureChanged, object: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -387,7 +389,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
             }
             if sections && !hadNames { for h in host.heads.values { h.alpha = 0 } }
         }
-        animate(.room, {
+        glide(.room, {
             for (t, to) in ends { t.frame = to; t.layoutIfNeeded() }
             for t in fresh { t.transform = .identity; t.alpha = 1 }
             for t in gone { t.transform = CGAffineTransform(scaleX: 0.4, y: 0.4); t.alpha = 0 }
@@ -647,7 +649,6 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         Haptic.level.play()
         pull.to([0: st.ratio], .wall) { [weak self] there in if there { self?.land(t, st.scrollB) } }
     }
-    override func traitCollectionDidChange(_ p: UITraitCollection?) { super.traitCollectionDidChange(p); if p?.userInterfaceStyle != traitCollection.userInterfaceStyle { host.forgetWhatIsShown(); if bounds.width > 0 { paint(again: true) } } }
 }
 
 /** A handle at the edge that runs through the years; the month rides beside it. */

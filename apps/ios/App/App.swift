@@ -179,7 +179,7 @@ private final class Toast: UIVisualEffectView {
         isHidden = false
         alpha = 0
         transform = CGAffineTransform(translationX: 0, y: 30).scaledBy(x: 0.9, y: 0.9)
-        animate(.menus) { self.alpha = 1; self.transform = .identity }
+        glide(.menus) { self.alpha = 1; self.transform = .identity }
         UIAccessibility.post(notification: .announcement, argument: t.text)
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: t.undo == nil ? 1.9 : UIAccessibility.isVoiceOverRunning ? 12 : 4.6, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.hide() } }

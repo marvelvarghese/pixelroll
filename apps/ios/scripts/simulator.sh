@@ -11,7 +11,7 @@ say() { echo "== $(date +%T) $*"; }
 say building
 xcodebuild build-for-testing -project PixelRoll.xcodeproj -scheme PixelRoll -destination 'generic/platform=iOS Simulator' -derivedDataPath build/derived ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > build/build.log 2>&1
 code=$?
-grep -E "(error|warning): " build/build.log | grep -v "appintentsmetadata\|Metadata extraction" | sed "s#$PWD/##" | sort -u | head -150
+grep -E "(error|warning): " build/build.log | grep -v "appintentsmetadata\|Metadata extraction" | sed "s#$PWD/##" | sort -u | cut -c1-400 | head -150
 [ $code = 0 ] || { tail -15 build/build.log; exit $code; }
 [ -n "${ONLY_BUILD:-}" ] && exit 0
 

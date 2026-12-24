@@ -150,7 +150,7 @@ final class StoreTests: StoreCase {
     func testTownsWithoutAskingAnyone() {
         XCTAssertEqual(Places.shared.nearest(27.7, 85.32)?.city, "Kathmandu"); XCTAssertEqual(Places.shared.nearest(27.7, 85.32)?.countryName, "Nepal")
         XCTAssertNil(Places.shared.nearest(-40, -120), "the sea"); XCTAssertNil(Places.shared.nearest(0, 0), "a camera that knew no place"); XCTAssertNil(Places.shared.nearest(200, 0))
-        XCTAssertNotNil(Places.shared.nearest(-17.0, 179.99))
+        XCTAssertEqual(Places.shared.nearest(-18.14, 178.44)?.country, "FJ")
     }
     func testPastedKeys() {
         let acc = String(repeating: "a1", count: 16), key = String(repeating: "b2", count: 16), secret = String(repeating: "c3", count: 32)

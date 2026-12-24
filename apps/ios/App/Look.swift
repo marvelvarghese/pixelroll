@@ -98,7 +98,7 @@ extension Animation {
 extension UISpringTimingParameters {
     convenience init(_ s: Engine.Spring) { let w = 2 * Double.pi / s.response; self.init(mass: 1, stiffness: w * w, damping: 2 * s.damping * w, initialVelocity: .zero) }
 }
-@MainActor func animate(_ s: Engine.Spring, _ change: @escaping () -> Void, then: (() -> Void)? = nil) {
+@MainActor func glide(_ s: Engine.Spring, _ change: @escaping () -> Void, then: (() -> Void)? = nil) {
     if UIAccessibility.isReduceMotionEnabled { UIView.animate(withDuration: 0.15, delay: 0, options: .allowUserInteraction, animations: change) { _ in then?() }; return }
     let a = UIViewPropertyAnimator(duration: 0, timingParameters: UISpringTimingParameters(s))
     a.isUserInteractionEnabled = true

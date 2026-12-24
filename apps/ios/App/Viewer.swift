@@ -137,11 +137,11 @@ final class Viewer: UIView {
         let away = glass(.chev, "Back", "viewer.back") { [weak self] _ in self?.close() }
         let more = glass(.more, "More", "viewer.more", line: 3) { _ in }
         more.showsMenuAsPrimaryAction = true
-        more.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] give in
+        more.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] give in MainActor.assumeIsolated {
             guard let self, let p = photo else { return give([]) }
-            func one(_ t: String, _ s: Sign, _ a: Act) -> UIAction { UIAction(title: t, image: .sign(s, 22)) { [weak self] _ in self.map { $0.act(a, p, more) } } }
+            @MainActor func one(_ t: String, _ s: Sign, _ a: Act) -> UIAction { UIAction(title: t, image: .sign(s, 22)) { [weak self] _ in self.map { $0.act(a, p, more) } } }
             give([one("Add to album", .plus, .add), p.video ? nil : one("Copy photo", .copy, .copy), one("Archive", .archive, .archive), one("Move to Locked", .lock, .lock)].compactMap { $0 })
-        }])
+        } }])
         let share = glass(.out, "Share", "viewer.share") { [weak self] v in self.map { s in s.photo.map { s.act(.share, $0, v) } } }
         let bin = glass(.bin, "Delete", "viewer.delete") { [weak self] v in self.map { s in s.photo.map { s.act(.delete, $0, v) } } }
         let cap = UIVisualEffectView(effect: { let g = UIGlassEffect(style: .regular); g.isInteractive = true; return g }())
