@@ -138,7 +138,7 @@ final class Viewer: UIView {
         let more = glass(.more, "More", "viewer.more", line: 3) { _ in }
         more.showsMenuAsPrimaryAction = true
         more.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] give in MainActor.assumeIsolated {
-            guard let self, let p = photo else { return give([]) }
+            guard let self, let p = self.photo else { return give([]) }
             @MainActor func one(_ t: String, _ s: Sign, _ a: Act) -> UIAction { UIAction(title: t, image: .sign(s, 22)) { [weak self] _ in self.map { $0.act(a, p, more) } } }
             give([one("Add to album", .plus, .add), p.video ? nil : one("Copy photo", .copy, .copy), one("Archive", .archive, .archive), one("Move to Locked", .lock, .lock)].compactMap { $0 })
         } }])
