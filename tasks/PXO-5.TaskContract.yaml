@@ -10,7 +10,9 @@ spec:
     - "tooling/attribution/**"
     - "apps/agent/**"
     - "apps/web-console-next/**"
+    - "apps/photos-worker/src/ai/samples.ts"
     - "tests/web-console-next/**"
+    - "tests/photos-worker/src/**"
     - "specs/epics/pixelroll-open-source/**"
     - "tasks/**"
   doneWhen:

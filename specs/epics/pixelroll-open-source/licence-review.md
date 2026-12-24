@@ -33,7 +33,8 @@ Worth knowing:
 - `pixelroll-agent licenses`, and `LICENSES.txt` beside the programs of a release: the texts of all modules, Go's and the AGPL.
 - `/third-party.txt` on the console, linked below its pages as "Work of others": the texts of all packages, the font's licence, GeoNames and the photographs. GeoNames asks to be named (CC BY 4.0); until now only NOTICE did.
 - `tooling/attribution/notices.mjs` makes both, and refuses a licence that it does not know. A test of the agent and one of the console fail when a dependency has no text there.
-- NOTICE: the face below, others' trademarks, and where the texts are.
+- A painted face instead of a real person's, for trying out models that find faces.
+- NOTICE: that face, others' trademarks, and where the texts are.
 
 ## Pictures, fonts and data
 
@@ -45,7 +46,7 @@ Worth knowing:
 | Icons | lucide-react, ISC | Yes |
 | Marks of GitHub, Google and Bitbucket | their owners' | See below |
 | PixelRoll's mark | drawn for it, says NOTICE | Cannot be traced further |
-| **A face**, `apps/photos-worker/src/ai/samples.ts` | noted as NASA's portrait of Eileen Collins, S99-01418 | **Not confirmed**: NASA's image search does not find that number |
+| The face in `apps/photos-worker/src/ai/samples.ts` | Vermeer, "Study of a Young Woman", sitter unknown; [The Met](https://www.metmuseum.org/art/collection/search/437879), Open Access (CC0) | The museum's record says public domain. It replaces a portrait of a living astronaut, noted as NASA's, whose number NASA's image search did not find |
 | `tests/photos-worker/e2e/photo.jpg` | made with ffmpeg | Yes |
 
 ## Immich
@@ -66,7 +67,6 @@ Worth knowing:
 
 1. **A lawyer's look** at this page, before a first release of the agent or any promotion. Risk PXO-A.
 2. **The code PixelRoll started from.** NOTICE says it was made from Sourceplane's "cirrus" baseline. Nothing here says under which terms. If Sourceplane is not you, get its written consent to AGPL-3.0.
-3. **The face.** [NASA's guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/) warn that a recognisable former astronaut may have rights of their own where a picture is used commercially. PixelRoll sends it to whichever AI service a person connects, and a test file holds what a model made of it. Recommended: replace it with a drawn or generated face that the models still find.
-4. **Compare the gateway with Immich**: allow a session to read `immich-app/immich`, and have it look for passages that need a header.
-5. **The name "Immich servers"**: keep it, or say "servers for the Immich app". Asking FUTO would settle it.
-6. **Who holds the copyright.** NOTICE says "The PixelRoll authors", and most of the code was written with AI. Contributors keep their rights and license under AGPL-3.0, so another licence later would need everyone's consent. If you may want one, that needs an agreement with contributors before there are any.
+3. **Compare the gateway with Immich**: allow a session to read `immich-app/immich`, and have it look for passages that need a header.
+4. **The name "Immich servers"**: keep it, or say "servers for the Immich app". Asking FUTO would settle it.
+5. **Who holds the copyright.** NOTICE says "The PixelRoll authors", and most of the code was written with AI. Contributors keep their rights and license under AGPL-3.0, so another licence later would need everyone's consent. If you may want one, that needs an agreement with contributors before there are any.

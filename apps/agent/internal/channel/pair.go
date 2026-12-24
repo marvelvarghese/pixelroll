@@ -50,7 +50,7 @@ func Pair(ctx context.Context, h *http.Client, server *url.URL, code string) (*c
 	case res.StatusCode == http.StatusTooManyRequests:
 		return nil, errors.New("too many tries; wait a minute")
 	case err == nil && answer.Error.Code == "pairing_code_invalid":
-		return nil, errors.New("this code does not work: it is wrong, used, or older than ten minutes. Get a new one in PixelRoll, under Storage, Agents")
+		return nil, errors.New("this code does not work: it is wrong, used, or older than ten minutes. Get a new one in PixelRoll, under Settings, Storage, Agents")
 	case err == nil && answer.Error.Code == "agent_limit_reached":
 		return nil, errors.New("the workspace has as many agents as it may; revoke one first")
 	case err != nil || res.StatusCode != http.StatusCreated || answer.Data.Token == "" || answer.Data.AgentID == "":

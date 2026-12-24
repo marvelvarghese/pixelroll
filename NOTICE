@@ -128,11 +128,13 @@ Pictures the server and the tests use
 =====================================
 
   apps/photos-worker/src/ai/samples.ts
-    The face, sent to a model to see whether it finds one, is noted there as
-    NASA's portrait of the astronaut Eileen Collins (S99-01418), in the public
-    domain, cropped and made smaller. Neither NASA nor she endorses PixelRoll.
-    tests/photos-worker/src/fixtures/immich-ml-faces.json is a model's answer
-    to it.
+    The face, sent to a model to see whether it finds one, is from Johannes
+    Vermeer's "Study of a Young Woman", about 1665-67, whose sitter is not
+    known. The Metropolitan Museum of Art, 1979.396.1, Open Access (CC0):
+    https://www.metmuseum.org/art/collection/search/437879
+    Cropped and made smaller. The museum does not endorse PixelRoll.
+    tests/photos-worker/src/fixtures/immich-ml-faces.json is the answer of
+    Immich's machine-learning server to it.
 
   tests/photos-worker/e2e/photo.jpg
     A test pattern made with ffmpeg.
