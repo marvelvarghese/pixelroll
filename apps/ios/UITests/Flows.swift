@@ -18,12 +18,12 @@ class Flow: XCTestCase {
         app.launchArguments = ["-fresh"] + args
         app.launch()
         if app.buttons["first.show"].waitForExistence(timeout: 4) { app.buttons["first.show"].tap(); allow() }
-        XCTAssertTrue(photo.waitForExistence(timeout: 30), "no photo came")
+        if !photo.waitForExistence(timeout: 30) { shot("no-photo"); XCTFail("no photo came") }
     }
     /** The phone's own question for the library. */
     func allow() {
         for b in ["Allow Full Access", "Allow Access to All Photos"] where springboard.buttons[b].waitForExistence(timeout: 6) { springboard.buttons[b].tap(); return }
-        XCTFail("the phone did not ask: \(springboard.debugDescription.prefix(3000))")
+        XCTFail("the phone did not ask; there are \(springboard.buttons.allElementsBoundByIndex.map(\.label)) and \(app.buttons.allElementsBoundByIndex.map(\.label))")
     }
     /** Apple's question before something is deleted or edited. */
     func confirm(_ words: [String]) {
@@ -48,11 +48,32 @@ class Flow: XCTestCase {
         n += 1
         let png = XCUIScreen.main.screenshot().pngRepresentation, dir = ProcessInfo.processInfo.environment["SHOTS"] ?? "/tmp/shots"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        try? png.write(to: URL(fileURLWithPath: "\(dir)/\(prefix)-\(String(format: "%02d", n))-\(what).png"))
+        let name = "\(prefix)-\(String(format: "%02d", n))-\(what)"
+        try? png.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+        try? places().write(toFile: "\(dir)/\(name).txt", atomically: true, encoding: .utf8)
+    }
+    /** Where everything is, in words: photos by their columns, the rest one by one. */
+    private func places() -> String {
+        guard let s = try? app.snapshot() else { return "no app" }
+        var tiles = [CGRect](), out = [String]()
+        func say(_ f: CGRect) -> String { "\(Int(f.minX.rounded())),\(Int(f.minY.rounded())) \(Int(f.width.rounded()))x\(Int(f.height.rounded()))" }
+        func walk(_ e: XCUIElementSnapshot) {
+            if e.identifier == "photo" { tiles.append(e.frame) } else if [.button, .staticText, .switch, .textField, .secureTextField, .searchField, .image, .slider, .other].contains(e.elementType), !e.label.isEmpty || (!e.identifier.isEmpty && e.elementType != .other), e.frame.width > 0, e.frame.width < 2000 {
+                out.append("\(["button", "text", "switch", "field", "secret", "search", "image", "slider", "thing"][[.button, .staticText, .switch, .textField, .secureTextField, .searchField, .image, .slider, .other].firstIndex(of: e.elementType)!]) \"\(e.label.prefix(60))\"\(e.identifier.isEmpty ? "" : " #\(e.identifier)")\(e.isSelected ? " selected" : "")\(e.isEnabled ? "" : " off") \(say(e.frame))")
+            }
+            for c in e.children { walk(c) }
+        }
+        walk(s)
+        if !tiles.isEmpty {
+            let xs = Set(tiles.map { Int($0.minX.rounded()) }).sorted()
+            out.insert("\(tiles.count) photos in \(xs.count) columns at \(xs.map(String.init).joined(separator: ",")), sizes \(Set(tiles.map { Int($0.width.rounded()) }).sorted()), from y \(Int(tiles.map(\.minY).min()!)) to \(Int(tiles.map(\.maxY).max()!))", at: 0)
+        }
+        return out.joined(separator: "\n")
     }
 }
 
-final class Photos: Flow {
+/** The very first time. After it the library is allowed, as it is for the other tests. */
+final class First: Flow {
     func test01_open() {
         app.resetAuthorizationStatus(for: .photos)
         app.launchArguments = ["-fresh"]
@@ -68,7 +89,9 @@ final class Photos: Flow {
         calm(3)
         shot("wall")
     }
+}
 
+final class Photos: Flow {
     func test02_wall() {
         start()
         calm(2)

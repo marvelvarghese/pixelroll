@@ -168,8 +168,15 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
 
     // The account, when there is one
 
+    private static var net: Net {
+        #if DEBUG
+        if Trial.nowhere { return Flight() }
+        #endif
+        return WebNet()
+    }
     private func connect() {
-        guard let a = account, let s = Session(a.server, net: WebNet(), keep: Keychain.shared), let api = Api(a.server, net: WebNet(), tokens: s) else { api = nil; sync = nil; pictures.server = nil; return }
+        let net = Model.net
+        guard let a = account, let s = Session(a.server, net: net, keep: Keychain.shared), let api = Api(a.server, net: net, tokens: s) else { api = nil; sync = nil; pictures.server = nil; return }
         self.api = api
         sync = Sync(api, org: a.org, store: store)
         pictures.server = (api, a.org)

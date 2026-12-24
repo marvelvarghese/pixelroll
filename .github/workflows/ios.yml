@@ -36,11 +36,16 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: photos, tests: Photos }
-          - { name: rest, tests: Rest }
+          - { name: photos, tests: Photos First }
+          # Together is against this repository's own server.
+          - { name: rest, tests: Rest Together }
           - { name: looks, tests: Looks Measures }
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        if: contains(matrix.part.tests, 'Together')
+        with:
+          node-version: "22"
       - name: Build it and try it (scripts/simulator.sh)
         run: apps/ios/scripts/simulator.sh "$RUNNER_TEMP/shots" ${{ matrix.part.tests }}
       - uses: actions/upload-artifact@v4

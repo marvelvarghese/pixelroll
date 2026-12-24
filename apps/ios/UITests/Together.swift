@@ -1,0 +1,120 @@
+import XCTest
+
+/**
+ * The app against this repository's own server (tests/photos-worker/console-stack.mjs,
+ * the scene "demo"), on this machine. scripts/simulator.sh starts it when it is
+ * asked for these tests.
+ */
+final class Together: Flow {
+    private let server = "http://localhost:8790"
+
+    private func ask(_ path: String, _ body: [String: Any]? = nil) -> Any? {
+        var r = URLRequest(url: URL(string: server + path)!)
+        r.setValue("Bearer usr_owner", forHTTPHeaderField: "authorization")
+        if let body { r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "content-type"); r.httpBody = try? JSONSerialization.data(withJSONObject: body) }
+        var out: Any?
+        let done = expectation(description: path)
+        URLSession.shared.dataTask(with: r) { d, _, _ in out = d.flatMap { try? JSONSerialization.jsonObject(with: $0) }.flatMap { ($0 as? [String: Any])?["data"] }; done.fulfill() }.resume()
+        wait(for: [done], timeout: 30)
+        return out
+    }
+    private lazy var org: String = ((ask("/v1/organizations") as? [String: Any])?["organizations"] as? [[String: Any]])?.first?["id"] as? String ?? ""
+    private func named(_ word: String) -> [[String: Any]] { ask("/v1/organizations/\(org)/photos/search", ["query": word, "limit": 100]) as? [[String: Any]] ?? [] }
+
+    private func signIn() {
+        app.buttons["account"].tap(); calm(1)
+        app.buttons["settings.signin"].tap(); calm(1)
+        app.buttons["Use another server"].tap()
+        let field = app.textFields["https://"]
+        wait(field); field.tap(); calm(0.3)
+        field.press(forDuration: 1); if app.menuItems["Select All"].waitForExistence(timeout: 3) { app.menuItems["Select All"].tap() }
+        field.typeText(server)
+        app.textFields["signin.email"].tap(); app.textFields["signin.email"].typeText("asha@example.com")
+        app.buttons["signin.go"].tap()
+        let code = app.textFields["signin.code"]
+        wait(code, 20); code.tap(); code.typeText("123456")
+        shot("code")
+        app.buttons["signin.go"].tap()
+        gone(code, 30)
+        calm(2)
+    }
+
+    func test41_signed_in() throws {
+        XCTAssertFalse(org.isEmpty, "the server is not there")
+        start()
+        signIn()
+        shot("signed-in")
+        if app.navigationBars.buttons.firstMatch.exists && !app.buttons["settings.close"].isHittable { app.navigationBars.buttons.firstMatch.tap() }
+        calm(1)
+        shot("settings")
+        app.staticTexts["Storage"].firstMatch.tap(); calm(2)
+        shot("storage")
+        app.navigationBars.buttons.firstMatch.tap(); calm(1)
+        app.staticTexts["Backup"].firstMatch.tap(); calm(1)
+        shot("backup-off")
+        app.switches["backup.on"].switches.firstMatch.tap(); calm(1.5)
+        shot("backup-on")
+        // The phone's own photos arrive, whole and once.
+        let until = Date().addingTimeInterval(240)
+        while Date() < until, named("IMG_2070").isEmpty || named("MOV_3000").isEmpty { sleep(3) }
+        XCTAssertEqual(named("IMG_2070").count, 1)
+        XCTAssertEqual(named("MOV_3000").count, 1, "a video too")
+        shot("sent")
+        let safe = expectation(for: NSPredicate { [self] _, _ in app.staticTexts["All sent"].exists }, evaluatedWith: nil)
+        wait(for: [safe], timeout: 300)
+        shot("all-sent")
+        app.navigationBars.buttons.firstMatch.tap(); calm(1)
+        app.staticTexts["Account"].firstMatch.tap(); calm(1.5)
+        shot("account")
+        app.navigationBars.buttons.firstMatch.tap(); calm(1)
+        app.buttons["settings.close"].tap(); calm(1.5)
+        shot("wall-of-both")
+
+        // Something done here is there a moment later.
+        middle(0.83, 0.62).tap(); wait(app.buttons["viewer.heart"]); calm(1)
+        app.buttons["viewer.info"].tap(); calm(1)
+        shot("details")
+        middle(0.5, 0.2).tap(); calm(1)
+        app.buttons["viewer.back"].tap(); calm(1)
+
+        app.tabBars.buttons["Sharing"].tap(); calm(3)
+        shot("sharing")
+        app.tabBars.buttons["Albums"].tap(); calm(2)
+        shot("albums")
+        app.tabBars.buttons["Photos"].tap(); calm(1)
+        app.buttons["select"].tap(); calm(0.5)
+        middle(0.83, 0.62).tap(); calm(0.5)
+        app.buttons["pick.share"].tap(); calm(1.5)
+        shot("share")
+        app.swipeUp(); calm()
+        let before = (ask("/v1/organizations/\(org)/photos/shared-links") as? [Any])?.count ?? 0
+        app.buttons["Copy link"].tap(); calm(2.5)
+        shot("link")
+        XCTAssertEqual((ask("/v1/organizations/\(org)/photos/shared-links") as? [Any])?.count, before + 1)
+    }
+
+    /** Flight mode, as far as a simulator has one: the server is not there. What is done waits, and goes when it is back. */
+    func test42_without_a_connection() {
+        start()
+        signIn()
+        app.terminate()
+        app.launchArguments = ["-nowhere"]
+        app.launch()
+        wait(photo, 20)
+        calm(2)
+        shot("wall")
+        middle(0.5, 0.45).tap(); wait(app.buttons["viewer.heart"]); calm(1)
+        let was = app.buttons["viewer.heart"].label
+        app.buttons["viewer.heart"].tap(); calm(1)
+        XCTAssertNotEqual(app.buttons["viewer.heart"].label, was)
+        shot("favourite")
+        app.buttons["viewer.back"].tap(); calm(1)
+        for t in ["Albums", "Sharing", "Search"] { app.tabBars.buttons[t].tap(); calm(1.2); shot(t.lowercased()) }
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        wait(photo, 20)
+        calm(6)
+        shot("back")
+    }
+}

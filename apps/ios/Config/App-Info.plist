@@ -17,6 +17,7 @@
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key><true/>
 	<key>PixelRollServer</key><string>$(PIXELROLL_SERVER)</string>
 	<key>PixelRollWeb</key><string>$(PIXELROLL_WEB)</string>
+	<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
 	<key>CADisableMinimumFrameDurationOnPhone</key><true/>
 	<key>UIAppFonts</key><array><string>MonaSans.ttf</string></array>
