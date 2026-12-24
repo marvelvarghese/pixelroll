@@ -159,6 +159,6 @@ describe("the line about storage in the menu", () => {
     expect(standOf(h(), [con(), con({ role: "backup", breaker: "open", breakerReason: "auth" })], []).text).toBe("Storage needs you");
     expect(standOf(h(), [con(), con({ role: "backup", nearlyFull: true })], []).text).toBe("Storage needs you");
     expect(standOf(h(), [con()], []).text).toBe("One copy each");
-    expect(standOf(h(), [con({ state: "removed" })], []).text).toBe("No storage yet");
+    expect(standOf(h(), [con({ state: "removed" })], []).text).toBe("No storage");
   });
 });
