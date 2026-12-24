@@ -1,5 +1,6 @@
 package app.pixelroll.engine
 
+import java.util.Locale
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -36,6 +37,45 @@ data class LoginStarted(val challengeId: String, val delivery: Delivery? = null)
 
 @Serializable data class Copies(val verified: Int, val wanted: Int, val reason: String? = null)
 
+/** Photos shown as one, by the first of them. */
+@Serializable data class Stack(val id: String, val primaryAssetId: String, val count: Int)
+@Serializable internal data class Stacked(@Serializable(with = Readable::class) val assets: List<Asset>)
+@Serializable data class Tag(val id: String, val name: String)
+
+/** What is known of one photo besides what a list says. */
+@Serializable
+data class Details(
+    val make: String? = null,
+    val model: String? = null,
+    val lensModel: String? = null,
+    val fNumber: Double? = null,
+    val exposureTime: String? = null,
+    val iso: Double? = null,
+    val focalLength: Double? = null,
+    val title: String? = null,
+    val description: String? = null,
+    /** The camera's own clock, without a zone. */
+    val localTime: String? = null,
+    val timeZone: String? = null,
+    val place: Spot? = null,
+    val folder: String? = null,
+    /** Where its copies are. Null for whoever sees the photo only through an album. */
+    val replicas: List<Replica>? = null,
+) {
+    @Serializable data class Spot(val lat: Double, val lon: Double, val city: String? = null, val state: String? = null, val country: String? = null)
+    /** state: pending, ok, suspect, missing or draining. */
+    @Serializable data class Replica(val connectionId: String, val state: String, val verifiedAt: String? = null)
+
+    /** "Fujifilm X-T5", once, where the model says already who made it. */
+    val camera: String? get() {
+        val m = model ?: return make
+        return if (make != null && !m.startsWith(make.substringBefore(" "), ignoreCase = true)) "$make $m" else m
+    }
+    val exposure: String? get() = listOfNotNull(fNumber?.let { "f/${short(it)}" }, exposureTime?.let { "$it s" }, iso?.let { "ISO ${short(it)}" }, focalLength?.let { "${short(it)} mm" }).joinToString(", ").ifEmpty { null }
+    private fun short(n: Double) = "%.1f".format(Locale.ROOT, n).removeSuffix(".0")
+}
+@Serializable internal data class Detailed(val details: Details)
+
 @Serializable
 data class Asset(
     val id: String,
@@ -60,6 +100,7 @@ data class Asset(
     val thumbnail: String = "pending",
     val playback: String? = null,
     val motion: Boolean = false,
+    val stack: Stack? = null,
 ) {
     /** The file's own, which an encrypted photo's is not. */
     val sha1: String? get() = checksum?.lowercase().takeIf { encrypted == null }

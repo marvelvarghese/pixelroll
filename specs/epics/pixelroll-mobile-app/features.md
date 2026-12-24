@@ -26,10 +26,10 @@ GP: Google Photos. IM: Immich's app. The columns were filled from use and public
 | Zoom, swipe, videos | yes | yes | yes | yes | Built |
 | Favourites, trash | yes | yes | yes | yes | Built |
 | Selecting many | yes | yes | yes | yes | Built |
-| Live and motion photos | yes | yes | yes | yes | Next |
-| Details: camera, place, copies | yes | yes | yes | yes | Next |
+| Live and motion photos | yes | yes | yes | yes | Built |
+| Details: camera, place, copies | yes | yes | yes | yes | Built |
 | Archive, locked folder | yes | yes | yes | yes | Archive built; locked folder Next |
-| Stacks | yes | yes | yes | yes | Next |
+| Stacks | yes | yes | yes | yes | Built |
 | Memories | yes | yes | yes | yes | Next |
 | Tags, folders | no | partly | yes | partly | Later |
 | Casting to a television | yes | yes | no | no | Later |
@@ -50,7 +50,7 @@ GP: Google Photos. IM: Immich's app. The columns were filled from use and public
 | | GP | IM | Server | Web | Phone app |
 |---|---|---|---|---|---|
 | By name, date, place, camera, kind, favourites | yes | yes | yes | yes | Built |
-| By tag; in no album | no | yes | yes | yes | Next |
+| By tag; in no album | no | yes | yes | yes | Built |
 | Map | yes | yes | the points only | no | Later: the owner decides where its pictures come from |
 | By what is in the picture | yes | yes | yes, off | off | P |
 | People by their faces | yes | yes | yes, needs an AI service | partly | Later |

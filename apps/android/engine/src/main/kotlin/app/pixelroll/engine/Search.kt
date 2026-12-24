@@ -17,7 +17,7 @@ data class Place(val country: String, val countryName: String, val state: String
 
 /** What somebody looks for. Everything given must hold. */
 @Serializable
-data class Search(val words: String = "", val year: Int? = null, val month: Int? = null, val place: Place? = null, val camera: String? = null, val kind: Kind? = null, val favourites: Boolean = false) {
+data class Search(val words: String = "", val year: Int? = null, val month: Int? = null, val place: Place? = null, val camera: String? = null, val kind: Kind? = null, val favourites: Boolean = false, val tag: String? = null, val loose: Boolean = false) {
     enum class Kind { PHOTOS, VIDEOS }
 
     val empty: Boolean get() = filter(ZoneId.of("UTC")).isEmpty()
@@ -38,6 +38,8 @@ data class Search(val words: String = "", val year: Int? = null, val month: Int?
         }
         camera?.let { put("model", it) }
         if (favourites) put("favourite", true)
+        tag?.let { put("tag", it) }
+        if (loose) put("notInAlbum", true)
         kind?.let { k -> putJsonArray("kinds") { for (x in if (k == Kind.VIDEOS) listOf("video") else listOf("image", "raw", "live")) add(x) } }
     }
 }

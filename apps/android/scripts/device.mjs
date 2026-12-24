@@ -15,7 +15,7 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
 import { tmpdir } from "node:os";
@@ -155,6 +155,15 @@ const place = (words) => {
     if (b && (words instanceof RegExp ? words.test(said) : said === words)) return [(+b[1] + +b[3]) / 2, (+b[2] + +b[4]) / 2].map(Math.round);
   }
   return null;
+};
+/** The same as phones take it now: a film behind the picture, in one file that says so. Longer than theirs, so that a slow one is seen playing. */
+const live = (name, n) => {
+  const file = picture(name, n);
+  const film = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:d=40:r=5", "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "-"], { maxBuffer: 1 << 26 });
+  const about = Buffer.from(`http://ns.adobe.com/xap/1.0/\0<x GCamera:MicroVideoOffset="${film.length}">`);
+  const still = readFileSync(file);
+  writeFileSync(file, Buffer.concat([still.subarray(0, 2), Buffer.from([0xff, 0xe1, (about.length + 2) >> 8, (about.length + 2) & 255]), about, still.subarray(2), film]));
+  return file;
 };
 const see = (words) => until(`"${words}" on the screen`, () => place(words), 90, 700);
 const press = async (words) => { const [x, y] = await see(words); sh(`input tap ${x} ${y}`); await sleep(1200); };
@@ -373,7 +382,7 @@ try {
       sh(`pm clear ${APP}`);
       for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION"]) quiet(() => sh(`pm revoke ${APP} android.permission.${p}`));
       const page = async (name, words) => { await see(words); await shot(`${name}-${night === "yes" ? "dark" : "light"}`); out.pages.push(name); };
-      put(picture(`first-${night}.jpg`, night === "no" ? 21 : 22), `first-${night}.jpg`);
+      put(live(`first-${night}.jpg`, night === "no" ? 21 : 22), `first-${night}.jpg`);
       // A new person: another server, an email, a code.
       sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
       await page("welcome", "Continue with email");
@@ -425,10 +434,20 @@ try {
       await press("In favourites");
       await see("Favourite");
       await press("Back");
+      // The one the phone sent has a film in it: it plays, and stops by itself.
+      await until("the live photo", () => { ask("sync"); return place(/^Live photo, /); }, 180, 3000);
+      await press(/^Live photo, /);
+      await press("Play the live photo");
+      await page("live", "Stop");
+      await see("Play the live photo");
+      await press("Details");
+      await page("details", /^(Good|Being copied), /);
+      sh("input keyevent BACK"); await sleep(1500);
+      await press("Back");
       // Two picked by a held finger that is drawn on, a third with a tap; into a new album, and out of the wall and back.
       // Two that are side by side and are in the library, and one more. Which those are depends on the time of day.
       const some = () => {
-        const all = [...screen().matchAll(/<node [^>]*content-desc="((?:Photo|Video), [^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => ({ in: !/Only on this phone/.test(m[1]), y: +m[3], at: `${(+m[2] + +m[4]) >> 1} ${(+m[3] + +m[5]) >> 1}` }));
+        const all = [...screen().matchAll(/<node [^>]*content-desc="((?:Photo|Live photo|Video), [^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => ({ in: !/Only on this phone/.test(m[1]), y: +m[3], at: `${(+m[2] + +m[4]) >> 1} ${(+m[3] + +m[5]) >> 1}` }));
         const n = all.findIndex((t, k) => t.in && all[k + 1]?.in && all[k + 1].y === t.y && all.slice(k + 2).some((x) => x.in));
         return n < 0 ? null : [all[n].at, all[n + 1].at, all.slice(n + 2).find((x) => x.in).at];
       };
@@ -462,6 +481,25 @@ try {
       await press("Archive");
       await press("Undo");
       await until("the photo back on the wall", () => (screen().match(/content-desc="(Photo|Video), /g) ?? []).length >= before, 60);
+      // Two become one, are looked at, and are two again.
+      sh(`input motionevent DOWN ${(await until("two side by side", some, 60))[0]}`);
+      await sleep(1500);
+      const [, beside] = some();
+      sh(`input motionevent MOVE ${beside}`); await sleep(300); sh(`input motionevent MOVE ${beside}`); sh(`input motionevent UP ${beside}`);
+      await see("2 selected");
+      await press("More");
+      await press("Stack");
+      await press(/, 2 in a stack/);
+      await press("2 of 2 in this stack");
+      await page("stack", "2 of 2 in this stack");
+      await press("More");
+      await press("Show this one first");
+      await see("1 of 2 in this stack");
+      await sleep(2000);
+      await press("More");
+      await press("Take apart");
+      await until("no stack", () => !place(/in this stack/), 60);
+      await press("Back");
       await press("Albums");
       await press("Trash");
       await page("trash", "Trash");

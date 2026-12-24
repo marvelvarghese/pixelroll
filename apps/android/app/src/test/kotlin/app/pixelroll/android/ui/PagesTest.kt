@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -35,10 +36,12 @@ import app.pixelroll.android.FakeMedia
 import app.pixelroll.android.Shot
 import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Tile
+import app.pixelroll.android.data.tileOf
 import app.pixelroll.engine.Asset
 import app.pixelroll.engine.Chosen
 import app.pixelroll.engine.Copies
 import app.pixelroll.engine.Held
+import app.pixelroll.engine.Stack
 import java.util.Collections
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -238,5 +241,58 @@ class PagesTest {
             there("No photos found")
             assertTrue("all of it holds", asked.last().let { "Kathmandu" in it && "Pixel 8" in it && "\"query\":\"nothing\"" in it })
         }
+    }
+
+    @Test fun `search on an empty library says so`() {
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = MockResponse(body = """{"data":[]}""") }
+            server.start()
+            app.prefs.server = server.url("/").toString()
+            page.setContent { SearchPage(app, { }) { } }
+            there("Nothing to search yet")
+        }
+    }
+
+    private val shot = Asset("ast_1", "lib_1", "usr_1", "image", "image/jpeg", 3_200_000, originalName = "Ridge.jpg", takenAt = "2026-12-24T10:00:00Z", width = 4000, height = 3000, replicaState = "ok", copies = Copies(2, 2))
+    @Test fun `details say when, with what, where and in which storages, and what is known without a network`() {
+        var down = true
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when {
+                    down -> MockResponse(503, body = "{}")
+                    request.url.encodedPath.endsWith("/connections") -> MockResponse(body = """{"data":[{"id":"con_1","provider":"r2","label":"My bucket","role":"primary","state":"healthy"}]}""")
+                    else -> MockResponse(body = """{"data":{"id":"ast_1","details":{"make":"FUJIFILM","model":"X-T5","fNumber":2.8,"exposureTime":"1/250","iso":200,"focalLength":35,"localTime":"2026-12-24T15:45:00","timeZone":"+05:45",
+                        "place":{"lat":27.7,"lon":85.3,"altitude":null,"city":"Kathmandu","state":"Bagmati Province","country":"NP"},"tags":[],"folder":null,"edited":[],"motionAssetId":null,"iconReason":null,
+                        "replicas":[{"connectionId":"con_1","state":"ok","verifiedAt":"2026-12-20T00:00:00Z","sizeBytes":1},{"connectionId":"con_2","state":"pending","verifiedAt":null,"sizeBytes":1}]}}}""")
+                }
+            }
+            server.start()
+            app.prefs.server = server.url("/").toString()
+            page.setContent { About(app, tileOf(shot), shot) { } }
+            there("Ridge.jpg")
+            there("Safe, 2 copies")
+            there("Try again")
+            down = false
+            page.onNodeWithText("Try again").performClick()
+            for (words in listOf("FUJIFILM X-T5", "f/2.8, 1/250 s, ISO 200, 35 mm", "Kathmandu, Bagmati Province, Nepal", "+05:45", "My bucket", "A storage", "Being copied, not checked yet")) there(words)
+            page.onNodeWithText("Good, checked", substring = true).assertExists()
+        }
+    }
+
+    @Test fun `a stack is one on the wall, and its photos are looked at one by one`() {
+        fun of(n: Int) = shot.copy(id = "ast_$n", originalName = "$n.jpg", takenAt = "2026-12-24T10:00:0${n}Z", stack = Stack("stk_1", "ast_2", 3))
+        app.db.keep((1..3).map(::of) + shot.copy(id = "ast_9", takenAt = "2026-12-23T10:00:00Z"))
+        app.db.tell()
+        assertEquals(listOf("ast_2" to 3, "ast_9" to 0), app.db.wall().map { it.assetId to it.stack })
+        page.setContent { Viewer(app, "wall", "ast_2") { } }
+        page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("in this stack", substring = true)).fetchSemanticsNodes().size == 3 }
+        page.onNode(hasContentDescription("1 of 3 in this stack")).assertIsSelected()
+        page.onNode(hasContentDescription("More")).performClick()
+        there("Take apart")
+        page.onAllNodes(hasText("Show this one first")).assertCountEquals(0)
+        page.onNodeWithText("Take apart").assertExists()
+        page.onNode(hasContentDescription("3 of 3 in this stack")).performClick()
+        page.waitUntil(10_000) { page.onAllNodes(hasText("Show this one first")).fetchSemanticsNodes().isNotEmpty() }
+        page.onNode(hasContentDescription("3 of 3 in this stack")).assertIsSelected()
     }
 }

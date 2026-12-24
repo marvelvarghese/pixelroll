@@ -23,12 +23,12 @@ data class Local(
 )
 
 /** One place in the wall: in the library, on the phone, or both. */
-class Tile(val assetId: String?, val localId: Long, val video: Boolean, val takenAt: Long, val durationMs: Long, val safe: Boolean) {
+class Tile(val assetId: String?, val localId: Long, val video: Boolean, val takenAt: Long, val durationMs: Long, val safe: Boolean, /** How many it stands for, when it stands for more than itself. */ val stack: Int = 0, val motion: Boolean = false) {
     val key: String get() = assetId ?: "l$localId"
 }
 
 /** The same for a photo that only the server told of, as in an album. */
-fun tileOf(a: Asset) = Tile(a.id, 0, a.kind == "video", millis(a.takenAt), a.durationMs ?: 0, Safety.isSafe(a))
+fun tileOf(a: Asset) = Tile(a.id, 0, a.kind == "video", millis(a.takenAt), a.durationMs ?: 0, Safety.isSafe(a), a.stack?.takeIf { it.primaryAssetId == a.id }?.count ?: 0, a.motion)
 
 /**
  * The checksums of files this phone sent. `back` is 0 once somebody deleted the
@@ -37,6 +37,8 @@ fun tileOf(a: Asset) = Tile(a.id, 0, a.kind == "video", millis(a.takenAt), a.dur
  */
 private const val REMOVED = "CREATE TABLE removed (sha1 TEXT PRIMARY KEY, back INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID"
 private const val BY_SUM = "CREATE INDEX local_sum ON local (sha1) WHERE asset_id IS NULL"
+private const val WALL = "CREATE INDEX remote_wall ON remote (taken DESC, id, video, duration, safe, front, many, motion) WHERE shown = 1"
+private const val BEHIND = "CREATE INDEX remote_front ON remote (front) WHERE front IS NOT NULL"
 /** On the phone, in a folder that is backed up, and out because it was deleted from the library. */
 private const val OUT = "asset_id IS NULL AND next_try = ${Long.MAX_VALUE}"
 
@@ -49,7 +51,7 @@ data class Counts(val safe: Int, val sent: Int, val onlyHere: Int, val library: 
  *
  * @param into the library this phone sends to. A photo that somebody else's has is not one that was sent.
  */
-class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(context, "photos", null, 4) {
+class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(context, "photos", null, 5) {
     private val changed = MutableStateFlow(0)
     val changes: StateFlow<Int> = changed
     fun tell() { changed.value++ }
@@ -63,8 +65,9 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
         db.execSQL("CREATE INDEX local_asset ON local (asset_id)")
         db.execSQL("CREATE INDEX local_due ON local (folder_id, taken) WHERE asset_id IS NULL")
         db.execSQL("""CREATE TABLE remote (id TEXT PRIMARY KEY, library TEXT NOT NULL, video INTEGER NOT NULL, taken INTEGER NOT NULL, duration INTEGER NOT NULL,
-            shown INTEGER NOT NULL, safe INTEGER NOT NULL, json TEXT NOT NULL, sha1 TEXT) WITHOUT ROWID""")
-        db.execSQL("CREATE INDEX remote_wall ON remote (taken DESC, id, video, duration, safe) WHERE shown = 1")
+            shown INTEGER NOT NULL, safe INTEGER NOT NULL, json TEXT NOT NULL, sha1 TEXT, front TEXT, many INTEGER NOT NULL DEFAULT 0, motion INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID""")
+        db.execSQL(WALL)
+        db.execSQL(BEHIND)
         db.execSQL("CREATE TABLE word (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID")
         db.execSQL(REMOVED)
         db.execSQL(BY_SUM)
@@ -73,14 +76,20 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
         if (from < 2) {
             db.execSQL(REMOVED)
             db.execSQL("INSERT OR IGNORE INTO removed (sha1) SELECT sha1 FROM local WHERE error = 'removed' AND sha1 IS NOT NULL")
-        } else db.execSQL("ALTER TABLE removed ADD COLUMN back INTEGER NOT NULL DEFAULT 0")
-        db.execSQL("INSERT OR IGNORE INTO removed SELECT sha1, 1 FROM local WHERE asset_id IS NOT NULL AND sha1 IS NOT NULL")
+        } else if (from < 4) db.execSQL("ALTER TABLE removed ADD COLUMN back INTEGER NOT NULL DEFAULT 0")
+        if (from < 4) db.execSQL("INSERT OR IGNORE INTO removed SELECT sha1, 1 FROM local WHERE asset_id IS NOT NULL AND sha1 IS NOT NULL")
         if (from < 3) {
-            // The library is read once more, for the checksums.
             db.execSQL("ALTER TABLE remote ADD COLUMN sha1 TEXT")
             db.execSQL(BY_SUM)
-            db.execSQL("DELETE FROM word WHERE k LIKE 'cursor:%'")
         }
+        db.execSQL("ALTER TABLE remote ADD COLUMN front TEXT")
+        db.execSQL("ALTER TABLE remote ADD COLUMN many INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE remote ADD COLUMN motion INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("DROP INDEX IF EXISTS remote_wall")
+        db.execSQL(WALL)
+        db.execSQL(BEHIND)
+        // The library is read once more, for the stacks.
+        db.execSQL("DELETE FROM word WHERE k LIKE 'cursor:%'")
     }
 
     /**
@@ -189,7 +198,7 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
     fun keep(assets: List<Asset>) {
         val db = writableDatabase
         db.transaction {
-            for (a in assets) db.insertWithOnConflict("remote", null, ContentValues(9).apply {
+            for (a in assets) db.insertWithOnConflict("remote", null, ContentValues(12).apply {
                 put("id", a.id)
                 put("library", a.libraryId)
                 put("video", if (a.kind == "video") 1 else 0)
@@ -199,6 +208,9 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
                 put("safe", if (Safety.isSafe(a)) 1 else 0)
                 put("json", json.encodeToString(Asset.serializer(), a))
                 put("sha1", a.sha1)
+                put("front", a.stack?.primaryAssetId?.takeIf { it != a.id })
+                put("many", a.stack?.takeIf { it.primaryAssetId == a.id }?.count ?: 0)
+                put("motion", if (a.motion) 1 else 0)
             }, SQLiteDatabase.CONFLICT_REPLACE)
             // The same file, added from somewhere else or added again: one photo, and not deleted any more.
             val into = into()
@@ -225,14 +237,21 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
     /** What was just done to photos, where the library's copy here has them; the feed says the same a little later. */
     fun change(ids: List<String>, how: (Asset) -> Asset) { keep(ids.mapNotNull(::asset).map(how)); tell() }
 
-    /** The wall, newest first. A photo that is in both places is there once. While the library is read anew, what it has not come to yet is shown from the phone. */
+    /** The photos of the stack this one is in, the one that stands for it first; nothing when it is in none. What is archived or in the trash is not among them. */
+    fun stack(id: String): List<Asset> {
+        val front = asset(id)?.stack?.primaryAssetId ?: return emptyList()
+        return readableDatabase.rawQuery("SELECT json FROM remote WHERE shown = 1 AND (id = ?1 OR front = ?1) ORDER BY id <> ?1, taken, id", arrayOf(front))
+            .use { buildList { while (it.moveToNext()) add(json.decodeFromString(Asset.serializer(), it.getString(0))) } }.takeIf { it.size > 1 }.orEmpty()
+    }
+
+    /** The wall, newest first. Of a stack there is the one that stands for it, or all of them where that one is not shown. A photo that is in both places is there once. While the library is read anew, what it has not come to yet is shown from the phone. */
     fun wall(): List<Tile> {
         val out = ArrayList<Tile>(1024)
         readableDatabase.rawQuery(
-            """SELECT r.id, 0, r.video, r.taken, r.duration, r.safe FROM remote r WHERE r.shown = 1
-               UNION ALL SELECT NULL, l.id, l.video, l.taken, l.duration, 0 FROM local l WHERE l.asset_id IS NULL OR NOT EXISTS (SELECT 1 FROM remote x WHERE x.id = l.asset_id)
+            """SELECT r.id, 0, r.video, r.taken, r.duration, r.safe, r.many, r.motion FROM remote r WHERE r.shown = 1 AND (r.front IS NULL OR NOT EXISTS (SELECT 1 FROM remote p WHERE p.id = r.front AND p.shown = 1))
+               UNION ALL SELECT NULL, l.id, l.video, l.taken, l.duration, 0, 0, 0 FROM local l WHERE l.asset_id IS NULL OR NOT EXISTS (SELECT 1 FROM remote x WHERE x.id = l.asset_id)
                ORDER BY 4 DESC, 1""", null,
-        ).use { c -> while (c.moveToNext()) out += Tile(c.getString(0), c.getLong(1), c.getInt(2) == 1, c.getLong(3), c.getLong(4), c.getInt(5) == 1) }
+        ).use { c -> while (c.moveToNext()) out += Tile(c.getString(0), c.getLong(1), c.getInt(2) == 1, c.getLong(3), c.getLong(4), c.getInt(5) == 1, c.getInt(6), c.getInt(7) == 1) }
         return out
     }
 
