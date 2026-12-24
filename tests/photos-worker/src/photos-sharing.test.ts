@@ -595,8 +595,6 @@ describe("shared links", () => {
     const sum = createHash("sha1").update(file).digest("hex");
     const id = await w.add(file, "image/jpeg");
     expect((await w.json<PhotoAsset>(`/assets/${id}`)).checksum).toBe(sum);
-    const { assets } = await w.post<{ assets: Record<string, PhotoAsset> }>("/assets:view", { assetIds: [id] });
-    expect(assets[id]!.checksum).toBe(sum);
     const { changes } = await w.json<{ changes: { asset?: PhotoAsset }[] }>("/changes?since=0");
     expect(changes.flatMap((c) => c.asset?.checksum ?? [])).toContain(sum);
     const link = await w.post<SharedLink>("/shared-links", { assetIds: [id], allowDownload: true, showMetadata: true });

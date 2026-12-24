@@ -3,11 +3,13 @@ package app.pixelroll.android
 import android.Manifest
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.work.Configuration
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.pixelroll.android.backup.BackUpNow
 import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.backup.signOut
+import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Sync
 import app.pixelroll.engine.End
 import app.pixelroll.engine.Held
@@ -316,5 +318,30 @@ class BackupTest {
         library.out = false
         assertEquals(End.DONE, backUp())
         assertEquals(null, app.prefs.trouble)
+    }
+
+    // What it waits for
+    @Test fun `it says what photos are waiting for, and nothing when nothing is in the way`() {
+        val m = app.getSystemService(ConnectivityManager::class.java)
+        val battery = shadowOf(app.getSystemService(android.os.BatteryManager::class.java))
+        fun network(vararg has: Int) = shadowOf(m).setNetworkCapabilities(m.activeNetwork, ShadowNetworkCapabilities.newInstance().also { n -> has.forEach { shadowOf(n).addCapability(it) } })
+        val (free, checked) = NetworkCapabilities.NET_CAPABILITY_NOT_METERED to NetworkCapabilities.NET_CAPABILITY_VALIDATED
+        app.prefs.wifiOnly = true
+        network(free)
+        assertEquals("nothing to send", null, Backup.hold(app))
+        app.db.seen(listOf(Local(1, true, "Camera", "Camera", "1.mp4", "video/mp4", Backup.LARGE + 1, 1, 1000, 0, 1, 1)), all = false)
+        assertEquals(Backup.Hold.INTERNET, Backup.hold(app))
+        network()
+        assertEquals(Backup.Hold.WIFI, Backup.hold(app))
+        network(free, checked)
+        battery.setIsCharging(false)
+        assertEquals(Backup.Hold.CHARGER, Backup.hold(app))
+        battery.setIsCharging(true)
+        assertEquals(null, Backup.hold(app))
+        shadowOf(m).setDefaultNetworkActive(false)
+        shadowOf(m).setActiveNetworkInfo(null)
+        assertEquals(Backup.Hold.NETWORK, Backup.hold(app))
+        app.prefs.backup = false
+        assertEquals(null, Backup.hold(app))
     }
 }

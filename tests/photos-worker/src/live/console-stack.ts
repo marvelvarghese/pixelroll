@@ -345,6 +345,7 @@ const identity = {
       const theirs = known && (/^usr_/.test(known.id) ? known.id : `usr_${known.id.replace(/-/g, "")}`);
       // A new session, though it goes by the name of one that was signed out.
       if (theirs) ended.delete(theirs);
+      phonesEnded.clear();
       let row = theirs && (await personOf(theirs));
       if (!row) {
         const id = `usr_${crypto.randomUUID().replace(/-/g, "")}`;
