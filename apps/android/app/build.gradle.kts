@@ -15,6 +15,8 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("String", "SERVER", "\"https://pixelroll-api-edge-stage.cookpool.workers.dev\"")
+        // The web page of SERVER. Another server's is not known to the app.
+        buildConfigField("String", "WEB", "\"https://pixelroll-web-console-next-stage.cookpool.workers.dev\"")
         buildConfigField("String", "SOURCE_URL", "\"https://github.com/marvelvarghese/pixelroll\"")
     }
 

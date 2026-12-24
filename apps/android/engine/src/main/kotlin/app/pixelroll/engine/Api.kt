@@ -132,6 +132,14 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
         .firstOrNull { it.eventType == "device.ended" && it.metadata["why"] == JsonPrimitive("copied") }?.id
     suspend fun renew(token: String): Renewed = send("POST", "/v1/auth/devices:renew", fields("renewalToken" to token))
     suspend fun logout() { raw("POST", "/v1/auth/logout") { } }
+    suspend fun devices(): List<Device> = get("/v1/auth/devices")
+    /** Ended by somebody else meanwhile is ended as well. */
+    suspend fun endDevice(id: String) {
+        try { raw("DELETE", "/v1/auth/devices/${enc(id)}") { } } catch (e: ApiError) { if (e.code != "not_found") throw e }
+    }
+    /** Whether an account can be deleted on this server. Where it cannot, it has no such route. */
+    suspend fun deletable(): Boolean =
+        try { raw("GET", "/v1/auth/account/deletion") { }; true } catch (e: ApiError) { if (e.code != "not_found") throw e; false }
     suspend fun providers(): List<Provider> = get<Providers>("/v1/auth/oauth/providers").providers
     suspend fun organizations(): List<Org> = get<Orgs>("/v1/organizations").organizations
 

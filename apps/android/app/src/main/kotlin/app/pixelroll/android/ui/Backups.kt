@@ -168,7 +168,7 @@ fun SettingsPage(app: App, back: () -> Unit, open: (String) -> Unit) {
     val changed by app.db.changes.collectAsStateWithLifecycle()
     val here by produceState(0, changed, prefs) { value = withContext(Dispatchers.IO) { app.db.counts(app.prefs.folders).onlyHere } }
     Page(stringResource(R.string.settings), back) {
-        Line(app.prefs.name ?: app.prefs.email ?: "", app.prefs.email.takeIf { app.prefs.name != null }, lead = { Letter(app, 52) })
+        Line(app.prefs.name ?: app.prefs.email ?: "", app.prefs.email.takeIf { app.prefs.name != null }, lead = { Letter(app, 52) }, onClick = { open("account") })
         Rule()
         Line(stringResource(R.string.backup), if (!app.prefs.backup) stringResource(R.string.backup_off) else if (here > 0) stringResource(R.string.stand_on_its_way, number(here)) else null, Icons.Up, onClick = { open("backup") })
         Line(stringResource(R.string.storage), null, Icons.Storage, onClick = { open("storage") })

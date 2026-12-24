@@ -136,6 +136,19 @@
     <string name="reconnect">Needs to be connected again</string>
     <string name="nearly_full">Nearly full</string>
 
+    <!-- Account -->
+    <string name="account">Account</string>
+    <string name="phones">Phones</string>
+    <string name="this_phone">This phone</string>
+    <string name="last_used">Last used %1$s</string>
+    <string name="sign_out_of">Sign out %1$s</string>
+    <string name="ask_sign_out">Sign out %1$s?</string>
+    <string name="sign_out_phone_more">Its backup stops until somebody signs in on it again. The photos on it stay.</string>
+    <string name="phone_is_out">%1$s is signed out</string>
+    <string name="delete_account">Delete account</string>
+    <string name="delete_account_web">Opens the web page</string>
+    <string name="delete_account_own">On your server\'s web page</string>
+
     <!-- Many at once, albums, archive, trash -->
     <string name="select">Select</string>
     <string name="album">Album</string>
