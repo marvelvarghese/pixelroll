@@ -5,7 +5,8 @@
 //   instant   a photo taken with the app closed is in the library, and after how long
 //   video     a large video arrives whole although the network is cut and the
 //             phone restarted while it is sent, with the app closed throughout
-//   wall      how smooth a wall of 50,000 photos scrolls
+//   wall      how smooth a wall of 50,000 photos scrolls; with STORE=yes and a build
+//             that is not for debugging, once more compiled as a store has it done
 //   pages     goes through every page, light and dark, with a picture of each in SHOTS
 //
 //   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [wall] [pages] [--size-mb 1024] [--keep]
@@ -184,6 +185,62 @@ const stands = () => {
   return [quiet(() => ask("state")), `running ${running()}`, quiet(() => sh(`dumpsys connectivity | grep -E "NetworkAgentInfo|Active default" | head -5`)), quiet(() => sh(`am get-standby-bucket ${APP}`)), ...lines.slice(0, 120)].join("\n");
 };
 
+/** Reads the library from nothing, scrolls through it, and says how long the frames took. */
+const wall = async (s, name) => {
+  sh(`pm clear ${APP}`);
+  say("set up:", await setup(s, false));
+  const from = Date.now();
+  const n = await until(`${PHOTOS} photos`, () => { const c = Number(/library (\d+)/.exec(ask("state"))?.[1]); return c >= PHOTOS && c; }, 60 * Number(process.env.WALL_MINUTES ?? 25), 5000);
+  say("the library is read:", n);
+  const o = { photos: n, readSeconds: Math.round((Date.now() - from) / 1000) };
+  sh(`am force-stop ${APP}`);
+  const launch = sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
+  o.startMs = Number(/TotalTime: (\d+)/.exec(launch)?.[1]);
+  say("it opened after", o.startMs, "ms");
+  await sleep(8000);
+  const [w, h] = /(\d+)x(\d+)/.exec(sh("wm size").split("\n").at(-1)).slice(1).map(Number);
+  const fling = (k) => { for (let i = 0; i < k; i++) sh(`input swipe ${w / 2} ${Math.round(h * 0.8)} ${w / 2} ${Math.round(h * 0.2)} 120`); };
+  fling(10); // warm
+  await until("pictures on the wall", () => pictures() > 0.05, 120, 3000);
+  // Where the time goes, for scripts/slow.mjs. Being watched costs time itself, so these are not the numbers.
+  if (process.env.TRACE) {
+    sh(`am profile start --sampling 500 ${APP} /data/local/tmp/wall.trace`);
+    fling(12);
+    sh(`am profile stop ${APP}`);
+    await sleep(8000);
+    adb("pull", "/data/local/tmp/wall.trace", process.env.TRACE);
+    say("a trace of 12 swipes:", process.env.TRACE);
+  }
+  sh(`dumpsys gfxinfo ${APP} reset`);
+  // Android keeps the last 120 frames: asked after every few, for what each part of them took.
+  const parts = { app: [], drawing: [] };
+  // The same frame may be told of twice.
+  const share = (list) => { const v = [...new Map(list).values()].filter((x) => x >= 0 && x < 60_000).sort((a, b) => a - b); const q = (f) => Math.round(10 * v[Math.floor(f * (v.length - 1))]) / 10; return v.length ? { p50ms: q(0.5), p90ms: q(0.9), p99ms: q(0.99), over16ms: `${Math.round((100 * v.filter((x) => x > 16.6).length) / v.length)} %`, frames: v.length } : null; };
+  for (let i = 0; i < 10; i++) {
+    fling(4);
+    for (const [, block] of sh(`dumpsys gfxinfo ${APP} framestats`).matchAll(/---PROFILEDATA---\n([\s\S]*?)---PROFILEDATA---/g)) {
+      const [head, ...rows] = block.trim().split("\n").map((l) => l.split(","));
+      const at = (r, name) => Number(r[head.indexOf(name)]);
+      for (const r of rows) {
+        if (at(r, "Flags") !== 0) continue;
+        parts.app.push([at(r, "HandleInputStart"), (at(r, "SyncQueued") - at(r, "HandleInputStart")) / 1e6]);
+        parts.drawing.push([at(r, "HandleInputStart"), (at(r, "FrameCompleted") - at(r, "SyncQueued")) / 1e6]);
+      }
+    }
+    say("scrolled", i + 1, "of 10; of a frame, in ms:", "app", share(parts.app)?.p50ms, "drawing", share(parts.drawing)?.p50ms);
+  }
+  // An empty wall is quick to draw, and says nothing.
+  o.pictures = await until("pictures on the wall", () => { const p = pictures(); return p > 0.05 && Math.round(p * 100) / 100; }, 120, 3000);
+  await shot(name === "wall" ? "wall-scrolled" : "wall-scrolled-compiled");
+  o.app = share(parts.app);
+  o.drawing = share(parts.drawing);
+  const g = sh(`dumpsys gfxinfo ${APP}`);
+  const num = (re) => Number(re.exec(g)?.[1]);
+  Object.assign(o, { frames: num(/Total frames rendered: (\d+)/), jankyPercent: num(/Janky frames: \d+ \(([\d.]+)%\)/), p50ms: num(/50th percentile: (\d+)ms/), p90ms: num(/90th percentile: (\d+)ms/), p99ms: num(/99th percentile: (\d+)ms/), gpuP50ms: num(/50th gpu percentile: (\d+)ms/), gpuP90ms: num(/90th gpu percentile: (\d+)ms/), slowUi: num(/Number Slow UI thread: (\d+)/), slowDraw: num(/Number Slow issue draw commands: (\d+)/), memoryMb: Math.round(Number(/TOTAL PSS:\s+(\d+)/.exec(sh(`dumpsys meminfo ${APP}`))?.[1]) / 1024) });
+  say(`${name}:`, JSON.stringify(o));
+  return o;
+};
+
 const out = {};
 try {
   await booted();
@@ -278,57 +335,27 @@ try {
 
   if (wants("wall")) {
     const s = await server("large");
-    sh(`pm clear ${APP}`);
-    say("set up:", await setup(s, false));
-    const from = Date.now();
-    const n = await until(`${PHOTOS} photos`, () => { const c = Number(/library (\d+)/.exec(ask("state"))?.[1]); return c >= PHOTOS && c; }, 60 * Number(process.env.WALL_MINUTES ?? 25), 5000);
-    say("the library is read:", n);
-    out.wall = { photos: n, readSeconds: Math.round((Date.now() - from) / 1000) };
-    sh(`am force-stop ${APP}`);
-    const launch = sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
-    out.wall.startMs = Number(/TotalTime: (\d+)/.exec(launch)?.[1]);
-    say("it opened after", out.wall.startMs, "ms");
-    await sleep(8000);
-    const [w, h] = /(\d+)x(\d+)/.exec(sh("wm size").split("\n").at(-1)).slice(1).map(Number);
-    const fling = (k) => { for (let i = 0; i < k; i++) sh(`input swipe ${w / 2} ${Math.round(h * 0.8)} ${w / 2} ${Math.round(h * 0.2)} 120`); };
-    fling(10); // warm
-    await until("pictures on the wall", () => pictures() > 0.05, 120, 3000);
-    // Where the time goes, for scripts/slow.mjs. Being watched costs time itself, so these are not the numbers.
-    if (process.env.TRACE) {
-      sh(`am profile start --sampling 500 ${APP} /data/local/tmp/wall.trace`);
-      fling(12);
-      sh(`am profile stop ${APP}`);
-      await sleep(8000);
-      adb("pull", "/data/local/tmp/wall.trace", process.env.TRACE);
-      say("a trace of 12 swipes:", process.env.TRACE);
+    // As adb installs it, nothing is compiled, and Android does that while the wall scrolls.
+    out.wall = await wall(s, "wall");
+    // As a store installs it: compiled first, by the list in the app of what is worth it. Everything else is anew, the pictures too.
+    if (process.env.STORE) {
+      // What Android noted while the first one scrolled is not to help the second.
+      sh(`pm clear ${APP}; cmd package compile --reset ${APP}`);
+      const list = sh(`am broadcast --include-stopped-packages -a androidx.profileinstaller.action.INSTALL_PROFILE -n ${APP}/androidx.profileinstaller.ProfileInstallReceiver`);
+      if (!/result=1\b/.test(list)) throw new Error(`The app's list was not taken: ${list}`);
+      sh(`cmd package compile -m speed-profile -f ${APP}`);
+      const compiled = () => {
+        const file = `${sh(`pm path ${APP}`).split("\n")[0].replace(/^package:|\/base\.apk$/g, "")}/oat/${sh("getprop ro.product.cpu.abi").replace("arm64-v8a", "arm64")}/base.odex`;
+        const status = /\[status=([^\]]+)\]/.exec(sh("dumpsys package dexopt").split(`[${APP}]`)[1] ?? "")?.[1];
+        const kb = Math.round(Number(quiet(() => sh(`stat -c %s ${file}`))) / 1024);
+        // Merely checked, not compiled, it is a few dozen KB.
+        if (status !== "speed-profile" || !(kb > 500)) throw new Error(`Android compiled nothing: ${status}, ${kb} KB`);
+        return { status, kb };
+      };
+      say("compiled:", JSON.stringify(compiled()));
+      const w = await wall(s, "wall, compiled as by a store");
+      out.wallAsFromStore = { compiled: compiled(), ...w };
     }
-    sh(`dumpsys gfxinfo ${APP} reset`);
-    // Android keeps the last 120 frames: asked after every few, for what each part of them took.
-    const parts = { app: [], drawing: [] };
-    // The same frame may be told of twice.
-    const share = (list) => { const v = [...new Map(list).values()].filter((x) => x >= 0 && x < 60_000).sort((a, b) => a - b); const q = (f) => Math.round(10 * v[Math.floor(f * (v.length - 1))]) / 10; return v.length ? { p50ms: q(0.5), p90ms: q(0.9), p99ms: q(0.99), over16ms: `${Math.round((100 * v.filter((x) => x > 16.6).length) / v.length)} %`, frames: v.length } : null; };
-    for (let i = 0; i < 10; i++) {
-      fling(4);
-      for (const [, block] of sh(`dumpsys gfxinfo ${APP} framestats`).matchAll(/---PROFILEDATA---\n([\s\S]*?)---PROFILEDATA---/g)) {
-        const [head, ...rows] = block.trim().split("\n").map((l) => l.split(","));
-        const at = (r, name) => Number(r[head.indexOf(name)]);
-        for (const r of rows) {
-          if (at(r, "Flags") !== 0) continue;
-          parts.app.push([at(r, "HandleInputStart"), (at(r, "SyncQueued") - at(r, "HandleInputStart")) / 1e6]);
-          parts.drawing.push([at(r, "HandleInputStart"), (at(r, "FrameCompleted") - at(r, "SyncQueued")) / 1e6]);
-        }
-      }
-      say("scrolled", i + 1, "of 10; of a frame, in ms:", "app", share(parts.app)?.p50ms, "drawing", share(parts.drawing)?.p50ms);
-    }
-    // An empty wall is quick to draw, and says nothing.
-    out.wall.pictures = await until("pictures on the wall", () => { const p = pictures(); return p > 0.05 && Math.round(p * 100) / 100; }, 120, 3000);
-    await shot("wall-scrolled");
-    out.wall.app = share(parts.app);
-    out.wall.drawing = share(parts.drawing);
-    const g = sh(`dumpsys gfxinfo ${APP}`);
-    const num = (re) => Number(re.exec(g)?.[1]);
-    Object.assign(out.wall, { frames: num(/Total frames rendered: (\d+)/), jankyPercent: num(/Janky frames: \d+ \(([\d.]+)%\)/), p50ms: num(/50th percentile: (\d+)ms/), p90ms: num(/90th percentile: (\d+)ms/), p99ms: num(/99th percentile: (\d+)ms/), gpuP50ms: num(/50th gpu percentile: (\d+)ms/), gpuP90ms: num(/90th gpu percentile: (\d+)ms/), slowUi: num(/Number Slow UI thread: (\d+)/), slowDraw: num(/Number Slow issue draw commands: (\d+)/), memoryMb: Math.round(Number(/TOTAL PSS:\s+(\d+)/.exec(sh(`dumpsys meminfo ${APP}`))?.[1]) / 1024) });
-    say("wall:", JSON.stringify(out.wall));
     s.c.kill();
   }
   if (wants("pages")) {
