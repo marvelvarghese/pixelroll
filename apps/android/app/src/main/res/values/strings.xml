@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- The only place with the name people see. -->
+    <string name="app_name">PixelRoll</string>
+
+    <string name="welcome">All your photos, on storage that is yours</string>
+    <string name="test_version">Test version: use test photos only</string>
+    <string name="first_storage">Where should your photos go?</string>
+    <string name="first_storage_more">Connect storage of your own. It takes a few minutes.</string>
+    <string name="continue_email">Continue with email</string>
+    <string name="email">Email</string>
+    <string name="send_code">Send code</string>
+    <string name="code_sent">We sent a code to %1$s</string>
+    <string name="code_testing">Code for testing: %1$s</string>
+    <string name="code">Code</string>
+    <string name="sign_in">Sign in</string>
+    <string name="other_email">Use another address</string>
+    <string name="own_server">Use another server</string>
+    <string name="server">Server</string>
+    <string name="wrong_code">That code did not work. Look at the newest email.</string>
+    <string name="account_closed">This account is being deleted</string>
+    <string name="code_over">This code is no longer good.</string>
+    <string name="new_code">Send a new code</string>
+    <string name="too_often">That was too often. Try again in a minute.</string>
+    <string name="no_network">No connection. Try again.</string>
+    <string name="went_wrong">That did not work. Try again.</string>
+    <string name="bad_server">An address that starts with https://</string>
+
+    <string name="back_up_phone">Back up this phone</string>
+    <string name="needs_photos">The photos and videos of the folders you choose, with the place saved in them, are copied to the storage you connect. This happens by itself, also when the app is closed.</string>
+    <string name="allow">Allow</string>
+    <string name="agree">Agree</string>
+    <string name="start">Start</string>
+    <string name="not_now">Not now</string>
+    <string name="only_wifi">Only on Wi-Fi</string>
+    <string name="large_charging">Long videos while charging</string>
+    <string name="some_photos">Only the photos you picked are backed up.</string>
+    <string name="allow_all">Allow all</string>
+    <plurals name="items">
+        <item quantity="one">%1$s item</item>
+        <item quantity="other">%1$s items</item>
+    </plurals>
+
+    <string name="photos">Photos</string>
+    <string name="today">Today</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="no_photos">No photos yet</string>
+    <string name="photo_on">Photo, %1$s</string>
+    <string name="video_on">Video, %1$s</string>
+    <string name="only_on_phone">Only on this phone</string>
+    <string name="scroll_to">Scroll to a month</string>
+    <string name="back">Back</string>
+    <string name="share">Share</string>
+    <string name="favourite">Favourite</string>
+    <string name="favourited">In favourites</string>
+    <string name="delete">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="to_trash_phone">What is on this phone stays there.</string>
+    <string name="play">Play</string>
+    <plurals name="safe_copies">
+        <item quantity="one">Safe, %1$d copy</item>
+        <item quantity="other">Safe, %1$d copies</item>
+    </plurals>
+    <string name="some_copies" tools:ignore="PluralsCandidate">%1$d of %2$d copies</string>
+    <string name="also_on_phone">Also on this phone</string>
+
+    <string name="backup">Backup</string>
+    <string name="backing_up">Backing up</string>
+    <string name="back_up_now">Back up now</string>
+    <string name="not_on_wifi">You are not on Wi-Fi</string>
+    <string name="not_on_wifi_more">%1$s to send. It may cost you.</string>
+    <string name="wait_for_wifi">Wait for Wi-Fi</string>
+    <string name="send_now">Send now</string>
+    <string name="no_workspace">Finish setting up on the web, then sign in here.</string>
+    <string name="stand_all_safe">All safe</string>
+    <string name="stand_one_copy">One copy each</string>
+    <string name="stand_one_copy_more">Add a second storage, and each photo has two.</string>
+    <string name="stand_on_its_way">%1$s to go</string>
+    <string name="stand_not_checked">Could not be checked</string>
+    <string name="stand_not_checked_more">Your photos are where they were. We will look again.</string>
+    <string name="stand_lost">%1$s with no good copy</string>
+    <string name="stand_last_copy">%1$s down to one copy</string>
+    <string name="stand_last_copy_more">They are copied first.</string>
+    <string name="stand_missing">%1$s need another copy</string>
+    <string name="stand_no_storage">Add storage</string>
+    <string name="stand_no_storage_more">Then your photos have somewhere to go.</string>
+    <string name="stand_needs_you">A storage needs you</string>
+    <string name="stand_no_photos">Ready</string>
+    <string name="safe_count">%1$s safe</string>
+    <string name="progress">%1$s of %2$s</string>
+    <string name="backup_off">Backup is off</string>
+    <string name="turn_on">Turn on</string>
+    <string name="turn_off">Turn off</string>
+    <string name="last_run">Last run %1$s</string>
+    <string name="not_run">It has not run for a while. Open the battery settings and allow this app to work in the background.</string>
+    <string name="battery_settings">Battery settings</string>
+    <string name="trouble_access">The app may not see your photos.</string>
+    <string name="trouble_signin">Sign in again to go on.</string>
+    <string name="copied">A phone was signed out</string>
+    <string name="copied_more">Someone may have copied its sign-in. It cannot be used any more.</string>
+    <string name="trouble_full">Your storage is full.</string>
+    <string name="trouble_other">Some did not go. They are tried again.</string>
+    <string name="places_missing">Photos go without their place.</string>
+
+    <string name="storage">Storage</string>
+    <string name="add_storage">Add storage</string>
+    <string name="r2">Cloudflare R2</string>
+    <string name="r2_free">10 GB free. Cloudflare asks for a card.</string>
+    <string name="make_bucket">Make a bucket</string>
+    <string name="make_bucket_more">A bucket is a folder at Cloudflare for your photos.</string>
+    <string name="press_create">Press \"Create bucket\" there.</string>
+    <string name="name_it">Name it</string>
+    <string name="copy">Copy</string>
+    <string name="open_cloudflare">Open Cloudflare</string>
+    <string name="done">Done</string>
+    <string name="make_key">Make a key</string>
+    <string name="make_key_more">It opens this bucket and nothing else.</string>
+    <string name="key_step_1">Press \"Manage\" at API Tokens, then \"Create API token\"</string>
+    <string name="key_step_2">Choose \"Object Read &amp; Write\"</string>
+    <string name="key_step_3">Choose only the bucket %1$s</string>
+    <string name="paste_it">Paste what it shows</string>
+    <string name="paste_more">All at once or one by one. We sort it.</string>
+    <string name="paste">Paste</string>
+    <string name="nothing_found">Nothing of it was in what you copied.</string>
+    <string name="access_key">Access Key ID</string>
+    <string name="secret_key">Secret Access Key</string>
+    <string name="endpoint">Endpoint</string>
+    <string name="still_needed">Still needed</string>
+    <string name="found">Found</string>
+    <string name="connect">Connect</string>
+    <string name="connecting">Connecting</string>
+    <string name="connected">Connected</string>
+    <string name="connected_more">A test file was saved, read and removed.</string>
+    <string name="start_backup">Start backing up</string>
+    <string name="use_as_backup">Copy every photo here too</string>
+    <string name="refused_keys">Cloudflare did not take the key. Make a new one and paste it.</string>
+    <string name="refused_bucket">There is no bucket %1$s, or the key is for another.</string>
+    <string name="refused_role">Only an owner or admin can add storage.</string>
+    <string name="role_primary">Photos go here</string>
+    <string name="role_backup">Backup</string>
+    <string name="role_spare">Spare</string>
+    <string name="reconnect">Needs to be connected again</string>
+    <string name="nearly_full">Nearly full</string>
+
+    <!-- Many at once, albums, archive, trash -->
+    <string name="select">Select</string>
+    <string name="album">Album</string>
+    <string name="albums">Albums</string>
+    <string name="add">Add</string>
+    <string name="add_to_album">Add to an album</string>
+    <string name="new_album">New album</string>
+    <string name="no_albums">No albums yet</string>
+    <string name="add_photos">Add photos</string>
+    <string name="choose_photos">Choose photos</string>
+    <string name="name">Name</string>
+    <string name="rename">Rename</string>
+    <string name="delete_album">Delete album</string>
+    <string name="ask_delete_album">Delete this album?</string>
+    <string name="delete_album_more">Its photos stay in your library.</string>
+    <string name="shared">shared</string>
+    <string name="shared_with_you">Shared with you</string>
+    <string name="unfavourite">Unfavourite</string>
+    <string name="favourites">Favourites</string>
+    <string name="no_favourites">No favourites yet</string>
+    <string name="archive_it">Archive</string>
+    <string name="unarchive">Unarchive</string>
+    <string name="archive">Archive</string>
+    <string name="no_archive">Nothing in the archive</string>
+    <string name="trash">Trash</string>
+    <string name="no_trash">The trash is empty</string>
+    <string name="trash_days">After 30 days they are deleted for good.</string>
+    <string name="restore">Restore</string>
+    <string name="remove">Remove</string>
+    <string name="empty_trash">Empty the trash</string>
+    <string name="ask_empty">Empty the trash?</string>
+    <string name="erase_more">Nobody can bring them back after that.</string>
+    <string name="more">More</string>
+    <string name="undo">Undo</string>
+    <string name="try_again">Try again</string>
+    <plurals name="picked">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="photo_count">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
+    <plurals name="ask_trash">
+        <item quantity="one">Move %1$d to the trash?</item>
+        <item quantity="other">Move %1$d to the trash?</item>
+    </plurals>
+    <plurals name="ask_erase">
+        <item quantity="one">Delete %1$d for good?</item>
+        <item quantity="other">Delete %1$d for good?</item>
+    </plurals>
+    <plurals name="did_add">
+        <item quantity="one">%1$d added.</item>
+        <item quantity="other">%1$d added.</item>
+    </plurals>
+    <plurals name="did_favourite">
+        <item quantity="one">%1$d added to favourites.</item>
+        <item quantity="other">%1$d added to favourites.</item>
+    </plurals>
+    <plurals name="did_unfavourite">
+        <item quantity="one">%1$d out of favourites.</item>
+        <item quantity="other">%1$d out of favourites.</item>
+    </plurals>
+    <plurals name="did_archive">
+        <item quantity="one">%1$d archived.</item>
+        <item quantity="other">%1$d archived.</item>
+    </plurals>
+    <plurals name="did_unarchive">
+        <item quantity="one">%1$d back among your photos.</item>
+        <item quantity="other">%1$d back among your photos.</item>
+    </plurals>
+    <plurals name="did_trash">
+        <item quantity="one">%1$d moved to the trash.</item>
+        <item quantity="other">%1$d moved to the trash.</item>
+    </plurals>
+    <plurals name="did_restore">
+        <item quantity="one">%1$d restored.</item>
+        <item quantity="other">%1$d restored.</item>
+    </plurals>
+    <plurals name="did_erase">
+        <item quantity="one">%1$d deleted for good.</item>
+        <item quantity="other">%1$d deleted for good.</item>
+    </plurals>
+    <plurals name="did_remove">
+        <item quantity="one">%1$d removed from the album.</item>
+        <item quantity="other">%1$d removed from the album.</item>
+    </plurals>
+    <plurals name="not_yours">
+        <item quantity="one">%1$d is not yours to change.</item>
+        <item quantity="other">%1$d are not yours to change.</item>
+    </plurals>
+    <plurals name="only_here">
+        <item quantity="one">%1$d is only on this phone, not in your library yet.</item>
+        <item quantity="other">%1$d are only on this phone, not in your library yet.</item>
+    </plurals>
+    <plurals name="not_here">
+        <item quantity="one">%1$d is not on this phone, so it cannot be shared from here.</item>
+        <item quantity="other">%1$d are not on this phone, so they cannot be shared from here.</item>
+    </plurals>
+
+    <string name="settings">Settings</string>
+    <string name="sign_out">Sign out</string>
+    <string name="sign_out_more">Your photos stay, here and in your library.</string>
+    <string name="licence">Free software, GNU AGPL v3</string>
+    <string name="source">Source code</string>
+</resources>

@@ -1,0 +1,150 @@
+name: Android
+
+# PXN-1: the phone app, apps/android. It builds, lints and tests the app, and runs
+# it on an emulator against this repository's own server. It deploys nothing and
+# publishes nothing, and no other workflow waits for it: ci.yml's lanes know the
+# component only as sources to check.
+on:
+  pull_request:
+    paths:
+      - "apps/android/**"
+      - "apps/photos-worker/src/upload*.ts"
+      - "packages/contracts/src/photos.ts"
+      - "tests/photos-worker/src/live/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/android
+
+jobs:
+  build:
+    name: Android (build, lint, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/**', 'apps/android/**/*.gradle.kts') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: The checks' own tests
+        run: node --test scripts/check.test.mjs
+      - name: Unit tests, lint, debug APK and an unsigned release
+        run: ./gradlew :engine:test :app:testDebugUnitTest :app:lintRelease :app:assembleDebug --console=plain
+      # Its server is none: this build is for the checks below, and nobody gets it.
+      - name: An unsigned release, and that it cannot be built without naming its server
+        run: |
+          if ./gradlew :app:assembleRelease --console=plain > without.log 2>&1; then echo "It was built without a server"; exit 1; fi
+          grep -q "A release needs -PreleaseServer" without.log || { tail -40 without.log; exit 1; }
+          ./gradlew :app:assembleRelease -PreleaseServer=https://release.invalid --console=plain
+      - name: Permissions of what was built
+        run: |
+          node scripts/check.mjs "$(find app/build/intermediates/merged_manifests/release -name AndroidManifest.xml | head -1)"
+          node scripts/check.mjs "$(find app/build/intermediates/merged_manifests/debug -name AndroidManifest.xml | head -1)"
+      - name: Pages of 16 KB
+        run: |
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$tools/zipalign" -c -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk
+          "$tools/aapt2" dump badging app/build/outputs/apk/release/app-release-unsigned.apk | grep -E "^targetSdkVersion:'(3[6-9]|[4-9][0-9])'"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android
+          path: |
+            apps/android/app/build/outputs/apk/debug/app-debug.apk
+            apps/android/app/build/reports/lint-results-release.html
+          retention-days: 14
+
+  device:
+    name: Android (on an emulator, ${{ matrix.part.name }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # One that fails does not hide the others.
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: backup, what: instant video }
+          - { name: wall, what: wall }
+          - { name: pages, what: pages }
+    env:
+      npm_config_store_dir: /home/runner/.pnpm-store
+      MINIO_VERSION: v0.0.0-20260212201848-7aac2a2c5b7c
+      IMAGE: system-images;android-35;default;x86_64
+      ANDROID_AVD_HOME: /home/runner/avd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+      - uses: actions/cache@v4
+        id: minio
+        with:
+          path: ~/minio
+          key: minio-${{ env.MINIO_VERSION }}
+      - if: steps.minio.outputs.cache-hit != 'true'
+        run: GOBIN="$HOME/minio" go install "github.com/minio/minio@$MINIO_VERSION"
+      - uses: actions/download-artifact@v4
+        with:
+          name: android
+          path: apps/android/app/build/outputs/apk/debug
+      - name: Install
+        working-directory: .
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+      - name: Start a phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" "emulator" "platform-tools" "$IMAGE" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_6 --force
+          echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > /tmp/emulator.log 2>&1 &
+      - name: Try it (scripts/device.mjs)
+        run: |
+          set -o pipefail
+          apk="$(find app/build/outputs/apk/debug -name app-debug.apk | head -1)"
+          ADB="$ANDROID_HOME/platform-tools/adb" APK="$PWD/$apk" MINIO="$HOME/minio/minio" SHOTS="$PWD/shots" node scripts/device.mjs ${{ matrix.part.what }} | tee device.json
+          echo '```json' >> "$GITHUB_STEP_SUMMARY" && cat device.json >> "$GITHUB_STEP_SUMMARY" && echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-${{ matrix.part.name }}
+          path: apps/android/shots
+          if-no-files-found: ignore
+          retention-days: 14
+      - if: always()
+        run: tail -50 /tmp/emulator.log || true

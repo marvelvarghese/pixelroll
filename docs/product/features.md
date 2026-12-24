@@ -164,7 +164,6 @@ These were made by the product owner and are not reopened by planning.
 - Billing, metering and paid plans (D1).
 - Containers and VMs for the server (D2). The home agent is user-run software, not platform infrastructure.
 - iCloud Drive, Amazon Photos and Proton Drive (no server API).
-- A native mobile app of our own. We use the official Immich app; a fork is a fallback only (see risks).
 
 ## Feature → epic map
 
@@ -181,3 +180,4 @@ These were made by the product owner and are not reopened by planning.
 | 8 Web console | `pixelroll-console` (PXC) |
 | 9 Virtual Immich servers | `pixelroll-immich-server` (PXK) |
 | 10 Open-source readiness | `pixelroll-open-source` (PXO) |
+| A phone app of our own (planned) | `pixelroll-mobile-app` (PXN) |

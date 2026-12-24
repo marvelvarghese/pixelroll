@@ -1,0 +1,32 @@
+apiVersion: sourceplane.io/v1
+kind: Component
+metadata:
+  name: android
+  description: PixelRoll's own app for Android phones, which backs up photos and shows the library
+spec:
+  # Verified on every change and never deployed: a merge publishes nothing. This
+  # lane checks its sources only; .github/workflows/android.yml builds and tests it.
+  type: turbo-package
+  lifecycle: experimental
+  owner: platform
+  docs:
+    overview: docs/overview.md
+    pages:
+      - { path: docs/architecture.md, role: architecture, title: Architecture }
+      - { path: docs/runbook.md, role: runbook, title: Runbook }
+  domain: starter-shared
+  path: apps/android
+  subscribe:
+    environments:
+      - name: dev
+        profile: quick-check
+  parameters:
+    nodeVersion: "22"
+    pnpmVersion: "10.12.1"
+    preBuildCommand: pnpm exec turbo run test lint --filter=./
+    buildCommand: pnpm exec turbo run build --filter=./
+    typecheckCommand: pnpm exec turbo run typecheck --filter=./
+  labels:
+    team: platform
+    layer: runtime
+    surface: photos

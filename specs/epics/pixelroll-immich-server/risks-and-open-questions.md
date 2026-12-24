@@ -5,8 +5,8 @@ Each entry is a letter, a title, and a state: **RISK** (open, with a mitigation)
 ## PXK-A: Immich majors land faster than we can port (RISK, mitigated)
 Pin, gate and rehearse. Stay one major behind if needed, and say so in the app message. Because the gateway is separate from the core, an Immich major changes only the gateway's mappings, never the core API.
 
-## PXK-B: Fork the app or not (SETTLED)
-Use the official app, and revisit after each Immich major. A rebranded AGPL fork could show copy status, but it costs a mobile release pipeline.
+## PXK-B: Fork the app or not (REPLACED on 2026-12-23)
+The answer was: use the official app, no fork. The owner decided on 2026-12-23 that PixelRoll gets an app of its own, for Android first and not made from Immich's. See [`pixelroll-mobile-app`](../pixelroll-mobile-app/) (PXN). The official app goes on working with PixelRoll.
 
 ## PXK-C: Immich concepts with no native equivalent (RISK, mitigated)
 Some Immich features may not map cleanly onto PixelRoll's native model (for example Immich's own "libraries" for external folders, or per-user storage labels). **Mitigation:** PX1 lists every endpoint the pinned app calls. A concept the core lacks is either added to the native API, if PixelRoll's own app needs it too, or emulated in the gateway with its state in the gateway's own tables. The gateway never reaches into core tables.
