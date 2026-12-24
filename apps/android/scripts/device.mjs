@@ -324,7 +324,10 @@ try {
       await press("Use another server");
       // The keyboard stays open: the button that is pressed next has to be above it.
       const typed = async (label, text) => {
-        await press(label);
+        await see(label);
+        // Into the field, not on its label: that stands on the edge.
+        const field = await until(`the field ${label}`, () => /<node [^>]*class="android\.widget\.EditText"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(screen())?.slice(1).map(Number), 30);
+        sh(`input tap ${Math.round(field[0] + (field[2] - field[0]) / 3)} ${Math.round((field[1] + field[3]) / 2)}`);
         const open = await until("the keyboard", () => /mInputShown=true/.test(sh("dumpsys input_method | grep mInputShown")), 30).catch(() => false);
         if (!open && !process.env.NO_KEYBOARD) throw new Error(`No keyboard opened for "${label}" (NO_KEYBOARD=1 for a phone without one)`);
         const holds = () => [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => n).filter((n) => attr(n, "class") === "android.widget.EditText").map((n) => attr(n, "text"));
@@ -356,7 +359,9 @@ try {
       await press(/^Photo, /);
       await page("photo", "Favourite");
       await press("Favourite");
-      await see("In favourites");
+      // And back, for whoever comes here after this.
+      await press("In favourites");
+      await see("Favourite");
       await press("Back");
       // Two picked by a held finger that is drawn on, a third with a tap; into a new album, and out of the wall and back.
       // Two that are side by side and are in the library, and one more. Which those are depends on the time of day.
