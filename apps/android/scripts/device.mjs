@@ -325,7 +325,8 @@ try {
       // The keyboard stays open: the button that is pressed next has to be above it.
       const typed = async (label, text) => {
         await press(label);
-        const open = await until("the keyboard", () => /mInputShown=true/.test(sh("dumpsys input_method | grep mInputShown")), 15).catch(() => false);
+        const open = await until("the keyboard", () => /mInputShown=true/.test(sh("dumpsys input_method | grep mInputShown")), 30).catch(() => false);
+        if (!open && !process.env.NO_KEYBOARD) throw new Error(`No keyboard opened for "${label}" (NO_KEYBOARD=1 for a phone without one)`);
         const holds = () => [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => n).filter((n) => attr(n, "class") === "android.widget.EditText").map((n) => attr(n, "text"));
         // Ctrl and A, then delete: a slow phone drops keys that waited for too long, and says nothing.
         await until(`"${text}" in ${label}`, async () => {
