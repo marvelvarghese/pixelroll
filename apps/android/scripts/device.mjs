@@ -15,7 +15,8 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync, writeSync } from "node:fs";
-import { createServer, connect } from "node:net";
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -90,28 +91,14 @@ async function server(scene) {
 const listed = async (s) => (await fetch(`${API}/v1/organizations/${s.org}/photos/search`, { method: "POST", headers: { authorization: "Bearer usr_owner", "content-type": "application/json" }, body: JSON.stringify({ libraryId: s.library, limit: 500 }) }).then((r) => r.json())).data;
 
 const ask = (action, extras = "") => /data="([^"]*)"/.exec(sh(`am broadcast --receiver-foreground -a ${action} -n ${APP}/app.pixelroll.android.DebugSetup ${extras}`))?.[1] ?? "";
-// The phone's line to this machine. It can be cut in the middle of a file, as
-// taking `adb reverse` away cannot: that leaves what is open. And it is as slow
-// as a line at home, or 1 GB is there before anything can be cut.
-const MB_PER_SECOND = Number(process.env.MB_PER_SECOND ?? 12);
-const line = { up: true, sockets: new Set(), sent: 0, since: Date.now() };
-const wire = (from, to) => createServer((phone) => {
-  if (!line.up) return phone.destroy();
-  const here = connect(to, "127.0.0.1");
-  for (const s of [phone, here]) { line.sockets.add(s); s.on("error", () => {}); s.on("close", () => { line.sockets.delete(s); phone.destroy(); here.destroy(); }); }
-  here.pipe(phone);
-  phone.on("data", (d) => {
-    const now = Date.now();
-    if (now - line.since > 1000) Object.assign(line, { sent: 0, since: now });
-    line.sent += d.length;
-    const ahead = line.sent / (MB_PER_SECOND * 1048.576) - (now - line.since);
-    if (!here.write(d) || ahead > 0) { phone.pause(); setTimeout(() => phone.resume(), Math.max(5, ahead)); }
-  });
-}).listen(from, "127.0.0.1").unref();
-wire(8791, 8790);
-wire(9001, 9000);
-const cut = () => { line.up = false; for (const s of line.sockets) s.destroy(); };
-const reach = () => { line.up = true; adb("reverse", "tcp:8790", "tcp:8791"); adb("reverse", "tcp:9000", "tcp:9001"); };
+// The phone's line to this machine (scripts/line.mjs). In a thread of its own: this
+// one stands still while it waits for adb. Nobody took the phone's connections
+// then, and with 511 of them waiting adb waited too, for ever.
+const line = new Worker(new URL("./line.mjs", import.meta.url), { workerData: { mbPerSecond: Number(process.env.MB_PER_SECOND ?? 12), ports: [[8791, 8790], [9001, 9000]] } });
+await once(line, "message");
+line.unref();
+const cut = () => line.postMessage("cut");
+const reach = () => { line.postMessage("up"); adb("reverse", "tcp:8790", "tcp:8791"); adb("reverse", "tcp:9000", "tcp:9001"); };
 const booted = () => until("the phone", () => quiet(() => sh("getprop sys.boot_completed")) === "1" && quiet(() => sh("ls -d /sdcard/DCIM")) !== "", 1500, 3000);
 /** As when somebody swipes it away: no page, no process. Not a force-stop, after which Android runs nothing of an app. */
 const close = async () => { sh("input keyevent HOME"); await sleep(1500); sh(`am kill ${APP}`); };
@@ -172,6 +159,15 @@ const see = (words) => until(`"${words}" on the screen`, () => place(words), 90,
 const press = async (words) => { const [x, y] = await see(words); sh(`input tap ${x} ${y}`); await sleep(1200); };
 const SHOTS = process.env.SHOTS;
 const shot = async (name) => { await sleep(1500); if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); writeFileSync(join(SHOTS, `${name}.png`), execFileSync(ADB, ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 27 })); } };
+
+/** How much of the middle of the screen has colour. The app's own page has next to none; photos have. */
+const pictures = () => {
+  const png = execFileSync(ADB, ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 27, timeout: ANSWER_MS, killSignal: "SIGKILL" });
+  const b = execFileSync("ffmpeg", ["-v", "error", "-f", "png_pipe", "-i", "-", "-vf", "crop=iw:ih*0.55:0:ih*0.2,scale=80:80", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { input: png, maxBuffer: 1 << 24 });
+  let n = 0;
+  for (let i = 0; i < b.length; i += 3) if (Math.max(b[i], b[i + 1], b[i + 2]) - Math.min(b[i], b[i + 1], b[i + 2]) > 40) n++;
+  return n / (b.length / 3);
+};
 
 /** What the app and Android make of it: the run's end, and what would start it again. */
 const stands = () => {
@@ -288,12 +284,14 @@ try {
     const [w, h] = /(\d+)x(\d+)/.exec(sh("wm size").split("\n").at(-1)).slice(1).map(Number);
     const fling = (k) => { for (let i = 0; i < k; i++) sh(`input swipe ${w / 2} ${Math.round(h * 0.8)} ${w / 2} ${Math.round(h * 0.2)} 120`); };
     fling(10); // warm
+    await until("pictures on the wall", () => pictures() > 0.05, 120, 3000);
     sh(`dumpsys gfxinfo ${APP} reset`);
     // Android keeps the last 120 frames: asked after every few, for what each part of them took.
     const parts = { app: [], drawing: [] };
+    // The same frame may be told of twice.
+    const share = (list) => { const v = [...new Map(list).values()].filter((x) => x >= 0 && x < 60_000).sort((a, b) => a - b); const q = (f) => Math.round(10 * v[Math.floor(f * (v.length - 1))]) / 10; return v.length ? { p50ms: q(0.5), p90ms: q(0.9), p99ms: q(0.99), over16ms: `${Math.round((100 * v.filter((x) => x > 16.6).length) / v.length)} %`, frames: v.length } : null; };
     for (let i = 0; i < 10; i++) {
       fling(4);
-      say("scrolled", i + 1, "of 10");
       for (const [, block] of sh(`dumpsys gfxinfo ${APP} framestats`).matchAll(/---PROFILEDATA---\n([\s\S]*?)---PROFILEDATA---/g)) {
         const [head, ...rows] = block.trim().split("\n").map((l) => l.split(","));
         const at = (r, name) => Number(r[head.indexOf(name)]);
@@ -303,9 +301,11 @@ try {
           parts.drawing.push([at(r, "HandleInputStart"), (at(r, "FrameCompleted") - at(r, "SyncQueued")) / 1e6]);
         }
       }
+      say("scrolled", i + 1, "of 10; of a frame, in ms:", "app", share(parts.app)?.p50ms, "drawing", share(parts.drawing)?.p50ms);
     }
-    // The same frame may be told of twice.
-    const share = (list) => { const v = [...new Map(list).values()].filter((x) => x >= 0 && x < 60_000).sort((a, b) => a - b); const q = (f) => Math.round(10 * v[Math.floor(f * (v.length - 1))]) / 10; return v.length ? { p50ms: q(0.5), p90ms: q(0.9), p99ms: q(0.99), over16ms: `${Math.round((100 * v.filter((x) => x > 16.6).length) / v.length)} %`, frames: v.length } : null; };
+    // An empty wall is quick to draw, and says nothing.
+    out.wall.pictures = await until("pictures on the wall", () => { const p = pictures(); return p > 0.05 && Math.round(p * 100) / 100; }, 120, 3000);
+    await shot("wall-scrolled");
     out.wall.app = share(parts.app);
     out.wall.drawing = share(parts.drawing);
     const g = sh(`dumpsys gfxinfo ${APP}`);

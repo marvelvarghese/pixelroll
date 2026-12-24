@@ -53,7 +53,8 @@ jobs:
       # Its server is none: this build is for the checks below, and nobody gets it.
       - name: An unsigned release, and that it cannot be built without naming its server
         run: |
-          ! ./gradlew :app:assembleRelease --console=plain
+          if ./gradlew :app:assembleRelease --console=plain > without.log 2>&1; then echo "It was built without a server"; exit 1; fi
+          grep -q "A release needs -PreleaseServer" without.log || { tail -40 without.log; exit 1; }
           ./gradlew :app:assembleRelease -PreleaseServer=https://release.invalid --console=plain
       - name: Permissions of what was built
         run: |
