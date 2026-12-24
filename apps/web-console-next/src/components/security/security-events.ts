@@ -90,6 +90,8 @@ const WHAT: Record<string, string> = {
   "login.challenge.created": "A sign-in code was sent",
   "login.complete.failed": "Signing in failed",
   "session.created": "Signed in",
+  "account.deletion.code": "Asked for a code to delete the account",
+  "account.deletion.failed": "Wrong code to delete the account",
   "session.revoked": "Signed out",
   "user.profile.updated": "Name changed",
   "api_key.created": "API key made",

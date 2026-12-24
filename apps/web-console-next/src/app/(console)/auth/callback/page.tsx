@@ -18,6 +18,7 @@ const ERROR_COPY: Record<string, string> = {
   access_denied: "Sign-in was cancelled.",
   email_required:
     "Your provider account has no email. Add an email with the provider, or sign in with an email code.",
+  account_closed: "This account is being deleted. When that is done, you can make a new one.",
   email_unverified:
     "Your provider email isn't verified. Verify it with the provider, or sign in with an email code.",
   exchange_failed: "Could not complete the handshake with the provider. Please try again.",

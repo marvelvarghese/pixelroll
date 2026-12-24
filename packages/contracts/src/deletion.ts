@@ -5,6 +5,7 @@ export type DeletionFiles = "keep" | "delete";
 
 export interface DeletionWorkspace {
   id: string;
+  slug: string;
   name: string;
   /** Others in it. */
   people: number;

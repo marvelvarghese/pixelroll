@@ -26,6 +26,7 @@ export interface DeletionWorkspace {
 }
 export interface WorkspaceOf {
   id: string;
+  slug: string;
   name: string;
   /** Others in it. */
   people: number;
@@ -40,7 +41,7 @@ const OTHERS = (o: string) => `SELECT 1 FROM membership_organization_members m W
 const OTHER_OWNER = (o: string) =>
   `SELECT 1 FROM membership_role_assignments r JOIN membership_organization_members m ON m.org_id = r.org_id AND m.subject_id = r.subject_id AND m.status = 'active' AND m.subject_type = 'user'
    WHERE r.org_id = ${o} AND r.role = 'owner' AND r.scope_kind = 'organization' AND r.revoked_at IS NULL AND r.subject_id NOT IN ${ME}`;
-const MINE = `SELECT o.id, o.name,
+const MINE = `SELECT o.id, o.slug, o.name,
     (SELECT count(*) FROM (${OTHERS("o.id")})) AS people,
     CASE
       WHEN EXISTS (${OTHERS("o.id")}) AND NOT EXISTS (${OTHER_OWNER("o.id")}) THEN 'hand_over'
@@ -54,7 +55,7 @@ const MINE = `SELECT o.id, o.name,
 /** This person's workspaces, and what would become of each. `userId`: as the database has it. */
 export async function workspacesOf(db: SqlExecutor, userId: string): Promise<WorkspaceOf[]> {
   const r = await db.execute(`${MINE} ORDER BY o.created_at, o.id`, [userId, PUBLIC(userId)]);
-  return r.rows.map((x) => ({ id: x.id as string, name: x.name as string, people: Number(x.people), what: x.what as WorkspaceOf["what"] }));
+  return r.rows.map((x) => ({ id: x.id as string, slug: x.slug as string, name: x.name as string, people: Number(x.people), what: x.what as WorkspaceOf["what"] }));
 }
 
 /**

@@ -32,6 +32,8 @@ const ANSWERS = {
   "notifications/preferences": { preferences: [] },
   "auth/profile": { user: { id: "usr_owner", email: "asha@example.com", displayName: "Asha Menon" } },
   "auth/devices": [phone("dev_1", "Asha's Pixel"), phone("dev_2", "Old phone")],
+  "auth/account/deletion": { email: "asha@example.com", undoDays: 0, workspaces: [{ id: "org_1", slug: "home", name: "Menon family", people: 0, what: "ends" }, { id: "org_2", slug: "club", name: "Hiking club", people: 4, what: "goes_on" }] },
+  "auth/account/deletion:code": { challengeId: "chl_1", expiresAt: DAY, emailHint: "a***@example.com" },
   "auth/security-events": { securityEvents: [event(1, "session.created", "success"), event(2, "login.complete.failed", "failure")] },
   "/projects": { projects: [] },
   "/api-keys": { apiKeys: [] },
@@ -48,6 +50,9 @@ const PAGES = {
   config: `${AT}/settings/config`,
   account: `${CONSOLE}/account`,
   security: `${CONSOLE}/account/security`,
+  delete: `${CONSOLE}/account/delete`,
+  "delete-public": `${CONSOLE}/delete-account`,
+  "delete-done": `${CONSOLE}/delete-account?done=1`,
   members: `${AT}/settings/members`,
   invitations: `${AT}/settings/invitations`,
   keys: `${AT}/settings/api-keys`,
@@ -72,7 +77,7 @@ const visit = async (path, how = {}, over = {}) => {
     if (!key) return r.continue();
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
     const a = all[key];
-    if (typeof a === "number") return r.fulfill({ status: a, headers: cors, json: { error: { code: a === 403 ? "forbidden" : "bad_request", message: "raw words of the API /v1/organizations/org_0123456789abcdef0123456789abcdef/something", details: {}, requestId: "r" } } });
+    if (typeof a === "number") return r.fulfill({ status: a, headers: cors, json: { error: { code: { 403: "forbidden", 404: "not_found" }[a] ?? "bad_request", message: "raw words of the API /v1/organizations/org_0123456789abcdef0123456789abcdef/something", details: {}, requestId: "r" } } });
     return r.fulfill({ headers: cors, json: { data: a, meta: { requestId: "r", cursor: null } } });
   });
   await page.goto(path);
@@ -176,4 +181,49 @@ test("a lost phone is signed out, and nobody is asked about phones who has none"
   const none = await visit(PAGES.security, {}, { "auth/devices": [] });
   await none.getByText("Signed in", { exact: true }).waitFor();
   assert.equal(await none.getByRole("heading", { name: "Phones" }).count(), 0);
+});
+
+test("an account is deleted only with the files spoken for, the code, and the address typed; then nobody is signed in", async () => {
+  const page = await visit(PAGES.account, { viewport: PHONE });
+  await page.getByRole("link", { name: "Delete account" }).click();
+  await page.getByRole("heading", { level: 1, name: "Delete your account" }).waitFor();
+  const asked = [];
+  page.on("request", (r) => r.method() === "POST" && /deletion/.test(r.url()) && asked.push([new URL(r.url()).pathname.split("/").at(-1), r.postDataJSON?.() ?? null]));
+  const go = page.getByRole("button", { name: "Email me a code" });
+  await go.click();
+  await page.getByText("Choose one").waitFor();
+  assert.deepEqual(asked, []);
+  await page.getByRole("radio", { name: /Leave them there/ }).check();
+  await go.click();
+  const dialog = page.getByRole("dialog", { name: "Delete your account?" });
+  await dialog.waitFor();
+  await check(page, "delete-dialog");
+  const remove = dialog.getByRole("button", { name: "Delete my account" });
+  await remove.click();
+  await dialog.getByText("Type asha@example.com").waitFor();
+  await dialog.getByLabel(/Code sent to/).fill("123456");
+  await dialog.getByLabel("Your email address").fill("asha@example.com");
+  assert.equal(asked.length, 1);
+  await remove.click();
+  await page.getByRole("heading", { level: 1, name: "Your account is closed" }).waitFor();
+  assert.deepEqual(asked[1], ["deletion", { confirm: "asha@example.com", challengeId: "chl_1", code: "123456", files: "keep" }]);
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.endsWith(".token")).length), 0);
+  await page.context().close();
+});
+
+test("a workspace that others are in is handed over first; where accounts cannot be deleted, nothing speaks of it", async () => {
+  const shared = { email: "asha@example.com", undoDays: 0, workspaces: [{ id: "org_1", slug: "home", name: "Menon family", people: 2, what: "hand_over" }] };
+  const page = await visit(PAGES.delete, { viewport: PHONE }, { "auth/account/deletion": shared });
+  await page.getByRole("heading", { name: "Give these another owner first" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Email me a code" }).count(), 0);
+  assert.match(await page.getByRole("link", { name: "Members of Menon family" }).getAttribute("href"), /\/orgs\/home\/settings\/members$/);
+  await check(page, "delete-hand-over");
+  await page.context().close();
+
+  const off = await visit(PAGES.account, {}, { "auth/account/deletion": 404 });
+  await off.getByText("Session", { exact: true }).waitFor();
+  assert.equal(await off.getByText(/Delete account/).count(), 0);
+  await off.goto(PAGES["delete-public"]);
+  await off.getByRole("heading", { level: 1, name: "Not possible yet" }).waitFor();
+  await off.context().close();
 });

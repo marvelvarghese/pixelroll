@@ -112,7 +112,7 @@ describe("asking for it", () => {
     const alone = w.org("a", { [ana.id]: "owner" });
     const family = w.org("b", { [ben.id]: "owner", [ana.id]: "viewer" });
     expect((await w.ask("GET", "/v1/auth/account/deletion")).status).toBe(401);
-    expect((await w.ask("GET", "/v1/auth/account/deletion", ana.token)).body.data).toEqual({ email: "ana@example.com", undoDays: 0, workspaces: expect.arrayContaining([{ id: alone.pub, name: "a", people: 0, what: "ends" }, { id: family.pub, name: "b", people: 1, what: "goes_on" }]) });
+    expect((await w.ask("GET", "/v1/auth/account/deletion", ana.token)).body.data).toEqual({ email: "ana@example.com", undoDays: 0, workspaces: expect.arrayContaining([{ id: alone.pub, slug: "a", name: "a", people: 0, what: "ends" }, { id: family.pub, slug: "b", name: "b", people: 1, what: "goes_on" }]) });
     for (const also of [{ confirm: "ben@example.com" }, { files: undefined }, { files: "yes" }, { code: "12" }, { challengeId: "chl_1" }]) expect((await w.remove(ana.token, "ana@example.com", "keep", also)).status).toBe(422);
     // A code for signing in is none for this, one for this none for signing in, and another person's none at all.
     const login = await w.start("ana@example.com");

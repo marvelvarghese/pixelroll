@@ -61,7 +61,7 @@ export async function handleDeletion(request: Request, env: Env, requestId: stri
     }
 
     if (request.method === "GET") {
-      const workspaces = (await workspacesOf(db, userId)).map((w) => ({ id: orgPublicId(w.id), name: w.name, people: w.people, what: w.what }));
+      const workspaces = (await workspacesOf(db, userId)).map((w) => ({ id: orgPublicId(w.id), slug: w.slug, name: w.name, people: w.people, what: w.what }));
       return noStore(successResponse({ email: who.user.email, workspaces, undoDays: undoDays(env) } satisfies DeletionPreview, requestId));
     }
 
