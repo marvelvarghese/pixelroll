@@ -23,6 +23,8 @@ import { fileURLToPath } from "node:url";
 const args = process.argv.slice(2);
 const sizeAt = args.indexOf("--size-mb");
 const SIZE = Number(sizeAt >= 0 ? args[sizeAt + 1] : 1024) * 1024 * 1024;
+/** On the wall. Fewer for a phone without hardware help. */
+const PHOTOS = Number(process.env.WALL_PHOTOS ?? 50_000);
 const chosen = args.filter((a) => ["instant", "video", "wall", "pages"].includes(a));
 const wants = (n) => chosen.length === 0 || chosen.includes(n);
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -34,7 +36,9 @@ const APP = "app.pixelroll.android.debug";
 const STILL_MS = Number(process.env.STILL_MINUTES ?? 8) * 60_000;
 const work = mkdtempSync(join(tmpdir(), "device-"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const adb = (...a) => execFileSync(ADB, a, { encoding: "utf8", maxBuffer: 1 << 28 }).trim();
+/** No answer from the phone is waited for longer than this: one that hangs would take the whole run with it, and say nothing. */
+const ANSWER_MS = 5 * 60_000;
+const adb = (...a) => execFileSync(ADB, a, { encoding: "utf8", maxBuffer: 1 << 28, timeout: ANSWER_MS, killSignal: "SIGKILL" }).trim();
 const sh = (c) => adb("shell", c);
 const quiet = (f) => { try { return f(); } catch { return ""; } };
 const children = [];
@@ -75,7 +79,7 @@ async function s3() {
   return c;
 }
 async function server(scene) {
-  const c = start("node", ["tests/photos-worker/console-stack.mjs"], { SCENE: scene, PORT: "8790", ...(scene === "empty" ? { S3_URL: S3 } : {}) });
+  const c = start("node", ["tests/photos-worker/console-stack.mjs"], { SCENE: scene, PORT: "8790", ...(scene === "large" ? { PHOTOS: String(PHOTOS) } : {}), ...(scene === "empty" ? { S3_URL: S3 } : {}) });
   await until("PixelRoll", async () => (await fetch(`${API}/__test/state`)).ok, 120);
   const org = (await call("/v1/organizations")).organizations[0].id;
   const library = (await call(`/v1/organizations/${org}/photos/tenants`, {})).libraries[0].id;
@@ -273,11 +277,13 @@ try {
     sh(`pm clear ${APP}`);
     say("set up:", await setup(s, false));
     const from = Date.now();
-    const n = await until("50,000 photos", () => { const c = Number(/library (\d+)/.exec(ask("state"))?.[1]); return c >= 50_000 && c; }, 1500, 5000);
+    const n = await until(`${PHOTOS} photos`, () => { const c = Number(/library (\d+)/.exec(ask("state"))?.[1]); return c >= PHOTOS && c; }, 1500, 5000);
+    say("the library is read:", n);
     out.wall = { photos: n, readSeconds: Math.round((Date.now() - from) / 1000) };
     sh(`am force-stop ${APP}`);
     const launch = sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
     out.wall.startMs = Number(/TotalTime: (\d+)/.exec(launch)?.[1]);
+    say("it opened after", out.wall.startMs, "ms");
     await sleep(8000);
     const [w, h] = /(\d+)x(\d+)/.exec(sh("wm size").split("\n").at(-1)).slice(1).map(Number);
     const fling = (k) => { for (let i = 0; i < k; i++) sh(`input swipe ${w / 2} ${Math.round(h * 0.8)} ${w / 2} ${Math.round(h * 0.2)} 120`); };
@@ -287,6 +293,7 @@ try {
     const parts = { app: [], drawing: [] };
     for (let i = 0; i < 10; i++) {
       fling(4);
+      say("scrolled", i + 1, "of 10");
       for (const [, block] of sh(`dumpsys gfxinfo ${APP} framestats`).matchAll(/---PROFILEDATA---\n([\s\S]*?)---PROFILEDATA---/g)) {
         const [head, ...rows] = block.trim().split("\n").map((l) => l.split(","));
         const at = (r, name) => Number(r[head.indexOf(name)]);

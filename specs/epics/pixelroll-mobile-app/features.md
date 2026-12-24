@@ -76,8 +76,8 @@ GP: Google Photos. IM: Immich's app. The columns were filled from use and public
 | Encrypted libraries, locks | – | – | off; yes | hidden; yes | hidden; Later |
 | Import, computers at home, AI services | – | – | yes | yes | Later |
 | Immich servers and app passwords | – | – | yes | yes | Later |
-| Signed-in phones | yes | yes | **no** | **no** | First, with PXN-3 |
-| Deleting the account | yes | – | **no** | **no** | First, with PXN-2 |
+| Signed-in phones | yes | yes | yes | yes | First, with PXN-3 |
+| Deleting the account | yes | – | yes, off on prod | yes, off on prod | First, with PXN-2 |
 | Plan | yes | – | yes | yes | Shown, never sold or linked |
 
 ## What our app can do better

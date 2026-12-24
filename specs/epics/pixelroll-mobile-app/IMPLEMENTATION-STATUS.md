@@ -7,7 +7,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXN0: the spec | Written for a native Android app; the design is with the owner | |
 | PXN1: it backs up (PXN-1, PXN-5, PXN-8) | Built on `orun/PXN-mobile-app`; what was measured is below | |
 | PXN2: the first release | Begun: a wall, viewing, what is safe, and signing in with an email code are there in a first form | |
-| PXN3: together | | |
+| Server: phones that stay signed in (PXN-3), deleting an account (PXN-2) | On `main`. Deleting is on for stage and test addresses, off on prod | #77, #79 |
+| PXN3: together | Begun: albums, selecting many, archive and trash | |
 | PXN4: Google Play | The checklist is written; its state is in `play-compliance.md` | |
 
 Nothing is published. No account, release key or listing was made, and no code of another project's app is here.
@@ -22,14 +23,15 @@ Nothing is published. No account, release key or listing was made, and no code o
 ## Measured on 2026-12-23 and 24, on emulators
 | | Android | Result |
 |---|---|---|
-| A photo taken while the app does not run | 15, on GitHub, twice | in the library after 2.3 to 2.6 s, ten of ten |
+| A photo taken while the app does not run | 15, on GitHub, three times | in the library after 2.3 to 2.6 s, fifteen of fifteen |
 | The same | 14, without hardware help | 7.4 to 9.7 s |
-| 1 GB video, app closed: storage gone 20 s | 15, on GitHub, twice | went on and arrived. The library had one more item; its bytes were not compared |
+| 1 GB video, app closed: storage gone 20 s, the line cut 30 s, the phone restarted | 15, on GitHub | whole after 261 s, in one upload: as many bytes and the same SHA-1 in the storage as on the phone |
 | The same, a cut line, and the phone restarted | 14, at ad59cad | whole, in one upload, 885 s |
 | 50,000 photos | 15, on GitHub, drawn in software | read in 21 s, opens in 2.9 s, 316 MB; scrolling 73 ms a frame at the median, 92 % late. How much of it is the app's is not known |
-| Every page | 15, on GitHub | stopped at signing in: the keyboard is thought to have covered the button |
+| Every page, light at 411 and dark at 320 units wide | 15, on GitHub, and 14 | all 17, with the keyboard open on every page with a field and the button above it |
+| The wall again, to tell the app's share from the drawing | 15, on GitHub | none: the job hung and was ended by its time limit, where is not known |
 
-**What was taken for a stall on Android 15 was none.** The test cut the line by taking `adb reverse` away, which leaves open connections alone, so the video arrived during the "cut", and the test then waited for 45 % of an upload that was over. `device.mjs` now has a line of its own that it can cut in the middle of a file, and notices when it came too late. A real cut on Android 15 has not been tried yet. Looking for the stall led to `Wakes.kt`: for every way a file can wait, what comes back to it.
+**What was taken for a stall on Android 15 was none.** The test cut the line by taking `adb reverse` away, which leaves open connections alone, so the video arrived during the "cut", and the test then waited for 45 % of an upload that was over. `device.mjs` now has a line of its own that it can cut in the middle of a file, and notices when it came too late. Looking for the stall led to `Wakes.kt`: for every way a file can wait, what comes back to it.
 
 ## Departures from the design
 - Signing in with Google or GitHub is not in the app. The server's part (phones that stay signed in, and the way back into an app) is on `main` since #77. The app renews its session and tells of a copied sign-in when the server can; with a server that cannot, it keeps its session of 30 days. The app's sign-in code and the real api-edge and identity-worker were run against each other on 2026-12-23: renewal with 20 requests at once, a cut line, a copied token, ending a phone from another, signing out (PXN-3).
