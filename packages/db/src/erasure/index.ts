@@ -1,4 +1,6 @@
-import type { SqlExecutor } from "../d1/executor.js";
+import { executeBatch, type SqlExecutor } from "../d1/executor.js";
+
+export * from "./deletions.js";
 
 // Deleting a person, and deleting a workspace, from the platform's database
 // (PXN-2; specs/epics/pixelroll-mobile-app/sign-in-and-accounts.md §4). Every
@@ -24,6 +26,8 @@ export const WORKSPACE_TABLES = [
   "projects_environments", "projects_projects",
   "membership_organization_invitations", "membership_role_assignments", "membership_organization_members",
 ] as const;
+/** Says of a workspace that it is ending, and goes with the person (`erasePerson`). */
+export const UNTIL_DONE = ["identity_deletion_workspaces"] as const;
 /** Of a workspace's connections, which only those name. */
 const OF_CONNECTIONS = ["integrations_github_installations", "integrations_installation_tokens"] as const;
 /** What the law asks to keep: that something was paid, and to whom the invoice went. Without a name or address of ours. */
@@ -57,7 +61,7 @@ const SAYS = { events_event_log: ["payload"], events_audit_entries: ["payload", 
 /**
  * Everything of a person that is not a workspace's: call it once the workspaces
  * that end with them have ended. `userId`: as the database has it. What others
- * go on using stays, with "deleted" where the person was. The user's row goes last.
+ * go on using stays, with "deleted" where the person was. The user's row goes last, with what says that they are being deleted.
  */
 export async function erasePerson(db: SqlExecutor, userId: string): Promise<void> {
   const user = (await db.execute("SELECT email_lower FROM identity_users WHERE id = $1", [userId])).rows[0];
@@ -92,7 +96,12 @@ export async function erasePerson(db: SqlExecutor, userId: string): Promise<void
   // That a sign-in happened stays for a while; whose and from where does not (`sweepSecurityEvents`).
   await db.execute(`UPDATE identity_security_events SET user_id = NULL, session_id = NULL, challenge_id = NULL, ip = NULL, user_agent = NULL, metadata = '{}' WHERE ${either("user_id")}`, ids);
   for (const t of ["identity_app_codes", "identity_devices", "identity_sessions", "identity_login_challenges", "identity_auth_identities"]) await clear(db, t, "user_id = $1", [userId]);
-  await db.execute("DELETE FROM identity_users WHERE id = $1", [userId]);
+  // What stays of the deletion is that there was one, and when.
+  await executeBatch(db, [
+    { text: "DELETE FROM identity_users WHERE id = $1", params: [userId] },
+    { text: "DELETE FROM identity_deletion_workspaces WHERE deletion_id IN (SELECT id FROM identity_deletions WHERE user_id = $1)", params: [userId] },
+    { text: `UPDATE identity_deletions SET user_id = '${DELETED}:' || id, state = 'done', problem = NULL, finished_at = $2 WHERE user_id = $1`, params: [userId, new Date().toISOString()] },
+  ]);
 }
 
 /** Security events of nobody any more, older than `before`. */

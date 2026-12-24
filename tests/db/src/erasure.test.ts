@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { createSqlExecutor, type D1Binding } from "@saas/db/d1";
-import { erasePerson, eraseWorkspace, KEPT_OF_WORKSPACE, sweepSecurityEvents, WORKSPACE_TABLES } from "@saas/db/erasure";
+import { erasePerson, eraseWorkspace, KEPT_OF_WORKSPACE, UNTIL_DONE, sweepSecurityEvents, WORKSPACE_TABLES } from "@saas/db/erasure";
 
 // The schema as the migrations make it, filled whatever its rules say: then
 // every cell of every table is searched for the person, so that a table added
@@ -29,7 +29,7 @@ function world() {
   const put = (user: string, org: string) => {
     for (const t of tables) for (const id of [user, pub(user)]) {
       if (t === "identity_users" && id !== user) continue;
-      if (/^identity_(sessions|devices|app_codes|login_challenges|auth_identities)$/.test(t) && id !== user) continue;
+      if (/^identity_(sessions|devices|app_codes|login_challenges|auth_identities|deletions)$/.test(t) && id !== user) continue;
       const values = cols(t).map((c) => {
         if (t === "identity_users" && c.name === "id") return user;
         if (t === "membership_organizations" && c.name === "id") return org;
@@ -50,7 +50,7 @@ function world() {
   const ready = () => db.exec("PRAGMA ignore_check_constraints = OFF; PRAGMA foreign_keys = ON");
   /** Where any of these words is, in any cell. */
   const find = (...words: string[]) => tables.flatMap((t) => (db.prepare(`SELECT * FROM ${t}`).all() as Record<string, unknown>[]).flatMap((r) => Object.entries(r).filter(([, v]) => typeof v === "string" && words.some((w) => v.toLowerCase().includes(w))).map(([k]) => `${t}.${k}`)));
-  const binding = { prepare(sql: string) { let b: unknown[] = []; const s = { bind: (...v: unknown[]) => ((b = v), s), all: async () => ({ results: db.prepare(sql).all(...(b as never[])), success: true }) }; return s; } } as unknown as D1Binding;
+  const binding = { batch: async (l: { all(): Promise<unknown> }[]) => { db.exec("BEGIN"); try { const out = []; for (const x of l) out.push(await x.all()); db.exec("COMMIT"); return out; } catch (e) { db.exec("ROLLBACK"); throw e; } }, prepare(sql: string) { let b: unknown[] = []; const s = { bind: (...v: unknown[]) => ((b = v), s), all: async () => ({ results: db.prepare(sql).all(...(b as never[])), success: true }) }; return s; } } as unknown as D1Binding;
   return { db, tables, cols, put, ready, find, x: createSqlExecutor(binding) };
 }
 const wordsOf = (id: string) => [id, pub(id), mail(id)];
@@ -63,7 +63,7 @@ describe("a workspace, erased", () => {
     w.ready();
     const other = w.find(OURS).length;
     await eraseWorkspace(w.x, MINE);
-    expect([...new Set(w.find(MINE).map((c) => c.split(".")[0]))].sort()).toEqual([...KEPT_OF_WORKSPACE].sort());
+    expect([...new Set(w.find(MINE).map((c) => c.split(".")[0]))].sort()).toEqual([...KEPT_OF_WORKSPACE, ...UNTIL_DONE].sort());
     expect(w.find(OURS).length).toBe(other);
     // What is kept says nothing of the person.
     for (const t of KEPT_OF_WORKSPACE) expect(w.find(...wordsOf(ME)).filter((c) => c.startsWith(t))).toEqual([]);
@@ -73,7 +73,7 @@ describe("a workspace, erased", () => {
   it("names every table that says whose workspace it is", () => {
     const w = world();
     const having = w.tables.filter((t) => w.cols(t).some((c) => c.name === "org_id"));
-    expect([...WORKSPACE_TABLES, ...KEPT_OF_WORKSPACE].sort()).toEqual(having.sort());
+    expect([...WORKSPACE_TABLES, ...KEPT_OF_WORKSPACE, ...UNTIL_DONE].sort()).toEqual(having.sort());
   });
 });
 

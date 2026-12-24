@@ -11,6 +11,7 @@
     "./errors": "./src/errors.ts",
     "./tenancy": "./src/tenancy.ts",
     "./auth": "./src/auth.ts",
+    "./deletion": "./src/deletion.ts",
     "./membership": "./src/membership.ts",
     "./policy": "./src/policy.ts",
     "./projects": "./src/projects.ts",

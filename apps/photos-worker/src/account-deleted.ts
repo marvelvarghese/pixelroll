@@ -1,0 +1,105 @@
+import type { ErasureStep } from "@saas/contracts/deletion";
+import { createSqlExecutor } from "@saas/db/d1";
+import { endingWorkspace, leavingWorkspace, noteWorkspace, type DeletionWorkspace } from "@saas/db/erasure";
+import { erasePersonRows, eraseTenant, forgetTenant, indexScope, ownedLibraries, privateAssets, releaseFiles, resolveTenant, shutTenant, type TenantContext } from "@saas/photos-db";
+import { orgUuid } from "./access.js";
+import { eraseImportKey } from "./ai/custody.js";
+import type { Env } from "./env.js";
+import { errorResponse, successResponse } from "./http.js";
+import { endMember } from "./member-ended.js";
+import { askKeeper } from "./placement.js";
+import { deleteFiles, erase } from "./trash.js";
+
+// The photos of an account that is deleted (PXN-2). From identity-worker only,
+// over its binding, again and again until the answer is `done`:
+//   POST /v1/internal/organizations/{org}:ended                   a workspace that ends
+//   POST /v1/internal/organizations/{org}/members/{usr}:deleted   a person's part of one that goes on
+//
+// Neither takes the caller's word for anything. Whether a workspace ends, who
+// left, and whether the files were to go is read from the record that was made
+// when the account closed (@saas/db/erasure). Without one nothing is touched.
+//
+// Files. Left alone, all of them, unless the person said that they are to go.
+// Then those that PixelRoll wrote are deleted, and never one that was the
+// person's before it was a photo (PXM-1). A storage that does not let them go
+// is asked again for a week; what is still there then is counted and said.
+
+export const ENDED_RE = /^\/v1\/internal\/organizations\/(org_[0-9a-f]{32})(?::ended|\/members\/(usr_[0-9A-Za-z_-]{1,64}):deleted)$/;
+/** Files asked for in one call. Each takes some requests, of which a call has a thousand. */
+const FILES = 150;
+/** Photos in one call. */
+const PHOTOS = 500;
+export const GIVE_UP_MS = 7 * 86_400_000;
+/** Work that began before may still write something: it is looked at once more after this. */
+export const SETTLE_MS = 10 * 60_000;
+
+/** Files that are still to go: how many are left when there is no more to wait for, or null while there is. */
+async function filesGone(env: Env, ctx: TenantContext, w: DeletionWorkspace, requestId: string, now: number): Promise<number | null> {
+  const s = indexScope(env, ctx);
+  await deleteFiles(env, ctx, s, FILES, requestId, now);
+  const until = Date.parse(w.askedAt) + GIVE_UP_MS;
+  // Those a provider holds for longer than we wait are left there, too.
+  if (now < until && (await s.count("photos_file_delete", { not_before: { lt: until } })) > 0) return null;
+  return s.count("photos_file_delete");
+}
+
+async function workspaceEnds(env: Env, ctx: TenantContext, w: DeletionWorkspace, requestId: string, now: number): Promise<ErasureStep> {
+  const db = createSqlExecutor(env.PLATFORM_DB!);
+  await shutTenant(env, ctx, now);
+  if (w.files === "delete") {
+    if (!(await releaseFiles(env, ctx, now)).done) return { done: false, soon: true };
+    const left = await filesGone(env, ctx, w, requestId, now);
+    if (left === null) return { done: false, soon: (await indexScope(env, ctx).count("photos_file_delete", { not_before: { lte: now } })) > 0 };
+    if (left > 0) await noteWorkspace(db, w, { filesLeft: left });
+  }
+  const { rows, done } = await eraseTenant(env, ctx);
+  if (!done) return { done: false, soon: true };
+  if (rows === 0 && w.emptyAt && now - Date.parse(w.emptyAt) >= SETTLE_MS) {
+    await forgetTenant(env, ctx);
+    // A workspace has had more than one, once: the next call finds it.
+    return { done: false, soon: true };
+  }
+  if (!w.emptyAt) await noteWorkspace(db, w, { emptyAt: new Date(now) });
+  return { done: false, soon: false };
+}
+
+async function personLeaves(env: Env, ctx: TenantContext, w: DeletionWorkspace, userId: string, requestId: string, now: number): Promise<ErasureStep> {
+  const s = indexScope(env, ctx);
+  // Links first: they are open to anyone.
+  await endMember(env, ctx, userId, now);
+  for (const i of await s.select<{ id: string; credential_ref: string }>("photos_import", { user_id: userId, credential_ref: { not: null } }, { columns: ["id", "credential_ref"] })) {
+    await eraseImportKey(env.INTEGRATIONS_WORKER, ctx.orgId, i.credential_ref, requestId);
+    await s.update("photos_import", { id: i.id }, { credential_ref: null });
+  }
+  await s.update("photos_import", { user_id: userId, state: { in: ["running", "undoing"] } }, { state: "cancelled", updated_at: now, finished_at: now });
+  const alone = (await ownedLibraries(env, ctx, userId)).filter((l) => l.heir === null).map((l) => l.id);
+  for (let n = 0; n < PHOTOS; n += 100) {
+    const ids = await privateAssets(env, ctx, userId, alone, 100);
+    if (ids.length === 0) break;
+    // The storage is the workspace's, and so is its trash: without the wish that they go, the photos' own files stay.
+    const gone = await erase(env, ctx, s, ids, requestId, undefined, now, w.files === "delete" ? { anywhere: true, filesNow: true } : { unwanted: true, files: "caller" });
+    // Somebody else is deleting them at this moment.
+    if (gone.length === 0) return { done: false, soon: false };
+  }
+  await askKeeper(env, ctx, requestId);
+  await deleteFiles(env, ctx, s, FILES, requestId, now);
+  if ((await privateAssets(env, ctx, userId, alone, 1)).length) return { done: false, soon: true };
+  await erasePersonRows(env, ctx, userId);
+  return { done: true };
+}
+
+/** Null when the route is not one of these, or the caller is not the one it is for. */
+export async function accountDeleted(request: Request, env: Env, pathname: string, requestId: string, now = Date.now()): Promise<Response | null> {
+  const m = ENDED_RE.exec(pathname);
+  if (!m || request.headers.get("x-internal-actor") !== "identity-worker" || request.headers.has("x-actor-subject-id")) return null;
+  if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  if (!env.PLATFORM_DB) return errorResponse("internal_error", "Database not configured", 503, requestId);
+  const [org, userId] = [m[1]!, m[2]];
+  const db = createSqlExecutor(env.PLATFORM_DB);
+  const at = new Date(now);
+  const w = userId ? await leavingWorkspace(db, orgUuid(org)!, userId, at) : await endingWorkspace(db, orgUuid(org)!, at);
+  if (!w) return errorResponse("precondition_failed", "No deleted account says so", 409, requestId);
+  const ctx = await resolveTenant(env, org, "deletion");
+  if (!ctx) return successResponse({ done: true } satisfies ErasureStep, requestId);
+  return successResponse(userId ? await personLeaves(env, ctx, w, userId, requestId, now) : await workspaceEnds(env, ctx, w, requestId, now), requestId);
+}
