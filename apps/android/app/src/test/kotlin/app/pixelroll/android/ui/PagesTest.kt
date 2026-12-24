@@ -2,6 +2,7 @@ package app.pixelroll.android.ui
 
 import android.Manifest
 import android.content.ComponentName
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,8 +33,10 @@ import androidx.work.Configuration
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.pixelroll.android.App
 import app.pixelroll.android.FakeKeystore
+import app.pixelroll.android.FakeLibrary
 import app.pixelroll.android.FakeMedia
 import app.pixelroll.android.Shot
+import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Tile
 import app.pixelroll.android.data.tileOf
@@ -43,6 +46,7 @@ import app.pixelroll.engine.Copies
 import app.pixelroll.engine.Held
 import app.pixelroll.engine.Stack
 import java.util.Collections
+import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -70,9 +74,10 @@ class PagesTest {
     @get:Rule(order = 1) val page = createComposeRule()
     private val app get() = RuntimeEnvironment.getApplication() as App
 
+    private lateinit var media: FakeMedia
     @Before fun start() {
         FakeKeystore.install()
-        val media = Robolectric.buildContentProvider(FakeMedia::class.java).create("media").get()
+        media = Robolectric.buildContentProvider(FakeMedia::class.java).create("media").get()
         media.put(Shot(1)); media.put(Shot(2, folder = "Screenshots"))
         WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().build())
         shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
@@ -294,5 +299,55 @@ class PagesTest {
         page.onNode(hasContentDescription("3 of 3 in this stack")).performClick()
         page.waitUntil(10_000) { page.onAllNodes(hasText("Show this one first")).fetchSemanticsNodes().isNotEmpty() }
         page.onNode(hasContentDescription("3 of 3 in this stack")).assertIsSelected()
+    }
+
+    /** Android's question, as a list of what it was asked. */
+    private class Asked(val answer: (List<Uri>) -> Boolean) : AsksAndroid {
+        val times = mutableListOf<Int>()
+        var back = 0
+        private var then: (() -> Unit)? = null
+        override fun ask(files: List<Uri>, then: () -> Unit) { times += files.size; if (answer(files)) then() else this.then = then }
+        override fun takeBack() { back++; then?.invoke() }
+    }
+    private fun freeing(library: FakeLibrary, android: AsksAndroid) {
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_MEDIA_LOCATION)
+        app.db.belongTo("x")
+        app.prefs.run { server = library.url; folders = setOf("Camera", "Screenshots"); wifiOnly = false; backup = true }
+        runBlocking { Backup.run(app, asked = false) }
+        page.setContent { FreePage(app, android) { } }
+    }
+
+    @Test fun `space is freed after Android has asked, and what stays is told with its reason`() {
+        FakeLibrary().use { library ->
+            val yes = library.proof
+            var n = 0
+            library.proof = { if (n++ == 0) """{"assetId":"${it.id}","proven":false,"why":"copies_missing"}""" else yes(it) }
+            val android = Asked { files -> files.forEach { media.shots.remove(it.lastPathSegment!!.toLong()) }; media.generation++; true }
+            freeing(library, android)
+            there("2 items, 14 B")
+            page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
+            there("7 B freed")
+            there("1 stays: a copy is missing")
+            assertEquals(listOf(1), android.times)
+            assertEquals("both are in the library and on the wall", 2, app.db.wall().count { it.assetId != null })
+            assertEquals(0, app.db.counts(app.prefs.folders).out)
+        }
+    }
+
+    @Test fun `with no yes nothing went, and a question nobody answers is taken back`() {
+        FakeLibrary().use { library ->
+            val android = Asked { false }
+            freeing(library, android)
+            there("2 items, 14 B")
+            page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
+            for (n in 1..3) {
+                page.waitUntil(10_000) { android.times.size == n }
+                page.mainClock.advanceTimeBy(91_000)
+            }
+            there("Nothing was deleted")
+            assertEquals("three times, and then no more", listOf(2, 2, 2) to 3, android.times to android.back)
+            assertEquals("the server is asked anew each time", listOf(2, 2, 2), library.asked)
+            assertEquals(2, media.shots.size)
+        }
     }
 }

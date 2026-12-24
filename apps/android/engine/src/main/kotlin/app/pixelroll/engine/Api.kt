@@ -188,6 +188,8 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
         val towns = countries.take(40).chunked(5).flatMap { some -> some.map { c -> async { places(org, c.country).filter { it.city != null || it.state != null } } }.awaitAll() }
         countries.flatMapIndexed { n, c -> listOf(c) + towns.getOrElse(n) { emptyList() } }
     }
+    /** Up to `PROVE_MOST`. One that is not in the answer is not proven. */
+    suspend fun prove(org: String, assets: List<String>): List<Proof> = send<Proofs>("POST", "${at(org)}/photos/assets:prove", ids(assets)).proofs
     suspend fun trash(org: String, ids: List<String>): Did = act(org, "trash", ids)
     suspend fun restore(org: String, ids: List<String>): Did = act(org, "restore", ids)
     /** For good. Only what is in the trash, and only for whoever added it or owns its library. */
@@ -244,6 +246,7 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
         private val NEEDS_BODY = setOf("POST", "PUT", "PATCH")
         private val EMPTY = ByteArray(0).toRequestBody()
         val JSON = "application/json".toMediaType()
+        const val PROVE_MOST = 20
         fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
         private fun at(org: String) = "/v1/organizations/${enc(org)}"
         private fun fields(vararg f: Pair<String, String>): RequestBody = JsonObject(f.associate { it.first to JsonPrimitive(it.second) }).toString().toRequestBody(JSON)

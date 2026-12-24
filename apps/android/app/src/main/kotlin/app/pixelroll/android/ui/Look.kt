@@ -99,6 +99,7 @@ object Icons {
     val Bin = icon("M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13")
     val Safe = icon("M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z")
     val Storage = icon("M4 5h16v6H4zM4 13h16v6H4zM8 8v.01M8 16v.01")
+    val Free = icon("M7 3h10v18H7zM12 7v7M9 11l3 3 3-3")
     val Phone = icon("M7 3h10v18H7zM11 18h2")
     val Wait = icon("M12 3.500a8.500 8.500 0 1 0 0 17a8.500 8.500 0 1 0 0-17M12 7.500V12l3 2")
     val Find = icon("M4 10.500a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0-13 0M15.500 15.500L20 20")

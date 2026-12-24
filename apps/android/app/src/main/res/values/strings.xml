@@ -156,6 +156,25 @@
     <string name="trouble_other">Some did not go. They are tried again.</string>
     <string name="places_missing">Photos go without their place.</string>
 
+    <!-- Free up space -->
+    <string name="free_up">Free up space</string>
+    <string name="free_more">They are safe in your library, and stay there.</string>
+    <string name="free_none">Nothing to free up</string>
+    <string name="free_none_more">Photos have to be safe in your library first.</string>
+    <string name="keep_new">Keep the last 30 days</string>
+    <string name="free_size">%1$s, %2$s</string>
+    <string name="free_some">%1$s at a time, the oldest first</string>
+    <string name="free_reading">Checking</string>
+    <string name="free_asking">Android asks you now</string>
+    <string name="freed">%1$s freed</string>
+    <string name="freed_none">Nothing was deleted</string>
+    <string name="go_on">Go on</string>
+    <plurals name="stays_unknown"><item quantity="one">%1$s stays: it could not be checked</item><item quantity="other">%1$s stay: they could not be checked</item></plurals>
+    <plurals name="stays_copies"><item quantity="one">%1$s stays: a copy is missing</item><item quantity="other">%1$s stay: a copy is missing</item></plurals>
+    <plurals name="stays_changed"><item quantity="one">%1$s stays: it changed since it was backed up</item><item quantity="other">%1$s stay: they changed since they were backed up</item></plurals>
+    <plurals name="stays_not_there"><item quantity="one">%1$s stays: it is not in your library</item><item quantity="other">%1$s stay: they are not in your library</item></plurals>
+    <string name="stays_place">This app may not see where photos were taken, so it cannot compare them.</string>
+
     <string name="storage">Storage</string>
     <string name="add_storage">Add storage</string>
     <string name="r2">Cloudflare R2</string>

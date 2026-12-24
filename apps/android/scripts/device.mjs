@@ -7,9 +7,11 @@
 //             phone restarted while it is sent, with the app closed throughout
 //   wall      how smooth a wall of 50,000 photos scrolls; with STORE=yes and a build
 //             that is not for debugging, once more compiled as a store has it done
+//   free      space is freed on the phone: not while a storage is down, not on "Deny", not
+//             on a question nobody answers for long, and then on "Allow"
 //   pages     goes through every page, light and dark, with a picture of each in SHOTS
 //
-//   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [wall] [pages] [--size-mb 1024] [--keep]
+//   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [free] [wall] [pages] [--size-mb 1024] [--keep]
 //
 // It needs adb with one device, and node_modules at the repository's root.
 
@@ -27,7 +29,7 @@ const sizeAt = args.indexOf("--size-mb");
 const SIZE = Number(sizeAt >= 0 ? args[sizeAt + 1] : 1024) * 1024 * 1024;
 /** On the wall. Fewer for a phone without hardware help. */
 const PHOTOS = Number(process.env.WALL_PHOTOS ?? 50_000);
-const chosen = args.filter((a) => ["instant", "video", "wall", "pages"].includes(a));
+const chosen = args.filter((a) => ["instant", "video", "free", "wall", "pages"].includes(a));
 const wants = (n) => chosen.length === 0 || chosen.includes(n);
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const APK = process.env.APK ?? fileURLToPath(new URL("../app/build/outputs/apk/debug/app-debug.apk", import.meta.url));
@@ -338,6 +340,61 @@ try {
       say("video:", JSON.stringify(out.video));
       if (got !== want) throw new Error("The video is not what was sent");
     }
+    s.c.kill();
+    await sleep(1000);
+  }
+
+  if (wants("free")) {
+    const s = await server("demo");
+    sh(`pm clear ${APP}`);
+    for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS"]) quiet(() => sh(`pm grant ${APP} android.permission.${p}`));
+    sh("rm -f /sdcard/DCIM/Camera/*; content delete --uri content://media/external/images/media");
+    const names = ["free-1.jpg", "free-2.jpg"];
+    names.forEach((n, i) => put(picture(n, 51 + i), n));
+    const there = () => sh("ls /sdcard/DCIM/Camera").split("\n").filter((n) => names.includes(n)).length;
+    say("set up:", await setup(s, true));
+    await until("both in the library", async () => (await listed(s)).filter((a) => names.includes(a.originalName)).length === 2, 300);
+    await until("both safe", () => { ask("sync"); return /here 0 /.test(ask("state")); }, 120, 3000);
+    const all = (await listed(s)).length;
+    // The button has the page's name, and stands below it.
+    const go = async () => { await see("Free up space"); const [x, y] = await until("the button", () => { const at = [...screen().matchAll(/<node [^>]*text="Free up space"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)]; return at.length > 1 && at.map((m) => [(+m[1] + +m[3]) >> 1, (+m[2] + +m[4]) >> 1]).sort((a, b) => b[1] - a[1])[0]; }, 60); sh(`input tap ${x} ${y}`); };
+    const enter = async () => { await press("Free up space"); await see(/^2 items, /); };
+    const down = async (name, is) => { const r = await fetch(`${API}/__test/down?name=${name}&down=${is}`); if (!r.ok) throw new Error(`down: ${r.status}`); };
+    const stays = (when) => { if (there() !== 2) throw new Error(`${when}: a file is gone from the phone`); };
+    await press("Settings"); await press("Backup"); await press("Free up space");
+    await see("Nothing to free up");
+    await press("Keep the last 30 days");
+    await see(/^2 items, /);
+    await shot("free");
+    await down("b2", true);
+    await go();
+    await see("Nothing was deleted");
+    await see("2 stay: they could not be checked");
+    await shot("free-refused");
+    stays("with a storage down");
+    await down("b2", false);
+    await press("Back"); await enter(); await go();
+    await until("Android's question", () => place(/^(Deny|Don.t allow)$/i), 120);
+    await shot("free-android");
+    await press(/^(Deny|Don.t allow)$/i);
+    await see("Nothing was deleted");
+    stays("after Deny");
+    await press("Back"); await enter(); await go();
+    await until("Android's question", () => place(/^Allow$/i), 120);
+    const from = Date.now();
+    await until("the question taken back", () => !place(/^Allow$/i), 200, 500);
+    out.free = { takenBackAfterSeconds: Math.round((Date.now() - from) / 1000) };
+    stays("after a question nobody answered");
+    await until("the question again", () => place(/^Allow$/i), 120);
+    await press(/^Allow$/i);
+    await see(/ freed$/);
+    await shot("freed");
+    await until("no file on the phone", () => there() === 0, 60);
+    ask("sync");
+    Object.assign(out.free, { onThePhone: there(), inTheLibrary: (await listed(s)).length, before: all, state: ask("state") });
+    if (out.free.inTheLibrary !== all) throw new Error("A photo went from the library");
+    if (!/^here 0 /.test(out.free.state)) throw new Error(`The app takes them for something else: ${out.free.state}`);
+    say("free:", JSON.stringify(out.free));
     s.c.kill();
     await sleep(1000);
   }

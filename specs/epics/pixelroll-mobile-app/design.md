@@ -43,6 +43,8 @@ The routes of large uploads (`../pixelroll-large-uploads/design.md` §2).
 ### 3.3 Safe
 A photo is safe when PixelRoll lists it with as many proven copies as its library wants. Sent is not safe. What could not be checked is said as that, never as safe and never as 0. What leads on the page follows the console's order (`Safety.kt`).
 
+**Before a file goes from the phone** that is not enough: it is how the photo stood at the last look. The app works the file's checksum out anew, and the server finds out at that moment whether the photo is stored as its rules ask, with every provider asked (`…/photos/assets:prove`). Not proven, not known, not reached, another file, another library or account: it stays, and the page says why. Android asks the person, once for up to 500 files, the oldest first. An answer is relied on for a minute and a half; then the question is taken back and everything is found out again. The photo stays in the library and on the wall, and does not count as deleted. The last 30 days are kept on the phone unless somebody turns that off. It never starts by itself, and needs Android 11.
+
 ## 4. Connecting storage
 For somebody who has never seen Cloudflare:
 1. **Make a bucket.** A name is ready to copy; a button opens the right page.
