@@ -298,12 +298,15 @@ try {
       await see("In favourites");
       await press("Back");
       // Two picked by a held finger that is drawn on, a third with a tap; into a new album, and out of the wall and back.
-      const [x, y] = await see(/^Photo, /);
-      const wide = Number(/(\d+)x/.exec(sh("wm size"))[1]) / 4;
-      sh(`input motionevent DOWN ${x} ${y}`); await sleep(1500);
-      sh(`input motionevent MOVE ${Math.round(x + wide / 2)} ${y}`); sh(`input motionevent MOVE ${Math.round(x + wide)} ${y}`); sh(`input motionevent UP ${Math.round(x + wide)} ${y}`);
+      const photos = () => [...screen().matchAll(/<node [^>]*content-desc="Photo, [^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => [(+m[1] + +m[3]) / 2, (+m[2] + +m[4]) / 2].map(Math.round).join(" "));
+      await see(/^Photo, /);
+      sh(`input motionevent DOWN ${photos()[0]}`);
+      await sleep(1500);
+      // Picking moves them a little, and which are beside each other depends on the time of day.
+      const [, second, third] = photos();
+      sh(`input motionevent MOVE ${second}`); await sleep(300); sh(`input motionevent MOVE ${second}`); sh(`input motionevent UP ${second}`);
       await see("2 selected");
-      sh(`input tap ${Math.round(x + 2 * wide)} ${y}`);
+      sh(`input tap ${third}`);
       await page("select", "3 selected");
       await press("Album");
       await page("into-album", "New album");
