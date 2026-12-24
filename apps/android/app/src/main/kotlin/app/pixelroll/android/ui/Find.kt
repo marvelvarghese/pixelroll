@@ -126,7 +126,7 @@ fun SearchPage(app: App, photo: (String) -> Unit, open: (String) -> Unit) {
 
     when (sheet) {
         "when" -> Months(app, asked, { sheet = null }) { y, m -> sheet = null; ask(asked.copy(year = y, month = m)) }
-        "place" -> Pick(app, R.string.place, { sheet = null }, asked.place != null, { app.api.places(org) }, { it.name to it.countryName.takeIf { c -> c != it.name } }, Place::count) { sheet = null; ask(asked.copy(place = it)) }
+        "place" -> Pick(app, R.string.place, { sheet = null }, asked.place != null, { app.api.countriesAndTowns(org) }, { p -> p.name to listOfNotNull(p.state?.takeIf { p.city != null && it != p.city }, p.countryName).filter { it != p.name }.joinToString(", ").ifEmpty { null } }, Place::count) { sheet = null; ask(asked.copy(place = it)) }
         "camera" -> Pick(app, R.string.camera, { sheet = null }, asked.camera != null, { app.api.suggestions(org, "model") }, { it.value to null }, Suggestion::count) { sheet = null; ask(asked.copy(camera = it?.value)) }
     }
 }

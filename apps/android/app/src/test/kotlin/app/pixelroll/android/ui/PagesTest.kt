@@ -209,7 +209,7 @@ class PagesTest {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val path = request.url.encodedPath
                     return MockResponse(body = when {
-                        path.endsWith("/places") -> """{"data":[{"country":"NP","countryName":"Nepal","state":null,"city":"Kathmandu","count":3,"coverAssetId":"ast_1"}]}"""
+                        path.endsWith("/places") -> if (request.url.queryParameter("country") == "NP") """{"data":[{"country":"NP","countryName":"Nepal","state":"Bagmati Province","city":"Kathmandu","count":3,"coverAssetId":"ast_1"}]}""" else """{"data":[{"country":"NP","countryName":"Nepal","state":null,"city":null,"count":3,"coverAssetId":"ast_1"}]}"""
                         path.endsWith("/suggestions") -> """{"data":[{"value":"Pixel 8","count":7}]}"""
                         path.endsWith("/search") -> { val b = request.body!!.utf8(); asked += b; if ("nothing" in b) """{"data":[],"meta":{"cursor":null}}""" else """{"data":[{"id":"ast_1","libraryId":"lib_1","ownerId":"usr_1","kind":"image","mime":"image/jpeg","sizeBytes":1,"takenAt":"2026-12-24T00:00:00Z","replicaState":"ok","copies":{"verified":1,"wanted":1}}],"meta":{"cursor":null}}""" }
                         else -> return MockResponse(404, body = "{}")
@@ -219,8 +219,11 @@ class PagesTest {
             server.start()
             app.prefs.server = server.url("/").toString()
             page.setContent { SearchPage(app, { }) { } }
-            there("Kathmandu")
+            there("Nepal")
             assertEquals("nothing was asked for", emptyList<String>(), asked.toList())
+            page.onNodeWithText("Place").performClick()
+            there("Kathmandu")
+            there("Bagmati Province, Nepal")
             page.onNodeWithText("Kathmandu").performClick()
             fun found(n: Int) = page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("Photo", substring = true)).fetchSemanticsNodes().size == n }
             found(1)

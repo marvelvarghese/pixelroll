@@ -23,8 +23,9 @@ class SearchTest {
 
     @Test fun `everything at once`() {
         val s = Search(" red  boat ", place = Place("NP", "Nepal", "Bagmati", "Kathmandu"), camera = "Pixel 8", kind = Search.Kind.PHOTOS)
-        assertEquals("""{"query":"red  boat","country":"NP","city":"Kathmandu","model":"Pixel 8","kinds":["image","raw","live"]}""", s.filter(berlin).toString())
+        assertEquals("""{"query":"red  boat","country":"NP","state":"Bagmati","city":"Kathmandu","model":"Pixel 8","kinds":["image","raw","live"]}""", s.filter(berlin).toString())
         assertEquals("""{"country":"NP","state":"Bagmati"}""", Search(place = Place("NP", "Nepal", "Bagmati")).filter(berlin).toString())
+        assertEquals("""{"country":"NP","city":"Kathmandu"}""", Search(place = Place("NP", "Nepal", null, "Kathmandu")).filter(berlin).toString())
         assertEquals("""{"favourite":true}""", Search(favourites = true).filter(berlin).toString())
         assertEquals(s, json.decodeFromString(Search.serializer(), json.encodeToString(Search.serializer(), s)))
     }

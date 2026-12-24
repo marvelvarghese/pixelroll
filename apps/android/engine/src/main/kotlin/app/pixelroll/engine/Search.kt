@@ -32,7 +32,9 @@ data class Search(val words: String = "", val year: Int? = null, val month: Int?
         }
         place?.let { p ->
             put("country", p.country)
-            if (p.city != null) put("city", p.city) else p.state?.let { put("state", it) }
+            // Two towns of one name are told apart by it.
+            p.state?.let { put("state", it) }
+            p.city?.let { put("city", it) }
         }
         camera?.let { put("model", it) }
         if (favourites) put("favourite", true)

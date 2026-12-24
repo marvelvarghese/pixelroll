@@ -44,9 +44,12 @@ class LiveSearchTest {
         assertEquals(setOf("X-T5", "iPhone 17 Pro", "ILCE-7M4"), cameras.map { it.value }.toSet())
         for (c in cameras) assertEquals(c.value, c.count, find(org, Search(camera = c.value)).size)
 
-        val places = api.places(org)
-        // The scene knows countries only; towns are in PagesTest.
-        assertTrue(places.any { it.name == "Nepal" && it.coverAssetId != null })
+        assertEquals(setOf("Nepal", "Portugal", "Japan", "India"), api.places(org).map { it.name }.toSet())
+        val places = api.countriesAndTowns(org)
+        assertTrue(places.all { it.coverAssetId != null })
+        assertEquals(listOf("Nepal", "Kathmandu"), places.filter { it.country == "NP" }.map { it.name })
+        assertEquals("Bagmati Province", places.single { it.city == "Kathmandu" }.state)
+        assertTrue("each country with its towns", places.map { it.country }.let { c -> c.distinct().all { x -> c.lastIndexOf(x) - c.indexOf(x) + 1 == c.count { it == x } } })
         for (p in places) assertEquals(p.name, p.count, find(org, Search(place = p)).size)
 
         val liked = all.take(2).map { it.id }

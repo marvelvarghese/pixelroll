@@ -434,6 +434,11 @@ try {
       await page("search", "Places");
       await press("Nepal");
       await page("found", /^Photo, /);
+      // The country is picked, and stands where "Place" did; now one of its towns.
+      await press("Nepal");
+      await page("places", "Kathmandu");
+      await press("Kathmandu");
+      await see(/^Photo, /);
       await press("Camera");
       await page("cameras", "X-T5");
       await press("X-T5");

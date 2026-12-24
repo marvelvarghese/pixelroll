@@ -5,6 +5,9 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -169,7 +172,14 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     suspend fun asset(org: String, id: String): Asset = get("${at(org)}/photos/assets/${enc(id)}")
     /** What there is to look for: `field` is model, city and others; the most frequent first. */
     suspend fun suggestions(org: String, field: String): List<Suggestion> = get("${at(org)}/photos/search/suggestions?field=${enc(field)}")
-    suspend fun places(org: String): List<Place> = get("${at(org)}/photos/places")
+    /** The countries there are photos of; or, of one, its towns. */
+    suspend fun places(org: String, country: String? = null): List<Place> = get("${at(org)}/photos/places" + (country?.let { "?country=${enc(it)}" } ?: ""))
+    /** Each country and after it its towns, for one to be picked. Few people have been to more than this. */
+    suspend fun countriesAndTowns(org: String): List<Place> = coroutineScope {
+        val countries = places(org)
+        val towns = countries.take(40).chunked(5).flatMap { some -> some.map { c -> async { places(org, c.country).filter { it.city != null || it.state != null } } }.awaitAll() }
+        countries.flatMapIndexed { n, c -> listOf(c) + towns.getOrElse(n) { emptyList() } }
+    }
     suspend fun trash(org: String, ids: List<String>): Did = act(org, "trash", ids)
     suspend fun restore(org: String, ids: List<String>): Did = act(org, "restore", ids)
     /** For good. Only what is in the trash, and only for whoever added it or owns its library. */

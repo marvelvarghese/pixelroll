@@ -62,6 +62,8 @@ jobs:
         run: |
           corepack enable
           (cd ../.. && pnpm install --frozen-lockfile)
+          # Its library has a video.
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg
           node scripts/live.mjs
       # Its server is none: this build is for the checks below, and nobody gets it.
       - name: An unsigned release, and that it cannot be built without naming its server
