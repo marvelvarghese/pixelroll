@@ -9,6 +9,7 @@
     "./types": "./src/types.ts",
     "./ids": "./src/ids/index.ts",
     "./identity": "./src/identity/index.ts",
+    "./erasure": "./src/erasure/index.ts",
     "./membership": "./src/membership/index.ts",
     "./events": "./src/events/index.ts",
     "./projects": "./src/projects/index.ts",
