@@ -1,0 +1,204 @@
+import Engine
+import Photos
+import SwiftUI
+
+/** What the person set, on this phone. */
+@MainActor @Observable final class Settings {
+    private let d = UserDefaults.standard
+    var newestLast: Bool { didSet { d.set(newestLast, forKey: "newestLast") } }
+    var sections: Bool { didSet { d.set(sections, forKey: "sections") } }
+    var bigFavourites: Bool { didSet { d.set(bigFavourites, forKey: "bigFavourites") } }
+    var haptics: Bool { didSet { d.set(!haptics, forKey: "quiet") } }
+    var playVideos: Bool { didSet { d.set(playVideos, forKey: "playVideos") } }
+    var lock: Bool { didSet { d.set(lock, forKey: "lock") } }
+    var size: Int { didSet { d.set(size, forKey: "size") } }
+    var wifiOnly: Bool { didSet { Shared.settings.set(wifiOnly, forKey: "wifiOnly") } }
+    var largeCharging: Bool { didSet { Shared.settings.set(largeCharging, forKey: "largeCharging") } }
+    var backup: Bool { didSet { Shared.settings.set(backup, forKey: "backup") } }
+    init() {
+        d.register(defaults: ["newestLast": true, "playVideos": true, "size": 1])
+        Shared.settings.register(defaults: ["wifiOnly": true, "largeCharging": true])
+        newestLast = d.bool(forKey: "newestLast"); sections = d.bool(forKey: "sections"); bigFavourites = d.bool(forKey: "bigFavourites"); haptics = !d.bool(forKey: "quiet"); playVideos = d.bool(forKey: "playVideos"); lock = d.bool(forKey: "lock"); size = d.integer(forKey: "size")
+        wifiOnly = Shared.settings.bool(forKey: "wifiOnly"); largeCharging = Shared.settings.bool(forKey: "largeCharging"); backup = Shared.settings.bool(forKey: "backup")
+    }
+}
+
+/** A line at the bottom, with a way back where there is one. */
+struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Void)?; static func == (a: Told, b: Told) -> Bool { a.id == b.id } }
+
+/** What the screens show. All of it comes from the database; what somebody does goes there first. */
+@MainActor @Observable final class Model {
+    static let shared = Model()
+    @ObservationIgnored let store: Store
+    @ObservationIgnored let phone: Phone
+    @ObservationIgnored let pictures: Pictures
+    @ObservationIgnored lazy var backup = Backup(self)
+    let settings = Settings()
+
+    /** The oldest first. */
+    private(set) var wall: [Photo] = []
+    private(set) var albums: [AlbumRow] = []
+    private(set) var counts = Counts()
+    /** Goes up with every change, for pages that read something else. */
+    private(set) var version = 0
+    private(set) var loaded = false
+    private(set) var access = Phone.access
+    private(set) var account: Account?
+    private(set) var signedOut = false
+    private(set) var people: [Member] = []
+    var told: Told?
+
+    @ObservationIgnored private(set) var api: Api?
+    @ObservationIgnored private var sync: Sync?
+    @ObservationIgnored private let reading = DispatchQueue(label: "model", qos: .userInitiated)
+    @ObservationIgnored private var due = false
+
+    private init() {
+        do { store = try Shared.store() } catch {
+            // A database that cannot be opened is made anew: all of it can be found again.
+            for end in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(at: Shared.folder.appending(path: "photos.db" + end)) }
+            store = try! Shared.store()
+        }
+        phone = Phone(store)
+        pictures = Pictures(store)
+        account = Account.current
+        connect()
+        store.changed = { DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.soon() } } }
+        phone.stale = { ids in DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.pictures.forget(ids); Model.shared.stale.formUnion(ids) } } }
+        phone.looked = { DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.loaded = true; Model.shared.backup.start() } } }
+    }
+    /** Photos whose picture has to be asked for again. */
+    @ObservationIgnored var stale = Set<String>()
+
+    func start() {
+        // The first wall is read before the first frame: it is the first thing on the screen.
+        wall = store.wall()
+        loaded = !wall.isEmpty
+        soon()
+        phone.start()
+        catchUp()
+    }
+    func came() {
+        let now = Phone.access
+        if now != access { access = now; phone.start() }
+        catchUp()
+        backup.start()
+    }
+    func askAccess() async { access = await Phone.ask(); phone.start() }
+
+    /** Reads again, once for many changes. */
+    private func soon() {
+        if due { return }
+        due = true
+        reading.async { [store] in
+            usleep(16_000)
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.due = false } }
+            let w = store.wall(), a = store.albums(), c = store.counts()
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                if w != self.wall { self.wall = w }
+                if a != self.albums { self.albums = a }
+                if c != self.counts { self.counts = c }
+                self.version += 1
+            } }
+        }
+    }
+
+    // What somebody does
+
+    func say(_ t: String, undo: (() -> Void)? = nil) { withAnimation(Animation(.menus)) { told = Told(text: t, undo: undo) } }
+
+    func favourite(_ photos: [Photo], _ on: Bool) {
+        let ids = photos.map(\.id)
+        for i in wall.indices where ids.contains(wall[i].id) { wall[i].favourite = on }
+        store.favourite(ids, on)
+        let here = photos.compactMap(\.localId)
+        if !here.isEmpty { Task { try? await Phone.favourite(here, on) } }
+        catchUp()
+    }
+    func move(_ photos: [Photo], to place: Shown) {
+        let ids = photos.map(\.id)
+        if place != .wall { wall.removeAll { p in ids.contains(p.id) } }
+        store.show(ids, place)
+        catchUp()
+        guard place != .wall else { return }
+        Haptic.done.play()
+        say("\(Said.photos(ids.count)) \(place == .archive ? "archived" : "locked")") { [self] in
+            store.show(ids, .wall)
+            Haptic.undo.play()
+            catchUp()
+            say("Back in place")
+        }
+    }
+    /** What is on the phone goes after Apple's own question; a copy on storage goes to the library's trash, for 30 days too. */
+    func delete(_ photos: [Photo]) async -> Bool {
+        let here = photos.compactMap(\.localId), there = photos.compactMap(\.assetId)
+        if !here.isEmpty { do { try await Phone.delete(here) } catch { return false } }
+        Haptic.delete.play()
+        let ids = Set(photos.map(\.id))
+        wall.removeAll { ids.contains($0.id) }
+        if !there.isEmpty { store.trash(there) }
+        if !here.isEmpty { store.gone(here) }
+        catchUp()
+        if here.isEmpty {
+            say("\(Said.photos(photos.count)) deleted") { [self] in store.restore(there); Haptic.undo.play(); catchUp(); say("Back in place") }
+        } else { say("\(Said.photos(photos.count)) in Recently deleted") }
+        return true
+    }
+    func add(_ photos: [Photo], to album: AlbumRow) async {
+        do {
+            if album.source == .phone { try await Phone.add(photos.compactMap(\.localId), to: album.id); phone.look() } else {
+                guard let api, let account else { return }
+                _ = try await api.addToAlbum(account.org, album.id, photos.compactMap(\.assetId))
+                store.word("albums", nil)
+                catchUp()
+            }
+            Haptic.done.play()
+            say("Added to \(album.title)")
+        } catch { say(Model.words(error)) }
+    }
+    func makeAlbum(_ name: String, _ photos: [Photo]) async {
+        do { try await Phone.makeAlbum(name, photos.compactMap(\.localId)); phone.look(); Haptic.done.play(); say("Added to \(name)") } catch { say(Model.words(error)) }
+    }
+    static func words(_ e: Error) -> String { e is NoNetwork ? "This needs a connection" : "That did not work. Try again." }
+
+    // The account, when there is one
+
+    private func connect() {
+        guard let a = account, let s = Session(a.server, net: WebNet(), keep: Keychain.shared), let api = Api(a.server, net: WebNet(), tokens: s) else { api = nil; sync = nil; pictures.server = nil; return }
+        self.api = api
+        sync = Sync(api, org: a.org, store: store)
+        pictures.server = (api, a.org)
+    }
+    func signedIn(_ a: Account, _ h: Held) {
+        store.belong(to: "\(a.server) \(a.user) \(a.org)")
+        Keychain.shared.write(h)
+        Account.current = a
+        account = a
+        signedOut = false
+        connect()
+        catchUp()
+    }
+    func signOut() async {
+        try? await api?.logout()
+        settings.backup = false
+        backup.stop()
+        Keychain.shared.write(nil)
+        Account.current = nil
+        account = nil
+        connect()
+        store.belong(to: nil)
+    }
+    func storageConnected() { guard var a = account else { return }; a.hasStorage = true; Account.current = a; account = a }
+
+    /** Changes go out and come in, when there is a way. When there is none, nothing is said and nothing is lost. */
+    func catchUp() {
+        guard let sync, let api, let account else { return }
+        Task {
+            do {
+                try await sync.run()
+                if people.isEmpty { people = (try? await api.members(account.org))?.filter { $0.subjectId != account.user && $0.subjectType != "service_principal" } ?? [] }
+            } catch let e as ApiError where e.signedOut { signedOut = true } catch {}
+        }
+    }
+    func name(of user: String) -> String { user == account?.user ? "You" : people.first { $0.subjectId == user }?.displayName ?? "Somebody" }
+}

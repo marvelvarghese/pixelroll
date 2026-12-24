@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.iOS("26.0"), .macOS("15.0")],
     products: [.library(name: "Engine", targets: ["Engine"])],
     targets: [
-        .target(name: "Engine", resources: [.copy("Resources/towns.bin")], swiftSettings: [.swiftLanguageMode(.v5)], linkerSettings: [.linkedLibrary("sqlite3")]),
-        .testTarget(name: "EngineTests", dependencies: ["Engine"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "Engine", resources: [.copy("Resources/towns.bin")], swiftSettings: [.swiftLanguageMode(.v5), .enableUpcomingFeature("BareSlashRegexLiterals")], linkerSettings: [.linkedLibrary("sqlite3")]),
+        .testTarget(name: "EngineTests", dependencies: ["Engine"], swiftSettings: [.swiftLanguageMode(.v5), .enableUpcomingFeature("BareSlashRegexLiterals")]),
     ]
 )

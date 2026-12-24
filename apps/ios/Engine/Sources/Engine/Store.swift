@@ -117,6 +117,13 @@ public final class Store: @unchecked Sendable {
         if n > 0 { changed?() }
         return n
     }
+    /** Photos that were edited since: what is in memory of them is another picture. */
+    public func changedFiles(_ items: [Local]) -> Set<String> {
+        quietly([]) {
+            let had = Dictionary(try r.rows("SELECT id, modified FROM local") { ($0.text(0)!, $0.double(1)) }, uniquingKeysWith: { a, _ in a })
+            return Set(items.filter { i in had[i.id].map { $0 != i.modified } ?? false }.map(\.id))
+        }
+    }
     private func forget(_ id: String) throws {
         try w.run("DELETE FROM local WHERE id = ?", id)
         try w.run("DELETE FROM album_photo WHERE photo = ?", id)

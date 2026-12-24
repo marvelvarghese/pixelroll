@@ -85,6 +85,6 @@ final class SQLite {
         lock.lock(); defer { lock.unlock() }
         if sqlite3_get_autocommit(db) == 0 { return try work() }
         try run("BEGIN IMMEDIATE")
-        do { try work(); try run("COMMIT") } catch { try? run("ROLLBACK"); throw error }
+        do { try work(); try run("COMMIT") } catch { _ = try? run("ROLLBACK"); throw error }
     }
 }
