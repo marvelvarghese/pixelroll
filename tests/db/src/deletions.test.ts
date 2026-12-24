@@ -80,6 +80,7 @@ describe("closing an account", () => {
     const w = world();
     const [alone, family] = [w.org("alone", { [ANA]: "owner" }), w.org("family", { [BEN]: "owner", [ANA]: "admin" })];
     const at = NOW.toISOString();
+    w.run("INSERT INTO membership_organization_members (id, org_id, subject_id, subject_type, created_at, updated_at) VALUES ('sp', ?, 'sp_1', 'service_principal', 'x', 'x')", alone);
     for (const u of [ANA, BEN]) {
       w.run("INSERT INTO identity_sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)", `s${u[0]}`, u, `h${u[0]}`, later(1).toISOString(), at);
       w.run("INSERT INTO identity_devices (id, user_id, name, kind, family_hash, renewal_hash, created_at, last_used_at) VALUES (?, ?, 'p', 'android', ?, ?, ?, ?)", `d${u[0]}`, u, `f${u[0]}`, `r${u[0]}`, at, at);
@@ -93,6 +94,8 @@ describe("closing an account", () => {
     expect(w.get("SELECT org_id, subject_id FROM membership_organization_members WHERE status = 'active'")).toEqual([{ org_id: family, subject_id: pub(BEN) }]);
     expect(w.get("SELECT org_id, subject_id FROM membership_role_assignments WHERE revoked_at IS NULL")).toEqual([{ org_id: family, subject_id: pub(BEN) }]);
     expect(w.get("SELECT id FROM membership_organizations WHERE status = 'deleted'")).toEqual([{ id: alone }]);
+    // Programs with a place in it do not keep a workspace from ending.
+    expect(await endingWorkspace(w.x, alone, NOW)).not.toBeNull();
     // Once only, and never anybody who is not there.
     const before = w.all();
     expect(await w.close(ANA, { id: "again" })).toBe(false);

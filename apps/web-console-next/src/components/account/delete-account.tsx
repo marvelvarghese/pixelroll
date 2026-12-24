@@ -50,7 +50,7 @@ function Goes({ workspaces }: { workspaces: DeletionWorkspace[] }) {
       <h2 id="goes" className="text-xl font-semibold tracking-tight">What goes</h2>
       <ul className="list-disc space-y-1.5 pl-5 text-sm">
         {ends.length > 0 && <li><strong className="font-semibold">{names(ends)}</strong>: albums, people, shared links and settings</li>}
-        {goesOn.length > 0 && <li>You leave <strong className="font-semibold">{names(goesOn)}</strong>. Photos in libraries you share stay with the others. Photos only you could see go.</li>}
+        {goesOn.length > 0 && <li>You leave <strong className="font-semibold">{names(goesOn)}</strong>. Photos in libraries you share stay with the others. Photos only you could see are deleted.</li>}
         <li>Your subscription ends now</li>
         <li>Phones, API keys, Immich passwords and home agents are signed out</li>
       </ul>

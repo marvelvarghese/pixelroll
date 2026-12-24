@@ -84,8 +84,9 @@ export async function closeAccount(db: SqlExecutor, v: { id: string; userId: str
     q(`UPDATE membership_organizations SET status = 'deleted', updated_at = $4 WHERE id IN ${ending}`, at),
     q(`UPDATE membership_organization_invitations SET status = 'revoked', revoked_at = $4 WHERE status = 'pending' AND ${began} AND (org_id IN ${ending} OR invited_by IN ${ME})`, at),
     q(`UPDATE identity_api_keys SET status = 'revoked', revoked_at = $4, updated_at = $4 WHERE status = 'active' AND ${began} AND (org_id IN ${ending} OR created_by IN ${ME})`, at),
-    q(`UPDATE membership_role_assignments SET revoked_at = $4 WHERE revoked_at IS NULL AND ${began} AND subject_id IN ${ME}`, at),
-    q(`UPDATE membership_organization_members SET status = 'removed', updated_at = $4 WHERE status = 'active' AND ${began} AND subject_id IN ${ME}`, at),
+    // In a workspace that ends there is nobody else, but there may be a program with a place of its own.
+    q(`UPDATE membership_role_assignments SET revoked_at = $4 WHERE revoked_at IS NULL AND ${began} AND (subject_id IN ${ME} OR org_id IN ${ending})`, at),
+    q(`UPDATE membership_organization_members SET status = 'removed', updated_at = $4 WHERE status = 'active' AND ${began} AND (subject_id IN ${ME} OR org_id IN ${ending})`, at),
     q(`UPDATE identity_login_challenges SET consumed_at = $4 WHERE consumed_at IS NULL AND ${began} AND user_id = $1`, at),
     q(`UPDATE identity_app_codes SET consumed_at = $4 WHERE consumed_at IS NULL AND ${began} AND user_id = $1`, at),
     q(`UPDATE identity_sessions SET revoked_at = $4 WHERE revoked_at IS NULL AND ${began} AND user_id = $1`, at),
