@@ -1,34 +1,34 @@
 # pixelroll-mobile-app: features
 
-What Google Photos and Immich's app do, whether PixelRoll's server and web app have it, and when the phone app gets it. **First**: the first release. **Next**: the one after. **Later**. **Not**. **P**: paused by the owner.
+What Google Photos and Immich's app do, whether PixelRoll's server and web app have it, and when the phone app gets it. **First**: the first release. **Next**: the one after. **Later**. **Not**. **P**: paused by the owner. **Built**: in the app now, in a first form; what was tried of it is in `IMPLEMENTATION-STATUS.md`.
 
 GP: Google Photos. IM: Immich's app. The columns were filled from use and public feature lists, not from a test of each on 2026-12-23. "Server" is this repository at 1ef8e86; "Web" is `orun/PXD-redesign`.
 
 ## Backup
 | | GP | IM | Server | Web | Phone app |
 |---|---|---|---|---|---|
-| By itself, with the app closed | yes | yes | yes | – | First |
-| Long videos, in pieces, going on after a cut | yes | no | yes | yes | First |
-| Straight to the person's own storage | no | no | yes | yes | First |
-| Choosing folders | yes | yes | yes | – | First |
-| Wi-Fi only; only while charging | yes | yes | – | – | First |
-| Back up now | yes | yes | – | – | First |
-| What waits, and why | partly | partly | yes | yes | First |
+| By itself, with the app closed | yes | yes | yes | – | Built |
+| Long videos, in pieces, going on after a cut | yes | no | yes | yes | Built |
+| Straight to the person's own storage | no | no | yes | yes | Built |
+| Choosing folders | yes | yes | yes | – | Built |
+| Wi-Fi only; only while charging | yes | yes | – | – | Built |
+| Back up now | yes | yes | – | – | Built |
+| What waits, and why | partly | partly | yes | yes | Built |
 | Free up space, only of what is proven safe | yes | yes | yes | – | Next |
 | Two accounts on one phone | yes | no | yes | yes | Later |
 
 ## Looking
 | | GP | IM | Server | Web | Phone app |
 |---|---|---|---|---|---|
-| Wall by day, phone and library together | yes | yes | yes | yes | First |
-| Two fingers for size; a handle through the years | yes | yes | – | partly | First |
-| Without a network | partly | yes | yes | no | First |
-| Zoom, swipe, videos | yes | yes | yes | yes | First |
-| Favourites, trash | yes | yes | yes | yes | First; the trash's own page Next |
-| Selecting many | yes | yes | yes | yes | Next |
+| Wall by day, phone and library together | yes | yes | yes | yes | Built |
+| Two fingers for size; a handle through the years | yes | yes | – | partly | Built |
+| Without a network | partly | yes | yes | no | Built |
+| Zoom, swipe, videos | yes | yes | yes | yes | Built |
+| Favourites, trash | yes | yes | yes | yes | Built |
+| Selecting many | yes | yes | yes | yes | Built |
 | Live and motion photos | yes | yes | yes | yes | Next |
 | Details: camera, place, copies | yes | yes | yes | yes | Next |
-| Archive, locked folder | yes | yes | yes | yes | Next |
+| Archive, locked folder | yes | yes | yes | yes | Archive built; locked folder Next |
 | Stacks | yes | yes | yes | yes | Next |
 | Memories | yes | yes | yes | yes | Next |
 | Tags, folders | no | partly | yes | partly | Later |
@@ -39,7 +39,7 @@ GP: Google Photos. IM: Immich's app. The columns were filled from use and public
 ## Albums and people
 | | GP | IM | Server | Web | Phone app |
 |---|---|---|---|---|---|
-| Albums | yes | yes | yes | yes | Next |
+| Albums | yes | yes | yes | yes | Built; not shared ones |
 | Shared albums, comments, likes | yes | yes | yes | yes | Next |
 | Links, with password and end | yes | yes | yes | yes | Next |
 | A partner's photos among mine | yes | yes | yes | yes | Next |
@@ -65,10 +65,10 @@ GP: Google Photos. IM: Immich's app. The columns were filled from use and public
 ## PixelRoll itself
 | | GP | IM | Server | Web | Phone app |
 |---|---|---|---|---|---|
-| Connect storage: R2 step by step | – | – | yes | yes | First |
+| Connect storage: R2 step by step | – | – | yes | yes | Built |
 | B2, S3, WebDAV and others with keys | – | – | yes | yes | Next |
 | Google Drive, Dropbox, OneDrive and others | – | – | needs the owner's registration | same | "Not available yet" |
-| Storage list, trouble, how full | – | – | yes | yes | First |
+| Storage list, trouble, how full | – | – | yes | yes | Built |
 | Pause, empty, remove, limits; copies and transfers | – | – | yes | yes | Next |
 | Policies and pools | – | – | yes | yes | Later |
 | People and invitations | – | – | yes | yes | Next |

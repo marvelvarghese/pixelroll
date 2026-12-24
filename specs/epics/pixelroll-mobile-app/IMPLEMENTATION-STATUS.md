@@ -5,10 +5,10 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | Milestone | State | PR |
 |---|---|---|
 | PXN0: the spec | Written for a native Android app; the design is with the owner | |
-| PXN1: it backs up (PXN-1, PXN-5, PXN-8) | Built on `orun/PXN-mobile-app`; what was measured is below | |
-| PXN2: the first release | Begun: a wall, viewing, what is safe, and signing in with an email code are there in a first form | |
+| PXN1: it backs up (PXN-1, PXN-5, PXN-8) | Built; what was measured is below | #80 |
+| PXN2: the first release | Begun: a wall, viewing, what is safe, and signing in with an email code are there in a first form | #80 |
 | Server: phones that stay signed in (PXN-3), deleting an account (PXN-2) | On `main`. Deleting is on for stage and test addresses, off on prod | #77, #79 |
-| PXN3: together | Begun: albums, selecting many, archive and trash | |
+| PXN3: together | Begun: albums, selecting many, archive and trash | #80 |
 | PXN4: Google Play | The checklist is written; its state is in `play-compliance.md` | |
 
 Nothing is published. No account, release key or listing was made, and no code of another project's app is here.
@@ -18,6 +18,8 @@ Nothing is published. No account, release key or listing was made, and no code o
 - **The backup** is started by a new photo, a network, the clock, the charger, a restart, or a person. Long videos have a lane of their own.
 - **Connecting R2**: four steps; what Cloudflare shows is pasted and sorted. Tried against a real S3 server for a wrong bucket, a wrong key and a right one; never against Cloudflare.
 - **The local server for tests** (`tests/photos-worker/src/live/console-stack.ts`) can store to a real S3 server, so that a phone sends to it directly.
+- **Deleted stays deleted.** A photo somebody deletes from the library for good is not sent again from this phone: not by a look at everything, nor by "Back up now", a new storage, signing in again, or the phone listing the file anew. The app remembers its checksum. There is no way yet to ask for one back.
+- **One way to sign out** ends what runs, waits for it, and takes the library off the phone. The list of the phone's own photos stays only for the same person, workspace and server.
 - **No foreground service type** is declared: before Android 14 none is needed, and from then on the app uses none.
 
 ## Measured on 2026-12-23 and 24, on emulators
@@ -28,6 +30,8 @@ Nothing is published. No account, release key or listing was made, and no code o
 | 1 GB video, app closed: storage gone 20 s, the line cut 30 s, the phone restarted | 15, on GitHub | whole after 261 s, in one upload: as many bytes and the same SHA-1 in the storage as on the phone |
 | The same, a cut line, and the phone restarted | 14, at ad59cad | whole, in one upload, 885 s |
 | 50,000 photos | 15, on GitHub, drawn in software | read in 21 s, opens in 2.9 s, 316 MB; scrolling 73 ms a frame at the median, 92 % late. How much of it is the app's is not known |
+| 50,000 photos, to tell the app's share from the drawing | 14, without hardware help, debug build | no hang; of a frame at the median 852 ms are the app's and 36 ms the drawing's (445 and 36 with 2,000 photos). An emulator this slow says nothing of a phone, but the share is the app's |
+| After the review of #80: every page at 411, a new photo five times, 300 MB through two cuts and a restart | 14, without hardware help | all 17 pages; 9 to 15 s; whole, in one upload |
 | Every page, light at 411 and dark at 320 units wide | 15, on GitHub, and 14 | all 17, with the keyboard open on every page with a field and the button above it |
 | The wall again, to tell the app's share from the drawing | 15, on GitHub | none: the job hung and was ended by its time limit, where is not known |
 

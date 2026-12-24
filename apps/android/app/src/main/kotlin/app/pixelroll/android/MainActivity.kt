@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is ApiError && e.signedOut) app.prefs.trouble = "signin"
+                if (e is ApiError && e.signedOut && app.prefs.session != null) app.prefs.trouble = "signin"
             }
         }
     }

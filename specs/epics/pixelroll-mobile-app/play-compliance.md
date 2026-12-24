@@ -61,6 +61,7 @@ State: **met** in the code, **to do** with its task, **owner**.
 | Nothing sold, and no link that ends at a checkout, from help and privacy pages neither (PC/10281818, PC/9858738) | the app names a plan at most | met; to do: pages it opens must not lead to prices |
 | Not to be taken for another's app (PC/9888374, PC/9888072) | own name, icon, colours, words; `check.mjs` refuses two names in the app | met in the app; to do in the listing |
 | **"Pixel" is on Google's list of trademarks**, and its brand rules say not to put its marks into a product's name (about.google/brand-resource-center) | an opinion on the name before money is spent on it | **owner**, PXN-F |
+| **Blocker:** a release needs a server where nobody gets another's code. Stage is not one, and prod cannot be signed in to yet (PXN-L) | a release does not build without `-PreleaseServer`, and refuses stage | **owner**, PXN-17 |
 | Texts made by AI can be reported (PC/14094294) | none in the first release | later, with AI services |
 | Age: for adults, not aimed at children (PC/9867159); content rating (PC/9898843); no ads (PC/9859455) | | owner, PXN-4 |
 | Reviewers get in without a code by email, and see everything (PC/10788890) | an account for them, with a storage and sample photos | to do, PXN-4 |

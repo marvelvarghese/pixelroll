@@ -164,6 +164,8 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
         }
         return call("POST", "${at(org)}/photos/search", AssetList.serializer(), body.toString().toRequestBody(JSON))
     }
+    /** Those of them that there are and this person may see, wherever they are: archived and in the trash too. At most 500. */
+    suspend fun view(org: String, assets: List<String>): List<Asset> = send<Viewed>("POST", "${at(org)}/photos/assets:view", ids(assets)).assets.values.toList()
     suspend fun trash(org: String, ids: List<String>): Did = act(org, "trash", ids)
     suspend fun restore(org: String, ids: List<String>): Did = act(org, "restore", ids)
     /** For good. Only what is in the trash, and only for whoever added it or owns its library. */

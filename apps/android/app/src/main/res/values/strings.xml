@@ -67,6 +67,11 @@
     <string name="backup">Backup</string>
     <string name="backing_up">Backing up</string>
     <string name="back_up_now">Back up now</string>
+    <string name="not_on_wifi">You are not on Wi-Fi</string>
+    <string name="not_on_wifi_more">%1$s to send. It may cost you.</string>
+    <string name="wait_for_wifi">Wait for Wi-Fi</string>
+    <string name="send_now">Send now</string>
+    <string name="no_workspace">Finish setting up on the web, then sign in here.</string>
     <string name="stand_all_safe">All safe</string>
     <string name="stand_one_copy">One copy each</string>
     <string name="stand_one_copy_more">Add a second storage, and each photo has two.</string>
@@ -85,6 +90,7 @@
     <string name="progress">%1$s of %2$s</string>
     <string name="backup_off">Backup is off</string>
     <string name="turn_on">Turn on</string>
+    <string name="turn_off">Turn off</string>
     <string name="last_run">Last run %1$s</string>
     <string name="not_run">It has not run for a while. Open the battery settings and allow this app to work in the background.</string>
     <string name="battery_settings">Battery settings</string>

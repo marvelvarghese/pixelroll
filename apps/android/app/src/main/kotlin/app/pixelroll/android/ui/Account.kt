@@ -67,7 +67,7 @@ fun AccountPage(app: App, back: () -> Unit) {
         if (deletable) {
             Rule()
             // The page knows its own server; the app knows the page of one server only.
-            if (app.prefs.server.trimEnd('/') == BuildConfig.SERVER) Line(stringResource(R.string.delete_account), stringResource(R.string.delete_account_web), Icons.Bin, onClick = {
+            if (app.prefs.server.trimEnd('/') == BuildConfig.SERVER && BuildConfig.WEB.isNotEmpty()) Line(stringResource(R.string.delete_account), stringResource(R.string.delete_account_web), Icons.Bin, onClick = {
                 context.startActivity(Intent(Intent.ACTION_VIEW, "${BuildConfig.WEB}/delete-account".toUri()))
             })
             else Line(stringResource(R.string.delete_account), stringResource(R.string.delete_account_own), Icons.Bin)

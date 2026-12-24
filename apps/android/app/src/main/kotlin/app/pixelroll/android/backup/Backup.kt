@@ -19,6 +19,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.pixelroll.android.App
 import app.pixelroll.android.data.Access
+import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.Sync
 import app.pixelroll.engine.ApiError
@@ -32,10 +33,17 @@ import app.pixelroll.engine.wakes
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -55,13 +63,17 @@ object Backup {
     /** A video this large waits for the charger, unless someone asked for it now. */
     const val LARGE = 200L shl 20
 
-    /** @param asked someone pressed "Back up now": large videos go too, and what failed is tried at once. */
-    suspend fun run(app: App, asked: Boolean): End {
+    /**
+     * @param asked someone pressed "Back up now": large videos go too, and what failed is tried at once.
+     * @param mayCost they said that this once it may go without Wi-Fi.
+     */
+    suspend fun run(app: App, asked: Boolean, mayCost: Boolean = false): End {
         val p = app.prefs
         if (!p.backup || p.session == null || p.library == null) return End.OFF
         // Whoever comes second leaves, and looks again: the first may be about to end.
         if (!one.tryLock()) return End.WAIT
         try {
+            running = currentCoroutineContext()[Job]
             val phone = Phone(app)
             if (phone.access() == Access.NONE) { p.trouble = "access"; return End.NO_ACCESS }
             if (asked) app.db.tryAgain()
@@ -71,9 +83,9 @@ object Backup {
             var end = End.DONE
             coroutineScope {
                 // A long video has a lane of its own: what is photographed meanwhile does not wait behind it.
-                val large = launch { lane(app, phone, uploader, asked, large = true).let { (e, w) -> if (e != End.DONE) end = e; w?.let { wrong = it } } }
+                val large = launch { lane(app, phone, uploader, asked, mayCost, large = true).let { (e, w) -> if (e != End.DONE) end = e; w?.let { wrong = it } } }
                 while (true) {
-                    val (e, w) = lane(app, phone, uploader, asked, large = false)
+                    val (e, w) = lane(app, phone, uploader, asked, mayCost, large = false)
                     if (e != End.DONE) { end = e; large.cancel() }
                     w?.let { wrong = it }
                     if (withTimeoutOrNull(10_000) { large.join() } != null) break
@@ -86,23 +98,26 @@ object Backup {
             runCatching { Sync.run(app.api, p.org!!, app.db) }.onFailure { if (it is CancellationException) throw it }
             return End.DONE
         } finally {
+            running = null
             one.unlock()
         }
     }
 
     /** Sends what is due, one after another. The word is why something did not go. */
-    private suspend fun lane(app: App, phone: Phone, uploader: Uploader, asked: Boolean, large: Boolean): Pair<End, String?> {
+    private suspend fun lane(app: App, phone: Phone, uploader: Uploader, asked: Boolean, mayCost: Boolean, large: Boolean): Pair<End, String?> {
         val p = app.prefs
         var wrong: String? = null
         while (true) {
+            if (!p.backup) return End.OFF to null
             if (large && !asked && p.largeCharging && !charging(app)) return End.DONE to wrong
             val i = app.db.due(p.folders, if (large) LARGE else 0, if (large) Long.MAX_VALUE else LARGE, System.currentTimeMillis()) ?: return End.DONE to wrong
-            if (!asked && p.wifiOnly && metered(app)) return End.WAIT to wrong
+            if (!mayCost && p.wifiOnly && metered(app)) return End.WAIT to wrong
             try {
                 val file = phone.source(i)
-                val sum = i.sha1 ?: sha1(file).also { app.db.hashed(i, it) }
-                val done = uploader.send(file, sum) { now.value = Sending(i.id, i.video, i.name, it, file.size) }
-                app.db.sent(i, done.asset)
+                whileWanted(app, i, mayCost) {
+                    val sum = i.sha1 ?: sha1(file).also { app.db.hashed(i, it) }
+                    if (!app.db.wasRemoved(i, sum)) app.db.sent(i, uploader.send(file, sum) { now.value = Sending(i.id, i.video, i.name, it, file.size) }.asset)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: FileChanged) {
@@ -130,9 +145,33 @@ object Backup {
         }
     }
 
+    /** Ends it as soon as somebody turns the backup off, leaves its folder out or wants Wi-Fi only. What was sent of it stays for later. */
+    private suspend fun whileWanted(app: App, i: Local, mayCost: Boolean, send: suspend () -> Unit) = supervisorScope {
+        val p = app.prefs
+        val work = async { send() }
+        val watch = launch { p.changes.first { !p.backup || i.folderId !in p.folders || (!mayCost && p.wifiOnly && metered(app)) }; work.cancel() }
+        try {
+            work.await()
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+        } finally {
+            watch.cancel()
+        }
+    }
+
+    @Volatile private var running: Job? = null
+
+    /** Ends what runs, waits until it has ended, and does this before anything else begins. */
+    suspend fun <T> still(what: suspend () -> T): T {
+        while (!one.tryLock()) { running?.cancel(); delay(20) }
+        return try { what() } finally { one.unlock() }
+    }
+
     /** What is new on the phone: only that, where Android can say, and everything where it cannot. */
     fun look(app: App, phone: Phone = Phone(app)) {
         val db = app.db
+        // Nothing to be seen is not the same as nothing there.
+        if (phone.access() == Access.NONE) return
         val (version, at) = phone.stand()
         val seen = db.word("media")
         // With another set of photos allowed, what is listed changes though no file did.
@@ -163,6 +202,7 @@ object Backup {
         if (!app.prefs.backup || app.prefs.session == null) {
             for (n in listOf(NOW, LATER, CHARGER, OFTEN, NIGHT)) w.cancelUniqueWork(n)
             NewPhotos.stop(app)
+            BackUpNow.stop(app)
             return
         }
         NewPhotos.watch(app)

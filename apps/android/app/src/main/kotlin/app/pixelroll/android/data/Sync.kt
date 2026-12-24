@@ -10,6 +10,9 @@ import kotlinx.serialization.json.JsonPrimitive
 object Sync {
     private val one = Mutex()
 
+    /** Does something while nothing is read, and nothing that was being read is kept after it. */
+    suspend fun <T> still(what: suspend () -> T): T = one.withLock { what() }
+
     suspend fun run(api: Api, org: String, db: Db) = one.withLock {
         if (db.word("cursor:$org") == null) readAll(api, org, db)
         while (true) {
@@ -37,6 +40,13 @@ object Sync {
                 db.tell()
             }
         }
+        // What was read is only the wall's. What the phone sent and is not there may be archived or in the trash; what the server does not know was deleted.
+        for (some in db.unknown().chunked(500)) {
+            val there = api.view(org, some)
+            db.keep(there)
+            (some - there.map { it.id }.toSet()).forEach(db::drop)
+        }
+        db.tell()
         db.word("cursor:$org", start)
         db.word("reading:$org", "")
     }

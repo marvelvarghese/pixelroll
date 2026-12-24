@@ -68,6 +68,7 @@ data class Album(
 }
 /** What a change to many photos did. `refused`: not theirs to change, or gone. */
 data class Did(val done: List<String>, val refused: Int)
+@Serializable internal data class Viewed(val assets: Map<String, Asset>)
 @Serializable internal data class Added(val added: List<String>, val refused: List<String>)
 @Serializable internal data class Removed(val removed: List<String>)
 @Serializable internal data class Acted(val changed: List<String>, val refused: List<String>)
