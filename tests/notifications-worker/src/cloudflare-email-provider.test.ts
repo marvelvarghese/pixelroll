@@ -211,6 +211,15 @@ describe("email templates", () => {
     expect(lost.text).not.toContain("put back");
     expect(lost.html).toContain("&lt;i&gt;B2");
   });
+
+  test("the last mail says what became of the files, and that backups go later", () => {
+    const text = (d: Record<string, string | number>) => renderEmailTemplate("account.deleted", d)!.text;
+    expect(text({ files: "keep", filesLeft: 0 })).toContain("where they were, on your own storage");
+    expect(text({ files: "delete", filesLeft: 0 })).toContain("are deleted too");
+    expect(text({ files: "delete", filesLeft: 3 })).toContain("3 files on your storage could not be deleted");
+    for (const d of [{ files: "keep" }, { files: "delete", filesLeft: 1 }]) expect(text(d)).toContain("up to 30 days");
+    expect(renderEmailTemplate("account.deletion_code", { code: "123456", expiresAt: "2026-12-24T00:00:00.000Z" })!.text).toContain("123456");
+  });
 });
 
 describe("resolveProvider cloudflare-email wiring", () => {

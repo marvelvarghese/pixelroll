@@ -1,7 +1,7 @@
 import type { ErasureStep } from "@saas/contracts/deletion";
 import { createSqlExecutor } from "@saas/db/d1";
 import { endingWorkspace, leavingWorkspace, noteWorkspace, type DeletionWorkspace } from "@saas/db/erasure";
-import { erasePersonRows, eraseTenant, forgetTenant, indexScope, ownedLibraries, privateAssets, releaseFiles, resolveTenant, shutTenant, type TenantContext } from "@saas/photos-db";
+import { controlScope, erasePersonRows, eraseTenant, forgetTenant, indexScope, ownedLibraries, privateAssets, releaseFiles, resolveTenant, shutTenant, type TenantContext } from "@saas/photos-db";
 import { orgUuid } from "./access.js";
 import { eraseImportKey } from "./ai/custody.js";
 import type { Env } from "./env.js";
@@ -52,6 +52,8 @@ async function workspaceEnds(env: Env, ctx: TenantContext, w: DeletionWorkspace,
     if (left === null) return { done: false, soon: (await indexScope(env, ctx).count("photos_file_delete", { not_before: { lte: now } })) > 0 };
     if (left > 0) await noteWorkspace(db, w, { filesLeft: left });
   }
+  // Cloudflare still has a name of theirs: only this row says which (immich-gateway-worker gives it back).
+  if ((await controlScope(env, ctx).count("immich_hostname")) > 0) return { done: false, soon: false };
   const { rows, done } = await eraseTenant(env, ctx);
   if (!done) return { done: false, soon: true };
   if (rows === 0 && w.emptyAt && now - Date.parse(w.emptyAt) >= SETTLE_MS) {
