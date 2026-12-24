@@ -30,8 +30,12 @@ class Tile(val assetId: String?, val localId: Long, val video: Boolean, val take
 /** The same for a photo that only the server told of, as in an album. */
 fun tileOf(a: Asset) = Tile(a.id, 0, a.kind == "video", millis(a.takenAt), a.durationMs ?: 0, Safety.isSafe(a))
 
-/** The checksums of files that somebody deleted from the library. */
-private const val REMOVED = "CREATE TABLE removed (sha1 TEXT PRIMARY KEY) WITHOUT ROWID"
+/**
+ * The checksums of files this phone sent. `back` is 0 once somebody deleted the
+ * photo from the library, and 1 while it is there. It outlives the file on the
+ * phone: one that comes back later is still what was deleted.
+ */
+private const val REMOVED = "CREATE TABLE removed (sha1 TEXT PRIMARY KEY, back INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID"
 private const val BY_SUM = "CREATE INDEX local_sum ON local (sha1) WHERE asset_id IS NULL"
 /** On the phone, in a folder that is backed up, and out because it was deleted from the library. */
 private const val OUT = "asset_id IS NULL AND next_try = ${Long.MAX_VALUE}"
@@ -45,7 +49,7 @@ data class Counts(val safe: Int, val sent: Int, val onlyHere: Int, val library: 
  *
  * @param into the library this phone sends to. A photo that somebody else's has is not one that was sent.
  */
-class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(context, "photos", null, 3) {
+class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(context, "photos", null, 4) {
     private val changed = MutableStateFlow(0)
     val changes: StateFlow<Int> = changed
     fun tell() { changed.value++ }
@@ -68,12 +72,15 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
     override fun onUpgrade(db: SQLiteDatabase, from: Int, to: Int) {
         if (from < 2) {
             db.execSQL(REMOVED)
-            db.execSQL("INSERT OR IGNORE INTO removed SELECT sha1 FROM local WHERE error = 'removed' AND sha1 IS NOT NULL")
+            db.execSQL("INSERT OR IGNORE INTO removed (sha1) SELECT sha1 FROM local WHERE error = 'removed' AND sha1 IS NOT NULL")
+        } else db.execSQL("ALTER TABLE removed ADD COLUMN back INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("INSERT OR IGNORE INTO removed SELECT sha1, 1 FROM local WHERE asset_id IS NOT NULL AND sha1 IS NOT NULL")
+        if (from < 3) {
+            // The library is read once more, for the checksums.
+            db.execSQL("ALTER TABLE remote ADD COLUMN sha1 TEXT")
+            db.execSQL(BY_SUM)
+            db.execSQL("DELETE FROM word WHERE k LIKE 'cursor:%'")
         }
-        // The library is read once more, for the checksums.
-        db.execSQL("ALTER TABLE remote ADD COLUMN sha1 TEXT")
-        db.execSQL(BY_SUM)
-        db.execSQL("DELETE FROM word WHERE k LIKE 'cursor:%'")
     }
 
     /**
@@ -142,6 +149,7 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
     fun sent(i: Local, asset: Asset) {
         keep(listOf(asset))
         writableDatabase.execSQL("UPDATE local SET asset_id = ?, error = NULL, tries = 0 WHERE id = ? AND size = ? AND modified = ?", arrayOf<Any>(asset.id, i.id, i.size, i.modified))
+        writableDatabase.execSQL("INSERT OR REPLACE INTO removed SELECT sha1, 1 FROM local WHERE id = ? AND sha1 IS NOT NULL", arrayOf<Any>(i.id))
         tell()
     }
     fun failed(i: Local, why: String, nextTry: Long) {
@@ -162,7 +170,7 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
     fun sendAgain(ids: List<Long>) {
         writableDatabase.transaction {
             for (id in ids) {
-                execSQL("DELETE FROM removed WHERE sha1 = (SELECT sha1 FROM local WHERE id = ?)", arrayOf<Any>(id))
+                execSQL("UPDATE removed SET back = 1 WHERE sha1 = (SELECT sha1 FROM local WHERE id = ?)", arrayOf<Any>(id))
                 execSQL("UPDATE local SET error = NULL, tries = 0, next_try = 0 WHERE id = ? AND asset_id IS NULL", arrayOf<Any>(id))
             }
         }
@@ -170,7 +178,7 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
     }
     /** Whether this very file was deleted from the library, though the phone may call it something else by now. */
     fun wasRemoved(i: Local, sha1: String): Boolean {
-        if (readableDatabase.rawQuery("SELECT 1 FROM removed WHERE sha1 = ?", arrayOf(sha1)).use { it.count } == 0) return false
+        if (readableDatabase.rawQuery("SELECT 1 FROM removed WHERE sha1 = ? AND back = 0", arrayOf(sha1)).use { it.count } == 0) return false
         writableDatabase.execSQL("UPDATE local SET sha1 = ?, error = 'removed', next_try = ${Long.MAX_VALUE} WHERE id = ?", arrayOf<Any>(sha1, i.id))
         tell()
         return true
@@ -196,14 +204,16 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
             val into = into()
             for (a in assets) if (a.sha1 != null && a.libraryId == into) {
                 db.execSQL("UPDATE local SET asset_id = ?, error = NULL, tries = 0, next_try = 0 WHERE asset_id IS NULL AND sha1 = ?", arrayOf(a.id, a.sha1))
-                db.execSQL("DELETE FROM removed WHERE sha1 = ?", arrayOf(a.sha1))
+                db.execSQL("UPDATE removed SET back = 1 WHERE sha1 = ?", arrayOf(a.sha1))
             }
         }
     }
     fun drop(id: String) {
+        // What this phone sent stays out, also when the file is not on it just now. What it never had is no word about a file that comes one day.
+        writableDatabase.execSQL("UPDATE removed SET back = 0 WHERE sha1 = (SELECT sha1 FROM remote WHERE id = ? AND library = ?)", arrayOf<Any>(id, into().orEmpty()))
         writableDatabase.execSQL("DELETE FROM remote WHERE id = ?", arrayOf<Any>(id))
-        // No longer in the library: if it is on the phone, it is only there now, and stays out.
-        writableDatabase.execSQL("INSERT OR IGNORE INTO removed SELECT sha1 FROM local WHERE asset_id = ? AND sha1 IS NOT NULL", arrayOf<Any>(id))
+        // No longer in the library: if it is on the phone, it is only there now.
+        writableDatabase.execSQL("INSERT OR REPLACE INTO removed SELECT sha1, 0 FROM local WHERE asset_id = ? AND sha1 IS NOT NULL", arrayOf<Any>(id))
         writableDatabase.execSQL("UPDATE local SET asset_id = NULL, error = 'removed', next_try = ${Long.MAX_VALUE} WHERE asset_id = ?", arrayOf<Any>(id))
     }
     /** Photos that were sent and are not in the copy of the library: archived, in the trash, or gone. The server knows. */
@@ -225,6 +235,10 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
         ).use { c -> while (c.moveToNext()) out += Tile(c.getString(0), c.getLong(1), c.getInt(2) == 1, c.getLong(3), c.getLong(4), c.getInt(5) == 1) }
         return out
     }
+
+    /** The months there are photos of, the newest first, as "2026-12": what one can look for by time. */
+    fun months(): List<String> = readableDatabase.rawQuery("SELECT DISTINCT strftime('%Y-%m', taken / 1000, 'unixepoch', 'localtime') FROM remote WHERE shown = 1 ORDER BY 1 DESC", null)
+        .use { buildList { while (it.moveToNext()) add(it.getString(0)) } }
 
     fun counts(folders: Set<String>): Counts {
         val marks = folders.joinToString(",") { "?" }

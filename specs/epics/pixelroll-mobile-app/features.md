@@ -49,8 +49,9 @@ GP: Google Photos. IM: Immich's app. The columns were filled from use and public
 ## Finding
 | | GP | IM | Server | Web | Phone app |
 |---|---|---|---|---|---|
-| By name, date, place, camera, kind | yes | yes | yes | yes | Next |
-| Map | yes | yes | yes | yes | Next |
+| By name, date, place, camera, kind, favourites | yes | yes | yes | yes | Built |
+| By tag; in no album | no | yes | yes | yes | Next |
+| Map | yes | yes | the points only | no | Later: the owner decides where its pictures come from |
 | By what is in the picture | yes | yes | yes, off | off | P |
 | People by their faces | yes | yes | yes, needs an AI service | partly | Later |
 | Text in pictures | yes | yes | yes, needs an AI service | partly | Later |

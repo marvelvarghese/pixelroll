@@ -15,14 +15,17 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.work.Configuration
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -36,6 +39,7 @@ import app.pixelroll.engine.Asset
 import app.pixelroll.engine.Chosen
 import app.pixelroll.engine.Copies
 import app.pixelroll.engine.Held
+import java.util.Collections
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -195,6 +199,44 @@ class PagesTest {
             page.onNode(hasText("Sign out") and hasClickAction() and !hasContentDescription("Sign out Old phone")).performClick()
             page.waitUntil(10_000) { page.onAllNodes(hasText("Old phone")).fetchSemanticsNodes().isEmpty() }
             assertEquals(listOf("dev_2"), ended)
+        }
+    }
+
+    @Test fun `search asks the server for what was typed and picked, and shows what it found`() {
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.url.encodedPath
+                    return MockResponse(body = when {
+                        path.endsWith("/places") -> if (request.url.queryParameter("country") == "NP") """{"data":[{"country":"NP","countryName":"Nepal","state":"Bagmati Province","city":"Kathmandu","count":3,"coverAssetId":"ast_1"}]}""" else """{"data":[{"country":"NP","countryName":"Nepal","state":null,"city":null,"count":3,"coverAssetId":"ast_1"}]}"""
+                        path.endsWith("/suggestions") -> """{"data":[{"value":"Pixel 8","count":7}]}"""
+                        path.endsWith("/search") -> { val b = request.body!!.utf8(); asked += b; if ("nothing" in b) """{"data":[],"meta":{"cursor":null}}""" else """{"data":[{"id":"ast_1","libraryId":"lib_1","ownerId":"usr_1","kind":"image","mime":"image/jpeg","sizeBytes":1,"takenAt":"2026-12-24T00:00:00Z","replicaState":"ok","copies":{"verified":1,"wanted":1}}],"meta":{"cursor":null}}""" }
+                        else -> return MockResponse(404, body = "{}")
+                    })
+                }
+            }
+            server.start()
+            app.prefs.server = server.url("/").toString()
+            page.setContent { SearchPage(app, { }) { } }
+            there("Nepal")
+            assertEquals("nothing was asked for", emptyList<String>(), asked.toList())
+            page.onNodeWithText("Place").performClick()
+            there("Kathmandu")
+            there("Bagmati Province, Nepal")
+            page.onNodeWithText("Kathmandu").performClick()
+            fun found(n: Int) = page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("Photo", substring = true)).fetchSemanticsNodes().size == n }
+            found(1)
+            assertTrue(asked.last().let { "\"country\":\"NP\"" in it && "\"city\":\"Kathmandu\"" in it })
+            page.onNodeWithText("Camera").performClick()
+            there("Pixel 8")
+            page.onNodeWithText("Pixel 8").performClick()
+            page.waitUntil(10_000) { "\"model\":\"Pixel 8\"" in asked.last() }
+            found(1)
+            page.onNode(hasSetTextAction()).performTextInput("nothing")
+            page.onNode(hasSetTextAction()).performImeAction()
+            there("No photos found")
+            assertTrue("all of it holds", asked.last().let { "Kathmandu" in it && "Pixel 8" in it && "\"query\":\"nothing\"" in it })
         }
     }
 }

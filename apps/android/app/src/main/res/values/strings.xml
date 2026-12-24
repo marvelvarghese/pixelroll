@@ -161,6 +161,19 @@
     <string name="reconnect">Needs to be connected again</string>
     <string name="nearly_full">Nearly full</string>
 
+    <!-- Search -->
+    <string name="search">Search</string>
+    <string name="search_photos">Search your photos</string>
+    <string name="clear">Clear</string>
+    <string name="when">When</string>
+    <string name="place">Place</string>
+    <string name="places">Places</string>
+    <string name="camera">Camera</string>
+    <string name="videos">Videos</string>
+    <string name="any">Any</string>
+    <string name="none_known">None in your library yet</string>
+    <string name="nothing_like_it">No photos found</string>
+
     <!-- Account -->
     <string name="account">Account</string>
     <string name="phones">Phones</string>
