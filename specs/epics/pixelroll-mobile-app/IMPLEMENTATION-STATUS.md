@@ -19,16 +19,17 @@ Nothing is published. No account, release key or listing was made, and no code o
 - **The local server for tests** (`tests/photos-worker/src/live/console-stack.ts`) can store to a real S3 server, so that a phone sends to it directly.
 - **No foreground service type** is declared: before Android 14 none is needed, and from then on the app uses none.
 
-## Measured on 2026-12-23, on emulators
+## Measured on 2026-12-23 and 24, on emulators
 | | Android | Result |
 |---|---|---|
-| A photo taken while the app does not run | 15, on GitHub | in the library after 2.4 to 2.6 s, five times |
+| A photo taken while the app does not run | 15, on GitHub, twice | in the library after 2.3 to 2.6 s, ten of ten |
 | The same | 14, without hardware help | 7.4 to 9.7 s |
-| 1 GB video, app closed: storage gone 20 s, network cut 30 s | 15, on GitHub, at 1148832 | **failed**: after the network cut nothing moved for 50 minutes. The cause is not proven |
-| The same, and the phone restarted | 14, at ad59cad | whole, in one upload, 885 s |
-| 50,000 photos, and every page | | not measured yet |
+| 1 GB video, app closed: storage gone 20 s | 15, on GitHub, twice | went on and arrived. The library had one more item; its bytes were not compared |
+| The same, a cut line, and the phone restarted | 14, at ad59cad | whole, in one upload, 885 s |
+| 50,000 photos | 15, on GitHub, drawn in software | read in 21 s, opens in 2.9 s, 316 MB; scrolling 73 ms a frame at the median, 92 % late. How much of it is the app's is not known |
+| Every page | 15, on GitHub | stopped at signing in: the keyboard is thought to have covered the button |
 
-Found while looking for that cause: a file that had failed was due again after some minutes, and nothing woke the app then. `Wakes.kt` now says, for every way a file can wait, what comes back to it. Android 15 has not been tried again since.
+**What was taken for a stall on Android 15 was none.** The test cut the line by taking `adb reverse` away, which leaves open connections alone, so the video arrived during the "cut", and the test then waited for 45 % of an upload that was over. `device.mjs` now has a line of its own that it can cut in the middle of a file, and notices when it came too late. A real cut on Android 15 has not been tried yet. Looking for the stall led to `Wakes.kt`: for every way a file can wait, what comes back to it.
 
 ## Departures from the design
 - Signing in with Google or GitHub is not in the app. The server's part (phones that stay signed in, and the way back into an app) is on `main` since #77. The app renews its session and tells of a copied sign-in when the server can; with a server that cannot, it keeps its session of 30 days. The app's sign-in code and the real api-edge and identity-worker were run against each other on 2026-12-23: renewal with 20 requests at once, a cut line, a copied token, ending a phone from another, signing out (PXN-3).

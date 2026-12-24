@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,10 +39,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.selection.toggleable
 import app.pixelroll.android.R
 
-/** A page behind another: its name, a way back, and what stays at the bottom. */
+/** A page behind another: its name, a way back, and what stays at the bottom, above the keyboard too. */
 @Composable
 fun Page(title: String, back: (() -> Unit)?, bottom: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (back != null) IconButton(back) { Sign(Icons.Back, stringResource(R.string.back)) }
             Text(title, Modifier.padding(start = if (back == null) 14.dp else 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)

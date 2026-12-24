@@ -15,6 +15,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -85,7 +86,28 @@ async function server(scene) {
 const listed = async (s) => (await fetch(`${API}/v1/organizations/${s.org}/photos/search`, { method: "POST", headers: { authorization: "Bearer usr_owner", "content-type": "application/json" }, body: JSON.stringify({ libraryId: s.library, limit: 500 }) }).then((r) => r.json())).data;
 
 const ask = (action, extras = "") => /data="([^"]*)"/.exec(sh(`am broadcast --receiver-foreground -a ${action} -n ${APP}/app.pixelroll.android.DebugSetup ${extras}`))?.[1] ?? "";
-const reach = () => { adb("reverse", "tcp:8790", "tcp:8790"); adb("reverse", "tcp:9000", "tcp:9000"); };
+// The phone's line to this machine. It can be cut in the middle of a file, as
+// taking `adb reverse` away cannot: that leaves what is open. And it is as slow
+// as a line at home, or 1 GB is there before anything can be cut.
+const MB_PER_SECOND = Number(process.env.MB_PER_SECOND ?? 12);
+const line = { up: true, sockets: new Set(), sent: 0, since: Date.now() };
+const wire = (from, to) => createServer((phone) => {
+  if (!line.up) return phone.destroy();
+  const here = connect(to, "127.0.0.1");
+  for (const s of [phone, here]) { line.sockets.add(s); s.on("error", () => {}); s.on("close", () => { line.sockets.delete(s); phone.destroy(); here.destroy(); }); }
+  here.pipe(phone);
+  phone.on("data", (d) => {
+    const now = Date.now();
+    if (now - line.since > 1000) Object.assign(line, { sent: 0, since: now });
+    line.sent += d.length;
+    const ahead = line.sent / (MB_PER_SECOND * 1048.576) - (now - line.since);
+    if (!here.write(d) || ahead > 0) { phone.pause(); setTimeout(() => phone.resume(), Math.max(5, ahead)); }
+  });
+}).listen(from, "127.0.0.1").unref();
+wire(8791, 8790);
+wire(9001, 9000);
+const cut = () => { line.up = false; for (const s of line.sockets) s.destroy(); };
+const reach = () => { line.up = true; adb("reverse", "tcp:8790", "tcp:8791"); adb("reverse", "tcp:9000", "tcp:9001"); };
 const booted = () => until("the phone", () => quiet(() => sh("getprop sys.boot_completed")) === "1" && quiet(() => sh("ls -d /sdcard/DCIM")) !== "", 1500, 3000);
 /** As when somebody swipes it away: no page, no process. Not a force-stop, after which Android runs nothing of an app. */
 const close = async () => { sh("input keyevent HOME"); await sleep(1500); sh(`am kill ${APP}`); };
@@ -202,6 +224,8 @@ try {
         for (;;) {
           const v = await done().catch(() => null);
           if (v) return v;
+          // Not a phone that stands still: the test came too late, and says so.
+          if (!what.startsWith("the video") && (await listed(s)).some((a) => a.originalName === "Beach.mp4")) throw new Error(`The whole video was there before ${what} was seen`);
           const at = (await pending().catch(() => null))?.receivedBytes ?? most;
           if (at > most) [most, since] = [at, Date.now()];
           if (Date.now() - since > STILL_MS) throw new Error(`Nothing moved for ${STILL_MS / 60_000} minutes, at ${most} of ${SIZE}, waiting for ${what}`);
@@ -219,7 +243,7 @@ try {
       store = await s3();
       await held(0.3);
       say("cut: the phone has no way to the server");
-      adb("reverse", "--remove-all");
+      cut();
       await sleep(30_000);
       reach();
       await sleep(20_000);
@@ -278,7 +302,7 @@ try {
       sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
       await page("welcome", "Continue with email");
       await press("Use another server");
-      const typed = async (label, text, dialog = false) => { await press(label); sh("input keyevent MOVE_END"); sh(`input keyevent ${"67 ".repeat(80)}`); sh(`input text '${text}'`); if (!dialog) sh("input keyevent 111"); await sleep(800); }; // Escape puts the keyboard away, and a dialog too.
+      const typed = async (label, text, dialog = false) => { await press(label); sh("input keyevent MOVE_END"); sh(`input keyevent ${"67 ".repeat(80)}`); sh(`input text '${text}'`); if (!dialog && /mInputShown=true/.test(quiet(() => sh("dumpsys input_method | grep mInputShown")))) sh("input keyevent 4"); await sleep(800); }; // Back puts the keyboard away, where there is one.
       await typed("Server", API);
       await press("Done");
       await typed("Email", "asha@example.com");

@@ -8,7 +8,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -150,7 +149,7 @@ fun SignIn(app: App) {
             Image(painterResource(R.drawable.ic_note), null, Modifier.size(34.dp), colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary))
             Text(stringResource(R.string.app_name), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
         }
-        val field = Modifier.fillMaxWidth().padding(horizontal = EDGE).imePadding()
+        val field = Modifier.fillMaxWidth().padding(horizontal = EDGE)
         when (step) {
             "welcome" -> {
                 Title(stringResource(R.string.welcome))
