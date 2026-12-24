@@ -127,7 +127,7 @@ The owner found twelve entries too many on a desktop (2026-12-23).
 
 - **The menu:** Home, Photos, Albums, Sharing. No headings. A phone has the same four as tabs, and no drawer.
 - **Search** is one field above every page, and not in the menu. On the page of search it is that page's own field. On a phone it is a button in the top bar.
-- **Storage** is one line below the menu, which leads to it: "All safe, 2 copies"; "Making copies"; "One copy each"; "No storage yet"; "Storage needs you" where a person can do something; "Could not be checked", which is never said as safe. The number is said only where no policy exists, since it then holds for every photo.
+- **Storage** is one line below the menu, which leads to it: "All safe, 2 copies"; "Making copies"; "One copy each"; "No storage"; "Storage needs you" where a person can do something; "Could not be checked", which is never said as safe. The number is said only where no policy exists, since it then holds for every photo.
 - **Everything else** is on one page behind the person's initials, `/settings`: Storage, People and Import first; under "More" Libraries, AI, Apps, General, Notifications, Billing & plan and Config; then the account, with light or dark and signing out. Each page keeps its address and has the way back above it. What `/settings` was is at `/settings/general`.
 - **The way there where it is needed:** Connect storage on Home and Photos while there is none, Import beside Upload, Invite and Share an album in Sharing.
 - **The workspace switcher** is there only for somebody who is in more than one.

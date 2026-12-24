@@ -45,6 +45,8 @@ for (const t of TARGETS) {
   artifacts[`${GOOS}-${GOARCH}`] = { url: `${baseUrl}/${file}`, sha256, size: statSync(join(out, file)).size };
   sums.push(`${sha256}  ${file}`);
 }
+// The programs say this themselves (`licenses`); here it can be read before one is run.
+writeFileSync(join(out, "LICENSES.txt"), readFileSync(join(agent, "third-party.txt")));
 writeFileSync(join(out, "SHA256SUMS"), `${sums.join("\n")}\n`);
 if (key) {
   const manifest = Buffer.from(JSON.stringify({ schema: 1, version, artifacts }));

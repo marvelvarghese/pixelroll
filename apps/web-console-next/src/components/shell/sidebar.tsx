@@ -65,7 +65,7 @@ export function Sidebar() {
   );
 }
 
-/** One quiet line: whether everything is safe. It leads to Storage, whatever it says. */
+/** One quiet line: whether everything is safe. It leads to Storage, whatever it says, and has the whole width of the menu for it. */
 function StorageLine({ slug, active }: { slug: string; active: boolean }) {
   const { org } = useOrgBySlug(slug);
   return org ? <Line orgId={org.id} slug={slug} active={active} /> : null;
@@ -75,7 +75,7 @@ function Line({ orgId, slug, active }: { orgId: string; slug: string; active: bo
   const stand = useStand(orgId);
   const tone = stand?.tone ?? "quiet";
   return (
-    <Link href={`/orgs/${slug}/storage`} aria-current={active ? "page" : undefined} data-testid="storage-line" className={cn(look(active), tone !== "quiet" && "font-semibold", tone === "bad" && "text-destructive-text", tone === "warn" && "text-warning-text")}>
+    <Link href={`/orgs/${slug}/storage`} aria-current={active ? "page" : undefined} data-testid="storage-line" className={cn(look(active), "-mx-1.5 px-0", tone !== "quiet" && "font-semibold", tone === "bad" && "text-destructive-text", tone === "warn" && "text-warning-text")}>
       <HardDrive className="h-5 w-5" strokeWidth={active ? 2.5 : 2} aria-hidden />
       <span>
         {/* Named also where the line speaks of the photos only. */}

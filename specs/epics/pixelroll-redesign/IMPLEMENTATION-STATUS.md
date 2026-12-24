@@ -4,12 +4,25 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 
 | Milestone | State | PR |
 |---|---|---|
-| PXD0: the spec | Written; the owner chose The wall on 2026-12-23 | |
-| PXD1: the look (PXD-1, PXD-2) | Built on `orun/PXD-redesign` | |
-| PXD2: the landing page (PXD-3, PXD-4) | Built; it names the storage services the picker offers, without the five that wait for an app registration | |
-| PXD3: arriving (PXD-5, PXD-6) | Built | |
-| PXD4: home (PXD-7) | Built | |
-| PXD5: the rest (PXD-8 to PXD-13) | Built, with the page of computers at home (PXG) | |
+| PXD0: the spec | Written; the owner chose The wall on 2026-12-23 | #75 |
+| PXD1: the look (PXD-1, PXD-2) | Live on stage and prod | #75 |
+| PXD2: the landing page (PXD-3, PXD-4) | Live on stage and prod; it names the storage services the picker offers, without the five that wait for an app registration | #75 |
+| PXD3: arriving (PXD-5, PXD-6) | Live on stage and prod | #75 |
+| PXD4: home (PXD-7) | Live on stage and prod | #75 |
+| PXD5: the rest (PXD-8 to PXD-13) | Live on stage and prod, with the page of computers at home (PXG) | #75 |
+
+#75 brought the console to stage and the Workers to stage and prod. The console's deploy to prod stopped at its smoke check, which looked for the old title; #77 corrected that and brought it there.
+
+## What was seen live
+In Chromium, at 1280, 390 and 320 px, light and dark, with axe: no fault, no error in the browser's console, and no request to a third party.
+
+- **Stage, 2026-12-23,** 125 checks. Without signing in: the landing page, the sign-up form, a shared link that is gone. As the stage test user, who has no storage: home, photos, albums, sharing, search, settings and eight of the pages behind it. Services without an app registration say "Not available yet" and are no links.
+- **Prod, 2026-12-24,** 32 checks, nobody signed in: the landing page, the sign-up form, a shared link that is gone.
+- **Not seen live:** anything signed in on prod, the email with the code, signing up as somebody new, and home with photos.
+
+## Open
+- **Behind a proxy that rewrites addresses** the console may not start. Next.js names script files after the route's folders, `(console)` among them; where a proxy sends the parentheses as `%28` and `%29`, Cloudflare redirects to the address with parentheses, without end. It was so for the signed-in pages before, and is now for signing in as well. It was seen only behind the proxy of a test environment. Avoiding it means moving the pages out of the route groups or changing how assets are served, and neither is small.
+- **"By signing in you agree to the Acceptable Use Policy"** came with the baseline, and there is no such policy. What becomes of the sentence is the owner's to decide.
 
 ## Departures from the design
 - **The app's pages moved** into the route group `src/app/(console)`, whose layout holds the providers. Addresses did not change. The root layout is left with fonts, the theme and `noindex`.
