@@ -38,8 +38,21 @@ spec:
         - mode: advisory
           when:
             triggerRef: github-pull-request
+    # ENFORCED ON MAIN: the code reads the tables a migration in the same merge
+    # adds, so the migration goes first.
+    - component: db-migrate
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
     - component: membership-worker
     - component: notifications-worker
+    # Asked to take their part away when an account is deleted.
+    - component: photos-worker
+    - component: immich-gateway-worker
+    - component: billing-worker
+    - component: integrations-worker
   # Runtime secrets, wire-now-seed-later: best-effort references —
   # an unseeded key is skipped at resolve (and by secrets-live), so
   # this block is inert until the value is stored in orun secrets.

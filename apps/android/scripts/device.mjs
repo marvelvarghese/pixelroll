@@ -310,14 +310,14 @@ try {
   if (wants("pages")) {
     const s = await server("demo");
     out.pages = [];
-    for (const night of ["no", "yes"]) {
+    for (const night of (process.env.NIGHTS ?? "no yes").split(" ")) {
       sh(`cmd uimode night ${night}`);
       // Light on a phone as most are, dark on the narrowest: 411 and 320 of Android's units wide, in few pixels, for one without a graphics card.
       sh(night === "no" ? "wm size 540x1200; wm density 210" : "wm size 320x640; wm density 160");
       await sleep(3000);
       sh(`pm clear ${APP}`);
       for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION"]) quiet(() => sh(`pm revoke ${APP} android.permission.${p}`));
-      const page = async (name, words) => { await see(words); await shot(`${name}-${night === "yes" ? "dark" : "light"}`); if (night === "no") out.pages.push(name); };
+      const page = async (name, words) => { await see(words); await shot(`${name}-${night === "yes" ? "dark" : "light"}`); out.pages.push(name); };
       // A new person: another server, an email, a code.
       sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
       await page("welcome", "Continue with email");
@@ -335,7 +335,7 @@ try {
           return holds().includes(text);
         }, 120);
         await shot(`typed-${label.toLowerCase().replaceAll(" ", "-")}-${night === "yes" ? "dark" : "light"}`);
-        if (night === "no") out.typed = { ...out.typed, [label]: open ? "keyboard open" : "no keyboard on this phone" };
+        out.typed = { ...out.typed, [label]: open ? "keyboard open" : "no keyboard on this phone" };
       };
       await typed("Server", API);
       await press("Done");
@@ -358,12 +358,17 @@ try {
       await see("In favourites");
       await press("Back");
       // Two picked by a held finger that is drawn on, a third with a tap; into a new album, and out of the wall and back.
-      const photos = () => [...screen().matchAll(/<node [^>]*content-desc="Photo, [^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => [(+m[1] + +m[3]) / 2, (+m[2] + +m[4]) / 2].map(Math.round).join(" "));
+      // Two that are side by side and are in the library, and one more. Which those are depends on the time of day.
+      const some = () => {
+        const all = [...screen().matchAll(/<node [^>]*content-desc="((?:Photo|Video), [^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => ({ in: !/Only on this phone/.test(m[1]), y: +m[3], at: `${(+m[2] + +m[4]) >> 1} ${(+m[3] + +m[5]) >> 1}` }));
+        const n = all.findIndex((t, k) => t.in && all[k + 1]?.in && all[k + 1].y === t.y && all.slice(k + 2).some((x) => x.in));
+        return n < 0 ? null : [all[n].at, all[n + 1].at, all.slice(n + 2).find((x) => x.in).at];
+      };
       await see(/^Photo, /);
-      sh(`input motionevent DOWN ${photos()[0]}`);
+      sh(`input motionevent DOWN ${(await until("two side by side", some, 60))[0]}`);
       await sleep(1500);
-      // Picking moves them a little, and which are beside each other depends on the time of day.
-      const [, second, third] = photos();
+      // Picking moves them a little.
+      const [, second, third] = some();
       sh(`input motionevent MOVE ${second}`); await sleep(300); sh(`input motionevent MOVE ${second}`); sh(`input motionevent UP ${second}`);
       await see("2 selected");
       sh(`input tap ${third}`);
@@ -409,7 +414,7 @@ try {
       await page("key", "Make a key");
       await press("Done");
       await see("Paste what it shows");
-      if (night === "no") out.pages.push("paste");
+      out.pages.push("paste");
       await press("Back"); await press("Back"); await press("Back"); await press("Back");
       await press("Sign out");
       await see("Continue with email");
