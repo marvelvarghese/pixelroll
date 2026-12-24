@@ -51,6 +51,7 @@ import app.pixelroll.engine.Api
 import app.pixelroll.engine.ApiError
 import app.pixelroll.engine.Session
 import coil3.compose.AsyncImage
+import java.io.IOException
 import java.text.NumberFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +63,9 @@ fun wordsFor(e: Exception): Int = when {
     e is CancellationException -> throw e
     e is ApiError && e.status < 500 -> R.string.went_wrong
     e is ApiError -> R.string.went_wrong
-    else -> R.string.no_network
+    e is IOException -> R.string.no_network
+    // An answer this app cannot read, or a fault of its own.
+    else -> R.string.went_wrong
 }
 
 /** Signed in, and there is nothing yet to be in: setting up is the web's. */

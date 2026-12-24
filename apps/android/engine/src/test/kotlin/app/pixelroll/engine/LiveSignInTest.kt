@@ -98,6 +98,8 @@ class LiveSignInTest {
         assertNull(mine.api.copied())
     }
 
+    @Test fun `the ways to sign in are listed`() = runBlocking<Unit> { Api(server, http) { null }.providers() }
+
     @Test fun `signing out is at once, and for good`() = runBlocking<Unit> {
         val p = signIn()
         p.works()
