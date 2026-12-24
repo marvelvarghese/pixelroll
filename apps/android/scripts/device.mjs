@@ -315,8 +315,9 @@ try {
       await press("New album");
       await typed("Name", "Nepal", true);
       await press("Done");
-      await see("3 added.");
+      // What it says about it is gone after four seconds; what it did is not.
       await press("Albums");
+      await see("3 photos");
       await page("albums", "Nepal");
       await press("Nepal");
       await see(/^Photo, /);
