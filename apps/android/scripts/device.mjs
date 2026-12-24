@@ -326,6 +326,8 @@ try {
     const s = await server("demo");
     // An emulator has keys of its own, and then shows none.
     quiet(() => sh("settings put secure show_ime_with_hard_keyboard 1"));
+    // What offers a way back stays longer for whoever asks Android for that, and a slow machine is one.
+    sh("settings put secure accessibility_interactive_ui_timeout_ms 60000");
     out.pages = [];
     for (const night of (process.env.NIGHTS ?? "no yes").split(" ")) {
       sh(`cmd uimode night ${night}`);
@@ -422,7 +424,6 @@ try {
       sh(`input swipe ${ax} ${ay} ${ax} ${ay} 1500`);
       await see("1 selected");
       await press("Archive");
-      // Offered for ten seconds, in which a slow machine looks once.
       await press("Undo");
       await until("the photo back on the wall", () => (screen().match(/content-desc="(Photo|Video), /g) ?? []).length >= before, 60);
       await press("Albums");

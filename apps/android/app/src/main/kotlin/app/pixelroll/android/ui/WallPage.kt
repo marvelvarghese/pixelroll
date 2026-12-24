@@ -54,7 +54,15 @@ fun WallPage(app: App, into: String? = null, photo: (String) -> Unit, open: (Str
     var chosen by rememberSaveable(stateSaver = PICKED) { mutableStateOf(Chosen()) }
     val picking = into != null || chosen.size > 0
     val acting = rememberActing(app) { chosen = Chosen() }
-    LaunchedEffect(tiles) { tiles?.let { all -> if (chosen.size > 0) chosen = chosen.within(all.mapTo(HashSet()) { it.key }) } }
+    val keys = remember(tiles) { lazy { tiles.orEmpty().mapTo(HashSet()) { it.key } } }
+    LaunchedEffect(tiles, chosen) {
+        val was = chosen
+        if (tiles == null || was.size == 0) return@LaunchedEffect
+        // One that was only on the phone when it was picked may be in the library by now.
+        val next = withContext(Dispatchers.IO) { was.within(keys.value) { k -> if (k.startsWith("l")) k.drop(1).toLongOrNull()?.let(app.db::local)?.assetId else null } }
+        // A finger may have gone on meanwhile.
+        if (chosen === was) chosen = next
+    }
     BackHandler(chosen.size > 0) { chosen = Chosen() }
     fun these() = tiles.orEmpty().filter { it.key in chosen }
     Column(Modifier.fillMaxSize()) {

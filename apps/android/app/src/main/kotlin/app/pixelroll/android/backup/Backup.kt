@@ -95,7 +95,14 @@ object Backup {
             if (end != End.DONE) return end
             p.trouble = wrong
             p.lastRun = System.currentTimeMillis()
-            runCatching { Sync.run(app.api, p.org!!, app.db) }.onFailure { if (it is CancellationException) throw it }
+            try {
+                Sync.run(app.api, p.org!!, app.db)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Nothing was sent, so nobody was refused until now. Any other failure is told of after a day (Sync.last).
+                if (e is ApiError && e.signedOut) { p.trouble = "signin"; return End.SIGNED_OUT }
+            }
             return End.DONE
         } finally {
             running = null

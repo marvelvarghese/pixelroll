@@ -257,4 +257,15 @@ class BackupTest {
         Sync.run(app.api, "org_1", app.db)
         assertTrue(Sync.last(app.db)!! >= first)
     }
+
+    @Test fun `a session that is over is told of, also when there is nothing to send`() {
+        media.put(Shot(1))
+        backUp()
+        library.out = true
+        assertEquals(End.SIGNED_OUT, backUp())
+        assertEquals("signin", app.prefs.trouble)
+        library.out = false
+        assertEquals(End.DONE, backUp())
+        assertEquals(null, app.prefs.trouble)
+    }
 }
