@@ -28,6 +28,8 @@ android {
         versionName = "0.1.0"
         // Of debug builds. A release has no server until one is named (docs/runbook.md).
         buildConfigField("String", "SERVER", "\"$stage\"")
+        // The web page of SERVER. Another server's is not known to the app.
+        buildConfigField("String", "WEB", "\"https://pixelroll-web-console-next-stage.cookpool.workers.dev\"")
         buildConfigField("String", "SOURCE_URL", "\"https://github.com/marvelvarghese/pixelroll\"")
     }
 
@@ -41,10 +43,24 @@ android {
         release {
             buildConfigField("boolean", "TEST_VERSION", "false")
             buildConfigField("String", "SERVER", "\"${releaseServer.orEmpty()}\"")
+            buildConfigField("String", "WEB", "\"${providers.gradleProperty("releaseWeb").orNull.orEmpty()}\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // Shrunk as a release is, and driven as a debug build is: for measuring only (scripts/device.mjs wall), never handed out.
+        create("bench") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("boolean", "TEST_VERSION", "true")
+            buildConfigField("String", "SERVER", "\"$stage\"")
+        }
+    }
+    sourceSets.getByName("bench") {
+        manifest.srcFile("src/debug/AndroidManifest.xml")
+        kotlin.directories += "src/debug/kotlin"
+        res.directories += "src/debug/res"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

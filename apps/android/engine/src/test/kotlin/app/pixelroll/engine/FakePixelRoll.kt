@@ -32,6 +32,8 @@ class FakePixelRoll(
     var loseOnce = false
     /** So many bytes of a small file never arrive. */
     var short = 0
+    /** What the server says the file's checksum is, where it says one. */
+    var says: String? = null
     val uploads = AtomicInteger()
     val bucketRequests = mutableListOf<RecordedRequest>()
     val bytesTaken = AtomicInteger()
@@ -55,7 +57,7 @@ class FakePixelRoll(
 
     private fun ok(data: String) = MockResponse(200, headersOf("content-type", "application/json"), """{"data":$data,"meta":{"requestId":"r","cursor":null}}""")
     private fun no(status: Int, code: String) = MockResponse(status, headersOf("content-type", "application/json"), """{"error":{"code":"$code","message":"$code"}}""")
-    private fun asset() = """{"id":"ast_1","libraryId":"lib_1","ownerId":"usr_1","kind":"video","mime":"video/mp4","sizeBytes":$size,"originalName":"$name","takenAt":"2026-12-23T10:00:00Z","replicaState":"ok","copies":{"verified":1,"wanted":1},"thumbnail":"ready","something":"new"}"""
+    private fun asset() = """{"id":"ast_1","libraryId":"lib_1","ownerId":"usr_1","kind":"video","mime":"video/mp4","sizeBytes":$size,${says?.let { "\"checksum\":\"$it\"," }.orEmpty()}"originalName":"$name","takenAt":"2026-12-23T10:00:00Z","replicaState":"ok","copies":{"verified":1,"wanted":1},"thumbnail":"ready","something":"new"}"""
     private fun held(): Long { var n = 0; while (parts.containsKey(n + 1)) n++; return minOf(size, n.toLong() * partBytes) }
     private fun upload() = """{"id":"ups_1","state":"$state","sizeBytes":$size,"partBytes":$partBytes,"receivedBytes":${held()},"parts":${if (direct) parts.keys.toList().toString() else "null"},"direct":$direct,"sendBytes":${partBytes * 2},"error":${if (state == "failed") """{"code":"upload_lost","message":"gone"}""" else "null"},"asset":${if (state == "done") asset() else "null"},"duplicate":false}"""
 

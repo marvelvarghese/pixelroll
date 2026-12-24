@@ -67,6 +67,23 @@
     <string name="backup">Backup</string>
     <string name="backing_up">Backing up</string>
     <string name="back_up_now">Back up now</string>
+    <plurals name="out">
+        <item quantity="one">%1$s only on this phone</item>
+        <item quantity="other">%1$s only on this phone</item>
+    </plurals>
+    <string name="out_title">Only on this phone</string>
+    <string name="out_more">Deleted from your library</string>
+    <string name="out_none">Nothing here</string>
+    <string name="send_again">Back up again</string>
+    <plurals name="did_send_again">
+        <item quantity="one">%1$d will be backed up again.</item>
+        <item quantity="other">%1$d will be backed up again.</item>
+    </plurals>
+    <string name="hold_network">Waiting for a network</string>
+    <string name="hold_wifi">Waiting for Wi-Fi</string>
+    <string name="hold_internet">This network may have no internet</string>
+    <string name="hold_internet_more">Tap \"Back up now\" to try.</string>
+    <string name="hold_charger">Waiting for the charger</string>
     <string name="not_on_wifi">You are not on Wi-Fi</string>
     <string name="not_on_wifi_more">%1$s to send. It may cost you.</string>
     <string name="wait_for_wifi">Wait for Wi-Fi</string>
@@ -143,6 +160,19 @@
     <string name="role_spare">Spare</string>
     <string name="reconnect">Needs to be connected again</string>
     <string name="nearly_full">Nearly full</string>
+
+    <!-- Account -->
+    <string name="account">Account</string>
+    <string name="phones">Phones</string>
+    <string name="this_phone">This phone</string>
+    <string name="last_used">Last used %1$s</string>
+    <string name="sign_out_of">Sign out %1$s</string>
+    <string name="ask_sign_out">Sign out %1$s?</string>
+    <string name="sign_out_phone_more">Its backup stops until somebody signs in on it again. The photos on it stay.</string>
+    <string name="phone_is_out">%1$s is signed out</string>
+    <string name="delete_account">Delete account</string>
+    <string name="delete_account_web">Opens the web page</string>
+    <string name="delete_account_own">On your server\'s web page</string>
 
     <!-- Many at once, albums, archive, trash -->
     <string name="select">Select</string>

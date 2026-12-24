@@ -388,6 +388,8 @@ export interface PhotoAsset {
   kind: AssetKind;
   mime: string;
   sizeBytes: number;
+  /** SHA-1 of the original as it is stored, in hex: how a phone knows a photo it has. Of an encrypted photo that is the encrypted file's. */
+  checksum: string;
   originalName: string | null;
   takenAt: string;
   width: number | null;

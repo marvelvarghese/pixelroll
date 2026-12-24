@@ -47,6 +47,7 @@ class LiveRoutesTest {
         val sent = listOf(small, large).map { f -> up.send(f, sha1(f)).also { assertFalse(it.duplicate) }.asset }
         assertEquals(listOf(small.size, large.size), sent.map { it.sizeBytes })
         assertEquals(listOf("Small.jpg", "Large.jpg"), sent.map { it.originalName })
+        assertEquals("the server says what it stored", listOf(small, large).map { sha1(it) }, sent.map { it.sha1 })
         for (f in listOf(small, large)) assertTrue(up.send(f, sha1(f)).duplicate)
 
         assertEquals(sent[0], api.asset(org, sent[0].id).copy(copies = sent[0].copies, replicaState = sent[0].replicaState, thumbnail = sent[0].thumbnail))

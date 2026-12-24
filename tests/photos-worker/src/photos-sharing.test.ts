@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PhotoActivity, PhotoAlbum, PhotoAsset, PhotoPartners, PhotosLibrary, SharedAsset, SharedLink, SharedTickets, SharedView, TimelineBucket } from "@saas/contracts/photos";
 import { bytes, box, exifSegment, jpeg, movie, sof, u16, u32, xmpSegment, type Tags } from "../../media/src/build";
 import { errorCode, ORG, OTHER_ORG, pass, restoreGlobals } from "./hub-world";
@@ -586,6 +587,18 @@ describe("shared links", () => {
     await w.control.prepare("UPDATE photos_shared_link SET uploads = 1000").run();
     expect(await errorCode(await give(open.key, photo()))).toEqual([409, "quota_exceeded"]);
     expect(await w.code("/shared-links", "POST", { assetIds: [had], allowUpload: true })).toEqual([400, "validation_failed"]);
+  });
+
+  it("tells whoever may read a photo its checksum, and a visitor none", async () => {
+    const w = await world();
+    const file = photo();
+    const sum = createHash("sha1").update(file).digest("hex");
+    const id = await w.add(file, "image/jpeg");
+    expect((await w.json<PhotoAsset>(`/assets/${id}`)).checksum).toBe(sum);
+    const { changes } = await w.json<{ changes: { asset?: PhotoAsset }[] }>("/changes?since=0");
+    expect(changes.flatMap((c) => c.asset?.checksum ?? [])).toContain(sum);
+    const link = await w.post<SharedLink>("/shared-links", { assetIds: [id], allowDownload: true, showMetadata: true });
+    for (const rest of ["", "/assets"]) expect(await (await w.visit(link.key!, rest)).text()).not.toContain(sum);
   });
 
   it("answers the same for every key that does not work, and lets a visitor nowhere else", async () => {

@@ -201,6 +201,27 @@ object Backup {
         return m.getNetworkCapabilities(m.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true
     }
 
+    /** What photos that could go just now are waiting for, where that is not in this app's hands. */
+    enum class Hold { NETWORK, WIFI, INTERNET, CHARGER }
+
+    /** The first thing in the way, or null when there is none, or nothing to send. */
+    fun hold(app: App): Hold? {
+        val p = app.prefs
+        if (!p.backup || now.value != null) return null
+        val due = app.db.unsent(p.folders).filter { it.nextTry <= System.currentTimeMillis() }
+        if (due.isEmpty()) return null
+        val m = app.getSystemService(ConnectivityManager::class.java)
+        val net = m.getNetworkCapabilities(m.activeNetwork)
+        return when {
+            net == null -> Hold.NETWORK
+            p.wifiOnly && metered(app) -> Hold.WIFI
+            // Android starts nothing by itself on a network on which it found no internet. It may be there all the same.
+            !net.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) -> Hold.INTERNET
+            p.largeCharging && !charging(app) && due.all { it.size > LARGE } -> Hold.CHARGER
+            else -> null
+        }
+    }
+
     // When Android starts it
 
     /** Everything that starts the backup by itself, as the person's choices say. Safe to call often. */

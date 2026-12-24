@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pixelroll.android.App
 import app.pixelroll.android.R
+import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.Tile
 import app.pixelroll.engine.Album
@@ -67,6 +68,7 @@ enum class Act(val icon: ImageVector, val words: Int) {
     TRASH(Icons.Bin, R.string.delete),
     RESTORE(Icons.Undo, R.string.restore),
     ERASE(Icons.Bin, R.string.delete),
+    SEND(Icons.Up, R.string.send_again),
 }
 val WALL_ACTS = listOf(Act.SHARE, Act.ALBUM, Act.FAVOURITE, Act.ARCHIVE, Act.TRASH)
 
@@ -89,6 +91,7 @@ class Acting(private val app: App, private val list: Listed?, private val album:
         val onlyHere = tiles.count { it.assetId == null }
         when {
             act == Act.SHARE -> share(tiles)
+            act == Act.SEND -> sendAgain(tiles)
             onlyHere == tiles.size -> app.say(Say(app.resources.getQuantityString(R.plurals.only_here, onlyHere, onlyHere)))
             act == Act.ALBUM -> sheet = tiles
             act == Act.TRASH || act == Act.ERASE -> asks = act to tiles
@@ -127,7 +130,7 @@ class Acting(private val app: App, private val list: Listed?, private val album:
             Act.ARCHIVE -> api.archive(org, ids, true); Act.UNARCHIVE -> api.archive(org, ids, false)
             Act.TRASH -> api.trash(org, ids); Act.RESTORE -> api.restore(org, ids); Act.ERASE -> api.erase(org, ids)
             Act.REMOVE -> api.removeFromAlbum(org, album!!, ids)
-            Act.SHARE, Act.ALBUM -> error("not asked of the server")
+            Act.SHARE, Act.ALBUM, Act.SEND -> error("not asked of the server")
         }
         withContext(Dispatchers.IO) {
             when (act) {
@@ -170,6 +173,18 @@ class Acting(private val app: App, private val list: Listed?, private val album:
             } finally {
                 busy = false
             }
+        }
+    }
+
+    /** On purpose, and only so, does what was deleted go into the library again. */
+    private fun sendAgain(tiles: List<Tile>) {
+        busy = true
+        app.scope.launch {
+            withContext(Dispatchers.IO) { app.db.sendAgain(tiles.filter { it.assetId == null }.map { it.localId }) }
+            Backup.soon(app)
+            busy = false
+            app.say(Say(app.resources.getQuantityString(R.plurals.did_send_again, tiles.size, tiles.size)))
+            done()
         }
     }
 

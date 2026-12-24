@@ -8,10 +8,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -34,6 +36,10 @@ import app.pixelroll.engine.Asset
 import app.pixelroll.engine.Chosen
 import app.pixelroll.engine.Copies
 import app.pixelroll.engine.Held
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -141,5 +147,54 @@ class PagesTest {
         page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("Only on this phone", substring = true)).fetchSemanticsNodes().isEmpty() }
         page.waitForIdle()
         there("1 selected")
+    }
+
+    @Test fun `what was deleted from the library is told of on Backup, and goes again when somebody picks it`() {
+        app.prefs.folders = setOf("Camera")
+        app.prefs.backup = true
+        val l = Local(1, false, "Camera", "Camera", "1.jpg", "image/jpeg", 7, 1000, 1000, 0, 1, 1)
+        app.db.seen(listOf(l), all = false)
+        app.db.hashed(l, "sum")
+        app.db.sent(l, Asset("ast_1", "lib_1", "usr_1", "image", "image/jpeg", 7, takenAt = "2026-12-24T00:00:00Z", replicaState = "ok", copies = Copies(1, 1)))
+        app.db.drop("ast_1")
+        app.db.tell()
+        var at by mutableStateOf("backup")
+        page.setContent { if (at == "out") OutPage(app, { }) { } else BackupPage(app, { }) { at = it } }
+        there("1 only on this phone")
+        page.onNodeWithText("1 only on this phone").performClick()
+        there("Deleted from your library")
+        page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("Photo", substring = true)).fetchSemanticsNodes().size == 1 }
+        page.onNode(hasContentDescription("Photo", substring = true)).performSemanticsAction(SemanticsActions.OnLongClick)
+        there("1 selected")
+        page.onNodeWithText("Back up again").performClick()
+        there("Nothing here")
+        assertEquals(1, app.db.counts(app.prefs.folders).onlyHere)
+    }
+
+    @Test fun `another phone is ended after a question, and this one is not offered`() {
+        val ended = mutableListOf<String>()
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.url.encodedPath
+                    if (request.method == "DELETE") { ended += path.substringAfterLast('/'); return MockResponse(body = """{"data":{}}""") }
+                    if (path.endsWith("/deletion")) return MockResponse(404, body = """{"error":{"code":"not_found","message":"none"}}""")
+                    val all = listOf("dev_1" to "This Pixel", "dev_2" to "Old phone").filter { it.first !in ended }
+                    return MockResponse(body = """{"data":[${all.joinToString(",") { (id, name) -> """{"id":"$id","name":"$name","kind":"android","current":${id == "dev_1"},"createdAt":"2026-12-01T00:00:00Z","lastUsedAt":"2026-12-20T00:00:00Z"}""" }}]}""")
+                }
+            }
+            server.start()
+            app.prefs.server = server.url("/").toString()
+            page.setContent { AccountPage(app) { } }
+            there("Old phone")
+            there("This phone")
+            page.onAllNodes(hasText("Delete account")).assertCountEquals(0)
+            page.onNode(hasContentDescription("Sign out Old phone")).performClick()
+            assertEquals("asked first", emptyList<String>(), ended)
+            there("Sign out Old phone?")
+            page.onNode(hasText("Sign out") and hasClickAction() and !hasContentDescription("Sign out Old phone")).performClick()
+            page.waitUntil(10_000) { page.onAllNodes(hasText("Old phone")).fetchSemanticsNodes().isEmpty() }
+            assertEquals(listOf("dev_2"), ended)
+        }
     }
 }

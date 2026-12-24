@@ -32,7 +32,7 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
     override val workManagerConfiguration get() = Configuration.Builder().setJobSchedulerJobIdRange(1000, 100_000).build()
 
     val prefs by lazy { Prefs(this) }
-    val db by lazy { Db(this) }
+    val db by lazy { Db(this) { prefs.library } }
     val http by lazy { httpClient() }
     /** For what somebody started and does not wait for. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

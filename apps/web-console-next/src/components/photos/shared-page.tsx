@@ -146,7 +146,7 @@ function Password({ wrong, onTry }: { wrong: string | null; onTry: (password: st
 
 /** A shared photo in the shape the grid takes; what a link does not say is left out of what is shown. */
 const asPhoto = (a: SharedAsset, i: number): PhotoAsset & { shared: SharedAsset; n: number } => ({
-  id: a.id, libraryId: "", ownerId: "", kind: a.kind, mime: a.mime ?? "", sizeBytes: a.sizeBytes ?? 0, originalName: a.name ?? null, takenAt: a.takenAt ?? "1970-01-01T00:00:00.000Z",
+  id: a.id, libraryId: "", ownerId: "", kind: a.kind, mime: a.mime ?? "", sizeBytes: a.sizeBytes ?? 0, checksum: "", originalName: a.name ?? null, takenAt: a.takenAt ?? "1970-01-01T00:00:00.000Z",
   width: a.width, height: a.height, durationMs: a.durationMs, favourite: false, archived: false, visibility: "timeline", trashedAt: null, replicaState: "ok" as PhotoAsset["replicaState"],
   copies: { verified: 1, wanted: 1 }, createdAt: "", thumbnail: a.thumbnail, playback: a.playback, motion: a.motion, stack: null, shared: a, n: i,
 });
