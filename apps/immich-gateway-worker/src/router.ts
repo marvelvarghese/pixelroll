@@ -1,6 +1,6 @@
 import { requireMember } from "./access.js";
 import type { Env } from "./env.js";
-import { memberEnded } from "./member-ended.js";
+import { memberEnded, workspaceEnded } from "./member-ended.js";
 import { errorResponse, requestIdOf, successResponse } from "./http.js";
 import { handleServer, handleServers, handleSessions, SERVER_RE, SERVERS_RE, SESSIONS_RE, type Asker } from "./servers.js";
 import { CUSTOM_HOSTNAME_RE, handleCustomHostname } from "./hostnames.js";
@@ -54,9 +54,9 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (url.pathname.startsWith("/api/") || SHARE_PAGE_RE.test(url.pathname) || url.pathname === "/.well-known/immich") return handleHost(request, env, url);
     return errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);
   }
-  // From membership-worker, over its binding: nobody is acting here.
+  // From membership-worker and identity-worker, over their bindings: nobody is acting here.
   if (url.pathname.startsWith("/v1/internal/")) {
-    return (await memberEnded(request, env, url.pathname, requestId)) ?? errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);
+    return (await memberEnded(request, env, url.pathname, requestId)) ?? (await workspaceEnded(request, env, url.pathname, requestId)) ?? errorResponse("not_found", `Route not found: ${url.pathname}`, 404, requestId);
   }
   const actorId = request.headers.get("x-actor-subject-id");
   if (!actorId) return errorResponse("unauthenticated", "Missing actor", 401, requestId);

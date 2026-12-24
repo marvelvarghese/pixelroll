@@ -34,4 +34,15 @@ export interface Env {
   /** Apps that may sign in through a provider, each with the one address it is returned to:
    *  `android=app.example:/signin`, comma-separated. Unset: none. */
   OAUTH_APP_CLIENTS?: string;
+
+  // --- Deleting an account (PXN-2) ---
+  PHOTOS_WORKER?: Fetcher;
+  IMMICH_GATEWAY_WORKER?: Fetcher;
+  BILLING_WORKER?: Fetcher;
+  /** "on": people can delete their account. Anything else: there is no such route, and nothing is erased. */
+  ACCOUNT_DELETION?: string;
+  /** Days before anything is erased. Unset: 0. */
+  ACCOUNT_DELETION_UNDO_DAYS?: string;
+  /** Days that sign-ins of deleted people are kept, without who or from where. Unset: 90. */
+  ACCOUNT_DELETION_KEEP_EVENTS_DAYS?: string;
 }

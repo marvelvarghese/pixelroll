@@ -15,6 +15,7 @@ import { handleCancelSubscription } from "./handlers/cancel-subscription.js";
 import { handleChangePlan } from "./handlers/change-plan.js";
 import { handleListPaymentMethods } from "./handlers/list-payment-methods.js";
 import { handleReconcile } from "./handlers/reconcile.js";
+import { ENDED_RE, handleAccountDeleted } from "./handlers/account-deleted.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import { generateRequestId, parseOrgPublicId } from "./ids.js";
 
@@ -187,6 +188,12 @@ export async function route(request: Request, env: Env): Promise<Response> {
         return errorResponse("unauthorized", "Unauthorized", 403, requestId);
       }
       return handleFanOutPlan(request, env, requestId);
+    }
+
+    const ended = ENDED_RE.exec(url.pathname);
+    if (ended) {
+      if (request.headers.get(INTERNAL_CALLER_HEADER) !== "identity-worker") return errorResponse("unauthorized", "Unauthorized", 403, requestId);
+      return handleAccountDeleted(request, env, requestId, parseOrgPublicId(ended[1]!));
     }
 
     const matched = matchRoute(url.pathname);

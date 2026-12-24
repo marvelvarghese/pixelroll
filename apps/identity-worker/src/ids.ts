@@ -50,6 +50,10 @@ export function userPublicId(uuid: string): string {
   return `usr_${uuidToHex(uuid)}`;
 }
 
+export function orgPublicId(uuid: string): string {
+  return `org_${uuidToHex(uuid)}`;
+}
+
 export function sessionPublicId(uuid: string): string {
   return `ses_${uuidToHex(uuid)}`;
 }

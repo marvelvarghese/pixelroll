@@ -52,6 +52,7 @@ function recordingRegistry(rec: Recorder, opts: { resolveFail?: "not_configured"
     },
     getCustomerByExternalId: async () => null,
     hasActiveSubscription: async () => opts.hasActiveSub ?? false,
+    endSubscriptions: async () => 0,
     cancelSubscription: async (input) => {
       rec.cancel.push(input);
       if (opts.throwOn === "cancel") throw new Error("provider down");

@@ -1,9 +1,14 @@
 import type { Env } from "../env.js";
-import { createD1Adapter } from "@saas/db/d1";
+import { createD1Adapter, createSqlExecutor } from "@saas/db/d1";
+import { stuckDeletions } from "@saas/db/erasure";
+import { deletionOn } from "../services/deletion.js";
 
 export async function handleHealth(env: Env, requestId: string): Promise<Response> {
   const dbCheck = await checkDatabase(env);
   const debugDelivery = env.DEBUG_DELIVERY === "true";
+
+  // Deletions that somebody has to look at. Nobody else would hear of them.
+  const stuck = deletionOn(env) && dbCheck.reachable && env.PLATFORM_DB ? await stuckDeletions(createSqlExecutor(env.PLATFORM_DB)).catch(() => null) : 0;
 
   const status = !dbCheck.configured ? "ok" : dbCheck.reachable ? "ok" : "degraded";
   const code = status === "ok" ? 200 : 503;
@@ -18,6 +23,7 @@ export async function handleHealth(env: Env, requestId: string): Promise<Respons
         checks: {
           database: dbCheck,
           debugDelivery: { enabled: debugDelivery },
+          deletions: { on: deletionOn(env), stuck },
         },
       },
       meta: { requestId, cursor: null },

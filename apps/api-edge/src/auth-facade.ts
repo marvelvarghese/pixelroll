@@ -5,8 +5,10 @@ import { cacheApiStore, bearerToken } from "./actor-cache";
 
 const LOGOUT_PATH = "/v1/auth/logout";
 
-/** Where a sign-in code is asked for and tried: these are counted by address, and tightly. */
-const LOGIN_ROUTES: ReadonlySet<string> = new Set(["/v1/auth/login/start", "/v1/auth/login/complete"]);
+/** Where a code is asked for and tried: these are counted by address, and tightly. */
+const LOGIN_ROUTES: ReadonlySet<string> = new Set(["/v1/auth/login/start", "/v1/auth/login/complete", "/v1/auth/account/deletion:code"]);
+
+const DELETION_PATH = "/v1/auth/account/deletion";
 
 const AUTH_ROUTES: Record<string, string> = {
   "/v1/auth/login/start": "POST",
@@ -19,10 +21,12 @@ const AUTH_ROUTES: Record<string, string> = {
   "/v1/auth/devices": "GET",
   "/v1/auth/devices:renew": "POST",
   "/v1/auth/app:exchange": "POST",
+  "/v1/auth/account/deletion:code": "POST",
 };
 
 const AUTH_MULTI_METHOD_ROUTES: Record<string, Set<string>> = {
   "/v1/auth/profile": new Set(["GET", "PATCH"]),
+  [DELETION_PATH]: new Set(["GET", "POST"]),
 };
 
 // OAuth sign-in routes (all GET). `start` and `callback` are browser-redirect
@@ -81,7 +85,7 @@ export async function handleAuthRoute(
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
-  return replayOrExecute(request, requestId, env, LOGIN_ROUTES.has(pathname) ? "auth" : "account", async () => {
+  return replayOrExecute(request, requestId, env, LOGIN_ROUTES.has(pathname) || (pathname === DELETION_PATH && request.method === "POST") ? "auth" : "account", async () => {
     if (!env.IDENTITY_WORKER) {
       return errorResponse(
         "internal_error",
@@ -120,7 +124,7 @@ export async function handleAuthRoute(
       const downstream = await env.IDENTITY_WORKER.fetch(target.toString(), init);
       // On a successful logout, evict the cached actor so the (now-revoked)
       // session can't be served from the edge cache for the rest of its TTL.
-      if (pathname === LOGOUT_PATH && downstream.ok) {
+      if ((pathname === LOGOUT_PATH || (pathname === DELETION_PATH && request.method === "POST")) && downstream.ok) {
         const token = bearerToken(request.headers.get("authorization"));
         if (token) await cacheApiStore().evict(token);
       }

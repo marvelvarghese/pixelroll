@@ -216,6 +216,12 @@ export interface BillingProvider {
    */
   cancelSubscription(input: CancelSubscriptionInput): Promise<CancelSubscriptionResult>;
   /**
+   * Ends every subscription the org still has, at once, and answers how many
+   * those were. Throws when the provider does not say so clearly: this is asked
+   * for an account that is deleted, and nobody would be there to see a charge.
+   */
+  endSubscriptions(externalId: string): Promise<number>;
+  /**
    * Change the org's subscription to a different product (plan). Proration is
    * handled provider-side; the authoritative re-materialization arrives via the
    * webhook. Done natively so plan changes need no hosted-portal redirect.

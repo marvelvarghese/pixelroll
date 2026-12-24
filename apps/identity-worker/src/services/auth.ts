@@ -48,7 +48,7 @@ export interface CompleteLoginResult {
 }
 
 export interface CompleteLoginError {
-  error: "not_found" | "precondition_failed" | "internal_error";
+  error: "not_found" | "precondition_failed" | "account_closed" | "internal_error";
   message: string;
 }
 
@@ -72,7 +72,7 @@ export interface LoginWithOAuthResult {
 }
 
 export interface LoginWithOAuthError {
-  error: "email_required" | "email_unverified" | "internal_error";
+  error: "email_required" | "email_unverified" | "account_closed" | "internal_error";
   message: string;
 }
 
@@ -127,6 +127,11 @@ export interface OpenedSession {
   token: string;
   expiresAt: Date;
 }
+
+/** Until everything in it is gone the address is not free. */
+const CLOSED = "This account is being deleted. When that is done, you can make a new one.";
+/** A code for one thing is no code for the other: what it is for is in what is kept of it. */
+const deletionHash = (code: string) => hashSha256(`account.deletion:${code}`);
 
 const CHALLENGE_TTL_MS = 10 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -280,6 +285,29 @@ export function createAuthService(deps: AuthServiceDeps) {
       };
     },
 
+    /** A code that proves, for deleting the account and nothing else, that this is the person whose address it is. */
+    async startDeletion(userId: string): Promise<StartLoginResult | StartLoginError> {
+      const user = await repo.getUserById(userId);
+      if (!user.ok || user.value.status !== "active") return { error: "internal_error", message: "Failed to resolve user" };
+      const code = generateCode();
+      const [id, at] = [generateChallengeId(), now()];
+      const expiresAt = new Date(at.getTime() + CHALLENGE_TTL_MS);
+      const made = await repo.createLoginChallenge({ id, userId, method: "email_code", codeHash: await deletionHash(code), expiresAt, createdAt: at });
+      if (!made.ok) return { error: "internal_error", message: "Failed to create the code" };
+      await repo.recordSecurityEvent({ ...eventBase(), eventType: "account.deletion.code", outcome: "success", userId, challengeId: id, metadata: {} });
+      return { challengeId: challengePublicId(id), expiresAt, emailHint: emailHint(user.value.email), rawCode: code };
+    },
+
+    /** Uses that code up. Tries are counted with those of signing in. */
+    async proveDeletion(userId: string, challengeId: string, code: string): Promise<boolean> {
+      const id = parseChallengePublicId(challengeId);
+      const mine = id ? await repo.getLoginChallengeById(id) : null;
+      if (!id || !mine?.ok || mine.value.userId !== userId) return false;
+      const used = await repo.consumeLoginChallenge(id, await deletionHash(code), now());
+      if (!used.ok) await repo.recordSecurityEvent({ ...eventBase(), eventType: "account.deletion.failed", outcome: "wrong_code", userId, challengeId: id, metadata: {} });
+      return used.ok;
+    },
+
     async completeLogin<T extends object = OpenedSession>(challengeId: string, code: string, open: Open<T> = openSession as unknown as Open<T>): Promise<(T & Pick<CompleteLoginResult, "user">) | CompleteLoginError> {
       const challengeUuid = parseChallengePublicId(challengeId);
       if (!challengeUuid) {
@@ -328,6 +356,7 @@ export function createAuthService(deps: AuthServiceDeps) {
       }
 
       const user = userResult.value;
+      if (user.status === "deleted") return { error: "account_closed", message: CLOSED };
       if (user.status !== "active") return { error: "precondition_failed", message: "This account is closed" };
       const opened = await open(user, { method: "email_code", identityId: null, challengeId: challengeUuid });
       if (!opened) return { error: "internal_error", message: "Failed to create session" };
@@ -423,6 +452,7 @@ export function createAuthService(deps: AuthServiceDeps) {
       }
 
       const user = userResult.value;
+      if (user.status === "deleted") return { error: "account_closed", message: CLOSED };
       if (user.status !== "active") return { error: "internal_error", message: "This account is closed" };
 
       // 3. A session, or what the caller asked for in its place.

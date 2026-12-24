@@ -38,7 +38,7 @@ async function clear(db: SqlExecutor, table: string, where: string, params: unkn
   while ((await db.execute(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${where} LIMIT ${PIECE}) RETURNING 1 AS one`, params)).rowCount === PIECE);
 }
 
-/** `orgId`: as the database has it, without "org_". The workspace's own row goes last, so that a run cut off is found. */
+/** `orgId`: as the database has it, without "org_". The workspace's own row goes last, so that a run cut off is found, and with it the note that it is done. */
 export async function eraseWorkspace(db: SqlExecutor, orgId: string): Promise<void> {
   for (const t of OF_CONNECTIONS) await clear(db, t, "connection_id IN (SELECT id FROM integrations_connections WHERE org_id = $1)", [orgId]);
   for (const t of WORKSPACE_TABLES) await clear(db, t, "org_id = $1", [orgId]);
@@ -46,7 +46,11 @@ export async function eraseWorkspace(db: SqlExecutor, orgId: string): Promise<vo
   await db.execute("UPDATE billing_invoices SET metadata = NULL WHERE org_id = $1", [orgId]);
   // Support's own record that something was done stays; to whom does not.
   await db.execute(`UPDATE support_support_action_records SET target_org_id = '${DELETED}', reason = '${DELETED}', metadata = '{}' WHERE target_org_id = $1`, [orgId]);
-  await db.execute("DELETE FROM membership_organizations WHERE id = $1", [orgId]);
+  // Together: without its row nobody is told any more that it may be taken apart.
+  await executeBatch(db, [
+    { text: "UPDATE identity_deletion_workspaces SET done_at = $2 WHERE org_id = $1 AND ends = 1 AND done_at IS NULL", params: [orgId, new Date().toISOString()] },
+    { text: "DELETE FROM membership_organizations WHERE id = $1", params: [orgId] },
+  ]);
 }
 
 /** Where a person is only named as the one who did it. */

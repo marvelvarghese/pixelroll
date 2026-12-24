@@ -140,7 +140,7 @@ export async function handleOAuthCallback(
 
     if ("error" in result) {
       const reason =
-        result.error === "email_required" || result.error === "email_unverified"
+        result.error === "email_required" || result.error === "email_unverified" || result.error === "account_closed"
           ? result.error
           : "server_error";
       return redirectToConsole(state.r, `error=${reason}`);
