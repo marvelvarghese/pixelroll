@@ -104,7 +104,7 @@ export default function AccountSecurityPage() {
                 <div className="min-w-0">
                   <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                     {r.what}
-                    {r.outcome !== "success" && r.eventType !== "login.complete.failed" && <Badge variant={r.badge.variant}>{r.badge.label}</Badge>}
+                    {r.outcome !== "success" && !["login.complete.failed", "device.ended"].includes(r.eventType) && <Badge variant={r.badge.variant}>{r.badge.label}</Badge>}
                   </p>
                   <p className="break-words text-sm text-muted-foreground" title={r.userAgent}>
                     {deviceLabel(r.userAgent === "—" ? null : r.userAgent)}, from {r.ip === "—" ? "an unknown address" : r.ip}
