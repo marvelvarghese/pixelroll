@@ -262,7 +262,7 @@ try {
     fling(40);
     const g = sh(`dumpsys gfxinfo ${APP}`);
     const num = (re) => Number(re.exec(g)?.[1]);
-    Object.assign(out.wall, { frames: num(/Total frames rendered: (\d+)/), jankyPercent: num(/Janky frames: \d+ \(([\d.]+)%\)/), p50ms: num(/50th percentile: (\d+)ms/), p90ms: num(/90th percentile: (\d+)ms/), p99ms: num(/99th percentile: (\d+)ms/), memoryMb: Math.round(Number(/TOTAL PSS:\s+(\d+)/.exec(sh(`dumpsys meminfo ${APP}`))?.[1]) / 1024) });
+    Object.assign(out.wall, { frames: num(/Total frames rendered: (\d+)/), jankyPercent: num(/Janky frames: \d+ \(([\d.]+)%\)/), p50ms: num(/50th percentile: (\d+)ms/), p90ms: num(/90th percentile: (\d+)ms/), p99ms: num(/99th percentile: (\d+)ms/), gpuP50ms: num(/50th gpu percentile: (\d+)ms/), gpuP90ms: num(/90th gpu percentile: (\d+)ms/), slowUi: num(/Number Slow UI thread: (\d+)/), slowDraw: num(/Number Slow issue draw commands: (\d+)/), memoryMb: Math.round(Number(/TOTAL PSS:\s+(\d+)/.exec(sh(`dumpsys meminfo ${APP}`))?.[1]) / 1024) });
     say("wall:", JSON.stringify(out.wall));
     s.c.kill();
   }
@@ -362,6 +362,9 @@ try {
   console.log(JSON.stringify({ device: sh("getprop ro.build.version.release") + " " + sh("getprop ro.product.cpu.abi"), ...out }));
 } catch (e) {
   console.error(e);
+  // Before anything else is asked of the phone: what it shows.
+  console.error("on the screen:", [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => attr(n, "text") || attr(n, "content-desc")).filter(Boolean).join(" | "));
+  await shot("failed").catch(() => {});
   console.error(stands());
   console.error(quiet(() => adb("logcat", "-d", "-t", "200", "AndroidRuntime:E", "WM-WorkerWrapper:*", "*:S")));
   process.exitCode = 1;
