@@ -55,7 +55,7 @@ export interface Stand {
 /** null: it could not be read, which is never taken for safe. */
 export function standOf(h: Pick<StorageHealth, "replicas" | "repairs"> | null, connections: StorageConnection[] | null, policies: StoragePolicy[] | null): Stand {
   const used = connections?.filter((c) => c.state !== "removed");
-  if (used?.length === 0) return { text: "No storage yet", tone: "warn" };
+  if (used?.length === 0) return { text: "No storage", tone: "warn" };
   if (!h?.replicas || !used) return { text: "Could not be checked", tone: "quiet" };
   const safety = safetyOf(h as StorageHealth, used);
   if (safety.lost > 0 || safety.lastCopy > 0) return { text: "Storage needs you", tone: "bad" };
