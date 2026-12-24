@@ -8,7 +8,15 @@ on:
   pull_request:
     paths:
       - "apps/android/**"
+      # What the app reads: another answer there is a fault here.
+      - "apps/photos-worker/src/albums.ts"
+      - "apps/photos-worker/src/assets.ts"
+      - "apps/photos-worker/src/device-feed.ts"
+      - "apps/photos-worker/src/feed.ts"
+      - "apps/photos-worker/src/search.ts"
+      - "apps/photos-worker/src/trash.ts"
       - "apps/photos-worker/src/upload*.ts"
+      - "apps/identity-worker/src/handlers/devices.ts"
       - "packages/contracts/src/photos.ts"
       - "tests/photos-worker/src/live/**"
       - ".github/workflows/android.yml"
@@ -50,6 +58,11 @@ jobs:
         run: node --test scripts/check.test.mjs
       - name: Unit tests, lint, debug APK and an unsigned release
         run: ./gradlew :engine:test :app:testDebugUnitTest :app:lintRelease :app:assembleDebug --console=plain
+      - name: The app's own code against the real Workers (scripts/live.mjs)
+        run: |
+          corepack enable
+          (cd ../.. && pnpm install --frozen-lockfile)
+          node scripts/live.mjs
       # Its server is none: this build is for the checks below, and nobody gets it.
       - name: An unsigned release, and that it cannot be built without naming its server
         run: |
