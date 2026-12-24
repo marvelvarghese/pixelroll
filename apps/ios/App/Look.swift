@@ -37,7 +37,7 @@ extension Color {
 enum Mona {
     static func font(_ size: CGFloat, _ weight: CGFloat = 400, _ width: CGFloat = 100) -> UIFont {
         let axes: [NSNumber: NSNumber] = [0x7767_6874: weight as NSNumber, 0x7764_7468: width as NSNumber] // wght, wdth
-        let d = UIFontDescriptor(fontAttributes: [.family: "Mona Sans", UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): axes])
+        let d = UIFontDescriptor(fontAttributes: [.name: "MonaSans-ExtraLight", UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): axes])
         return UIFont(descriptor: d, size: size)
     }
     /** For UIKit, at the size the person set. */

@@ -1,0 +1,391 @@
+import XCTest
+
+/**
+ * What a person does, on a simulator with the library that scripts/library.swift
+ * draws. Every step leaves a picture (scripts/simulator.sh collects them).
+ */
+class Flow: XCTestCase {
+    let app = XCUIApplication()
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    private var n = 0
+    var prefix: String { String(name.split(separator: " ").last!.dropLast().drop { $0 != "_" }.dropFirst()) }
+
+    override func setUp() { continueAfterFailure = false }
+    override func tearDown() { if (testRun?.failureCount ?? 0) > 0 { shot("failed") }; XCUIDevice.shared.appearance = .light }
+
+    func start(_ args: [String] = [], dark: Bool = false) {
+        XCUIDevice.shared.appearance = dark ? .dark : .light
+        app.launchArguments = ["-fresh"] + args
+        app.launch()
+        if app.buttons["first.show"].waitForExistence(timeout: 4) { app.buttons["first.show"].tap(); allow() }
+        XCTAssertTrue(photo.waitForExistence(timeout: 30), "no photo came")
+    }
+    /** The phone's own question for the library. */
+    func allow() {
+        for b in ["Allow Full Access", "Allow Access to All Photos"] where springboard.buttons[b].waitForExistence(timeout: 6) { springboard.buttons[b].tap(); return }
+        XCTFail("the phone did not ask: \(springboard.debugDescription.prefix(3000))")
+    }
+    /** Apple's question before something is deleted or edited. */
+    func confirm(_ words: [String]) {
+        let until = Date().addingTimeInterval(12)
+        while Date() < until {
+            for w in words { for a in [springboard, app] { let b = a.buttons[w].firstMatch; if b.exists && b.isHittable { shot("question"); b.tap(); return } } }
+            usleep(300_000)
+        }
+        shot("no-question")
+        XCTFail("Apple did not ask")
+    }
+    var photo: XCUIElement { photos.firstMatch }
+    var photos: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "photo") }
+    /** One in the middle of the screen, away from the bars. */
+    func middle(_ dx: CGFloat = 0.5, _ dy: CGFloat = 0.5) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy)) }
+    func any(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+    func wait(_ e: XCUIElement, _ s: Double = 6, _ what: String = "") { XCTAssertTrue(e.waitForExistence(timeout: s), "missing: \(what) \(e)") }
+    func gone(_ e: XCUIElement, _ s: Double = 6) { XCTAssertTrue(e.waitForNonExistence(timeout: s), "still there: \(e)") }
+    func calm(_ s: Double = 0.8) { usleep(UInt32(s * 1e6)) }
+
+    func shot(_ what: String) {
+        n += 1
+        let png = XCUIScreen.main.screenshot().pngRepresentation, dir = ProcessInfo.processInfo.environment["SHOTS"] ?? "/tmp/shots"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? png.write(to: URL(fileURLWithPath: "\(dir)/\(prefix)-\(String(format: "%02d", n))-\(what).png"))
+    }
+}
+
+final class Photos: Flow {
+    func test01_open() {
+        app.resetAuthorizationStatus(for: .photos)
+        app.launchArguments = ["-fresh"]
+        app.launch()
+        wait(app.buttons["first.show"])
+        calm(1.5)
+        shot("first")
+        app.buttons["first.show"].tap()
+        _ = springboard.alerts.firstMatch.waitForExistence(timeout: 6)
+        shot("asks")
+        allow()
+        wait(photo, 30)
+        calm(3)
+        shot("wall")
+    }
+
+    func test02_wall() {
+        start()
+        calm(2)
+        shot("three")
+        app.pinch(withScale: 2.6, velocity: 2.5); calm()
+        shot("larger")
+        app.pinch(withScale: 0.35, velocity: -2.5); calm()
+        shot("three-again")
+        app.pinch(withScale: 0.45, velocity: -2.5); calm()
+        shot("smaller")
+        app.pinch(withScale: 0.4, velocity: -2.5); calm()
+        shot("smallest")
+        app.buttons["view"].tap(); calm()
+        shot("menu")
+        app.buttons["Sections by date"].tap(); calm(1.2)
+        shot("years")
+        for size in ["months", "days", "one"] { app.buttons["view"].tap(); calm(0.4); app.buttons["Larger"].tap(); calm(1); shot(size) }
+        app.buttons["view"].tap(); calm(0.4); app.buttons["Smaller"].tap(); calm(1)
+        app.swipeDown(velocity: .fast); calm(0.3)
+        shot("scrolled")
+        let handle = any("years")
+        if handle.exists && handle.isHittable {
+            let h = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+            h.press(forDuration: 0.1, thenDragTo: h.withOffset(CGVector(dx: 0, dy: -320)), withVelocity: .slow, thenHoldForDuration: 0.1)
+            shot("through-the-years")
+        }
+        app.buttons["view"].tap(); calm(0.4); app.buttons["Sections by date"].tap(); calm(1)
+        app.buttons["view"].tap(); calm(0.4); app.buttons["Favourites"].tap(); calm(1)
+        shot("no-favourites")
+        app.buttons["view"].tap(); calm(0.4); app.buttons["Videos"].tap(); calm(1)
+        shot("videos")
+        XCTAssertEqual(photos.count, 3)
+    }
+
+    func test03_viewer() {
+        start()
+        calm(2)
+        middle(0.5, 0.45).tap(); wait(app.buttons["viewer.back"]); calm(1)
+        shot("photo")
+        let date = app.buttons["viewer.date"].label
+        middle().doubleTap(); calm()
+        shot("zoomed")
+        middle().doubleTap(); calm()
+        app.swipeLeft(); calm(1)
+        XCTAssertNotEqual(app.buttons["viewer.date"].label + "\(any("strip").value ?? "")", date)
+        shot("next")
+        app.pinch(withScale: 3, velocity: 3); calm()
+        shot("pinched")
+        app.pinch(withScale: 0.3, velocity: -3); calm(1)
+        if !app.buttons["viewer.back"].exists { middle(0.5, 0.45).tap(); wait(app.buttons["viewer.back"]) }
+        middle(0.5, 0.6).press(forDuration: 0.02, thenDragTo: middle(0.5, 0.25)); calm(1)
+        wait(any("details.date"))
+        shot("details")
+        middle(0.5, 0.2).press(forDuration: 0.02, thenDragTo: middle(0.5, 0.75)); calm(1)
+        app.buttons["viewer.heart"].tap(); calm()
+        shot("favourite")
+        XCTAssertEqual(app.buttons["viewer.heart"].label, "Take out of favourites")
+        middle().tap(); calm()
+        shot("bare")
+        middle().tap(); calm()
+        let strip = any("strip"), at = strip.value as? String
+        strip.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).press(forDuration: 0.05, thenDragTo: strip.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.2); calm()
+        XCTAssertNotEqual(strip.value as? String, at, "the strip changes the photo")
+        shot("strip")
+        // Not far enough: it comes back. Farther: it lands in its tile.
+        middle(0.5, 0.4).press(forDuration: 0.02, thenDragTo: middle(0.52, 0.47), withVelocity: .slow, thenHoldForDuration: 0.3); calm()
+        XCTAssertTrue(app.buttons["viewer.back"].exists)
+        middle(0.5, 0.4).press(forDuration: 0.02, thenDragTo: middle(0.55, 0.75)); calm(1)
+        gone(app.buttons["viewer.back"])
+        shot("back-on-the-wall")
+        // Past the largest size the wall goes on into the photo.
+        app.pinch(withScale: 2.6, velocity: 2.5); calm()
+        app.pinch(withScale: 2.6, velocity: 2.5); calm(1)
+        wait(any("viewer.back").exists ? any("viewer.back") : any("page"))
+        shot("pinched-open")
+    }
+
+    func test04_video() {
+        start()
+        app.buttons["view"].tap(); calm(0.4); app.buttons["Videos"].tap(); calm(1)
+        photo.tap(); wait(app.buttons["viewer.back"])
+        calm(1.6)
+        shot("plays")
+        middle().tap(); calm()
+        shot("stopped")
+        wait(app.buttons["viewer.play"])
+        app.buttons["viewer.back"].tap(); calm(1)
+        gone(app.buttons["viewer.back"])
+    }
+
+    func test05_picking() {
+        start()
+        calm(2)
+        middle(0.17, 0.4).press(forDuration: 0.7, thenDragTo: middle(0.83, 0.55), withVelocity: .slow, thenHoldForDuration: 0.2); calm()
+        wait(any("which"))
+        shot("drawn")
+        let many = Int(any("which").label.filter(\.isNumber)) ?? 0
+        XCTAssertGreaterThan(many, 3, any("which").label)
+        any("which").tap(); calm()
+        shot("which")
+        app.buttons["Nothing"].tap(); calm()
+        middle(0.5, 0.5).tap(); calm(0.4)
+        any("which").tap(); calm(0.4)
+        app.buttons["The whole day"].tap(); calm()
+        shot("whole-day")
+        middle(0.5, 0.35).press(forDuration: 0.6); calm()
+        app.buttons["pick.share"].tap(); calm(1)
+        shot("share")
+        wait(app.buttons["share.apps"])
+        app.buttons["share.apps"].tap(); calm(3)
+        shot("apps")
+        if app.otherElements["ActivityListView"].exists { app.swipeDown(velocity: .fast); calm() }
+        app.terminate()
+
+        start()
+        calm(1)
+        app.buttons["select"].tap(); calm(0.5)
+        for x in [0.17, 0.5] { middle(x, 0.45).tap() }
+        calm(0.4)
+        app.buttons["pick.add"].tap(); calm(1)
+        shot("add")
+        app.buttons["add.new"].tap()
+        let name = app.textFields["add.name"]
+        wait(name); name.tap(); name.typeText("Harbour weekend\n"); calm(1.5)
+        shot("added")
+        app.tabBars.buttons["Albums"].tap(); calm(1.5)
+        wait(any("album"))
+        shot("in-albums")
+    }
+
+    func test06_archive() {
+        start()
+        calm(1)
+        app.buttons["select"].tap(); calm(0.4)
+        middle(0.17, 0.5).tap(); middle(0.5, 0.5).tap(); calm(0.4)
+        app.buttons["pick.more"].tap(); calm()
+        shot("more")
+        app.buttons["Archive"].tap(); calm(0.7)
+        shot("undo")
+        wait(app.buttons["undo"])
+        app.buttons["undo"].tap(); calm(0.6)
+        shot("undone")
+    }
+
+    func test07_delete() {
+        start()
+        calm(1)
+        app.buttons["select"].tap(); calm(0.4)
+        middle(0.17, 0.5).tap(); middle(0.5, 0.5).tap(); calm(0.4)
+        app.buttons["pick.delete"].tap()
+        confirm(["Delete", "Delete Photos", "Delete 2 Photos"]); calm(0.5)
+        shot("closed-up")
+        wait(any("select"))
+    }
+}
+
+final class Rest: Flow {
+    func test11_albums() {
+        start()
+        middle(0.5, 0.45).tap(); wait(app.buttons["viewer.heart"]); calm(1)
+        if app.buttons["viewer.heart"].label == "Favourite" { app.buttons["viewer.heart"].tap() }
+        app.buttons["viewer.back"].tap(); calm(1)
+        app.tabBars.buttons["Albums"].tap(); calm(1.5)
+        shot("albums")
+        wait(app.buttons["memory"])
+        app.buttons["memory"].tap(); calm(1.6)
+        shot("on-this-day")
+        middle(0.8, 0.5).tap(); calm(1)
+        shot("next-year")
+        app.buttons["Close"].tap(); calm(1)
+        any("shelf.Favourites").tap(); calm(1.5)
+        shot("favourites")
+        wait(photo)
+        app.navigationBars.buttons.firstMatch.tap(); calm(1.2)
+        app.swipeUp(); calm()
+        shot("albums-end")
+        app.buttons["tidy"].tap(); calm(1.2)
+        shot("tidy")
+        let left = any("tidy.left").label
+        middle(0.3, 0.5).press(forDuration: 0.05, thenDragTo: middle(0.62, 0.5), withVelocity: .slow, thenHoldForDuration: 0.1); calm()
+        XCTAssertNotEqual(any("tidy.left").label, left)
+        app.buttons["tidy.delete"].tap(); calm()
+        shot("tidied")
+    }
+
+    func test12_search() {
+        start()
+        calm(3)
+        app.tabBars.buttons["Search"].tap(); calm(1.5)
+        shot("search")
+        let field = app.searchFields.firstMatch
+        if !app.keyboards.firstMatch.exists { field.tap(); calm() }
+        field.typeText("paris"); calm(1.2)
+        wait(any("found"))
+        shot("paris")
+        field.typeText("xyz"); calm()
+        XCTAssertTrue(app.staticTexts["No photos found"].exists)
+        shot("nothing")
+    }
+
+    func test13_sharing_and_settings() {
+        start()
+        app.tabBars.buttons["Sharing"].tap(); calm(1)
+        shot("sharing")
+        app.buttons["Sign in"].tap(); calm(1.2)
+        shot("sign-in")
+        app.buttons["Use another server"].tap()
+        let server = app.textFields["https://"]
+        wait(server); server.tap(); calm(0.3)
+        server.press(forDuration: 1); if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
+        server.typeText("https://nobody.invalid")
+        app.textFields["signin.email"].tap(); app.textFields["signin.email"].typeText("somebody@example.com")
+        app.buttons["signin.go"].tap()
+        wait(app.staticTexts["signin.wrong"], 20)
+        XCTAssertEqual(app.staticTexts["signin.wrong"].label, "This needs a connection")
+        XCTAssertEqual(app.textFields["signin.email"].value as? String, "somebody@example.com", "what was typed stays")
+        shot("needs-a-connection")
+        app.navigationBars.buttons.firstMatch.tap(); calm(1)
+        shot("settings")
+        app.buttons["settings.photos"].tap(); calm(1)
+        shot("photos")
+        app.switches["set.sections"].switches.firstMatch.tap(); calm(0.6)
+        app.navigationBars.buttons.firstMatch.tap(); calm(0.8)
+        app.buttons["settings.close"].tap(); calm(1)
+        app.tabBars.buttons["Photos"].tap(); calm(1)
+        wait(any("section"))
+        shot("sections-on")
+        // Holding a day's name picks the day.
+        any("section").press(forDuration: 0.7); calm()
+        wait(any("which"))
+        shot("a-day-picked")
+    }
+
+    func test14_editor() {
+        start()
+        calm(1)
+        middle(0.17, 0.45).tap(); wait(app.buttons["viewer.edit"]); calm(1)
+        app.buttons["viewer.edit"].tap(); wait(app.buttons["editor.done"]); calm(2)
+        shot("edit")
+        let ruler = any("ruler")
+        ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).press(forDuration: 0.05, thenDragTo: ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))); calm()
+        app.buttons["dial.Warmth"].tap(); calm(0.3)
+        ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).press(forDuration: 0.05, thenDragTo: ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))); calm()
+        shot("light")
+        app.buttons["tool.Looks"].tap(); calm(1)
+        app.buttons["look.Late sun"].tap(); calm()
+        shot("looks")
+        app.buttons["tool.Crop"].tap(); calm()
+        app.buttons["crop.Square"].tap(); calm()
+        ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))); calm()
+        shot("crop")
+        app.buttons["editor.done"].tap()
+        confirm(["Modify", "Edit"]); calm(3)
+        shot("saved")
+        wait(app.buttons["viewer.back"])
+        app.buttons["viewer.edit"].tap(); calm(3)
+        shot("again")
+        XCTAssertTrue(app.buttons["Undo all"].exists, "what was done can be changed later")
+    }
+}
+
+/** The main screens in the dark, and with the largest text. */
+final class Looks: Flow {
+    private func round(_ args: [String], dark: Bool) {
+        start(args, dark: dark)
+        calm(2.5)
+        shot("wall")
+        app.buttons["view"].tap(); calm(); shot("menu"); app.buttons["Sections by date"].tap(); calm(1.2); shot("sections")
+        app.buttons["select"].tap(); calm(0.5); middle(0.5, 0.45).tap(); middle(0.17, 0.45).tap(); calm(); shot("picked")
+        app.buttons["pick.share"].tap(); calm(1.2); shot("share"); app.swipeDown(velocity: .fast); calm(1)
+        if any("done").exists { any("done").tap(); calm(1) }
+        middle(0.5, 0.45).tap(); calm(1.2); shot("photo")
+        app.buttons["viewer.info"].tap(); calm(1.2); shot("details")
+        middle(0.5, 0.2).tap(); calm(1); app.buttons["viewer.back"].tap(); calm(1.2)
+        for t in ["Albums", "Sharing", "Search"] { app.tabBars.buttons[t].tap(); calm(1.5); shot(t.lowercased()) }
+        app.terminate()
+        start(args, dark: dark)
+        app.buttons["account"].tap(); calm(1.2); shot("settings")
+        app.buttons["settings.photos"].tap(); calm(1); shot("settings-photos")
+    }
+    func test21_dark() { round([], dark: true) }
+    func test22_largest_text() { round(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], dark: false) }
+
+    /** Apple's own check for people who listen, or need larger things to press. */
+    func test23_audit() throws {
+        start()
+        calm(2)
+        var said = [String]()
+        func check(_ page: String) throws {
+            try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion, .contrast, .textClipped, .trait]) { i in said.append("\(page): \(i.compactDescription) \(i.element?.label ?? "") \(i.element?.identifier ?? "")"); return true }
+        }
+        try check("Photos")
+        middle(0.5, 0.45).tap(); wait(app.buttons["viewer.back"]); calm(1); try check("Photo"); app.buttons["viewer.back"].tap(); calm(1)
+        for t in ["Albums", "Sharing", "Search"] { app.tabBars.buttons[t].tap(); calm(1.2); try check(t) }
+        let dir = ProcessInfo.processInfo.environment["SHOTS"] ?? "/tmp/shots"
+        try said.joined(separator: "\n").write(toFile: dir + "/audit.txt", atomically: true, encoding: .utf8)
+        XCTAssertTrue(said.filter { $0.contains("description") }.isEmpty, said.joined(separator: "\n"))
+    }
+}
+
+/** What can be measured on a simulator, which is not a phone. */
+final class Measures: Flow {
+    func test31_cold_start() {
+        start()
+        app.terminate()
+        app.launchArguments = []
+        let o = XCTMeasureOptions(); o.iterationCount = 5
+        measure(metrics: [XCTApplicationLaunchMetric(waitUntilResponsive: true)], options: o) { app.launch() }
+    }
+    func test32_scroll() {
+        start(["-frames"])
+        calm(3)
+        let o = XCTMeasureOptions(); o.iterationCount = 5
+        measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric], options: o) { app.swipeDown(velocity: .fast); app.swipeUp(velocity: .fast) }
+        for _ in 0 ..< 3 { app.pinch(withScale: 0.4, velocity: -2); app.pinch(withScale: 2.6, velocity: 2) }
+        calm(1.5)
+        let dir = ProcessInfo.processInfo.environment["SHOTS"] ?? "/tmp/shots"
+        try? any("frames").label.write(toFile: dir + "/frames.txt", atomically: true, encoding: .utf8)
+    }
+}

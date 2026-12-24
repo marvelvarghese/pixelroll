@@ -1,7 +1,8 @@
 name: iOS
 
 # PXI: the iPhone app, apps/ios. It tests the engine, builds the app and tries it
-# on a simulator. It signs nothing, deploys nothing and publishes nothing.
+# on a simulator. It signs nothing, deploys nothing and publishes nothing, and no
+# other workflow waits for it: ci.yml's lanes know the component only as sources.
 on:
   pull_request:
     paths:
@@ -25,3 +26,27 @@ jobs:
       - uses: actions/checkout@v4
       - name: What needs no phone
         run: apps/ios/scripts/engine.sh
+
+  app:
+    name: iOS (on a simulator, ${{ matrix.part.name }})
+    runs-on: macos-26
+    timeout-minutes: 60
+    # One that fails does not hide the others.
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: photos, tests: Photos }
+          - { name: rest, tests: Rest }
+          - { name: looks, tests: Looks Measures }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build it and try it (scripts/simulator.sh)
+        run: apps/ios/scripts/simulator.sh "$RUNNER_TEMP/shots" ${{ matrix.part.tests }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-${{ matrix.part.name }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 14

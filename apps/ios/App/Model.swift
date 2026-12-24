@@ -23,6 +23,8 @@ import SwiftUI
     }
 }
 
+extension Notification.Name { /** With the ids of photos that were edited. */ static let pictureChanged = Notification.Name("pictureChanged") }
+
 /** A line at the bottom, with a way back where there is one. */
 struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Void)?; static func == (a: Told, b: Told) -> Bool { a.id == b.id } }
 
@@ -64,12 +66,9 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
         account = Account.current
         connect()
         store.changed = { DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.soon() } } }
-        phone.stale = { ids in DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.pictures.forget(ids); Model.shared.stale.formUnion(ids) } } }
+        phone.stale = { ids in DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.pictures.forget(ids); NotificationCenter.default.post(name: .pictureChanged, object: ids) } } }
         phone.looked = { DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.loaded = true; Model.shared.backup.start() } } }
     }
-    /** Photos whose picture has to be asked for again. */
-    @ObservationIgnored var stale = Set<String>()
-
     func start() {
         // The first wall is read before the first frame: it is the first thing on the screen.
         wall = store.wall()
@@ -158,6 +157,12 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
     }
     func makeAlbum(_ name: String, _ photos: [Photo]) async {
         do { try await Phone.makeAlbum(name, photos.compactMap(\.localId)); phone.look(); Haptic.done.play(); say("Added to \(name)") } catch { say(Model.words(error)) }
+    }
+    func delete(album a: AlbumRow) async {
+        do {
+            if a.source == .phone { try await Phone.deleteAlbum(a.id); phone.look() } else if let api, let account { try await api.deleteAlbum(account.org, a.id); store.word("albums", nil); catchUp() }
+            say("Album deleted. Its photos are still here.")
+        } catch { if a.source == .library { say(Model.words(error)) } }
     }
     static func words(_ e: Error) -> String { e is NoNetwork ? "This needs a connection" : "That did not work. Try again." }
 

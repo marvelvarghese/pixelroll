@@ -350,6 +350,8 @@ public final class Store: @unchecked Sendable {
         }
     }
     public func failed(_ id: String, _ why: String, next: Date) { write { try w.run("UPDATE local SET error = ?, tries = tries + 1, next_try = ? WHERE id = ?", why, next.timeIntervalSince1970, id) } }
+    /** Somebody else sends these for now; or not any more. */
+    public func handed(_ ids: [String], until: Date) { if ids.isEmpty { return }; write { for id in ids { try w.run("UPDATE local SET next_try = ? WHERE id = ?", until.timeIntervalSince1970, id) } } }
     /** Someone asked for another try now. */
     public func tryAgain() { quietly(()) { try w.run("UPDATE local SET next_try = 0 WHERE next_try > 0") } }
 

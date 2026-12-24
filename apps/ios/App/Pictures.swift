@@ -124,6 +124,14 @@ import UIKit
         return asked
     }
 
+    /** The same for a page: each picture as it comes, the best at the end. */
+    func some(_ p: Photo, side: CGFloat) -> AsyncStream<UIImage> {
+        AsyncStream { c in
+            let a = self.ask(p, side: side, square: false, give: { i, whole in c.yield(i); if whole { c.finish() } }, fail: { _ in c.finish() })
+            c.onTermination = { why in if case .cancelled = why { DispatchQueue.main.async { MainActor.assumeIsolated { self.stop(a) } } } }
+        }
+    }
+
     /** Kept in the database, for the next time before anything else is there. */
     private func small(_ p: Photo, _ i: UIImage) {
         guard made.insert(p.id).inserted else { return }
@@ -149,7 +157,10 @@ import UIKit
             let o = PHVideoRequestOptions()
             o.isNetworkAccessAllowed = true
             o.deliveryMode = .automatic
-            images.requestPlayerItem(forVideo: a, options: o) { i, _ in nonisolated(unsafe) let i = i; DispatchQueue.main.async { done(i) } }
+            images.requestPlayerItem(forVideo: a, options: o) { i, _ in
+                nonisolated(unsafe) let item = i
+                DispatchQueue.main.async { done(item) }
+            }
             return
         }
         guard let id = p.assetId, let server else { return done(nil) }
