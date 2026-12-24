@@ -442,6 +442,8 @@ try {
       await see(String(new Date().getFullYear()));
       await shot(`when-${night === "yes" ? "dark" : "light"}`);
       sh("input keyevent BACK");
+      // By way of the albums: "Photos" is a filter here as well.
+      await press("Albums");
       await press("Photos");
       await press("Settings");
       await page("settings", "Backup");
