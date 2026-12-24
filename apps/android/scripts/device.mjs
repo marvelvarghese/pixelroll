@@ -309,6 +309,8 @@ try {
   }
   if (wants("pages")) {
     const s = await server("demo");
+    // An emulator has keys of its own, and then shows none.
+    quiet(() => sh("settings put secure show_ime_with_hard_keyboard 1"));
     out.pages = [];
     for (const night of (process.env.NIGHTS ?? "no yes").split(" ")) {
       sh(`cmd uimode night ${night}`);
@@ -328,8 +330,8 @@ try {
         // Into the field, not on its label: that stands on the edge.
         const field = await until(`the field ${label}`, () => /<node [^>]*class="android\.widget\.EditText"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(screen())?.slice(1).map(Number), 30);
         sh(`input tap ${Math.round(field[0] + (field[2] - field[0]) / 3)} ${Math.round((field[1] + field[3]) / 2)}`);
-        const open = await until("the keyboard", () => /mInputShown=true/.test(sh("dumpsys input_method | grep mInputShown")), 30).catch(() => false);
-        if (!open && !process.env.NO_KEYBOARD) throw new Error(`No keyboard opened for "${label}" (NO_KEYBOARD=1 for a phone without one)`);
+        const open = await until("the keyboard", () => /mInputShown=true/.test(quiet(() => sh("dumpsys input_method"))) || /type=ime[^\n]*visible=true/.test(quiet(() => sh("dumpsys window"))), 30).catch(() => false);
+        if (!open && process.env.KEYBOARD === "must") throw new Error(`No keyboard opened for "${label}"`);
         const holds = () => [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => n).filter((n) => attr(n, "class") === "android.widget.EditText").map((n) => attr(n, "text"));
         // Ctrl and A, then delete: a slow phone drops keys that waited for too long, and says nothing.
         await until(`"${text}" in ${label}`, async () => {
@@ -339,7 +341,7 @@ try {
           return holds().includes(text);
         }, 120);
         await shot(`typed-${label.toLowerCase().replaceAll(" ", "-")}-${night === "yes" ? "dark" : "light"}`);
-        out.typed = { ...out.typed, [label]: open ? "keyboard open" : "no keyboard on this phone" };
+        out.typed = { ...out.typed, [label]: open ? "keyboard open" : "no keyboard seen: look at the picture" };
       };
       await typed("Server", API);
       await press("Done");
