@@ -1,9 +1,11 @@
 package app.pixelroll.android.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.core.content.edit
 import app.pixelroll.android.BuildConfig
 import app.pixelroll.engine.Held
@@ -17,14 +19,19 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 
 /** Who is signed in, and what they chose. The session is sealed with a key that never leaves the phone's Keystore. */
 class Prefs(context: Context) : Keep {
-    private val p = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+    private val file = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+    /** Every reading goes through here, so that a page is drawn again when what it read has changed. */
+    private val p: SharedPreferences get() { seen.intValue; return file }
+    private val seen = mutableIntStateOf(0)
     private val changed = MutableStateFlow(0)
     val changes: StateFlow<Int> = changed
+    private fun tell() { changed.update { it + 1 }; seen.intValue = changed.value }
     private fun put(k: String, v: Any?) {
-        p.edit(commit = true) {
+        file.edit(commit = true) {
             when (v) {
                 null -> remove(k)
                 is Boolean -> putBoolean(k, v)
@@ -32,7 +39,7 @@ class Prefs(context: Context) : Keep {
                 else -> putString(k, v.toString())
             }
         }
-        changed.value++
+        tell()
     }
 
     var server: String
@@ -82,7 +89,7 @@ class Prefs(context: Context) : Keep {
     /** MediaStore's ids of the folders to back up. */
     var folders: Set<String>
         get() = p.getStringSet("folders", null)?.toSet() ?: emptySet()
-        set(v) { p.edit(commit = true) { putStringSet("folders", v) }; changed.value++ }
+        set(v) { file.edit(commit = true) { putStringSet("folders", v) }; tell() }
     /** A phone's sign-in was copied: the event to tell of, and the last one that was told. */
     var copied: String?
         get() = p.getString("copied", null)
@@ -102,8 +109,8 @@ class Prefs(context: Context) : Keep {
     @Synchronized fun signOut() {
         val keep = mapOf("server" to server, "told" to told)
         open = null
-        p.edit(commit = true) { clear(); keep.forEach { (k, v) -> putString(k, v) } }
-        changed.value++
+        file.edit(commit = true) { clear(); keep.forEach { (k, v) -> putString(k, v) } }
+        tell()
     }
 
     private fun key(): SecretKey {
