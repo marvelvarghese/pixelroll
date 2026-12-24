@@ -83,9 +83,11 @@ env.MEMBERSHIP_WORKER = worker(membership, { ENVIRONMENT: "local", PLATFORM_DB: 
  * that server: custody takes https only, and a phone sends to it directly.
  */
 const S3_URL = process.env.S3_URL;
+/** The same, by an address as Cloudflare gives one: the app's page for R2 takes no other. */
+const R2 = `https://${"0".repeat(31)}1.r2.cloudflarestorage.com`;
 const local = async (r: Request, e: never) => {
   const res = await custody(r, e);
-  return S3_URL ? new Response((await res.text()).replaceAll("https://minio.test", S3_URL), res) : res;
+  return S3_URL ? new Response((await res.text()).replaceAll("https://minio.test", S3_URL).replaceAll(R2, S3_URL), res) : res;
 };
 env.INTEGRATIONS_WORKER = worker(local, {
   ENVIRONMENT: "local", PLATFORM_DB: platform, STORAGE_CREDENTIALS_KEY: "a".repeat(64), PUBLIC_API_URL: `http://localhost:${PORT}`, CONSOLE_URL: CONSOLE,

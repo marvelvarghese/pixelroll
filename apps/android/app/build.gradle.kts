@@ -75,6 +75,8 @@ dependencies {
     implementation(libs.coil)
     implementation(libs.coil.okhttp)
     testImplementation(libs.junit)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.test)
     testImplementation(libs.mockwebserver)
     testImplementation(libs.robolectric)
     testImplementation(libs.work.testing)
