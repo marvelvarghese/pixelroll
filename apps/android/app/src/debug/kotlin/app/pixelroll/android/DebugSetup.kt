@@ -20,6 +20,7 @@ class DebugSetup : BroadcastReceiver() {
                 when (intent.action) {
                     "setup" -> {
                         val p = app.prefs
+                        app.db.belongTo("test ${intent.getStringExtra("org")}")
                         p.server = intent.getStringExtra("server")!!
                         p.held = intent.getStringExtra("session")?.let { Held(it) }
                         p.org = intent.getStringExtra("org")

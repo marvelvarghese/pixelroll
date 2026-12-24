@@ -28,6 +28,14 @@ class UploaderTest {
         }
     }
 
+    @Test fun `a small file that arrives with another size is not taken for sent`() {
+        FakePixelRoll().use { s ->
+            s.short = 1
+            val f = file(900)
+            assertEquals("other_size", assertThrows(UploadEnded::class.java) { runBlocking { uploader(s).send(f, sha1(f)) } }.code)
+        }
+    }
+
     @Test fun `a large file goes to the storage itself, without the session`() = runBlocking {
         FakePixelRoll().use { s ->
             val f = file(100_000)

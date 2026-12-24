@@ -54,7 +54,7 @@ class Uploader(
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
     suspend fun send(file: FileSource, sha1: String, onProgress: (Long) -> Unit = {}): Sent {
-        if (file.size <= small) return whole(file, sha1, onProgress)
+        if (file.size <= small) return whole(file, onProgress)
         return try {
             inParts(file, sha1, onProgress)
         } catch (e: UploadEnded) {
@@ -64,7 +64,7 @@ class Uploader(
         }
     }
 
-    private suspend fun whole(file: FileSource, sha1: String, onProgress: (Long) -> Unit): Sent {
+    private suspend fun whole(file: FileSource, onProgress: (Long) -> Unit): Sent {
         val headers = buildMap {
             put("x-pixelroll-filename", Api.enc(file.name))
             put("x-pixelroll-taken-at", file.takenAt)
@@ -75,7 +75,9 @@ class Uploader(
         // The same bytes twice are one photo, so this may be asked again.
         val up = again { api.uploadWhole(org, library, Part(file, 0, file.size, file.type), headers) }
         onProgress(file.size)
-        return Sent(up.asset, up.duplicate).also { check(sha1.length == 40) }
+        // The server's answer has the size and no checksum. Another size is another file, and is not taken for this one.
+        if (up.asset.sizeBytes != file.size) throw UploadEnded("other_size", "It arrived with another size")
+        return Sent(up.asset, up.duplicate)
     }
 
     private suspend fun inParts(file: FileSource, sha1: String, onProgress: (Long) -> Unit): Sent {

@@ -55,7 +55,12 @@ jobs:
       - name: The checks' own tests
         run: node --test scripts/check.test.mjs
       - name: Unit tests, lint, debug APK and an unsigned release
-        run: ./gradlew :engine:test :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease --console=plain
+        run: ./gradlew :engine:test :app:testDebugUnitTest :app:lintRelease :app:assembleDebug --console=plain
+      # Its server is none: this build is for the checks below, and nobody gets it.
+      - name: An unsigned release, and that it cannot be built without naming its server
+        run: |
+          ! ./gradlew :app:assembleRelease --console=plain
+          ./gradlew :app:assembleRelease -PreleaseServer=https://release.invalid --console=plain
       - name: Permissions of what was built
         run: |
           node scripts/check.mjs "$(find app/build/intermediates/merged_manifests/release -name AndroidManifest.xml | head -1)"

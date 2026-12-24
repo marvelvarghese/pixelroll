@@ -5,6 +5,8 @@ JDK 21 and the Android SDK (`ANDROID_HOME`). Then in `apps/android`:
 
     ./gradlew :engine:test :app:testDebugUnitTest :app:lintRelease :app:assembleDebug
 
+The app's own tests run its database and its backup without a phone (Robolectric, which fetches Android 16 from Maven Central once, 220 MB).
+
 The APK is `app/build/outputs/apk/debug/app-debug.apk`. It installs beside a release (`app.pixelroll.android.debug`) and talks to stage; another server can be set before signing in.
 
 Where Maven Central answers 429, point Gradle at `maven-central.storage-download.googleapis.com/maven2` in an init script of your own.
@@ -24,3 +26,7 @@ Add it to the list in `scripts/check.mjs` with its reason, and to the checklist 
 
 ## A release
 Not set up: there is no signing key, and the application id is a proposal until the owner confirms it.
+
+A release names its server, or it does not build, and stage is refused: stage gives the login code to whoever asks, and only a debug build says so.
+
+    ./gradlew :app:assembleRelease -PreleaseServer=https://…

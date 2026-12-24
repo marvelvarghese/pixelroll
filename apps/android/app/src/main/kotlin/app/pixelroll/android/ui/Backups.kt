@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +39,7 @@ import app.pixelroll.android.BuildConfig
 import app.pixelroll.android.R
 import app.pixelroll.android.backup.BackUpNow
 import app.pixelroll.android.backup.Backup
+import app.pixelroll.android.backup.signOut
 import app.pixelroll.android.data.Access
 import app.pixelroll.android.data.Counts
 import app.pixelroll.android.data.LocalThumb
@@ -73,16 +77,24 @@ fun BackupPage(app: App, back: () -> Unit, open: (String) -> Unit) {
     val phone = remember { Phone(app) }
     val on = app.prefs.backup
     // Without it a backup runs all the same, only unseen.
-    val notes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { BackUpNow.start(app) }
+    val scope = rememberCoroutineScope()
+    var costs by remember { mutableStateOf(false) }
+    val notes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { BackUpNow.start(app, costs) }
+    fun now(any: Boolean) { costs = any; if (Build.VERSION.SDK_INT >= 33) notes.launch(Manifest.permission.POST_NOTIFICATIONS) else BackUpNow.start(app, any) }
+    var mayCost by remember { mutableStateOf<Long?>(null) }
     var access by remember { mutableStateOf(phone.access()) }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { access = phone.access(); app.prefs.trouble = null }
 
+    mayCost?.let { bytes -> MayCost(bytes, { mayCost = null }) { any -> mayCost = null; now(any) } }
     Page(
         stringResource(R.string.backup), back,
         bottom = {
             if (!on) Main(stringResource(R.string.turn_on)) { if (access == Access.NONE) photos.launch(PHOTO_PERMISSIONS) else { app.prefs.backup = true; Backup.plan(app); Backup.soon(app) } }
             else Main(stringResource(if (sending == null) R.string.back_up_now else R.string.backing_up), sending == null) {
-                if (Build.VERSION.SDK_INT >= 33) notes.launch(Manifest.permission.POST_NOTIFICATIONS) else BackUpNow.start(app)
+                scope.launch {
+                    val left = withContext(Dispatchers.IO) { app.db.unsent(app.prefs.folders).sumOf { it.size } }
+                    if (left > 0 && BackUpNow.wouldCost(app)) mayCost = left else now(false)
+                }
             }
         },
     ) {
@@ -96,7 +108,7 @@ fun BackupPage(app: App, back: () -> Unit, open: (String) -> Unit) {
         when (app.prefs.trouble) {
             null -> Unit
             "access" -> Line(stringResource(R.string.trouble_access), null, Icons.Alert, onClick = { photos.launch(PHOTO_PERMISSIONS) })
-            "signin" -> Line(stringResource(R.string.trouble_signin), null, Icons.Alert, onClick = { app.prefs.signOut() })
+            "signin" -> Line(stringResource(R.string.trouble_signin), null, Icons.Alert, onClick = { app.scope.launch { signOut(app) } })
             "no_connections" -> Unit
             "no_room", "quota_exceeded", "storage_full" -> Line(stringResource(R.string.trouble_full), stringResource(R.string.add_storage), Icons.Alert, onClick = { open("r2") })
             else -> Line(stringResource(R.string.trouble_other), null, Icons.Alert)
@@ -114,8 +126,17 @@ fun BackupPage(app: App, back: () -> Unit, open: (String) -> Unit) {
         Choice(stringResource(R.string.only_wifi), app.prefs.wifiOnly) { app.prefs.wifiOnly = it; Backup.plan(app); Backup.soon(app) }
         Choice(stringResource(R.string.large_charging), app.prefs.largeCharging) { app.prefs.largeCharging = it; Backup.soon(app) }
         if (on) Line(stringResource(R.string.last_run, if (last == 0L) "–" else DateUtils.getRelativeTimeSpanString(last).toString()), faint = true)
+        if (on) Quiet(stringResource(R.string.turn_off)) { app.prefs.backup = false; Backup.plan(app) }
     }
 }
+
+/** "Only on Wi-Fi" is on and there is none: what it would be, before it costs anything. */
+@Composable
+private fun MayCost(bytes: Long, close: () -> Unit, go: (Boolean) -> Unit) = AlertDialog(
+    close, title = { Text(stringResource(R.string.not_on_wifi)) }, text = { Text(stringResource(R.string.not_on_wifi_more, Formatter.formatShortFileSize(LocalContext.current, bytes))) },
+    dismissButton = { TextButton({ go(false) }) { Text(stringResource(R.string.wait_for_wifi)) } },
+    confirmButton = { TextButton({ go(true) }) { Text(stringResource(R.string.send_now)) } },
+)
 
 @Composable
 private fun Stands(s: Standing, c: Counts, on: Boolean, open: (String) -> Unit) {
@@ -163,7 +184,6 @@ fun StoragePage(app: App, back: () -> Unit, add: () -> Unit) {
 @Composable
 fun SettingsPage(app: App, back: () -> Unit, open: (String) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val prefs by app.prefs.changes.collectAsStateWithLifecycle()
     val changed by app.db.changes.collectAsStateWithLifecycle()
     val here by produceState(0, changed, prefs) { value = withContext(Dispatchers.IO) { app.db.counts(app.prefs.folders).onlyHere } }
@@ -175,13 +195,8 @@ fun SettingsPage(app: App, back: () -> Unit, open: (String) -> Unit) {
         Rule()
         Line(stringResource(R.string.source), stringResource(R.string.licence), Icons.Picture, onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, BuildConfig.SOURCE_URL.toUri())) })
         Line(stringResource(R.string.sign_out), stringResource(R.string.sign_out_more), Icons.Person, end = { }, onClick = {
-            scope.launch {
-                // Ended on the server too, where it can be reached; here in any case.
-                try { app.api.logout() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
-                app.prefs.signOut()
-                Backup.plan(app)
-                withContext(Dispatchers.IO) { app.db.clear() }
-            }
+            // Not this page's: it is gone before the work is done.
+            app.scope.launch { signOut(app) }
         })
         if (BuildConfig.TEST_VERSION) Line(stringResource(R.string.test_version), null, Icons.Alert, tint = tones.waiting)
         Line(stringResource(R.string.app_name) + " " + BuildConfig.VERSION_NAME, faint = true)

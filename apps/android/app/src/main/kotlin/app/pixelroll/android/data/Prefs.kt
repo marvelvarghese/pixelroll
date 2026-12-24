@@ -77,6 +77,8 @@ class Prefs(context: Context) : Keep {
     var largeCharging: Boolean
         get() = p.getBoolean("large", true)
         set(v) = put("large", v)
+    /** Also when they chose none. */
+    val foldersChosen: Boolean get() = p.contains("folders")
     /** MediaStore's ids of the folders to back up. */
     var folders: Set<String>
         get() = p.getStringSet("folders", null)?.toSet() ?: emptySet()

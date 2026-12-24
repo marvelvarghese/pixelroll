@@ -65,6 +65,9 @@ fun wordsFor(e: Exception): Int = when {
     else -> R.string.no_network
 }
 
+/** Signed in, and there is nothing yet to be in: setting up is the web's. */
+private class NoWorkspace : Exception()
+
 @Composable
 fun SignIn(app: App) {
     var step by rememberSaveable { mutableStateOf("welcome") }
@@ -84,6 +87,7 @@ fun SignIn(app: App) {
         scope.launch {
             try { what() } catch (e: Exception) {
                 wrong = when {
+                    e is NoWorkspace -> R.string.no_workspace
                     e !is ApiError -> wordsFor(e)
                     e.status == 429 -> R.string.too_often
                     step != "code" -> wordsFor(e)
@@ -109,9 +113,10 @@ fun SignIn(app: App) {
         // With the new session, but not kept yet: once it is, this page is gone and what it still does with it.
         val api = Api(p.server, app.http) { s.token }
         val orgs = api.organizations()
-        val org = orgs.find { it.slug == s.user.lastOrgSlug } ?: orgs.first()
+        val org = orgs.find { it.slug == s.user.lastOrgSlug } ?: orgs.firstOrNull() ?: throw NoWorkspace()
         val setup = api.setup(org.id)
         val storage = api.connections(org.id).any { it.state != "removed" }
+        withContext(Dispatchers.IO) { app.db.belongTo("${p.server.trimEnd('/')} ${s.user.id} ${org.id}") }
         p.org = org.id
         p.library = (setup.libraries.firstOrNull { it.role == "owner" && it.encryption == null } ?: setup.libraries.firstOrNull { it.role != "viewer" && it.encryption == null })?.id
         p.hasStorage = storage
@@ -223,7 +228,7 @@ fun FolderChoices(app: App, access: Access) {
         val there = withContext(Dispatchers.IO) { Phone(app).folders() }
         // The camera's is on to begin with, and on a new phone before there is a photo in it.
         val camera = there.firstOrNull { it.name.equals("camera", true) } ?: Folder(Phone.CAMERA, "Camera", 0, 0, false)
-        if (app.prefs.folders.isEmpty()) app.prefs.folders = setOf(camera.id)
+        if (!app.prefs.foldersChosen) app.prefs.folders = setOf(camera.id)
         value = if (camera in there) there else listOf(camera) + there
     }
     LaunchedEffect(access) { withContext(Dispatchers.IO) { Backup.look(app) } }
