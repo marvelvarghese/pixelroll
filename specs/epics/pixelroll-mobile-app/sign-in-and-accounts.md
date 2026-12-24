@@ -1,6 +1,6 @@
 # pixelroll-mobile-app: sign-in for phones, and deleting an account
 
-**Sections 2 and 3 are built and tested on this branch, not merged; the console's list of phones and section 4 are not.** It covers PXN-3 (sessions for phones, and Google and GitHub) and PXN-2 (deleting an account). Read against `identity-worker` at 1ef8e86.
+**Sections 2 and 3 are built (#77); the console's list of phones is built and not merged; section 4 is not built.** It covers PXN-3 (sessions for phones, and Google and GitHub) and PXN-2 (deleting an account). Read against `identity-worker` at 1ef8e86.
 
 ## 1. As it is
 - One session token, good for 30 days from signing in, used or not. Its hash is in `identity_sessions`. There is no list of sessions and no way to end another one.
@@ -59,15 +59,64 @@ The app shows a provider's button only if the server lists it.
 
 **Afresh has to be proven.** Google may answer without asking anybody anything, and [does not take a request to sign in again](https://developers.google.com/identity/siwg/security-bundle) (read 2026-12-23; its `prompt` knows only `none`, `consent` and `select_account`). What it can say is `auth_time`, when that browser last signed in to Google, if "Session age claims" is switched on for our client and the claim is asked for. That counts if it is less than ten minutes old, which it seldom is. GitHub says nothing of the kind. So the rule for both is a code by email, and `auth_time` only spares it. Where email is not delivered (prod today) those accounts cannot be deleted by themselves yet, so **a domain that sends email comes before deletion goes live**. They see, from the server, what goes: libraries, albums, links, phones; which workspaces end and who else is in them; how many files are in which storage. They choose about those files, type the word, and it is done.
 
-- **Files in their own storage stay**, unless they choose otherwise. Files under a lock cannot be deleted before its date, and that is said.
-- **A workspace with others in it** is given to one of them first, or ends for all, with their names shown.
-- **At once:** the account is closed; every session, phone, API key, Immich app password, home agent and link ends; the subscription ends too, and the address is free to sign up anew.
-- **The last email's address** is kept in the deletion's own row until that email is sent, and then removed.
-- **Backups of the database** go by their own schedule: Cloudflare keeps D1 so that it can be put back to any minute of the last 30 days (7 on the free plan), and nothing can be taken out of that. The page says so, with the number.
-- **A Worker that fails** is asked again, at growing distances, ten times. Then the row is `stuck`, it is on the admin page and in the daily check, and somebody has to look. Never silently for ever.
-- **After it:** a row in `identity_deletions` and a cron that asks each Worker, `POST /v1/internal/users/{usr}:delete`, until every one has said that nothing is left. Each may be asked again. `member-ended` in photos-worker and immich-gateway-worker does part of this already.
-- **Order:** files first if chosen, because that needs the storage's credentials; then photos, then credentials, then memberships, then identity.
-- **Done** is an email, and a test that looks in every table with a person's id in it.
+As built (PR 4 and 5):
+
+- **Off unless switched on.** `ACCOUNT_DELETION` in identity-worker is `on` locally and on stage. On prod it is not set: no route, no cron, no page, and nothing is erased.
+- **Files in their own storage stay**, unless the person chose, in words and with nothing chosen for them, that they go. Then those PixelRoll wrote are deleted, never one that was there before it was a photo. In a workspace that goes on, what was made from their photos goes and the photos' own files follow the choice.
+- **A workspace with others in it** has to have another owner first; the account cannot be deleted before that. It is asked again in the statement that closes the account.
+- **What others see stays with them:** photos in libraries that others are in become the library's owner's; an owned library goes to an editor before a viewer. What only this person could see goes. Albums and stacks of theirs go too, not the photos others put in them. The same is done for workspaces they had left or been removed from.
+- **At once,** in one statement list: the account is closed; sessions, phones, API keys, invitations and roles end. In the first step after it: shared links, Immich passwords and keys, home agents (those last, if files on them are to go). The subscription is ended with the provider, not at the end of the month.
+- **Signing in to a closed account** answers `account_closed`. The address is free once everything is gone.
+- **Who may erase what** is read by each Worker from `identity_deletions` and `identity_deletion_workspaces` (@saas/db/erasure), never taken from the call: a workspace only if it is noted as ending, is closed, and nobody is in it.
+- **Order** for each workspace: photos and files, hostnames, subscription, and when all three are done its rows. Then what the person had in workspaces that go on, the last mail, and the person. The row that says so goes last each time, together with the note that it is done, so a run may be cut off anywhere.
+- **Photos are looked at twice,** ten minutes apart, for what was still being written.
+- **A storage that does not delete** is asked for a week from the first try or the last file it let go. Then the rest goes on, and the last mail says how many files are left. Files on the storage of a workspace that goes on go by way of its trash and are not in that number.
+- **A Worker that fails** is asked again at growing distances. After ten times the deletion is `stuck`: in the log, and as a number in identity-worker's `/health`. One that is not over after ten days is counted there as well. It is still tried once a day. There is no admin page for it yet.
+- **The last mail** goes to the address in the account's own row, which goes right after; nothing else keeps it.
+- **Backups:** Cloudflare can put D1 back to any minute of the last 30 days (7 on the free plan), and nothing can be taken out of that. The page says so.
+
+- **On stage, for test addresses alone.** Stage gives the code to whoever asks for it, so there an address proves nothing. With `DEBUG_DELIVERY` anywhere but local and dev, only `…@pixelroll.test` can be deleted; for everybody else it is as on prod.
+- **`ACCOUNT_DELETION_UNDO_DAYS` only delays.** Nothing stops a deletion in those days yet, so it is not to be set before there is a way to, which the owner decides.
+
+What is kept outside the databases, and what becomes of it when a workspace ends (`ended.ts` in storage-hub-worker, `account-deleted.ts` in photos-worker; the test looks into every kind):
+
+| Where | What it held | Afterwards |
+|---|---|---|
+| UploadSession | a file's name and path, and its last bytes | called off and cleared. Those of a person who leaves a workspace that goes on clear themselves, within days |
+| TransferQueue | the names of the sessions of its large copies | sessions ended, cleared |
+| AgentSession | which agent, a hash of its token | channel closed, cleared |
+| ConnectionGovernor, FileIndexer | ids of tenant and connection, how fast it answers, how far it read | cleared |
+| PoolLedger | ids of connections, bytes used | cleared |
+| PlacementKeeper | id of the tenant, what to look at next | cleared |
+| PeopleIndex | ids of tenant and library; in memory, faces as numbers | cleared, memory too |
+| AiRunner | ids of the tenant and its models, calls counted | cleared |
+| RateLimiterDO (api-edge) | counts, in memory only | gone when it is put out of memory |
+| Workflow runs (photos, imports, checks) | ids, and what a step answered | Cloudflare deletes them, after 30 days at most |
+| KV of api-edge | answers kept for a repeated request | 24 hours |
+
+**What was given at a provider** is taken back there, once no file needs it, at Google, Dropbox and Box: one try, and nothing waits for it. Not where another workspace is connected to the same account, for it would lose it too. OneDrive and pCloud have no documented call for one app, and access keys (R2, S3, Azure, WebDAV) end only where they were made: open is to say so in the last mail.
+
+### Where a person is
+Read from every migration on 2026-12-24: the tables with a person's id, name, address or IP. The test of PXN-2 reads the schema the same way, so a new table with such a column fails it until somebody says here what becomes of it.
+
+| Worker | Tables | What becomes of them (proposed) |
+|---|---|---|
+| identity | `identity_users`, `_auth_identities`, `_login_challenges`, `_sessions`, `_devices`, `_app_codes` | deleted; the user's row last, and until then closed and without its address |
+| identity | `identity_security_events` | kept 90 days without user, IP and program |
+| identity | `identity_api_keys`, `_service_principals` (made or revoked by them) | keys they made end; the rest says "deleted" in place of the person |
+| membership | `membership_organization_members`, `_role_assignments`, `_organization_invitations` | deleted; invitations they sent end |
+| notifications | `_preferences`, `_notifications` (to them) | deleted |
+| photos | `photos_shared_link`, `_library_member`, `_partner`, `_album_member`, `_activity`, `_tag`, `_memory`, `_device_cursor`, `_camera_folder`, `_upload`, `_import*` | deleted |
+| photos | `photos_asset`, `_album`, `_stack` (owned) | deleted with the workspace, or given to its new owner with it |
+| photos | `_album_asset.added_by`, `_asset_edit.updated_by`, `_face.by_user`, `_library_encryption`, `_ai_connection` | "deleted" in place of the person |
+| Immich gateway | `immich_session*`, `_api_key`, `_app_password`, `_oauth_code`, `_user`, `_server_member`, `_sync_ack` | deleted; their servers go with the workspace |
+| home agent | `home_agent`, `home_agent_code` | end with the workspace |
+| integrations | credentials, grants, connects | erased with the workspace, after the files if those were chosen |
+| events | `events_event_log`, `events_audit_entries` | with the workspace; in a workspace that goes on, "deleted" in place of the person |
+| billing | `billing_billing_customers` | the subscription ends; what the law asks for is kept |
+| config, storage, support | `created_by`, `verified_by`, `asked_by`, `alert_email`, `actor_id` | "deleted" in place of the person |
+
+`photos-worker` and the Immich gateway already end a person's sharing when they leave a workspace (`member-ended.ts`). Deleting starts with that.
 
 ## 5. For the owner to decide
 | | Proposed |

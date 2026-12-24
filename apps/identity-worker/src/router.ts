@@ -11,6 +11,7 @@ import { handleOAuthProviders } from "./handlers/oauth-providers.js";
 import { handleOAuthStart } from "./handlers/oauth-start.js";
 import { handleOAuthCallback } from "./handlers/oauth-callback.js";
 import { handleCreateApiKey, handleListApiKeys, handleRevokeApiKey } from "./handlers/api-key-admin.js";
+import { DELETION_CODE_PATH, DELETION_PATH, handleDeletion } from "./handlers/deletion.js";
 import { DEVICE_RE, handleDevices } from "./handlers/devices.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 
@@ -28,7 +29,7 @@ function resolveRequestId(request: Request): string {
   return generateRequestId();
 }
 
-export async function route(request: Request, env: Env): Promise<Response> {
+export async function route(request: Request, env: Env, wait?: (work: Promise<unknown>) => void): Promise<Response> {
   const url = new URL(request.url);
   const requestId = resolveRequestId(request);
 
@@ -77,6 +78,9 @@ export async function route(request: Request, env: Env): Promise<Response> {
     }
     if (url.pathname === "/v1/auth/devices") return request.method === "GET" ? handleDevices(request, env, requestId) : methodNotAllowed(requestId);
     if (DEVICE_RE.test(url.pathname)) return request.method === "DELETE" ? handleDevices(request, env, requestId) : methodNotAllowed(requestId);
+
+    if (url.pathname === DELETION_PATH) return request.method === "GET" || request.method === "POST" ? handleDeletion(request, env, requestId, wait) : methodNotAllowed(requestId);
+    if (url.pathname === DELETION_CODE_PATH) return request.method === "POST" ? handleDeletion(request, env, requestId) : methodNotAllowed(requestId);
 
     // OAuth sign-in (pre-organization, identity-owned). Browser-redirect flow.
     if (url.pathname === "/v1/auth/oauth/providers") {

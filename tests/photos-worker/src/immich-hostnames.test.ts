@@ -1,6 +1,8 @@
 import { hostnameOf } from "@immich-gateway-worker/hostnames";
 import { ANN, immichWorld, OWNER } from "./immich-world";
-import { OTHER_ORG, pass, restoreGlobals } from "./hub-world";
+import { createSqlExecutor } from "@saas/db/d1";
+import { closeAccount } from "@saas/db/erasure";
+import { ORG, orgUuid, OTHER_ORG, pass, restoreGlobals } from "./hub-world";
 
 // PXK-3: a server at a hostname its owner has. Cloudflare is a fake here, made
 // from its documentation; a real zone is open for the owner.
@@ -162,5 +164,37 @@ describe("custom hostnames", () => {
     for (const bad of ["immich-gateway.internal", "x.internal", "localhost", "pixelroll.app", "a.pixelroll.app", "servers.pixelroll.app", "x.workers.dev", "1.2.3.4", "photos", "*.family.org", "a_b.family.org", "family.org/x", "family.org:443", "-a.family.org", "[::1]", "", null, 5]) {
       expect({ bad, is: hostnameOf(env, bad) }).toEqual({ bad, is: null });
     }
+  });
+});
+
+describe("a workspace that ends with a deleted account (PXN-2)", () => {
+  it("gives its hostnames back before anything forgets them, and only when the record says that it ends", async () => {
+    const w = await saas();
+    const s = await w.createServer("home");
+    await w.put(s.id, "photos.family.org");
+    const db = w.env.PLATFORM_DB as D1Database;
+    const org = orgUuid(ORG);
+    await db.prepare("INSERT INTO identity_users (id, email, email_lower, created_at, updated_at) VALUES ('owner', 'a@example.com', 'a@example.com', 'x', 'x')").run();
+    await db.prepare("INSERT INTO membership_organizations (id, name, slug, slug_lower, created_at, updated_at) VALUES (?, 'W', 'w', 'w', 'x', 'x')").bind(org).run();
+    await db.prepare("INSERT INTO membership_organization_members (id, org_id, subject_id, created_at, updated_at) VALUES ('m', ?, 'usr_owner', 'x', 'x')").bind(org).run();
+    const { route: photos } = await import("@photos-worker/router");
+    const { route: gateway } = await import("@immich-gateway-worker/router");
+    const ask = async (to: typeof gateway, host: string, caller = "identity-worker") => {
+      const r = await to(new Request(`https://${host}/v1/internal/organizations/${ORG}:ended`, { method: "POST", headers: { "x-internal-actor": caller } }), w.env as never);
+      return [r.status, ((await r.json()) as { data?: { done: boolean } }).data?.done];
+    };
+    expect(await ask(gateway, "immich-gateway.internal")).toEqual([409, undefined]);
+    await closeAccount(createSqlExecutor(db as never), { id: "d", userId: "owner", files: "keep", now: new Date(Date.now()), undoDays: 0 });
+    expect(await ask(gateway, "immich-gateway.internal", "membership-worker")).toEqual([404, undefined]);
+    // Its public address answers this to nobody.
+    expect((await ask(gateway, "gw.test"))[0]).toBe(404);
+    w.cf.down = true;
+    expect([await ask(gateway, "immich-gateway.internal"), await ask(photos, "photos.internal")]).toEqual([[502, undefined], [200, false]]);
+    expect((await w.control.prepare("SELECT count(*) AS n FROM immich_hostname").first<{ n: number }>())!.n).toBe(1);
+    w.cf.down = false;
+    expect(await ask(gateway, "immich-gateway.internal")).toEqual([200, true]);
+    expect(w.names.size).toBe(0);
+    await ask(photos, "photos.internal");
+    expect((await w.control.prepare("SELECT count(*) AS n FROM immich_server").first<{ n: number }>())!.n).toBe(0);
   });
 });

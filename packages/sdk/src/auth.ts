@@ -1,3 +1,4 @@
+import type { DeleteAccountRequest, DeleteAccountResponse, DeletionCode, DeletionPreview } from "@saas/contracts/deletion";
 import type {
   LoginCompleteRequest,
   LoginCompleteResponse,
@@ -151,5 +152,20 @@ export class AuthClient {
   /** Signs a phone out, wherever it is. */
   endDevice(deviceId: string, opts: RequestOptions = {}): Promise<{ id: string; ended: true }> {
     return this.transport.request<{ id: string; ended: true }>({ method: "DELETE", path: `/v1/auth/devices/${encodeURIComponent(deviceId)}` }, opts);
+  }
+
+  /** What would go with this account, and what has to be handed over first. */
+  deletionPreview(opts: RequestOptions = {}): Promise<DeletionPreview> {
+    return this.transport.request<DeletionPreview>({ method: "GET", path: "/v1/auth/account/deletion" }, opts);
+  }
+
+  /** Sends a code to the account's address, which is good for deleting it and nothing else. */
+  deletionCode(opts: RequestOptions = {}): Promise<DeletionCode> {
+    return this.transport.request<DeletionCode>({ method: "POST", path: "/v1/auth/account/deletion:code" }, opts);
+  }
+
+  /** Closes the account at once and for good; what was in it goes after that. */
+  deleteAccount(input: DeleteAccountRequest, opts: RequestOptions = {}): Promise<DeleteAccountResponse> {
+    return this.transport.request<DeleteAccountResponse>({ method: "POST", path: "/v1/auth/account/deletion", body: input }, opts);
   }
 }

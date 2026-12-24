@@ -59,6 +59,7 @@ export async function handleLoginComplete(request: Request, env: Env, requestId:
       const statusMap: Record<string, number> = {
         not_found: 404,
         precondition_failed: 422,
+        account_closed: 403,
         internal_error: 500,
       };
       return errorResponse(result.error, result.message, statusMap[result.error] ?? 500, requestId);

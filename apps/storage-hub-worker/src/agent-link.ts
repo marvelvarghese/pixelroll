@@ -23,6 +23,8 @@ export interface AgentLink {
   status(): Promise<AgentStatus>;
   /** Ends its channel and makes its token worthless. Safe to ask twice. */
   revoke(): Promise<void>;
+  /** The same, and nothing of it is kept: only once its row is revoked. */
+  end(): Promise<void>;
 }
 
 const HOST = "https://agent-session.internal";
@@ -48,6 +50,7 @@ export function agentLink(ns: DurableObjectNamespace, agentId: string): AgentLin
   return {
     status: () => ask<AgentStatus>("/status", "GET"),
     revoke: async () => void (await ask("/revoke", "POST")),
+    end: async () => void (await ask("/end", "POST")),
     async work(op, args, opts = {}) {
       const headers = new Headers({ "x-agent-work": encodeURIComponent(JSON.stringify({ op, args, timeoutMs: opts.timeoutMs ?? WORK_TIMEOUT_MS })) });
       if (opts.body) {

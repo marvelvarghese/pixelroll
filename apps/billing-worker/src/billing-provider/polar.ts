@@ -90,6 +90,12 @@ export function createPolarProvider(config: PolarConfig): BillingProvider {
       return { cancelAtPeriodEnd: true };
     },
 
+    async endSubscriptions(externalId) {
+      const res = await client.subscriptions.list({ externalCustomerId: externalId, active: true, limit: 100 });
+      for (const s of res.result.items) await client.subscriptions.revoke({ id: s.id });
+      return res.result.items.length;
+    },
+
     async changeSubscriptionPlan(input) {
       // Same customer-session pattern as cancel: change the product natively via
       // the Customer Portal API (Polar prorates). The re-materialization to the

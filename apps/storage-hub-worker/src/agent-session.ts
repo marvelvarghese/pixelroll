@@ -169,6 +169,14 @@ export class AgentSession extends DurableObject<Env> {
     if (pathname === "/work") return this.work(request);
     if (pathname === "/status") return successResponse(await this.status(), requestId);
     if (pathname === "/revoke") return this.revoke(requestId);
+    if (pathname === "/end") {
+      // Its row says that it is revoked, so nobody gets in again (ended.ts).
+      await this.revoke(requestId);
+      this.who = null;
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      return successResponse({ ended: true }, requestId);
+    }
 
     const who = await this.known(request.headers.get("x-agent-id") ?? "", request.headers.get("x-agent-token-hash") ?? "");
     if (!who) {

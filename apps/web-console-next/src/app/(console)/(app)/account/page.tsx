@@ -16,6 +16,7 @@ import { useApiQuery, qk } from "@/lib/query";
 import { useSession } from "@/lib/session";
 import { useUnsavedChangesGuard } from "@/lib/use-unsaved-guard";
 import { useToast } from "@/components/ui/toast";
+import { DeleteAccountCard } from "@/components/account/delete-account";
 import {
   buildProfilePatch,
   validateDisplayName,
@@ -166,6 +167,8 @@ export default function AccountPage() {
               </Button>
             </CardContent>
           </Card>
+
+          <DeleteAccountCard />
         </>
       ) : null}
     </div>

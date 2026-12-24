@@ -141,6 +141,13 @@ export async function dropHostname(env: Env, ctx: TenantContext, serverId: strin
   if (row && (!row.provider_id || (cfg && (await giveBack(cfg, row.provider_id))))) await c.delete("immich_hostname", { server_id: serverId });
 }
 
+/** Gives back every hostname of a workspace that ends. False: one is still held, so ask again. */
+export async function dropHostnames(env: Env, ctx: TenantContext): Promise<boolean> {
+  const c = controlScope(env, ctx);
+  for (const r of await c.select<{ server_id: string }>("immich_hostname", {}, { columns: ["server_id"] })) await dropHostname(env, ctx, r.server_id);
+  return (await c.count("immich_hostname")) === 0;
+}
+
 export async function handleCustomHostname(request: Request, env: Env, org: string, serverId: string, asker: Asker, requestId: string): Promise<Response> {
   const o = await openServer(env, org, serverId, asker, requestId);
   if (o instanceof Response) return o;

@@ -152,6 +152,8 @@ describe("security events in words", () => {
     const { securityEventLabel } = await import("../../../apps/web-console-next/src/components/security/security-events");
     expect(securityEventLabel("session.created")).toBe("Signed in");
     expect(securityEventLabel("something.new")).toBe("something.new");
+    expect(securityEventLabel("device.ended", { why: "ended" })).toBe("Phone signed out");
+    expect(securityEventLabel("device.ended", { why: "copied" })).toMatch(/copied/);
   });
   it("names the browser and the device", async () => {
     const { deviceLabel } = await import("../../../apps/web-console-next/src/components/security/security-events");

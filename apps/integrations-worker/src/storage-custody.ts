@@ -1,3 +1,5 @@
+import { createSqlExecutor } from "@saas/db/d1";
+import { endingWorkspace } from "@saas/db/erasure";
 import { createEncryptionAdapter, type CiphertextEnvelope, type EncryptionAdapter } from "./encryption.js";
 import { errorResponse, successResponse } from "./http.js";
 import type { Env } from "./env.js";
@@ -286,6 +288,53 @@ export async function handleRevokeCredential(ref: string, request: Request, env:
     .bind(ref, body.orgId)
     .run();
   return (r.meta.changes ?? 0) > 0 ? successResponse({ ref, status: "revoked" }, requestId) : errorResponse("not_found", "No such credential", 404, requestId);
+}
+
+/** Grants taken back in one call. */
+const TAKEN_BACK = 20;
+const TAKE_BACK_MS = 10_000;
+
+/**
+ * POST /v1/internal/storage-grants/{org}:ended, from identity-worker: the
+ * workspace ends with its account (PXN-2), so what its person gave at Google,
+ * Dropbox or Box is taken back there. As well as it goes: the rows are deleted
+ * next, whatever comes of this. Not where another workspace has the same account,
+ * for that would lose it too. Microsoft and pCloud document no such call for one
+ * app; keys and passwords end only where they were made.
+ */
+export async function handleGrantsEnded(org: string, request: Request, env: Env, requestId: string, fetchFn: FetchLike = (i, init) => fetch(i, init)): Promise<Response> {
+  if (request.method !== "POST" || request.headers.get("x-internal-actor") !== "identity-worker") return errorResponse("not_found", "Not found", 404, requestId);
+  const notReady = ready(env, requestId);
+  if (notReady) return notReady;
+  const uuid = org.slice(4).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+  if (!(await endingWorkspace(createSqlExecutor(env.PLATFORM_DB!), uuid, new Date()))) return errorResponse("precondition_failed", "No deleted account says so", 409, requestId);
+  const rows = await env.PLATFORM_DB!.prepare(
+    `SELECT g.* FROM integrations_storage_grants g WHERE g.org_id = ?1 AND g.status = 'active' AND g.kind = 'oauth_refresh'
+       AND json_extract(g.facts, '$.accountEmail') IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM integrations_storage_grants o WHERE o.org_id <> ?1 AND o.status = 'active' AND o.provider = g.provider AND lower(json_extract(o.facts, '$.accountEmail')) = lower(json_extract(g.facts, '$.accountEmail')))
+     LIMIT ${TAKEN_BACK}`,
+  ).bind(org).all<Row>();
+  const enc = (await cipher(env))!;
+  const timed: FetchLike = (i, init) => fetchFn(i, { ...init, signal: AbortSignal.timeout(TAKE_BACK_MS) });
+  let [taken, not] = [0, 0];
+  await Promise.all(rows.results.map(async (row) => {
+    try {
+      const provider = oauthProvider(row.provider);
+      const client = provider?.client(env, String((JSON.parse(row.facts) as { access?: unknown }).access ?? "app"));
+      if (!provider?.takeBack || !client) return void not++;
+      const { refreshToken } = JSON.parse(await enc.decrypt(JSON.parse(row.envelope) as CiphertextEnvelope)) as { refreshToken: string };
+      const accessTokenNow = async () => {
+        const t = await accessToken(env, provider, client, row, refreshToken, timed, 0);
+        return "error" in t ? null : t.accessToken;
+      };
+      if (await provider.takeBack({ refreshToken, accessToken: accessTokenNow }, client, timed)) taken++;
+      else not++;
+    } catch {
+      not++;
+    }
+  }));
+  if (not) console.warn(JSON.stringify({ level: "warn", msg: "grants of a deleted account were not taken back", count: not, requestId }));
+  return successResponse({ done: true, taken, not }, requestId);
 }
 
 /** Microsoft answers with full or short names, in either case. */

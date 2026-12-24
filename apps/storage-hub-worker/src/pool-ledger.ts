@@ -53,6 +53,11 @@ export class PoolLedger extends DurableObject {
   private last: Promise<unknown> = Promise.resolve();
 
   async fetch(request: Request): Promise<Response> {
+    // Whose it was has ended (ended.ts). A call that comes late begins anew, and finds no tenant.
+    if (request.method === "DELETE") {
+      await (this.last = this.last.then(() => this.ctx.storage.deleteAll()).catch(() => undefined));
+      return Response.json({ data: null });
+    }
     const body = (await request.json().catch(() => null)) as Op | null;
     if (!body || typeof body !== "object") return Response.json({ error: { code: "invalid", message: "Bad request" } }, { status: 400 });
     // One at a time, start to end: what is read is still so when it is written.

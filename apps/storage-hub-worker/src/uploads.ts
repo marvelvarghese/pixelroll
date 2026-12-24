@@ -38,6 +38,12 @@ function session(env: Env, tenantId: string, uploadId: string) {
   return ns.get(ns.idFromName(`${tenantId}:${uploadId}`));
 }
 
+/** Ends a session, by its whole name, and keeps nothing of it. */
+export async function endSession(env: Env, name: string, files: boolean): Promise<void> {
+  const ns = env.UPLOAD_SESSION;
+  await ns?.get(ns.idFromName(name)).fetch(`https://upload-session.internal/?files=${files ? "delete" : "keep"}`, { method: "DELETE" });
+}
+
 /** The session's own answer, in this API's envelope. */
 async function ask(env: Env, tenantId: string, uploadId: string, op: UploadOp | { op: "append"; query: string; body: ReadableStream | null }, requestId: string): Promise<{ data: UploadStatus } | Response> {
   const res =

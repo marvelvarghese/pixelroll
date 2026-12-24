@@ -12,6 +12,7 @@
       "@saas/db": ["../../packages/db/src/index.ts"],
       "@saas/db/d1": ["../../packages/db/src/d1/index.ts"],
       "@saas/db/identity": ["../../packages/db/src/identity/index.ts"],
+      "@saas/db/erasure": ["../../packages/db/src/erasure/index.ts"],
       "@saas/db/runner": ["../../packages/db/src/runner/index.ts"],
       "@saas/db/manifest": ["../../packages/db/src/manifest.ts"],
       "@saas/db/types": ["../../packages/db/src/types.ts"],

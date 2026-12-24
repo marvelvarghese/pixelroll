@@ -27,6 +27,7 @@ function fakeProvider(id: BillingProvider["id"]): BillingProvider {
     async hasActiveSubscription(): Promise<boolean> {
       return false;
     },
+    endSubscriptions: async () => 0,
     async cancelSubscription(): Promise<{ cancelAtPeriodEnd: boolean }> {
       return { cancelAtPeriodEnd: true };
     },

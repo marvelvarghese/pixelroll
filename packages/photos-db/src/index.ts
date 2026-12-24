@@ -1,6 +1,7 @@
 export { CONTROL_TABLES, INDEX_TABLES, replicaChecksumKind, TenancyError } from "./schema.js";
 export type { ControlTable, IndexTable, Table } from "./schema.js";
 export { heldBack, TenantScope } from "./scope.js";
+export { erasePersonRows, eraseTenant, filesToGo, forgetTenant, ownedLibraries, privateAssets, releaseFiles, shutTenant } from "./erasure.js";
 export type { TenantContext, Where, Condition, Scalar, SelectOptions, ControlScope, IndexScope } from "./scope.js";
 export { SHARD_COUNT, controlDb, indexDb, resolveTenant, pickShard, createTenant, controlScope, indexScope, pingDb, contextForTenant, listTenantIds, dueCameraFolders, idleUploads, countConnectionsOf, freeImmichHostname, homeAgentIdentity, immichServerByHostname, immichServerBySlug, takeAgentCode } from "./resolve.js";
 export type { ShardBinding, ShardEnv, TenantRow, HomeAgentIdentity, ImmichServerRow } from "./resolve.js";

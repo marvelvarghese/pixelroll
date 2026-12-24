@@ -102,12 +102,12 @@ export function fileDeletes(s: IndexScope, files: File[], now: number): D1Prepar
  * Only photos in the trash since before `before` are taken, whatever the
  * caller read earlier. Answers the ids of the photos deleted.
  */
-export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetIds: string[], requestId: string, before = Number.MAX_SAFE_INTEGER, now = Date.now(), opts: { /** Not after some days in the trash of the storage they are on. */ filesNow?: boolean; /** Not from the trash, and into none: a file that should not have been taken. */ unwanted?: boolean; /** Its own files are the caller's to take away. */ files?: "caller" } = {}): Promise<string[]> {
+export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetIds: string[], requestId: string, before = Number.MAX_SAFE_INTEGER, now = Date.now(), opts: { /** Not after some days in the trash of the storage they are on. */ filesNow?: boolean; /** Not from the trash, and into none: a file that should not have been taken. */ unwanted?: boolean; /** Its own files are the caller's to take away. */ files?: "caller"; /** Whether it is in the trash or not, and then as from there. */ anywhere?: boolean } = {}): Promise<string[]> {
   if (assetIds.length === 0) return [];
   const claim = 1 + (crypto.getRandomValues(new Uint32Array(1))[0]! % CLAIMS);
   const mine = { trashed_at: claim, updated_at: now };
   await s.atomically([
-    ...(opts.unwanted ? [s.updateStatement("photos_asset", { id: { in: assetIds }, trashed_at: null }, mine)] : []),
+    ...(opts.unwanted || opts.anywhere ? [s.updateStatement("photos_asset", { id: { in: assetIds }, trashed_at: null }, mine)] : []),
     s.updateStatement("photos_asset", { id: { in: assetIds }, trashed_at: { gt: CLAIMS, lt: before } }, mine),
     s.updateStatement("photos_asset", { id: { in: assetIds }, trashed_at: { lte: CLAIMS, not: claim }, updated_at: { lt: now - STALE_MS } }, mine),
   ]);
@@ -149,7 +149,7 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
  * A file that a photo names is never deleted, however it came to be here, and
  * neither is one that was the person's before it was a photo (PXM-1).
  */
-export async function deleteFiles(env: Env, ctx: TenantContext, s: IndexScope, most: number, requestId: string, now = Date.now()): Promise<number> {
+export async function deleteFiles(env: Env, ctx: TenantContext, s: IndexScope, most: number, requestId: string, now = Date.now(), tell?: { gone: number }): Promise<number> {
   const due = await s.select<{ id: string; connection_id: string; path: string; size_bytes: number; attempts: number; not_before: number }>("photos_file_delete", { not_before: { lte: now }, attempts: { lt: ATTEMPTS } }, { orderBy: [["not_before", "asc"]], limit: most });
   const hub = env.STORAGE_HUB_WORKER;
   if (!hub || due.length === 0) return 0;
@@ -175,6 +175,8 @@ export async function deleteFiles(env: Env, ctx: TenantContext, s: IndexScope, m
   };
   await Promise.all(Array.from({ length: 4 }, work));
   if (done.length) await s.delete("photos_file_delete", { id: { in: done } });
+  // Who wants to know what went does not ask for a count of the rest each time.
+  if (tell) return void (tell.gone = done.length), 0;
   return due.length === most ? s.count("photos_file_delete", { not_before: { lte: now }, attempts: { lt: ATTEMPTS } }) : 0;
 }
 

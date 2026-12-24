@@ -243,6 +243,7 @@ export class UploadSession extends DurableObject<Env> {
 
   async fetch(request: Request): Promise<Response> {
     try {
+      if (request.method === "DELETE") return await this.end(new URL(request.url).searchParams.get("files") === "delete");
       if (request.method === "PUT") {
         const q = new URL(request.url).searchParams;
         return Response.json({ data: await this.append(await this.need(), Number(q.get("offset")), (q.get("mode") ?? "skip") as AppendMode, request.body) });
@@ -769,6 +770,27 @@ export class UploadSession extends DurableObject<Env> {
       for (const table of ["photos_replica", "photos_trash_file"] as const) if ((await index.count(table, at)) > 0) return this.letGo(s);
     }
     await this.giveUp(s, "upload_cancelled", "This upload was cancelled");
+  }
+
+  /**
+   * Whose it was has ended (ended.ts): nothing of it is kept, whatever the
+   * provider says. What it had begun there is called off. A file that is whole
+   * goes only where the person asked for their files to go.
+   */
+  private async end(files: boolean): Promise<Response> {
+    const s = await this.load();
+    if (s) {
+      await this.quiet();
+      this.halt = true;
+      await this.running?.catch(() => undefined);
+      this.halt = false;
+      if (files) await this.drop(s).catch(() => undefined);
+      else if (s.phase === "open") await this.provider(s).then(({ uploads }) => uploads.cancel(s.upload)).catch(() => undefined);
+    }
+    this.memory = null;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    return Response.json({ data: null });
   }
 
   async alarm(): Promise<void> {

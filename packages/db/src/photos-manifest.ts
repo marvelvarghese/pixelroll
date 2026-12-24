@@ -191,6 +191,13 @@ export const photosControlManifest: MigrationManifest = {
       checksum: "8748bf933cfd949e390648c3fa0602391b6e7e98327b751299df511e6ad60f6e",
       description: "Home agents: programs people run at home, by the hash of their token, and their one-time pairing codes",
     },
+    {
+      id: "photos_control_090_erasure_lookups",
+      context: "photos",
+      path: "photos-control/090_erasure_lookups/up.sql",
+      checksum: "3e2683d80854f9a5c30aca842ad3e092868cf4a7bf61f54261ac1fb21df5e0ec",
+      description: "What points at a row, found by that row alone, so that deleting many does not read whole tables",
+    },
   ],
 };
 
@@ -350,6 +357,13 @@ export const photosIndexManifest: MigrationManifest = {
       path: "photos-index/072_import_files/up.sql",
       checksum: "72417e1cfabf6fd451facc9b3f59f84f72fc8ad581c5075aab4c3c7a1c36b277",
       description: "The files listed in the archives of a Google Takeout, until its import is over",
+    },
+    {
+      id: "photos_index_090_erasure_lookups",
+      context: "photos",
+      path: "photos-index/090_erasure_lookups/up.sql",
+      checksum: "42a5069340b61f62028fe507eee52ee5350ec5b0b9cd16e06687a079d56eaf61",
+      description: "What points at a row, found by that row alone, so that deleting many does not read whole tables",
     },
   ],
 };
