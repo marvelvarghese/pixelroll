@@ -29,7 +29,10 @@ Immich
   The gateway that serves the API (apps/immich-gateway-worker) is written
   for PixelRoll against that interface. PixelRoll is not affiliated with or
   endorsed by the Immich project; "Immich" names the app it is compatible
-  with, never this product.
+  with, never this product. "Immich" is a trademark of FUTO Holdings, Inc.
+  Google, Google Drive, Google Photos, Dropbox, OneDrive, Box, pCloud, Amazon
+  S3, Azure, Backblaze and the other services that PixelRoll works with are
+  their owners' marks, and none of them endorses it.
 
 
 Ported files
@@ -71,6 +74,7 @@ Data from others
     positions are rounded to a hundredth of a degree.
 
 
+
 Fonts, icons and pictures of the console
 ========================================
 
@@ -85,6 +89,10 @@ Fonts, icons and pictures of the console
 
   PixelRoll's mark, apps/web-console-next/src/app/icon.svg and the icons made
   from it were drawn for this project and are under its licence.
+
+  The marks of GitHub, Google and Bitbucket, in src/components/account/
+  provider-icons.tsx and src/components/orgs/source-picker.tsx, belong to their
+  owners. They show whom one signs in with or connects, and nothing else.
 
   apps/web-console-next/public/wall/, public/preview.jpg
     Photographs by Carol M. Highsmith, from the Carol M. Highsmith Archive in
@@ -116,8 +124,28 @@ Fonts, icons and pictures of the console
       burner         https://www.loc.gov/item/2010640742/
 
 
+Pictures the server and the tests use
+=====================================
+
+  apps/photos-worker/src/ai/samples.ts
+    The face, sent to a model to see whether it finds one, is noted there as
+    NASA's portrait of the astronaut Eileen Collins (S99-01418), in the public
+    domain, cropped and made smaller. Neither NASA nor she endorses PixelRoll.
+    tests/photos-worker/src/fixtures/immich-ml-faces.json is a model's answer
+    to it.
+
+  tests/photos-worker/e2e/photo.jpg
+    A test pattern made with ffmpeg.
+
+
 Built on
 ========
 
 PixelRoll was bootstrapped from Sourceplane's cirrus baseline. Its
-third-party dependencies (pnpm-lock.yaml) are under their own licences.
+third-party dependencies (pnpm-lock.yaml, apps/agent/go.sum) are under their
+own licences. The texts of those that are handed to people go with them:
+
+  apps/agent/third-party.txt                  in the home agent (`licenses`)
+  apps/web-console-next/public/third-party.txt  on the console, linked below its pages
+
+Both are made by tooling/attribution/notices.mjs.

@@ -145,12 +145,15 @@ export function Landing({ name, sourceUrl }: { name: string; sourceUrl: string }
       <footer className={cn(wrap, "flex flex-wrap items-center gap-x-10 gap-y-3 py-8 text-sm text-muted-foreground")}>
         <Wordmark name={name} className="text-lg text-foreground" />
         <p className="min-w-0 flex-1 basis-80">Not affiliated with or endorsed by Immich or the storage services named here. Photos: Carol M. Highsmith, Library of Congress.</p>
-        <p className="flex gap-5">
+        <p className="flex flex-wrap gap-x-5 gap-y-2">
           <a href={license} rel="noreferrer" className={cn(link, "underline")}>
             GNU AGPL v3
           </a>
           <a href={sourceUrl} rel="noreferrer" className={cn(link, "underline")}>
             Source code
+          </a>
+          <a href="/third-party.txt" className={cn(link, "underline")}>
+            Work of others
           </a>
         </p>
       </footer>
