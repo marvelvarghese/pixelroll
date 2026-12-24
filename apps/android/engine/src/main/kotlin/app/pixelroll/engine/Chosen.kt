@@ -24,6 +24,10 @@ class Chosen private constructor(val keys: Set<String>, private val before: Set<
         return Chosen(if (takes) before + over else before - over, before, from, takes)
     }
 
-    /** After the list changed: what is gone from it is not picked any more. */
-    fun within(all: Set<String>) = if (all.containsAll(keys)) this else Chosen(keys intersect all)
+    /** After the list changed: what is gone from it is not picked any more, and what goes by another name now still is. */
+    fun within(all: Set<String>, now: (String) -> String? = { null }): Chosen {
+        if (all.containsAll(keys)) return this
+        fun Set<String>.here() = mapNotNullTo(HashSet()) { k -> if (k in all) k else now(k)?.takeIf { it in all } }
+        return Chosen(keys.here(), before.here(), from, takes)
+    }
 }
