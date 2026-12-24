@@ -156,6 +156,8 @@ jobs:
           echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > /tmp/emulator.log 2>&1 &
       - name: Try it (scripts/device.mjs)
+        env:
+          STORE: ${{ matrix.part.build && 'yes' || '' }}
         run: |
           set -o pipefail
           apk="$(find app/build/outputs/apk/${{ matrix.part.build || 'debug' }} -name '*.apk' | head -1)"
