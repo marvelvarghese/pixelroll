@@ -321,6 +321,9 @@ const HEX_RE = /^usr_(.{8})(.{4})(.{4})(.{4})(.{12})$/;
 const kept = (token: string) => (token.length === 36 ? token.replace(HEX_RE, "$1-$2-$3-$4-$5") : token);
 /** Sessions that were signed out: they open nothing more. */
 const ended = new Set<string>();
+/** Phones that are signed in, the same two for everybody: the one that asks, and one to end. */
+const phones = [["dev_1", "This Pixel", 0], ["dev_2", "Old phone", 9 * 86_400_000]] as const;
+const phonesEnded = new Set<string>();
 const personOf = async (session: string) => {
   if (ended.has(session)) return null;
   // Each window has a session of its own, as devices do: the limits count by it.
@@ -356,6 +359,14 @@ const identity = {
       ended.add((new Headers(i.headers).get("authorization") ?? "").replace("Bearer ", ""));
       return answer({ success: true });
     }
+    const phone = /\/devices\/(\w+)$/.exec(path)?.[1];
+    if (phone && i?.method === "DELETE") {
+      if (phonesEnded.has(phone) || !phones.some(([id]) => id === phone)) return Response.json({ error: { code: "not_found", message: "There is no such device" } }, { status: 404 });
+      phonesEnded.add(phone);
+      return answer({ id: phone, ended: true });
+    }
+    if (path.endsWith("/devices")) return answer(phones.filter(([id]) => !phonesEnded.has(id)).map(([id, name, ago]) => ({ id, name, kind: "android", current: id === "dev_1", createdAt: new Date(Date.now() - 30 * 86_400_000).toISOString(), lastUsedAt: new Date(Date.now() - ago).toISOString() })));
+    if (path.endsWith("/account/deletion") && i?.method === "GET") return answer({ email: p.email, workspaces: [], undoDays: 0, storage: null, encryptedLibraries: 0 });
     if (path.endsWith("/profile") && i?.method === "PATCH") {
       if (body.displayName !== undefined) await platform.prepare("UPDATE identity_users SET display_name = ? WHERE id = ?").bind((p.display_name = body.displayName), p.stored).run();
       if (body.lastOrgSlug !== undefined) await platform.prepare("UPDATE identity_users SET last_org_slug = ? WHERE id = ?").bind((p.last_org_slug = body.lastOrgSlug), p.stored).run();

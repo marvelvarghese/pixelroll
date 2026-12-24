@@ -29,4 +29,6 @@ Not set up: there is no signing key, and the application id is a proposal until 
 
 A release names its server, or it does not build, and stage is refused: stage gives the login code to whoever asks, and only a debug build says so.
 
-    ./gradlew :app:assembleRelease -PreleaseServer=https://…
+    ./gradlew :app:assembleRelease -PreleaseServer=https://… -PreleaseWeb=https://…
+
+The second is that server's web page, where an account is deleted; without it the app only says where.

@@ -18,6 +18,8 @@ data class LoginStarted(val challengeId: String, val delivery: Delivery? = null)
 @Serializable data class SecurityEvent(val id: String, val eventType: String, val metadata: JsonObject = JsonObject(emptyMap()))
 @Serializable data class SecurityEvents(val securityEvents: List<SecurityEvent> = emptyList())
 @Serializable data class Renewed(val token: String, val renewalToken: String, val deviceId: String)
+/** `current` is the phone that asks. */
+@Serializable data class Device(val id: String, val name: String, val lastUsedAt: String, val current: Boolean = false)
 @Serializable data class Provider(val id: String, val displayName: String)
 @Serializable data class Providers(val providers: List<Provider>)
 @Serializable data class Org(val id: String, val name: String, val slug: String)
