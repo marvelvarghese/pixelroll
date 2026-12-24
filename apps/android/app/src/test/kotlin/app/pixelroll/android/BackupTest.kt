@@ -215,9 +215,58 @@ class BackupTest {
         android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(app.getDatabasePath("photos").apply { parentFile!!.mkdirs() }, null).use {
             app.db.onCreate(it)
             it.execSQL("DROP TABLE removed")
+            it.execSQL("DROP TABLE remote")
+            it.execSQL("CREATE TABLE remote (id TEXT PRIMARY KEY, library TEXT NOT NULL, video INTEGER NOT NULL, taken INTEGER NOT NULL, duration INTEGER NOT NULL, shown INTEGER NOT NULL, safe INTEGER NOT NULL, json TEXT NOT NULL) WITHOUT ROWID")
+            it.execSQL("DROP INDEX local_sum")
+            it.execSQL("INSERT INTO word VALUES ('cursor:org_1', 'c9')")
             it.version = 1
             it.execSQL("INSERT INTO local (id, video, folder_id, folder, name, mime, size, modified, taken, duration, width, height, sha1, next_try, error) VALUES (1,0,'c','c','n','m',1,1,1,0,1,1,'abc',${Long.MAX_VALUE},'removed')")
         }
         assertTrue(app.db.wasRemoved(app.db.local(1)!!, "abc"))
+        assertEquals("the library is read once more, for the checksums", null, app.db.word("cursor:org_1"))
+    }
+
+    // Only on the phone, because it was deleted
+    private fun out() = app.db.counts(app.prefs.folders).out
+    @Test fun `what is only on the phone is counted, and goes again when somebody asks for it`() {
+        media.put(Shot(1)); media.put(Shot(2))
+        backUp()
+        assertEquals(0, out())
+        erase()
+        assertEquals(1, out())
+        val tile = app.db.out(app.prefs.folders).single()
+        app.db.sendAgain(listOf(tile.localId))
+        assertEquals("on its way, and not both", listOf(0, 1), listOf(out(), onlyHere()))
+        backUp()
+        assertEquals(3, library.came.size)
+        assertEquals(listOf(0, 0), listOf(out(), onlyHere()))
+        Backup.lookAtAll(app)
+        backUp()
+        assertEquals("and it stays", 2, app.db.wall().count { it.assetId != null })
+    }
+    @Test fun `a photo added again from elsewhere is there once, and is not deleted any more`() = runBlocking<Unit> {
+        media.put(Shot(1))
+        backUp()
+        val sum = library.photos.values.single().sum
+        erase()
+        library.photos["ast_new"] = FakeLibrary.Photo("ast_new", sum)
+        library.reset = true
+        Sync.run(app.api, "org_1", app.db)
+        assertEquals(listOf<String?>("ast_new"), app.db.wall().map { it.assetId })
+        assertEquals(1L, app.db.localOf("ast_new")!!.id)
+        assertEquals(0, out())
+        app.db.drop("ast_new")
+        assertEquals("deleted once more, it is out once more", 1, out())
+    }
+    @Test fun `the same photo in somebody else's library is not one that was sent`() = runBlocking<Unit> {
+        media.put(Shot(1))
+        backUp()
+        val sum = library.photos.values.single().sum
+        erase()
+        library.photos["ast_theirs"] = FakeLibrary.Photo("ast_theirs", sum, library = "lib_2")
+        library.reset = true
+        Sync.run(app.api, "org_1", app.db)
+        assertEquals(null, app.db.local(1)!!.assetId)
+        assertEquals(1, out())
     }
 }

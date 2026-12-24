@@ -56,7 +56,7 @@ class FakeMedia : ContentProvider() {
 
 /** One library on a server: what is sent to it, what is asked of it, and a feed that can start anew. */
 class FakeLibrary : AutoCloseable {
-    class Photo(val id: String, val sum: String, var visibility: String = "timeline", var trashed: Boolean = false)
+    class Photo(val id: String, val sum: String, val library: String = "lib_1", var visibility: String = "timeline", var trashed: Boolean = false)
     val server = MockWebServer()
     val photos = Collections.synchronizedMap(linkedMapOf<String, Photo>())
     /** The files that came, by checksum, as often as they came. */
@@ -68,7 +68,7 @@ class FakeLibrary : AutoCloseable {
     @Volatile var arrived = CountDownLatch(1)
     val url get() = server.url("/").toString()
 
-    private fun json(p: Photo) = """{"id":"${p.id}","libraryId":"lib_1","ownerId":"usr_1","kind":"image","mime":"image/jpeg","sizeBytes":${sizes[p.sum] ?: 1},"takenAt":"2026-12-24T00:00:00Z","visibility":"${p.visibility}","trashedAt":${if (p.trashed) "\"2026-12-24T00:00:00Z\"" else "null"},"replicaState":"ok","copies":{"verified":1,"wanted":1}}"""
+    private fun json(p: Photo) = """{"id":"${p.id}","libraryId":"${p.library}","checksum":"${p.sum}","ownerId":"usr_1","kind":"image","mime":"image/jpeg","sizeBytes":${sizes[p.sum] ?: 1},"takenAt":"2026-12-24T00:00:00Z","visibility":"${p.visibility}","trashedAt":${if (p.trashed) "\"2026-12-24T00:00:00Z\"" else "null"},"replicaState":"ok","copies":{"verified":1,"wanted":1}}"""
     private val sizes = HashMap<String, Int>()
     private fun ok(data: String, cursor: String? = null) = MockResponse(body = """{"data":$data,"meta":{"requestId":"r","cursor":${cursor?.let { "\"$it\"" }}}}""")
 

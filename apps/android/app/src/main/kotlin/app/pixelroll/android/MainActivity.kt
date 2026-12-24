@@ -47,6 +47,7 @@ import app.pixelroll.android.ui.BackupPage
 import app.pixelroll.android.ui.FirstBackup
 import app.pixelroll.android.ui.FirstStorage
 import app.pixelroll.android.ui.ListPage
+import app.pixelroll.android.ui.OutPage
 import app.pixelroll.android.ui.PixelRollTheme
 import app.pixelroll.android.ui.R2Page
 import app.pixelroll.android.ui.SettingsPage
@@ -151,6 +152,7 @@ private fun MainActivity.Pages(app: App) {
             here == "storage" -> StoragePage(app, ::back) { open += "r2" }
             here == "r2" -> R2Page(app, ::back) { open.clear() }
             here == "settings" -> SettingsPage(app, ::back) { open += it }
+            here == "out" -> OutPage(app, { open += "photo|out|$it" }, ::back)
             here == "account" -> AccountPage(app, ::back)
             else -> WallPage(app, null, { open += "photo|wall|$it" }, ::go) { }
         }

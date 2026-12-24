@@ -32,15 +32,20 @@ fun tileOf(a: Asset) = Tile(a.id, 0, a.kind == "video", millis(a.takenAt), a.dur
 
 /** The checksums of files that somebody deleted from the library. */
 private const val REMOVED = "CREATE TABLE removed (sha1 TEXT PRIMARY KEY) WITHOUT ROWID"
+private const val BY_SUM = "CREATE INDEX local_sum ON local (sha1) WHERE asset_id IS NULL"
+/** On the phone, in a folder that is backed up, and out because it was deleted from the library. */
+private const val OUT = "asset_id IS NULL AND next_try = ${Long.MAX_VALUE}"
 
-/** `onlyHere`: on its way. What was deleted from the library is not, and is not counted. */
-data class Counts(val safe: Int, val sent: Int, val onlyHere: Int, val library: Int)
+/** `onlyHere`: on its way. `out`: deleted from the library, and so only on the phone. */
+data class Counts(val safe: Int, val sent: Int, val onlyHere: Int, val library: Int, val out: Int)
 
 /**
  * What the app knows: the phone's photos and how far each is, and a copy of the
  * library. Everything in it can be found again, from the phone and the server.
+ *
+ * @param into the library this phone sends to. A photo that somebody else's has is not one that was sent.
  */
-class Db(context: Context) : SQLiteOpenHelper(context, "photos", null, 2) {
+class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(context, "photos", null, 3) {
     private val changed = MutableStateFlow(0)
     val changes: StateFlow<Int> = changed
     fun tell() { changed.value++ }
@@ -54,14 +59,21 @@ class Db(context: Context) : SQLiteOpenHelper(context, "photos", null, 2) {
         db.execSQL("CREATE INDEX local_asset ON local (asset_id)")
         db.execSQL("CREATE INDEX local_due ON local (folder_id, taken) WHERE asset_id IS NULL")
         db.execSQL("""CREATE TABLE remote (id TEXT PRIMARY KEY, library TEXT NOT NULL, video INTEGER NOT NULL, taken INTEGER NOT NULL, duration INTEGER NOT NULL,
-            shown INTEGER NOT NULL, safe INTEGER NOT NULL, json TEXT NOT NULL) WITHOUT ROWID""")
+            shown INTEGER NOT NULL, safe INTEGER NOT NULL, json TEXT NOT NULL, sha1 TEXT) WITHOUT ROWID""")
         db.execSQL("CREATE INDEX remote_wall ON remote (taken DESC, id, video, duration, safe) WHERE shown = 1")
         db.execSQL("CREATE TABLE word (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID")
         db.execSQL(REMOVED)
+        db.execSQL(BY_SUM)
     }
     override fun onUpgrade(db: SQLiteDatabase, from: Int, to: Int) {
-        db.execSQL(REMOVED)
-        db.execSQL("INSERT OR IGNORE INTO removed SELECT sha1 FROM local WHERE error = 'removed' AND sha1 IS NOT NULL")
+        if (from < 2) {
+            db.execSQL(REMOVED)
+            db.execSQL("INSERT OR IGNORE INTO removed SELECT sha1 FROM local WHERE error = 'removed' AND sha1 IS NOT NULL")
+        }
+        // The library is read once more, for the checksums.
+        db.execSQL("ALTER TABLE remote ADD COLUMN sha1 TEXT")
+        db.execSQL(BY_SUM)
+        db.execSQL("DELETE FROM word WHERE k LIKE 'cursor:%'")
     }
 
     /**
@@ -143,6 +155,19 @@ class Db(context: Context) : SQLiteOpenHelper(context, "photos", null, 2) {
     fun gone(id: Long) { writableDatabase.execSQL("DELETE FROM local WHERE id = ?", arrayOf<Any>(id)); tell() }
     /** Someone asked for another try now. What was deleted from the library is none of it. */
     fun tryAgain() = writableDatabase.execSQL("UPDATE local SET next_try = 0 WHERE next_try < ${Long.MAX_VALUE}")
+    /** What was deleted from the library and is still on the phone, the newest first. */
+    fun out(folders: Set<String>): List<Tile> = readableDatabase.rawQuery("SELECT id, video, taken, duration FROM local WHERE $OUT AND folder_id IN (${folders.joinToString(",") { "?" }}) ORDER BY taken DESC", folders.toTypedArray())
+        .use { c -> buildList { while (c.moveToNext()) add(Tile(null, c.getLong(0), c.getInt(1) == 1, c.getLong(2), c.getLong(3), false)) } }
+    /** Somebody wants these in the library again. */
+    fun sendAgain(ids: List<Long>) {
+        writableDatabase.transaction {
+            for (id in ids) {
+                execSQL("DELETE FROM removed WHERE sha1 = (SELECT sha1 FROM local WHERE id = ?)", arrayOf<Any>(id))
+                execSQL("UPDATE local SET error = NULL, tries = 0, next_try = 0 WHERE id = ? AND asset_id IS NULL", arrayOf<Any>(id))
+            }
+        }
+        tell()
+    }
     /** Whether this very file was deleted from the library, though the phone may call it something else by now. */
     fun wasRemoved(i: Local, sha1: String): Boolean {
         if (readableDatabase.rawQuery("SELECT 1 FROM removed WHERE sha1 = ?", arrayOf(sha1)).use { it.count } == 0) return false
@@ -156,7 +181,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "photos", null, 2) {
     fun keep(assets: List<Asset>) {
         val db = writableDatabase
         db.transaction {
-            for (a in assets) db.insertWithOnConflict("remote", null, ContentValues(8).apply {
+            for (a in assets) db.insertWithOnConflict("remote", null, ContentValues(9).apply {
                 put("id", a.id)
                 put("library", a.libraryId)
                 put("video", if (a.kind == "video") 1 else 0)
@@ -165,7 +190,14 @@ class Db(context: Context) : SQLiteOpenHelper(context, "photos", null, 2) {
                 put("shown", if (a.visibility == "timeline" && a.trashedAt == null) 1 else 0)
                 put("safe", if (Safety.isSafe(a)) 1 else 0)
                 put("json", json.encodeToString(Asset.serializer(), a))
+                put("sha1", a.sha1)
             }, SQLiteDatabase.CONFLICT_REPLACE)
+            // The same file, added from somewhere else or added again: one photo, and not deleted any more.
+            val into = into()
+            for (a in assets) if (a.sha1 != null && a.libraryId == into) {
+                db.execSQL("UPDATE local SET asset_id = ?, error = NULL, tries = 0, next_try = 0 WHERE asset_id IS NULL AND sha1 = ?", arrayOf(a.id, a.sha1))
+                db.execSQL("DELETE FROM removed WHERE sha1 = ?", arrayOf(a.sha1))
+            }
         }
     }
     fun drop(id: String) {
@@ -203,6 +235,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "photos", null, 2) {
             sent = n("SELECT count(*) FROM remote WHERE shown = 1 AND safe = 0"),
             onlyHere = n("SELECT count(*) FROM local WHERE asset_id IS NULL AND next_try < ${Long.MAX_VALUE} AND folder_id IN ($marks)", at),
             library = n("SELECT count(*) FROM remote WHERE shown = 1"),
+            out = n("SELECT count(*) FROM local WHERE $OUT AND folder_id IN ($marks)", at),
         )
     }
 

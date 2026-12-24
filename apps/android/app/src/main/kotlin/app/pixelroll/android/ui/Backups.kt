@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -100,6 +101,7 @@ fun BackupPage(app: App, back: () -> Unit, open: (String) -> Unit) {
     ) {
         val c = counts ?: return@Page
         said?.let { (health, connections) -> Stands(Safety.standing(health, connections, c.library, if (on) c.onlyHere else 0), c, on, open) }
+        if (on && c.out > 0) Line(pluralStringResource(R.plurals.out, c.out, number(c.out)), stringResource(R.string.out_more), Icons.Phone, onClick = { open("out") })
         sending?.let { s ->
             Line(s.name, stringResource(R.string.progress, Formatter.formatShortFileSize(context, s.sent), Formatter.formatShortFileSize(context, s.size)),
                 lead = { AsyncImage(LocalThumb(s.localId, s.video), null, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) }, end = { },

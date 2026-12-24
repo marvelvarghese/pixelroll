@@ -48,6 +48,19 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // Shrunk as a release is, and driven as a debug build is: for measuring only (scripts/device.mjs wall), never handed out.
+        create("bench") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("boolean", "TEST_VERSION", "true")
+            buildConfigField("String", "SERVER", "\"$stage\"")
+        }
+    }
+    sourceSets.getByName("bench") {
+        manifest.srcFile("src/debug/AndroidManifest.xml")
+        kotlin.directories += "src/debug/kotlin"
+        res.directories += "src/debug/res"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

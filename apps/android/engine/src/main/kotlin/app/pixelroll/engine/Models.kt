@@ -38,6 +38,9 @@ data class Asset(
     val kind: String,
     val mime: String,
     val sizeBytes: Long,
+    /** SHA-1 of what is stored. A server that is not up to date gives none. */
+    val checksum: String? = null,
+    val encrypted: JsonElement? = null,
     val originalName: String? = null,
     val takenAt: String,
     val width: Int? = null,
@@ -51,7 +54,10 @@ data class Asset(
     val thumbnail: String = "pending",
     val playback: String? = null,
     val motion: Boolean = false,
-)
+) {
+    /** The file's own, which an encrypted photo's is not. */
+    val sha1: String? get() = checksum?.lowercase().takeIf { encrypted == null }
+}
 
 @Serializable
 data class Album(

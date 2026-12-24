@@ -67,6 +67,18 @@
     <string name="backup">Backup</string>
     <string name="backing_up">Backing up</string>
     <string name="back_up_now">Back up now</string>
+    <plurals name="out">
+        <item quantity="one">%1$s only on this phone</item>
+        <item quantity="other">%1$s only on this phone</item>
+    </plurals>
+    <string name="out_title">Only on this phone</string>
+    <string name="out_more">Deleted from your library</string>
+    <string name="out_none">Nothing here</string>
+    <string name="send_again">Back up again</string>
+    <plurals name="did_send_again">
+        <item quantity="one">%1$d will be backed up again.</item>
+        <item quantity="other">%1$d will be backed up again.</item>
+    </plurals>
     <string name="not_on_wifi">You are not on Wi-Fi</string>
     <string name="not_on_wifi_more">%1$s to send. It may cost you.</string>
     <string name="wait_for_wifi">Wait for Wi-Fi</string>
