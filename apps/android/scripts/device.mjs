@@ -277,7 +277,7 @@ try {
     sh(`pm clear ${APP}`);
     say("set up:", await setup(s, false));
     const from = Date.now();
-    const n = await until(`${PHOTOS} photos`, () => { const c = Number(/library (\d+)/.exec(ask("state"))?.[1]); return c >= PHOTOS && c; }, 1500, 5000);
+    const n = await until(`${PHOTOS} photos`, () => { const c = Number(/library (\d+)/.exec(ask("state"))?.[1]); return c >= PHOTOS && c; }, 60 * Number(process.env.WALL_MINUTES ?? 25), 5000);
     say("the library is read:", n);
     out.wall = { photos: n, readSeconds: Math.round((Date.now() - from) / 1000) };
     sh(`am force-stop ${APP}`);
