@@ -18,7 +18,7 @@ export interface AssetRow {
 
 export function assetWire(r: AssetRow, copies: PhotoAsset["copies"], media?: MediaRow): PhotoAsset {
   return {
-    id: r.id, libraryId: r.library_id, ownerId: r.owner_id, kind: r.kind, mime: r.mime, sizeBytes: r.size_bytes, originalName: r.original_name,
+    id: r.id, libraryId: r.library_id, ownerId: r.owner_id, kind: r.kind, mime: r.mime, sizeBytes: r.size_bytes, checksum: r.checksum_sha1, originalName: r.original_name,
     takenAt: iso(r.taken_at), width: r.width, height: r.height, durationMs: r.duration_ms, favourite: r.favourite === 1, archived: r.archived === 1,
     visibility: r.visibility as PhotoAsset["visibility"], trashedAt: r.trashed_at ? iso(r.trashed_at) : null, replicaState: r.replica_state, copies, createdAt: iso(r.created_at),
     thumbnail: r.pipeline_state === "failed" ? "icon" : r.pipeline_state === "done" ? (media?.still ?? "ready") : "pending",

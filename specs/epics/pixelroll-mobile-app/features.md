@@ -76,8 +76,8 @@ GP: Google Photos. IM: Immich's app. The columns were filled from use and public
 | Encrypted libraries, locks | – | – | off; yes | hidden; yes | hidden; Later |
 | Import, computers at home, AI services | – | – | yes | yes | Later |
 | Immich servers and app passwords | – | – | yes | yes | Later |
-| Signed-in phones | yes | yes | yes | yes | First, with PXN-3 |
-| Deleting the account | yes | – | yes, off on prod | yes, off on prod | First, with PXN-2 |
+| Signed-in phones | yes | yes | yes | yes | Built |
+| Deleting the account | yes | – | yes, off on prod | yes, off on prod | Built: leads to the web page |
 | Plan | yes | – | yes | yes | Shown, never sold or linked |
 
 ## What our app can do better
@@ -95,4 +95,4 @@ From what people complain about (`research.md`), most wanted first.
 | 8. Two copies on two services | nobody else has it | shown in the app | there |
 
 ## For the web later
-Not built here: one field to paste a storage's keys into; a list of signed-in phones; reporting and blocking; what a phone still has to send.
+Not built here: one field to paste a storage's keys into; reporting and blocking; what a phone still has to send.

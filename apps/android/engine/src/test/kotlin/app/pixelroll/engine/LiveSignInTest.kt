@@ -6,6 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -90,13 +91,19 @@ class LiveSignInTest {
     @Test fun `a phone is ended from another`() = runBlocking<Unit> {
         val (lost, mine) = listOf(signIn("Lost"), signIn("Mine"))
         lost.works()
-        mine.api.raw("DELETE", "/v1/auth/devices/${lost.held!!.device}") { }
+        assertEquals(mapOf("Lost" to false, "Mine" to true), mine.api.devices().associate { it.name to it.current })
+        val id = mine.api.devices().single { it.name == "Lost" }.id
+        // Twice is no harm.
+        repeat(2) { mine.api.endDevice(id) }
+        assertEquals(listOf("Mine"), mine.api.devices().map { it.name })
         test("later")
         lost.isOut()
         mine.later()
         mine.works()
         assertNull(mine.api.copied())
     }
+
+    @Test fun `a server that deletes no accounts says so`() = runBlocking<Unit> { assertFalse(signIn().api.deletable()) }
 
     @Test fun `the ways to sign in are listed`() = runBlocking<Unit> { Api(server, http) { null }.providers() }
 

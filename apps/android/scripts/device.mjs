@@ -433,6 +433,14 @@ try {
       await press("Photos");
       await press("Settings");
       await page("settings", "Backup");
+      await press("Asha Menon");
+      await page("account", "This phone");
+      await see("Delete account");
+      await press("Sign out Old phone");
+      await see("Sign out Old phone?");
+      await press("Sign out");
+      await until("the other phone gone", async () => (await call("/v1/auth/devices")).length === 1, 60);
+      await press("Back");
       await press("Backup");
       await page("backup", "Back up now");
       await press("Back");

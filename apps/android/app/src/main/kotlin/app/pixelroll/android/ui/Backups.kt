@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -54,6 +55,7 @@ import coil3.compose.AsyncImage
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -74,6 +76,8 @@ fun BackupPage(app: App, back: () -> Unit, open: (String) -> Unit) {
     var said by remember { mutableStateOf<Pair<Health?, List<Connection>?>?>(null) }
     LaunchedEffect(sending == null) { said = ask(app) }
     val counts by produceState<Counts?>(null, changed, prefs) { value = withContext(Dispatchers.IO) { app.db.counts(app.prefs.folders) } }
+    // The network and the charger come and go while this is looked at.
+    val hold by produceState<Backup.Hold?>(null, changed, prefs, sending == null) { while (true) { value = withContext(Dispatchers.IO) { Backup.hold(app) }; delay(3000) } }
     val context = LocalContext.current
     val phone = remember { Phone(app) }
     val on = app.prefs.backup
@@ -101,6 +105,14 @@ fun BackupPage(app: App, back: () -> Unit, open: (String) -> Unit) {
     ) {
         val c = counts ?: return@Page
         said?.let { (health, connections) -> Stands(Safety.standing(health, connections, c.library, if (on) c.onlyHere else 0), c, on, open) }
+        when (hold) {
+            Backup.Hold.NETWORK -> Line(stringResource(R.string.hold_network), null, Icons.Wait)
+            Backup.Hold.WIFI -> Line(stringResource(R.string.hold_wifi), null, Icons.Wait)
+            Backup.Hold.INTERNET -> Line(stringResource(R.string.hold_internet), stringResource(R.string.hold_internet_more), Icons.Wait)
+            Backup.Hold.CHARGER -> Line(stringResource(R.string.hold_charger), null, Icons.Wait)
+            null -> Unit
+        }
+        if (on && c.out > 0) Line(pluralStringResource(R.plurals.out, c.out, number(c.out)), stringResource(R.string.out_more), Icons.Phone, onClick = { open("out") })
         sending?.let { s ->
             Line(s.name, stringResource(R.string.progress, Formatter.formatShortFileSize(context, s.sent), Formatter.formatShortFileSize(context, s.size)),
                 lead = { AsyncImage(LocalThumb(s.localId, s.video), null, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) }, end = { },
@@ -195,7 +207,7 @@ fun SettingsPage(app: App, back: () -> Unit, open: (String) -> Unit) {
     val changed by app.db.changes.collectAsStateWithLifecycle()
     val here by produceState(0, changed, prefs) { value = withContext(Dispatchers.IO) { app.db.counts(app.prefs.folders).onlyHere } }
     Page(stringResource(R.string.settings), back) {
-        Line(app.prefs.name ?: app.prefs.email ?: "", app.prefs.email.takeIf { app.prefs.name != null }, lead = { Letter(app, 52) })
+        Line(app.prefs.name ?: app.prefs.email ?: "", app.prefs.email.takeIf { app.prefs.name != null }, lead = { Letter(app, 52) }, onClick = { open("account") })
         Rule()
         Line(stringResource(R.string.backup), if (!app.prefs.backup) stringResource(R.string.backup_off) else if (here > 0) stringResource(R.string.stand_on_its_way, number(here)) else null, Icons.Up, onClick = { open("backup") })
         Line(stringResource(R.string.storage), null, Icons.Storage, onClick = { open("storage") })

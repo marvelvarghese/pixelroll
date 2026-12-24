@@ -12,6 +12,7 @@ import mockwebserver3.SocketEffect
 import okhttp3.Request
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -25,6 +26,7 @@ class SessionTest {
     private var ended = false
     private var good = "t0"
     private var lose = false
+    private var deletion = 200
     private val renewals = AtomicInteger()
     private var clock = 0L
     private var held: Held? = Held("t0", "r0", "dev", 1000)
@@ -51,6 +53,7 @@ class SessionTest {
                 if (request.url.encodedPath.endsWith("security-events")) return MockResponse(
                     body = """{"data":{"securityEvents":[{"id":"e3","eventType":"device.ended","metadata":{"why":"ended"}},{"id":"e2","eventType":"device.ended","metadata":{"why":"copied"}},{"id":"e1","eventType":"session.created"}]}}""",
                 )
+                if (request.url.encodedPath.endsWith("account/deletion")) return MockResponse(deletion, body = if (deletion == 404) """{"error":{"code":"not_found","message":"Not found"}}""" else "{}")
                 return MockResponse(body = """{"data":{"organizations":[]}}""")
             }
         }
@@ -125,4 +128,12 @@ class SessionTest {
     }
 
     @Test fun `tells of a copied sign-in, not of a phone that someone ended`() = runBlocking<Unit> { assertEquals("e2", api.copied()) }
+
+    @Test fun `a server that deletes no accounts is told from one that cannot say`() = runBlocking<Unit> {
+        assertTrue(api.deletable())
+        deletion = 404
+        assertFalse(api.deletable())
+        deletion = 500
+        assertThrows(ApiError::class.java) { runBlocking { api.deletable() } }
+    }
 }

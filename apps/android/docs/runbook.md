@@ -21,6 +21,8 @@ It runs this repository's server on this machine and measures: how long a photo 
 
 `.github/workflows/android.yml` does all of this on every change. The numbers are in the run's summary.
 
+`./gradlew :app:assembleBench` makes a build that is shrunk as a release is, signed with the debug key and driven by the same script. It is for `device.mjs wall` only, and is never handed out.
+
 ## A new permission
 Add it to the list in `scripts/check.mjs` with its reason, and to the checklist in the epic. A library's new permission fails the same check.
 
@@ -29,4 +31,6 @@ Not set up: there is no signing key, and the application id is a proposal until 
 
 A release names its server, or it does not build, and stage is refused: stage gives the login code to whoever asks, and only a debug build says so.
 
-    ./gradlew :app:assembleRelease -PreleaseServer=https://…
+    ./gradlew :app:assembleRelease -PreleaseServer=https://… -PreleaseWeb=https://…
+
+The second is that server's web page, where an account is deleted; without it the app only says where.

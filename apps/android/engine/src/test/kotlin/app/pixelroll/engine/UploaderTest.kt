@@ -28,11 +28,11 @@ class UploaderTest {
         }
     }
 
-    @Test fun `a small file that arrives with another size is not taken for sent`() {
-        FakePixelRoll().use { s ->
-            s.short = 1
+    @Test fun `a small file that arrives as another is not taken for sent`() {
+        for (wrong in listOf<(FakePixelRoll) -> Unit>({ it.short = 1 }, { it.says = "0".repeat(40) })) FakePixelRoll().use { s ->
+            wrong(s)
             val f = file(900)
-            assertEquals("other_size", assertThrows(UploadEnded::class.java) { runBlocking { uploader(s).send(f, sha1(f)) } }.code)
+            assertEquals("other_file", assertThrows(UploadEnded::class.java) { runBlocking { uploader(s).send(f, sha1(f)) } }.code)
         }
     }
 

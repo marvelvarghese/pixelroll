@@ -69,7 +69,7 @@ import kotlinx.coroutines.withContext
 fun Viewer(app: App, from: String, key: String, back: () -> Unit) = CompositionLocalProvider(LocalContentColor provides Color.White) {
     // The photos as they were when this was opened: what arrives meanwhile does not move what one looks at.
     val listed = remember(from) { app.lists[from] }
-    val wall by produceState<List<Tile>?>(null) { value = listed?.assets?.map(::tileOf) ?: withContext(Dispatchers.IO) { app.db.wall() } }
+    val wall by produceState<List<Tile>?>(null) { value = listed?.assets?.map(::tileOf) ?: withContext(Dispatchers.IO) { if (from == "out") app.db.out(app.prefs.folders) else app.db.wall() } }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         val all = wall ?: return@Box
         // While it was open a photo on the phone may have come into the library too.
@@ -107,6 +107,7 @@ fun Viewer(app: App, from: String, key: String, back: () -> Unit) = CompositionL
                 )
             }
             if (here && Act.SHARE in acts) IconButton({ act(Act.SHARE) }) { Sign(Icons.Share, stringResource(R.string.share)) }
+            if (a == null && Act.SEND in acts) IconButton({ act(Act.SEND) }) { Sign(Act.SEND.icon, stringResource(Act.SEND.words)) }
             if (a != null) {
                 if (from != "trash") IconButton({
                     liked = !liked

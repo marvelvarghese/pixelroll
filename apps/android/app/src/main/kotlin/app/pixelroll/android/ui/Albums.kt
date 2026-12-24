@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,8 +46,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pixelroll.android.App
 import app.pixelroll.android.R
+import app.pixelroll.android.data.Tile
 import app.pixelroll.android.data.tileOf
 import app.pixelroll.engine.Album
 import app.pixelroll.engine.Asset
@@ -173,9 +176,33 @@ private fun Again(words: Int, again: () -> Unit) = Row(Modifier.fillMaxWidth().p
 fun actsOf(from: String, mayAdd: Boolean = true): List<Act> = when {
     from == "favourites" -> listOf(Act.SHARE, Act.ALBUM, Act.UNFAVOURITE, Act.ARCHIVE, Act.TRASH)
     from == "archive" -> listOf(Act.SHARE, Act.ALBUM, Act.UNARCHIVE, Act.TRASH)
+    from == "out" -> listOf(Act.SHARE, Act.SEND)
     from == "trash" -> listOf(Act.RESTORE, Act.ERASE)
     from.startsWith("album:") -> listOfNotNull(Act.SHARE, Act.ALBUM, Act.REMOVE.takeIf { mayAdd })
     else -> WALL_ACTS
+}
+
+/** What was deleted from the library and is still on the phone. */
+@Composable
+fun OutPage(app: App, photo: (String) -> Unit, back: () -> Unit) {
+    val changed by app.db.changes.collectAsStateWithLifecycle()
+    val tiles by produceState<List<Tile>?>(null, changed) { value = withContext(Dispatchers.IO) { app.db.out(app.prefs.folders) } }
+    var chosen by rememberSaveable(stateSaver = PICKED) { mutableStateOf(Chosen()) }
+    val acting = rememberActing(app) { chosen = Chosen() }
+    BackHandler(chosen.size > 0) { chosen = Chosen() }
+    Column(Modifier.fillMaxSize()) {
+        if (chosen.size > 0) Picked(chosen.size) { chosen = Chosen() }
+        else Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(back) { Sign(Icons.Back, stringResource(R.string.back)) }
+            Text(stringResource(R.string.out_title), Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        }
+        val all = tiles
+        if (chosen.size == 0 && !all.isNullOrEmpty()) Text(stringResource(R.string.out_more), Modifier.padding(horizontal = EDGE, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (!all.isNullOrEmpty()) Grid(app, all, chosen, chosen.size > 0, { chosen = it }, photo) else if (all != null) Title(stringResource(R.string.out_none))
+        }
+        if (chosen.size > 0) Acts(actsOf("out")) { acting.start(it, tiles.orEmpty().filter { t -> t.key in chosen }) } else Box(Modifier.navigationBarsPadding())
+    }
 }
 
 /** An album, the favourites, the archive or the trash. */

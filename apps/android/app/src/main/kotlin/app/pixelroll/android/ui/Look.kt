@@ -100,6 +100,7 @@ object Icons {
     val Safe = icon("M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z")
     val Storage = icon("M4 5h16v6H4zM4 13h16v6H4zM8 8v.01M8 16v.01")
     val Phone = icon("M7 3h10v18H7zM11 18h2")
+    val Wait = icon("M12 3.500a8.500 8.500 0 1 0 0 17a8.500 8.500 0 1 0 0-17M12 7.500V12l3 2")
     val Copy = icon("M9 9h11v11H9zM5 15V5h10")
     val Play = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).addPath(addPathNodes("M8 5l11 7-11 7z"), fill = SolidColor(Color.Black)).build()
     val Picture = icon("M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 4")

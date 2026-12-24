@@ -24,6 +24,8 @@ data class LoginStarted(val challengeId: String, val delivery: Delivery? = null)
 @Serializable data class SecurityEvent(val id: String, val eventType: String, val metadata: JsonObject = JsonObject(emptyMap()))
 @Serializable data class SecurityEvents(val securityEvents: List<SecurityEvent> = emptyList())
 @Serializable data class Renewed(val token: String, val renewalToken: String, val deviceId: String)
+/** `current` is the phone that asks. */
+@Serializable data class Device(val id: String, val name: String, val lastUsedAt: String, val current: Boolean = false)
 @Serializable data class Provider(val id: String, val displayName: String)
 @Serializable data class Providers(val providers: List<Provider>)
 @Serializable data class Org(val id: String, val name: String, val slug: String)
@@ -42,6 +44,9 @@ data class Asset(
     val kind: String,
     val mime: String,
     val sizeBytes: Long,
+    /** SHA-1 of what is stored. A server that is not up to date gives none. */
+    val checksum: String? = null,
+    val encrypted: JsonElement? = null,
     val originalName: String? = null,
     val takenAt: String,
     val width: Int? = null,
@@ -55,7 +60,10 @@ data class Asset(
     val thumbnail: String = "pending",
     val playback: String? = null,
     val motion: Boolean = false,
-)
+) {
+    /** The file's own, which an encrypted photo's is not. */
+    val sha1: String? get() = checksum?.lowercase().takeIf { encrypted == null }
+}
 
 @Serializable
 data class Album(
