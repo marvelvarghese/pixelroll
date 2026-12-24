@@ -51,6 +51,8 @@ importers:
 
   apps/agent: {}
 
+  apps/android: {}
+
   apps/api-edge:
     dependencies:
       '@saas/contracts':

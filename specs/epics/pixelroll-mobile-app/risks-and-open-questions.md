@@ -45,3 +45,10 @@ It is the work of many people over many years. **Mitigation:** `features.md` say
 
 ## PXN-L: Stage protects nobody's photos (RISK)
 Stage gives the login code in its answer, so whoever knows an address can sign in with it. Prod cannot be signed in to yet: its emails come from a domain that is not registered, and neither Google nor GitHub is on. **Mitigation:** a debug build says "Test version: use test photos only" on its first page and in Settings. Real photos wait for a way to sign in on prod.
+
+## PXN-M: Before accounts can be deleted on prod (OPEN)
+- Mail has to be delivered there: the code goes by mail.
+- The owner decides: does the subscription end with or without a refund, and can a deletion be undone for some days (and then: how).
+- The last mail has to say that access keys (R2, S3, Azure, WebDAV), and what was given at OneDrive and pCloud, end only where they were made.
+- A whole deletion has not been seen on real D1 with real storage, a real grant and a real subscription. It needs a second test account on stage, which waits for the owner.
+- A deletion that is stuck is a number in `/health` and a line in the log. There is no admin page for it.
