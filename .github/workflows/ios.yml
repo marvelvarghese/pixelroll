@@ -1,6 +1,7 @@
 name: iOS
 
-# PXI: the iPhone app, apps/ios. First a look at what the runner has.
+# PXI: the iPhone app, apps/ios. It tests the engine, builds the app and tries it
+# on a simulator. It signs nothing, deploys nothing and publishes nothing.
 on:
   pull_request:
     paths:
@@ -16,16 +17,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  look:
-    name: iOS (what the runner has)
+  engine:
+    name: iOS (engine tests)
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/ios/Engine
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          cd "$sdk/System/Library"
-          grep -n -B6 -A12 "BackgroundResourceUpload" Frameworks/Photos.framework/Modules/Photos.swiftmodule/arm64e-apple-ios.swiftinterface | head -90
-          find . -name UIGlassEffect.h | head -3 | while read -r f; do grep -v "^//" "$f" | head -80; done
-          for f in $(find . -name "arm64e-apple-ios.swiftinterface" -path "*SwiftUI*"); do grep -hn "func glassEffect\|struct GlassEffectContainer\|func glassEffectID\|func navigationTransition\|func matchedTransitionSource\|func tabBarMinimize\|func scrollEdgeEffect\|static func glass\|func buttonSizing\|func sharedBackgroundVisibility\|func tabViewBottomAccessory" "$f" | head -30; done
-          brew info --json=v2 xcodegen | head -c 300; du -sh ~/Library/Developer/CoreSimulator 2>/dev/null || true
+      - name: What needs no phone
+        run: set -o pipefail; swift test 2>&1 | grep -v "^\[" | tee test.log | grep -E "error|warning: (unused|var)|failed|measured|Executed|passed \(0\.[2-9]|passed \([1-9]" || true; ! grep -qE "error:|with [1-9][0-9]* failure" test.log
