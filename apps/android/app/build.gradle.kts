@@ -55,6 +55,8 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("boolean", "TEST_VERSION", "true")
             buildConfigField("String", "SERVER", "\"$stage\"")
+            // For a trace one can read: -PreadableNames.
+            if (providers.gradleProperty("readableNames").isPresent) proguardFile("readable-names.pro")
         }
     }
     sourceSets.getByName("bench") {

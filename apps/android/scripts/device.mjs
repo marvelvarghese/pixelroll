@@ -293,6 +293,15 @@ try {
     const fling = (k) => { for (let i = 0; i < k; i++) sh(`input swipe ${w / 2} ${Math.round(h * 0.8)} ${w / 2} ${Math.round(h * 0.2)} 120`); };
     fling(10); // warm
     await until("pictures on the wall", () => pictures() > 0.05, 120, 3000);
+    // Where the time goes, for scripts/slow.mjs. Being watched costs time itself, so these are not the numbers.
+    if (process.env.TRACE) {
+      sh(`am profile start --sampling 500 ${APP} /data/local/tmp/wall.trace`);
+      fling(12);
+      sh(`am profile stop ${APP}`);
+      await sleep(8000);
+      adb("pull", "/data/local/tmp/wall.trace", process.env.TRACE);
+      say("a trace of 12 swipes:", process.env.TRACE);
+    }
     sh(`dumpsys gfxinfo ${APP} reset`);
     // Android keeps the last 120 frames: asked after every few, for what each part of them took.
     const parts = { app: [], drawing: [] };
