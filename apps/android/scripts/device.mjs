@@ -330,7 +330,8 @@ try {
         // Ctrl and A, then delete: a slow phone drops keys that waited for too long, and says nothing.
         await until(`"${text}" in ${label}`, async () => {
           sh("input keycombination 113 29"); sh("input keyevent 67"); await sleep(1500);
-          sh(`input text '${text}'`); await sleep(1500);
+          for (const piece of text.match(/.{1,5}/g)) { sh(`input text '${piece}'`); await sleep(300); }
+          await sleep(1200);
           return holds().includes(text);
         }, 120);
         await shot(`typed-${label.toLowerCase().replaceAll(" ", "-")}-${night === "yes" ? "dark" : "light"}`);
