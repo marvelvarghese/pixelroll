@@ -123,7 +123,7 @@ const put = (file, name) => {
   sh(`mv /data/local/tmp/${name} /sdcard/DCIM/Camera/${name}`);
   sh(`content call --uri content://media --method scan_file --arg /sdcard/DCIM/Camera/${name}`);
 };
-const sum = (stream) => new Promise((ok, no) => { const h = createHash("sha1"); stream.on("data", (b) => h.update(b)).on("end", () => ok(h.digest("hex"))).on("error", no); });
+const sum = (stream) => new Promise((ok, no) => { const h = createHash("sha1"); let n = 0; stream.on("data", (b) => (h.update(b), (n += b.length))).on("end", () => ok(`${n} bytes, sha1 ${h.digest("hex")}`)).on("error", no); });
 
 function picture(name, n) {
   const file = join(work, name);
@@ -260,7 +260,7 @@ try {
       const r = await fetch(`${API}/v1/organizations/${s.org}/photos/assets/${done.id}/original`, { headers: { authorization: "Bearer usr_owner" } });
       const { Readable } = await import("node:stream");
       const got = await sum(Readable.fromWeb(r.body));
-      out.video = { bytes: SIZE, seconds: Math.round((Date.now() - from) / 1000), same: got === want, sameUpload: first.id === before.id, leftOver: after.length, copies: done.copies };
+      out.video = { bytes: SIZE, seconds: Math.round((Date.now() - from) / 1000), same: got === want, sent: want, stored: got, sameUpload: first.id === before.id, leftOver: after.length, copies: done.copies };
       say("video:", JSON.stringify(out.video));
       if (got !== want) throw new Error("The video is not what was sent");
     }
@@ -283,7 +283,24 @@ try {
     const fling = (k) => { for (let i = 0; i < k; i++) sh(`input swipe ${w / 2} ${Math.round(h * 0.8)} ${w / 2} ${Math.round(h * 0.2)} 120`); };
     fling(10); // warm
     sh(`dumpsys gfxinfo ${APP} reset`);
-    fling(40);
+    // Android keeps the last 120 frames: asked after every few, for what each part of them took.
+    const parts = { app: [], drawing: [] };
+    for (let i = 0; i < 10; i++) {
+      fling(4);
+      for (const [, block] of sh(`dumpsys gfxinfo ${APP} framestats`).matchAll(/---PROFILEDATA---\n([\s\S]*?)---PROFILEDATA---/g)) {
+        const [head, ...rows] = block.trim().split("\n").map((l) => l.split(","));
+        const at = (r, name) => Number(r[head.indexOf(name)]);
+        for (const r of rows) {
+          if (at(r, "Flags") !== 0) continue;
+          parts.app.push([at(r, "HandleInputStart"), (at(r, "SyncQueued") - at(r, "HandleInputStart")) / 1e6]);
+          parts.drawing.push([at(r, "HandleInputStart"), (at(r, "FrameCompleted") - at(r, "SyncQueued")) / 1e6]);
+        }
+      }
+    }
+    // The same frame may be told of twice.
+    const share = (list) => { const v = [...new Map(list).values()].filter((x) => x >= 0 && x < 60_000).sort((a, b) => a - b); const q = (f) => Math.round(10 * v[Math.floor(f * (v.length - 1))]) / 10; return v.length ? { p50ms: q(0.5), p90ms: q(0.9), p99ms: q(0.99), over16ms: `${Math.round((100 * v.filter((x) => x > 16.6).length) / v.length)} %`, frames: v.length } : null; };
+    out.wall.app = share(parts.app);
+    out.wall.drawing = share(parts.drawing);
     const g = sh(`dumpsys gfxinfo ${APP}`);
     const num = (re) => Number(re.exec(g)?.[1]);
     Object.assign(out.wall, { frames: num(/Total frames rendered: (\d+)/), jankyPercent: num(/Janky frames: \d+ \(([\d.]+)%\)/), p50ms: num(/50th percentile: (\d+)ms/), p90ms: num(/90th percentile: (\d+)ms/), p99ms: num(/99th percentile: (\d+)ms/), gpuP50ms: num(/50th gpu percentile: (\d+)ms/), gpuP90ms: num(/90th gpu percentile: (\d+)ms/), slowUi: num(/Number Slow UI thread: (\d+)/), slowDraw: num(/Number Slow issue draw commands: (\d+)/), memoryMb: Math.round(Number(/TOTAL PSS:\s+(\d+)/.exec(sh(`dumpsys meminfo ${APP}`))?.[1]) / 1024) });
@@ -295,6 +312,9 @@ try {
     out.pages = [];
     for (const night of ["no", "yes"]) {
       sh(`cmd uimode night ${night}`);
+      // Light on a phone as most are, dark on the narrowest: 411 and 320 of Android's units wide, in few pixels, for one without a graphics card.
+      sh(night === "no" ? "wm size 540x1200; wm density 210" : "wm size 320x640; wm density 160");
+      await sleep(3000);
       sh(`pm clear ${APP}`);
       for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION"]) quiet(() => sh(`pm revoke ${APP} android.permission.${p}`));
       const page = async (name, words) => { await see(words); await shot(`${name}-${night === "yes" ? "dark" : "light"}`); if (night === "no") out.pages.push(name); };
@@ -302,7 +322,15 @@ try {
       sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
       await page("welcome", "Continue with email");
       await press("Use another server");
-      const typed = async (label, text, dialog = false) => { await press(label); sh("input keyevent MOVE_END"); sh(`input keyevent ${"67 ".repeat(80)}`); sh(`input text '${text}'`); if (!dialog && /mInputShown=true/.test(quiet(() => sh("dumpsys input_method | grep mInputShown")))) sh("input keyevent 4"); await sleep(800); }; // Back puts the keyboard away, where there is one.
+      // The keyboard stays open: the button that is pressed next has to be above it.
+      const typed = async (label, text) => {
+        await press(label);
+        const open = await until("the keyboard", () => /mInputShown=true/.test(sh("dumpsys input_method | grep mInputShown")), 15).catch(() => false);
+        sh("input keyevent MOVE_END"); sh(`input keyevent ${"67 ".repeat(80)}`); sh(`input text '${text}'`);
+        await sleep(800);
+        await shot(`typed-${label.toLowerCase().replaceAll(" ", "-")}-${night === "yes" ? "dark" : "light"}`);
+        if (night === "no") out.typed = { ...out.typed, [label]: open ? "keyboard open" : "no keyboard on this phone" };
+      };
       await typed("Server", API);
       await press("Done");
       await typed("Email", "asha@example.com");
@@ -337,7 +365,7 @@ try {
       await press("Album");
       await page("into-album", "New album");
       await press("New album");
-      await typed("Name", "Nepal", true);
+      await typed("Name", "Nepal");
       await press("Done");
       // What it says about it is gone after four seconds; what it did is not.
       await press("Albums");
@@ -370,6 +398,7 @@ try {
       await page("storage", "Family R2");
       await press("Add storage");
       await page("bucket", "Make a bucket");
+      await typed("Name it", "my-photos-kept-here");
       await press("Done");
       await page("key", "Make a key");
       await press("Done");
@@ -379,7 +408,7 @@ try {
       await press("Sign out");
       await see("Continue with email");
     }
-    sh("cmd uimode night no");
+    sh("cmd uimode night no; wm size reset; wm density reset");
     say("pages:", out.pages.join(", "));
     s.c.kill();
   }

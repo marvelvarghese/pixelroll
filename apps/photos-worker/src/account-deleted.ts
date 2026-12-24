@@ -1,7 +1,7 @@
-import type { ErasureStep } from "@saas/contracts/deletion";
+import type { ErasureStep, FilesToGo } from "@saas/contracts/deletion";
 import { createSqlExecutor } from "@saas/db/d1";
 import { endingWorkspace, leavingWorkspace, noteWorkspace, type DeletionWorkspace } from "@saas/db/erasure";
-import { controlScope, erasePersonRows, eraseTenant, forgetTenant, indexScope, ownedLibraries, privateAssets, releaseFiles, resolveTenant, shutTenant, type TenantContext } from "@saas/photos-db";
+import { controlScope, erasePersonRows, eraseTenant, filesToGo, forgetTenant, indexScope, ownedLibraries, privateAssets, releaseFiles, resolveTenant, shutTenant, type TenantContext } from "@saas/photos-db";
 import { orgUuid } from "./access.js";
 import { eraseImportKey } from "./ai/custody.js";
 import type { Env } from "./env.js";
@@ -15,6 +15,8 @@ import { deleteFiles, erase } from "./trash.js";
 //   POST /v1/internal/organizations/{org}:ended                   a workspace that ends
 //   POST /v1/internal/organizations/{org}/members/{usr}:deleted   a person's part of one that goes on
 //
+//   GET  /v1/internal/organizations/{org}:files                   what would go, to say before it does
+//
 // Neither takes the caller's word for anything. Whether a workspace ends, who
 // left, and whether the files were to go is read from the record that was made
 // when the account closed (@saas/db/erasure). Without one nothing is touched.
@@ -25,6 +27,7 @@ import { deleteFiles, erase } from "./trash.js";
 // is asked again for a week; what is still there then is counted and said.
 
 export const ENDED_RE = /^\/v1\/internal\/organizations\/(org_[0-9a-f]{32})(?::ended|\/members\/(usr_[0-9A-Za-z_-]{1,64}):deleted)$/;
+const FILES_RE = /^\/v1\/internal\/organizations\/(org_[0-9a-f]{32}):files$/;
 /** Files asked for in one call. Each takes some requests, of which a call has a thousand. */
 const FILES = 150;
 /** Photos in one call. */
@@ -92,8 +95,14 @@ async function personLeaves(env: Env, ctx: TenantContext, w: DeletionWorkspace, 
 
 /** Null when the route is not one of these, or the caller is not the one it is for. */
 export async function accountDeleted(request: Request, env: Env, pathname: string, requestId: string, now = Date.now()): Promise<Response | null> {
+  if (request.headers.get("x-internal-actor") !== "identity-worker" || request.headers.has("x-actor-subject-id")) return null;
+  const files = request.method === "GET" ? FILES_RE.exec(pathname) : null;
+  if (files) {
+    const of = await resolveTenant(env, files[1]!, "deletion");
+    return successResponse((of ? await filesToGo(env, of) : { storage: [], encryptedLibraries: 0 }) satisfies FilesToGo, requestId);
+  }
   const m = ENDED_RE.exec(pathname);
-  if (!m || request.headers.get("x-internal-actor") !== "identity-worker" || request.headers.has("x-actor-subject-id")) return null;
+  if (!m) return null;
   if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
   if (!env.PLATFORM_DB) return errorResponse("internal_error", "Database not configured", 503, requestId);
   const [org, userId] = [m[1]!, m[2]];

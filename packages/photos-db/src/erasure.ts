@@ -99,6 +99,24 @@ export async function releaseFiles(env: ShardEnv, ctx: TenantContext, now: numbe
   return { files, done: true };
 }
 
+/** What `releaseFiles` would note, by the storage it is on; and libraries whose files say nothing without what goes with the workspace. */
+export async function filesToGo(env: ShardEnv, ctx: TenantContext): Promise<{ storage: { name: string; files: number; bytes: number }[]; encryptedLibraries: number }> {
+  const n = await indexDb(env, ctx.shardId)
+    .prepare(
+      `SELECT connection_id AS id, sum(files) AS files, sum(bytes) AS bytes FROM (${Object.keys(FILES)
+        .map((t) => `SELECT connection_id, count(*) AS files, sum(size_bytes) AS bytes FROM ${t} r WHERE tenant_id = ?1 AND NOT EXISTS (SELECT 1 FROM photos_adopted_file f WHERE f.tenant_id = r.tenant_id AND f.connection_id = r.connection_id AND f.path = r.path) GROUP BY connection_id`)
+        .join(" UNION ALL ")}) GROUP BY connection_id`,
+    )
+    .bind(ctx.tenantId)
+    .all<{ id: string; files: number; bytes: number }>();
+  const [labels, encrypted] = await Promise.all([
+    controlDb(env).prepare("SELECT id, label FROM storage_connection WHERE tenant_id = ? AND state <> 'removed'").bind(ctx.tenantId).all<{ id: string; label: string }>(),
+    controlDb(env).prepare("SELECT count(*) AS n FROM photos_library_encryption WHERE tenant_id = ?").bind(ctx.tenantId).first<{ n: number }>(),
+  ]);
+  const storage = labels.results.flatMap((c) => n.results.filter((x) => x.id === c.id && x.files > 0).map((x) => ({ name: c.label, files: x.files, bytes: x.bytes })));
+  return { storage: storage.sort((a, b) => b.files - a.files), encryptedLibraries: encrypted?.n ?? 0 };
+}
+
 /** What stands where a person was, in what others go on using. */
 const DELETED = "deleted";
 const CONTROL_USER = { immich_sync_ack: "user_id", immich_session_device: "user_id", immich_session: "user_id", immich_api_key: "user_id", immich_app_password: "user_id", immich_oauth_code: "user_id", immich_server_member: "user_id", immich_user: "user_id", photos_upload: "user_id", photos_library_member: "user_id" };

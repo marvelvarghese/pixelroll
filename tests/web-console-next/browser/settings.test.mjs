@@ -32,7 +32,7 @@ const ANSWERS = {
   "notifications/preferences": { preferences: [] },
   "auth/profile": { user: { id: "usr_owner", email: "asha@example.com", displayName: "Asha Menon" } },
   "auth/devices": [phone("dev_1", "Asha's Pixel"), phone("dev_2", "Old phone")],
-  "auth/account/deletion": { email: "asha@example.com", undoDays: 0, workspaces: [{ id: "org_1", slug: "home", name: "Menon family", people: 0, what: "ends" }, { id: "org_2", slug: "club", name: "Hiking club", people: 4, what: "goes_on" }] },
+  "auth/account/deletion": { email: "asha@example.com", undoDays: 0, storage: [{ name: "Family R2", files: 12480, bytes: 9e10 }], encryptedLibraries: 1, workspaces: [{ id: "org_1", slug: "home", name: "Menon family", people: 0, what: "ends" }, { id: "org_2", slug: "club", name: "Hiking club", people: 4, what: "goes_on" }] },
   "auth/account/deletion:code": { challengeId: "chl_1", expiresAt: DAY, emailHint: "a***@example.com" },
   "auth/security-events": { securityEvents: [event(1, "session.created", "success"), event(2, "login.complete.failed", "failure")] },
   "/projects": { projects: [] },
@@ -77,7 +77,7 @@ const visit = async (path, how = {}, over = {}) => {
     if (!key) return r.continue();
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
     const a = all[key];
-    if (typeof a === "number") return r.fulfill({ status: a, headers: cors, json: { error: { code: { 403: "forbidden", 404: "not_found" }[a] ?? "bad_request", message: "raw words of the API /v1/organizations/org_0123456789abcdef0123456789abcdef/something", details: {}, requestId: "r" } } });
+    if (typeof a === "number") return r.fulfill({ status: a, headers: cors, json: { error: { code: { 401: "unauthenticated", 403: "forbidden", 404: "not_found" }[a] ?? "bad_request", message: "raw words of the API /v1/organizations/org_0123456789abcdef0123456789abcdef/something", details: {}, requestId: "r" } } });
     return r.fulfill({ headers: cors, json: { data: a, meta: { requestId: "r", cursor: null } } });
   });
   await page.goto(path);
@@ -184,7 +184,7 @@ test("a lost phone is signed out, and nobody is asked about phones who has none"
 });
 
 test("an account is deleted only with the files spoken for, the code, and the address typed; then nobody is signed in", async () => {
-  const page = await visit(PAGES.account, { viewport: PHONE });
+  const page = await visit(PAGES.account, { viewport: PHONE }, { "auth/session": 401 });
   await page.getByRole("link", { name: "Delete account" }).click();
   await page.getByRole("heading", { level: 1, name: "Delete your account" }).waitFor();
   const asked = [];
@@ -207,12 +207,12 @@ test("an account is deleted only with the files spoken for, the code, and the ad
   await remove.click();
   await page.getByRole("heading", { level: 1, name: "Your account is closed" }).waitFor();
   assert.deepEqual(asked[1], ["deletion", { confirm: "asha@example.com", challengeId: "chl_1", code: "123456", files: "keep" }]);
-  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.endsWith(".token")).length), 0);
+  await page.waitForFunction(() => !Object.keys(localStorage).some((k) => k.endsWith(".token")));
   await page.context().close();
 });
 
 test("a workspace that others are in is handed over first; where accounts cannot be deleted, nothing speaks of it", async () => {
-  const shared = { email: "asha@example.com", undoDays: 0, workspaces: [{ id: "org_1", slug: "home", name: "Menon family", people: 2, what: "hand_over" }] };
+  const shared = { email: "asha@example.com", undoDays: 0, storage: [], encryptedLibraries: 0, workspaces: [{ id: "org_1", slug: "home", name: "Menon family", people: 2, what: "hand_over" }] };
   const page = await visit(PAGES.delete, { viewport: PHONE }, { "auth/account/deletion": shared });
   await page.getByRole("heading", { name: "Give these another owner first" }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Email me a code" }).count(), 0);

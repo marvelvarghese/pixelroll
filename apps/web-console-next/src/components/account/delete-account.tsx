@@ -51,7 +51,7 @@ function Goes({ workspaces }: { workspaces: DeletionWorkspace[] }) {
       <ul className="list-disc space-y-1.5 pl-5 text-sm">
         {ends.length > 0 && <li><strong className="font-semibold">{names(ends)}</strong>: albums, people, shared links and settings</li>}
         {goesOn.length > 0 && <li>You leave <strong className="font-semibold">{names(goesOn)}</strong>. Photos in libraries you share stay with the others. Photos only you could see go.</li>}
-        <li>Your subscription, without a refund for days that are left</li>
+        <li>Your subscription ends now</li>
         <li>Phones, API keys, Immich passwords and home agents are signed out</li>
       </ul>
       <p className="text-sm text-muted-foreground">We keep invoices, as the law asks. Backups go within 30 days.</p>
@@ -61,7 +61,7 @@ function Goes({ workspaces }: { workspaces: DeletionWorkspace[] }) {
 
 /** Everything about deleting this account: what goes, what becomes of the files, and the proof that it is you. */
 export function DeleteAccount() {
-  const { client, setToken } = useSession();
+  const { client } = useSession();
   const router = useRouter();
   const preview = usePreview();
   const [files, setFiles] = React.useState<DeletionFiles | null>(null);
@@ -76,7 +76,7 @@ export function DeleteAccount() {
 
   if (preview.loading) return <Skeleton className="h-64 w-full" />;
   if (!preview.data) return preview.error?.code === "not_found" ? <Notice title="Accounts cannot be deleted here yet" /> : <LoadError what="your account" error={preview.error ?? { code: "internal_error", message: "" }} onRetry={preview.reload} />;
-  const { workspaces, email } = preview.data;
+  const { workspaces, email, storage, encryptedLibraries } = preview.data;
   const first = workspaces.filter((w) => w.what === "hand_over");
 
   const send = async () => {
@@ -103,12 +103,8 @@ export function DeleteAccount() {
     setBusy(true);
     const r = await wrap(() => client.auth.deleteAccount({ confirm: confirm.trim(), challengeId: sent.challengeId, code: code.trim(), files }));
     setBusy(false);
-    if (r.ok) {
-      // First there: without a token this page would send them to sign in.
-      router.push(DELETED_PATH);
-      setTimeout(() => setToken(null), 0);
-      return;
-    }
+    // That page puts the dead session away: without one, this page would send them to sign in.
+    if (r.ok) return router.push(DELETED_PATH);
     if (r.error.code === "code_wrong") return setWrong({ code: "That code is not right, or no longer good" });
     if (r.error.code === "workspace_needs_owner") {
       setSent(null);
@@ -145,11 +141,13 @@ export function DeleteAccount() {
           name="files"
           value={files}
           onChange={setFiles}
+          {...(storage?.length ? { hint: storage.map((s) => `${s.files.toLocaleString("en")} ${s.files === 1 ? "file" : "files"} on ${s.name}`).join(", ") } : {})}
           choices={[
             { value: "keep", label: "Leave them there", help: "Nothing on your storage is touched." },
             { value: "delete", label: "Delete them too", help: "Every file PixelRoll put there goes, for good. Files that were there before stay." },
           ]}
         />
+        {encryptedLibraries > 0 && files !== "delete" && <Notice tone="warning" title="Encrypted photos cannot be opened after this">Download them first if you want to keep them.</Notice>}
         {asked && !files && <p role="alert" className="text-sm font-medium text-destructive-text">Choose one</p>}
       </div>
       <div className="space-y-3">

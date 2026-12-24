@@ -19,7 +19,18 @@ export interface DeletionPreview {
   workspaces: DeletionWorkspace[];
   /** Days in which it can still be stopped. */
   undoDays: number;
+  /** The files PixelRoll wrote for the workspaces that end, by the storage they are on. Null: they could not be counted now. */
+  storage: DeletionStorage[] | null;
+  /** Encrypted libraries that end: nobody can open their files after that. */
+  encryptedLibraries: number;
 }
+export interface DeletionStorage {
+  name: string;
+  files: number;
+  bytes: number;
+}
+/** What photos-worker says of one workspace. */
+export type FilesToGo = { storage: DeletionStorage[]; encryptedLibraries: number };
 
 /** POST …/deletion:code. The code goes to the account's address, and is good for this alone. */
 export interface DeletionCode {

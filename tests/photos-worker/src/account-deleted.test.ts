@@ -109,6 +109,10 @@ describe("a workspace that ends with its account", () => {
     const [prefix] = w.files()[0]!.split("/");
     w.s3.objects.set(`${prefix}/holiday.txt`, { body: new TextEncoder().encode("mine"), etag: "e", meta: {}, at: 0 } as never);
     expect(w.files().length).toBeGreaterThan(4);
+    const said = await (await w.ask(`${ORG}:files`, undefined, "GET")).json() as { data: { storage: { name: string; files: number }[] } };
+    const written = (await db.prepare("SELECT count(*) AS n FROM photos_replica WHERE tenant_id = ?").bind(w.tenantId).first<{ n: number }>())!.n;
+    expect(said.data).toEqual({ storage: [{ name: "Bucket 1", files: written - 1, bytes: expect.any(Number) }], encryptedLibraries: 0 });
+    expect((await w.ask(`${ORG}:files`, {}, "GET")).status).toBe(404);
     await w.close("owner", "delete");
     expect(await w.through(`${ORG}:ended`)).toBeLessThan(0);
     const left = w.files();

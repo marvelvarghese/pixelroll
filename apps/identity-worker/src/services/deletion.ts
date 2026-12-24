@@ -1,4 +1,4 @@
-import type { ErasureStep } from "@saas/contracts/deletion";
+import type { ErasureStep, FilesToGo } from "@saas/contracts/deletion";
 import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import { endingWorkspace, erasePerson, eraseWorkspace, noteDeletion, noteWorkspace, sweepSecurityEvents, takeDeletion, workspacesOfDeletion, type Deletion, type DeletionWorkspace } from "@saas/db/erasure";
 import { buildIdempotencyKey, enqueueNotification } from "@saas/notifications-client";
@@ -68,6 +68,18 @@ async function through(worker: Fetcher | undefined, url: string, requestId: stri
 const PHOTOS = "https://photos.internal/v1/internal/organizations";
 const GATEWAY = "https://immich-gateway.internal/v1/internal/organizations";
 const BILLING = "https://billing.internal/v1/internal/billing/organizations";
+
+/** What is on whose storage, of these workspaces together; null when it cannot be said now. */
+export async function filesOf(env: Env, orgIds: string[], requestId: string): Promise<FilesToGo | null> {
+  const all = await Promise.all(
+    orgIds.map(async (id): Promise<FilesToGo | null> => {
+      const res = await env.PHOTOS_WORKER?.fetch(`${PHOTOS}/${orgPublicId(id)}:files`, { headers: { "x-internal-actor": "identity-worker", "x-request-id": requestId } }).catch(() => null);
+      return res?.ok ? ((await res.json()) as { data: FilesToGo }).data : null;
+    }),
+  );
+  if (all.some((x) => x === null)) return null;
+  return { storage: all.flatMap((x) => x!.storage), encryptedLibraries: all.reduce((n, x) => n + x!.encryptedLibraries, 0) };
+}
 
 async function workspaceEnds(env: Env, db: SqlExecutor, w: DeletionWorkspace, requestId: string, b: Budget): Promise<Record<string, How>> {
   const org = orgPublicId(w.orgId);

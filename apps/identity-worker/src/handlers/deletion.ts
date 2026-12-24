@@ -8,7 +8,7 @@ import { errorResponse, extractBearerToken, notFound, successResponse, validatio
 import { orgPublicId, parseChallengePublicId, parseUserPublicId } from "../ids.js";
 import { extractRequestContext } from "../request-context.js";
 import { createAuthService } from "../services/auth.js";
-import { deletionOn, runDeletions, undoDays } from "../services/deletion.js";
+import { deletionOn, filesOf, runDeletions, undoDays } from "../services/deletion.js";
 import { noStore } from "./devices.js";
 
 // Deleting one's own account (PXN-2):
@@ -61,8 +61,10 @@ export async function handleDeletion(request: Request, env: Env, requestId: stri
     }
 
     if (request.method === "GET") {
-      const workspaces = (await workspacesOf(db, userId)).map((w) => ({ id: orgPublicId(w.id), slug: w.slug, name: w.name, people: w.people, what: w.what }));
-      return noStore(successResponse({ email: who.user.email, workspaces, undoDays: undoDays(env) } satisfies DeletionPreview, requestId));
+      const mine = await workspacesOf(db, userId);
+      const files = await filesOf(env, mine.filter((w) => w.what === "ends").map((w) => w.id), requestId);
+      const workspaces = mine.map((w) => ({ id: orgPublicId(w.id), slug: w.slug, name: w.name, people: w.people, what: w.what }));
+      return noStore(successResponse({ email: who.user.email, workspaces, undoDays: undoDays(env), storage: files?.storage ?? null, encryptedLibraries: files?.encryptedLibraries ?? 0 } satisfies DeletionPreview, requestId));
     }
 
     const b = (await request.json().catch(() => null)) as Record<string, unknown> | null;

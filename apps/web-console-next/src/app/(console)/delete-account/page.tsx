@@ -16,19 +16,28 @@ import { useSession } from "@/lib/session";
  * the API has no such route, and this page says so.
  */
 export default function DeleteAccountInfoPage() {
-  const { client, token } = useSession();
+  const { client, token, setToken } = useSession();
   const done = useSearchParams().get("done") !== null;
   const [off, setOff] = React.useState(false);
+  /** Known only in the browser, after the first picture of the page. */
+  const [signedIn, setSignedIn] = React.useState(false);
+  React.useEffect(() => setSignedIn(token !== null), [token]);
   const name = appConfig().productName;
   usePageTitle(done ? "Account deleted" : "Delete your account");
   React.useEffect(() => {
-    if (done) return;
     let here = true;
+    // Only a session that is really over: anybody can follow a link to here.
+    if (done) {
+      if (token) void wrap(() => client.auth.getSession()).then((r) => here && !r.ok && r.error.code === "unauthenticated" && setToken(null));
+      return () => {
+        here = false;
+      };
+    }
     void wrap(() => client.auth.deletionPreview()).then((r) => here && setOff(!r.ok && r.error.code === "not_found"));
     return () => {
       here = false;
     };
-  }, [client, done]);
+  }, [client, done, token, setToken]);
 
   if (done)
     return (
@@ -59,7 +68,7 @@ export default function DeleteAccountInfoPage() {
           <p><strong className="font-semibold text-foreground">Your photo files</strong> are on your own storage. They stay there unless you ask us to delete them too.</p>
           <p><strong className="font-semibold text-foreground">We keep:</strong> invoices, as the law asks; sign-ins for 90 days, without your name or address; backups for up to 30 days.</p>
         </div>
-        <Button asChild className="h-12 w-full text-base"><Link href={token ? "/account/delete" : "/login"}>{token ? "Continue" : "Sign in"}</Link></Button>
+        <Button asChild className="h-12 w-full text-base"><Link href={signedIn ? "/account/delete" : "/login"}>{signedIn ? "Continue" : "Sign in"}</Link></Button>
       </div>
     </ArriveFrame>
   );

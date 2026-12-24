@@ -112,7 +112,12 @@ describe("asking for it", () => {
     const alone = w.org("a", { [ana.id]: "owner" });
     const family = w.org("b", { [ben.id]: "owner", [ana.id]: "viewer" });
     expect((await w.ask("GET", "/v1/auth/account/deletion")).status).toBe(401);
-    expect((await w.ask("GET", "/v1/auth/account/deletion", ana.token)).body.data).toEqual({ email: "ana@example.com", undoDays: 0, workspaces: expect.arrayContaining([{ id: alone.pub, slug: "a", name: "a", people: 0, what: "ends" }, { id: family.pub, slug: "b", name: "b", people: 1, what: "goes_on" }]) });
+    w.says.photos = () => ({ storage: [{ name: "R2", files: 3, bytes: 9 }], encryptedLibraries: 1 }) as never;
+    expect((await w.ask("GET", "/v1/auth/account/deletion", ana.token)).body.data).toEqual({ email: "ana@example.com", undoDays: 0, storage: [{ name: "R2", files: 3, bytes: 9 }], encryptedLibraries: 1, workspaces: expect.arrayContaining([{ id: alone.pub, slug: "a", name: "a", people: 0, what: "ends" }, { id: family.pub, slug: "b", name: "b", people: 1, what: "goes_on" }]) });
+    // Only the workspace that ends is asked about; no answer is said to be none.
+    expect(w.calls).toEqual([`photos ${alone.pub}:files`]);
+    w.says.photos = () => 503;
+    expect((await w.ask("GET", "/v1/auth/account/deletion", ana.token)).body.data).toMatchObject({ storage: null, workspaces: [{}, {}] });
     for (const also of [{ confirm: "ben@example.com" }, { files: undefined }, { files: "yes" }, { code: "12" }, { challengeId: "chl_1" }]) expect((await w.remove(ana.token, "ana@example.com", "keep", also)).status).toBe(422);
     // A code for signing in is none for this, one for this none for signing in, and another person's none at all.
     const login = await w.start("ana@example.com");
@@ -223,8 +228,8 @@ describe("a deleted account", () => {
     for (let i = 1; i < STUCK_AFTER; i++) {
       const [d] = w.get<{ next_at: string; state: string }>("SELECT next_at, state FROM identity_deletions");
       expect(d!.state).toBe("running");
-      waits.push(Date.parse(d!.next_at) - Date.now());
-      pass(waits.at(-1)! + 1);
+      waits.push(Math.round((Date.parse(d!.next_at) - Date.now()) / 1000) * 1000);
+      pass(waits.at(-1)! + 1000);
       await runDeletions(w.env, MIN);
     }
     expect([...waits].sort((a, b) => a - b)).toEqual(waits);
