@@ -132,9 +132,11 @@ function video(name) {
 
 /** What is on the screen, as Android tells it to a screen reader. */
 const screen = () => { quiet(() => sh("uiautomator dump /sdcard/ui.xml")); return quiet(() => sh("cat /sdcard/ui.xml")); };
+// In single quotes when there are double ones in it.
+const attr = (node, name) => { const m = new RegExp(` ${name}=(?:"([^"]*)"|'([^']*)')`).exec(node); return m?.[1] ?? m?.[2] ?? ""; };
 const place = (words) => {
   for (const [node] of screen().matchAll(/<node [^>]*>/g)) {
-    const said = /text="([^"]*)"/.exec(node)[1] || /content-desc="([^"]*)"/.exec(node)[1];
+    const said = attr(node, "text") || attr(node, "content-desc");
     const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
     if (b && (words instanceof RegExp ? words.test(said) : said === words)) return [(+b[1] + +b[3]) / 2, (+b[2] + +b[4]) / 2].map(Math.round);
   }
