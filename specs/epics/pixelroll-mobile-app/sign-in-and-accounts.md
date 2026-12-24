@@ -1,6 +1,6 @@
 # pixelroll-mobile-app: sign-in for phones, and deleting an account
 
-**Sections 2 and 3 are built (#77); the console's list of phones and section 4 are not.** It covers PXN-3 (sessions for phones, and Google and GitHub) and PXN-2 (deleting an account). Read against `identity-worker` at 1ef8e86.
+**Sections 2 and 3 are built (#77); the console's list of phones is built and not merged; section 4 is not built.** It covers PXN-3 (sessions for phones, and Google and GitHub) and PXN-2 (deleting an account). Read against `identity-worker` at 1ef8e86.
 
 ## 1. As it is
 - One session token, good for 30 days from signing in, used or not. Its hash is in `identity_sessions`. There is no list of sessions and no way to end another one.
@@ -69,6 +69,28 @@ The app shows a provider's button only if the server lists it.
 - **After it:** a row in `identity_deletions` and a cron that asks each Worker, `POST /v1/internal/users/{usr}:delete`, until every one has said that nothing is left. Each may be asked again. `member-ended` in photos-worker and immich-gateway-worker does part of this already.
 - **Order:** files first if chosen, because that needs the storage's credentials; then photos, then credentials, then memberships, then identity.
 - **Done** is an email, and a test that looks in every table with a person's id in it.
+
+### Where a person is
+Read from every migration on 2026-12-24: the tables with a person's id, name, address or IP. The test of PXN-2 reads the schema the same way, so a new table with such a column fails it until somebody says here what becomes of it.
+
+| Worker | Tables | What becomes of them (proposed) |
+|---|---|---|
+| identity | `identity_users`, `_auth_identities`, `_login_challenges`, `_sessions`, `_devices`, `_app_codes` | deleted; the user's row last, and until then closed and without its address |
+| identity | `identity_security_events` | kept 90 days without user, IP and program |
+| identity | `identity_api_keys`, `_service_principals` (made or revoked by them) | keys they made end; the rest says "deleted" in place of the person |
+| membership | `membership_organization_members`, `_role_assignments`, `_organization_invitations` | deleted; invitations they sent end |
+| notifications | `_preferences`, `_notifications` (to them) | deleted |
+| photos | `photos_shared_link`, `_library_member`, `_partner`, `_album_member`, `_activity`, `_tag`, `_memory`, `_device_cursor`, `_camera_folder`, `_upload`, `_import*` | deleted |
+| photos | `photos_asset`, `_album`, `_stack` (owned) | deleted with the workspace, or given to its new owner with it |
+| photos | `_album_asset.added_by`, `_asset_edit.updated_by`, `_face.by_user`, `_library_encryption`, `_ai_connection` | "deleted" in place of the person |
+| Immich gateway | `immich_session*`, `_api_key`, `_app_password`, `_oauth_code`, `_user`, `_server_member`, `_sync_ack` | deleted; their servers go with the workspace |
+| home agent | `home_agent`, `home_agent_code` | end with the workspace |
+| integrations | credentials, grants, connects | erased with the workspace, after the files if those were chosen |
+| events | `events_event_log`, `events_audit_entries` | with the workspace; in a workspace that goes on, "deleted" in place of the person |
+| billing | `billing_billing_customers` | the subscription ends; what the law asks for is kept |
+| config, storage, support | `created_by`, `verified_by`, `asked_by`, `alert_email`, `actor_id` | "deleted" in place of the person |
+
+`photos-worker` and the Immich gateway already end a person's sharing when they leave a workspace (`member-ended.ts`). Deleting starts with that.
 
 ## 5. For the owner to decide
 | | Proposed |
