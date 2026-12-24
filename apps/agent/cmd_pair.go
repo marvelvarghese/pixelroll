@@ -38,7 +38,7 @@ func runPair(ctx context.Context, d config.Dir, args []string) error {
 	}
 	code := strings.Join(fs.Args(), "")
 	if code == "" {
-		fmt.Print("Code from PixelRoll (Storage, Agents): ")
+		fmt.Print("Code from PixelRoll (Settings, Storage, Agents): ")
 		if code, err = bufio.NewReader(os.Stdin).ReadString('\n'); err != nil && code == "" {
 			return errors.New("no code")
 		}
@@ -71,7 +71,7 @@ func runUnpair(ctx context.Context, d config.Dir, args []string) error {
 		return err
 	}
 	if said != nil {
-		fmt.Printf("The token is deleted here, but PixelRoll could not be told (%v). Revoke %q there too, under Storage, Agents.\n", said, id.Name)
+		fmt.Printf("The token is deleted here, but PixelRoll could not be told (%v). Revoke %q there too, under Settings, Storage, Agents.\n", said, id.Name)
 		return nil
 	}
 	fmt.Println("This computer is not connected to PixelRoll any more. Your folders and files are as they were.")

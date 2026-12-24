@@ -292,7 +292,7 @@ describe("a link that hides the details", () => {
       for (const p of ["/download/archive", "/download/info"]) asks.push([p, (await nobody(`${p}?key=${key}`, post({ assetIds: [photo] }))).res]);
       for (const [name, res] of asks) {
         out[name] = res.status;
-        // 41.15 is Porto; the :41.123 of a time is not.
+        // A place is 41.… or 40.…; the seconds of a time, "12:00:41.123Z", are none.
         if (/TellTale|Porto|(?<!\d:)4[01]\.\d{2,}|-8\.\d{2,}/.test(Buffer.from(await res.arrayBuffer()).toString("latin1"))) told.push(name);
       }
       return { out, told };
