@@ -18,6 +18,7 @@ const sub = { id: "s", orgId: "o", billingCustomerId: "c", planId: "plan_pro", s
 const summary = (code) => ({ customer: null, activeSubscription: code === "free" ? null : sub, plan: PLANS.find((p) => p.code === code), entitlements: RIGHTS });
 const setting = { id: "set_1", orgId: "o", projectId: null, environmentId: null, scopeKind: "organization", key: "timeline.columns", value: 5, description: "How many", createdAt: DAY, updatedAt: DAY };
 const event = (n, eventType, outcome) => ({ id: `se_${n}`, eventType, outcome, occurredAt: DAY, requestId: null, correlationId: null, ip: "203.0.113.7", userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", metadata: {} });
+const phone = (id, name) => ({ id, name, kind: "android", current: false, createdAt: DAY, lastUsedAt: DAY });
 
 const ANSWERS = {
   "billing/summary": summary("free"),
@@ -30,6 +31,7 @@ const ANSWERS = {
   "config/secrets": { secrets: [] },
   "notifications/preferences": { preferences: [] },
   "auth/profile": { user: { id: "usr_owner", email: "asha@example.com", displayName: "Asha Menon" } },
+  "auth/devices": [phone("dev_1", "Asha's Pixel"), phone("dev_2", "Old phone")],
   "auth/security-events": { securityEvents: [event(1, "session.created", "success"), event(2, "login.complete.failed", "failure")] },
   "/projects": { projects: [] },
   "/api-keys": { apiKeys: [] },
@@ -158,4 +160,20 @@ test("what happened on the account is in words", async () => {
   await page.getByText("Signed in", { exact: true }).waitFor();
   assert.equal(await page.getByText("Safari on iPhone, from 203.0.113.7").count(), 2);
   assert.doesNotMatch(await page.locator("main").innerText(), /session\.created|Mozilla/);
+});
+
+test("a lost phone is signed out, and nobody is asked about phones who has none", async () => {
+  const page = await visit(PAGES.security, { viewport: PHONE });
+  await page.getByRole("button", { name: "Sign out Old phone" }).click();
+  const dialog = page.getByRole("dialog", { name: "Sign out Old phone?" });
+  await dialog.waitFor();
+  await check(page, "phones-confirm");
+  const ended = page.waitForRequest((r) => r.method() === "DELETE");
+  await dialog.getByRole("button", { name: "Sign out" }).click();
+  assert.match((await ended).url(), /\/v1\/auth\/devices\/dev_2$/);
+  await page.context().close();
+
+  const none = await visit(PAGES.security, {}, { "auth/devices": [] });
+  await none.getByText("Signed in", { exact: true }).waitFor();
+  assert.equal(await none.getByRole("heading", { name: "Phones" }).count(), 0);
 });

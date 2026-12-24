@@ -59,6 +59,8 @@ export function securityOutcomeBadge(outcome: string): {
 /** A flat view-model for a single security-event table row. */
 export interface SecurityRow {
   id: string;
+  /** What happened, in words. */
+  what: string;
   eventType: string;
   outcome: string;
   badge: { variant: SecurityBadgeVariant; label: string };
@@ -92,9 +94,15 @@ const WHAT: Record<string, string> = {
   "user.profile.updated": "Name changed",
   "api_key.created": "API key made",
   "api_key.revoked": "API key revoked",
+  "device.added": "Signed in on a phone",
+  "device.ended": "Phone signed out",
 };
 /** What happened, for a person; what is not known here keeps its own name. */
-export const securityEventLabel = (eventType: string): string => WHAT[eventType] ?? eventType;
+export function securityEventLabel(eventType: string, metadata: Record<string, unknown> = {}): string {
+  // No email says so, so this line has to.
+  if (eventType === "device.ended" && metadata.why === "copied") return "A phone was signed out: someone may have copied its sign-in";
+  return WHAT[eventType] ?? eventType;
+}
 
 const SYSTEMS: [RegExp, string][] = [[/iPhone/, "iPhone"], [/iPad/, "iPad"], [/Android/, "Android"], [/CrOS/, "ChromeOS"], [/Windows/, "Windows"], [/Mac OS X|Macintosh/, "Mac"], [/Linux/, "Linux"]];
 const BROWSERS: [RegExp, string][] = [[/Edg(e|A|iOS)?\//, "Edge"], [/OPR\//, "Opera"], [/Firefox\/|FxiOS/, "Firefox"], [/Chrome\/|CriOS/, "Chrome"], [/Safari\//, "Safari"]];
@@ -110,6 +118,7 @@ export function deviceLabel(userAgent: string | null): string {
 export function toSecurityRow(ev: PublicSecurityEvent): SecurityRow {
   return {
     id: ev.id,
+    what: securityEventLabel(ev.eventType, ev.metadata),
     eventType: ev.eventType,
     outcome: ev.outcome,
     badge: securityOutcomeBadge(ev.outcome),
