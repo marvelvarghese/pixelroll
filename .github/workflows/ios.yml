@@ -1,0 +1,38 @@
+name: iOS
+
+# PXI: the iPhone app, apps/ios. First a look at what the runner has.
+on:
+  pull_request:
+    paths:
+      - "apps/ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  look:
+    name: iOS (what the runner has)
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sw_vers; sysctl -n hw.ncpu hw.memsize
+          ls /Applications | grep Xcode
+          xcodebuild -version; xcodebuild -showsdks
+          which xcodegen tuist ffmpeg exiftool || true; xcodegen --version || true
+          xcrun simctl list runtimes; xcrun simctl list devices available | head -60
+      - run: |
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          cd "$sdk/System/Library/Frameworks"
+          grep -rln "BackgroundResourceUpload" Photos.framework PhotosUI.framework ExtensionFoundation.framework ExtensionKit.framework 2>/dev/null | head
+          for f in $(grep -rl "BackgroundResourceUpload\|PHAssetResourceUploadJob" Photos.framework --include=*.h); do echo "== $f"; cat "$f"; done
+          for f in $(grep -rl "BackgroundResourceUpload" Photos.framework PhotosUI.framework --include=*.swiftinterface | grep arm64-apple | head -2); do echo "== $f"; grep -n -B4 -A14 "BackgroundResourceUpload" "$f"; done
+          echo "== glass"; grep -n -A3 "UIGlassEffect\b\|interface UIGlass" UIKit.framework/Headers/UIGlassEffect.h | head -90
+          f=$(ls SwiftUICore.framework/Modules/SwiftUICore.swiftmodule/*arm64-apple-ios.swiftinterface SwiftUI.framework/Modules/SwiftUI.swiftmodule/*arm64-apple-ios.swiftinterface 2>/dev/null); grep -hn "glassEffect\|GlassEffectContainer\|func buttonStyle\|struct Glass" $f | head -40
