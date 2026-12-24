@@ -18,7 +18,8 @@ import { orgPublicId, userPublicId } from "../ids.js";
 // Each Worker reads for itself what it may take away (@saas/db/erasure). One that
 // does not answer keeps nothing but its own part waiting. It is asked again after
 // a time that grows to a day; after ten times the deletion is `stuck`, which
-// /health and the log say, and is still tried once a day.
+// /health and the log say, and is still tried once a day. One that only waits, for
+// more than ten days, is counted there too.
 
 const LEASE_MS = 15 * 60_000;
 const WAIT_MS = 10 * 60_000;
@@ -153,7 +154,8 @@ export async function runDeletions(env: Env, ms: number, id?: string): Promise<n
       continue;
     }
     // Waiting is no failure: files take their time, and are looked at once more after a while.
-    const attempts = r.problems.length ? d.attempts + 1 : 0;
+    // The tries that failed are not forgotten for it: something else may still fail.
+    const attempts = d.attempts + (r.problems.length ? 1 : 0);
     const stuck = attempts >= STUCK_AFTER;
     const wait = r.problems.length ? Math.min(DAY_MS, WAIT_MS * 2 ** Math.min(attempts, 8)) : b.over ? 0 : WAIT_MS;
     await noteDeletion(db, d.id, { state: stuck ? "stuck" : "running", attempts, nextAt: new Date(Date.now() + wait), problem: r.problems.join(" ") || null });

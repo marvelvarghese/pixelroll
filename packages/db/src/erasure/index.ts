@@ -68,7 +68,7 @@ const SAYS = { events_event_log: ["payload"], events_audit_entries: ["payload", 
  * go on using stays, with "deleted" where the person was. The user's row goes last, with what says that they are being deleted.
  */
 export async function erasePerson(db: SqlExecutor, userId: string): Promise<void> {
-  const user = (await db.execute("SELECT email_lower FROM identity_users WHERE id = $1", [userId])).rows[0];
+  const user = (await db.execute("SELECT email, email_lower FROM identity_users WHERE id = $1", [userId])).rows[0];
   const publicId = `usr_${userId.replaceAll("-", "")}`;
   // Some tables have the one, some the other.
   const either = (c: string) => `${c} IN ($1, $2)`;
@@ -79,7 +79,7 @@ export async function erasePerson(db: SqlExecutor, userId: string): Promise<void
   for (const [table, columns] of Object.entries(SAYS)) {
     await db.execute(`UPDATE ${table} SET actor_id = '${DELETED}'${table === "events_event_log" ? ", actor_session_id = NULL, actor_ip = NULL" : ""} WHERE ${either("actor_id")}`, ids);
     await db.execute(`UPDATE ${table} SET subject_id = '${DELETED}', subject_name = NULL WHERE ${either("subject_id")}`, ids);
-    for (const c of columns) for (const word of [...ids, ...(email ? [email] : [])]) {
+    for (const c of columns) for (const word of new Set([...ids, ...(email ? [email, user!.email as string] : [])])) {
       await db.execute(
         `UPDATE ${table} SET ${c} = replace(${c}, $3, '${DELETED}') WHERE org_id IN (SELECT org_id FROM membership_organization_members WHERE ${either("subject_id")}) AND instr(${c}, $3) > 0`,
         [...ids, word],

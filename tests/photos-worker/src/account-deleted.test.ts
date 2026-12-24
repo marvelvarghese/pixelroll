@@ -142,6 +142,25 @@ describe("a workspace that ends with its account", () => {
     expect((await workspacesOfDeletion(w.x, "del-owner"))[0]!.filesLeft).toBeGreaterThanOrEqual(2);
   });
 
+  it("the week begins with the first try, and again with each file that went", async () => {
+    const w = await world();
+    await w.join(ORG, "owner", "owner");
+    await w.close("owner", "delete");
+    // Nobody got to it for a month.
+    pass(30 * 86_400_000);
+    const real = globalThis.fetch;
+    let deletes = 0;
+    globalThis.fetch = (async (u: RequestInfo | URL, i?: RequestInit) => ((i?.method ?? (u instanceof Request ? u.method : "GET")) === "DELETE" && deletes++ > 0 ? new Response("no", { status: 403 }) : real(u, i))) as typeof fetch;
+    expect(await w.through(`${ORG}:ended`)).toBeLessThan(0);
+    expect(await w.rows()).toBeGreaterThan(10);
+    pass(6 * 86_400_000);
+    await w.through(`${ORG}:ended`);
+    expect(await w.rows()).toBeGreaterThan(10);
+    pass(2 * 86_400_000);
+    await w.through(`${ORG}:ended`);
+    expect(await w.rows()).toBe(1);
+  });
+
   it("another workspace keeps its photos, files and links", async () => {
     const w = await world();
     await w.join(ORG, "owner", "owner");

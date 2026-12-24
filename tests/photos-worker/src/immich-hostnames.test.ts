@@ -189,7 +189,7 @@ describe("a workspace that ends with a deleted account (PXN-2)", () => {
     // Its public address answers this to nobody.
     expect((await ask(gateway, "gw.test"))[0]).toBe(404);
     w.cf.down = true;
-    expect([await ask(gateway, "immich-gateway.internal"), await ask(photos, "photos.internal")]).toEqual([[200, false], [200, false]]);
+    expect([await ask(gateway, "immich-gateway.internal"), await ask(photos, "photos.internal")]).toEqual([[502, undefined], [200, false]]);
     expect((await w.control.prepare("SELECT count(*) AS n FROM immich_hostname").first<{ n: number }>())!.n).toBe(1);
     w.cf.down = false;
     expect(await ask(gateway, "immich-gateway.internal")).toEqual([200, true]);

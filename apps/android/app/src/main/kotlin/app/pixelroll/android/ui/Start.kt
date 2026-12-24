@@ -89,6 +89,7 @@ fun SignIn(app: App) {
                     step != "code" -> wordsFor(e)
                     // Too many tries, too old or used: no code that is typed now can be right.
                     e.code == "precondition_failed" -> R.string.code_over
+                    e.code == "account_closed" -> R.string.account_closed
                     e.status < 500 -> R.string.wrong_code
                     else -> wordsFor(e)
                 }

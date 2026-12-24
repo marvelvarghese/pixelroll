@@ -18,6 +18,7 @@
     <string name="own_server">Use another server</string>
     <string name="server">Server</string>
     <string name="wrong_code">That code did not work. Look at the newest email.</string>
+    <string name="account_closed">This account is being deleted</string>
     <string name="code_over">This code is no longer good.</string>
     <string name="new_code">Send a new code</string>
     <string name="too_often">That was too often. Try again in a minute.</string>

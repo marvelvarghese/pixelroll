@@ -326,8 +326,13 @@ try {
       const typed = async (label, text) => {
         await press(label);
         const open = await until("the keyboard", () => /mInputShown=true/.test(sh("dumpsys input_method | grep mInputShown")), 15).catch(() => false);
-        sh("input keyevent MOVE_END"); sh(`input keyevent ${"67 ".repeat(80)}`); sh(`input text '${text}'`);
-        await sleep(800);
+        const holds = () => [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => n).filter((n) => attr(n, "class") === "android.widget.EditText").map((n) => attr(n, "text"));
+        // Ctrl and A, then delete: a slow phone drops keys that waited for too long, and says nothing.
+        await until(`"${text}" in ${label}`, async () => {
+          sh("input keycombination 113 29"); sh("input keyevent 67"); await sleep(1500);
+          sh(`input text '${text}'`); await sleep(1500);
+          return holds().includes(text);
+        }, 120);
         await shot(`typed-${label.toLowerCase().replaceAll(" ", "-")}-${night === "yes" ? "dark" : "light"}`);
         if (night === "no") out.typed = { ...out.typed, [label]: open ? "keyboard open" : "no keyboard on this phone" };
       };

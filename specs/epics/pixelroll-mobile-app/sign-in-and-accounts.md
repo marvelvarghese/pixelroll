@@ -64,14 +64,14 @@ As built (PR 4 and 5):
 - **Off unless switched on.** `ACCOUNT_DELETION` in identity-worker is `on` locally and on stage. On prod it is not set: no route, no cron, no page, and nothing is erased.
 - **Files in their own storage stay**, unless the person chose, in words and with nothing chosen for them, that they go. Then those PixelRoll wrote are deleted, never one that was there before it was a photo. In a workspace that goes on, what was made from their photos goes and the photos' own files follow the choice.
 - **A workspace with others in it** has to have another owner first; the account cannot be deleted before that. It is asked again in the statement that closes the account.
-- **What others see stays with them:** photos in libraries that others are in become the library's owner's; an owned library goes to an editor before a viewer. What only this person could see goes.
-- **At once,** in one statement list: the account is closed; sessions, phones, API keys, invitations and roles end. In the first step after it: shared links, Immich passwords and keys, home agents. The subscription is ended with the provider, not at the end of the month.
+- **What others see stays with them:** photos in libraries that others are in become the library's owner's; an owned library goes to an editor before a viewer. What only this person could see goes. Albums and stacks of theirs go too, not the photos others put in them. The same is done for workspaces they had left or been removed from.
+- **At once,** in one statement list: the account is closed; sessions, phones, API keys, invitations and roles end. In the first step after it: shared links, Immich passwords and keys, home agents (those last, if files on them are to go). The subscription is ended with the provider, not at the end of the month.
 - **Signing in to a closed account** answers `account_closed`. The address is free once everything is gone.
 - **Who may erase what** is read by each Worker from `identity_deletions` and `identity_deletion_workspaces` (@saas/db/erasure), never taken from the call: a workspace only if it is noted as ending, is closed, and nobody is in it.
 - **Order** for each workspace: photos and files, hostnames, subscription, and when all three are done its rows. Then what the person had in workspaces that go on, the last mail, and the person. The row that says so goes last each time, together with the note that it is done, so a run may be cut off anywhere.
 - **Photos are looked at twice,** ten minutes apart, for what was still being written.
-- **A storage that does not delete** is asked for a week. Then the rest goes on, and the last mail says how many files are left.
-- **A Worker that fails** is asked again at growing distances. After ten times the deletion is `stuck`: in the log, and as a number in identity-worker's `/health`. It is still tried once a day. There is no admin page for it yet.
+- **A storage that does not delete** is asked for a week from the first try or the last file it let go. Then the rest goes on, and the last mail says how many files are left. Files on the storage of a workspace that goes on go by way of its trash and are not in that number.
+- **A Worker that fails** is asked again at growing distances. After ten times the deletion is `stuck`: in the log, and as a number in identity-worker's `/health`. One that is not over after ten days is counted there as well. It is still tried once a day. There is no admin page for it yet.
 - **The last mail** goes to the address in the account's own row, which goes right after; nothing else keeps it.
 - **Backups:** Cloudflare can put D1 back to any minute of the last 30 days (7 on the free plan), and nothing can be taken out of that. The page says so.
 

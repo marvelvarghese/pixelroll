@@ -251,7 +251,7 @@ export const manifest: MigrationManifest = {
       context: "identity",
       path: "302_identity_deletions/up.sql",
       checksum:
-        "02ca6edc791dfded5d5c833aa17b802fb42848a1d870e2923745a7c5240d67ba",
+        "0ed269118fc5ab1563c0d8742855b43f2ad97a8cf90c905d54ebf168c2f9af85",
       description:
         "Accounts that are being deleted — which workspaces end with them, what becomes of the files, and how far it has come",
     },

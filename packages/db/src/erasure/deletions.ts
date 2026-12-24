@@ -20,6 +20,7 @@ export interface DeletionWorkspace {
   ends: boolean;
   files: Files;
   askedAt: string;
+  filesAt: string | null;
   emptyAt: string | null;
   filesLeft: number;
   doneAt: string | null;
@@ -81,6 +82,12 @@ export async function closeAccount(db: SqlExecutor, v: { id: string; userId: str
       v.files, at, after,
     ),
     q(`INSERT INTO identity_deletion_workspaces (deletion_id, org_id, ends) SELECT $3, id, what = 'ends' FROM (${MINE}) WHERE ${began}`),
+    // Where they were before: what they had there stayed when they left.
+    q(
+      `INSERT OR IGNORE INTO identity_deletion_workspaces (deletion_id, org_id, ends)
+       SELECT DISTINCT $3, m.org_id, 0 FROM membership_organization_members m JOIN membership_organizations o ON o.id = m.org_id AND o.status <> 'deleted'
+       WHERE m.status = 'removed' AND m.subject_id IN ${ME} AND ${began}`,
+    ),
     q(`UPDATE membership_organizations SET status = 'deleted', updated_at = $4 WHERE id IN ${ending}`, at),
     q(`UPDATE membership_organization_invitations SET status = 'revoked', revoked_at = $4 WHERE status = 'pending' AND ${began} AND (org_id IN ${ending} OR invited_by IN ${ME})`, at),
     q(`UPDATE identity_api_keys SET status = 'revoked', revoked_at = $4, updated_at = $4 WHERE status = 'active' AND ${began} AND (org_id IN ${ending} OR created_by IN ${ME})`, at),
@@ -99,7 +106,7 @@ export async function closeAccount(db: SqlExecutor, v: { id: string; userId: str
 const WORKSPACE = `SELECT w.*, d.files, d.asked_at FROM identity_deletion_workspaces w JOIN identity_deletions d ON d.id = w.deletion_id`;
 const workspace = (r: Record<string, unknown>): DeletionWorkspace => ({
   deletionId: r.deletion_id as string, orgId: r.org_id as string, ends: Number(r.ends) === 1, files: r.files as Files, askedAt: r.asked_at as string,
-  emptyAt: (r.empty_at as string | null) ?? null, filesLeft: Number(r.files_left), doneAt: (r.done_at as string | null) ?? null,
+  filesAt: (r.files_at as string | null) ?? null, emptyAt: (r.empty_at as string | null) ?? null, filesLeft: Number(r.files_left), doneAt: (r.done_at as string | null) ?? null,
 });
 
 /**
@@ -128,10 +135,10 @@ export async function leavingWorkspace(db: SqlExecutor, orgId: string, userId: s
 }
 
 /** How a workspace's part goes: only what is given is written. */
-export async function noteWorkspace(db: SqlExecutor, w: Pick<DeletionWorkspace, "deletionId" | "orgId">, v: { emptyAt?: Date; filesLeft?: number; doneAt?: Date }): Promise<void> {
+export async function noteWorkspace(db: SqlExecutor, w: Pick<DeletionWorkspace, "deletionId" | "orgId">, v: { filesAt?: Date; emptyAt?: Date; filesLeft?: number; doneAt?: Date }): Promise<void> {
   await db.execute(
-    "UPDATE identity_deletion_workspaces SET empty_at = coalesce(empty_at, $3), files_left = max(files_left, coalesce($4, 0)), done_at = coalesce(done_at, $5) WHERE deletion_id = $1 AND org_id = $2",
-    [w.deletionId, w.orgId, v.emptyAt?.toISOString() ?? null, v.filesLeft ?? null, v.doneAt?.toISOString() ?? null],
+    "UPDATE identity_deletion_workspaces SET files_at = coalesce($6, files_at), empty_at = coalesce(empty_at, $3), files_left = max(files_left, coalesce($4, 0)), done_at = coalesce(done_at, $5) WHERE deletion_id = $1 AND org_id = $2",
+    [w.deletionId, w.orgId, v.emptyAt?.toISOString() ?? null, v.filesLeft ?? null, v.doneAt?.toISOString() ?? null, v.filesAt?.toISOString() ?? null],
   );
 }
 
@@ -157,7 +164,10 @@ export async function noteDeletion(db: SqlExecutor, id: string, v: { state: "run
   await db.execute("UPDATE identity_deletions SET state = $2, attempts = $3, next_at = $4, problem = $5 WHERE id = $1 AND state <> 'done'", [id, v.state, v.attempts, v.nextAt.toISOString(), v.problem]);
 }
 
+/** Longer than any storage is waited for: a deletion that is not over then goes nowhere, whatever it says. */
+export const LATE_DAYS = 10;
+
 /** Deletions somebody has to look at. */
-export async function stuckDeletions(db: SqlExecutor): Promise<number> {
-  return Number((await db.execute("SELECT count(*) AS n FROM identity_deletions WHERE state = 'stuck'")).rows[0]?.n ?? 0);
+export async function stuckDeletions(db: SqlExecutor, now = new Date()): Promise<number> {
+  return Number((await db.execute("SELECT count(*) AS n FROM identity_deletions WHERE state = 'stuck' OR (state = 'running' AND run_after < $1)", [new Date(now.getTime() - LATE_DAYS * 86_400_000).toISOString()])).rows[0]?.n ?? 0);
 }

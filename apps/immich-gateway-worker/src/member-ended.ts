@@ -34,7 +34,8 @@ export async function workspaceEnded(request: Request, env: Env, pathname: strin
   const org = m[1]!.slice(4).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
   if (!(await endingWorkspace(createSqlExecutor(env.PLATFORM_DB), org, now))) return errorResponse("precondition_failed", "No deleted account says so", 409, requestId);
   const ctx = await resolveTenant(env, m[1]!, "deletion");
-  return successResponse({ done: !ctx || (await dropHostnames(env, ctx)) } satisfies ErasureStep, requestId);
+  if (ctx && !(await dropHostnames(env, ctx))) return errorResponse("provider_unavailable", "Cloudflare did not take a hostname back", 502, requestId);
+  return successResponse({ done: true } satisfies ErasureStep, requestId);
 }
 
 /** Null when the route is not this one, or the caller is not the one it is for. The router has seen that it came over a binding. */

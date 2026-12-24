@@ -77,6 +77,16 @@ describe("a workspace, erased", () => {
   });
 });
 
+describe("deleting many", () => {
+  it("what points at a row is found without reading the whole table", () => {
+    const w = world();
+    // Few, and for one workspace only.
+    const small = ["projects_environments.project_id"];
+    const scans = w.tables.flatMap((t) => (w.db.prepare(`SELECT "table" AS too, "from" AS col FROM pragma_foreign_key_list('${t}')`).all() as { too: string; col: string }[]).filter((f) => (w.db.prepare(`EXPLAIN QUERY PLAN SELECT 1 FROM ${t} WHERE ${f.col} = ?`).all("x") as { detail: string }[]).some((p) => p.detail.startsWith("SCAN"))).map((f) => `${t}.${f.col}`));
+    expect(scans).toEqual(small);
+  });
+});
+
 describe("a person, erased", () => {
   it("is in no cell of any table, and the others are as they were", async () => {
     const w = world();

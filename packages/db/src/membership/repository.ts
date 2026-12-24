@@ -187,7 +187,7 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
     async listChildOrganizations(parentOrgId: string): Promise<MembershipResult<Organization[]>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
-          `SELECT * FROM membership_organizations WHERE parent_org_id = $1 ORDER BY created_at ASC`,
+          `SELECT * FROM membership_organizations WHERE parent_org_id = $1 AND status <> 'deleted' ORDER BY created_at ASC`,
           [parentOrgId],
         );
         return { ok: true, value: result.rows.map(mapOrganization) };
@@ -199,7 +199,7 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
     async setOrganizationStatus(orgId: string, status: string, updatedAt: Date): Promise<MembershipResult<Organization>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
-          `UPDATE membership_organizations SET status = $2, updated_at = $3 WHERE id = $1 RETURNING *`,
+          `UPDATE membership_organizations SET status = $2, updated_at = $3 WHERE id = $1 AND status <> 'deleted' RETURNING *`,
           [orgId, status, updatedAt.toISOString()],
         );
         if (result.rowCount === 0) {

@@ -1,7 +1,7 @@
 import type { ErasureStep, FilesToGo } from "@saas/contracts/deletion";
 import { createSqlExecutor } from "@saas/db/d1";
 import { endingWorkspace, leavingWorkspace, noteWorkspace, type DeletionWorkspace } from "@saas/db/erasure";
-import { controlScope, erasePersonRows, eraseTenant, filesToGo, forgetTenant, indexScope, ownedLibraries, privateAssets, releaseFiles, resolveTenant, shutTenant, type TenantContext } from "@saas/photos-db";
+import { controlScope, endAgents, erasePersonRows, eraseTenant, filesToGo, forgetTenant, indexScope, ownedLibraries, privateAssets, releaseFiles, resolveTenant, shutTenant, type TenantContext } from "@saas/photos-db";
 import { orgUuid } from "./access.js";
 import { eraseImportKey } from "./ai/custody.js";
 import type { Env } from "./env.js";
@@ -36,14 +36,21 @@ export const GIVE_UP_MS = 7 * 86_400_000;
 /** Work that began before may still write something: it is looked at once more after this. */
 export const SETTLE_MS = 10 * 60_000;
 
-/** Files that are still to go: how many are left when there is no more to wait for, or null while there is. */
-async function filesGone(env: Env, ctx: TenantContext, w: DeletionWorkspace, requestId: string, now: number): Promise<number | null> {
+/**
+ * A piece of the files that are to go. Answers how many are left when there is
+ * no more to wait for, or null while there is, with whether some are due now. A
+ * storage has a week from the last file it let go, or from the first try.
+ */
+async function filesGone(env: Env, ctx: TenantContext, w: DeletionWorkspace, requestId: string, now: number): Promise<{ left: number } | { left: null; soon: boolean }> {
   const s = indexScope(env, ctx);
-  await deleteFiles(env, ctx, s, FILES, requestId, now);
-  const until = Date.parse(w.askedAt) + GIVE_UP_MS;
+  const tell = { gone: 0 };
+  await deleteFiles(env, ctx, s, FILES, requestId, now, tell);
+  if (tell.gone > 0 || !w.filesAt) await noteWorkspace(createSqlExecutor(env.PLATFORM_DB!), w, { filesAt: new Date(now) });
+  const until = (tell.gone > 0 || !w.filesAt ? now : Date.parse(w.filesAt)) + GIVE_UP_MS;
+  const waits = async (before: number) => (await s.first("photos_file_delete", { not_before: { lte: before } }, { columns: ["id"] })) !== null;
   // Those a provider holds for longer than we wait are left there, too.
-  if (now < until && (await s.count("photos_file_delete", { not_before: { lt: until } })) > 0) return null;
-  return s.count("photos_file_delete");
+  if (now < until && (await waits(until - 1))) return { left: null, soon: await waits(now) };
+  return { left: await s.count("photos_file_delete") };
 }
 
 async function workspaceEnds(env: Env, ctx: TenantContext, w: DeletionWorkspace, requestId: string, now: number): Promise<ErasureStep> {
@@ -51,10 +58,11 @@ async function workspaceEnds(env: Env, ctx: TenantContext, w: DeletionWorkspace,
   await shutTenant(env, ctx, now);
   if (w.files === "delete") {
     if (!(await releaseFiles(env, ctx, now)).done) return { done: false, soon: true };
-    const left = await filesGone(env, ctx, w, requestId, now);
-    if (left === null) return { done: false, soon: (await indexScope(env, ctx).count("photos_file_delete", { not_before: { lte: now } })) > 0 };
-    if (left > 0) await noteWorkspace(db, w, { filesLeft: left });
+    const files = await filesGone(env, ctx, w, requestId, now);
+    if (files.left === null) return { done: false, soon: files.soon };
+    if (files.left > 0) await noteWorkspace(db, w, { filesLeft: files.left });
   }
+  await endAgents(env, ctx, now);
   // Cloudflare still has a name of theirs: only this row says which (immich-gateway-worker gives it back).
   if ((await controlScope(env, ctx).count("immich_hostname")) > 0) return { done: false, soon: false };
   const { rows, done } = await eraseTenant(env, ctx);

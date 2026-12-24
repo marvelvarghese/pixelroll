@@ -21,6 +21,13 @@ export const KEYED: Record<string, string[]> = {
 /** Tables that others point at, which D1 checks: after those, and in this order. */
 const POINTED_AT = ["photos_derivative", "photos_stack", "photos_album", "photos_tag", "photos_asset", "storage_transfer", "storage_scrub_run", "storage_pool", "storage_connection", "immich_server", "photos_shared_link", "photos_library"];
 export const inOrder = (tables: object): string[] => Object.keys(tables).sort((a, b) => POINTED_AT.indexOf(a) - POINTED_AT.indexOf(b));
+/**
+ * Before all others: notes of files to delete, and copies being made. Whoever
+ * acts on one spares a file that a photo names; with the photos gone first, an
+ * old note could take a file that was to stay.
+ */
+const NOTES = ["photos_file_delete", "photos_trash_file"];
+const COPIES = ["storage_transfer_file", "storage_transfer_copy", "storage_transfer_shard", "storage_transfer"];
 
 /**
  * Deletes up to about `most` rows, and says whether any are left. It is safe to
@@ -29,13 +36,14 @@ export const inOrder = (tables: object): string[] => Object.keys(tables).sort((a
  */
 export async function eraseTenant(env: ShardEnv, ctx: TenantContext, most = 20_000): Promise<{ rows: number; done: boolean }> {
   let rows = 0;
-  for (const [db, tables] of [[indexDb(env, ctx.shardId), INDEX_TABLES], [controlDb(env), CONTROL_TABLES]] as const) {
-    for (const table of inOrder(tables)) {
+  const [index, control] = [indexDb(env, ctx.shardId), controlDb(env)];
+  for (const [db, tables] of [[index, NOTES], [control, COPIES], [index, inOrder(INDEX_TABLES)], [control, inOrder(CONTROL_TABLES)]] as const) {
+    for (const table of tables) {
       const key = (KEYED[table] ?? ["rowid"]).join(", ");
       // A piece at a time: D1 ends a statement that takes too long, and then none of it happened.
       for (;;) {
         if (rows >= most) return { rows, done: false };
-        const piece = `SELECT ${key} FROM ${table} WHERE tenant_id = ? ORDER BY ${key} LIMIT ${PIECE}`;
+        const piece = `SELECT ${key} FROM ${table} WHERE tenant_id = ?${table === "photos_ai_result" ? ` ORDER BY ${key}` : ""} LIMIT ${PIECE}`;
         // The words that were read in photos are in an index that knows no tenant, only the result's number: with it or never.
         const words = table === "photos_ai_result" ? [db.prepare(`DELETE FROM photos_ai_text WHERE rowid IN (${piece})`).bind(ctx.tenantId)] : [];
         const res = await db.batch([...words, db.prepare(`DELETE FROM ${table} WHERE (${key}) IN (${piece})`).bind(ctx.tenantId)]);
@@ -60,11 +68,15 @@ export async function shutTenant(env: ShardEnv, ctx: TenantContext, now: number)
   const [db, t] = [controlDb(env), ctx.tenantId];
   await db.batch([
     ...["photos_shared_link_asset", "photos_shared_link", "home_agent_code", "immich_shared_link", "immich_sync_ack", "immich_session_device", "immich_session", "immich_api_key", "immich_app_password", "immich_oauth_code", "photos_camera_folder"].map((x) => db.prepare(`DELETE FROM ${x} WHERE tenant_id = ?`).bind(t)),
-    db.prepare("UPDATE home_agent SET state = 'revoked', updated_at = ?2 WHERE tenant_id = ?1 AND state <> 'revoked'").bind(t, now),
     db.prepare("UPDATE immich_server SET state = 'deleted', updated_at = ?2 WHERE tenant_id = ?1 AND state <> 'deleted'").bind(t, now),
   ]);
   // The run goes up, so that whatever is at work on it finds nothing of its own.
   await indexDb(env, ctx.shardId).prepare("UPDATE photos_import SET state = 'cancelled', run = run + 1, updated_at = ?2, finished_at = ?2 WHERE tenant_id = ?1 AND state IN ('running', 'undoing')").bind(t, now).run();
+}
+
+/** Home agents, once no file on theirs is to be deleted any more: that goes through them. */
+export async function endAgents(env: ShardEnv, ctx: TenantContext, now: number): Promise<void> {
+  await controlDb(env).prepare("UPDATE home_agent SET state = 'revoked', updated_at = ?2 WHERE tenant_id = ?1 AND state <> 'revoked'").bind(ctx.tenantId, now).run();
 }
 
 /** Where the files are named that PixelRoll wrote to a person's storage. */
@@ -170,12 +182,18 @@ export async function erasePersonRows(env: ShardEnv, ctx: TenantContext, userId:
       if ((r.meta.changes ?? 0) < PIECE) return;
     }
   };
+  // What hangs on something of theirs first: with that gone nobody would find it.
+  for (const [table, column, of, owner] of INDEX_PARTS) await clear(index, table, `${column} IN (SELECT id FROM ${of} WHERE tenant_id = ? AND ${owner} = ?)`, t, userId);
+  for (const f of (await control.prepare("SELECT id FROM photos_camera_folder WHERE tenant_id = ? AND user_id = ?").bind(t, userId).all<{ id: string }>()).results) await clear(index, "photos_camera_file", "folder_id = ?", f.id);
   const own = await ownedLibraries(env, ctx, userId);
   for (const l of own.filter((x) => x.heir === null)) {
     for (const [db, tables] of [[index, INDEX_TABLES], [control, CONTROL_TABLES]] as const)
       for (const table of inOrder(tables)) if (columnsOf(table).includes("library_id") && table !== "photos_library_member") await clear(db, table, "library_id = ?", l.id);
-    await clear(control, "photos_library_member", "library_id = ?", l.id);
-    await clear(control, "photos_library", "id = ?", l.id);
+    // Together: their place in it is what it is found by.
+    await control.batch([
+      control.prepare("DELETE FROM photos_library_member WHERE tenant_id = ? AND library_id = ?").bind(t, l.id),
+      control.prepare("DELETE FROM photos_library WHERE tenant_id = ? AND id = ?").bind(t, l.id),
+    ]);
   }
   for (const l of own) if (l.heir) await control.prepare("UPDATE photos_library_member SET role = 'owner' WHERE tenant_id = ? AND library_id = ? AND user_id = ?").bind(t, l.id, l.heir).run();
 
@@ -189,14 +207,12 @@ export async function erasePersonRows(env: ShardEnv, ctx: TenantContext, userId:
     }
   }
 
-  for (const [table, column, of, owner] of INDEX_PARTS) await clear(index, table, `${column} IN (SELECT id FROM ${of} WHERE tenant_id = ? AND ${owner} = ?)`, t, userId);
   for (const table of ["photos_album", "photos_tag", "photos_stack"]) await clear(index, table, "owner_id = ?", userId);
   await clear(index, "photos_import", "user_id = ?", userId);
   await clear(index, "photos_partner", "(sharer_id = ? OR shared_with_id = ?)", userId, userId);
   for (const [table, column] of Object.entries(INDEX_USER)) await clear(index, table, `${column} = ?`, userId);
   // What their own devices were to hear. That a partner is gone the other's have yet to hear: it names an id that nobody has any more.
   await clear(index, "photos_change", "entity <> 'partner' AND instr(entity_id, ?) = 1", userId);
-  for (const f of (await control.prepare("SELECT id FROM photos_camera_folder WHERE tenant_id = ? AND user_id = ?").bind(t, userId).all<{ id: string }>()).results) await clear(index, "photos_camera_file", "folder_id = ?", f.id);
   await clear(control, "photos_camera_folder", "user_id = ?", userId);
   await clear(control, "photos_shared_link_asset", "link_id IN (SELECT id FROM photos_shared_link WHERE tenant_id = ? AND owner_id = ?)", t, userId);
   await clear(control, "immich_shared_link", "link_id IN (SELECT id FROM photos_shared_link WHERE tenant_id = ? AND owner_id = ?)", t, userId);

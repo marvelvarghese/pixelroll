@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS identity_deletion_workspaces (
   deletion_id  TEXT NOT NULL REFERENCES identity_deletions(id),
   org_id       TEXT NOT NULL,
   ends         INTEGER NOT NULL,
+  -- When a file last went, or was first asked for: a week after that nothing more is waited for.
+  files_at     TEXT,
   -- When photos-worker first found nothing left; it looks once more after that.
   empty_at     TEXT,
   -- Files that were to go and that their storage did not delete.
@@ -45,3 +47,6 @@ CREATE TABLE IF NOT EXISTS identity_deletion_workspaces (
 );
 
 CREATE INDEX IF NOT EXISTS deletion_workspaces_org_idx ON identity_deletion_workspaces (org_id);
+
+-- An event is deleted only when no entry points at it, which D1 looks up by this column alone.
+CREATE INDEX IF NOT EXISTS audit_entries_event_id_idx ON events_audit_entries (event_id);

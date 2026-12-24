@@ -120,6 +120,26 @@ describe("what a Worker may take away", () => {
     expect(await endingWorkspace(w.x, alone, NOW)).toBeNull();
   });
 
+  it("where a person was before is cleared too, and is not spoken of", async () => {
+    const w = world();
+    const before = w.org("before", { [BEN]: "owner", [ANA]: "viewer" });
+    const gone = w.org("gone", { [CY]: "owner", [ANA]: "viewer" });
+    w.run("UPDATE membership_organization_members SET status = 'removed' WHERE subject_id = ?", pub(ANA));
+    await w.close(CY);
+    expect(await workspacesOf(w.x, ANA)).toEqual([]);
+    expect(await w.close(ANA)).toBe(true);
+    // The one that ends with Cy is Cy's to see to.
+    expect((await workspacesOfDeletion(w.x, "del-1")).map((o) => [o.orgId, o.ends])).toEqual([[before, false]]);
+    expect(await leavingWorkspace(w.x, before, pub(ANA), NOW)).not.toBeNull();
+    expect(await endingWorkspace(w.x, gone, NOW)).not.toBeNull();
+  });
+
+  it("one that only waits is seen as well, when it takes longer than anything is waited for", async () => {
+    const w = world();
+    await w.close(ANA);
+    expect([await stuckDeletions(w.x, later(9)), await stuckDeletions(w.x, later(11))]).toEqual([0, 1]);
+  });
+
   it("nothing before the time to think again is over", async () => {
     const w = world();
     const alone = w.org("alone", { [ANA]: "owner" });

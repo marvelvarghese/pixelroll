@@ -149,7 +149,7 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
  * A file that a photo names is never deleted, however it came to be here, and
  * neither is one that was the person's before it was a photo (PXM-1).
  */
-export async function deleteFiles(env: Env, ctx: TenantContext, s: IndexScope, most: number, requestId: string, now = Date.now()): Promise<number> {
+export async function deleteFiles(env: Env, ctx: TenantContext, s: IndexScope, most: number, requestId: string, now = Date.now(), tell?: { gone: number }): Promise<number> {
   const due = await s.select<{ id: string; connection_id: string; path: string; size_bytes: number; attempts: number; not_before: number }>("photos_file_delete", { not_before: { lte: now }, attempts: { lt: ATTEMPTS } }, { orderBy: [["not_before", "asc"]], limit: most });
   const hub = env.STORAGE_HUB_WORKER;
   if (!hub || due.length === 0) return 0;
@@ -175,6 +175,8 @@ export async function deleteFiles(env: Env, ctx: TenantContext, s: IndexScope, m
   };
   await Promise.all(Array.from({ length: 4 }, work));
   if (done.length) await s.delete("photos_file_delete", { id: { in: done } });
+  // Who wants to know what went does not ask for a count of the rest each time.
+  if (tell) return void (tell.gone = done.length), 0;
   return due.length === most ? s.count("photos_file_delete", { not_before: { lte: now }, attempts: { lt: ATTEMPTS } }) : 0;
 }
 

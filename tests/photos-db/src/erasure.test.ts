@@ -1,5 +1,5 @@
 import { photosControlManifest, photosIndexManifest } from "@saas/db/photos-manifest";
-import { contextForTenant, createTenant, erasePersonRows, eraseTenant, forgetTenant, ownedLibraries, privateAssets, releaseFiles, shutTenant, type ShardEnv } from "@saas/photos-db";
+import { contextForTenant, createTenant, endAgents, erasePersonRows, eraseTenant, forgetTenant, ownedLibraries, privateAssets, releaseFiles, shutTenant, type ShardEnv } from "@saas/photos-db";
 import { inOrder, KEYED } from "../../../packages/photos-db/src/erasure";
 import { d1 } from "./d1-sqlite";
 
@@ -95,6 +95,30 @@ describe("a workspace's photos, erased", () => {
     }
   });
 
+  it("deleting many reads no whole table for each: neither for what points at a row, nor for whose it is", async () => {
+    const w = await world();
+    const scans = async (db: D1Database, sql: string) => (await all<{ detail: string }>(db, `EXPLAIN QUERY PLAN ${sql}`, "x")).some((p) => p.detail.startsWith("SCAN"));
+    const slow: string[] = [];
+    for (const db of [w.control, w.index(0)]) for (const t of await tablesOf(db)) {
+      for (const f of await all<{ to: string; col: string }>(db, `SELECT "table" AS "to", "from" AS col FROM pragma_foreign_key_list('${t.name}')`)) if (f.to !== "photos_tenant" && (await scans(db, `SELECT 1 FROM ${t.name} WHERE ${f.col} = ?`))) slow.push(`${t.name}.${f.col}`);
+      if ((await all<Column>(db, `SELECT name FROM pragma_table_info('${t.name}')`)).some((c) => c.name === "tenant_id") && (await scans(db, `SELECT 1 FROM ${t.name} WHERE tenant_id = ?`))) slow.push(t.name);
+    }
+    // Small ones: some rows for a workspace, an album or a server.
+    expect(slow.sort()).toEqual(["immich_api_key", "immich_app_password", "immich_hostname", "immich_oauth_code", "immich_server_access", "immich_server_library", "immich_server_member", "immich_shared_link", "immich_user", "photos_album_setting", "photos_asset_edit", "photos_bucket_count", "storage_pool_member", "storage_scrub_scope"]);
+  });
+
+  it("notes of files to delete go before the photos that keep them from being followed", async () => {
+    const w = await world();
+    const shard = w.index(w.a.shardId);
+    await fill(shard, w.a.tenantId, 3);
+    await fill(w.control, w.a.tenantId, 3);
+    while (Object.keys(await left(shard, ["photos_replica"], w.a.tenantId)).length) {
+      const replicas = (await left(shard, ["photos_replica"], w.a.tenantId)).photos_replica!;
+      if (replicas < 3) expect({ ...(await left(shard, ["photos_file_delete", "photos_trash_file"], w.a.tenantId)), ...(await left(w.control, ["storage_transfer"], w.a.tenantId)) }).toEqual({});
+      await eraseTenant(w.env, w.a, 1);
+    }
+  });
+
   it("every table says whose its rows are, or is known not to", async () => {
     const w = await world();
     const without: string[] = [];
@@ -134,7 +158,7 @@ describe("what one person had in a workspace that goes on", () => {
         if (!cols.some((c) => c.name === "tenant_id") || name === "photos_library" || name === "photos_library_member") continue;
         for (const u of [ANA, BEN]) {
           const values = cols.map((c) =>
-            c.name === "tenant_id" ? w.a.tenantId : c.name === "library_id" ? "lib_ours" : USER.test(c.name) ? u : c.name === "alert_email" ? `${u}@example.com`
+            c.name === "tenant_id" ? w.a.tenantId : c.name === "library_id" ? (u === ANA && /^photos_(import|camera_folder)$/.test(name) ? "lib_ana" : "lib_ours") : USER.test(c.name) ? u : c.name === "alert_email" ? `${u}@example.com`
               : c.name === "id" ? `${name}|${u.slice(4)}` : POINTS[c.name] ? `${POINTS[c.name]}|${u.slice(4)}` : /INT|REAL/i.test(c.type) ? null : `${name}-${c.name}-${u.slice(4)}`);
           await db.prepare(`INSERT OR IGNORE INTO ${name} (${cols.map((c) => `"${c.name}"`).join(", ")}) VALUES (${cols.map((c, i) => (values[i] === null && c.notnull ? "0" : "?")).join(", ")})`).bind(...values.filter((v, i) => !(v === null && cols[i]!.notnull))).run();
         }
@@ -154,6 +178,9 @@ describe("what one person had in a workspace that goes on", () => {
     expect(await ownedLibraries(w.env, w.a, ANA)).toEqual(expect.arrayContaining([{ id: "lib_ours", heir: BEN }, { id: "lib_ana", heir: null }]));
     await erasePersonRows(w.env, w.a, ANA);
     expect(await w.cells(ANA)).toEqual([]);
+    // Nor anything that hung on something of hers: it would have her words in it, and nobody to find it.
+    // (That a file was a person's own before is remembered on purpose.)
+    expect((await w.cells("|ana")).filter((c) => !c.endsWith(".id"))).toEqual(["photos_adopted_file.import_id"]);
     // Ana's photo in the library both are in is Ben's now, for he has the library.
     expect(await w.cells(BEN)).toEqual([...bens, "photos_asset.owner_id"].sort());
     expect(await all(w.control, "SELECT id FROM photos_library")).toEqual([{ id: "lib_ours" }]);
@@ -208,6 +235,9 @@ describe("the files of a workspace", () => {
     const open = ["photos_shared_link", "immich_session", "immich_app_password", "immich_api_key", "home_agent_code"];
     expect(await left(w.control, open, w.a.tenantId)).toEqual({});
     expect(Object.keys(await left(w.control, open, w.b.tenantId))).toEqual(open);
+    // A home agent still has files to take away.
+    expect(await all(w.control, "SELECT 1 FROM home_agent WHERE state = 'revoked'")).toEqual([]);
+    await endAgents(w.env, w.a, 9);
     expect(await all(w.control, "SELECT DISTINCT tenant_id FROM home_agent WHERE state = 'revoked'")).toEqual([{ tenant_id: w.a.tenantId }]);
   });
 });

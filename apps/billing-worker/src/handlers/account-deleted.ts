@@ -33,7 +33,7 @@ export async function handleAccountDeleted(request: Request, env: Env, requestId
       const ended = await provider.provider.endSubscriptions(orgPublicId(orgId));
       if (ended === 0) return successResponse({ done: true } satisfies ErasureStep, requestId);
     }
-    return successResponse({ done: false, soon: false } satisfies ErasureStep, requestId);
+    return errorResponse("provider_error", "The provider goes on naming subscriptions", 502, requestId);
   } catch {
     return errorResponse("provider_error", "The subscription could not be ended", 502, requestId);
   }
