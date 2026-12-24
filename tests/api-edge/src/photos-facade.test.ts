@@ -160,6 +160,33 @@ describe("photos facade: forwarding", () => {
   });
 });
 
+describe("whether photos are stored as they should be", () => {
+  const ask = () => new Request("https://edge.test/v1/organizations/org_1/photos/assets:prove", { method: "POST", headers: { authorization: "Bearer sps_ses_test", "idempotency-key": "the-same-key-twice" }, body: "{}" });
+  const kv = () => {
+    const kept = new Map<string, string>();
+    return { kept, binding: { get: async (k: string) => kept.get(k) ?? null, put: async (k: string, v: string) => void kept.set(k, v) } };
+  };
+
+  it("is found out each time it is asked, with one key too", async () => {
+    const store = kv();
+    const { fetcher, calls } = createFakeFetcher(Response.json({ data: { proofs: [] } }, { headers: { "cache-control": "no-store" } }));
+    const env = createEnv({ PHOTOS_WORKER: fetcher, IDEMPOTENCY_KV: store.binding });
+    for (let i = 0; i < 2; i++) expect((await handlePhotosRoute(ask(), env as never, "req_1", new URL(ask().url).pathname)).status).toBe(200);
+    expect(calls).toHaveLength(2);
+    expect([...store.kept.keys()].filter((k) => k.startsWith("idem:"))).toEqual([]);
+  });
+
+  it("is asked 30 times a minute at most, however it is written, and other requests go on", async () => {
+    const env = createEnv({ IDEMPOTENCY_KV: kv().binding }) as never;
+    const send = (path: string) => handlePhotosRoute(new Request(`https://edge.test${path}`, { method: "POST", headers: { authorization: "Bearer sps_ses_test" }, body: "{}" }), env, "req_1", path);
+    const at: number[] = [];
+    for (let i = 0; i < 31; i++) at.push((await send(`/v1/organizations/org_1/photos/assets${i % 2 ? ":" : "%3A"}prove`)).status);
+    expect(at.slice(0, 30).every((x) => x === 200)).toBe(true);
+    expect(at[30]).toBe(429);
+    expect((await send("/v1/organizations/org_1/photos/search")).status).toBe(200);
+  });
+});
+
 describe("photos files through the edge", () => {
   it("passes on what an upload says about its file, and nothing a caller invents", async () => {
     const { fetcher, calls } = createFakeFetcher();

@@ -6,6 +6,7 @@
 - `src/derive.ts`: what is made from a file, with the Images and Media Transformations limits. A refusal gives an icon; any other failure is retried, then recorded as a failed job.
 - `src/jobs.ts`: `photos_job` holds the work not done yet: `GET …/photos/jobs`, `POST …/photos/jobs:retry`, and a daily sweep.
 - `src/inspect.ts`: `POST …/photos/assets:inspect` runs the same code on a file without storing it.
+- `src/prove.ts`: `POST …/photos/assets:prove` says of up to 20 photos whether each is stored as its rules ask, now. `storage-hub-worker` (`src/prove.ts`) judges by the rules as they are and asks every provider for its copy; what cannot be found out is not proven. An app asks it before the file on a phone goes (PXN-13). It writes nothing and its answer is never kept.
 - `src/serve.ts`: originals, previews and live photos' videos to a player, in ranges.
 - `src/live.ts`: a still and a video with one content id become one item; the video is `hidden`. A motion photo's video is served from inside its own file.
 - `src/open.ts`: what each route starts from: the tenant, its index, and what this person may see. `src/changes.ts` writes the change feed.

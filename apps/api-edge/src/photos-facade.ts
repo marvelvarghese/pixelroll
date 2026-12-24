@@ -9,6 +9,8 @@ import { resolveActor } from "./resolve-actor.js";
 // /photos/…, storage-hub-worker owns /storage/…. Both are reached only
 // through this facade, which authenticates and forwards the actor.
 const PHOTOS_RE = /^\/v1\/organizations\/[^/]+\/photos(?:\/.*)?$/;
+/** Each photo it asks about costs a request to every provider that has it. */
+const PROVE_RE = /^\/v1\/organizations\/[^/]+\/photos\/assets(?::|%3a)prove$/i;
 const STORAGE_RE = /^\/v1\/organizations\/[^/]+\/storage(?:\/.*)?$/;
 // Virtual Immich servers (PX-17): immich-gateway-worker owns them.
 const IMMICH_RE = /^\/v1\/organizations\/[^/]+\/immich-servers(?:\/.*)?$/;
@@ -47,7 +49,7 @@ export async function handlePhotosRoute(
   const service = toImmich ? env.IMMICH_GATEWAY_WORKER : toStorage ? env.STORAGE_HUB_WORKER : env.PHOTOS_WORKER;
   const label = toImmich ? "Immich" : toStorage ? "Storage" : "Photos";
 
-  return replayOrExecute(request, requestId, env, toStorage ? "storage" : "photos", async () => {
+  return replayOrExecute(request, requestId, env, toStorage ? "storage" : PROVE_RE.test(pathname) ? "photos-prove" : "photos", async () => {
     if (!service) {
       return errorResponse("internal_error", `${label} service unavailable`, 503, requestId);
     }
