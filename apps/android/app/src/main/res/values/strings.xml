@@ -46,6 +46,7 @@
     <string name="yesterday">Yesterday</string>
     <string name="no_photos">No photos yet</string>
     <string name="photo_on">Photo, %1$s</string>
+    <string name="live_on">Live photo, %1$s</string>
     <string name="video_on">Video, %1$s</string>
     <string name="only_on_phone">Only on this phone</string>
     <string name="scroll_to">Scroll to a month</string>
@@ -63,6 +64,40 @@
     </plurals>
     <string name="some_copies" tools:ignore="PluralsCandidate">%1$d of %2$d copies</string>
     <string name="also_on_phone">Also on this phone</string>
+
+    <string name="stop">Stop</string>
+    <string name="play_live">Play the live photo</string>
+
+    <!-- Details, stacks -->
+    <string name="details">Details</string>
+    <string name="a_storage">A storage</string>
+    <string name="copy_ok">Good</string>
+    <string name="copy_pending">Being copied</string>
+    <string name="copy_suspect">Damaged</string>
+    <string name="copy_missing">Missing</string>
+    <string name="copy_draining">About to leave</string>
+    <string name="copy_checked">%1$s, checked %2$s</string>
+    <string name="copy_unchecked">%1$s, not checked yet</string>
+    <string name="stack_them">Stack</string>
+    <string name="unstack">Take apart</string>
+    <string name="lead">Show this one first</string>
+    <string name="of_stack" tools:ignore="PluralsCandidate">%1$d of %2$d in this stack</string>
+    <plurals name="in_a_stack">
+        <item quantity="one">%1$d in a stack</item>
+        <item quantity="other">%1$d in a stack</item>
+    </plurals>
+    <plurals name="did_stack">
+        <item quantity="one">%1$d in one stack.</item>
+        <item quantity="other">%1$d in one stack.</item>
+    </plurals>
+    <plurals name="did_unstack">
+        <item quantity="one">The stack is taken apart.</item>
+        <item quantity="other">The stack is taken apart.</item>
+    </plurals>
+    <plurals name="did_lead">
+        <item quantity="one">This one is first now.</item>
+        <item quantity="other">This one is first now.</item>
+    </plurals>
 
     <string name="backup">Backup</string>
     <string name="backing_up">Backing up</string>
@@ -172,6 +207,9 @@
     <string name="videos">Videos</string>
     <string name="any">Any</string>
     <string name="none_known">None in your library yet</string>
+    <string name="tag">Tag</string>
+    <string name="no_album">In no album</string>
+    <string name="nothing_to_search">Nothing to search yet</string>
     <string name="nothing_like_it">No photos found</string>
 
     <!-- Account -->
