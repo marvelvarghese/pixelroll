@@ -9,7 +9,16 @@ public struct Local: Equatable, Sendable {
 }
 /** What a photo's details say. */
 public struct Details: Equatable, Sendable {
-    public var name: String?, camera: String?, lens: String?, words: String?, place: String?, size: Int64, copies: Copies?, onPhone: Bool, sent: Bool, albums: [String]
+    public var name: String?
+    public var camera: String?
+    public var lens: String?
+    public var words: String?
+    public var place: String?
+    public var size: Int64
+    public var copies: Copies?
+    public var onPhone: Bool
+    public var sent: Bool
+    public var albums: [String]
 }
 /** An album of the phone's, or of the library's. */
 public struct AlbumRow: Identifiable, Hashable, Sendable {
