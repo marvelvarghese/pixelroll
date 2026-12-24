@@ -201,6 +201,16 @@ describe("AuthClient", () => {
     ]);
   });
 
+  it("asks what deleting the account would take, sends for a code, and deletes it", async () => {
+    const { fetch, calls } = captureFetch(jsonResponse(envelope({})));
+    const sdk = new PixelRoll({ baseUrl: "https://api.test", fetch });
+    await sdk.auth.deletionPreview();
+    await sdk.auth.deletionCode();
+    await sdk.auth.deleteAccount({ confirm: "a@example.com", challengeId: "chl_1", code: "123456", files: "keep" });
+    expect(calls.map((c) => [c.init.method, c.url.replace("https://api.test/v1/auth/account/", "")])).toEqual([["GET", "deletion"], ["POST", "deletion:code"], ["POST", "deletion"]]);
+    expect(JSON.parse(String(calls[2]!.init.body))).toEqual({ confirm: "a@example.com", challengeId: "chl_1", code: "123456", files: "keep" });
+  });
+
   it("logout propagates idempotency-key when supplied", async () => {
     const { fetch, calls } = captureFetch(
       jsonResponse(envelope({ success: true })),

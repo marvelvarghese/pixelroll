@@ -3,7 +3,7 @@ import { createSqlExecutor } from "@saas/db/d1";
 import { createBillingRepository } from "@saas/db/billing";
 import { createEventsRepository } from "@saas/db/events";
 import { successResponse, errorResponse } from "../http.js";
-import { generateUuid } from "../ids.js";
+import { generateUuid, parseOrgPublicId } from "../ids.js";
 import { DEFAULT_PLAN_CODE, getPlanDefinition } from "../plan-catalog.js";
 import {
   assignPlanWithRepos,
@@ -103,6 +103,12 @@ async function applyEvent(
   deps: WebhookIntakeDeps,
   requestId: string,
 ): Promise<string> {
+  // A last message about a workspace that is gone must not make rows for it again.
+  if ("orgId" in event && event.orgId && !deps.repoFactory && env.PLATFORM_DB) {
+    const id = parseOrgPublicId(event.orgId);
+    const org = id ? await createSqlExecutor(env.PLATFORM_DB).execute("SELECT 1 AS here FROM membership_organizations WHERE id = $1 AND status <> 'deleted'", [id]) : null;
+    if (!org?.rowCount) return "noop:workspace-gone";
+  }
   switch (event.type) {
     case "subscription.activated":
     case "subscription.updated": {

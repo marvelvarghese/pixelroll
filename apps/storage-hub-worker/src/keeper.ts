@@ -80,6 +80,12 @@ export class PlacementKeeper extends DurableObject<Env> {
   private nudged = false;
 
   async fetch(request: Request): Promise<Response> {
+    // Whose it was has ended (ended.ts). A call that comes late begins anew, and finds no tenant.
+    if (request.method === "DELETE") {
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      return Response.json({ data: null });
+    }
     const { tenantId, survey, retry, scrub } = (await request.json()) as Wake & { tenantId: string };
     await this.ctx.storage.put("tenant", tenantId);
     if (survey) {

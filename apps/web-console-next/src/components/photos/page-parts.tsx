@@ -123,7 +123,7 @@ export interface Choice<T extends string> {
 }
 
 /** One of a few, each with what it means. */
-export function ChoiceCards<T extends string>({ legend, name, value, choices, onChange, hint }: { legend: string; name: string; value: T; choices: Choice<T>[]; onChange: (v: T) => void; hint?: string }) {
+export function ChoiceCards<T extends string>({ legend, name, value, choices, onChange, hint }: { legend: string; name: string; value: T | null; choices: Choice<T>[]; onChange: (v: T) => void; hint?: string }) {
   return (
     <fieldset className="space-y-2">
       <legend className="text-sm font-medium">{legend}</legend>

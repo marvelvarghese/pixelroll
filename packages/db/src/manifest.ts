@@ -246,5 +246,22 @@ export const manifest: MigrationManifest = {
       description:
         "Sign-in codes — how often one was tried, so that nobody can guess it",
     },
+    {
+      id: "302_identity_deletions",
+      context: "identity",
+      path: "302_identity_deletions/up.sql",
+      checksum:
+        "d1512ff31650d92a2072f21666d3157b12fbb29fd99b843b6eff2f5a4e0ca296",
+      description:
+        "Accounts that are being deleted — which workspaces end with them, what becomes of the files, and how far it has come",
+    },
+    {
+      id: "303_events_audit_lookup",
+      context: "events",
+      path: "303_events_audit_lookup/up.sql",
+      checksum:
+        "ea7d997a7072219025ba6e1a3d9cda69da0e84df6600a84d04fa989cf8e1ebaa",
+      description: "The entries of an event, found by the event alone, so that deleting many does not read them all",
+    },
   ],
 };

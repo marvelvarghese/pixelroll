@@ -83,6 +83,9 @@ describe("api-edge auth facade", () => {
       ["POST", "/v1/auth/devices:renew", '{"renewalToken":"x"}'],
       ["POST", "/v1/auth/app:exchange", '{"code":"x"}'],
       ["GET", "/v1/auth/devices", undefined],
+      ["GET", "/v1/auth/account/deletion", undefined],
+      ["POST", "/v1/auth/account/deletion", '{"files":"keep"}'],
+      ["POST", "/v1/auth/account/deletion:code", "{}"],
       ["DELETE", "/v1/auth/devices/dev_1", undefined],
     ])("forwards %s %s, and no other method", async (method, path, body) => {
       const { fetcher, calls } = createFakeFetcher();

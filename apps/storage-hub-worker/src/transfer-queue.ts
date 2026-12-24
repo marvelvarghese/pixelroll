@@ -1,3 +1,4 @@
+import { endSession } from "./uploads.js";
 import { DurableObject } from "cloudflare:workers";
 import { adoptStatement, contextForTenant, controlScope, fileIndex, indexScope, isAdopted, newId, nextTransfer, replicaChecksumKind, trashStatements, type QueuedTransfer, type TenantContext, type Where } from "@saas/photos-db";
 import { AdapterError, copyFile, digestOf, fileFromShards, left, LEFT_THERE, readHashes, removeOurs, removeSource, shardFile, ShardsLost, shardSums, streamOf, TransferError, writeStream, type Coding, type Copied, type Piece, type StorageAdapter, type StoredObject } from "@saas/storage-adapters";
@@ -98,6 +99,14 @@ export class TransferQueue extends DurableObject<Env> {
   private readonly repaired = new Map<string, string[]>();
 
   async fetch(request: Request): Promise<Response> {
+    // Whose it was has ended (ended.ts). A call that comes late begins anew, and finds no tenant.
+    if (request.method === "DELETE") {
+      const sessions = [...(await this.copies.all()).values()].map((c) => c.session);
+      for (const s of sessions) await endSession(this.env, s, new URL(request.url).searchParams.get("files") === "delete");
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      return Response.json({ data: null });
+    }
     const { tenantId } = (await request.json()) as { tenantId: string };
     await this.ctx.storage.put("tenant", tenantId);
     // A running alarm looks at the queue again before it ends.

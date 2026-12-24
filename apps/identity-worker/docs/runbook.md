@@ -19,6 +19,18 @@ repo is the source of truth.
 The deploy lane's own verify/smoke is the gate. End-to-end behavior is
 exercised through `api-edge` (this Worker has no public URL).
 
+## Deleting accounts
+
+On where `ACCOUNT_DELETION` is `on` (wrangler.template.jsonc). A cron takes
+each deletion a step further every five minutes (src/services/deletion.ts).
+
+- `/health`: `checks.deletions.stuck` is how many need somebody to look.
+- Which, and what of it: `SELECT id, state, attempts, problem, next_at FROM
+  identity_deletions WHERE state <> 'done'`. `problem` names the step:
+  `photos`, `hostnames`, `billing`, `mail` or `database`.
+- Mend that step. The next try is within a day; for one right away set
+  `next_at` to now. Never delete the row: it is what allows the rest to go.
+
 ## Common failures
 
 - **Missing `WIRING_*` secret at deploy**: the infrastructure terraform

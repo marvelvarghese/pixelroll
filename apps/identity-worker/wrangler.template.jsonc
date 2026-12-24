@@ -25,7 +25,11 @@
     "GOOGLE_OAUTH_CLIENT_ID": "",
     "OAUTH_REDIRECT_BASE_URL": "http://localhost:8787",
     "OAUTH_ALLOWED_CONSOLE_ORIGINS": "http://localhost:3000",
-    "SOLO_MODE": "true"
+    "SOLO_MODE": "true",
+    // With DEBUG_DELIVERY, anywhere but here and dev, for @pixelroll.test alone.
+    // People can delete their account (PXN-2). Not set for prod: there it has
+    // no route and erases nothing, until it was reviewed and mail is delivered.
+    "ACCOUNT_DELETION": "on"
   },
   "env": {
     "dev": {
@@ -51,7 +55,12 @@
         "GOOGLE_OAUTH_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
         "OAUTH_REDIRECT_BASE_URL": "https://pixelroll-api-edge-stage.cookpool.workers.dev",
         "OAUTH_ALLOWED_CONSOLE_ORIGINS": "https://stage.pixelroll.app,https://pixelroll-web-console-next-stage.cookpool.workers.dev",
-        "SOLO_MODE": "true"
+        "SOLO_MODE": "true",
+        "ACCOUNT_DELETION": "on"
+      },
+      // Accounts that are being deleted, a step further each time.
+      "triggers": {
+        "crons": ["*/5 * * * *"]
       },
       "d1_databases": [
         {
@@ -72,6 +81,22 @@
         {
           "binding": "NOTIFICATIONS_WORKER",
           "service": "pixelroll-notifications-worker-stage"
+        },
+        {
+          "binding": "PHOTOS_WORKER",
+          "service": "pixelroll-photos-worker-stage"
+        },
+        {
+          "binding": "IMMICH_GATEWAY_WORKER",
+          "service": "pixelroll-immich-gateway-worker-stage"
+        },
+        {
+          "binding": "BILLING_WORKER",
+          "service": "pixelroll-billing-worker-stage"
+        },
+        {
+          "binding": "INTEGRATIONS_WORKER",
+          "service": "pixelroll-integrations-worker-stage"
         }
       ]
     },

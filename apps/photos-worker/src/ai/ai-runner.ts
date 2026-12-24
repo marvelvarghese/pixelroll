@@ -73,6 +73,13 @@ export class AiRunner extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
+    // Its workspace has ended (account-deleted.ts).
+    if (request.method === "DELETE") {
+      this.governors = null;
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      return Response.json({ data: { ok: true } });
+    }
     const op = (await request.json().catch(() => null)) as RunnerOp | null;
     if (!op?.tenantId) return Response.json({ error: { code: "invalid", message: "Bad request" } }, { status: 400 });
     if ((await this.ctx.storage.get<string>("tenant")) !== op.tenantId) await this.ctx.storage.put("tenant", op.tenantId);
@@ -124,6 +131,11 @@ export class AiRunner extends DurableObject<Env> {
 }
 
 type WithoutTenant<T> = T extends unknown ? Omit<T, "tenantId"> : never;
+
+/** A workspace that has ended: its runner forgets which models it had, and how they did. */
+export async function forgetRunner(env: Env, tenantId: string): Promise<void> {
+  await env.AI_RUNNER?.get(env.AI_RUNNER.idFromName(tenantId)).fetch("https://ai-runner.internal/", { method: "DELETE" });
+}
 
 /** Calls a tenant's runner. */
 export async function aiRunner<T = { ok: true }>(env: Env, tenantId: string, op: WithoutTenant<RunnerOp>): Promise<T> {

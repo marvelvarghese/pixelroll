@@ -208,7 +208,44 @@ const renderCopiesDamaged: TemplateRenderer = (data, opts) => {
   return { subject, html, text: lines.join("\n\n") };
 };
 
+const renderDeletionCode: TemplateRenderer = (data, opts) => {
+  const code = str(data, "code");
+  const expires = formatTimestamp(str(data, "expiresAt"));
+  const brand = opts.brandName ?? "";
+  const subject = brand ? `Your code to delete your ${brand} account` : "Your code to delete your account";
+  const lines = ["Use this code to delete your account:", expires ? `It expires at ${expires}.` : "It expires shortly.", "Was this not you? Then somebody is signed in to your account. Do not pass the code on, and end the devices you do not know under Account, Security."];
+  const html = htmlShell(
+    "Delete your account",
+    [
+      `<p style="margin:0 0 16px;font-size:14px;">${escapeHtml(lines[0]!)}</p>`,
+      `<p style="margin:0 0 16px;font-size:28px;font-weight:700;letter-spacing:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(code)}</p>`,
+      ...lines.slice(1).map((l) => `<p style="margin:0 0 8px;font-size:13px;color:#6b6b80;">${escapeHtml(l)}</p>`),
+    ].join(""),
+    escapeHtml(brand ? `Sent by ${brand}` : "This is an automated security email."),
+  );
+  return { subject, html, text: [lines[0], "", code, "", ...lines.slice(1)].join("\n") };
+};
+
+const renderAccountDeleted: TemplateRenderer = (data, opts) => {
+  const brand = opts.brandName ?? "";
+  const left = typeof data.filesLeft === "number" ? data.filesLeft : 0;
+  const subject = brand ? `Your ${brand} account is deleted` : "Your account is deleted";
+  const lines = [
+    "Your account and what was in it are deleted. This is the last mail about it.",
+    data.files === "delete"
+      ? left > 0
+        ? `${left} ${left === 1 ? "file" : "files"} on your storage could not be deleted. You can delete ${left === 1 ? "it" : "them"} there yourself.`
+        : "The photo files PixelRoll put on your storage are deleted too."
+      : "Your photo files are where they were, on your own storage.",
+    "Backups of our database still have a copy for up to 30 days. Then it is gone from there as well.",
+  ].map((l) => (brand ? l.replaceAll("PixelRoll", brand) : l));
+  const html = htmlShell("Your account is deleted", lines.map((l) => `<p style="margin:0 0 16px;font-size:14px;">${escapeHtml(l)}</p>`).join(""), escapeHtml(brand ? `Sent by ${brand}` : "This is an automated email."));
+  return { subject, html, text: lines.join("\n\n") };
+};
+
 const TEMPLATES: Record<string, TemplateRenderer> = {
+  "account.deletion_code": renderDeletionCode,
+  "account.deleted": renderAccountDeleted,
   "auth.magic_link": renderMagicLink,
   "invitation.created": renderInvitationCreated,
   "invitation.accepted": renderInvitationAccepted,

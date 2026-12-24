@@ -59,6 +59,17 @@ export class FileIndexer extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
+    // Whose it was has ended (ended.ts). A call that comes late begins anew, and finds no tenant.
+    if (request.method === "DELETE") {
+      // One at work puts itself away: it finds that it is to stop.
+      if (this.working && this.memory) this.memory.stopped = true;
+      else {
+        this.memory = null;
+        await this.ctx.storage.deleteAlarm();
+        await this.ctx.storage.deleteAll();
+      }
+      return Response.json({ data: null });
+    }
     const op = (await request.json().catch(() => null)) as IndexerOp | null;
     if (!op?.who) return Response.json({ error: { code: "invalid", message: "Bad request" } }, { status: 400 });
     let s = await this.load();

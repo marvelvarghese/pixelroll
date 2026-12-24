@@ -39,6 +39,11 @@ export interface OAuthProvider {
    * fact `apiHost`, and `tokenUrl` is asked there.
    */
   apiHost?(callback: URLSearchParams): string | null;
+  /**
+   * Takes the whole grant back at the provider, where it can be asked to. What a
+   * person gave is one grant to this app, wherever here it is used.
+   */
+  takeBack?(t: { refreshToken: string; accessToken(): Promise<string | null> }, client: { id: string; secret: string }, fetchFn: (input: string, init?: RequestInit) => Promise<Response>): Promise<boolean>;
   /** Public facts about the account, for the console. Best effort: no name is no failure. */
   identify(t: TokenAnswer, fetchFn: (input: string, init?: RequestInit) => Promise<Response>, apiHost: string | null): Promise<Record<string, string>>;
 }
@@ -54,6 +59,8 @@ export function idTokenClaims(t: TokenAnswer): Record<string, unknown> {
 }
 
 const pair = (id: string | undefined, secret: string | undefined) => (id && secret ? { id, secret } : null);
+
+const form = (v: Record<string, string>): RequestInit => ({ method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(v).toString() });
 
 const DRIVE = "https://www.googleapis.com/auth/";
 
@@ -76,6 +83,8 @@ const googleDrive: OAuthProvider = {
     const email = idTokenClaims(t).email;
     return typeof email === "string" ? { accountEmail: email } : {};
   },
+  // https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke
+  takeBack: async (t, _client, fetchFn) => (await fetchFn("https://oauth2.googleapis.com/revoke", form({ token: t.refreshToken }))).ok,
 };
 
 const DROPBOX_SCOPES = ["account_info.read", "files.metadata.read", "files.content.read", "files.content.write"];
@@ -96,6 +105,11 @@ const dropbox: OAuthProvider = {
     const res = await fetchFn("https://api.dropboxapi.com/2/users/get_current_account", { method: "POST", headers: { authorization: `Bearer ${t.access_token}`, "content-type": "application/json" }, body: "null" });
     const email = res.ok ? ((await res.json()) as { email?: unknown }).email : undefined;
     return typeof email === "string" ? { accountEmail: email } : {};
+  },
+  // Ends the access token it is asked with, and the refresh token that belongs to it.
+  takeBack: async (t, _client, fetchFn) => {
+    const token = await t.accessToken();
+    return token !== null && (await fetchFn("https://api.dropboxapi.com/2/auth/token/revoke", { method: "POST", headers: { authorization: `Bearer ${token}` } })).ok;
   },
 };
 
@@ -141,6 +155,8 @@ const box: OAuthProvider = {
     const login = res.ok ? ((await res.json()) as { login?: unknown }).login : undefined;
     return typeof login === "string" ? { accountEmail: login } : {};
   },
+  // https://developer.box.com/reference/post-oauth2-revoke
+  takeBack: async (t, client, fetchFn) => (await fetchFn("https://api.box.com/oauth2/revoke", form({ client_id: client.id, client_secret: client.secret, token: t.refreshToken }))).ok,
 };
 
 const PCLOUD_HOSTS = ["api.pcloud.com", "eapi.pcloud.com"];

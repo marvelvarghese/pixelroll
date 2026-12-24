@@ -93,6 +93,7 @@ function fullProvider(verify: VerifyWebhookResult): BillingProvider {
     createPortalSession: async () => ({ portalUrl: "https://x/portal" }),
     getCustomerByExternalId: async () => null,
     hasActiveSubscription: async () => false,
+    endSubscriptions: async () => 0,
     cancelSubscription: async () => ({ cancelAtPeriodEnd: true }),
     changeSubscriptionPlan: async () => ({ changed: true }),
     getActiveSubscription: async () => null,
