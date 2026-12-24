@@ -8,7 +8,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXN1: it backs up (PXN-1, PXN-5, PXN-8) | Built; what was measured is below | #80 |
 | PXN2: the first release | Begun: a wall, viewing, what is safe, and signing in with an email code are there in a first form | #80 |
 | Server: phones that stay signed in (PXN-3), deleting an account (PXN-2) | On `main`. Deleting is on for stage and test addresses, off on prod | #77, #79 |
-| PXN3: together | Begun: albums, selecting many, archive and trash, Account, Search | #80 |
+| PXN3: together | Begun: albums, selecting many, archive and trash, Account, Search, details, live photos, stacks | #80 |
 | PXN4: Google Play | The checklist is written; its state is in `play-compliance.md` | |
 
 Nothing is published. No account, release key or listing was made, and no code of another project's app is here.
@@ -21,6 +21,7 @@ Nothing is published. No account, release key or listing was made, and no code o
 - **Deleted stays deleted.** A photo somebody deletes from the library for good is not sent again from this phone: not by a look at everything, nor by "Back up now", a new storage, signing in again, or the phone listing the file anew. The app remembers its checksum. Backup says how many are only on the phone for that reason, and there they can be picked and sent again. This holds for a file that was not on the phone when its photo was deleted, too. One that is added again from elsewhere is tied to the phone's by the checksum the server now gives with every photo, and is there once.
 - **Account**: the phones that are signed in, ending another one, and "Delete account", which opens the web page and is there only where the server deletes accounts.
 - **What photos wait for** is said on Backup when it is not in the app's hands: a network, Wi-Fi, the charger, or a network on which Android found no internet. There Android starts nothing by itself, and "Back up now" does.
+- **Details, live photos, stacks.** What the phone knows of a photo is there without a network; camera, place and each copy come from the server. A live photo plays from the library, without sound; one that is only on the phone does not play yet. A stack is one photo on the wall. Picking it and deleting it deletes that one photo, and the next of the stack is seen, as on the web.
 - **One way to sign out** ends what runs, waits for it, and takes the library off the phone. The list of the phone's own photos stays only for the same person, workspace and server.
 - **No foreground service type** is declared: before Android 14 none is needed, and from then on the app uses none.
 
@@ -47,7 +48,7 @@ Nothing is published. No account, release key or listing was made, and no code o
 
 **What was tried for a smoother wall, and left out.** The goal is the app's own part under 16 ms for 95 % of frames. Its slowest frames make new rows. On the emulator without hardware help, 5,000 photos, by turns with the same build without the change, share of frames over 16 ms: rows made ready one screen ahead, 71 and 71 % (without: 72, 70); a photo's spoken words made only when asked for, 60, 63, 67 % (60, 67, 68); one element for a photo instead of two, 58, 67, 66 % (the same three); the app's own code on the list of what Android compiles first, 49, 55 % (48, 53). None helps clearly.
 
-**adb installs the app uncompiled**, so every number for the wall so far includes Android compiling it meanwhile. A store has it compiled first, by a list its libraries bring along. The same build that way: 48 and 53 % over 16 ms, against 63 and 63 %. The wall as a release is now measured both ways in one run. The app is no faster for it.
+**adb installs the app uncompiled**, so every number for the wall so far includes Android compiling it meanwhile. A store has it compiled first, by a list its libraries bring along. The same build that way: 48 and 53 % over 16 ms, against 63 and 63 %. On GitHub, with 50,000 photos, it makes no clear difference: 16 % over 16 ms compiled first, 19 % as adb installs it, where the two runs before had 15 and 13 %. The wall as a release is now measured both ways in one run. The app is no faster for it, the goal of 5 % is not met, and these emulators, drawing without a graphics card, cannot settle it: a real phone has to.
 
 **Why the wall hung.** Since 01:02 on the 24th the phone's traffic went through `device.mjs` itself, which stands still while it waits for adb. Nobody took the app's connections, the tiles stayed empty, and at 511 waiting ones adb stopped as well: shown on an emulator, where the 560th stopped it and ending the script freed it. The line is a thread of its own now (`line.mjs`), the numbers are printed after every step, and the wall fails when it has no pictures. Every wall number between is void.
 

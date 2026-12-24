@@ -53,6 +53,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -211,12 +212,13 @@ fun small(app: App, t: Tile): Any = t.assetId?.let { app.api.file(app.prefs.org!
 /** @param picked null when nothing is being picked. */
 @Composable
 private fun One(app: App, t: Tile, modifier: Modifier, words: Boolean, picked: Boolean?, pick: () -> Unit, open: () -> Unit) {
-    val said = stringResource(if (t.video) R.string.video_on else R.string.photo_on, remember(t) { Instant.ofEpochMilli(t.takenAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) })
+    val said = stringResource(if (t.video) R.string.video_on else if (t.motion) R.string.live_on else R.string.photo_on, remember(t) { Instant.ofEpochMilli(t.takenAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) })
+    val stacked = if (t.stack > 1) ", " + pluralStringResource(R.plurals.in_a_stack, t.stack, t.stack) else ""
     val only = if (t.assetId == null) ", " + stringResource(R.string.only_on_phone) else ""
     val select = stringResource(R.string.select)
     Box(
         modifier.aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = if (picked == null) open else pick).semantics(mergeDescendants = true) {
-            contentDescription = said + only
+            contentDescription = said + stacked + only
             if (picked != null) selected = picked
             onLongClick(select) { pick(); true }
         },
@@ -225,6 +227,10 @@ private fun One(app: App, t: Tile, modifier: Modifier, words: Boolean, picked: B
         if (words && t.video && t.durationMs <= 0) Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).size(20.dp).clip(CircleShape).background(PLATE), Alignment.Center) { Sign(Icons.Play, null, 13.dp, Color.White) }
         else if (words && t.video) Text(length(t.durationMs), Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(CircleShape).background(PLATE).padding(horizontal = 7.dp), Color.White, style = MaterialTheme.typography.labelSmall)
         if (words && t.assetId == null) Box(Modifier.align(Alignment.BottomStart).padding(5.dp).size(20.dp).clip(CircleShape).background(PLATE), Alignment.Center) { Sign(Icons.Up, null, 13.dp, Color.White) }
+        if (words && (t.stack > 1 || t.motion)) Row(Modifier.align(Alignment.TopEnd).padding(5.dp).clip(CircleShape).background(PLATE).padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (t.motion) Sign(Icons.Moving, null, 14.dp, Color.White)
+            if (t.stack > 1) { Sign(Icons.Stack, null, 14.dp, Color.White); Text(number(t.stack), Modifier.padding(start = 3.dp), Color.White, style = MaterialTheme.typography.labelSmall) }
+        }
         if (picked != null) Box(Modifier.padding(5.dp)) { Tick(picked, Color.White) }
     }
 }
