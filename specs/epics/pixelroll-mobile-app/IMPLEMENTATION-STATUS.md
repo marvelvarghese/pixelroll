@@ -30,6 +30,8 @@ Nothing is published. No account, release key or listing was made, and no code o
 | 1 GB video, app closed: storage gone 20 s, the line cut 30 s, the phone restarted | 15, on GitHub | whole after 261 s, in one upload: as many bytes and the same SHA-1 in the storage as on the phone |
 | The same, a cut line, and the phone restarted | 14, at ad59cad | whole, in one upload, 885 s |
 | 50,000 photos | 15, on GitHub, drawn in software | read in 21 s, opens in 2.9 s, 316 MB; scrolling 73 ms a frame at the median, 92 % late. How much of it is the app's is not known |
+| 50,000 photos, to tell the app's share from the drawing | 14, without hardware help, debug build | no hang; of a frame at the median 852 ms are the app's and 36 ms the drawing's (445 and 36 with 2,000 photos). An emulator this slow says nothing of a phone, but the share is the app's |
+| After the review of #80: every page at 411, a new photo five times, 300 MB through two cuts and a restart | 14, without hardware help | all 17 pages; 9 to 15 s; whole, in one upload |
 | Every page, light at 411 and dark at 320 units wide | 15, on GitHub, and 14 | all 17, with the keyboard open on every page with a field and the button above it |
 | The wall again, to tell the app's share from the drawing | 15, on GitHub | none: the job hung and was ended by its time limit, where is not known |
 

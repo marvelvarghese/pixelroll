@@ -12,12 +12,6 @@ on:
       - "packages/contracts/src/photos.ts"
       - "tests/photos-worker/src/live/**"
       - ".github/workflows/android.yml"
-  push:
-    branches: ["orun/PXN-*"]
-    paths:
-      - "apps/android/**"
-      - "tests/photos-worker/src/live/**"
-      - ".github/workflows/android.yml"
   workflow_dispatch:
 
 permissions:
