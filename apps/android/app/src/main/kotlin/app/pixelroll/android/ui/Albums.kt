@@ -133,7 +133,7 @@ fun AlbumsPage(app: App, open: (String) -> Unit) {
             Text(stringResource(R.string.albums), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             IconButton({ making = true }) { Sign(Icons.Plus, stringResource(R.string.new_album)) }
         }
-        LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.weight(1f), contentPadding = PaddingValues(horizontal = EDGE, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyVerticalGrid(GridCells.Adaptive(130.dp), Modifier.weight(1f), contentPadding = PaddingValues(horizontal = EDGE, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             val wide: (key: String, @Composable () -> Unit) -> Unit = { key, it -> item(key, { GridItemSpan(maxLineSpan) }) { it() } }
             wide("shelf") {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {

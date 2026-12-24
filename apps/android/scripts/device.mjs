@@ -319,11 +319,13 @@ try {
       await press("Back");
       await press("Photos");
       const [ax, ay] = await see(/^Photo, /);
+      const before = screen().match(/content-desc="(Photo|Video), /g).length;
       sh(`input swipe ${ax} ${ay} ${ax} ${ay} 1500`);
       await see("1 selected");
       await press("Archive");
-      await see("1 archived.");
+      // Offered for ten seconds, in which a slow machine looks once.
       await press("Undo");
+      await until("the photo back on the wall", () => (screen().match(/content-desc="(Photo|Video), /g) ?? []).length >= before, 60);
       await press("Albums");
       await press("Trash");
       await page("trash", "Trash");
