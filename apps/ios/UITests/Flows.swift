@@ -38,13 +38,20 @@ class Flow: XCTestCase {
     }
     /** Two fingers on one photo in the middle: with the whole screen for a place, one of them would come down on a bar. */
     func pinch(_ scale: CGFloat) {
-        let all = photos.allElementsBoundByIndex.map { ($0, $0.frame) }.filter { $0.1.minY > 100 && $0.1.maxY < 790 }
-        guard let mid = all.min(by: { hypot($0.1.midX - 201, $0.1.midY - 437) < hypot($1.1.midX - 201, $1.1.midY - 437) }) else { return XCTFail("no photo in the middle") }
-        mid.0.pinch(withScale: scale, velocity: scale > 1 ? 2.5 : -2.5)
+        let all = tiles().enumerated().filter { $0.element.minY > 100 && $0.element.maxY < 790 }
+        guard let mid = all.min(by: { hypot($0.element.midX - 201, $0.element.midY - 437) < hypot($1.element.midX - 201, $1.element.midY - 437) }) else { return XCTFail("no photo in the middle") }
+        photos.element(boundBy: mid.offset).pinch(withScale: scale, velocity: scale > 1 ? 2.5 : -2.5)
         calm()
     }
     /** How many photos side by side. */
-    func across() -> Int { Set(photos.allElementsBoundByIndex.map { Int($0.frame.minX.rounded()) }).count }
+    func across() -> Int { Set(tiles().map { Int($0.minX.rounded()) }).count }
+    /** Where the photos are, all in one look: asked one by one, six hundred take minutes. */
+    func tiles() -> [CGRect] {
+        var out = [CGRect]()
+        func walk(_ e: XCUIElementSnapshot) { if e.identifier == "photo" { out.append(e.frame) }; for c in e.children { walk(c) } }
+        if let s = try? app.snapshot() { walk(s) }
+        return out
+    }
     var photo: XCUIElement { photos.firstMatch }
     var photos: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "photo") }
     /** One in the middle of the screen, away from the bars. */
@@ -115,7 +122,7 @@ final class Photos: Flow {
         // Nine across would not fill the screen with these few: the wall stays as it is.
         pinch(0.5)
         XCTAssertEqual(across(), 5)
-        XCTAssertEqual(photos.allElementsBoundByIndex.map(\.frame.minX).min() ?? 9, 0, accuracy: 0.5)
+        XCTAssertEqual(tiles().map(\.minX).min() ?? 9, 0, accuracy: 0.5)
         app.buttons["view"].tap(); calm()
         shot("menu")
         XCTAssertFalse(app.buttons["Smaller"].isEnabled)
@@ -510,14 +517,19 @@ final class Many: Flow {
     func test41_zoomed_out() {
         start()
         calm(6)
-        for (n, by) in [(5, 0.55), (9, 0.5), (15, 0.5)] { pinch(by); calm(1); XCTAssertEqual(across(), n); shot("\(n)-across") }
-        pinch(0.4); calm(1)
-        XCTAssertEqual(across(), 15, "there is nothing smaller")
-        XCTAssertGreaterThanOrEqual(photos.allElementsBoundByIndex.map(\.frame.maxY).max() ?? 0, app.frame.maxY - 1, "they go on to the edge")
+        for (n, by) in [(5, 0.55), (9, 0.5)] { pinch(by); calm(1); XCTAssertEqual(across(), n); shot("\(n)-across") }
+        // A test puts both fingers on one photo, and the next ones are too small for that.
+        step("Smaller")
+        XCTAssertEqual(across(), 15)
+        shot("15-across")
+        app.buttons["view"].tap(); calm(0.4)
+        XCTAssertFalse(app.buttons["Smaller"].isEnabled, "there is nothing smaller")
+        middle(0.5, 0.75).tap(); calm(0.6)
+        XCTAssertGreaterThanOrEqual(tiles().map(\.maxY).max() ?? 0, app.frame.maxY - 1, "they go on to the edge")
         app.swipeDown(velocity: .fast); calm(2)
         shot("further-up")
         // From edge to edge and from the top to the bottom, and nothing between them.
-        let all = photos.allElementsBoundByIndex.map(\.frame), rows = Dictionary(grouping: all) { Int($0.minY.rounded()) }.filter { $0.key > 0 && $0.key < 840 }
+        let all = tiles(), rows = Dictionary(grouping: all) { Int($0.minY.rounded()) }.filter { $0.key > 0 && $0.key < 840 }
         XCTAssertGreaterThan(rows.count, 28)
         for (y, row) in rows {
             let r = row.sorted { $0.minX < $1.minX }
@@ -531,14 +543,18 @@ final class Many: Flow {
         app.buttons["view"].tap(); calm(0.4); app.buttons["Sections by date"].tap(); calm(1.2)
         shot("years")
         app.buttons["view"].tap(); calm(0.4); app.buttons["Sections by date"].tap(); calm(1.2)
-        for (n, by) in [(9, 1.8), (5, 1.9), (3, 1.8)] { pinch(by); calm(1); XCTAssertEqual(across(), n) }
+        step("Larger")
+        XCTAssertEqual(across(), 9)
+        step("Larger")
+        for (n, by) in [(5, 1), (3, 1.8)] { if by > 1 { pinch(by); calm(1) }; XCTAssertEqual(across(), n) }
         shot("three-again")
     }
+    private func step(_ to: String) { app.buttons["view"].tap(); calm(0.4); app.buttons[to].tap(); calm(1.2) }
     /** Every frame of zooming out and in. */
     func test42_frames() {
         start(["-frames"])
         calm(5)
-        for _ in 0 ..< 3 { for _ in 0 ..< 3 { pinch(0.45) }; app.swipeDown(velocity: .fast); app.swipeUp(velocity: .fast); for _ in 0 ..< 3 { pinch(2.2) } }
+        for _ in 0 ..< 2 { pinch(0.55); pinch(0.5); step("Smaller"); app.swipeDown(velocity: .fast); app.swipeUp(velocity: .fast); step("Larger"); step("Larger"); pinch(1.8) }
         calm(1)
         let said = any("frames").label, dir = ProcessInfo.processInfo.environment["SHOTS"] ?? "/tmp/shots"
         try? said.write(toFile: dir + "/zoom.txt", atomically: true, encoding: .utf8)

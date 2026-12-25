@@ -18,10 +18,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # One machine for all of it: there are few of these, and what has to wait for
-  # a second one is often given up on.
+  # Two machines, so that nobody waits an hour for what takes half of one. The
+  # first has what a photos app is first of all.
   app:
-    name: iOS (engine, build, on a simulator)
+    name: iOS (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: engine, build and the wall
+            tests: Photos Many
+          - part: the other pages
+            tests: Rest First Looks Dark Still Measures Together
     runs-on: macos-26
     timeout-minutes: 90
     steps:
@@ -30,15 +38,17 @@ jobs:
         with:
           node-version: "22"
       - name: What needs no phone
+        if: contains(matrix.tests, 'Photos')
         run: apps/ios/scripts/engine.sh
       - name: Build it for a phone, unsigned (scripts/phone.sh)
+        if: contains(matrix.tests, 'Photos')
         run: apps/ios/scripts/phone.sh check
       - name: Build it and try it (scripts/simulator.sh)
-        run: apps/ios/scripts/simulator.sh "$RUNNER_TEMP/shots" Photos Rest First Looks Dark Still Measures Together Many
+        run: apps/ios/scripts/simulator.sh "$RUNNER_TEMP/shots" ${{ matrix.tests }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios
+          name: ios-${{ strategy.job-index }}
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
           retention-days: 14
