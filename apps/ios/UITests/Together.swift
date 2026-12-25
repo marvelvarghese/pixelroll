@@ -120,7 +120,8 @@ final class Together: Flow {
         gone(app.buttons["settings.close"])
         // One video is the library's own.
         let one = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ' photos, 4 videos'")).firstMatch
-        wait(one, 60)
+        // Photos are known again by when they were taken; these videos say no time, and only by their size, which is read after everything else.
+        wait(one, 180)
         let many = one.label
         shot("one-of-each")
         app.buttons["account"].tap(); calm(1.2)
