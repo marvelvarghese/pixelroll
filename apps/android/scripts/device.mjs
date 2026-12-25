@@ -199,7 +199,7 @@ const press = async (words) => { const [x, y] = await see(words); sh(`input tap 
 const home = () => until("the wall", () => {
   const now = screen();
   const has = (...words) => words.some((w) => now.includes(`content-desc="${w}"`) || now.includes(`text="${w}"`));
-  const over = has("Back", "Close", "Close sheet", "Cancel");
+  const over = has("Back", "Close", "Close sheet", "Cancel", "Details");
   if (!over && has("Settings") && has("Select")) return true;
   if (over || has("Search")) sh("input keyevent BACK; sleep 1");
   return false;

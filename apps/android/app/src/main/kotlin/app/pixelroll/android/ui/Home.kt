@@ -5,6 +5,8 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -30,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -132,12 +135,12 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
                     }
                 }
                 CompositionLocalProvider(LocalBehind provides behind) {
-                    val away = tab == "wall" && shell.times.away
-                    if (away && !shell.wall(tab).picking) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = edge.bottom + 12.dp)) { ReachBar(shell) { shell.times.leave(); go("search") } }
-                    else if (!shell.wall(tab).picking) Box(Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = edge.bottom + 12.dp)) {
+                    // While somebody picks, what can be done with those is in its place.
+                    val there by animateFloatAsState(if (shell.wall(tab).picking) 0f else 1f, spring(0.78f, 360f), label = "bar")
+                    if (there > 0.01f) Box(Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = edge.bottom + 12.dp).graphicsLayer { alpha = there.coerceIn(0f, 1f); scaleX = 0.9f + 0.1f * there; scaleY = scaleX; translationY = (1 - there) * 16.dp.toPx() }) {
                         Bar(
                             listOf(Tab("wall", stringResource(R.string.photos), Marks.Photo), Tab("albums", stringResource(R.string.albums), Marks.Album), Tab("sharing", stringResource(R.string.sharing), Marks.People)),
-                            tab, stringResource(R.string.search), stringResource(R.string.search_hint), stringResource(R.string.clear), shell.asked, { shell.asked = it }, go = ::go,
+                            tab, stringResource(R.string.search), stringResource(R.string.search_hint), stringResource(R.string.clear), shell.asked, { shell.asked = it }, ways = reaches(shell, tab == "wall"), go = ::go,
                         )
                     }
                 }

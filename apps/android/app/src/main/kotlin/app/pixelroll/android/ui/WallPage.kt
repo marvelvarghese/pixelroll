@@ -1,6 +1,8 @@
 package app.pixelroll.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -47,6 +50,7 @@ import app.pixelroll.android.wall.Opened
 import app.pixelroll.android.wall.Reach
 import app.pixelroll.android.wall.Round
 import app.pixelroll.android.wall.SIZES
+import app.pixelroll.android.wall.Span
 import app.pixelroll.android.wall.Spot
 import app.pixelroll.android.wall.Taste
 import app.pixelroll.android.wall.Words
@@ -80,11 +84,13 @@ fun UnderGlass(
     val s = shell.wall(from)
     val edge = edges().let { if (flush) Edges(0.dp, it.bottom, it.start, it.end) else it }
     val under = rememberBehind()
+    // Years and months are the wall seen from farther away: it draws together as they come.
+    val far = animateFloatAsState(if (tabs && !into && shell.times.reach != Reach.ALL) 1f else 0f, spring(0.86f, 380f), label = "far")
     BackHandler(s.picking && !into) { s.pick(false) }
     Box(Modifier.fillMaxSize().background(ink.page)) {
         Box(Modifier.fillMaxSize().behind(under)) {
             if (tiles != null && tiles.isEmpty()) Box(Modifier.fillMaxSize().padding(top = edge.top + 70.dp, start = edge.start, end = edge.end)) { empty() }
-            else if (tiles != null) Photos(shell, from, tiles, if (taste.newestLast) 0.dp else edge.top + 66.dp, edge.bottom + if (tabs) BAR else 24.dp, taste, into)
+            else if (tiles != null) Box(Modifier.fillMaxSize().graphicsLayer { val k = 1 - 0.12f * far.value; scaleX = k; scaleY = k }) { Photos(shell, from, tiles, if (taste.newestLast) 0.dp else edge.top + 66.dp, edge.bottom + if (tabs) BAR else 24.dp, taste, into) }
             if (tabs && !into && tiles != null) { Follow(shell.times, s); TimesOver(shell, s, edge.top + 68.dp, edge.bottom + BAR) }
         }
         CompositionLocalProvider(LocalBehind provides under) {
@@ -106,7 +112,7 @@ fun UnderGlass(
                 } else {
                     if (back != null) Round(Marks.Chev, stringResource(R.string.back)) { back() }
                     // The name follows the photos, and says the day that most of the window shows.
-                    val seen by remember(s) { derivedStateOf { s.plan?.takeIf { s.window.height > 0 }?.let { p -> p.near(s.window.width / 2, s.roll.still + s.window.height / 2)?.let { p.shots.getOrNull(it)?.day }?.let { d -> shell.words.name(d, spanOf(SIZES[s.size])) } } } }
+                    val seen by remember(s) { derivedStateOf { s.plan?.takeIf { s.window.height > 0 }?.let { p -> p.near(s.window.width / 2, s.roll.still + s.window.height / 2)?.let { p.shots.getOrNull(it)?.day }?.let { d -> shell.words.name(d, if (s.plans?.taste?.sections == true) spanOf(SIZES[s.size]) else if (SIZES[s.size] > 5) Span.MONTH else Span.DAY) } } } }
                     val name = (title ?: seen).takeIf { !tabs || shell.times.reach == Reach.ALL }
                     Box(Modifier.weight(1f)) { if (name != null) NamePlate(name, more) }
                     right()
@@ -138,7 +144,7 @@ fun Looks(shell: Shell, from: String, main: Boolean) {
     val words = stringResource(R.string.view)
     GlassRow {
         Box(Modifier.spot(at).size(46.dp, 48.dp).press(words) {
-            shell.menu = Opened(at.at, listOf(Choice(larger, Marks.Plus) { s.resize(s.size - 1) }, Choice(smaller, Marks.Minus) { s.resize(s.size + 1) }) + if (!main) emptyList() else listOf(
+            shell.menu = Opened(at.at, listOfNotNull(if (s.size > 0) Choice(larger, Marks.Plus) { s.resize(s.size - 1) } else null, if (s.size < s.furthest) Choice(smaller, Marks.Minus) { s.resize(s.size + 1) } else null) + if (!main) emptyList() else listOf(
                 null,
                 Choice(sections, Marks.Calendar, app.prefs.sections) { shell.feel(Feel.SECTIONS); app.prefs.sections = !app.prefs.sections },
                 Choice(large, Marks.Heart, app.prefs.largeFavourites) { shell.feel(Feel.CHOOSE); app.prefs.largeFavourites = !app.prefs.largeFavourites },

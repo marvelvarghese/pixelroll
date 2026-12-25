@@ -91,7 +91,7 @@ class Pictured(private val app: App, private val scope: CoroutineScope) : Pictur
     private companion object {
         val SIZES = listOf(160, 480, 2048)
         const val AT_ONCE = 8
-        const val MOST = 160
+        const val MOST = 640
         const val AGAIN = 15_000L
     }
 }

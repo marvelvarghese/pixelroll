@@ -10,7 +10,7 @@ import org.junit.Test
 
 class PlanTest {
     private val zone = ZoneId.of("Europe/Lisbon")
-    private val room = Room(1080f, 12f, 6f, 130f, 0f, 0f, 120f, 300f)
+    private val room = Room(1080f, 1f, 130f, 0f, 0f, 120f, 300f)
     private fun at(y: Int, m: Int, d: Int, h: Int) = ZonedDateTime.of(y, m, d, h, 0, 0, 0, zone).toInstant().toEpochMilli()
     private fun shots(times: List<Long>): List<Shot> { val day = Shot.days(zone); return times.mapIndexed { i, t -> Shot("a$i", t, day(t), fav = i % 9 == 4, ratio = if (i % 3 == 0) 0.75f else 1.5f) } }
     private fun many(n: Int): List<Shot> { val r = Random(5); var t = at(2026, 3, 30, 12); return shots(List(n) { t -= r.nextLong(0, 9_000_000); t }) }
@@ -39,6 +39,31 @@ class PlanTest {
                 }
             }
         }
+    }
+
+    @Test fun `small photos touch, large ones have a thin line between them, and rows go on in the next`() {
+        val plans = Plans(many(3000), Taste(), room)
+        assertEquals(listOf(1f, 1f, 0f, 0f, 0f), List(plans.count) { plans[it].gap })
+        assertEquals(listOf(1, 3, 5, 9, 15), List(plans.count) { plans[it].columns })
+        for (n in 1 until plans.count) {
+            val p = plans[n]
+            assertTrue(p.flows)
+            assertEquals(room.width, p.cell * p.columns + p.gap * (p.columns - 1), 0.01f)
+            for (i in 1 until p.size) {
+                val a = p.rect(i - 1)
+                val b = p.rect(i)
+                if (b.top == a.top) assertEquals(a.right + p.gap, b.left, 0.01f)
+                else { assertEquals(a.right + p.gap, b.left + room.width + p.gap, 0.01f); assertEquals(a.bottom + p.gap, b.top, 0.05f) }
+            }
+        }
+        assertTrue(!plans[0].flows && !Plans(many(30), Taste(sections = true), room)[2].flows)
+    }
+
+    @Test fun `no size leaves the window empty`() {
+        // 216 pixels a row at five across, 120 at nine, 72 at fifteen.
+        fun far(n: Int) = Plans(many(n), Taste(), room).furthest(2400f)
+        assertEquals(listOf(1, 1, 2, 2, 3, 3, 4), listOf(1, 50, 60, 180, 190, 495, 510).map(::far))
+        for (n in listOf(60, 190, 510)) Plans(many(n), Taste(), room).let { assertTrue(it[it.furthest(2400f)].end > 2400f) }
     }
 
     @Test fun `50,000 photos are laid out in every size at once`() {

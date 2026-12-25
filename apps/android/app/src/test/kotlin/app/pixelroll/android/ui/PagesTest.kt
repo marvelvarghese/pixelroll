@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -45,8 +46,12 @@ import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Tile
 import app.pixelroll.android.data.tileOf
+import app.pixelroll.android.wall.Bar
+import app.pixelroll.android.wall.Marks
 import app.pixelroll.android.wall.Menu
+import app.pixelroll.android.wall.Tab
 import app.pixelroll.android.wall.WallState
+import app.pixelroll.android.wall.Ways
 import app.pixelroll.engine.Asset
 import app.pixelroll.engine.Copies
 import app.pixelroll.engine.Held
@@ -296,6 +301,41 @@ class PagesTest {
             for (words in listOf("FUJIFILM X-T5", "f/2.8, 1/250 s, ISO 200, 35 mm", "Kathmandu, Bagmati Province, Nepal", "+05:45", "My bucket", "A storage", "Being copied, not checked yet")) there(words)
             page.onNodeWithText("Good, checked", substring = true).assertExists()
         }
+    }
+
+    @Test fun `the bar at the bottom is one that turns, and each of its names can be pressed`() {
+        var tab by mutableStateOf("wall")
+        var on by mutableStateOf(false)
+        var at by mutableStateOf(2)
+        page.setContent {
+            Bar(
+                listOf(Tab("wall", "Photos", Marks.Photo), Tab("albums", "Albums", Marks.Album), Tab("sharing", "Sharing", Marks.People)), tab, "Search", "Name, place or date", "Empty", "", { },
+                ways = Ways(on, listOf("Years", "Months", "All"), at, "Show the tabs", { at = it }, { on = false }),
+            ) { tab = it }
+        }
+        fun none(words: String) = page.waitUntil(10_000) { page.onAllNodes(hasText(words)).fetchSemanticsNodes().isEmpty() }
+        page.onNode(hasText("Photos")).assertIsSelected()
+        page.onAllNodes(hasText("Years")).assertCountEquals(0)
+        val round = page.onNode(hasContentDescription("Search")).fetchSemanticsNode().boundsInRoot
+        on = true
+        there("Years")
+        none("Albums")
+        page.waitForIdle()
+        page.onNode(hasText("All")).assertIsSelected()
+        assertEquals("what stays in it stays where it is", round, page.onNode(hasContentDescription("Search")).fetchSemanticsNode().boundsInRoot)
+        page.onNode(hasText("Years")).performClick()
+        page.waitForIdle()
+        assertEquals(0, at)
+        page.onNode(hasContentDescription("Show the tabs")).performClick()
+        there("Albums")
+        none("Years")
+        page.onNode(hasText("Albums")).performClick()
+        page.waitForIdle()
+        assertEquals("albums", tab)
+        // A finger that is drawn along the names takes the light with it.
+        page.onNode(hasText("Albums")).performTouchInput { down(center); repeat(12) { moveBy(Offset(width / 10f, 0f)) }; up() }
+        page.waitForIdle()
+        assertEquals("sharing", tab)
     }
 
     @Test fun `a stack is one on the wall, and its photos are looked at one by one`() {

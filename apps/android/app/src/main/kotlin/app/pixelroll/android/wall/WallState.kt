@@ -26,6 +26,9 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
     var size by mutableIntStateOf(size)
         private set
     val plan: Plan? get() = plans?.get(size)
+    /** The size somebody chose. It comes back when there are photos enough for it again. */
+    private var wanted = size
+    val furthest: Int get() = plans?.let { if (window.height > 0f) it.furthest(window.height) else it.count - 1 } ?: SIZES.lastIndex
     val roll = Roll(scope, calm)
     var window = Size.Zero
         private set
@@ -54,7 +57,10 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
     fun fit(w: Size) {
         window = w
         roll.room = w.height
+        val was = size
+        if (plans != null) size = wanted.coerceAtMost(furthest)
         plan?.let { roll.max = it.height - w.height }
+        if (size != was) home(false)
     }
 
     /**
@@ -69,6 +75,7 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
             val first = old == null || old.size == 0
             val was = plans
             plans = next
+            size = wanted.coerceAtMost(furthest)
             roll.max = next[size].height - window.height
             if (first || was?.taste?.newestLast != next.taste.newestLast) home(false)
             keepPicked()
@@ -76,12 +83,14 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
         }
         val end = if (next.taste.newestLast) top >= roll.max - 6 else top <= 6
         val seen = ArrayList<Int>().also { l -> old.each(top, top + window.height) { l += it } }
-        val now = next[size]
+        val smaller = wanted.coerceAtMost(next.furthest(window.height))
+        val now = next[smaller]
         val stays = seen.firstOrNull { old.top(it) >= top + 60 && now.numberOf(old.shots[it].key) != null } ?: seen.firstOrNull { now.numberOf(old.shots[it].key) != null }
         val was = HashMap<String, Rect>()
         for (i in seen) was[old.shots[i].key] = old.rect(i).translate(0f, -top)
         val names = next.taste.sections && !plans!!.taste.sections
         plans = next
+        size = smaller
         roll.max = now.height - window.height
         roll.jump(when {
             end -> if (next.taste.newestLast) roll.max else 0f
@@ -134,7 +143,7 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
         val ra = a.rect(m.photo)
         val ca = Offset(ra.center.x, ra.center.y - m.top)
         val s = zoom[0]
-        val to = (m.size + if (s > 1) -1 else 1).takeIf { it in 0 until plans!!.count }
+        val to = (m.size + if (s > 1) -1 else 1).takeIf { it in 0 until plans!!.count && (it < m.size || it <= furthest) }
         if (to == null || abs(s - 1) < 0.0005f) return Pose(a, ra, ca, s, 0f, to, null, null, 1f, 0f, ca)
         val b = plans!![to]
         val rb = b.rect(m.photo)
@@ -145,6 +154,7 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
 
     private fun settle(to: Int, top: Float) {
         blend = null
+        if (to != size) wanted = to
         size = to
         roll.max = plan!!.height - window.height
         roll.jump(top)
@@ -207,7 +217,8 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
     }
 
     /** By a button: one size after the other, with the same movement as two fingers. */
-    fun resize(to: Int) {
+    fun resize(asked: Int) {
+        val to = asked.coerceAtMost(maxOf(size, furthest))
         scope.launch {
             while (size != to && to in SIZES.indices) {
                 land()

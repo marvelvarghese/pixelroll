@@ -11,7 +11,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,13 +18,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,26 +44,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pixelroll.android.R
 import app.pixelroll.android.wall.Feel
-import app.pixelroll.android.wall.Marks
 import app.pixelroll.android.wall.Reach
-import app.pixelroll.android.wall.Round
 import app.pixelroll.android.wall.Shot
 import app.pixelroll.android.wall.Span
 import app.pixelroll.android.wall.Stretch
 import app.pixelroll.android.wall.WallState
+import app.pixelroll.android.wall.Ways
 import app.pixelroll.android.wall.Words
 import app.pixelroll.android.wall.faces
 import app.pixelroll.android.wall.fill
-import app.pixelroll.android.wall.glass
 import app.pixelroll.android.wall.ink
 import app.pixelroll.android.wall.keyOf
 import app.pixelroll.android.wall.press
@@ -102,55 +92,44 @@ private fun WallState.month(day: Int) {
 /** Follows the wall: away from its newest end the bar at the bottom changes, and there it comes back. */
 @Composable
 fun Follow(times: Times, s: WallState) {
-    val far = with(LocalDensity.current) { 120.dp.toPx() }
+    // Where it turns back is nearer to the end than where it turned, so that it never goes to and fro.
+    val far = with(LocalDensity.current) { 140.dp.toPx() }
+    val near = with(LocalDensity.current) { 64.dp.toPx() }
     LaunchedEffect(times, s) {
         snapshotFlow { s.roll.at }.collect { at ->
             val p = s.plan ?: return@collect
             if (times.reach != Reach.ALL || s.window.height == 0f) return@collect
             p.near(s.window.width / 2, at + s.window.height / 2)?.let { times.day = p.shots.getOrNull(it)?.day }
             val from = if (s.plans?.taste?.newestLast != false) s.roll.max - at else at
-            if (from > far && !s.picking) times.away = true else if (from < 8f) times.away = false
+            if (from > far && !s.picking) times.away = true else if (from < near) times.away = false
         }
     }
 }
 
-/** In the place of the tabs: back to them, years, months or all, and Search. */
+/** Years, months or all, which the bar has instead of the tabs on the way through the wall. */
 @Composable
-fun ReachBar(shell: Shell, find: () -> Unit) {
-    val c = ink
+fun reaches(shell: Shell, here: Boolean): Ways {
     val t = shell.times
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        Round(Marks.Photo, stringResource(R.string.show_tabs), size = 54.dp) { t.leave() }
-        BoxWithConstraints(Modifier.weight(1f).height(54.dp).glass()) {
-            val one = (maxWidth - 8.dp) / 3
-            val lens by animateFloatAsState(t.reach.ordinal.toFloat(), spring(0.8f, 380f), label = "reach")
-            Box(Modifier.offset { IntOffset((4.dp + one * lens).roundToPx(), 4.dp.roundToPx()) }.size(one, 46.dp).background(c.brand, CircleShape))
-            Row(Modifier.padding(4.dp)) {
-                for (r in Reach.entries) {
-                    val on = t.reach == r
-                    Box(Modifier.size(one, 46.dp).press(role = Role.Tab) { if (!on) { shell.feel(Feel.CHOOSE); t.see(r, shell.wall("wall")) } }.semantics { selected = on }, Alignment.Center) {
-                        Words(stringResource(when (r) { Reach.YEARS -> R.string.years; Reach.MONTHS -> R.string.months; Reach.ALL -> R.string.all }), faces.text(15.sp, if (on) 700 else 600).copy(color = if (on) c.onBrand else c.words, textAlign = TextAlign.Center), lines = 1)
-                    }
-                }
-            }
-        }
-        Round(Marks.Find, stringResource(R.string.search), size = 54.dp, act = find)
-    }
+    val names = Reach.entries.map { stringResource(when (it) { Reach.YEARS -> R.string.years; Reach.MONTHS -> R.string.months; Reach.ALL -> R.string.all }) }
+    return Ways(here && t.away, names, t.reach.ordinal, stringResource(R.string.show_tabs), { i -> if (i != t.reach.ordinal) { shell.feel(Feel.CHOOSE); t.see(Reach.entries[i], shell.wall("wall")) } }, t::leave)
 }
 
 /** Years or months over the wall, a card for each. A tap goes closer: into the year's months, and from a month to its photos. */
 @Composable
 fun TimesOver(shell: Shell, s: WallState, top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp) {
     val t = shell.times
+    val page = ink.page
+    val over by animateFloatAsState(if (t.reach == Reach.ALL) 0f else 1f, spring(1f, 700f), label = "page")
+    Box(Modifier.fillMaxSize().drawBehind { if (over > 0f) drawRect(page, alpha = over.coerceIn(0f, 1f)) })
     AnimatedContent(
         t.reach, Modifier.fillMaxSize(),
         transitionSpec = {
-            // Closer comes from behind; farther away the photos draw together.
+            // All, months and years are one thing seen from farther and farther away: what one leaves goes on in the way that the next one comes.
             val closer = targetState > initialState
-            (fadeIn(spring(1f, 700f)) + scaleIn(spring(0.86f, 380f), if (closer) 0.92f else 1.06f)) togetherWith (fadeOut(spring(1f, 900f)) + scaleOut(spring(0.86f, 380f), if (closer) 1.06f else 0.94f))
+            (fadeIn(spring(1f, 700f)) + scaleIn(spring(0.86f, 380f), if (closer) 0.88f else 1.12f)) togetherWith (fadeOut(spring(1f, 900f)) + scaleOut(spring(0.86f, 380f), if (closer) 1.12f else 0.88f))
         }, label = "times",
     ) { reach ->
-        if (reach == Reach.ALL) Box(Modifier) else Box(Modifier.fillMaxSize().background(ink.page)) {
+        if (reach == Reach.ALL) Box(Modifier) else Box(Modifier.fillMaxSize()) {
             val shots = s.plan?.shots.orEmpty()
             val all = remember(shots, reach) { stretches(shots, reach, if (reach == Reach.YEARS) 1 else 3) }
             val first = remember(reach) { t.day?.let { d -> all.indexOfFirst { it.key == keyOf(d, reach) } }?.takeIf { it >= 0 } ?: 0 }

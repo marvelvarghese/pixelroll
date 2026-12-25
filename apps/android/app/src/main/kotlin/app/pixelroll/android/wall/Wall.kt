@@ -168,20 +168,47 @@ private fun DrawScope.wall(s: WallState, pictures: Pictures, pen: Pen) {
     val plan = s.plan ?: return
     if (m == null) return layer(s, plan, pictures, pen, s.moving, 0f, -s.roll.at, 1f, 1f)
     val q = s.pose(m)
-    // Past the last size it gives way: more when it grows than when it shrinks.
-    val k = if (q.to == null) 1 + (q.s - 1) * (if (q.s > 1) 0.5f else 0.35f) else q.s
-    val x = (if (q.b != null) mix(q.ca.x, q.cb.x, q.p) else q.ca.x) + s.zoom[1]
-    val y = (if (q.b != null) mix(q.ca.y, q.cb.y, q.p) else q.ca.y) + s.zoom[2]
-    fun one(p: Plan, r: Rect, by: Float, alpha: Float) = layer(s, p, pictures, pen, null, x - by * r.center.x, y - by * r.center.y, by, alpha)
-    val b = q.b ?: return one(q.a, q.ra, k, 1f)
-    val kb = q.s / q.r
-    if (q.s > 1) {
-        one(q.a, q.ra, k, 1f)
-        one(b, q.rb!!, kb, ((q.p - 0.08f) / 0.72f).coerceIn(0f, 1f))
-    } else {
-        one(b, q.rb!!, kb, (q.p * 5).coerceIn(0f, 1f))
-        one(q.a, q.ra, k, 1 - ((q.p - 0.2f) / 0.6f).coerceIn(0f, 1f))
+    fun one(p: Plan, r: Rect, by: Float, x: Float, y: Float, alpha: Float) {
+        val tx = x - by * r.center.x
+        val ty = y - by * r.center.y
+        layer(s, p, pictures, pen, null, tx, ty, by, alpha)
+        if (!p.flows) return
+        // The rows go on beside the window, so that there is no end to them.
+        val across = (size.width + p.gap) * by
+        val down = (p.cell + p.gap) * by
+        if (tx > 0) layer(s, p, pictures, pen, null, tx - across, ty + down, by, alpha)
+        if (tx + size.width * by < size.width) layer(s, p, pictures, pen, null, tx + across, ty - down, by, alpha)
     }
+    val b = q.b
+    if (b == null) {
+        // The largest size gives way a little. The smallest stays as it is: there is nothing around it.
+        val k = 1 + (q.s - 1).coerceAtLeast(0f) * 0.5f
+        val by = if (k > 1) Offset(s.zoom[1], s.zoom[2]) else Offset.Zero
+        return one(q.a, q.ra, k, q.ca.x + by.x, q.ca.y + by.y, 1f)
+    }
+    val rb = q.rb!!
+    val kb = q.s / q.r
+    val grows = q.s > 1
+    val x = mix(q.ca.x, q.cb.x, q.p) + if (q.a.flows && b.flows) s.zoom[1] else 0f
+    val y = mix(q.ca.y, q.cb.y, q.p) + s.zoom[2]
+    // The larger of the two has to fill the window. Both move, so that the photo stays one; near either end nothing has to.
+    val off = if (grows) cover(q.a, q.ra, q.s, x, y) else cover(b, rb, kb, x, y)
+    val w = minOf(1f, q.p * 4, if (grows) (1 - q.p) * 4 else 1f)
+    val cx = x + off.x * w
+    val cy = y + off.y * w
+    if (grows) {
+        one(q.a, q.ra, q.s, cx, cy, 1f)
+        one(b, rb, kb, cx, cy, ((q.p - 0.08f) / 0.72f).coerceIn(0f, 1f))
+    } else {
+        // Under the other it is there from the start: what that one leaves free is never empty.
+        one(b, rb, kb, cx, cy, 1f)
+        one(q.a, q.ra, q.s, cx, cy, 1 - ((q.p - 0.2f) / 0.6f).coerceIn(0f, 1f))
+    }
+}
+/** How far a size that is drawn `k` as large has to move for the window to be full. */
+private fun DrawScope.cover(p: Plan, r: Rect, k: Float, x: Float, y: Float): Offset {
+    fun into(v: Float, long: Float, room: Float) = if (long < room) 0f else v.coerceIn(room - long, 0f) - v
+    return Offset(if (p.flows) 0f else into(x - k * r.center.x, k * size.width, size.width), into(y - k * r.center.y, k * p.height, size.height))
 }
 
 /** One size of the wall, moved and scaled. */
@@ -205,7 +232,7 @@ private fun DrawScope.layer(s: WallState, plan: Plan, pictures: Pictures, pen: P
             if (was != null) r = Rect(mix(was.left, r.left, f), mix(was.top, r.top, f), mix(was.right, r.right, f), mix(was.bottom, r.bottom, f))
             else { r = r.about(0.5f + 0.5f * f); a *= f.coerceIn(0f, 1f) }
         }
-        if (r.bottom < 0 || r.top > size.height) return@each
+        if (r.bottom < 0 || r.top > size.height || r.right < 0 || r.left > size.width) return@each
         tile(s, shot, r, plan.columns, pictures, pen, a, s.step(shot.key), k)
     }
     // A photo that comes from far outside is not in `each` while it is still where it was; those on their way out are.
@@ -226,8 +253,9 @@ private fun DrawScope.layer(s: WallState, plan: Plan, pictures: Pictures, pen: P
 private fun Rect.about(k: Float) = Rect(center.x - width / 2 * k, center.y - height / 2 * k, center.x + width / 2 * k, center.y + height / 2 * k)
 
 private fun DrawScope.tile(s: WallState, shot: Shot, r: Rect, columns: Int, pictures: Pictures, pen: Pen, alpha: Float, step: Float, k: Float) {
-    drawRect(pen.ink.pressed, Offset(r.left.roundToInt().toFloat(), r.top.roundToInt().toFloat()), Size(r.right.roundToInt().toFloat() - r.left.roundToInt(), r.bottom.roundToInt().toFloat() - r.top.roundToInt()), alpha)
     val image = pictures.get(shot, (r.width / k).roundToInt())
+    // Six hundred of them are on the window at the smallest size: what would be under a picture is not drawn.
+    if (image == null || step > 0.001f || alpha < 1f) drawRect(pen.ink.pressed, Offset(r.left.roundToInt().toFloat(), r.top.roundToInt().toFloat()), Size(r.right.roundToInt().toFloat() - r.left.roundToInt(), r.bottom.roundToInt().toFloat() - r.top.roundToInt()), alpha)
     val inner = if (step > 0.001f) r.about(1 - 0.16f * step) else r
     if (image != null) {
         if (step > 0.001f) {
