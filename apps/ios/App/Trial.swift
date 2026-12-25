@@ -29,7 +29,7 @@ struct Flight: Net { func send(_ r: URLRequest, _ body: Data?) async throws -> (
     private(set) static var first: Int?
     static func photos() { first = age(); mark("photos"); shared.since = CACurrentMediaTime() }
     nonisolated(unsafe) private static var marks = [(String, Int)]()
-    private static let lock = NSLock()
+    nonisolated private static let lock = NSLock()
     /** When something was done for the first time. */
     nonisolated static func mark(_ s: String) { lock.withLock { if !marks.contains(where: { $0.0 == s }) { marks.append((s, age())) } } }
     nonisolated private static func age() -> Int {
