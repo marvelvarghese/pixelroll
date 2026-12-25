@@ -22,7 +22,6 @@ class DebugSetup : BroadcastReceiver() {
                         val p = app.prefs
                         app.db.belongTo("test ${intent.getStringExtra("org")}")
                         p.server = intent.getStringExtra("server")!!
-                        p.held = intent.getStringExtra("session")?.let { Held(it) }
                         p.org = intent.getStringExtra("org")
                         p.library = intent.getStringExtra("library")
                         p.email = "asha@example.com"
@@ -31,6 +30,8 @@ class DebugSetup : BroadcastReceiver() {
                         p.wifiOnly = false
                         p.largeCharging = false
                         p.folders = Phone(app).folders().map { it.id }.toSet()
+                        // The session last, as in the app itself: a page that is open looks at the rest as soon as there is one.
+                        p.held = intent.getStringExtra("session")?.let { Held(it) }
                         p.backup = intent.getBooleanExtra("backup", false)
                         Backup.plan(app)
                         "folders ${p.folders.size}"

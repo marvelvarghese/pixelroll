@@ -9,12 +9,13 @@ import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,6 +48,7 @@ import app.pixelroll.android.data.Counts
 import app.pixelroll.android.data.LocalThumb
 import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.Sync
+import app.pixelroll.android.wall.Group
 import app.pixelroll.engine.Connection
 import app.pixelroll.engine.Health
 import app.pixelroll.engine.Safety
@@ -204,6 +206,10 @@ fun StoragePage(app: App, back: () -> Unit, add: () -> Unit) {
     }
 }
 
+/** Lines that belong together. */
+@Composable
+private fun Pack(content: @Composable ColumnScope.() -> Unit) = Group(Modifier.padding(horizontal = 12.dp), content)
+
 @Composable
 fun SettingsPage(app: App, back: () -> Unit, open: (String) -> Unit) {
     val context = LocalContext.current
@@ -211,16 +217,28 @@ fun SettingsPage(app: App, back: () -> Unit, open: (String) -> Unit) {
     val changed by app.db.changes.collectAsStateWithLifecycle()
     val here by produceState(0, changed, prefs) { value = withContext(Dispatchers.IO) { app.db.counts(app.prefs.folders).onlyHere } }
     Page(stringResource(R.string.settings), back) {
-        Line(app.prefs.name ?: app.prefs.email ?: "", app.prefs.email.takeIf { app.prefs.name != null }, lead = { Letter(app, 52) }, onClick = { open("account") })
-        Rule()
-        Line(stringResource(R.string.backup), if (!app.prefs.backup) stringResource(R.string.backup_off) else if (here > 0) stringResource(R.string.stand_on_its_way, number(here)) else null, Icons.Up, onClick = { open("backup") })
-        Line(stringResource(R.string.storage), null, Icons.Storage, onClick = { open("storage") })
-        Rule()
-        Line(stringResource(R.string.source), stringResource(R.string.licence), Icons.Picture, onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, BuildConfig.SOURCE_URL.toUri())) })
-        Line(stringResource(R.string.sign_out), stringResource(R.string.sign_out_more), Icons.Person, end = { }, onClick = {
-            // Not this page's: it is gone before the work is done.
-            app.scope.launch { signOut(app) }
-        })
+        val signedIn = app.prefs.session != null
+        Pack {
+            if (signedIn) Line(app.prefs.name ?: app.prefs.email ?: "", app.prefs.email.takeIf { app.prefs.name != null }, lead = { Letter(app, 52) }, onClick = { open("account") })
+            else Line(stringResource(R.string.sign_in), stringResource(R.string.sign_in_more), Icons.Person, onClick = { open("signin") })
+        }
+        if (signedIn) Pack {
+            Line(stringResource(R.string.backup), if (!app.prefs.backup) stringResource(R.string.backup_off) else if (here > 0) stringResource(R.string.stand_on_its_way, number(here)) else null, Icons.Up, onClick = { open("backup") })
+            Line(stringResource(R.string.storage), null, Icons.Storage, onClick = { open("storage") })
+        }
+        Pack {
+            Choice(stringResource(R.string.sections), app.prefs.sections) { app.prefs.sections = it }
+            Choice(stringResource(R.string.large_favourites), app.prefs.largeFavourites) { app.prefs.largeFavourites = it }
+            Choice(stringResource(R.string.newest_last), app.prefs.newestLast) { app.prefs.newestLast = it }
+            Choice(stringResource(R.string.haptics), app.prefs.haptics) { app.prefs.haptics = it }
+        }
+        Pack {
+            Line(stringResource(R.string.source), stringResource(R.string.licence), Icons.Picture, onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, BuildConfig.SOURCE_URL.toUri())) })
+            if (signedIn) Line(stringResource(R.string.sign_out), stringResource(R.string.sign_out_more), Icons.Person, end = { }, onClick = {
+                // Not this page's: it is gone before the work is done.
+                app.scope.launch { signOut(app) }
+            })
+        }
         if (BuildConfig.TEST_VERSION) Line(stringResource(R.string.test_version), null, Icons.Alert, tint = tones.waiting)
         Line(stringResource(R.string.app_name) + " " + BuildConfig.VERSION_NAME, faint = true)
     }

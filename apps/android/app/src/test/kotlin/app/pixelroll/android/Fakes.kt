@@ -42,7 +42,7 @@ class FakeMedia : ContentProvider() {
     override fun onCreate() = true
     override fun call(method: String, arg: String?, extras: Bundle?) = Bundle().apply { putString("version", "v1"); putLong("generation", generation); putString("android.intent.extra.TEXT", "v1"); putLong("android.intent.extra.INDEX", generation) }
     override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, sort: String?): Cursor = MatrixCursor(columns!!).apply {
-        for (s in shots.values.toList()) addRow(arrayOf<Any>(s.id, if (s.video) 3 else 1, s.folder, s.folder, "${s.id}.jpg", "image/jpeg", s.bytes.size, s.modified, s.id * 1000, 0, 10, 10))
+        for (s in shots.values.toList()) addRow(arrayOf<Any>(s.id, if (s.video) 3 else 1, s.folder, s.folder, "${s.id}.jpg", "image/jpeg", s.bytes.size, s.modified, s.id * 1000, 0, 10, 10, 0))
     }
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         val f = File.createTempFile("shot", null).apply { deleteOnExit(); writeBytes(shots[uri.lastPathSegment!!.toLong()]!!.bytes) }

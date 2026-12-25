@@ -26,4 +26,11 @@ Videos over 200 MB wait for the charger unless "Back up now" was pressed or the 
 - No code of another project's app is here.
 
 ## The wall
-Every row is a day's name or up to a row's worth of photos, found by its number, so that any month is one step away in a library of any size (`Rows`).
+`wall/` is what is drawn and moved: photos, the photo on the whole window, bars, menus, sheets and the editor. It knows no Android, no database and no server; `ui/` gives it those. One canvas draws a wall, so that a photo costs a picture and not a view.
+
+- `Plan` says where every photo is at one size, with the same numbers at every size. All sizes are laid out at once, away from the screen, because a pinch needs the next one immediately.
+- During a pinch two sizes lie on top of each other, and the photo between the fingers has the same place in both. Rows go on beside the window as words do in a line, so nothing is empty. `Plans.furthest` is the smallest size that still fills the window, and there is no going past it.
+- `Body` is numbers on springs that a finger can catch at any moment, and that go on with its speed.
+- `Bar` is the one bar at the bottom. It turns from the tabs into years, months and all while somebody goes through the wall, and into the search field.
+
+`data/Changes.kt` does what somebody asks for at once and sends it when there is a network, in order.

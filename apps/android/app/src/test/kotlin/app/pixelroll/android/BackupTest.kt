@@ -219,7 +219,9 @@ class BackupTest {
             it.execSQL("DROP TABLE removed")
             it.execSQL("DROP TABLE remote")
             it.execSQL("CREATE TABLE remote (id TEXT PRIMARY KEY, library TEXT NOT NULL, video INTEGER NOT NULL, taken INTEGER NOT NULL, duration INTEGER NOT NULL, shown INTEGER NOT NULL, safe INTEGER NOT NULL, json TEXT NOT NULL) WITHOUT ROWID")
-            it.execSQL("DROP INDEX local_sum")
+            it.execSQL("DROP TABLE local")
+            it.execSQL("DROP TABLE waits")
+            it.execSQL("CREATE TABLE local (id INTEGER PRIMARY KEY, video INTEGER NOT NULL, folder_id TEXT NOT NULL, folder TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL, taken INTEGER NOT NULL, duration INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, sha1 TEXT, asset_id TEXT, tries INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL DEFAULT 0, error TEXT)")
             it.execSQL("INSERT INTO word VALUES ('cursor:org_1', 'c9')")
             it.version = 1
             it.execSQL("INSERT INTO local (id, video, folder_id, folder, name, mime, size, modified, taken, duration, width, height, sha1, next_try, error) VALUES (1,0,'c','c','n','m',1,1,1,0,1,1,'abc',${Long.MAX_VALUE},'removed')")

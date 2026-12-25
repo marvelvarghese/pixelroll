@@ -92,6 +92,7 @@ dependencies {
     implementation(libs.work)
     implementation(libs.coil)
     implementation(libs.coil.okhttp)
+    implementation(libs.exif)
     testImplementation(libs.junit)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.test)

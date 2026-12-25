@@ -88,6 +88,28 @@ class Prefs(context: Context) : Keep {
     var keepNew: Boolean
         get() = p.getBoolean("keepNew", true)
         set(v) = put("keepNew", v)
+    // How the wall is
+
+    /** The photos were asked for once, on the first page. */
+    var welcomed: Boolean
+        get() = p.getBoolean("welcomed", false) || started || session != null
+        set(v) = put("welcomed", v)
+    var newestLast: Boolean
+        get() = p.getBoolean("newestLast", true)
+        set(v) = put("newestLast", v)
+    var sections: Boolean
+        get() = p.getBoolean("sections", false)
+        set(v) = put("sections", v)
+    var largeFavourites: Boolean
+        get() = p.getBoolean("largeFavourites", false)
+        set(v) = put("largeFavourites", v)
+    var haptics: Boolean
+        get() = p.getBoolean("haptics", true)
+        set(v) = put("haptics", v)
+    /** What was looked through on "Tidy up", the last few thousand. */
+    var tidied: Set<String>
+        get() = p.getStringSet("tidied", null)?.toSet() ?: emptySet()
+        set(v) { file.edit(commit = true) { putStringSet("tidied", if (v.size > 5_000) v.drop(v.size - 5_000).toSet() else v) }; tell() }
     /** Also when they chose none. */
     val foldersChosen: Boolean get() = p.contains("folders")
     /** MediaStore's ids of the folders to back up. */
@@ -112,8 +134,10 @@ class Prefs(context: Context) : Keep {
 
     @Synchronized fun signOut() {
         val keep = mapOf("server" to server, "told" to told)
+        // How the wall looks is the phone's and not the account's.
+        val likes = listOf("newestLast", "sections", "largeFavourites", "haptics", "welcomed").filter(file::contains).associateWith { file.getBoolean(it, true) } + ("welcomed" to true)
         open = null
-        file.edit(commit = true) { clear(); keep.forEach { (k, v) -> putString(k, v) } }
+        file.edit(commit = true) { clear(); keep.forEach { (k, v) -> putString(k, v) }; likes.forEach { (k, v) -> putBoolean(k, v) } }
         tell()
     }
 

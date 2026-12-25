@@ -1,5 +1,7 @@
 package app.pixelroll.android.ui
 
+import android.animation.ValueAnimator
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -29,6 +31,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pixelroll.android.R
+import app.pixelroll.android.wall.Faces
+import app.pixelroll.android.wall.Ink
+import app.pixelroll.android.wall.LocalBlurs
+import app.pixelroll.android.wall.LocalCalm
+import app.pixelroll.android.wall.LocalFaces
+import app.pixelroll.android.wall.LocalInk
 
 // The look is the console's, The wall (specs/epics/pixelroll-redesign/design.md
 // §2.2): white or black, one petrol, photos that touch. The brand's colour never
@@ -38,8 +46,6 @@ import app.pixelroll.android.R
 private val LocalTones = staticCompositionLocalOf { Tones(Color.Unspecified, Color.Unspecified, Color.Unspecified) }
 val tones: Tones @Composable get() = LocalTones.current
 
-/** Between photos. */
-val WALL = 4.dp
 val EDGE = 18.dp
 
 private val light = lightColorScheme(
@@ -63,6 +69,7 @@ private fun mona(weight: Int, width: Float = 100f) = Font(R.font.mona_sans, Font
 private val plain = FontFamily(mona(400), mona(500), mona(600), mona(700))
 /** Headings are the same face, set wider. */
 private val wide = FontFamily(mona(700, 116f))
+private val faces = Faces(plain, wide)
 
 private val type = Typography().let { t ->
     fun TextStyle.of(f: FontFamily) = copy(fontFamily = f)
@@ -88,7 +95,7 @@ private val type = Typography().let { t ->
 fun PixelRollTheme(content: @Composable () -> Unit) {
     val night = isSystemInDarkTheme()
     val t = if (night) Tones(Color(0xFF85E0B2), Color(0xFFFFCD7A), Color(0xFFFFB0A3)) else Tones(Color(0xFF0A6140), Color(0xFF7A4100), Color(0xFFA31414))
-    CompositionLocalProvider(LocalTones provides t) { MaterialTheme(if (night) dark else light, typography = type, content = content) }
+    CompositionLocalProvider(LocalTones provides t, LocalInk provides if (night) Ink.Dark else Ink.Light, LocalFaces provides faces, LocalBlurs provides (Build.VERSION.SDK_INT >= 31), LocalCalm provides !ValueAnimator.areAnimatorsEnabled()) { MaterialTheme(if (night) dark else light, typography = type, content = content) }
 }
 
 /** Our own drawings: a line of two on a field of 24. */

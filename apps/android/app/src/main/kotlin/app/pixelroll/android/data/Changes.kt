@@ -1,0 +1,83 @@
+package app.pixelroll.android.data
+
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import app.pixelroll.android.App
+import app.pixelroll.engine.ApiError
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * What somebody does to photos is done here at once, and the server hears of it
+ * when there is a network: in the order it was done, and each once. Nobody waits for it.
+ */
+object Changes {
+    private val one = Mutex()
+    private const val WORK = "changes"
+
+    /** Now if that is possible, and otherwise as soon as Android finds a network, also with the app closed. */
+    fun soon(app: App) {
+        if (app.prefs.session == null) return
+        app.scope.launch(Dispatchers.IO) { if (!send(app)) later(app) }
+    }
+
+    private fun later(app: App) {
+        WorkManager.getInstance(app).enqueueUniqueWork(
+            WORK, ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<SendChanges>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build(),
+        )
+    }
+
+    /** False when something is left that can go later. */
+    suspend fun send(app: App): Boolean = one.withLock {
+        val org = app.prefs.org ?: return@withLock true
+        while (true) {
+            val all = app.db.waits(500)
+            val first = all.firstOrNull() ?: return@withLock true
+            // One question for all that were done together.
+            val some = all.takeWhile { it.what == first.what && (it.value == first.value || (it.what == Db.TRASH && it.value.isEmpty() == first.value.isEmpty())) }
+            val ids = some.map { it.asset }
+            try {
+                val api = app.api
+                val did = when (first.what) {
+                    Db.FAVOURITE -> api.favourite(org, ids, first.value == "1")
+                    Db.ARCHIVE -> api.archive(org, ids, first.value == "1")
+                    Db.TRASH -> if (first.value.isEmpty()) api.restore(org, ids) else api.trash(org, ids)
+                    Db.ADD -> api.addToAlbum(org, first.value, ids)
+                    else -> api.removeFromAlbum(org, first.value, ids)
+                }
+                app.db.heard(some)
+                if (did.refused > 0) asTheyAre(app, org, ids - did.done.toSet())
+            } catch (e: ApiError) {
+                if (e.signedOut || e.passing) return@withLock e.signedOut
+                // Never, whatever is tried: the photos are shown as the server has them.
+                app.db.heard(some)
+                asTheyAre(app, org, ids)
+            } catch (_: IOException) {
+                return@withLock false
+            }
+        }
+        @Suppress("UNREACHABLE_CODE") true
+    }
+
+    private suspend fun asTheyAre(app: App, org: String, ids: List<String>) {
+        for (id in ids) try { app.db.keep(listOf(app.api.asset(org, id))) } catch (e: ApiError) { if (e.code == "not_found") app.db.drop(id) } catch (_: IOException) { } catch (_: IllegalArgumentException) { }
+        withContext(Dispatchers.Main) { app.db.tell() }
+    }
+}
+
+class SendChanges(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
+    override suspend fun doWork(): Result = if (Changes.send(App.of(applicationContext))) Result.success() else Result.retry()
+}

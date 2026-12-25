@@ -4,9 +4,14 @@ import android.Manifest
 import android.content.ComponentName
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
@@ -29,6 +34,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.work.Configuration
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.pixelroll.android.App
@@ -40,8 +46,13 @@ import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Tile
 import app.pixelroll.android.data.tileOf
+import app.pixelroll.android.wall.Bar
+import app.pixelroll.android.wall.Marks
+import app.pixelroll.android.wall.Menu
+import app.pixelroll.android.wall.Tab
+import app.pixelroll.android.wall.WallState
+import app.pixelroll.android.wall.Ways
 import app.pixelroll.engine.Asset
-import app.pixelroll.engine.Chosen
 import app.pixelroll.engine.Copies
 import app.pixelroll.engine.Held
 import app.pixelroll.engine.Stack
@@ -87,6 +98,13 @@ class PagesTest {
         app.prefs.run { server = "http://127.0.0.1:1"; held = Held("t"); org = "org_1"; library = "lib_1"; hasStorage = true }
     }
 
+    /** A page as the app shows it, with the photo, the menu and the words over it, read as a screen reader reads it. */
+    private fun shown(content: @Composable (Shell) -> Unit) = page.setContent {
+        CompositionLocalProvider(LocalReads provides true) {
+            val shell = rememberShell(app)
+            CompositionLocalProvider(LocalShell provides shell) { Box(Modifier.fillMaxSize()) { content(shell); Large(shell); Menu(shell.menu) { shell.menu = null } } }
+        }
+    }
     private fun there(words: String) = page.waitUntil(10_000) { page.onAllNodes(hasText(words)).fetchSemanticsNodes().isNotEmpty() }
     private fun switch(words: String) = page.onNode(isToggleable() and hasText(words, substring = true)).performScrollTo()
     private fun turns(words: String, on: Boolean) {
@@ -126,33 +144,31 @@ class PagesTest {
         assertTrue(app.prefs.backup)
     }
 
-    private fun tile(n: Int, asset: String? = "ast_$n") = Tile(asset, n.toLong(), false, 1_000_000_000_000 - n * 1000L, 0, true)
+    private fun tile(n: Int) = Tile("ast_$n", n.toLong(), false, 1_000_000_000_000 - n * 1000L, 0, true)
+    private fun photos() = page.onAllNodes(hasContentDescription("Photo", substring = true))
+    private fun photos(n: Int) = page.waitUntil(10_000) { photos().fetchSemanticsNodes().size == n }
     @Test fun `photos are picked by a drawn finger also while others arrive`() {
         var tiles by mutableStateOf((1..8).map { tile(it) })
-        var chosen by mutableStateOf(Chosen())
-        page.setContent { Grid(app, tiles, chosen, chosen.size > 0, { chosen = it }) { } }
-        page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("Photo", substring = true)).fetchSemanticsNodes().size == 8 }
-        val wall = page.onNodeWithTag("wall")
-        // In the first row of photos, below the day's name.
-        val y = page.onAllNodes(hasContentDescription("Photo", substring = true))[0].fetchSemanticsNode().boundsInRoot.center.y
-        fun x(n: Int) = page.onAllNodes(hasContentDescription("Photo", substring = true))[n].fetchSemanticsNode().boundsInRoot.center.x
-        wall.performTouchInput { down(Offset(x(0), y)) }
-        page.mainClock.advanceTimeBy(200)
+        lateinit var wall: WallState
+        shown { shell -> wall = shell.wall("wall"); Photos(shell, "wall", tiles, 60.dp, 60.dp) }
+        photos(8)
+        val at = photos().fetchSemanticsNodes().map { it.boundsInRoot.center }
+        page.onNodeWithTag("wall").performTouchInput { down(at[0]) }
+        page.mainClock.advanceTimeBy(1000)
+        page.runOnIdle { assertEquals(setOf("ast_1"), wall.picked) }
         tiles = listOf(tile(0)) + tiles
         page.waitForIdle()
-        wall.performTouchInput { advanceEventTime(1000); move() }
-        page.runOnIdle { assertEquals(setOf("ast_1"), chosen.keys) }
-        tiles = listOf(tile(-1)) + tiles
-        page.waitForIdle()
-        wall.performTouchInput { moveTo(Offset(x(2), y)); up() }
-        page.runOnIdle { assertEquals(setOf("ast_1", "ast_2", "ast_3"), chosen.keys) }
-        page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("Photo", substring = true)).fetchSemanticsNodes().size == 10 }
+        page.onNodeWithTag("wall").performTouchInput { moveTo(at[2]) }
+        page.runOnIdle { assertEquals("nothing moved under the finger", setOf("ast_1", "ast_2", "ast_3"), wall.picked) }
+        page.onNodeWithTag("wall").performTouchInput { up() }
+        photos(9)
+        page.runOnIdle { assertEquals(setOf("ast_1", "ast_2", "ast_3"), wall.picked) }
     }
 
     @Test fun `a photo that is picked stays picked when it has been backed up`() {
         val l = Local(1, false, "Camera", "Camera", "1.jpg", "image/jpeg", 7, 1, 1000, 0, 1, 1)
         app.db.seen(listOf(l), all = false)
-        page.setContent { WallPage(app, null, { }, { }) { } }
+        shown { WallPage(it, null, { }) { } }
         page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("Photo", substring = true)).fetchSemanticsNodes().size == 1 }
         page.onNode(hasContentDescription("Photo", substring = true)).performSemanticsAction(SemanticsActions.OnLongClick)
         there("1 selected")
@@ -173,14 +189,14 @@ class PagesTest {
         app.db.drop("ast_1")
         app.db.tell()
         var at by mutableStateOf("backup")
-        page.setContent { if (at == "out") OutPage(app, { }) { } else BackupPage(app, { }) { at = it } }
+        shown { if (at == "out") OutPage(it) { } else BackupPage(app, { }) { at = it } }
         there("1 only on this phone")
         page.onNodeWithText("1 only on this phone").performClick()
         there("Deleted from your library")
         page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("Photo", substring = true)).fetchSemanticsNodes().size == 1 }
         page.onNode(hasContentDescription("Photo", substring = true)).performSemanticsAction(SemanticsActions.OnLongClick)
         there("1 selected")
-        page.onNodeWithText("Back up again").performClick()
+        page.onNode(hasContentDescription("Back up again") or hasText("Back up again")).performClick()
         there("Nothing here")
         assertEquals(1, app.db.counts(app.prefs.folders).onlyHere)
     }
@@ -228,7 +244,8 @@ class PagesTest {
             }
             server.start()
             app.prefs.server = server.url("/").toString()
-            page.setContent { SearchPage(app, { }) { } }
+            lateinit var shell: Shell
+            shown { shell = it; SearchPage(it) }
             there("Nepal")
             assertEquals("nothing was asked for", emptyList<String>(), asked.toList())
             page.onNodeWithText("Place").performClick()
@@ -243,8 +260,7 @@ class PagesTest {
             page.onNodeWithText("Pixel 8").performClick()
             page.waitUntil(10_000) { "\"model\":\"Pixel 8\"" in asked.last() }
             found(1)
-            page.onNode(hasSetTextAction()).performTextInput("nothing")
-            page.onNode(hasSetTextAction()).performImeAction()
+            page.runOnIdle { shell.asked = "nothing" }
             there("No photos found")
             assertTrue("all of it holds", asked.last().let { "Kathmandu" in it && "Pixel 8" in it && "\"query\":\"nothing\"" in it })
         }
@@ -255,7 +271,8 @@ class PagesTest {
             server.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = MockResponse(body = """{"data":[]}""") }
             server.start()
             app.prefs.server = server.url("/").toString()
-            page.setContent { SearchPage(app, { }) { } }
+            lateinit var shell: Shell
+            shown { shell = it; SearchPage(it) }
             there("Nothing to search yet")
         }
     }
@@ -275,7 +292,7 @@ class PagesTest {
             }
             server.start()
             app.prefs.server = server.url("/").toString()
-            page.setContent { About(app, tileOf(shot), shot) { } }
+            page.setContent { Facts(app, tileOf(shot), shot) }
             there("Ridge.jpg")
             there("Safe, 2 copies")
             there("Try again")
@@ -286,21 +303,64 @@ class PagesTest {
         }
     }
 
+    @Test fun `the bar at the bottom is one that turns, and each of its names can be pressed`() {
+        var tab by mutableStateOf("wall")
+        var on by mutableStateOf(false)
+        var at by mutableStateOf(2)
+        page.setContent {
+            Bar(
+                listOf(Tab("wall", "Photos", Marks.Photo), Tab("albums", "Albums", Marks.Album), Tab("sharing", "Sharing", Marks.People)), tab, "Search", "Name, place or date", "Empty", "", { },
+                ways = Ways(on, listOf("Years", "Months", "All"), at, "Show the tabs", { at = it }, { on = false }),
+            ) { tab = it }
+        }
+        fun none(words: String) = page.waitUntil(10_000) { page.onAllNodes(hasText(words)).fetchSemanticsNodes().isEmpty() }
+        page.onNode(hasText("Photos")).assertIsSelected()
+        page.onAllNodes(hasText("Years")).assertCountEquals(0)
+        val round = page.onNode(hasContentDescription("Search")).fetchSemanticsNode().boundsInRoot
+        on = true
+        there("Years")
+        none("Albums")
+        page.waitForIdle()
+        page.onNode(hasText("All")).assertIsSelected()
+        assertEquals("what stays in it stays where it is", round, page.onNode(hasContentDescription("Search")).fetchSemanticsNode().boundsInRoot)
+        page.onNode(hasText("Years")).performClick()
+        page.waitForIdle()
+        assertEquals(0, at)
+        page.onNode(hasContentDescription("Show the tabs")).performClick()
+        there("Albums")
+        none("Years")
+        page.onNode(hasText("Albums")).performClick()
+        page.waitForIdle()
+        assertEquals("albums", tab)
+        // A finger that is drawn along the names takes the light with it.
+        page.onNode(hasText("Albums")).performTouchInput { down(center); repeat(12) { moveBy(Offset(width / 10f, 0f)) }; up() }
+        page.waitForIdle()
+        assertEquals("sharing", tab)
+    }
+
     @Test fun `a stack is one on the wall, and its photos are looked at one by one`() {
         fun of(n: Int) = shot.copy(id = "ast_$n", originalName = "$n.jpg", takenAt = "2026-12-24T10:00:0${n}Z", stack = Stack("stk_1", "ast_2", 3))
         app.db.keep((1..3).map(::of) + shot.copy(id = "ast_9", takenAt = "2026-12-23T10:00:00Z"))
         app.db.tell()
         assertEquals(listOf("ast_2" to 3, "ast_9" to 0), app.db.wall().map { it.assetId to it.stack })
-        page.setContent { Viewer(app, "wall", "ast_2") { } }
+        shown { WallPage(it, null, { }) { } }
+        photos(2)
+        page.onNode(hasContentDescription("3 in a stack", substring = true)).performSemanticsAction(SemanticsActions.OnClick)
         page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("in this stack", substring = true)).fetchSemanticsNodes().size == 3 }
         page.onNode(hasContentDescription("1 of 3 in this stack")).assertIsSelected()
         page.onNode(hasContentDescription("More")).performClick()
         there("Take apart")
         page.onAllNodes(hasText("Show this one first")).assertCountEquals(0)
         page.onNodeWithText("Take apart").assertExists()
+        // The first touch outside a menu closes it, and does nothing else.
         page.onNode(hasContentDescription("3 of 3 in this stack")).performClick()
-        page.waitUntil(10_000) { page.onAllNodes(hasText("Show this one first")).fetchSemanticsNodes().isNotEmpty() }
+        page.waitUntil(10_000) { page.onAllNodes(hasText("Take apart")).fetchSemanticsNodes().isEmpty() }
+        page.onNode(hasContentDescription("1 of 3 in this stack")).assertIsSelected()
+        page.onNode(hasContentDescription("3 of 3 in this stack")).performClick()
+        page.waitForIdle()
         page.onNode(hasContentDescription("3 of 3 in this stack")).assertIsSelected()
+        page.onNode(hasContentDescription("More")).performClick()
+        there("Show this one first")
     }
 
     /** Android's question, as a list of what it was asked. */
@@ -409,7 +469,7 @@ class PagesTest {
             }
             server.start()
             app.prefs.server = server.url("/").toString()
-            page.setContent { About(app, tileOf(shot), shot) { } }
+            page.setContent { Facts(app, tileOf(shot), shot) }
             fun sends(n: Int) = page.waitUntil(10_000) { page.waitForIdle(); sent.size == n }
             // A window over a window over a small page: pressed as a screen reader does.
 

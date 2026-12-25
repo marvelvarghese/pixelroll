@@ -1,28 +1,18 @@
 package app.pixelroll.android.ui
 
 import android.content.Intent
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import android.os.Build
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,26 +22,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pixelroll.android.App
 import app.pixelroll.android.R
 import app.pixelroll.android.backup.Backup
+import app.pixelroll.android.data.Changes
+import app.pixelroll.android.data.Db
+import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.Tile
+import app.pixelroll.android.wall.Marks
 import app.pixelroll.engine.Album
-import app.pixelroll.engine.Chosen
 import app.pixelroll.engine.Did
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
@@ -60,25 +48,24 @@ import kotlinx.coroutines.withContext
 
 /** What can be done to photos, one or many. */
 enum class Act(val icon: ImageVector, val words: Int) {
-    SHARE(Icons.Share, R.string.share),
-    ALBUM(Icons.Plus, R.string.album),
-    FAVOURITE(Icons.Heart, R.string.favourite),
-    UNFAVOURITE(Icons.HeartFull, R.string.unfavourite),
-    ARCHIVE(Icons.Archive, R.string.archive_it),
-    UNARCHIVE(Icons.Archive, R.string.unarchive),
-    REMOVE(Icons.Minus, R.string.remove),
-    TRASH(Icons.Bin, R.string.delete),
-    RESTORE(Icons.Undo, R.string.restore),
-    ERASE(Icons.Bin, R.string.delete),
-    SEND(Icons.Up, R.string.send_again),
-    STACK(Icons.Stack, R.string.stack_them),
-    UNSTACK(Icons.Stack, R.string.unstack),
-    LEAD(Icons.Stack, R.string.lead),
+    SHARE(Marks.Out, R.string.share),
+    ALBUM(Marks.Plus, R.string.album),
+    FAVOURITE(Marks.Heart, R.string.favourite),
+    UNFAVOURITE(Marks.HeartFull, R.string.unfavourite),
+    ARCHIVE(Marks.Archive, R.string.archive_it),
+    UNARCHIVE(Marks.Archive, R.string.unarchive),
+    REMOVE(Marks.Minus, R.string.remove),
+    TRASH(Marks.Bin, R.string.delete),
+    RESTORE(Marks.Undo, R.string.restore),
+    ERASE(Marks.Bin, R.string.delete),
+    SEND(Marks.Up, R.string.send_again),
+    STACK(Marks.Album, R.string.stack_them),
+    UNSTACK(Marks.Album, R.string.unstack),
+    LEAD(Marks.Album, R.string.lead),
 }
-val WALL_ACTS = listOf(Act.SHARE, Act.ALBUM, Act.FAVOURITE, Act.ARCHIVE, Act.TRASH)
-
-/** A large choice is not kept over a restart of the page: Android takes only so much. */
-val PICKED = Saver<Chosen, ArrayList<String>>({ if (it.size > 500) ArrayList() else ArrayList(it.keys) }, { Chosen(it.toSet()) })
+val WALL_ACTS = listOf(Act.SHARE, Act.ALBUM, Act.FAVOURITE, Act.TRASH)
+/** What needs no network. */
+private val HERE = setOf(Act.FAVOURITE, Act.UNFAVOURITE, Act.ARCHIVE, Act.UNARCHIVE, Act.RESTORE, Act.REMOVE)
 
 /** A word about what was done, with a way back where there is one. */
 class Say(val text: String, val undo: (() -> Unit)? = null)
@@ -90,6 +77,7 @@ class Acting(private val app: App, private val list: Listed?, private val album:
     internal var asks by mutableStateOf<Pair<Act, List<Tile>>?>(null)
     internal var sheet by mutableStateOf<List<Tile>?>(null)
     internal var done: () -> Unit = {}
+    internal var asksAndroid: AsksAndroid? = null
 
     fun start(act: Act, tiles: List<Tile>) {
         if (busy || tiles.isEmpty()) return
@@ -97,59 +85,106 @@ class Acting(private val app: App, private val list: Listed?, private val album:
         when {
             act == Act.SHARE -> share(tiles)
             act == Act.SEND -> sendAgain(tiles)
-            onlyHere == tiles.size -> app.say(Say(app.resources.getQuantityString(R.plurals.only_here, onlyHere, onlyHere)))
+            act in HERE -> here(act, tiles)
+            act == Act.TRASH -> trash(tiles)
+            onlyHere == tiles.size -> app.say(Say(count(R.plurals.only_here, onlyHere)))
             act == Act.ALBUM -> sheet = tiles
             act == Act.STACK -> stack(tiles)
             act == Act.UNSTACK || act == Act.LEAD -> restack(act, tiles.single())
-            act == Act.TRASH || act == Act.ERASE -> asks = act to tiles
-            else -> go(act, tiles)
+            else -> asks = act to tiles
         }
     }
 
-    fun go(act: Act, tiles: List<Tile>) = run(tiles) { org, ids ->
-        val did = ask(org, act, ids)
-        val back = when (act) { Act.ARCHIVE -> Act.UNARCHIVE; Act.UNARCHIVE -> Act.ARCHIVE; Act.TRASH -> Act.RESTORE; else -> null }
-        val words = when (act) {
-            Act.FAVOURITE -> R.plurals.did_favourite; Act.UNFAVOURITE -> R.plurals.did_unfavourite
-            Act.ARCHIVE -> R.plurals.did_archive; Act.UNARCHIVE -> R.plurals.did_unarchive
-            Act.TRASH -> R.plurals.did_trash; Act.RESTORE -> R.plurals.did_restore
-            Act.ERASE -> R.plurals.did_erase; else -> R.plurals.did_remove
+    private fun count(w: Int, n: Int) = app.resources.getQuantityString(w, n, n)
+
+    /** Done on the phone at once, network or not; the server hears of it when it can (Changes.kt). */
+    private fun here(act: Act, tiles: List<Tile>, said: Boolean = true) {
+        val ids = tiles.mapNotNull { it.assetId }
+        val files = tiles.filter { it.assetId == null }.map { it.localId }
+        val back = when (act) {
+            Act.FAVOURITE -> Act.UNFAVOURITE; Act.UNFAVOURITE -> Act.FAVOURITE; Act.ARCHIVE -> Act.UNARCHIVE; Act.UNARCHIVE -> Act.ARCHIVE; else -> null
         }
-        when {
-            act == Act.REMOVE -> Triple(did, words) { again { app.api.addToAlbum(org, album!!, did.done) } }
-            back != null -> Triple(did, words) { again { ask(org, back, did.done) } }
-            else -> Triple(did, words, null)
+        app.scope.launch {
+            withContext(Dispatchers.IO) {
+                when (act) {
+                    Act.FAVOURITE, Act.UNFAVOURITE -> (act == Act.FAVOURITE).let { on -> app.db.mark(files, favourite = on); app.db.wait(Db.FAVOURITE, ids, if (on) "1" else "0") }
+                    Act.ARCHIVE, Act.UNARCHIVE -> (act == Act.ARCHIVE).let { on -> app.db.mark(files, away = on); app.db.wait(Db.ARCHIVE, ids, if (on) "1" else "0") }
+                    Act.RESTORE -> app.db.wait(Db.TRASH, ids, "")
+                    else -> app.db.wait(Db.TAKE, ids, album!!)
+                }
+            }
+            Changes.soon(app)
+            val words = when (act) {
+                Act.FAVOURITE -> R.plurals.did_favourite; Act.UNFAVOURITE -> R.plurals.did_unfavourite
+                Act.ARCHIVE -> R.plurals.did_archive; Act.UNARCHIVE -> R.plurals.did_unarchive
+                Act.RESTORE -> R.plurals.did_restore; else -> R.plurals.did_remove
+            }
+            list?.without(ids.toSet(), words)
+            if (said) app.say(Say(count(words, tiles.size), if (act == Act.REMOVE) ({ put(album!!, ids); list?.putBack() }) else back?.let { { here(it, tiles, false); list?.putBack() } }))
+            done()
         }
     }
 
-    fun add(to: String, tiles: List<Tile>, then: () -> Unit = {}) = run(tiles) { org, ids ->
-        val did = app.api.addToAlbum(org, to, ids)
-        app.lists.remove("album:$to")
-        then()
-        // What was in it already is in neither count, and that is as good.
-        Triple(if (did.done.isEmpty() && did.refused == 0) Did(ids, 0) else did, R.plurals.did_add, null)
+    /** The heart says it itself. */
+    fun like(t: Tile, on: Boolean) = here(if (on) Act.FAVOURITE else Act.UNFAVOURITE, listOf(t), said = false)
+
+    private fun put(to: String, ids: List<String>) = app.scope.launch { withContext(Dispatchers.IO) { app.db.wait(Db.ADD, ids, to) }; Changes.soon(app) }
+
+    /**
+     * Off the wall: from the phone into Android's own trash, after Android has asked, and from the
+     * library into its trash. Both keep it for 30 days. With a no, nothing at all is done.
+     */
+    private fun trash(tiles: List<Tile>) {
+        busy = true
+        app.scope.launch {
+            val ids = tiles.mapNotNull { it.assetId }
+            val files = withContext(Dispatchers.IO) { tiles.mapNotNull { t -> if (t.localId != 0L) app.db.local(t.localId) else t.assetId?.let(app.db::localOf) } }
+            val ask = asksAndroid?.takeIf { Build.VERSION.SDK_INT >= 30 }
+            fun go() = app.scope.launch {
+                withContext(Dispatchers.IO) {
+                    if (ask != null) app.db.trashed(files.map { it.id })
+                    app.db.wait(Db.TRASH, ids, Instant.now().toString())
+                }
+                Changes.soon(app)
+                list?.without(ids.toSet(), R.plurals.did_trash)
+                busy = false
+                app.say(Say(count(R.plurals.did_trash, tiles.size)) { undo(ids, files.takeIf { ask != null }.orEmpty(), ask); list?.putBack() })
+                done()
+            }
+            if (files.isEmpty()) go()
+            else if (ask == null) {
+                // Before Android 11 no app can put another's file into a trash. What is in the library goes there, and the file stays.
+                if (ids.isEmpty()) { busy = false; app.say(Say(app.getString(R.string.delete_in_gallery))) } else go()
+            } else ask.trash(files.map { Phone.uri(it.id, it.video) }, true) { yes -> if (yes) go() else busy = false }
+        }
     }
 
-    private suspend fun ask(org: String, act: Act, ids: List<String>): Did {
-        val api = app.api
-        val did = when (act) {
-            Act.FAVOURITE -> api.favourite(org, ids, true); Act.UNFAVOURITE -> api.favourite(org, ids, false)
-            Act.ARCHIVE -> api.archive(org, ids, true); Act.UNARCHIVE -> api.archive(org, ids, false)
-            Act.TRASH -> api.trash(org, ids); Act.RESTORE -> api.restore(org, ids); Act.ERASE -> api.erase(org, ids)
-            Act.REMOVE -> api.removeFromAlbum(org, album!!, ids)
-            Act.SHARE, Act.ALBUM, Act.SEND, Act.STACK, Act.UNSTACK, Act.LEAD -> error("not asked of the server")
-        }
-        withContext(Dispatchers.IO) {
-            when (act) {
-                Act.FAVOURITE, Act.UNFAVOURITE -> app.db.change(did.done) { it.copy(favourite = act == Act.FAVOURITE) }
-                Act.ARCHIVE, Act.UNARCHIVE -> app.db.change(did.done) { it.copy(visibility = if (act == Act.ARCHIVE) "archive" else "timeline") }
-                Act.TRASH -> Instant.now().toString().let { now -> app.db.change(did.done) { it.copy(trashedAt = now) } }
-                Act.RESTORE -> app.db.change(did.done) { it.copy(trashedAt = null) }
-                Act.ERASE -> { did.done.forEach(app.db::drop); app.db.tell() }
-                else -> Unit
+    private fun undo(ids: List<String>, files: List<Local>, ask: AsksAndroid?) {
+        fun library() = app.scope.launch { withContext(Dispatchers.IO) { app.db.wait(Db.TRASH, ids, "") }; Changes.soon(app) }
+        if (files.isEmpty() || ask == null) { library(); return }
+        ask.trash(files.map { Phone.uri(it.id, it.video) }, false) { yes ->
+            if (yes) app.scope.launch {
+                withContext(Dispatchers.IO) { Backup.look(app); app.db.back(files) }
+                library()
             }
         }
-        return did
+    }
+
+    /** For good, and only with the server there. */
+    fun go(act: Act, tiles: List<Tile>) = run(tiles) { org, ids ->
+        val did = app.api.erase(org, ids)
+        withContext(Dispatchers.IO) { did.done.forEach(app.db::drop); app.db.tell() }
+        Triple(did, R.plurals.did_erase, null)
+    }
+
+    fun add(to: String, tiles: List<Tile>, then: () -> Unit = {}) {
+        val ids = tiles.mapNotNull { it.assetId }
+        val onlyHere = tiles.size - ids.size
+        put(to, ids)
+        app.lists.remove("album:$to")
+        app.say(Say(listOfNotNull(count(R.plurals.did_add, ids.size).takeIf { ids.isNotEmpty() }, count(R.plurals.only_here, onlyHere).takeIf { onlyHere > 0 }).joinToString(" ")))
+        then()
+        done()
     }
 
     private fun again(what: suspend () -> Unit) {
@@ -167,7 +202,6 @@ class Acting(private val app: App, private val list: Listed?, private val album:
             try {
                 val (did, words, undo) = what(org, ids)
                 if (list != null) list.without(did.done.toSet(), words)
-                fun count(w: Int, n: Int) = app.resources.getQuantityString(w, n, n)
                 // What did not go is said too: silence would pass for done.
                 app.say(Say(listOfNotNull(
                     count(words, did.done.size).takeIf { did.done.isNotEmpty() },
@@ -234,12 +268,13 @@ fun rememberActing(app: App, list: Listed? = null, album: String? = null, done: 
     val a = remember(app, list, album) { Acting(app, list, album) }
     val then by rememberUpdatedState(done)
     a.done = { then() }
+    a.asksAndroid = LocalActivity.current as? AsksAndroid
     a.asks?.let { (act, tiles) ->
         val n = tiles.count { it.assetId != null }
         AlertDialog(
             { a.asks = null },
-            title = { Text(pluralStringResource(if (act == Act.ERASE) R.plurals.ask_erase else R.plurals.ask_trash, n, n)) },
-            text = { Text(stringResource(if (act == Act.ERASE) R.string.erase_more else R.string.to_trash_phone)) },
+            title = { Text(pluralStringResource(R.plurals.ask_erase, n, n)) },
+            text = { Text(stringResource(R.string.erase_more)) },
             dismissButton = { TextButton({ a.asks = null }) { Text(stringResource(R.string.cancel)) } },
             confirmButton = { TextButton({ a.asks = null; a.go(act, tiles) }) { Text(stringResource(R.string.delete)) } },
         )
@@ -285,40 +320,3 @@ fun NameIt(app: App, title: String, was: String, close: () -> Unit, named: suspe
     )
 }
 
-/** Above the photos while some are picked. */
-@Composable
-fun Picked(n: Int, more: List<Act> = emptyList(), start: (Act) -> Unit = { }, close: () -> Unit) = Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-    IconButton(close) { Sign(Icons.Close, stringResource(R.string.cancel)) }
-    Text(if (n == 0) stringResource(R.string.choose_photos) else pluralStringResource(R.plurals.picked, n, n), Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-    if (more.isNotEmpty()) More(more, start)
-}
-
-/** What is done less often, behind three dots. */
-@Composable
-fun More(acts: List<Act>, start: (Act) -> Unit) = Box {
-    var open by remember { mutableStateOf(false) }
-    IconButton({ open = true }) { Sign(Icons.More, stringResource(R.string.more)) }
-    DropdownMenu(open, { open = false }) { for (a in acts) DropdownMenuItem({ Text(stringResource(if (a == Act.ALBUM) R.string.add_to_album else a.words)) }, { open = false; start(a) }) }
-}
-
-@Composable
-fun Acts(all: List<Act>, start: (Act) -> Unit) = Column(Modifier.fillMaxWidth()) {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    Row(Modifier.fillMaxWidth().navigationBarsPadding(), Arrangement.SpaceEvenly) {
-        for (a in all) Column(
-            Modifier.weight(1f).clickable(role = Role.Button) { start(a) }.heightIn(min = 60.dp).padding(vertical = 8.dp, horizontal = 2.dp), Arrangement.Center, Alignment.CenterHorizontally,
-        ) {
-            Sign(a.icon, null)
-            Text(stringResource(a.words), Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-/** Sharing comes when it does something. */
-@Composable
-fun Tabs(here: String, open: (String) -> Unit) = Box {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.background) {
-        for ((name, icon, words) in listOf(Triple("wall", Icons.Picture, R.string.photos), Triple("albums", Icons.Album, R.string.albums), Triple("search", Icons.Find, R.string.search)))
-            NavigationBarItem(here == name, { if (here != name) open(name) }, { Sign(icon, null) }, label = { Text(stringResource(words)) })
-    }
-}
