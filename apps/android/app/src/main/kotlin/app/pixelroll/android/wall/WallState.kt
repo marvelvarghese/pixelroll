@@ -298,18 +298,16 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
         }
         // Near an edge the wall goes on by itself.
         val edge = 0.17f * window.height
-        val pull: Job = scope.launch {
-            while (true) {
-                withFrameNanos { }
-                val y = finger?.y ?: continue
-                val by = if (y < edge) (y - edge) / 9 else if (y > window.height - edge) (y - window.height + edge) / 9 else continue
-                roll.shift(by)
-                now()
-            }
+        fun by(): Float? {
+            val y = finger?.y ?: return null
+            return if (y < edge && roll.still > 0) (y - edge) / 9 else if (y > window.height - edge && roll.still < roll.max) (y - window.height + edge) / 9 else null
         }
+        // Only while there is somewhere to go: a finger that rests in the middle costs nothing.
+        var pull: Job? = null
+        fun pulls() { if (pull?.isActive != true && by() != null) pull = scope.launch { while (true) { withFrameNanos { }; roll.shift(by() ?: break); now() } } }
         return object : Drag {
-            override fun move(total: Offset, at: Offset) { if (finger != null || total.getDistance() > 8f) { finger = at; now() } }
-            override fun end(speed: Offset, cancelled: Boolean) { pull.cancel() }
+            override fun move(total: Offset, at: Offset) { if (finger != null || total.getDistance() > 8f) { finger = at; now(); pulls() } }
+            override fun end(speed: Offset, cancelled: Boolean) { pull?.cancel() }
         }
     }
 

@@ -312,9 +312,15 @@ class PagesTest {
         there("Take apart")
         page.onAllNodes(hasText("Show this one first")).assertCountEquals(0)
         page.onNodeWithText("Take apart").assertExists()
+        // The first touch outside a menu closes it, and does nothing else.
         page.onNode(hasContentDescription("3 of 3 in this stack")).performClick()
-        page.waitUntil(10_000) { page.onAllNodes(hasText("Show this one first")).fetchSemanticsNodes().isNotEmpty() }
+        page.waitUntil(10_000) { page.onAllNodes(hasText("Take apart")).fetchSemanticsNodes().isEmpty() }
+        page.onNode(hasContentDescription("1 of 3 in this stack")).assertIsSelected()
+        page.onNode(hasContentDescription("3 of 3 in this stack")).performClick()
+        page.waitForIdle()
         page.onNode(hasContentDescription("3 of 3 in this stack")).assertIsSelected()
+        page.onNode(hasContentDescription("More")).performClick()
+        there("Show this one first")
     }
 
     /** Android's question, as a list of what it was asked. */
