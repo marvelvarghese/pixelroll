@@ -266,7 +266,7 @@ final class TileSpare {
     }
 }
 /** A layout that is drawn at another size: where its rows go on, they do so beside it, so that there is no end to it. */
-private final class Rows: UIView {
+private final class Flowing: UIView {
     let host: TileHost
     override class var layerClass: AnyClass { CAReplicatorLayer.self }
     init(_ s: TileSpare) { host = TileHost(s); super.init(frame: .zero); addSubview(host) }
@@ -293,8 +293,8 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     private lazy var host = TileHost(spare)
     /** The two sizes, while two fingers move. */
     private let over = UIView()
-    private lazy var rowsA = Rows(spare)
-    private lazy var rowsB = Rows(spare)
+    private lazy var rowsA = Flowing(spare)
+    private lazy var rowsB = Flowing(spare)
     private let foot = UILabel()
     private let years = YearsHandle()
     private(set) var header: UIView?
@@ -741,7 +741,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         if st.bOnTop { over.bringSubviewToFront(rowsB) } else { over.bringSubviewToFront(rowsA) }
         if let header { header.transform = CGAffineTransform(translationX: 0, y: st.a.move.y + CGFloat(st.a.scale) * headerHeight - (headerHeight - q.scroll)) }
     }
-    private func put(_ r: Rows, _ l: WallPinch.Layer, _ L: WallLayout) {
+    private func put(_ r: Flowing, _ l: WallPinch.Layer, _ L: WallLayout) {
         // Of rows that go on beside the screen, those above and below it are seen too.
         let (a, b) = l.shows(bounds.height, spare: L.flows ? L.step + 20 : 60)
         r.put(l, L)
