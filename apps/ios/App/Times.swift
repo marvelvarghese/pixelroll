@@ -27,42 +27,54 @@ struct MainBar: View {
         GeometryReader { g in
             let W = max(240, min(g.size.width - 32, 460)), H = MainBar.height, gap = MainBar.gap, now = turn
             let wide = W - H - gap, reach = wide - H - gap
-            GlassEffectContainer(spacing: 6) {
-                ZStack(alignment: .leading) {
-                    // Out of the left end of the tabs, and back into it.
-                    Button { if now == .search { types = false; go(before) } else { state.stay() } } label: {
-                        Icon(MainBar.sign(before)).foregroundStyle(Color.ink).frame(width: H, height: H).contentShape(.circle).opacity(now == .tabs ? 0 : 1)
-                    }
-                    .glassEffect(now == .tabs ? .identity : .regular.interactive(), in: .circle)
-                    .allowsHitTesting(now != .tabs).accessibilityHidden(true, isEnabled: now == .tabs)
-                    .accessibilityLabel(now == .search ? "Close search" : "Show the tabs").accessibilityIdentifier("reach.tabs")
+            // What is not seen is not there: glass shows VoiceOver all it holds, also what is said to be hidden.
+            ZStack(alignment: .bottom) {
+                if !away {
+                    GlassEffectContainer(spacing: 6) {
+                        ZStack(alignment: .leading) {
+                            // Out of the left end of the tabs, and back into it.
+                            Color.clear.frame(width: H, height: H)
+                                .overlay {
+                                    if now != .tabs {
+                                        Button { if now == .search { types = false; go(before) } else { state.stay() } } label: {
+                                            Icon(MainBar.sign(before)).foregroundStyle(Color.ink).frame(width: H, height: H).contentShape(.circle)
+                                        }
+                                        .accessibilityLabel(now == .search ? "Close search" : "Show the tabs").accessibilityIdentifier("reach.tabs")
+                                        .transition(.opacity)
+                                    }
+                                }
+                                .glassEffect(now == .tabs ? .identity : .regular.interactive(), in: .circle)
+                                .allowsHitTesting(now != .tabs)
 
-                    ZStack(alignment: .leading) {
-                        tabs(wide).comes(now == .tabs)
-                        times(reach).comes(now == .reach)
-                    }
-                    .frame(width: now == .tabs ? wide : now == .reach ? reach : H, height: H, alignment: .leading)
-                    .clipShape(.capsule)
-                    .glassEffect(now == .search ? .identity : .words, in: .capsule)
-                    .padding(.leading, now == .reach ? H + gap : 0)
+                            ZStack(alignment: .leading) {
+                                if now == .tabs { tabs(wide).transition(.gives) }
+                                if now == .reach { times(reach).transition(.gives) }
+                            }
+                            .frame(width: now == .tabs ? wide : now == .reach ? reach : H, height: H, alignment: .leading)
+                            .clipShape(.capsule)
+                            .glassEffect(now == .search ? .identity : .words, in: .capsule)
+                            .padding(.leading, now == .reach ? H + gap : 0)
 
-                    ZStack(alignment: .leading) {
-                        field.frame(width: wide).comes(now == .search)
-                        Button { go(.search) } label: { Icon(.find).foregroundStyle(Color.ink).frame(width: H, height: H).contentShape(.circle) }
-                            .comes(now != .search).accessibilityLabel("Search").accessibilityIdentifier("tab.search")
+                            ZStack(alignment: .leading) {
+                                if now == .search { field.frame(width: wide).transition(.gives) } else {
+                                    Button { go(.search) } label: { Icon(.find).foregroundStyle(Color.ink).frame(width: H, height: H).contentShape(.circle) }
+                                        .accessibilityLabel("Search").accessibilityIdentifier("tab.search").transition(.gives)
+                                }
+                            }
+                            .frame(width: now == .search ? wide : H, height: H, alignment: .leading)
+                            .clipShape(.capsule)
+                            .glassEffect(.words.interactive(), in: .capsule)
+                            .padding(.leading, now == .search ? H + gap : wide + gap)
+                        }
+                        .frame(width: W, height: H, alignment: .leading)
                     }
-                    .frame(width: now == .search ? wide : H, height: H, alignment: .leading)
-                    .clipShape(.capsule)
-                    .glassEffect(.words.interactive(), in: .capsule)
-                    .padding(.leading, now == .search ? H + gap : wide + gap)
+                    .animation(Animation(.zoom), value: now)
+                    .accessibilityElement(children: .contain)
+                    .transition(.offset(y: H).combined(with: .opacity).combined(with: .scale(0.92, anchor: .bottom)))
                 }
-                .frame(width: W, height: H, alignment: .leading)
             }
-            .animation(Animation(.zoom), value: now)
-            .accessibilityElement(children: .contain)
-            .offset(y: away ? H : 0).opacity(away ? 0 : 1).scaleEffect(away ? 0.92 : 1, anchor: .bottom)
+            .frame(width: W, height: H)
             .animation(Animation(.menus), value: away)
-            .allowsHitTesting(!away).accessibilityHidden(true, isEnabled: away)
             .padding(.bottom, g.safeAreaInsets.bottom > 100 ? 8 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .offset(y: g.safeAreaInsets.bottom > 100 ? 0 : MainBar.low)
@@ -102,9 +114,13 @@ struct MainBar: View {
         .contentShape(.rect).onTapGesture { types = true }
     }
 }
-private extension View {
-    /** What a piece of glass holds gives way to what it holds next. Only what is hidden says so: a "not hidden" further out would show all of it to VoiceOver again. */
-    func comes(_ on: Bool) -> some View { opacity(on ? 1 : 0).blur(radius: on ? 0 : 6).scaleEffect(on ? 1 : 0.9).allowsHitTesting(on).accessibilityHidden(true, isEnabled: !on) }
+private struct Giving: ViewModifier {
+    let there: Bool
+    func body(content: Content) -> some View { content.opacity(there ? 1 : 0).blur(radius: there ? 0 : 6).scaleEffect(there ? 1 : 0.9).allowsHitTesting(there) }
+}
+private extension AnyTransition {
+    /** What a piece of glass holds gives way to what it holds next. */
+    @MainActor static var gives: AnyTransition { .modifier(active: Giving(there: false), identity: Giving(there: true)) }
 }
 /** Names side by side with a light under one of them. It goes where a finger goes that is drawn along them. */
 private struct Pills<C: View>: View {

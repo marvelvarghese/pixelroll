@@ -203,7 +203,9 @@ final class Photos: Flow {
         play.tap(); calm(0.4)
         XCTAssertEqual(play.label, "Play")
         let was = track.value as? String
-        track.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 0.05, thenDragTo: track.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.2); calm()
+        // To the other half of it: how far it had played depends on the machine.
+        let late = (was?.split(separator: " ").first?.split(separator: ":").last).flatMap { Int($0) } ?? 0 > 3
+        track.coordinate(withNormalizedOffset: CGVector(dx: late ? 0.7 : 0.3, dy: 0.5)).press(forDuration: 0.05, thenDragTo: track.coordinate(withNormalizedOffset: CGVector(dx: late ? 0.25 : 0.7, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.2); calm()
         XCTAssertNotEqual(track.value as? String, was, "the line goes along with the finger")
         shot("moved-along")
         XCTAssertEqual(sound.label, "Sound on")
@@ -241,6 +243,7 @@ final class Photos: Flow {
         app.swipeDown(velocity: .fast); calm(1.5)
         app.buttons["reach.months"].tap(); calm(1.2)
         wait(any("stretch"))
+        XCTAssertEqual(tiles().count, 0, "what lies behind the months is not read out")
         shot("months")
         app.buttons["reach.years"].tap(); calm(1.2)
         shot("years")

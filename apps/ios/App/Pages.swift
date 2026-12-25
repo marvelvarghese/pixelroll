@@ -53,7 +53,7 @@ struct Shell: View {
     private(set) var size: Int
     /** Somebody went into the wall, away from the newest: the tabs make room for years, months and all. */
     private(set) var away = false
-    private(set) var reach = Reach.all
+    private(set) var reach = Reach.all { didSet { wall.accessibilityElementsHidden = reach != .all } }
     /** Which of the other two the months come from or go to: from the years one goes closer, from all one goes away. */
     private(set) var beside = Reach.all
     private(set) var stretches: [Stretch] = []
@@ -143,7 +143,7 @@ struct PhotosPage: View {
     var body: some View {
         ZStack(alignment: .top) {
             // All, months and years are one thing seen from farther and farther away: what one leaves goes on in the way that the next one comes.
-            WallBox(state: state, photos: photos).ignoresSafeArea().scaleEffect(state.reach == .all ? 1 : 0.88).accessibilityHidden(true, isEnabled: state.reach != .all)
+            WallBox(state: state, photos: photos).ignoresSafeArea().scaleEffect(state.reach == .all ? 1 : 0.88)
             Color.page.ignoresSafeArea().opacity(state.reach == .all ? 0 : 1).allowsHitTesting(false)
             if state.reach != .all { TimesPage(state: state, reach: state.reach).id(state.reach).transition(.scale(state.reach == .months && state.beside == .years ? 0.88 : 1.12).combined(with: .opacity)) }
             LinearGradient(stops: [.init(color: .page, location: 0), .init(color: .page.opacity(0.78), location: 0.42), .init(color: .page.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
