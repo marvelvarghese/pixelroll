@@ -1,3 +1,5 @@
+import type { PhotoProof } from "@saas/contracts/photos";
+
 // photos-worker's calls to storage-hub's internal object routes.
 
 export interface StoredObject {
@@ -38,6 +40,13 @@ export async function putObject(hub: Fetcher, tenantId: string, connectionId: st
   });
   if (!res.ok) return fail(res);
   return ((await res.json()) as { data: StoredObject }).data;
+}
+
+/** Whether each of these photos is stored as its rules ask now, its providers asked. One that is not there is not in the answer. */
+export async function prove(hub: Fetcher, tenantId: string, assetIds: string[], requestId: string): Promise<Record<string, Pick<PhotoProof, "proven" | "why" | "copies">>> {
+  const res = await hub.fetch(`${BASE}/v1/internal/tenants/${tenantId}/assets:prove`, { method: "POST", headers: headers(requestId, { "content-type": "application/json" }), body: JSON.stringify({ assetIds }) });
+  if (!res.ok) return fail(res);
+  return ((await res.json()) as { data: Record<string, Pick<PhotoProof, "proven" | "why" | "copies">> }).data;
 }
 
 export async function readFirst(hub: Fetcher, tenantId: string, from: Sources, requestId: string, priority?: StoragePriority, range?: { offset: number; length: number }): Promise<Response> {

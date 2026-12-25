@@ -911,6 +911,31 @@ export interface MediaJob {
   maxPlaybackBytes: number;
 }
 
+/**
+ * POST …/photos/assets:prove {assetIds}, up to 20: whether each is stored as its
+ * rules ask, now. The rules are read as they are, and each copy is asked for at
+ * its provider. Before the file it was made from is deleted. It changes nothing,
+ * and is as old as its question: never keep it. A photo that is not there, or
+ * that the asker may not know this of, is not in the answer.
+ */
+export interface PhotoProof {
+  assetId: string;
+  proven: boolean;
+  /** When it was asked. Whatever happened since is not in it. */
+  at: string;
+  /**
+   * `unreachable`: a provider did not answer in time, so nothing is known.
+   * `unchecked`: one has no checksum of it that is as it was, and the file is too
+   * large to be read for this.
+   */
+  why?: "trashed" | "encrypted" | "copies_missing" | "unchecked" | "unreachable";
+  copies?: { good: number; wanted: number };
+  libraryId?: string;
+  sizeBytes?: number;
+  /** SHA-1 of the file. */
+  checksum?: string;
+}
+
 /** POST …/photos/assets:inspect: what the pipeline would make of a file; nothing is stored. */
 export interface InspectedFile {
   type: string;

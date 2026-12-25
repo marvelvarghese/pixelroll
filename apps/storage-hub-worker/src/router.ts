@@ -8,6 +8,7 @@ import { manifest, MANIFESTS, withAvailability } from "./manifests.js";
 import { handleDryRun } from "./dry-run.js";
 import { ledgerFor } from "./pool-ledger.js";
 import { handleObject, OBJECT_RE } from "./objects.js";
+import { handleProve, PROVE_RE } from "./prove.js";
 import { handleReadFirst, READ_FIRST_RE } from "./read.js";
 import { handleStore, STORE_RE } from "./store.js";
 import { CONNECTIONS_RE, handleConnections } from "./connections.js";
@@ -143,6 +144,11 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (scrub) {
       if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
       return handleScrubPage(request, env, scrub[1]!, requestId);
+    }
+    const proof = PROVE_RE.exec(url.pathname);
+    if (proof) {
+      if (request.method !== "POST") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+      return handleProve(request, env, proof[1]!, requestId);
     }
     const rf = READ_FIRST_RE.exec(url.pathname);
     if (rf) {
