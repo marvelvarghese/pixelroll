@@ -129,6 +129,43 @@ describe("a photo is proven", () => {
     expect(await w.proof()).toMatchObject({ proven: false, why: "unchecked" });
   });
 
+  it("not when a copy could only be called good without a byte of it read", async () => {
+    const w = await world();
+    await w.sql("UPDATE photos_replica SET provider_checksum = NULL, sha256 = NULL WHERE asset_id = ? AND connection_id = ?", w.id, w.b2.id);
+    // The photo's own checksum decides then: every photo has one, and the copy is read.
+    expect(await w.proof()).toMatchObject({ proven: true });
+    await w.sql("UPDATE photos_replica SET sha256 = NULL WHERE asset_id = ? AND connection_id = ?", w.id, w.b2.id);
+    // It goes from the library between the question and the look at its checksum.
+    let once = true;
+    w.hook.before = async (host, method) => {
+      if (host !== "b2.test" || method !== "HEAD" || !once) return;
+      once = false;
+      await w.sql("PRAGMA foreign_keys = OFF");
+      await w.sql("UPDATE photos_asset SET id = ? WHERE id = ?", `ast_${"9".repeat(26)}`, w.id);
+    };
+    expect(await w.proof()).toMatchObject({ proven: false, why: "unchecked" });
+    expect(once).toBe(false);
+  });
+
+  it("reads three copies at a time and no more, and proves all of them", async () => {
+    const w = await world();
+    const ids = [w.id];
+    for (let i = 0; i < 9; i++) ids.push(await w.photo());
+    await w.run();
+    await w.settle();
+    await w.sql("UPDATE photos_replica SET provider_checksum = NULL");
+    let [now, most, reads] = [0, 0, 0];
+    w.hook.before = async (_host, method) => {
+      if (method !== "GET") return;
+      reads++;
+      most = Math.max(most, ++now);
+      await new Promise((go) => setTimeout(go, 5));
+      now--;
+    };
+    expect((await w.ask(ids)).filter((p) => p.proven)).toHaveLength(10);
+    expect([reads, most]).toEqual([20, 3]);
+  });
+
   it("not when a provider refuses the sign-in, or is so slow that nobody waits", async () => {
     const w = await world();
     w.hook.before = (host) => (host === "b2.test" ? new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403 }) : undefined);
