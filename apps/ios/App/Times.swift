@@ -34,7 +34,7 @@ struct MainBar: View {
                         Icon(MainBar.sign(before)).foregroundStyle(Color.ink).frame(width: H, height: H).contentShape(.circle).opacity(now == .tabs ? 0 : 1)
                     }
                     .glassEffect(now == .tabs ? .identity : .regular.interactive(), in: .circle)
-                    .allowsHitTesting(now != .tabs).accessibilityHidden(now == .tabs)
+                    .allowsHitTesting(now != .tabs).accessibilityHidden(true, isEnabled: now == .tabs)
                     .accessibilityLabel(now == .search ? "Close search" : "Show the tabs").accessibilityIdentifier("reach.tabs")
 
                     ZStack(alignment: .leading) {
@@ -62,7 +62,7 @@ struct MainBar: View {
             .accessibilityElement(children: .contain)
             .offset(y: away ? H : 0).opacity(away ? 0 : 1).scaleEffect(away ? 0.92 : 1, anchor: .bottom)
             .animation(Animation(.menus), value: away)
-            .allowsHitTesting(!away).accessibilityHidden(away)
+            .allowsHitTesting(!away).accessibilityHidden(true, isEnabled: away)
             .padding(.bottom, g.safeAreaInsets.bottom > 100 ? 8 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .offset(y: g.safeAreaInsets.bottom > 100 ? 0 : MainBar.low)
@@ -103,8 +103,8 @@ struct MainBar: View {
     }
 }
 private extension View {
-    /** What a piece of glass holds gives way to what it holds next. */
-    func comes(_ on: Bool) -> some View { opacity(on ? 1 : 0).blur(radius: on ? 0 : 6).scaleEffect(on ? 1 : 0.9).allowsHitTesting(on).accessibilityHidden(!on) }
+    /** What a piece of glass holds gives way to what it holds next. Only what is hidden says so: a "not hidden" further out would show all of it to VoiceOver again. */
+    func comes(_ on: Bool) -> some View { opacity(on ? 1 : 0).blur(radius: on ? 0 : 6).scaleEffect(on ? 1 : 0.9).allowsHitTesting(on).accessibilityHidden(true, isEnabled: !on) }
 }
 /** Names side by side with a light under one of them. It goes where a finger goes that is drawn along them. */
 private struct Pills<C: View>: View {

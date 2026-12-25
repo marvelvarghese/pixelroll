@@ -242,7 +242,10 @@ public struct WallPinch {
         /** How much larger the photo is in the next size. */
         public var ratio: Double
     }
+    /** How much of the way to the next size is meant, when the fingers leave. */
     public static let goesOn = 0.28
+    /** One size was reached under the same fingers already: what they did past it is only meant when it is most of the way. */
+    public static let goesOnAgain = 0.5
 
     /**
      * - Parameters:

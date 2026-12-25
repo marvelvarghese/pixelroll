@@ -697,7 +697,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
 
     // Two fingers
 
-    private struct Pinching { var anchor: Int, from: Int, scroll: CGFloat, base: CGFloat, start: CGPoint }
+    private struct Pinching { var anchor: Int, from: Int, scroll: CGFloat, base: CGFloat, start: CGPoint, again = false }
     private var pinch: Pinching?
     private var pinching: Bool { pinch != nil }
     /** Past the largest size, the viewer has them. */
@@ -766,7 +766,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
             if let t, st.progress >= 1 {
                 // This size is reached, and the pinch goes on to the next without lifting.
                 Haptic.level.play()
-                q.from = t; q.scroll = st.scrollB; q.base = g.scale; q.start = p
+                q.from = t; q.scroll = st.scrollB; q.base = g.scale; q.start = p; q.again = true
                 pinch = q
                 swap(&rowsA, &rowsB)
                 pull.set([0: 1, 1: 0, 2: 0])
@@ -780,7 +780,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     private func settle(speed: Double) {
         guard let q = pinch else { return }
         let (st, t) = state(q, pull.v[0], .zero)
-        if let t, st.progress > WallPinch.goesOn {
+        if let t, st.progress > (q.again ? WallPinch.goesOnAgain : WallPinch.goesOn) {
             Haptic.level.play()
             pull.to([0: st.ratio, 1: 0, 2: 0], .wall, speed: [0: clamp(speed, -8, 8)]) { [weak self] there in if there { self?.land(t, st.scrollB) } }
         } else { pull.to([0: 1, 1: 0, 2: 0], .wall, speed: [0: clamp(speed, -8, 8)]) { [weak self] there in if there { self?.land(q.from, q.scroll) } } }

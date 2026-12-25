@@ -13,6 +13,8 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
     private let store: Store
     private let work = DispatchQueue(label: "phone", qos: .userInitiated)
     private let reading = DispatchQueue(label: "phone.read", qos: .background)
+    /** Beside it: the names of a large library take hours, and as long a photo that is in both would be seen twice. */
+    private let matching = DispatchQueue(label: "phone.match", qos: .utility)
     private var watching = false, waiting = false, readingNow = false
     /** Photos whose picture is another now. */
     var stale: (@Sendable (Set<String>) -> Void)?
@@ -147,7 +149,7 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
 
     /** After somebody signed in again: which of the phone's photos the library has already. Nothing is sent, and nothing fetched. */
     func match() {
-        reading.async { [self] in
+        matching.async { [self] in
             var not = Set<String>(), any = false
             while true {
                 let ids = store.twins(limit: 100 + not.count).filter { !not.contains($0) }

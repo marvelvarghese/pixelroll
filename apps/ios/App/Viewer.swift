@@ -223,7 +223,11 @@ final class Viewer: UIView {
     private func page(_ n: Int) -> PageView? {
         guard photos.indices.contains(n) else { return nil }
         let p = photos[n]
-        if let v = pages[p.id] { return v }
+        if let v = pages[p.id] {
+            // Cut to another shape, it is another page: the one there is as large as the old picture.
+            if v.photo.width == p.width && v.photo.height == p.height { return v }
+            v.rest(); v.removeFromSuperview()
+        }
         let v = PageView(p, screen: bounds.size, scale: max(1, traitCollection.displayScale))
         pages[p.id] = v
         stage.addSubview(v)
