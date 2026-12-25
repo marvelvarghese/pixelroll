@@ -97,6 +97,8 @@ final class Together: Flow {
     func test42_without_a_connection() {
         start()
         signIn()
+        func loved() -> Int { (ask("/v1/organizations/\(org)/photos/search", ["favourite": true, "limit": 100]) as? [Any])?.count ?? -1 }
+        let before = loved()
         app.terminate()
         app.launchArguments = ["-nowhere"]
         app.launch()
@@ -107,6 +109,7 @@ final class Together: Flow {
         let was = app.buttons["viewer.heart"].label
         app.buttons["viewer.heart"].tap(); calm(1)
         XCTAssertNotEqual(app.buttons["viewer.heart"].label, was)
+        XCTAssertEqual(loved(), before)
         shot("favourite")
         app.buttons["viewer.back"].tap(); calm(1)
         for t in ["Albums", "Sharing", "Search"] { app.tabBars.buttons[t].tap(); calm(1.2); shot(t.lowercased()) }
@@ -114,7 +117,9 @@ final class Together: Flow {
         app.launchArguments = []
         app.launch()
         wait(photo, 20)
-        calm(6)
+        let until = Date().addingTimeInterval(40)
+        while Date() < until, loved() == before { sleep(2) }
+        XCTAssertEqual(abs(loved() - before), 1, "what was done without a connection is told now")
         shot("back")
     }
 }

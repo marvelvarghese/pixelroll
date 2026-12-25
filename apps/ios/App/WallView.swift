@@ -437,7 +437,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         if s.isTracking || s.isDecelerating { years.show() }
     }
     private func seen() {
-        guard !photos.isEmpty, bounds.height > 0 else { onSee(nil, columns); return }
+        guard !photos.isEmpty, bounds.height > 0 else { years.hide(); onSee(nil, columns); return }
         let y = scroll.contentOffset.y, at = sections ? y + room.top : newestLast && header == nil ? y + bounds.midY : y + room.top + 40
         let L = layout, i = L.visible(at, .infinity).first ?? photos.count - 1
         let p = sections ? L.head(at: at).map { photos[max($0.photos.lowerBound, min(i, $0.photos.upperBound - 1))] } ?? photos[i] : photos[i]

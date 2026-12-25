@@ -28,6 +28,8 @@ final class Uploads: PHBackgroundResourceUploadExtension {
             q.httpMethod = "POST"
             let type = UTType(r.uniformTypeIdentifier)?.preferredMIMEType ?? "application/octet-stream"
             for (k, v) in Uploader.headers(name: r.originalFilename, type: type, taken: taken, device: Account.device, deviceAssetId: r.assetLocalIdentifier, folder: nil) { q.setValue(v, forHTTPHeaderField: k) }
+            // iOS sends these as resumable uploads, and the server wants to know the size before it takes one.
+            if let n = (r.value(forKey: "fileSize") as? NSNumber)?.int64Value, n > 0 { q.setValue(String(n), forHTTPHeaderField: "upload-length") }
             q.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
             q.allowsExpensiveNetworkAccess = !Shared.settings.bool(forKey: "wifiOnly")
             q.allowsConstrainedNetworkAccess = q.allowsExpensiveNetworkAccess

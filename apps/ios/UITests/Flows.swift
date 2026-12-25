@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /**
@@ -394,6 +395,27 @@ class Screens: Flow {
         app.buttons["settings.photos"].tap(); calm(1); shot("settings-photos")
     }
 }
+/** On a phone that wants less movement (scripts/simulator.sh sets it): the same things happen, without the flying. */
+final class Still: Flow {
+    func test24_less_movement() {
+        start()
+        XCTAssertTrue(UIAccessibility.isReduceMotionEnabled, "the phone was not told")
+        calm(1)
+        middle(0.5, 0.45).tap(); wait(app.buttons["viewer.back"]); calm(0.6)
+        shot("photo")
+        app.swipeLeft(); calm(0.6)
+        middle(0.5, 0.4).press(forDuration: 0.02, thenDragTo: middle(0.55, 0.75)); calm(0.8)
+        gone(app.buttons["viewer.back"])
+        app.buttons["view"].tap(); calm(0.4); app.buttons["Sections by date"].tap(); calm(0.8)
+        shot("sections")
+        app.buttons["view"].tap(); calm(0.4); app.buttons["Smaller"].tap(); calm(0.8)
+        XCTAssertEqual(across(), 5)
+        pinch(2.4)
+        XCTAssertEqual(across(), 3)
+        shot("pinched")
+    }
+}
+
 /** With the largest text, and by ear. */
 final class Looks: Screens {
     func test22_largest_text() { round(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]) }

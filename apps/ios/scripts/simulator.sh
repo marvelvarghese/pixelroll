@@ -56,6 +56,7 @@ for t in ${@+"$@"} ""; do
   [ -z "$t" ] && [ $# -gt 0 ] && continue
   [ "$t" = Together ] && { serve || { code=1; continue; }; }
   xcrun simctl ui "$phone" appearance "$([ "$t" = Dark ] && echo dark || echo light)"
+  xcrun simctl spawn "$phone" defaults write com.apple.Accessibility ReduceMotionEnabled -bool "$([ "$t" = Still ] && echo true || echo false)"
   say "${t:-everything}"
   TEST_RUNNER_SHOTS="$shots" xcodebuild test-without-building -project PixelRoll.xcodeproj -scheme PixelRoll -destination "id=$phone" -derivedDataPath build/derived -resultBundlePath "build/run-$$-$t.xcresult" ${t:+"-only-testing:PixelRollUITests/$t"} >> build/test.log 2>&1 || code=$?
 done

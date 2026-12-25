@@ -27,9 +27,15 @@ public final class WebNet: Net, @unchecked Sendable {
         c.timeoutIntervalForRequest = 120
         self.session = session ?? URLSession(configuration: c)
     }
+    /**
+     * The body goes in the request and not as an upload task: iOS adds the headers
+     * of the resumable-upload draft to those, and what is sent here is whole.
+     */
     public func send(_ r: URLRequest, _ body: Data?) async throws -> (Data, HTTPURLResponse) {
         do {
-            let (data, res) = body == nil ? try await session.data(for: r) : try await session.upload(for: r, from: body!)
+            var r = r
+            r.httpBody = body
+            let (data, res) = try await session.data(for: r)
             guard let http = res as? HTTPURLResponse else { throw NoNetwork() }
             return (data, http)
         } catch let e as URLError {
