@@ -3,6 +3,8 @@ package app.pixelroll.android.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +40,9 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,6 +64,7 @@ import java.time.Month
 import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -103,7 +109,17 @@ fun SearchPage(shell: Shell) {
         (far + mine.orEmpty().filter { it.key !in keys }).sortedByDescending { it.takenAt }
     }
     val edge = edges()
-    Column(Modifier.fillMaxSize().background(ink.page)) {
+    val focus = LocalFocusManager.current
+    Column(Modifier.fillMaxSize().background(ink.page).pointerInput(focus) {
+        // Whoever moves what is here has done with typing: the keyboard makes room for it.
+        awaitEachGesture {
+            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            while (true) {
+                val now = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == first.id }?.takeIf { it.pressed } ?: break
+                if (abs(now.position.y - first.position.y) > viewConfiguration.touchSlop) { focus.clearFocus(); break }
+            }
+        }
+    }) {
         if (!s.picking) Column(Modifier.padding(top = edge.top + 12.dp, start = edge.start, end = edge.end)) {
             if (asked.empty) Heading(stringResource(R.string.search), Modifier.padding(horizontal = EDGE))
             if (app.prefs.org != null) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = EDGE, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {

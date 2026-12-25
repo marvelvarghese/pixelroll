@@ -624,7 +624,9 @@ try {
           const over = Math.min(h * 0.88, field ? Number(/bounds="\[\d+,(\d+)\]/.exec(field)[1]) - h * 0.03 : h);
           if (p && (p[1] < over || p[1] === stood)) return true;
           stood = p?.[1] ?? -1;
-          sh(`input swipe ${w / 2} ${Math.round(h * 0.7)} ${w / 2} ${Math.round(h * 0.4)} 600`);
+          // With the keyboard open the field is higher, and a finger has to begin above both.
+          const from = Math.round(Math.min(h * 0.7, over - h * 0.02));
+          sh(`input swipe ${w / 2} ${from} ${w / 2} ${Math.round(Math.max(from - h * 0.3, h * 0.1))} 600`);
           await sleep(1500);
           return false;
         }, 90, 700);
