@@ -114,10 +114,10 @@ struct PhotosPage: View {
         HStack(spacing: 8) {
             if state.picking { WhichMenu(state: state) } else if !state.title.isEmpty && !photos.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(state.title).mona(17, 720, 114, most: 24).id(state.title).transition(.push(from: .bottom).combined(with: .opacity))
+                    Text(state.title).mona(17, 720, 114, most: 24).minimumScaleFactor(0.7).id(state.title).transition(.push(from: .bottom).combined(with: .opacity))
                     if let l = state.line { Text(l).mona(13, most: 18).foregroundStyle(Color.soft).id(l).transition(.opacity) }
                 }
-                .lineLimit(1).foregroundStyle(Color.ink).padding(.horizontal, 18).frame(minHeight: 48).clipShape(.capsule).glassEffect(.words, in: .capsule)
+                .lineLimit(1).foregroundStyle(Color.ink).padding(.horizontal, 16).frame(minHeight: 48).clipShape(.capsule).glassEffect(.words, in: .capsule)
                 .accessibilityElement(children: .combine).accessibilityIdentifier("date")
             }
             Spacer(minLength: 0)

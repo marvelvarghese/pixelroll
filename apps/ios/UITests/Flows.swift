@@ -102,7 +102,7 @@ final class First: Flow {
 
 final class Photos: Flow {
     func test02_wall() {
-        start()
+        start(["-handle"])
         calm(2)
         shot("three")
         pinch(2.6); shot("larger")
@@ -122,10 +122,13 @@ final class Photos: Flow {
         app.swipeDown(velocity: .fast); calm(0.3)
         shot("scrolled")
         let handle = any("years")
-        if handle.exists && handle.isHittable {
+        wait(handle)
+        do {
+            let was = handle.frame.minY
             let h = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
             h.press(forDuration: 0.1, thenDragTo: h.withOffset(CGVector(dx: 0, dy: -320)), withVelocity: .slow, thenHoldForDuration: 0.1)
             shot("through-the-years")
+            XCTAssertLessThan(handle.frame.minY, was - 100)
         }
         app.buttons["view"].tap(); calm(0.4); app.buttons["Sections by date"].tap(); calm(1)
         app.buttons["view"].tap(); calm(0.4); app.buttons["Favourites"].tap(); calm(1)

@@ -98,7 +98,9 @@ import UniformTypeIdentifiers
             } catch let e as ApiError where e.signedOut {
                 state = .needs("Sign in again"); return
             } catch {
+                #if DEBUG
                 Backup.log.error("not sent: \(String(describing: error), privacy: .public)")
+                #endif
                 let code = (error as? ApiError)?.code ?? (error as? UploadEnded)?.code ?? "changed"
                 store.failed(d.id, code, next: Date().addingTimeInterval(min(86_400, 60 * pow(4, Double(min(d.tries, 6))))))
                 // Nothing else would go either.

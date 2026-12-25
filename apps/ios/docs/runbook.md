@@ -7,6 +7,8 @@ It needs a Mac with Xcode 26.1 or later. Nothing has to be installed besides.
     scripts/simulator.sh              # builds it, makes a phone with a library, and tries everything
     scripts/simulator.sh out Photos   # only that class of UITests/, with its pictures in out/
 
+The classes are First, Photos, Rest, Looks, Dark, Measures and Together. The script also says in words what is on each picture and where, for whoever has only the log. With no class named, everything runs, all of it in the light: `Dark` has to be named for the phone to be turned dark.
+
 `scripts/library.swift` draws the library that is tested with, so no picture is kept here. `Together` needs Node 22 and starts this repository's own server.
 
 The project file reads its folders as they are, so a new file needs no change in it.

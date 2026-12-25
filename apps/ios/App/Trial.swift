@@ -6,6 +6,8 @@ import UIKit
 @MainActor enum Trial {
     /** No request gets anywhere, as in flight mode. */
     nonisolated(unsafe) static var nowhere = false
+    /** The years' handle waits for a test, which is slower than a thumb. */
+    static var handle = false
     static func begin() {
         let a = ProcessInfo.processInfo.arguments
         func has(_ s: String) -> Bool { a.contains(s) }
@@ -17,6 +19,7 @@ import UIKit
         }
         if has("-sections") { UserDefaults.standard.set(true, forKey: "sections") }
         if has("-nowhere") { Trial.nowhere = true }
+        handle = has("-handle")
         if has("-frames") { Frames.shared.start() }
     }
 }

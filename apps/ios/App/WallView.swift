@@ -676,6 +676,13 @@ final class YearsHandle: UIView {
     fileprivate weak var wall: WallView?
     private let knob = UIView(), plate = UILabel()
     private var share: CGFloat = 0, on = false, running = false, month: Day?, timer: Timer?, from: CGFloat = 0
+    /** Seconds. Somebody who has to find it by ear gets longer. */
+    static var stays: Double {
+        #if DEBUG
+        if Trial.handle { return 12 }
+        #endif
+        return UIAccessibility.isVoiceOverRunning ? 12 : 1.2
+    }
     init() {
         super.init(frame: .zero)
         knob.backgroundColor = .petrol
@@ -721,7 +728,7 @@ final class YearsHandle: UIView {
         if alpha == 0 { transform = CGAffineTransform(translationX: 46, y: 0) }
         UIView.animate(withDuration: 0.25, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.alpha = 1; self.transform = .identity }
         timer?.invalidate()
-        if !running { timer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.hide() } } }
+        if !running { timer = Timer.scheduledTimer(withTimeInterval: YearsHandle.stays, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.hide() } } }
     }
     fileprivate func hide() { timer?.invalidate(); if alpha == 0 || running { return }; UIView.animate(withDuration: 0.25) { self.alpha = 0; self.transform = CGAffineTransform(translationX: 46, y: 0) } }
     @objc private func dragged(_ g: UIPanGestureRecognizer) {
