@@ -374,7 +374,8 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         // A wall that is higher than the screen goes on under the buttons; one that is lower starts below them.
         let rows = CGFloat((photos.count + columns - 1) / columns) * bounds.width / CGFloat(columns)
         p.top = header != nil ? headerHeight + 4 : newestLast && !sections && rows > bounds.height ? 0 : room.top
-        p.bottom = room.bottom + (saysHowMany ? 44 : 0)
+        // The smallest go on under the bar, to the very edge: seen from that far there is no last row to press.
+        p.bottom = columns > 6 ? 0 : room.bottom + (saysHowMany ? 44 : 0)
         return p
     }
     private func lay(_ n: Int) -> WallLayout {
@@ -406,7 +407,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         // As large as what is on it: VoiceOver leaves out what stands outside.
         host.frame = CGRect(x: 0, y: 0, width: bounds.width, height: layout.end)
         header?.frame = CGRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
-        foot.isHidden = !saysHowMany || photos.isEmpty
+        foot.isHidden = !saysHowMany || photos.isEmpty || columns > 6
         let v = photos.count { $0.video }, n = photos.count - v
         foot.text = [n > 0 || v == 0 ? Said.photos(n) : nil, v > 0 ? (v == 1 ? "1 video" : "\(v.formatted()) videos") : nil].compactMap { $0 }.joined(separator: ", ")
         foot.frame = CGRect(x: 16, y: layout.end + 8, width: bounds.width - 32, height: 24)

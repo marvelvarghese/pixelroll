@@ -513,6 +513,7 @@ final class Many: Flow {
         for (n, by) in [(5, 0.55), (9, 0.5), (15, 0.5)] { pinch(by); calm(1); XCTAssertEqual(across(), n); shot("\(n)-across") }
         pinch(0.4); calm(1)
         XCTAssertEqual(across(), 15, "there is nothing smaller")
+        XCTAssertGreaterThanOrEqual(photos.allElementsBoundByIndex.map(\.frame.maxY).max() ?? 0, app.frame.maxY - 1, "they go on to the edge")
         app.swipeDown(velocity: .fast); calm(2)
         shot("further-up")
         // From edge to edge and from the top to the bottom, and nothing between them.

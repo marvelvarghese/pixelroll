@@ -21,7 +21,7 @@ Everything a finger can catch is a `Mover`: numbers on springs, drawn on every f
 
 The wall is a scroll view with tiles of its own and not a collection view, which the design proposed: the pinch needs two layouts with live tiles at once, and photos that make room in one movement, and both are the same code this way. `WallLayout` says where everything is; `TileHost` shows as much of it as is on the screen.
 
-The tab bar, the search field that grows out of it, menus, sheets, and albums that grow out of their cover are the system's own.
+Menus, sheets, and albums that grow out of their cover are the system's own. The bar at the bottom is not (`MainBar`): it is one piece that turns from the tabs into years, months and all while somebody goes through the wall, and into the search field, and the system's tab bar can only be there or not.
 
 ## The backup
 iOS sends photos itself while the app is closed (`Uploads/`, from iOS 26.1). It needs the whole library and a real phone: a simulator refuses it. `Backup.swift` sends what is left while the app is open and when iOS gives it time: files over 90 MB, and everything where the extension may not run. What has arrived is asked of the server, never remembered.
