@@ -612,6 +612,8 @@ try {
       const up = async (words) => { await until(`"${words}" further down`, async () => { if (place(words)) return true; sh(`input swipe ${w / 2} ${Math.round(h * 0.85)} ${w / 2} ${Math.round(h * 0.45)} 600`); await sleep(1500); return false; }, 90, 700); };
       // Not only on the screen, but clear of the bar that lies over its lower end.
       const clear = async (words) => { await until(`"${words}" clear of the bar`, async () => { const p = place(words); if (p && p[1] < h * 0.88) return true; sh(`input swipe ${w / 2} ${Math.round(h * 0.7)} ${w / 2} ${Math.round(h * 0.4)} 600`); await sleep(1500); return false; }, 90, 700); };
+      // And back, slowly and not far at once: a sheet that is pulled down at its top goes away.
+      const down = async (words) => { await until(`"${words}" further up`, async () => { if (place(words)) return true; sh(`input swipe ${w / 2} ${Math.round(h * 0.6)} ${w / 2} ${Math.round(h * 0.72)} 900`); await sleep(1500); return false; }, 90, 700); };
       await up(/^(Good|Being copied), /);
       await page("details", /^(Good|Being copied), /);
       // Changed, and seen to be; the first of them is taken back.
@@ -622,10 +624,12 @@ try {
       await see("Saved");
       await press("Undo");
       await see("Add a description");
+      await down("Add a place");
       await press("Add a place");
       await page("where", "Kathmandu");
       await press("Kathmandu");
       await see(/^Kathmandu, /);
+      await down(/\b\d{4}\b.*\d\d?:\d\d/);
       await press(/\b\d{4}\b.*\d\d?:\d\d/);
       await page("date", "Next");
       await press("Next");
