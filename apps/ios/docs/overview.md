@@ -21,3 +21,9 @@ No other service is contacted, and there is no third-party code: no analytics, n
 ## Depended on by
 
 Nobody. `UITests/Together.swift` runs against the local server of **photos-worker-tests**.
+
+## Not there yet
+
+On the server, but not in this app: inviting people, imports, computers at home, more libraries and rules for copies, storage other than Cloudflare R2, Immich servers, AI services, a partner's photos among one's own, stacks and tags. Not on the server either: notifications.
+
+Seen only on a simulator, or never: the upload extension, Live Photos, haptics, and how smooth it is. Locked photos are left out of this app's wall, but the phone's own Photos still shows them. There is no Undo after Apple's question for deleting; the phone's Recently deleted has them for 30 days.
