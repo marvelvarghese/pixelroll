@@ -41,6 +41,10 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
         }
     }
     private func read() {
+        #if DEBUG
+        Frames.mark("reading")
+        defer { Frames.mark("read") }
+        #endif
         let o = PHFetchOptions()
         o.includeAssetSourceTypes = [.typeUserLibrary, .typeCloudShared, .typeiTunesSynced]
         o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]

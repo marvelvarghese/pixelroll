@@ -74,10 +74,11 @@ func context(_ w: Int, _ h: Int) -> CGContext { CGContext(data: nil, width: w, h
 let places: [(Double, Double)?] = [(48.8566, 2.3522), (10.5276, 76.2144), (43.6596, -70.2568), (27.7172, 85.3240), (51.8985, -8.4756), nil]
 let cameras = [("Apple", "iPhone 16 Pro", 1.8), ("Google", "Pixel 9", 1.7), ("FUJIFILM", "X100V", 2.0)]
 let sizes = [(1600, 1200), (1200, 1600), (1600, 1067), (1600, 900), (1200, 1200)]
-let cal = Calendar.current, now = Date()
+// The newest is of yesterday evening, so that a night is as good as a day to test in.
+let cal = Calendar.current, now = cal.startOfDay(for: Date()).addingTimeInterval(-6 * 3600), today = Date()
 // Days from the newest back; on some of them several photos.
 var dates = [Date](), rand = Rand(s: 42)
-for y in [1, 2, 3, 5] { for k in 0 ..< 2 { dates.append(cal.startOfDay(for: cal.date(byAdding: .year, value: -y, to: now)!).addingTimeInterval(Double(10 + k) * 3600)) } }
+for y in [1, 2, 3, 5] { for k in 0 ..< 2 { dates.append(cal.startOfDay(for: cal.date(byAdding: .year, value: -y, to: today)!).addingTimeInterval(Double(10 + k) * 3600)) } }
 var back = 0.0
 while dates.count < many { let n = 1 + Int(rand.of(0, 5)); for k in 0 ..< n { dates.append(now.addingTimeInterval(-back * 86_400 - Double(k) * 1700 - 3000)) }; back += dates.count < 34 ? 1 + rand.of(0, 3).rounded() : rand.of(9, 60).rounded() }
 dates = Array(dates.prefix(many)).sorted()

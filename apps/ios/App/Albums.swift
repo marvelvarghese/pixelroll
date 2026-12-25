@@ -103,8 +103,8 @@ struct AlbumsPage: View {
             Cut(id: p.id, side: 400).frame(height: 200)
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("On this day").mona(17, 700, 110)
-                        Text("\(Date().formatted(.dateTime.day().month(.wide))), \(memory.count == 1 ? "1 year" : "\(memory.count) years")").mona(14).opacity(0.8)
+                        Text("On this day").mona(17, 700, 110, most: 32)
+                        Text("\(Date().formatted(.dateTime.day().month(.wide))), \(memory.count == 1 ? "1 year" : "\(memory.count) years")").mona(14, most: 24).opacity(0.8)
                     }
                     .foregroundStyle(Color.ink).padding(.horizontal, 14).padding(.vertical, 9).background(Color.plate, in: .rect(cornerRadius: 16)).padding(12)
                 }

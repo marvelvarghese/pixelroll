@@ -6,6 +6,7 @@ import UIKit
 @main final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         #if DEBUG
+        Frames.mark("our code")
         Trial.begin()
         #endif
         Backup.register()
@@ -49,6 +50,8 @@ final class Root: UIViewController {
         shell.didMove(toParent: self)
         for v in [viewer, toast] as [UIView] { view.addSubview(v) }
         viewer.act = { [weak self] a, p, v in self?.act(a, p, v) }
+        // What is under the photo is not there for VoiceOver.
+        viewer.onOpen = { [weak self] on in self?.shell.view.accessibilityElementsHidden = on }
         viewer.onClose = { [weak self] in self?.setNeedsStatusBarAppearanceUpdate() }
         if Model.shared.settings.lock { cover(); unlock() }
         NotificationCenter.default.addObserver(forName: .pictureChanged, object: nil, queue: .main) { [weak self] n in

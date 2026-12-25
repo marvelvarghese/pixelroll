@@ -27,12 +27,16 @@ struct Flight: Net { func send(_ r: URLRequest, _ body: Data?) async throws -> (
     static let shared = Frames()
     /** How long after the app was started the first photo was on the wall, in milliseconds. */
     private(set) static var first: Int?
-    static func photos() {
+    static func photos() { first = age(); mark("photos"); shared.since = CACurrentMediaTime() }
+    nonisolated(unsafe) private static var marks = [(String, Int)]()
+    private static let lock = NSLock()
+    /** When something was done for the first time. */
+    nonisolated static func mark(_ s: String) { lock.withLock { if !marks.contains(where: { $0.0 == s }) { marks.append((s, age())) } } }
+    nonisolated private static func age() -> Int {
         var k = kinfo_proc(), n = MemoryLayout<kinfo_proc>.stride, of = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
         sysctl(&of, 4, &k, &n, nil, 0)
         let t = k.kp_proc.p_starttime
-        first = Int((Date().timeIntervalSince1970 - Double(t.tv_sec) - Double(t.tv_usec) / 1e6) * 1000)
-        shared.since = CACurrentMediaTime()
+        return Int((Date().timeIntervalSince1970 - Double(t.tv_sec) - Double(t.tv_usec) / 1e6) * 1000)
     }
     private var since = 0.0
     private var link: CADisplayLink?, last = 0.0, late = 0, all = 0, worst = 0.0
@@ -45,7 +49,7 @@ struct Flight: Net { func send(_ r: URLRequest, _ body: Data?) async throws -> (
         last = l.timestamp
         if all % 60 == 0, let w = Root.shared?.view {
             if label.superview == nil { label.frame = CGRect(x: 0, y: 0, width: 1, height: 1); label.isAccessibilityElement = true; label.accessibilityIdentifier = "frames"; w.addSubview(label) }
-            label.accessibilityLabel = "first photos after \(Frames.first ?? 0) ms; \(late) late of \(all), worst \(Int(worst * 1000)) ms"
+            label.accessibilityLabel = "\(Frames.lock.withLock { Frames.marks.map { "\($0.0) \($0.1)" }.joined(separator: ", ") }) ms; \(late) late of \(all), worst \(Int(worst * 1000)) ms"
         }
     }
 }

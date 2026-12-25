@@ -91,7 +91,8 @@ final class Viewer: UIView {
     var act: (Act, Photo, UIView) -> Void = { _, _, _ in }
     enum Act { case share, edit, delete, add, archive, lock, copy }
     var onClose: () -> Void = {}
-    private(set) var isOpen = false { didSet { isHidden = !isOpen } }
+    var onOpen: (Bool) -> Void = { _ in }
+    private(set) var isOpen = false { didSet { isHidden = !isOpen; if isOpen != oldValue { onOpen(isOpen) } } }
     var photo: Photo? { photos.indices.contains(at) ? photos[at] : nil }
 
     override init(frame: CGRect) {
