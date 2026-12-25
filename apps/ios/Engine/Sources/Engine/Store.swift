@@ -340,14 +340,16 @@ public final class Store: @unchecked Sendable {
     /**
      * Photos of the phone that may be in the library already: something there was
      * taken in the same second, or whole quarters of an hour apart, as two clocks
-     * are. Their checksum says whether it is so; until then the wall shows both.
+     * are, or is exactly as large, as with a video whose file says another time.
+     * Their checksum says whether it is so; until then the wall shows both.
      */
     public func twins(limit: Int = 20) -> [String] {
         quietly([]) {
             try r.rows("""
-                SELECT DISTINCT l.id FROM local l CROSS JOIN remote x ON x.shown IN (0, 1, 2) AND x.taken BETWEEN l.taken - 50400 AND l.taken + 50400
-                WHERE l.asset_id IS NULL AND l.sha1 IS NULL AND l.error IS NOT 'removed' AND x.video = l.video AND abs(x.taken - l.taken - round((x.taken - l.taken) / 900.0) * 900) < 1.5
-                AND NOT EXISTS (SELECT 1 FROM local o WHERE o.asset_id = x.id) ORDER BY l.taken DESC LIMIT ?
+                SELECT l.id FROM local l WHERE l.asset_id IS NULL AND l.sha1 IS NULL AND l.error IS NOT 'removed' AND (
+                EXISTS (SELECT 1 FROM remote x WHERE x.shown IN (0, 1, 2) AND x.taken BETWEEN l.taken - 50400 AND l.taken + 50400 AND x.video = l.video AND abs(x.taken - l.taken - round((x.taken - l.taken) / 900.0) * 900) < 1.5 AND NOT EXISTS (SELECT 1 FROM local o WHERE o.asset_id = x.id))
+                OR l.size IN (SELECT json_extract(json, '$.sizeBytes') FROM remote WHERE shown >= 0 AND id NOT IN (SELECT asset_id FROM local WHERE asset_id IS NOT NULL))
+                ) ORDER BY l.taken DESC LIMIT ?
                 """, [limit]) { $0.text(0)! }
         }
     }

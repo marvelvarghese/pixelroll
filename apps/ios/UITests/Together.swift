@@ -91,7 +91,8 @@ final class Together: Flow {
         app.buttons["Copy link"].tap(); calm(2.5)
         shot("link")
         XCTAssertEqual((ask("/v1/organizations/\(org)/photos/shared-links") as? [Any])?.count, before + 1)
-        app.swipeDown(velocity: .fast); calm(1)
+        // From large to half, and then away.
+        for _ in 0 ..< 3 where app.buttons["share.apps"].exists { app.swipeDown(velocity: .fast); calm(1) }
         if any("done").exists { any("done").tap(); calm(1) }
 
         // An album for the family, and a word in it.
@@ -115,11 +116,15 @@ final class Together: Flow {
     func test43_free_up_space() {
         start()
         signIn()
-        let both = expectation(for: NSPredicate { [self] _, _ in app.staticTexts["146 photos, 4 videos"].exists }, evaluatedWith: nil)
         app.buttons["settings.close"].tap(); calm(1)
-        wait(for: [both], timeout: 60)
+        gone(app.buttons["settings.close"])
+        // One video is the library's own.
+        let one = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ' photos, 4 videos'")).firstMatch
+        wait(one, 60)
+        let many = one.label
         shot("one-of-each")
         app.buttons["account"].tap(); calm(1.2)
+        if !app.buttons["settings.close"].exists { shot("no-settings"); XCTFail("the settings did not open"); app.buttons["account"].tap(); calm(1.2) }
         shot("settings")
         wait(app.staticTexts["Free up space"].firstMatch, 30)
         app.staticTexts["Free up space"].firstMatch.tap(); calm(1)
@@ -130,7 +135,7 @@ final class Together: Flow {
         app.navigationBars.buttons.firstMatch.tap(); calm(0.8)
         app.buttons["settings.close"].tap(); calm(1.5)
         shot("wall")
-        XCTAssertTrue(app.staticTexts["146 photos, 4 videos"].exists, "every photo is still there")
+        XCTAssertTrue(app.staticTexts[many].exists, "every photo is still there")
         middle(0.5, 0.45).tap(); wait(app.buttons["viewer.info"]); calm(1.5)
         app.buttons["viewer.info"].tap(); calm(1)
         shot("from-storage")

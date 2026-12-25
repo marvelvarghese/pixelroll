@@ -96,10 +96,13 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
         reading.async { [self] in
             if readingNow { return }
             readingNow = true
+            var some = false
             defer { readingNow = false }
             while true {
                 let ids = store.unread(20)
-                if ids.isEmpty { return }
+                // How large a file is can say, too, that the library has it.
+                if ids.isEmpty { if some { match() }; return }
+                some = true
                 var left = Set(ids)
                 PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { [self] a, _, _ in
                     autoreleasepool {

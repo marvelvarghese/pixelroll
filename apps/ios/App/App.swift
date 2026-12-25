@@ -1,5 +1,6 @@
 import Engine
 import LocalAuthentication
+import os
 import SwiftUI
 import UIKit
 
@@ -94,6 +95,9 @@ final class Root: UIViewController {
             s.detents = large ? [.large()] : [.medium(), .large()]
             s.prefersGrabberVisible = !large
         }
+        #if DEBUG
+        Logger(subsystem: "app.pixelroll.ios", category: "sheet").error("on \(String(describing: type(of: self.top)), privacy: .public), \(self.presentedViewController == nil ? "nothing there" : "something there", privacy: .public)")
+        #endif
         top.present(h, animated: true)
     }
     func full(_ v: some View, animated: Bool = true) {
