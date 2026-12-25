@@ -39,7 +39,7 @@ jobs:
           - { name: photos, tests: Photos First }
           # Together is against this repository's own server.
           - { name: rest, tests: Rest Together }
-          - { name: looks, tests: Looks Measures }
+          - { name: looks, tests: Looks Dark Measures }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

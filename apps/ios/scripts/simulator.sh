@@ -30,6 +30,8 @@ xcrun simctl privacy "$phone" grant photos app.pixelroll.ios
 server=""
 case " $* " in *" Together "*)
   say "this repository's server"
+  # It makes a video for its scene.
+  command -v ffmpeg > /dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg > "$shots/ffmpeg.log" 2>&1 || { tail -5 "$shots/ffmpeg.log"; exit 1; }
   ( cd ../.. && corepack enable && pnpm install --frozen-lockfile > "$shots/install.log" 2>&1 ) || { tail -20 "$shots/install.log"; exit 1; }
   ( cd ../.. && SCENE=demo PORT=8790 exec node tests/photos-worker/console-stack.mjs > "$shots/server.log" 2>&1 ) &
   server=$!
@@ -38,16 +40,20 @@ case " $* " in *" Together "*)
 esac
 
 say trying
-only=(); for t in "$@"; do only+=("-only-testing:PixelRollUITests/$t"); done
-TEST_RUNNER_SHOTS="$shots" xcodebuild test-without-building -project PixelRoll.xcodeproj -scheme PixelRoll -destination "id=$phone" -derivedDataPath build/derived -resultBundlePath "build/run-$$.xcresult" ${only[@]+"${only[@]}"} > build/test.log 2>&1
-code=$?
+code=0; : > build/test.log
+# One after the other, so that the phone can be turned dark in between.
+for t in ${@+"$@"} ""; do
+  [ -z "$t" ] && [ $# -gt 0 ] && continue
+  xcrun simctl ui "$phone" appearance "$([ "$t" = Dark ] && echo dark || echo light)"
+  TEST_RUNNER_SHOTS="$shots" xcodebuild test-without-building -project PixelRoll.xcodeproj -scheme PixelRoll -destination "id=$phone" -derivedDataPath build/derived -resultBundlePath "build/run-$$-$t.xcresult" ${t:+"-only-testing:PixelRollUITests/$t"} >> build/test.log 2>&1 || code=$?
+done
 grep -E "^Test Case .*(passed|failed)|error: |measured|Executed" build/test.log | sed "s#$PWD/##" | sort -u | cut -c1-2500 | head -80
 cp build/test.log "$shots/test.log"
-xcrun simctl spawn "$phone" log show --last 40m --predicate 'process == "PixelRoll" AND messageType >= 16' --style compact 2>/dev/null | tail -60 > "$shots/faults.log"
+xcrun simctl spawn "$phone" log show --last 40m --predicate 'process == "PixelRoll" AND messageType >= 16' --style compact 2>/dev/null | grep -v 'Automation type mismatch\|^Timestamp' | tail -60 > "$shots/faults.log"
 ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i pixelroll | while read -r f; do cp ~/Library/Logs/DiagnosticReports/"$f" "$shots/"; done
 say "what is on the pictures"
 swiftc -O scripts/look.swift -o build/look 2> /dev/null && build/look "$shots" > build/look.txt
-while read -r l; do echo "$l"; case "$l" in "▣ "*) n="${l#▣ }"; n="${n%%  *}";; *) [ -f "$shots/$n.txt" ] && sed 's/^/     /' "$shots/$n.txt" | head -60;; esac; done < build/look.txt
+while read -r l; do echo "$l"; case "$l" in "▣ "*) n="${l#▣ }"; n="${n%%  *}";; *) [ -f "$shots/$n.txt" ] && sed 's/^/     /' "$shots/$n.txt" | grep -v 'scroll bar\|DimmingOverlay' | head -60; echo;; esac; done < build/look.txt
 cat "$shots"/audit.txt "$shots"/frames.txt 2> /dev/null
 [ -s "$shots/faults.log" ] && { say faults; cut -c1-300 "$shots/faults.log" | tail -30; }
 say "done, $code"

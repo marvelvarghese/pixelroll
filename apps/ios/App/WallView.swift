@@ -162,6 +162,13 @@ final class TileHost: UIView {
     fileprivate(set) var heads = [Day: HeadView]()
     private var spare: TileSpare
     private var shown: (Range<Int>, Range<Int>, ObjectIdentifier)?
+    /** The fingers are the wall's: a tile that goes away under one would take the movement with it. */
+    override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? { nil }
+    /** Read aloud in the order they are seen in, whichever was put here first. */
+    override var accessibilityElements: [Any]? {
+        get { (Array(heads.values) as [UIView] + Array(tiles.values) as [UIView]).filter { !$0.isHidden }.sorted { ($0.frame.minY.rounded(), $0.frame.minX) < ($1.frame.minY.rounded(), $1.frame.minX) } }
+        set {}
+    }
     init(_ s: TileSpare) { spare = s; super.init(frame: .zero); layer.anchorPoint = .zero }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -220,7 +227,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     private lazy var hostB = TileHost(spare)
     private let foot = UILabel()
     private let years = YearsHandle()
-    private var header: UIView?
+    private(set) var header: UIView?
     private var headerHeight: CGFloat = 0
 
     /** In the order they are shown in. */
@@ -246,6 +253,8 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     var onPicking: (Bool) -> Void = { _ in }
     var onSee: (Photo?, _ columns: Int) -> Void = { _, _ in }
     var onSize: (Int) -> Void = { _ in }
+    /** The photos it shows are others now. */
+    var onShow: () -> Void = {}
     var onLook: ((Photo, TileView?) -> Peek?)?
 
     var columns: Int { sizes[size] }
@@ -309,6 +318,8 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     }
     private func fit() {
         scroll.contentSize = CGSize(width: bounds.width, height: max(layout.height, bounds.height + (header == nil ? 0 : 1)))
+        // As large as what is on it: VoiceOver leaves out what stands outside.
+        host.frame = CGRect(x: 0, y: 0, width: bounds.width, height: layout.end)
         header?.frame = CGRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
         foot.isHidden = !saysHowMany || photos.isEmpty
         let v = photos.count { $0.video }, n = photos.count - v
@@ -348,6 +359,9 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     func show(_ all: [Photo], animated: Bool = true) {
         let now = newestLast ? all : all.reversed()
         if now == photos { return }
+        defer { onShow() }
+        // The same photos in the same places: a heart, or a copy that is safe now.
+        if bounds.width > 0, !pinching, now.count == photos.count, zip(now, photos).allSatisfy({ $0.id == $1.id && $0.day == $1.day && $0.width == $1.width && $0.height == $1.height && ($0.favourite == $1.favourite || !bigFavourites) }) { photos = Array(now); paint(again: true); return }
         if bounds.width == 0 || photos.isEmpty || !animated || pinching { endPinch(); set(all); if bounds.width > 0 { let keep = scroll.contentOffset.y; fit(); if first || photos.isEmpty || keep == 0 { toStart() }; paint(again: true); seen() }; return }
         makeRoom { set(all) }
     }
@@ -446,6 +460,8 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         if g === pinchG { return !picking && !photos.isEmpty }
         return true
     }
+    /** One finger is mostly there before the other: the wall may be scrolling by then. */
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { g === pinchG && o === scroll.panGestureRecognizer }
     private func spot(_ p: CGPoint) -> Int? { layout.at(p) }
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {
@@ -560,7 +576,6 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false)
         pinch = Pinching(anchor: a, from: size, scroll: y, base: 1, start: p)
         over.isHidden = false
-        scroll.isHidden = header == nil
         host.isHidden = true
         foot.alpha = 0
         years.hide()
@@ -625,7 +640,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         fit()
         scroll.contentOffset.y = clamp(y, 0, most)
         paint(again: true)
-        host.isHidden = false; scroll.isHidden = false; foot.alpha = 1
+        host.isHidden = false; foot.alpha = 1
         over.isHidden = true
         hostA.empty(); hostB.empty()
         header?.transform = .identity

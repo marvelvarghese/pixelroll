@@ -42,6 +42,7 @@ struct Shell: View {
         wall.onOpen = { [weak wall] p in wall.map { Root.shared?.open(p, in: $0) } }
         wall.onPinchOpen = { [weak wall] p, at in wall.flatMap { Root.shared?.pinchOpen(p, at, in: $0) } }
         wall.onLook = { [weak wall] p, _ in wall.flatMap { Root.shared?.look(p, in: $0) } }
+        wall.onShow = { [weak wall] in if let v = Root.shared?.viewer, v.isOpen, v.wall === wall, let wall { v.follow(wall.photos) } }
         wall.onPicking = { [weak self] on in withAnimation(Animation(.menus)) { self?.picking = on } }
         wall.onChoice = { [weak self] in guard let self else { return }; let c = self.wall.chosen; self.picked = self.wall.photos.filter { c.contains($0.id) } }
         wall.onSize = { [weak self] n in self?.size = n; if main { s.size = n } }
@@ -73,6 +74,7 @@ extension View {
 struct PhotosPage: View {
     let state: WallState
     @State private var only = Only.all
+    @Environment(\.dynamicTypeSize) private var large
     enum Only { case all, favourites, videos }
     private let m = Model.shared
     private var photos: [Photo] { only == .all ? m.wall : m.wall.filter { only == .videos ? $0.video : $0.favourite } }
@@ -121,7 +123,10 @@ struct PhotosPage: View {
             if state.picking { Button { state.done() } label: { Text("Done").mona(16, 640, most: 22).padding(.horizontal, 16).frame(minHeight: 48) }.glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("done") } else {
                 HStack(spacing: 0) {
                     view
-                    Button { state.wall.pick(true) } label: { Text("Select").mona(16, 640, most: 22).padding(.trailing, 16).padding(.leading, 2).frame(minHeight: 48) }.disabled(photos.isEmpty).accessibilityIdentifier("select")
+                    Button { state.wall.pick(true) } label: {
+                        // The largest letters leave the room to the date.
+                        if large.isAccessibilitySize { Icon(.check).frame(width: 50, height: 48).contentShape(.rect) } else { Text("Select").mona(16, 640, most: 22).padding(.trailing, 16).padding(.leading, 2).frame(minHeight: 48) }
+                    }.accessibilityLabel("Select").disabled(photos.isEmpty).accessibilityIdentifier("select")
                 }
                 .glassEffect(.regular.interactive(), in: .capsule)
                 AccountButton()

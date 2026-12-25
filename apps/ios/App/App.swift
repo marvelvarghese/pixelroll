@@ -66,12 +66,11 @@ final class Root: UIViewController {
     override var prefersStatusBarHidden: Bool { viewer.hidesStatus }
     override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
 
-    /** Follows the library, and what is said. */
+    /** Follows what is said. */
     private func watch() {
         let m = Model.shared
-        let (told, _) = withObservationTracking { (m.told, m.version) } onChange: { DispatchQueue.main.async { MainActor.assumeIsolated { self.watch() } } }
+        let told = withObservationTracking { m.told } onChange: { DispatchQueue.main.async { MainActor.assumeIsolated { self.watch() } } }
         toast.show(told)
-        if viewer.isOpen, let w = viewer.wall { viewer.follow(w.photos) }
     }
 
     // Opening

@@ -10,11 +10,10 @@ class Flow: XCTestCase {
     private var n = 0
     var prefix: String { String(name.split(separator: " ").last!.dropLast().drop { $0 != "_" }.dropFirst()) }
 
-    override func setUp() { continueAfterFailure = false }
-    override func tearDown() { if (testRun?.failureCount ?? 0) > 0 { shot("failed") }; XCUIDevice.shared.appearance = .light }
+    override func setUp() { continueAfterFailure = true }
+    override func tearDown() { if (testRun?.failureCount ?? 0) > 0 { shot("failed") } }
 
-    func start(_ args: [String] = [], dark: Bool = false) {
-        XCUIDevice.shared.appearance = dark ? .dark : .light
+    func start(_ args: [String] = []) {
         app.launchArguments = ["-fresh"] + args
         app.launch()
         if app.buttons["first.show"].waitForExistence(timeout: 4) { app.buttons["first.show"].tap(); allow() }
@@ -353,10 +352,13 @@ final class Rest: Flow {
     }
 }
 
-/** The main screens in the dark, and with the largest text. */
-final class Looks: Flow {
-    private func round(_ args: [String], dark: Bool) {
-        start(args, dark: dark)
+/** The main screens, on a phone that scripts/simulator.sh has turned dark. */
+final class Dark: Screens {
+    func test21_dark() { round([]) }
+}
+class Screens: Flow {
+    func round(_ args: [String]) {
+        start(args)
         calm(2.5)
         shot("wall")
         app.buttons["view"].tap(); calm(); shot("menu"); app.buttons["Sections by date"].tap(); calm(1.2); shot("sections")
@@ -368,12 +370,14 @@ final class Looks: Flow {
         middle(0.5, 0.2).tap(); calm(1); app.buttons["viewer.back"].tap(); calm(1.2)
         for t in ["Albums", "Sharing", "Search"] { app.tabBars.buttons[t].tap(); calm(1.5); shot(t.lowercased()) }
         app.terminate()
-        start(args, dark: dark)
+        start(args)
         app.buttons["account"].tap(); calm(1.2); shot("settings")
         app.buttons["settings.photos"].tap(); calm(1); shot("settings-photos")
     }
-    func test21_dark() { round([], dark: true) }
-    func test22_largest_text() { round(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], dark: false) }
+}
+/** With the largest text, and by ear. */
+final class Looks: Screens {
+    func test22_largest_text() { round(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]) }
 
     /** Apple's own check for people who listen, or need larger things to press. */
     func test23_audit() throws {

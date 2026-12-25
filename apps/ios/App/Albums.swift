@@ -160,14 +160,11 @@ struct ShelfPage: View {
     @State private var talking = false
     @State private var asking = false
     @Environment(\.dismiss) private var dismiss
-    private let hero: Hero
     private let m = Model.shared
 
     init(shelf: Shelf) {
         self.shelf = shelf
-        let h = Hero()
-        hero = h
-        _state = State(initialValue: WallState(sizes: [1, 3, 5], header: h, headerHeight: 390))
+        _state = State(initialValue: WallState(sizes: [1, 3, 5], header: Hero(), headerHeight: 390))
         _photos = State(initialValue: shelf.photos)
     }
     private var album: AlbumRow? { if case let .album(a) = shelf { m.albums.first { $0.id == a.id } ?? a } else { nil } }
@@ -199,6 +196,7 @@ struct ShelfPage: View {
         .confirmationDialog("Delete this album? Its photos stay.", isPresented: $asking, titleVisibility: .visible) { Button("Delete album", role: .destructive) { if let a = album { Task { await m.delete(album: a); dismiss() } } } }
     }
     private func dress() {
+        guard let hero = state.wall.header as? Hero else { return }
         hero.name.text = shelf.title
         hero.more.text = Said.photos(photos.count)
         hero.setNeedsLayout()
