@@ -13,12 +13,14 @@ import app.pixelroll.engine.sha1
 import app.pixelroll.engine.stays
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** A file and its checksum, worked out from its bytes just now. */
 class Read(val file: Local, val sum: String)
@@ -31,6 +33,17 @@ class Checked(val go: List<Read>, val stay: Map<Stays, Int>, val at: Long, val l
     /** How long it is still relied on, in milliseconds. */
     fun left(): Long = Free.GOOD_FOR - (SystemClock.elapsedRealtime() - at)
     fun old(): Boolean = left() <= 0
+    /**
+     * Waits for [answer] as long as this is relied on; true if it came. By looks a
+     * second apart: one long wait stands still while the phone sleeps, and goes on after it.
+     */
+    suspend fun meanwhile(answer: Deferred<Unit>): Boolean {
+        while (!answer.isCompleted) {
+            if (old()) return false
+            withTimeoutOrNull(minOf(left(), 1000).coerceAtLeast(1)) { answer.await() }
+        }
+        return true
+    }
 }
 
 /**

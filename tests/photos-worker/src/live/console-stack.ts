@@ -305,8 +305,8 @@ const acts: Record<string, (b: Record<string, string>) => unknown> = {
   slow: (b) => void (slow.ms = Number(b.ms)),
   state: async () => ({ connections, ids, libraryId: w.libraryId, orgId: ORG, drive: drive.files.size, proofs }),
 };
-/** How often anybody asked whether photos are safe. */
-let proofs = 0;
+/** When anybody asked whether photos are safe. */
+const proofs: number[] = [];
 let held: "all" | "transfers" | null = null;
 
 // ── serving ────────────────────────────────────────────────────────────────
@@ -403,7 +403,7 @@ createServer((req, res) => {
       res.end(JSON.stringify(out ?? null));
       return;
     }
-    if (path.endsWith("/photos/assets:prove")) proofs++;
+    if (path.endsWith("/photos/assets:prove")) proofs.push(Date.now());
     const sample = samples.length && req.method === "GET" ? THUMB.exec(path) : null;
     let out: Response;
     if (sample) {

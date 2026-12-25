@@ -94,6 +94,8 @@ class MainActivity : ComponentActivity(), AsksAndroid {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // A question of Android's that is still open was asked by a page that is gone. Nobody waits for it any more.
+        takeBack()
         val app = App.of(this)
         setContent {
             PixelRollTheme {
@@ -102,6 +104,15 @@ class MainActivity : ComponentActivity(), AsksAndroid {
                 }
             }
         }
+    }
+
+    /**
+     * Somebody left, or the screen went off. Android may let nothing of the app run from
+     * here on, so its question goes at once. Under a question alone the page is not stopped.
+     */
+    override fun onStop() {
+        super.onStop()
+        takeBack()
     }
 
     /** Opened again: what is new on the phone and in the library. */

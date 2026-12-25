@@ -358,6 +358,7 @@ try {
 
   if (wants("free")) {
     const s = await server("demo");
+    const began = Date.now();
     sh(`pm clear ${APP}`);
     for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS"]) quiet(() => sh(`pm grant ${APP} android.permission.${p}`));
     sh("rm -f /sdcard/DCIM/Camera/*; content delete --uri content://media/external/images/media");
@@ -395,20 +396,50 @@ try {
     await until("Android's question", () => place(/^Allow$/i), 120);
     // Which question it is, by Android's own record of the page: on a fast phone the next is there before the screen was looked at again.
     const questions = () => [...new Set([...sh("dumpsys activity activities").matchAll(/ActivityRecord\{(\w+) [^}]*PermissionActivity[^}]*\}/g)].filter((m) => !/ f\}$/.test(m[0])).map((m) => m[1]))];
-    const asked = async () => (await (await fetch(`${API}/__test/state`)).json()).proofs;
-    const [from, [first], before] = [Date.now(), questions(), await asked()];
+    // Somebody goes elsewhere, or the screen goes off: the question goes at once, without anybody coming back.
+    for (const [key, back] of [["HOME", () => {}], ["SLEEP", () => sh("input keyevent WAKEUP; wm dismiss-keyguard")]]) {
+      const [was] = questions();
+      if (!was) throw new Error("Android's question has no page");
+      sh(`input keyevent ${key}`);
+      await until(`the question gone after ${key}`, () => !questions().includes(was), 60);
+      back();
+      sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
+      await see("Nothing was deleted");
+      stays(`after ${key}`);
+      await press("Back"); await enter(); await go();
+      await until("Android's question", () => place(/^Allow$/i), 120);
+    }
+    // The app dies under it: Android starts the page again by itself, and that takes the question back.
+    const [left] = questions();
+    if (!left) throw new Error("Android's question has no page");
+    sh(`run-as ${APP} kill -9 $(pidof ${APP})`);
+    await until("the question gone, whose app has died", () => sh("dumpsys activity activities").includes("MainActivity") && !questions().includes(left), 120);
+    stays("after the app died");
+    await press("Settings"); await press("Backup"); await enter(); await go();
+    await until("Android's question", () => place(/^Allow$/i), 120);
+    const [from, [first]] = [Date.now(), questions()];
     if (!first) throw new Error("Android's question has no page");
     let most = 0;
     await until("the question taken back", () => { const now = questions(); most = Math.max(most, now.length); return now.length > 0 && !now.includes(first); }, 200, 500);
-    out.free = { takenBackAfterSeconds: Math.round((Date.now() - from) / 1000), askedAnew: (await asked()) - before };
     if (most > 1) throw new Error("One question of Android's lay over another");
-    if (!(out.free.askedAnew > 0)) throw new Error("Android asked again, and the server was not");
+    out.free = { takenBackAfterSeconds: Math.round((Date.now() - from) / 1000) };
     stays("after a question nobody answered");
     await until("the question again", () => place(/^Allow$/i), 120);
     await press(/^Allow$/i);
     await see(/ freed$/);
     await shot("freed");
     await until("no file on the phone", () => there() === 0, 60);
+    // How old the server's answer was when each question ended, whoever ended it: by Android's log of its pages and the server's own clock.
+    const ahead = Number(sh("date +%s")) * 1000 - Date.now();
+    const { proofs } = await (await fetch(`${API}/__test/state`)).json();
+    const pages = new Map();
+    for (const [, at, what, id] of sh("logcat -b events -d -v epoch").matchAll(/^\s*(\d+\.\d+) .*wm_(create|finish)_activity: \[\d+,(\d+),.*PermissionActivity/gm)) pages.set(id, { [what]: Number(at) * 1000 - ahead, ...pages.get(id) });
+    const asked = [...pages.values()].filter((q) => q.create > began && q.finish).map((q) => ({ ...q, proof: Math.max(...proofs.filter((t) => t < q.create + 1000)) }));
+    out.free.proofAgeSeconds = asked.map((q) => Math.round((q.finish - q.proof) / 1000));
+    if (asked.length !== 6) throw new Error(`Android asked ${asked.length} times, not 6`);
+    if (new Set(asked.map((q) => q.proof)).size !== asked.length) throw new Error("Two questions on one answer of the server");
+    // Ninety seconds, and some for a slow machine to close a page.
+    if (out.free.proofAgeSeconds.some((n) => !(n <= 100))) throw new Error(`A question stayed open on an old answer: ${out.free.proofAgeSeconds}`);
     ask("sync");
     Object.assign(out.free, { onThePhone: there(), inTheLibrary: (await listed(s)).length, before: all, state: ask("state") });
     if (out.free.inTheLibrary !== all) throw new Error("A photo went from the library");

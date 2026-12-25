@@ -24,6 +24,7 @@ import app.pixelroll.android.backup.Free
 import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Phone
 import app.pixelroll.engine.Stays
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -77,7 +78,8 @@ fun FreePage(app: App, android: AsksAndroid?, back: () -> Unit) {
             step = Step.Asking
             val answer = CompletableDeferred<Unit>()
             android!!.ask(ready.map { Phone.uri(it.file.id, it.file.video) }) { answer.complete(Unit) }
-            val inTime = withTimeoutOrNull(checked.left()) { answer.await() } != null
+            // This page can go away under the question, as when the session has ended: then nobody would wait for the answer.
+            val inTime = try { checked.meanwhile(answer) } catch (e: CancellationException) { android.takeBack(); throw e }
             val closed = inTime || run { android.takeBack(); withTimeoutOrNull(10_000) { answer.await() } != null }
             val gone = withContext(Dispatchers.IO) { Free.gone(app, ready) }
             freed = gone.sumOf { it.file.size }

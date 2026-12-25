@@ -45,6 +45,7 @@ import app.pixelroll.engine.Chosen
 import app.pixelroll.engine.Copies
 import app.pixelroll.engine.Held
 import app.pixelroll.engine.Stack
+import java.time.Duration
 import java.util.Collections
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
@@ -62,6 +63,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
 
 /** What is chosen on a page is seen on it at once. */
 @RunWith(RobolectricTestRunner::class)
@@ -309,12 +311,12 @@ class PagesTest {
         override fun ask(files: List<Uri>, then: () -> Unit) { times += files.size; if (answer(files)) then() else this.then = then }
         override fun takeBack() { back++; if (closes) then?.invoke() }
     }
-    private fun freeing(library: FakeLibrary, android: AsksAndroid) {
+    private fun freeing(library: FakeLibrary, android: AsksAndroid, here: () -> Boolean = { true }) {
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_MEDIA_LOCATION)
         app.db.belongTo("x")
         app.prefs.run { server = library.url; folders = setOf("Camera", "Screenshots"); wifiOnly = false; backup = true }
         runBlocking { Backup.run(app, asked = false) }
-        page.setContent { FreePage(app, android) { } }
+        page.setContent { if (here()) FreePage(app, android) { } }
     }
 
     @Test fun `space is freed after Android has asked, and what stays is told with its reason`() {
@@ -342,7 +344,9 @@ class PagesTest {
             page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
             for (n in 1..3) {
                 page.waitUntil(10_000) { android.times.size == n }
-                page.mainClock.advanceTimeBy(91_000)
+                // As after a sleep: the phone's clock went on, and nothing in the app did.
+                ShadowSystemClock.advanceBy(Duration.ofSeconds(91))
+                page.mainClock.advanceTimeBy(1_100)
             }
             there("Nothing was deleted")
             assertEquals("three times, and then no more", listOf(2, 2, 2) to 3, android.times to android.back)
@@ -358,11 +362,27 @@ class PagesTest {
             there("2 items, 14 B")
             page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
             page.waitUntil(10_000) { android.times.size == 1 }
-            page.mainClock.advanceTimeBy(91_000)
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(91))
+            page.mainClock.advanceTimeBy(1_100)
             page.waitUntil(10_000) { android.back == 1 }
             page.mainClock.advanceTimeBy(11_000)
             there("Nothing was deleted")
             assertEquals(listOf(2) to 1, android.times to android.back)
+        }
+    }
+
+    @Test fun `a question goes with the page that asked it`() {
+        FakeLibrary().use { library ->
+            val android = Asked { false }
+            var here by mutableStateOf(true)
+            freeing(library, android) { here }
+            there("2 items, 14 B")
+            page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
+            page.waitUntil(10_000) { android.times.size == 1 }
+            assertEquals(0, android.back)
+            here = false
+            page.waitUntil(10_000) { page.waitForIdle(); android.back == 1 }
+            assertEquals(2, media.shots.size)
         }
     }
 }

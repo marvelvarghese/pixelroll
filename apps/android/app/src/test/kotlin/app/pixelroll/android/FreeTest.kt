@@ -1,6 +1,7 @@
 package app.pixelroll.android
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.os.SystemClock
 import androidx.work.Configuration
@@ -9,6 +10,7 @@ import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.backup.Checked
 import app.pixelroll.android.backup.Free
 import app.pixelroll.android.backup.Read
+import app.pixelroll.android.data.Sync
 import app.pixelroll.engine.Held
 import app.pixelroll.engine.Stays
 import java.time.Duration
@@ -154,6 +156,22 @@ class FreeTest {
         assertEquals("it is not held for one somebody deleted", 0, app.db.counts(setOf("Camera")).out)
         assertEquals(2, app.db.wall().size)
         assertTrue(library.came.size <= was + 1)
+    }
+    @Suppress("DEPRECATION") // As the answer comes in MainActivity.
+    @Test fun `what went while the app was dead is looked up when it is back, and was not deleted either`() {
+        assertEquals(2, check().go.size)
+        media.shots.clear(); media.generation++
+        // The page that asked is gone; Android gives the answer to the one it started in its place.
+        val page = Robolectric.buildActivity(MainActivity::class.java).create().get()
+        shadowOf(page).callOnActivityResult(1300, Activity.RESULT_CANCELED, null)
+        val end = System.currentTimeMillis() + 10_000
+        while (app.db.safeHere(Long.MAX_VALUE).isNotEmpty() && System.currentTimeMillis() < end) Thread.sleep(20)
+        assertEquals(0, app.db.safeHere(Long.MAX_VALUE).size)
+        val was = library.came.size
+        runBlocking { Backup.run(app, asked = false); Sync.run(app.api, "org_1", app.db) }
+        assertEquals("both on the wall", 2, app.db.wall().size)
+        assertEquals("and not deleted by somebody", 0, app.db.counts(setOf("Camera")).out)
+        assertEquals(was, library.came.size)
     }
     @Test fun `many are asked about twenty at a time`() {
         for (n in 3L..45) media.put(Shot(n))
