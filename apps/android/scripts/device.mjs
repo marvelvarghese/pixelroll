@@ -615,8 +615,8 @@ try {
       // Two that are side by side and are in the library, and one more. Which those are depends on the time of day.
       const some = () => {
         const all = [...screen().matchAll(/<node [^>]*content-desc="((?:Photo|Live photo|Video), [^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => ({ in: !/Only on this phone/.test(m[1]), y: +m[3], at: `${(+m[2] + +m[4]) >> 1} ${(+m[3] + +m[5]) >> 1}` }));
-        const n = all.findIndex((t, k) => t.y > h * 0.15 && t.y < h * 0.7 && t.in && all[k + 1]?.in && all[k + 1].y === t.y && all.slice(k + 2).some((x) => x.in));
-        return n < 0 ? null : [all[n].at, all[n + 1].at, all.slice(n + 2).find((x) => x.in).at];
+        const n = all.findIndex((t, k) => t.y > h * 0.15 && t.y < h * 0.7 && t.in && all[k + 1]?.in && all[k + 1].y === t.y && all.slice(k + 2).some((x) => x.in && x.y < h * 0.7));
+        return n < 0 ? null : [all[n].at, all[n + 1].at, all.slice(n + 2).find((x) => x.in && x.y < h * 0.7).at];
       };
       await see(/^Photo, /);
       sh(`input motionevent DOWN ${(await until("two side by side", some, 60))[0]}`);
