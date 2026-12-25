@@ -41,7 +41,7 @@ private sealed interface Step {
     data object Before : Step
     data class Checking(val n: Int, val of: Int) : Step
     data object Asking : Step
-    data class After(val bytes: Long, val stay: Map<Stays, Int>) : Step
+    data class After(val bytes: Long, val stay: Map<Stays, Int>, val later: Int) : Step
 }
 
 /** The phone's files go; the photos stay in the library and on the wall. Only somebody on this page can start it. */
@@ -64,10 +64,12 @@ fun FreePage(app: App, android: AsksAndroid?, back: () -> Unit) {
         stays(changedMeanwhile)
         var ready = read
         var freed = 0L
+        val later = HashSet<Long>()
         // An answer is good for a minute and a half. Nobody is asked, or left with a question, on an older one.
         for (round in 1..3) {
             val checked = withContext(Dispatchers.IO) { Free.prove(app, ready) }
             stays(checked.stay)
+            checked.later.mapTo(later) { it.file.id }
             ready = withContext(Dispatchers.IO) { Free.asRead(app, checked.go) }
             stays(mapOf(Stays.CHANGED to checked.go.size - ready.size).filterValues { it > 0 })
             if (ready.isEmpty()) break
@@ -82,8 +84,8 @@ fun FreePage(app: App, android: AsksAndroid?, back: () -> Unit) {
             if (inTime || gone.isNotEmpty()) break
             step = Step.Checking(some.size, some.size)
         }
-        seen = seen + some.map { it.id }
-        step = Step.After(freed, stay)
+        seen = seen + some.map { it.id }.filter { it !in later }
+        step = Step.After(freed, stay, later.size)
     }
 
     val all = files
@@ -111,6 +113,7 @@ fun FreePage(app: App, android: AsksAndroid?, back: () -> Unit) {
                 Title(if (s.bytes > 0) stringResource(R.string.freed, size(s.bytes)) else stringResource(R.string.freed_none), if (s.bytes > 0) stringResource(R.string.free_more) else null)
                 for ((why, n) in s.stay) if (why == Stays.PLACE) Line(stringResource(R.string.stays_place), null, Icons.Alert)
                 else Line(pluralStringResource(when (why) { Stays.COPIES -> R.plurals.stays_copies; Stays.CHANGED -> R.plurals.stays_changed; Stays.NOT_THERE -> R.plurals.stays_not_there; else -> R.plurals.stays_unknown }, n, number(n)), null, Icons.Phone)
+                if (s.later > 0) Line(pluralStringResource(R.plurals.free_later, s.later, number(s.later)), null, Icons.Wait)
             }
         }
     }

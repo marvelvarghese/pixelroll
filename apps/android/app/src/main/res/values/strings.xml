@@ -173,6 +173,7 @@
     <plurals name="stays_copies"><item quantity="one">%1$s stays: a copy is missing</item><item quantity="other">%1$s stay: a copy is missing</item></plurals>
     <plurals name="stays_changed"><item quantity="one">%1$s stays: it changed since it was backed up</item><item quantity="other">%1$s stay: they changed since they were backed up</item></plurals>
     <plurals name="stays_not_there"><item quantity="one">%1$s stays: it is not in your library</item><item quantity="other">%1$s stay: they are not in your library</item></plurals>
+    <plurals name="free_later"><item quantity="one">%1$s is next</item><item quantity="other">%1$s are next</item></plurals>
     <string name="stays_place">This app may not see where photos were taken, so it cannot compare them.</string>
 
     <string name="storage">Storage</string>

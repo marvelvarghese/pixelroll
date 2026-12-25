@@ -32,7 +32,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
 /** What PixelRoll refused, by its own code. */
-class ApiError(val status: Int, val code: String, message: String) : IOException(message) {
+/** @param after seconds to wait, where the server says so. */
+class ApiError(val status: Int, val code: String, message: String, val after: Long? = null) : IOException(message) {
     /** Trying again can help. What is refused for good is for the person to hear. */
     val passing: Boolean
         get() = status == 429 || status == 408 || status >= 500 ||
@@ -93,7 +94,7 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
             val text = res.body.string()
             if (res.isSuccessful) return read(text)
             val error = runCatching { json.decodeFromString(Failure.serializer(), text).error }.getOrNull()
-            throw ApiError(res.code, error?.code ?: "http_${res.code}", error?.message ?: "The server answered ${res.code}")
+            throw ApiError(res.code, error?.code ?: "http_${res.code}", error?.message ?: "The server answered ${res.code}", res.header("retry-after")?.toLongOrNull())
         }
     }
 

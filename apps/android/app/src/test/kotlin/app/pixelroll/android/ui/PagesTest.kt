@@ -51,7 +51,6 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -70,6 +69,8 @@ class PagesTest {
     /** The empty page that the test draws on is no part of the app. */
     @get:Rule(order = 0) val empty = object : ExternalResource() {
         override fun before() { shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java)) }
+        // After the page is gone: it reads while it is there.
+        override fun after() = app.db.close()
     }
     @get:Rule(order = 1) val page = createComposeRule()
     private val app get() = RuntimeEnvironment.getApplication() as App
@@ -83,7 +84,6 @@ class PagesTest {
         shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
         app.prefs.run { server = "http://127.0.0.1:1"; held = Held("t"); org = "org_1"; library = "lib_1"; hasStorage = true }
     }
-    @After fun stop() = app.db.close()
 
     private fun there(words: String) = page.waitUntil(10_000) { page.onAllNodes(hasText(words)).fetchSemanticsNodes().isNotEmpty() }
     private fun switch(words: String) = page.onNode(isToggleable() and hasText(words, substring = true)).performScrollTo()

@@ -8,9 +8,11 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.backup.Checked
 import app.pixelroll.android.backup.Free
+import app.pixelroll.android.backup.Read
 import app.pixelroll.engine.Held
 import app.pixelroll.engine.Stays
 import java.time.Duration
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,7 +45,7 @@ class FreeTest {
         runBlocking { Backup.run(app, asked = false) }
         assertEquals("sent, and safe", 2, app.db.safeHere(Long.MAX_VALUE).size)
     }
-    @After fun stop() { library.close(); app.db.close() }
+    @After fun stop() { Free.pause = { delay(it) }; library.close(); app.db.close() }
 
     private fun check(): Checked = runBlocking {
         val (read, stay) = Free.read(app, app.db.safeHere(Long.MAX_VALUE))
@@ -60,7 +62,7 @@ class FreeTest {
     // The server cannot be asked, or cannot say
 
     @Test fun `nothing goes when the server is not reached`() { library.close(); nothing(Stays.UNKNOWN) }
-    @Test fun `nothing goes when the server fails, has no such question, or limits it`() { for (code in listOf(500, 502, 404, 405, 429, 401)) { library.proveCode = code; nothing(Stays.UNKNOWN) } }
+    @Test fun `nothing goes when the server fails, has no such question, or limits it`() { for (code in listOf(500, 502, 404, 405, 401)) { library.proveCode = code; nothing(Stays.UNKNOWN) } }
     @Test fun `nothing goes when a storage does not answer, when a copy could not be checked, and for any reason this app does not know`() {
         for (why in listOf("unreachable", "unchecked", "encrypted", "a_new_word")) { library.proof = { """{"assetId":"${it.id}","proven":false,"why":"$why"}""" }; nothing(Stays.UNKNOWN) }
     }
@@ -158,5 +160,44 @@ class FreeTest {
         runBlocking { Backup.run(app, asked = false) }
         assertEquals(45, check().go.size)
         assertEquals(listOf(5, 20, 20), library.asked.sorted())
+    }
+
+    // The server wants to be asked more slowly
+
+    /** Waiting takes no time here, and the clock goes on by it. */
+    private fun quick() { Free.pause = { ShadowSystemClock.advanceBy(Duration.ofMillis(it)) } }
+    private fun thousand(): List<Read> {
+        for (n in 3L..1000) media.put(Shot(n))
+        runBlocking { Backup.run(app, asked = false) }
+        return runBlocking { Free.read(app, app.db.safeHere(Long.MAX_VALUE)) }.first.also { assertEquals(1000, it.size) }
+    }
+
+    @Test fun `two rounds of 500 straight after each other are all proven, with the server's own limit`() {
+        val all = thousand()
+        quick()
+        library.limit = 30.0
+        for (round in all.chunked(500)) {
+            val c = runBlocking { Free.prove(app, round) }
+            assertEquals(500, c.go.size)
+            assertEquals(emptyMap<Stays, Int>(), c.stay)
+            assertEquals(0, c.later.size)
+            assertFalse("there is time to answer Android", c.left() < 40_000)
+        }
+    }
+    @Test fun `what there is no time for is next, and is not said to be wrong`() {
+        val all = thousand()
+        quick()
+        library.limit = 30.0
+        // Most of this minute's questions are asked already.
+        runBlocking { Free.prove(app, all.take(500)) }
+        val c = runBlocking { Free.prove(app, all) }
+        assertEquals(emptyMap<Stays, Int>(), c.stay)
+        assertEquals("none is lost", 1000, c.go.size + c.later.size)
+        assertTrue("${c.go.size}", c.go.size in 400..900)
+        assertFalse(c.old())
+        // Nothing at all is let through: nothing goes, and nothing is held against a photo.
+        library.limit = 0.5
+        val none = runBlocking { Free.prove(app, all.take(40)) }
+        assertEquals(Triple(0, emptyMap<Stays, Int>(), 40), Triple(none.go.size, none.stay, none.later.size))
     }
 }
