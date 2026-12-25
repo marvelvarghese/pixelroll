@@ -201,7 +201,8 @@ final class Photos: Flow {
         wait(play)
         XCTAssertTrue(play.wait(for: \.label, toEqual: "Pause", timeout: 8), "it plays by itself")
         shot("plays")
-        play.tap(); calm(0.4)
+        // It lasts seven seconds. Where the machine is slower than that it has ended by itself, and the button plays it again.
+        for _ in 0 ..< 3 where play.label == "Pause" { play.tap(); calm(0.4) }
         XCTAssertEqual(play.label, "Play")
         let was = track.value as? String
         // To the other half of it: how far it had played depends on the machine.
