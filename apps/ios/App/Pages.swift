@@ -116,11 +116,11 @@ struct PhotosPage: View {
                     Text(state.title).mona(17, 720, 114, most: 24).id(state.title).transition(.push(from: .bottom).combined(with: .opacity))
                     if let l = state.line { Text(l).mona(13, most: 18).foregroundStyle(Color.soft).id(l).transition(.opacity) }
                 }
-                .lineLimit(1).foregroundStyle(Color.ink).padding(.horizontal, 18).frame(minHeight: 48).clipShape(.capsule).glassEffect(.regular, in: .capsule)
+                .lineLimit(1).foregroundStyle(Color.ink).padding(.horizontal, 18).frame(minHeight: 48).clipShape(.capsule).glassEffect(.words, in: .capsule)
                 .accessibilityElement(children: .combine).accessibilityIdentifier("date")
             }
             Spacer(minLength: 0)
-            if state.picking { Button { state.done() } label: { Text("Done").mona(16, 640, most: 22).padding(.horizontal, 16).frame(minHeight: 48) }.glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("done") } else {
+            if state.picking { Button { state.done() } label: { Text("Done").mona(16, 640, most: 22).padding(.horizontal, 16).frame(minHeight: 48) }.glassEffect(.words.interactive(), in: .capsule).accessibilityIdentifier("done") } else {
                 HStack(spacing: 0) {
                     view
                     Button { state.wall.pick(true) } label: {
@@ -128,7 +128,7 @@ struct PhotosPage: View {
                         if large.isAccessibilitySize { Icon(.check).frame(width: 50, height: 48).contentShape(.rect) } else { Text("Select").mona(16, 640, most: 22).padding(.trailing, 16).padding(.leading, 2).frame(minHeight: 48) }
                     }.accessibilityLabel("Select").disabled(photos.isEmpty).accessibilityIdentifier("select")
                 }
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(.words.interactive(), in: .capsule)
                 AccountButton()
             }
         }
@@ -160,7 +160,7 @@ struct PhotosPage: View {
             Spacer(minLength: 0)
             Button { if let r = Root.shared { PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: r) } } label: { Text("Choose more").mona(14, 700, most: 22).foregroundStyle(Color.petrol).frame(minHeight: 44) }
         }
-        .foregroundStyle(Color.ink).padding(.horizontal, 16).glassEffect(.regular, in: .rect(cornerRadius: 22)).padding(.horizontal, 12)
+        .foregroundStyle(Color.ink).padding(.horizontal, 16).glassEffect(.words, in: .rect(cornerRadius: 22)).padding(.horizontal, 12)
     }
 }
 
@@ -180,7 +180,7 @@ struct WhichMenu: View {
             }
             .foregroundStyle(Color.ink).lineLimit(1).padding(.leading, 18).padding(.trailing, 12).frame(minHeight: 48)
         }
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassEffect(.words.interactive(), in: .capsule)
         .accessibilityIdentifier("which")
     }
 }
@@ -279,6 +279,7 @@ struct DetailsPage: View {
     @State private var words = ""
     @State private var date = Date()
     @State private var changing = false
+    @Environment(\.dynamicTypeSize) private var letters
     private let m = Model.shared
 
     var body: some View {
@@ -286,9 +287,10 @@ struct DetailsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Capsule().fill(Color.hairline).frame(width: 38, height: 5).frame(maxWidth: .infinity).padding(.top, 8).padding(.bottom, 10)
-                HStack {
-                    Text("\(Said.day(photo.day)), \(Said.time(photo.taken))").mona(19, 700, 112).accessibilityIdentifier("details.date")
-                    Spacer()
+                let line = letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
+                line {
+                    Text("\(Said.day(photo.day)), \(Said.time(photo.taken))").mona(19, 700, 112, most: 36).accessibilityIdentifier("details.date")
+                    if !letters.isAccessibilitySize { Spacer() }
                     if photo.localId != nil { Button { date = photo.taken; changing.toggle() } label: { Text(changing ? "Save" : "Change").mona(15, 660).foregroundStyle(Color.petrol).frame(minHeight: 44) }.onChange(of: changing) { _, on in if !on { save() } } }
                 }
                 .padding(.horizontal, 4).padding(.bottom, 6)

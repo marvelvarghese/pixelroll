@@ -50,7 +50,13 @@ private struct MonaText: ViewModifier {
     func body(content: Content) -> some View { content.font(Font(Mona.font(min(size, most), weight, width) as CTFont)) }
 }
 extension View {
-    func mona(_ size: CGFloat, _ weight: CGFloat = 400, _ width: CGFloat = 100, most: CGFloat = 80) -> some View { modifier(MonaText(size, weight, width, most)) }
+    /** `most`: past this, words would be cut in two on the narrowest phone. */
+    func mona(_ size: CGFloat, _ weight: CGFloat = 400, _ width: CGFloat = 100, most: CGFloat = 38) -> some View { modifier(MonaText(size, weight, width, most)) }
+}
+
+extension Glass {
+    /** Glass with words on it, over photos: enough of the page in it for any photo behind. */
+    static var words: Glass { .regular.tint(.page.opacity(0.55)) }
 }
 
 /** One of the app's drawings, in the colour of the words beside it. */
@@ -178,15 +184,20 @@ struct Row<End: View>: View {
     let title: String
     var more: String?
     var tint = Color.petrol
+    /** What it stands at. Beside the title, or below it where the letters are large. */
+    var said: String?
     @ViewBuilder let end: End
+    @Environment(\.dynamicTypeSize) private var letters
     var body: some View {
         HStack(spacing: 13) {
             Icon(icon).foregroundStyle(tint)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).mona(16, 600)
                 if let more { Text(more).mona(14).foregroundStyle(Color.soft) }
+                if letters.isAccessibilitySize, let said { Text(said).mona(14).foregroundStyle(Color.soft) }
             }
             Spacer(minLength: 8)
+            if !letters.isAccessibilitySize, let said { Text(said).mona(14).foregroundStyle(Color.soft).multilineTextAlignment(.trailing) }
             end
         }
         .foregroundStyle(Color.ink)
@@ -200,9 +211,7 @@ extension Row where End == EmptyView { init(_ icon: Sign, _ title: String, _ mor
 extension Row where End == AnyView {
     /** One that leads to a page. */
     init(go icon: Sign, _ title: String, _ said: String? = nil, more: String? = nil) {
-        self.init(icon: icon, title: title, more: more) {
-            AnyView(HStack(spacing: 6) { if let said { Text(said).mona(14).foregroundStyle(Color.soft).multilineTextAlignment(.trailing) }; Icon(.go, 18).foregroundStyle(Color.soft) })
-        }
+        self.init(icon: icon, title: title, more: more, said: said) { AnyView(Icon(.go, 18).foregroundStyle(Color.soft)) }
     }
 }
 struct SwitchRow: View {

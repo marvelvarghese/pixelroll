@@ -77,7 +77,7 @@ let sizes = [(1600, 1200), (1200, 1600), (1600, 1067), (1600, 900), (1200, 1200)
 let cal = Calendar.current, now = Date()
 // Days from the newest back; on some of them several photos.
 var dates = [Date](), rand = Rand(s: 42)
-for y in [1, 2, 3, 5] { for k in 0 ..< 2 { dates.append(cal.date(byAdding: .hour, value: -k - 1, to: cal.date(byAdding: .year, value: -y, to: now)!)!) } }
+for y in [1, 2, 3, 5] { for k in 0 ..< 2 { dates.append(cal.startOfDay(for: cal.date(byAdding: .year, value: -y, to: now)!).addingTimeInterval(Double(10 + k) * 3600)) } }
 var back = 0.0
 while dates.count < many { let n = 1 + Int(rand.of(0, 5)); for k in 0 ..< n { dates.append(now.addingTimeInterval(-back * 86_400 - Double(k) * 1700 - 3000)) }; back += dates.count < 34 ? 1 + rand.of(0, 3).rounded() : rand.of(9, 60).rounded() }
 dates = Array(dates.prefix(many)).sorted()

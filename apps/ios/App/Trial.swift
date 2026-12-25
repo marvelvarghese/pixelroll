@@ -25,15 +25,27 @@ struct Flight: Net { func send(_ r: URLRequest, _ body: Data?) async throws -> (
 /** How evenly frames came, for the measurements. A simulator is not a phone: it says what is slow, not how slow it is. */
 @MainActor final class Frames: NSObject {
     static let shared = Frames()
+    /** How long after the app was started the first photo was on the wall, in milliseconds. */
+    private(set) static var first: Int?
+    static func photos() {
+        var k = kinfo_proc(), n = MemoryLayout<kinfo_proc>.stride, of = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        sysctl(&of, 4, &k, &n, nil, 0)
+        let t = k.kp_proc.p_starttime
+        first = Int((Date().timeIntervalSince1970 - Double(t.tv_sec) - Double(t.tv_usec) / 1e6) * 1000)
+        shared.since = CACurrentMediaTime()
+    }
+    private var since = 0.0
     private var link: CADisplayLink?, last = 0.0, late = 0, all = 0, worst = 0.0
     private let label = UILabel()
     func start() { link = CADisplayLink(target: self, selector: #selector(tick)); link?.add(to: .main, forMode: .common) }
     @objc private func tick(_ l: CADisplayLink) {
+        // What the start takes is said apart.
+        guard Frames.first != nil, l.timestamp - since > 2 else { return }
         if last > 0 { let d = l.timestamp - last; all += 1; if d > l.duration * 1.5 { late += 1 }; worst = max(worst, d) }
         last = l.timestamp
         if all % 60 == 0, let w = Root.shared?.view {
             if label.superview == nil { label.frame = CGRect(x: 0, y: 0, width: 1, height: 1); label.isAccessibilityElement = true; label.accessibilityIdentifier = "frames"; w.addSubview(label) }
-            label.accessibilityLabel = "\(late) late of \(all), worst \(Int(worst * 1000)) ms"
+            label.accessibilityLabel = "first photos after \(Frames.first ?? 0) ms; \(late) late of \(all), worst \(Int(worst * 1000)) ms"
         }
     }
 }

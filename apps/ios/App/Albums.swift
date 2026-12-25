@@ -43,7 +43,7 @@ struct Picture: View {
 struct Cut: View {
     let id: String?
     var side: CGFloat = 200
-    var body: some View { Color.clear.overlay { Picture(id: id, side: side) }.clipped() }
+    var body: some View { Color.clear.overlay { Picture(id: id, side: side).allowsHitTesting(false).accessibilityHidden(true) }.clipped().contentShape(.rect) }
 }
 
 struct Title<End: View>: View {
@@ -67,6 +67,7 @@ struct AlbumsPage: View {
     @State private var memory = [(year: Int, photos: [Photo])]()
     @State private var showsMemory = false
     @State private var tidying: Tidying?
+    @Environment(\.dynamicTypeSize) private var letters
 
     var body: some View {
         NavigationStack(path: $way) {
@@ -74,7 +75,7 @@ struct AlbumsPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Title(text: "Albums") { RoundButton(sign: .plus, label: "New album") { name = ""; naming = true } }
                     if let first = memory.first?.photos.first { onThisDay(first) }
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+                    LazyVGrid(columns: letters.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                         quick(.favourites, .heart); quick(.videos, .video); quick(.phone, .phone); quick(.archive, .archive)
                     }
                     .padding(.bottom, 20)

@@ -9,6 +9,7 @@ struct SearchPage: View {
     @State private var places = [Found]()
     @State private var years = [Int]()
     @State private var cameras = [Found]()
+    @Environment(\.dynamicTypeSize) private var letters
     private let m = Model.shared
 
     var body: some View {
@@ -18,9 +19,9 @@ struct SearchPage: View {
                 if words.isEmpty { suggestions } else if found.isEmpty { Nothing(icon: .find, line: "No photos found").frame(maxHeight: .infinity) } else {
                     WallBox(state: wall, photos: found.reversed()).ignoresSafeArea()
                     HStack {
-                        if wall.picking { WhichMenu(state: wall) } else { Text(Said.photos(found.count)).mona(17, 700, 112, most: 24).padding(.horizontal, 16).frame(minHeight: 44).glassEffect(.regular, in: .capsule).accessibilityIdentifier("found") }
+                        if wall.picking { WhichMenu(state: wall) } else { Text(Said.photos(found.count)).mona(17, 700, 112, most: 24).padding(.horizontal, 16).frame(minHeight: 44).glassEffect(.words, in: .capsule).accessibilityIdentifier("found") }
                         Spacer()
-                        if wall.picking { Button { wall.done() } label: { Text("Done").mona(16, 640, most: 22).padding(.horizontal, 16).frame(minHeight: 48) }.glassEffect(.regular.interactive(), in: .capsule) }
+                        if wall.picking { Button { wall.done() } label: { Text("Done").mona(16, 640, most: 22).padding(.horizontal, 16).frame(minHeight: 48) }.glassEffect(.words.interactive(), in: .capsule) }
                     }
                     .foregroundStyle(Color.ink).padding(.horizontal, 12)
                 }
@@ -47,7 +48,7 @@ struct SearchPage: View {
                         HStack(spacing: 10) {
                             ForEach(places) { p in
                                 Button { text = p.name } label: {
-                                    Cut(id: p.cover).frame(width: 112, height: 148).overlay(alignment: .bottom) { Text(p.name).mona(13, 650, most: 20).lineLimit(2).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 6).background(Color.plate, in: .rect(cornerRadius: 11)).padding(7) }.clipShape(.rect(cornerRadius: 18))
+                                    Cut(id: p.cover).frame(width: letters.isAccessibilitySize ? 176 : 112, height: letters.isAccessibilitySize ? 200 : 148).overlay(alignment: .bottom) { Text(p.name).mona(13, 650, most: 28).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 6).background(Color.plate, in: .rect(cornerRadius: 11)).padding(7) }.clipShape(.rect(cornerRadius: 18))
                                 }
                                 .buttonStyle(Press()).accessibilityIdentifier("place")
                             }

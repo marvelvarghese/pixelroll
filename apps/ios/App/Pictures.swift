@@ -89,20 +89,24 @@ import UIKit
             if !asked.ended { if whole { asked.ended = true }; give(i, whole) }
         }
         if let id = p.localId, let a = asset(id) {
-            let o = PHImageRequestOptions()
-            o.deliveryMode = step <= 160 ? .fastFormat : .opportunistic
-            o.resizeMode = exact ? .exact : .fast
-            o.isNetworkAccessAllowed = true
-            // The crop is done here: a tile then grows into its photo without another picture.
-            let ratio = CGFloat(max(p.width, p.height)) / CGFloat(min(p.width, p.height))
-            let long = square ? min(step * ratio, step * 3) : step
-            asked.phone = images.requestImage(for: a, targetSize: CGSize(width: long, height: long), contentMode: .aspectFit, options: o) { i, info in
-                let rough = info?[PHImageResultIsDegradedKey] as? Bool ?? false
-                let cloud = info?[PHImageResultIsInCloudKey] as? Bool ?? false
-                MainActor.assumeIsolated {
-                    if let i { took(i, !rough) } else if !rough { asked.ended = true; fail?(cloud || info?[PHImageErrorKey] != nil) }
+            // The smallest are taken as they lie there. A library that has none yet makes them.
+            func request(_ fast: Bool) {
+                let o = PHImageRequestOptions()
+                o.deliveryMode = fast ? .fastFormat : .opportunistic
+                o.resizeMode = exact ? .exact : .fast
+                o.isNetworkAccessAllowed = true
+                // The crop is done here: a tile then grows into its photo without another picture.
+                let ratio = CGFloat(max(p.width, p.height)) / CGFloat(min(p.width, p.height))
+                let long = square ? min(step * ratio, step * 3) : step
+                asked.phone = images.requestImage(for: a, targetSize: CGSize(width: long, height: long), contentMode: .aspectFit, options: o) { i, info in
+                    let rough = info?[PHImageResultIsDegradedKey] as? Bool ?? false
+                    let cloud = info?[PHImageResultIsInCloudKey] as? Bool ?? false
+                    MainActor.assumeIsolated {
+                        if let i { took(i, !rough) } else if fast, !asked.ended { request(false) } else if !rough { asked.ended = true; fail?(cloud || info?[PHImageErrorKey] != nil) }
+                    }
                 }
             }
+            request(step <= 160)
             return asked
         }
         guard let id = p.assetId else { return asked }

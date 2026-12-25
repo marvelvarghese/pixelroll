@@ -54,7 +54,7 @@ ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i pixelroll | while read
 say "what is on the pictures"
 swiftc -O scripts/look.swift -o build/look 2> /dev/null && build/look "$shots" > build/look.txt
 while read -r l; do echo "$l"; case "$l" in "▣ "*) n="${l#▣ }"; n="${n%%  *}";; *) [ -f "$shots/$n.txt" ] && sed 's/^/     /' "$shots/$n.txt" | grep -v 'scroll bar\|DimmingOverlay' | head -60; echo;; esac; done < build/look.txt
-cat "$shots"/audit.txt "$shots"/frames.txt 2> /dev/null
+for f in audit frames; do [ -f "$shots/$f.txt" ] && { say "$f"; cat "$shots/$f.txt"; echo; }; done
 [ -s "$shots/faults.log" ] && { say faults; cut -c1-300 "$shots/faults.log" | tail -30; }
 say "done, $code"
 exit $code

@@ -157,6 +157,8 @@ final class Viewer: UIView {
         for (n, r) in row.enumerated() { r.frame = CGRect(x: 6 + CGFloat(n) * 58, y: 0, width: 58, height: 48); cap.contentView.addSubview(r) }
         var d = UIButton.Configuration.glass()
         d.baseForegroundColor = .ink; d.cornerStyle = .capsule; d.titleAlignment = .center
+        // Words on a photo: enough of the page behind them for any photo.
+        d.background.backgroundColor = .page.withAlphaComponent(0.55)
         d.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 18, bottom: 4, trailing: 18)
         date = UIButton(configuration: d, primaryAction: UIAction { [weak self] _ in self?.showInfo(true) })
         date.accessibilityIdentifier = "viewer.date"

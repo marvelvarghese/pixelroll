@@ -412,7 +412,10 @@ final class Measures: Flow {
         measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric], options: o) { app.swipeDown(velocity: .fast); app.swipeUp(velocity: .fast) }
         for _ in 0 ..< 3 { app.pinch(withScale: 0.4, velocity: -2); app.pinch(withScale: 2.6, velocity: 2) }
         calm(1.5)
+        var said = ["the first time: " + any("frames").label]
+        // With a library that is in the database already.
+        for _ in 0 ..< 3 { app.terminate(); app.launchArguments = ["-frames"]; app.launch(); wait(photo, 20); wait(any("frames"), 10); said.append("again: " + any("frames").label) }
         let dir = ProcessInfo.processInfo.environment["SHOTS"] ?? "/tmp/shots"
-        try? any("frames").label.write(toFile: dir + "/frames.txt", atomically: true, encoding: .utf8)
+        try? said.joined(separator: "\n").write(toFile: dir + "/frames.txt", atomically: true, encoding: .utf8)
     }
 }

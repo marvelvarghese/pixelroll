@@ -67,6 +67,7 @@ final class TileView: UIView {
     }
     /** Its picture is another now. */
     func again() { guard let p = photo else { return }; side = 0; photo = nil; let was = picture.image; show(p, side: bounds.width, picked: picked); if picture.image == nil { picture.image = was } }
+    var drawn: Bool { picture.image != nil }
     func rest() { Model.shared.pictures.stop(asked); asked = nil; photo = nil; side = 0; picture.image = nil; layer.removeAllAnimations(); alpha = 1; transform = .identity; isHidden = false; pick(false, animated: false) }
 
     func pick(_ on: Bool, animated: Bool, after: Double = 0) {
@@ -329,6 +330,9 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     private func paint(again: Bool = false) {
         let y = scroll.contentOffset.y
         host.fill(layout, photos, y - 300, y + bounds.height + 300, wall: self, again: again)
+        #if DEBUG
+        if Frames.first == nil, host.tiles.values.contains(where: \.drawn) { Frames.photos() }
+        #endif
     }
     private func relay(keepEnd: Bool = false) {
         guard bounds.width > 0 else { return }
