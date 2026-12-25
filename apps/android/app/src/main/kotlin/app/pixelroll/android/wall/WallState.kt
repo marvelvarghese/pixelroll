@@ -30,7 +30,8 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
     private var wanted = size
     val furthest: Int get() = plans?.let { if (window.height > 0f) it.furthest(window.height) else it.count - 1 } ?: SIZES.lastIndex
     val roll = Roll(scope, calm)
-    var window = Size.Zero
+    /** Seen by whoever draws and lists what is in it: photos can be there before it has a size. */
+    var window by mutableStateOf(Size.Zero)
         private set
 
     var picking by mutableStateOf(false)
