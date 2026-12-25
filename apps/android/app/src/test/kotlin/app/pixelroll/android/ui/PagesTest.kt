@@ -385,4 +385,70 @@ class PagesTest {
             assertEquals(2, media.shots.size)
         }
     }
+
+    @Test fun `date, place and description are changed on the sheet, taken back, and refused where they are not theirs`() {
+        val sent = Collections.synchronizedList(mutableListOf<String>())
+        var refuses = false
+        var words = "null"
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.url.encodedPath
+                    val a = """{"id":"ast_1","libraryId":"lib_1","ownerId":"usr_1","kind":"image","mime":"image/jpeg","sizeBytes":7,"takenAt":"2026-12-24T10:00:00Z","replicaState":"ok","copies":{"verified":1,"wanted":1}}"""
+                    return MockResponse(body = when {
+                        path.endsWith("assets:update") -> {
+                            val b = request.body!!.utf8(); sent += b
+                            Regex("\"description\":(null|\"[^\"]*\")").find(b)?.let { words = it.groupValues[1] }
+                            if (refuses) """{"data":{"assets":[],"refused":["ast_1"]}}""" else """{"data":{"assets":[$a],"refused":[]}}"""
+                        }
+                        path.endsWith("/connections") -> """{"data":[]}"""
+                        path.endsWith("/places") -> if (request.url.queryParameter("country") == null) """{"data":[{"country":"NP","countryName":"Nepal","count":3}]}""" else """{"data":[{"country":"NP","countryName":"Nepal","city":"Kathmandu","count":3,"coverAssetId":"ast_7"}]}"""
+                        else -> """{"data":{"id":"x","details":{"localTime":"2026-12-24T15:45:10","timeZone":"+05:45","description":$words,"place":${if (path.endsWith("ast_7")) """{"lat":27.7,"lon":85.3}""" else "null"},"replicas":[]}}}"""
+                    })
+                }
+            }
+            server.start()
+            app.prefs.server = server.url("/").toString()
+            page.setContent { About(app, tileOf(shot), shot) { } }
+            fun sends(n: Int) = page.waitUntil(10_000) { page.waitForIdle(); sent.size == n }
+            // A window over a window over a small page: pressed as a screen reader does.
+
+            there("Add a description")
+            page.onNodeWithText("Add a description").performSemanticsAction(SemanticsActions.OnClick)
+            page.onNode(hasSetTextAction()).performTextInput("On the roof")
+            page.onNodeWithText("Done").performSemanticsAction(SemanticsActions.OnClick)
+            sends(1)
+            assertEquals("""{"description":"On the roof","assetIds":["ast_1"]}""", sent.last())
+            there("On the roof"); there("Saved")
+            page.onNodeWithText("Undo").performSemanticsAction(SemanticsActions.OnClick)
+            sends(2)
+            assertEquals("""{"description":null,"assetIds":["ast_1"]}""", sent.last())
+            there("Add a description")
+
+            page.onNodeWithText("Add a place").performSemanticsAction(SemanticsActions.OnClick)
+            there("Kathmandu")
+            page.onNode(hasSetTextAction()).performTextInput("somewhere")
+            page.onNode(hasSetTextAction()).performImeAction()
+            there("As in 27.7172, 85.3240")
+            assertEquals("not sent", 2, sent.size)
+            page.onNodeWithText("Kathmandu").performSemanticsAction(SemanticsActions.OnClick)
+            sends(3)
+            assertEquals("""{"place":{"lat":27.7,"lon":85.3},"assetIds":["ast_1"]}""", sent.last())
+
+            page.onNode(hasText("+05:45")).performSemanticsAction(SemanticsActions.OnClick)
+            there("Next")
+            page.onNodeWithText("Next").performSemanticsAction(SemanticsActions.OnClick)
+            there("Done")
+            page.onNodeWithText("Done").performSemanticsAction(SemanticsActions.OnClick)
+            page.waitForIdle()
+            assertEquals("the same day and time is no change", 3, sent.size)
+
+            refuses = true
+            page.onNodeWithText("Add a description").performSemanticsAction(SemanticsActions.OnClick)
+            page.onNode(hasSetTextAction()).performTextInput("x")
+            page.onNodeWithText("Done").performSemanticsAction(SemanticsActions.OnClick)
+            there("This photo is not yours to change.")
+            page.onAllNodes(hasText("Undo")).assertCountEquals(0)
+        }
+    }
 }

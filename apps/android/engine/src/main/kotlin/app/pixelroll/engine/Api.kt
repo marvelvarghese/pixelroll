@@ -5,15 +5,16 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,8 +24,8 @@ import kotlinx.serialization.serializer
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -204,6 +205,11 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     suspend fun favourite(org: String, ids: List<String>, on: Boolean): Did = update(org, ids) { put("favourite", on) }
     /** Out of the wall and still in the library, or back. */
     suspend fun archive(org: String, ids: List<String>, on: Boolean): Did = update(org, ids) { put("visibility", if (on) "archive" else "timeline") }
+    /** Date, place or description of one photo (Edits.kt), as it is afterwards; null when it is not theirs to change. */
+    suspend fun edit(org: String, id: String, what: JsonObject): Asset? {
+        val body = JsonObject(what + ("assetIds" to JsonArray(listOf(JsonPrimitive(id)))))
+        return send<Updated>("POST", "${at(org)}/photos/assets:update", body.toString().toRequestBody(JSON)).assets.firstOrNull()
+    }
     private suspend fun update(org: String, ids: List<String>, what: JsonObjectBuilder.() -> Unit) = many(ids) { some ->
         val body = buildJsonObject { put("assetIds", json.encodeToJsonElement(ListSerializer(serializer<String>()), some)); what() }
         send<Updated>("POST", "${at(org)}/photos/assets:update", body.toString().toRequestBody(JSON)).let { u -> Did(u.assets.map { it.id }, u.refused.size) }

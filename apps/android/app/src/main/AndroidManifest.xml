@@ -26,7 +26,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.PixelRoll">
 
-        <!-- stateNotNeeded: if the app dies under Android's question about deleting files, the page is started again and takes it back. Otherwise the question would stay, alone. What is saved is still restored. -->
+        <!-- stateNotNeeded: if the app dies under Android's question about deleting files, the page is started again and takes it back (on Android 11 when the app is opened next). Otherwise the question would stay, alone. What is saved is still restored. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

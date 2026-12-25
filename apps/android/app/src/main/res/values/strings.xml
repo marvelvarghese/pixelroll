@@ -70,6 +70,16 @@
 
     <!-- Details, stacks -->
     <string name="details">Details</string>
+    <string name="add_place">Add a place</string>
+    <string name="add_description">Add a description</string>
+    <string name="description">Description</string>
+    <string name="next">Next</string>
+    <string name="coordinates">Latitude, longitude</string>
+    <string name="coordinates_wrong">As in 27.7172, 85.3240</string>
+    <string name="no_place">No place</string>
+    <string name="your_places">Places in your library</string>
+    <string name="saved">Saved</string>
+    <string name="not_yours_one">This photo is not yours to change.</string>
     <string name="a_storage">A storage</string>
     <string name="copy_ok">Good</string>
     <string name="copy_pending">Being copied</string>

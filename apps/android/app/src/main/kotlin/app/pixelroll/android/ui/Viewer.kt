@@ -100,7 +100,7 @@ fun Viewer(app: App, from: String, key: String, back: () -> Unit) = CompositionL
             shown(n).let { x -> apart(x.key) { One(app, x, n == pager.currentPage, moving && x === t, { moving = false }) { large = it } } }
         }
         val stack by produceState(emptyList<Asset>(), t.assetId, changed) { value = withContext(Dispatchers.IO) { t.assetId?.takeIf { from != "trash" }?.let(app.db::stack).orEmpty() } }
-        val asset by produceState(remember(t) { null as Asset? }, t) { value = listed?.assets?.find { it.id == t.assetId } ?: withContext(Dispatchers.IO) { t.assetId?.let(app.db::asset) } }
+        val asset by produceState(remember(t) { null as Asset? }, t, changed, listed?.assets) { value = listed?.assets?.find { it.id == t.assetId } ?: withContext(Dispatchers.IO) { t.assetId?.let(app.db::asset) } }
         val here by produceState(false, t) { value = withContext(Dispatchers.IO) { t.assetId == null || app.db.localOf(t.assetId) != null } }
         var liked by remember(asset) { mutableStateOf(asset?.favourite == true) }
         val acts = actsOf(from, mayAdd = false)
@@ -109,11 +109,11 @@ fun Viewer(app: App, from: String, key: String, back: () -> Unit) = CompositionL
         val acting = rememberActing(app, listed, null) { if (leaves) back() }
         fun act(a: Act) { leaves = a !in listOf(Act.SHARE, Act.ALBUM, Act.UNSTACK, Act.LEAD); acting.start(a, listOf(t)) }
         var wrong by remember(t) { mutableStateOf(false) }
-        Top(t, back) {
+        Top(t, back, asset?.takenAt) {
             if (t.motion) IconButton({ moving = !moving }) { Sign(if (moving) Icons.Close else Icons.Moving, stringResource(if (moving) R.string.stop else R.string.play_live)) }
             IconButton({ about = true }) { Sign(Icons.About, stringResource(R.string.details)) }
         }
-        if (about) About(app, t, asset) { about = false }
+        if (about) About(app, t, asset, { listed?.now(it) }) { about = false }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).navigationBarsPadding()) {
             if (stack.size > 1) InStack(app, stack, t.key) { other = all[pager.currentPage].key to tileOf(it) }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -160,9 +160,9 @@ private fun InStack(app: App, all: List<Asset>, here: String, open: (Asset) -> U
 }
 
 @Composable
-private fun Top(t: Tile?, back: () -> Unit, end: @Composable () -> Unit = { }) = Row(Modifier.fillMaxWidth().background(Color(0x99000000)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Top(t: Tile?, back: () -> Unit, taken: String? = null, end: @Composable () -> Unit = { }) = Row(Modifier.fillMaxWidth().background(Color(0x99000000)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
     IconButton(back) { Sign(Icons.Back, stringResource(R.string.back)) }
-    if (t != null) Text(remember(t) { Instant.ofEpochMilli(t.takenAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)) }, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleMedium)
+    if (t != null) Text(remember(t, taken) { (taken?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: Instant.ofEpochMilli(t.takenAt)).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)) }, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleMedium)
     end()
 }
 
