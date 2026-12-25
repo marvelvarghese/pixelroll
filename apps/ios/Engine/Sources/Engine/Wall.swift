@@ -12,6 +12,8 @@ public struct WallPlan: Equatable, Sendable {
     /** Free room above the first row and below the last. */
     public var top: CGFloat = 0
     public var bottom: CGFloat = 0
+    /** The width of one of the screen's dots. Edges are put on them, so that every line between photos is as thin as the next; 0 leaves them where they fall. */
+    public var dot: CGFloat = 0
     public init(width: CGFloat, screen: CGFloat) { self.width = width; self.screen = screen }
 }
 
@@ -40,13 +42,14 @@ public final class WallLayout: @unchecked Sendable {
     private let lowest: [CGFloat]
     private let highest: [CGFloat]
 
-    public static func gap(_ columns: Int) -> CGFloat { columns >= 7 ? 2 : 4 }
+    /** A line as thin as in the phone's own Photos. */
+    public static let line: CGFloat = 1
     /** Days at the large sizes, months at five across, years at nine. */
     public static func key(_ d: Day, _ columns: Int) -> Day { columns > 6 ? Day(d.year, 0, 0) : columns > 4 ? Day(d.year, d.month, 0) : d }
 
     public init(_ photos: [Photo], columns c: Int, plan: WallPlan) {
         columns = c
-        gap = WallLayout.gap(c)
+        gap = WallLayout.line
         tile = (plan.width - gap * CGFloat(c - 1)) / CGFloat(c)
         var frames = [CGRect]()
         frames.reserveCapacity(photos.count)
@@ -74,7 +77,7 @@ public final class WallLayout: @unchecked Sendable {
                 for i in range {
                     let h = min(520, (plan.width * CGFloat(photos[i].height) / CGFloat(photos[i].width)).rounded())
                     frames.append(CGRect(x: 0, y: y, width: plan.width, height: h))
-                    y += h + 4
+                    y += h + gap
                 }
                 continue
             }
@@ -88,7 +91,14 @@ public final class WallLayout: @unchecked Sendable {
                     if !placed.full { placed = WallLayout.place(photos, range, c, big, (c - range.count % c) % c) }
                 } else { placed = WallLayout.place(photos, range, c, big, (c - range.count % c) % c) }
             } else { placed = WallLayout.place(photos, range, c, big, 0) }
+            func on(_ v: CGFloat) -> CGFloat { (v / plan.dot).rounded() * plan.dot }
             for (row, col, n) in placed.spots {
+                if plan.dot > 0 {
+                    // From edge to edge and not by width: what is rounded goes into the photo, never into the line.
+                    let x0 = on(CGFloat(col) * step), x1 = on(CGFloat(col + n) * step) - gap, y0 = on(y + CGFloat(row) * step), y1 = on(y + CGFloat(row + n) * step) - gap
+                    frames.append(CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0))
+                    continue
+                }
                 let s = CGFloat(n) * tile + CGFloat(n - 1) * gap
                 frames.append(CGRect(x: CGFloat(col) * step, y: y + CGFloat(row) * step, width: s, height: s))
             }

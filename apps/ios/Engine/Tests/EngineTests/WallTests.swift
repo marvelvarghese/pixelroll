@@ -11,12 +11,41 @@ final class WallTests: XCTestCase {
 
     func testColumnsAndGaps() {
         let photos = (0 ..< 100).map { photo($0) }
-        for (c, gap) in [(3, 4.0), (5, 4.0), (9, 2.0)] {
+        for (c, gap) in [(3, 1.0), (5, 1.0), (9, 1.0)] {
             let l = WallLayout(photos, columns: c, plan: plan())
             XCTAssertEqual(l.gap, gap)
             XCTAssertEqual(l.tile * CGFloat(c) + gap * CGFloat(c - 1), 390, accuracy: 0.001)
             XCTAssertTrue(l.frames.allSatisfy { $0.minX >= 0 && $0.maxX <= 390.001 && $0.width == l.tile })
         }
+    }
+
+    /** On a screen with three dots to a point every line is three dots wide, and the last photo ends where the screen does. */
+    func testLinesAreEven() {
+        for width in [375.0, 390, 402, 440] {
+            for c in [3, 5, 9] {
+                var p = WallPlan(width: width, screen: 844); p.dot = 1.0 / 3; p.top = 61
+                let l = WallLayout((0 ..< 90).map { photo($0) }, columns: c, plan: p)
+                for i in 1 ..< 90 where l.frames[i].minY == l.frames[i - 1].minY { XCTAssertEqual(l.frames[i].minX - l.frames[i - 1].maxX, 1, accuracy: 0.001) }
+                for i in c ..< 90 { XCTAssertEqual(l.frames[i].minY - l.frames[i - c].maxY, 1, accuracy: 0.001) }
+                XCTAssertEqual(l.frames.last!.maxX, width, accuracy: 0.001)
+                XCTAssertTrue(l.frames.allSatisfy { abs($0.width - l.tile) <= 0.34 && abs(($0.minX * 3).rounded() - $0.minX * 3) < 0.001 })
+            }
+        }
+    }
+
+    func testYearsAndMonths() {
+        let photos = (0 ..< 800).map { photo($0, fav: $0 == 40) }
+        let years = Stretch.of(photos, .years, covers: 1), months = Stretch.of(photos, .months, covers: 3)
+        XCTAssertEqual(years.map(\.key), [Day(1970, 0, 0), Day(1971, 0, 0), Day(1972, 0, 0)])
+        XCTAssertEqual(years.map(\.count), [365, 365, 70])
+        XCTAssertEqual(years[0].covers.map(\.id), ["p40"], "what somebody loves stands for its year")
+        XCTAssertEqual(months.count, 27)
+        XCTAssertEqual(months.map(\.count).reduce(0, +), 800)
+        XCTAssertEqual(months[0].key, Day(1970, 1, 0))
+        XCTAssertTrue(months.allSatisfy { m in m.covers.count == 3 && Set(m.covers.map(\.id)).count == 3 && m.covers.allSatisfy { $0.day.month == m.key.month } })
+        XCTAssertEqual(Stretch.of(photos.reversed(), .years, covers: 1).map(\.key.year), [1972, 1971, 1970])
+        XCTAssertEqual(Stretch.of([photo(1)], .months, covers: 3).first?.covers.count, 1)
+        XCTAssertTrue(Stretch.of([], .years, covers: 1).isEmpty)
     }
 
     /** The empty places are at the old end, so the newest row is full. */

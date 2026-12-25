@@ -37,8 +37,11 @@ final class TileView: UIView {
         tick.isHidden = true
         addSubview(tick)
         isAccessibilityElement = true
+        accessibilityIdentifier = "photo"
     }
     required init?(coder: NSCoder) { fatalError() }
+    /** Only made for whoever asks: it takes longer than all the rest of a tile. */
+    override var accessibilityLabel: String? { get { photo.map { Said.aloud($0) } } set {} }
 
     func show(_ p: Photo, side s: CGFloat, picked on: Bool, animated: Bool = false) {
         let same = photo?.id == p.id
@@ -62,8 +65,6 @@ final class TileView: UIView {
         if photo != p {
             photo = p
             length.text = p.video ? Said.length(p.duration) : nil
-            accessibilityLabel = Said.aloud(p)
-            accessibilityIdentifier = "photo"
         }
         pick(on, animated: animated)
         setNeedsLayout()
@@ -165,7 +166,7 @@ final class TileHost: UIView {
     fileprivate(set) var tiles = [String: TileView]()
     fileprivate(set) var heads = [Day: HeadView]()
     private var spare: TileSpare
-    private var shown: (Range<Int>, Range<Int>, ObjectIdentifier)?
+    private var shown: (Range<Int>, Range<Int>, WallLayout)?
     /** The fingers are the wall's: a tile that goes away under one would take the movement with it. */
     override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? { nil }
     /** Read aloud in the order they are seen in, whichever was put here first. */
@@ -179,14 +180,18 @@ final class TileHost: UIView {
     /** Nothing is done where the same photos are to be seen as before. */
     func fill(_ L: WallLayout, _ photos: [Photo], _ a: CGFloat, _ b: CGFloat, wall: WallView, again: Bool = false) {
         let see = L.visible(a, b), names = L.headsVisible(a, b)
-        if !again, let s = shown, s.0 == see, s.1 == names, s.2 == ObjectIdentifier(L) { return }
-        shown = (see, names, ObjectIdentifier(L))
+        if !again, let s = shown, s.0 == see, s.1 == names, s.2 === L { return }
+        // Those that were there already, in this very layout, have nothing to do.
+        let stays = !again && shown?.2 === L
+        shown = (see, names, L)
+        Model.shared.pictures.prepare(see.compactMap { tiles[photos[$0].id] == nil ? photos[$0].localId : nil })
         var left = tiles
         for i in see { left[photos[i].id] = nil }
         for (id, t) in left { tiles[id] = nil; spare.put(t) }
         UIView.performWithoutAnimation {
             for i in see {
                 let p = photos[i], f = L.frames[i]
+                if stays, let had = tiles[p.id], had.frame == f { continue }
                 let t: TileView
                 if let had = tiles[p.id] { t = had } else { t = spare.take(); tiles[p.id] = t; insertSubview(t, at: 0); t.act = { [weak wall] t, a in wall?.act(t, a) ?? false } }
                 if t.frame != f { t.frame = f }
@@ -260,6 +265,10 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     /** The photos it shows are others now. */
     var onShow: () -> Void = {}
     var onLook: ((Photo, TileView?) -> Peek?)?
+    /** Whether it is away from the end where it starts. */
+    var onAway: ((Bool) -> Void)?
+    /** A finger moves it, or it still runs from one. */
+    var runs: Bool { scroll.isTracking || scroll.isDragging || scroll.isDecelerating || years.running }
 
     var columns: Int { sizes[size] }
     var layout: WallLayout { lay(size) }
@@ -298,7 +307,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
 
     private func plan(_ columns: Int) -> WallPlan {
         var p = WallPlan(width: bounds.width, screen: bounds.height)
-        p.sections = sections; p.newestLast = newestLast; p.bigFavourites = bigFavourites
+        p.sections = sections; p.newestLast = newestLast; p.bigFavourites = bigFavourites; p.dot = 1 / max(1, traitCollection.displayScale)
         // A wall that is higher than the screen goes on under the buttons; one that is lower starts below them.
         let rows = CGFloat((photos.count + columns - 1) / columns) * bounds.width / CGFloat(columns)
         p.top = header != nil ? headerHeight + 4 : newestLast && !sections && rows > bounds.height ? 0 : room.top
@@ -332,11 +341,27 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     }
     private func paint(again: Bool = false) {
         let y = scroll.contentOffset.y
-        host.fill(layout, photos, y - 300, y + bounds.height + 300, wall: self, again: again)
+        host.fill(layout, photos, y - ahead, y + bounds.height + ahead, wall: self, again: again)
+        soon(y)
         #if DEBUG
         if !photos.isEmpty { Frames.mark("wall") }
         if Frames.first == nil, host.tiles.values.contains(where: \.drawn) { Frames.photos() }
         #endif
+    }
+    /** Tiles are there before they come into sight; the smallest are too many for a whole screen of it. */
+    private var ahead: CGFloat { columns >= 7 ? 300 : max(300, bounds.height * 0.8) }
+    /** The phone gets the pictures of two more screens ready, and lets go of those that are far away. */
+    private var made: (Range<Int>, WallLayout, CGFloat)?
+    private func soon(_ y: CGFloat) {
+        let L = layout, H = bounds.height
+        if let m = made, m.1 === L, abs(m.2 - y) < H / 3 { return }
+        let want = L.visible(y - 2 * H, y + 3 * H), known = made.map { $0.1 === L } ?? false, had = known ? made!.0 : 0 ..< 0
+        if !known { Model.shared.pictures.letGo() }
+        made = (want, L, y)
+        let same = want.clamped(to: had)
+        let come = same.isEmpty ? [want] : [want.lowerBound ..< same.lowerBound, same.upperBound ..< want.upperBound]
+        let go = same.isEmpty ? [had] : [had.lowerBound ..< same.lowerBound, same.upperBound ..< had.upperBound]
+        Model.shared.pictures.soon(come.flatMap { photos[$0] }, away: go.flatMap { photos[$0] }, side: (L.columns == 1 ? bounds.width : L.tile) * traitCollection.displayScale)
     }
     private func relay(keepEnd: Bool = false) {
         guard bounds.width > 0 else { return }
@@ -363,8 +388,15 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     }
     func toStart(animated: Bool = false) { scroll.setContentOffset(CGPoint(x: 0, y: newestLast && header == nil ? most : 0), animated: animated) }
 
+    /** What was last given, in the order it came in, and what came while the wall was moving. */
+    private var given: [Photo] = [], waiting: [Photo]?
     /** New photos. Where some come, go or change size, the others make room in one movement. */
     func show(_ all: [Photo], animated: Bool = true) {
+        if all == given { waiting = nil; return }
+        // It is not stopped under somebody's finger: what is new waits until it rests.
+        if runs, !photos.isEmpty { waiting = all; return }
+        waiting = nil
+        given = all
         let now = newestLast ? all : all.reversed()
         if now == photos { return }
         defer { onShow() }
@@ -433,20 +465,44 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         if y < room.top + 8 || y + f.height > bounds.height - room.bottom - 8 { scroll.setContentOffset(CGPoint(x: 0, y: clamp(f.midY - bounds.midY, 0, most)), animated: false); paint() }
     }
     func tile(_ id: String) -> TileView? { host.tiles[id] }
-
-    func scrollViewWillBeginDragging(_ s: UIScrollView) { Model.shared.pictures.touched = true }
-    func scrollViewDidEndDragging(_ s: UIScrollView, willDecelerate: Bool) { Model.shared.pictures.touched = false }
-    func scrollViewDidScroll(_ s: UIScrollView) {
+    /** To the beginning of a month, as the wall shows it. */
+    func go(to d: Day) {
+        guard bounds.height > 0, let i = photos.firstIndex(where: { $0.day.year == d.year && $0.day.month == d.month }) else { return }
+        let L = layout, y = L.heads.first { $0.photos.contains(i) }?.y ?? L.frames[i].minY
+        scroll.setContentOffset(CGPoint(x: 0, y: clamp(y - room.top - 6, 0, most)), animated: false)
         paint()
         seen()
-        if s.isTracking || s.isDecelerating { years.show() }
     }
+
+    func scrollViewWillBeginDragging(_ s: UIScrollView) { Model.shared.pictures.touched = true }
+    func scrollViewDidEndDragging(_ s: UIScrollView, willDecelerate more: Bool) { Model.shared.pictures.touched = false; if !more { DispatchQueue.main.async { self.rests() } } }
+    func scrollViewDidEndDecelerating(_ s: UIScrollView) { rests() }
+    func scrollViewDidEndScrollingAnimation(_ s: UIScrollView) { rests() }
+    func scrollViewDidScroll(_ s: UIScrollView) {
+        Calm.stir()
+        paint()
+        seen()
+        if s.isTracking || s.isDecelerating {
+            years.show()
+            if fromStart > 120, !picking { onAway?(true) }
+        }
+    }
+    private var fromStart: CGFloat { newestLast && header == nil ? most - scroll.contentOffset.y : scroll.contentOffset.y }
+    fileprivate func rests() {
+        guard !runs else { return }
+        seen()
+        if fromStart < 8 { onAway?(false) }
+        if let w = waiting { waiting = nil; show(w) }
+    }
+    private var said = 0.0
     private func seen() {
         guard !photos.isEmpty, bounds.height > 0 else { years.hide(); onSee(nil, columns); return }
         let y = scroll.contentOffset.y, at = sections ? y + room.top : newestLast && header == nil ? y + bounds.midY : y + room.top + 40
         let L = layout, i = L.visible(at, .infinity).first ?? photos.count - 1
         let p = sections ? L.head(at: at).map { photos[max($0.photos.lowerBound, min(i, $0.photos.upperBound - 1))] } ?? photos[i] : photos[i]
-        onSee(p, columns)
+        // The words above need no more than a few changes a second.
+        let now = CACurrentMediaTime()
+        if !runs || now - said > 0.12 { said = now; onSee(p, columns) }
         years.place(share: most > 0 ? y / most : 0, on: showsYears && most > bounds.height && !picking, day: p.day)
     }
     /** The years' handle: a share of the whole wall. */
@@ -512,7 +568,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     }
     private func mark() {
         for (id, t) in host.tiles { t.pick(chosen.contains(id), animated: true) }
-        for h in layout.heads[layout.headsVisible(scroll.contentOffset.y - 300, scroll.contentOffset.y + bounds.height + 300)] { host.heads[h.key]?.show(h, photos, columns: columns, picking: picking, all: picking && h.photos.allSatisfy { chosen.contains(photos[$0].id) }) }
+        for h in layout.heads[layout.headsVisible(scroll.contentOffset.y - ahead, scroll.contentOffset.y + bounds.height + ahead)] { host.heads[h.key]?.show(h, photos, columns: columns, picking: picking, all: picking && h.photos.allSatisfy { chosen.contains(photos[$0].id) }) }
         onChoice()
     }
 
@@ -680,7 +736,8 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
 final class YearsHandle: UIView {
     fileprivate weak var wall: WallView?
     private let knob = UIView(), plate = UILabel()
-    private var share: CGFloat = 0, on = false, running = false, month: Day?, timer: Timer?, from: CGFloat = 0
+    private var share: CGFloat = 0, on = false, month: Day?, timer: Timer?, from: CGFloat = 0
+    fileprivate private(set) var running = false
     /** Seconds. Somebody who has to find it by ear gets longer. */
     static var stays: Double {
         #if DEBUG
@@ -730,6 +787,8 @@ final class YearsHandle: UIView {
     }
     fileprivate func show() {
         guard on else { return hide() }
+        // It is asked on every frame, and does something the first time.
+        if let t = timer, t.isValid, alpha == 1, !running { t.fireDate = Date(timeIntervalSinceNow: YearsHandle.stays); return }
         if alpha == 0 { transform = CGAffineTransform(translationX: 46, y: 0) }
         UIView.animate(withDuration: 0.25, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.alpha = 1; self.transform = .identity }
         timer?.invalidate()
@@ -741,7 +800,7 @@ final class YearsHandle: UIView {
         switch g.state {
         case .began: running = true; from = share; Haptic.ready(); UIView.animate(withDuration: 0.2) { self.plate.alpha = 1 }
         case .changed: w.jump(to: from + g.translation(in: w).y / (w.bounds.height - w.room.top - 14 - w.room.bottom - 60))
-        default: running = false; UIView.animate(withDuration: 0.2) { self.plate.alpha = 0 }; show()
+        default: running = false; UIView.animate(withDuration: 0.2) { self.plate.alpha = 0 }; show(); w.rests()
         }
     }
 }

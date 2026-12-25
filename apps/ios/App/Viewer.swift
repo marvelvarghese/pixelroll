@@ -8,13 +8,16 @@ import UIKit
 /** One page of the viewer: a photo that can be cropped to its tile. */
 final class PageView: UIView {
     let photo: Photo
+    /** Its place among the others. */
+    var n = 0
     let picture = UIImageView()
     private(set) var zoom: Zoom
     private var asked: Pictures.Asked?
     private var had: CGFloat = 0
     /** The best there is of it could not be had. */
     private(set) var missing = false
-    var playing: AVPlayerLayer?
+    private(set) var reel: Reel?
+    private var asking = false
     var live: PHLivePhotoView?
 
     init(_ p: Photo, screen: CGSize, scale: CGFloat) {
@@ -38,7 +41,7 @@ final class PageView: UIView {
     func crop(_ x: CGFloat, _ y: CGFloat) {
         bounds.size = CGSize(width: max(1, zoom.fit.width - 2 * x), height: max(1, zoom.fit.height - 2 * y))
         picture.frame = CGRect(x: -x, y: -y, width: zoom.fit.width, height: zoom.fit.height)
-        playing?.frame = picture.frame
+        reel?.screen.frame = picture.frame
         live?.frame = picture.frame
     }
     /** The best copy there is shows at once; a sharper one takes its place without a jump. */
@@ -53,7 +56,27 @@ final class PageView: UIView {
             if i.size.width * i.scale >= (self.picture.image.map { $0.size.width * $0.scale } ?? 0) { self.picture.image = i }
         }, fail: { [weak self] _ in self?.missing = true })
     }
-    func rest() { Model.shared.pictures.stop(asked); playing?.player?.pause(); playing?.removeFromSuperlayer(); playing = nil; live?.removeFromSuperview(); live = nil }
+    /** Its video, there before it is played. `near`: not over a network. */
+    func film(near: Bool, then: ((Reel?) -> Void)? = nil) {
+        guard photo.video else { return }
+        if let reel { then?(reel); return }
+        if near, asking { return }
+        asking = true
+        Model.shared.pictures.player(photo, near: near) { [weak self] item in
+            guard let self else { return }
+            asking = false
+            if gone { return }
+            if reel == nil, let item {
+                let r = Reel(item, length: photo.duration)
+                r.screen.frame = picture.frame
+                addSubview(r.screen)
+                reel = r
+            }
+            then?(reel)
+        }
+    }
+    private var gone = false
+    func rest() { gone = true; Model.shared.pictures.stop(asked); reel?.end(); reel = nil; live?.removeFromSuperview(); live = nil }
 }
 
 /** Shows what is behind it to a finger that touches nothing of it. */
@@ -72,7 +95,8 @@ final class Viewer: UIView {
     /** How much of the screen the photo keeps while its details are there. */
     private var up: CGFloat { bounds.height * 0.355 }
 
-    private let back = UIView(), stage = UIView(), chrome = Clear(), info = UIView(), play = UIButton(), badge = UILabel(), line = UIView(), done = UIView(), note = UILabel()
+    private let back = UIView(), stage = UIView(), chrome = Clear(), info = UIView(), badge = UILabel(), note = UILabel()
+    private let reel = ReelBar()
     private let strip = Strip()
     private var heart = UIButton(), date = UIButton()
     private var bars = [UIView]()
@@ -115,7 +139,7 @@ final class Viewer: UIView {
             while let w = v, w !== self { if w is UIControl { return false }; v = w.superview }
             return true
         }
-        fingers.down = { [weak self] _ in guard let self, v[K.s] > 1.02 else { return }; b.hold([K.x, K.y, K.s]) }
+        fingers.down = { [weak self] _ in self?.rest?.invalidate(); guard let self, v[K.s] > 1.02 else { return }; b.hold([K.x, K.y, K.s]) }
         fingers.tap = { [weak self] in self?.tapped($0) }
         fingers.drag = { [weak self] in self?.dragged($0, $1, $2) }
         fingers.pinch = { [weak self] in self?.pinch($0) }
@@ -168,20 +192,13 @@ final class Viewer: UIView {
         for v in bars { chrome.addSubview(v) }
         strip.pick = { [weak self] n in _ = self?.go(n, strip: true) }
         chrome.addSubview(strip)
-        var p = UIButton.Configuration.filled()
-        p.image = .solid(.play, 34); p.baseBackgroundColor = .dark; p.baseForegroundColor = .white; p.cornerStyle = .capsule
-        play.configuration = p
-        play.accessibilityLabel = "Play"
-        play.accessibilityIdentifier = "viewer.play"
-        play.addAction(UIAction { [weak self] _ in self?.start(loud: true) }, for: .touchUpInside)
-        addSubview(play)
+        chrome.addSubview(reel)
+        reel.play.addAction(UIAction { [weak self] _ in self?.press() }, for: .touchUpInside)
+        reel.sound.addAction(UIAction { [weak self] _ in self?.hush() }, for: .touchUpInside)
+        reel.track.drag = { [weak self] s, ended in self?.scrub(s, ended) }
         for l in [badge, note] { l.backgroundColor = .dark; l.textColor = .white; l.textAlignment = .center; l.clipsToBounds = true; l.alpha = 0; l.font = Mona.scaled(15, 680, most: 22); addSubview(l) }
         note.numberOfLines = 0
         note.accessibilityIdentifier = "viewer.note"
-        line.backgroundColor = UIColor(white: 1, alpha: 0.35); line.layer.cornerRadius = 2.5; line.clipsToBounds = true; line.alpha = 0
-        done.backgroundColor = .white
-        line.addSubview(done)
-        addSubview(line)
     }
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -195,8 +212,7 @@ final class Viewer: UIView {
         bars[4].frame = CGRect(x: (W - 186) / 2, y: low, width: 186, height: 48)
         bars[5].frame = CGRect(x: W - 64, y: low, width: 48, height: 48)
         strip.frame = CGRect(x: 0, y: low - 62, width: W, height: 44)
-        play.frame = CGRect(x: W / 2 - 39, y: H / 2 - 39, width: 78, height: 78)
-        line.frame = CGRect(x: 24, y: H - max(40, safeAreaInsets.bottom + 8), width: W - 48, height: 5)
+        reel.frame = CGRect(x: 16, y: low - 62 - 54, width: W - 32, height: 46)
         badge.center = CGPoint(x: W / 2, y: top + 80)
         info.bounds = CGRect(x: 0, y: 0, width: W, height: H - up)
         if isOpen { draw(v) }
@@ -217,7 +233,7 @@ final class Viewer: UIView {
     private func slots() {
         let want = Set([at - 1, at, at + 1].filter { photos.indices.contains($0) }.map { photos[$0].id })
         for (id, p) in pages where !want.contains(id) { p.rest(); p.removeFromSuperview(); pages[id] = nil }
-        for n in [at - 1, at + 1, at] { if let p = page(n) { stage.bringSubviewToFront(p) } }
+        for n in [at - 1, at + 1, at] { if let p = page(n) { p.n = n; stage.bringSubviewToFront(p) } }
     }
     private func draw(_ v: [Double]) {
         guard isOpen, let p = now else { return }
@@ -232,7 +248,7 @@ final class Viewer: UIView {
         let k = CGFloat(v[K.s]) * small(p.zoom)
         p.transform = CGAffineTransform(scaleX: k, y: k)
         for (id, o) in pages where id != p.photo.id {
-            guard let n = photos.firstIndex(where: { $0.id == id }) else { continue }
+            let n = o.n
             o.isHidden = abs(v[K.t]) < 1
             o.center = CGPoint(x: mid.x + CGFloat(v[K.t]) + CGFloat(n - at) * (W + Viewer.gap), y: mid.y + lift)
             let s = small(o.zoom)
@@ -243,9 +259,6 @@ final class Viewer: UIView {
         chrome.isUserInteractionEnabled = !bare && v[K.h] > 0.5
         info.center = CGPoint(x: W / 2, y: up + info.bounds.height / 2 + (1 - i) * (H - up + 40))
         info.isHidden = i <= 0.01
-        let stopped = p.photo.video && p.playing == nil
-        play.alpha = stopped ? clamp(1 - abs(CGFloat(v[K.t])) / 90, 0, 1) * CGFloat(clamp(v[K.h], 0, 1)) * (1 - clamp(i, 0, 1)) : 0
-        play.isUserInteractionEnabled = play.alpha > 0.5
         strip.place(CGFloat(v[K.f]))
     }
     private func say() {
@@ -258,6 +271,19 @@ final class Viewer: UIView {
         heart.configuration?.baseForegroundColor = p.favourite ? .petrol : .ink
         heart.accessibilityLabel = p.favourite ? "Take out of favourites" : "Favourite"
         (bars[4] as? UIVisualEffectView)?.contentView.subviews.last?.isHidden = p.video
+        if v[K.i] > 0.01 { tell() }
+        if reel.isUserInteractionEnabled != p.video {
+            reel.isUserInteractionEnabled = p.video; reel.accessibilityElementsHidden = !p.video
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.reel.alpha = p.video ? 1 : 0 }
+        }
+        film()
+        setNeedsLayout()
+    }
+    /** The details are written when somebody asks for them, or rests on a photo: not while pages turn. */
+    private var told: Photo?
+    private func tell() {
+        guard isOpen, let p = photo, told != p || details == nil else { return }
+        told = p
         let page = DetailsPage(photo: p) { [weak self] in self?.showInfo(false) }
         if let d = details { d.rootView = page } else {
             let d = UIHostingController(rootView: page)
@@ -267,7 +293,6 @@ final class Viewer: UIView {
             details = d
         }
         details?.view.frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height - up)
-        setNeedsLayout()
     }
 
     // Open and close
@@ -307,9 +332,12 @@ final class Viewer: UIView {
         return w.convert(r, to: self)
     }
     private func arrived() {
+        rest?.invalidate()
+        rest = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.settled() } }
         UIAccessibility.post(notification: .screenChanged, argument: now)
-        if photo?.video == true, Model.shared.settings.playVideos { start(loud: false) }
+        auto()
     }
+    private var rest: Timer?
     func close(speed s: CGPoint = .zero) {
         guard isOpen else { return }
         stop()
@@ -317,6 +345,7 @@ final class Viewer: UIView {
         isUserInteractionEnabled = false
         let end = { [weak self] in
             guard let self else { return }
+            if Viewer.loud { Reel.sound(false) }
             isOpen = false; isUserInteractionEnabled = true; alpha = 1
             wall?.hide(nil)
             for q in pages.values { q.rest(); q.removeFromSuperview() }
@@ -342,6 +371,7 @@ final class Viewer: UIView {
         if left.isEmpty { photos = []; close(); return }
         if let n = left.firstIndex(where: { $0.id == p.id }) {
             photos = left; at = n
+            slots()
             if left != had { strip.show(left, n); b.set([K.f: Double(n)]); say() }
         } else {
             // The one that was there is gone: the next one comes.
@@ -364,12 +394,11 @@ final class Viewer: UIView {
         let d = n - at
         at = n
         slots()
-        if let p = photo { wall?.hide(p.id); wall?.reveal(p.id) }
         say()
         strip.mark(n)
         b.hold([K.t, K.x, K.y, K.s])
         b.set([K.x: 0, K.y: 0, K.s: 1, K.t: by ? 0 : v[K.t] + Double(CGFloat(d) * (bounds.width + Viewer.gap))])
-        if by { Haptic.strip.play(); b.set([K.f: Double(n)]); arrivedLater() } else { b.to([K.t: 0, K.f: Double(n)], .pages, speed: [K.t: Double(speed)]) { [weak self] there in if there { self?.arrived() } } }
+        if by { Haptic.strip.play(); b.set([K.f: Double(n)]); arrivedLater() } else { b.to([K.t: 0, K.f: Double(n)], .pages, speed: [K.t: Double(speed)]) { [weak self] there in if there { self?.arrived() } }; soonPlays() }
         return true
     }
     private var later: Timer?
@@ -385,7 +414,7 @@ final class Viewer: UIView {
     private func tapped(_ p: CGPoint) {
         if v[K.i] > 0.5 { if p.y < up { showInfo(false) }; return }
         // The strip knows what to do with this itself.
-        if !bare, strip.frame.contains(p) { return }
+        if !bare, strip.frame.contains(p) || (photo?.video == true && reel.frame.contains(p)) { return }
         let t = CACurrentMediaTime()
         if let l = lastTap, t - l.1 < 0.3, hypot(p.x - l.0.x, p.y - l.0.y) < 40 {
             single?.invalidate(); lastTap = nil
@@ -396,7 +425,6 @@ final class Viewer: UIView {
         single?.invalidate()
         single = Timer.scheduledTimer(withTimeInterval: 0.26, repeats: false) { [weak self] _ in MainActor.assumeIsolated {
             guard let self, self.isOpen else { return }
-            if self.now?.playing != nil { self.stop(); self.setBare(false); return }
             self.setBare(!self.bare)
             self.wasBare = self.bare
         } }
@@ -446,9 +474,10 @@ final class Viewer: UIView {
     /** Also for a pinch that began on the wall and goes on here. */
     func pinch(_ p: CGPoint) -> Fingers.Pinch? {
         guard v[K.i] < 0.4, let z = now?.zoom else { return nil }
-        stop()
         let s0 = v[K.s], x0 = v[K.x], y0 = v[K.y], f0 = fromMiddle(p)
         b.hold([K.s, K.x, K.y, K.t])
+        // Made smaller it goes back to the wall, which is where the photo is by then.
+        if let p = photo { wall?.reveal(p.id); wall?.hide(p.id) }
         if v[K.c] > 0 || v[K.b] < 1 { b.to([K.c: 0, K.b: 1, K.h: 1], .zoom) }
         var last = s0
         setBare(true)
@@ -497,7 +526,7 @@ final class Viewer: UIView {
         if v[K.i] > 0.02 || (axis == .y && d.y < 0) {
             if axis == .x { return nil }
             let i0 = v[K.i]
-            stop()
+            tell()
             return Fingers.Drag(move: { [self] _, dy, _ in
                 var i = i0 - Double(dy) / 420
                 if i > 1 { i = 1 + rubber((i - 1) * 420, H) / 420 * 0.5 }
@@ -512,17 +541,20 @@ final class Viewer: UIView {
                 b.set([K.t: t])
             }, end: { [self] vx, _, cancelled in
                 let far = CGFloat(v[K.t])
-                let by = cancelled ? 0 : far < -W / 2 || vx < -500 ? 1 : far > W / 2 || vx > 500 ? -1 : 0
+                // A light flick is enough, and one back takes it back.
+                let by = cancelled || far == 0 ? 0 : far < 0 ? (vx < -300 || (far < -W / 2 && vx < 300) ? 1 : 0) : (vx > 300 || (far > W / 2 && vx > -300) ? -1 : 0)
                 speed = vx
                 if by == 0 || !go(at + by) { b.to([K.t: 0], .pages, speed: [K.t: Double(vx)]) }
             })
         }
         // Pulled down: it follows and shrinks, and the wall is behind it.
         var past = false
+        let f0 = fromMiddle(from)
         if let p = photo { wall?.reveal(p.id); wall?.hide(p.id) }
         return Fingers.Drag(move: { [self] dx, dy, _ in
-            let q = Double(max(0, dy))
-            b.set([K.x: Double(dx), K.y: Double(dy), K.s: 1 - min(0.42, q / 1100), K.b: clamp(1 - q / 330, 0, 1), K.h: clamp(1 - q / 90, 0, 1)])
+            // It shrinks towards the finger, so that what the finger is on stays under it.
+            let q = Double(max(0, dy)), s = 1 - min(0.42, q / 1100)
+            b.set([K.x: Double(dx) + Double(f0.x) * (1 - s), K.y: Double(dy) + Double(f0.y) * (1 - s), K.s: s, K.b: clamp(1 - q / 330, 0, 1), K.h: clamp(1 - q / 90, 0, 1)])
             if (q > 96) != past { past.toggle(); if past { Haptic.letGo.play() } }
         }, end: { [self] vx, vy, cancelled in
             if !cancelled, (past && vy > -200) || vy > 650 { if !past { Haptic.letGo.play() }; close(speed: CGPoint(x: vx, y: vy)) } else {
@@ -542,7 +574,7 @@ final class Viewer: UIView {
 
     func showInfo(_ on: Bool?, speed s: Double = 0) {
         let on = on ?? (v[K.i] < 0.5)
-        if on { setBare(false); stop() }
+        if on { setBare(false); tell() }
         b.to([K.i: on ? 1 : 0, K.h: on ? 0 : 1, K.x: 0, K.y: 0, K.s: 1], .sheets, speed: [K.i: s]) { there in if there, on { UIAccessibility.post(notification: .screenChanged, argument: nil) } }
     }
     private func love() {
@@ -558,42 +590,54 @@ final class Viewer: UIView {
 
     // Videos and live photos
 
-    private var ticks: Any?, ended: NSObjectProtocol?
-    private func start(loud: Bool) {
-        guard let p = now, p.photo.video, p.playing == nil else { return }
-        Model.shared.pictures.player(p.photo) { [weak self, weak p] item in
-            guard let self, let p, p === self.now, self.isOpen, p.playing == nil else { return }
-            guard let item else { note.alpha = 0; waits(); return }
-            let player = AVPlayer(playerItem: item)
-            player.isMuted = !loud
-            if loud { try? AVAudioSession.sharedInstance().setCategory(.playback); try? AVAudioSession.sharedInstance().setActive(true) }
-            let l = AVPlayerLayer(player: player)
-            l.videoGravity = .resizeAspectFill
-            p.layer.addSublayer(l)
-            p.playing = l
-            p.crop(0, 0)
-            line.alpha = 1
-            ticks = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in MainActor.assumeIsolated {
-                guard let self, let d = player.currentItem?.duration.seconds, d > 0 else { return }
-                self.done.frame = CGRect(x: 0, y: 0, width: self.line.bounds.width * CGFloat(t.seconds / d), height: 5)
-            } }
-            ended = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.stop(); self?.setBare(false) } }
-            player.play()
-            if loud { setBare(true) }
-            draw(v)
+    /** Once somebody turned the sound on, the next video has it too, for as long as the app is open. */
+    private static var loud = false
+    /** The photo that was played by itself: once each time it comes. */
+    private var began: String?
+    private func film() { if let p = now, p.photo.video { reel.show(p.reel, length: p.photo.duration, muted: !Viewer.loud) } }
+    private func auto() {
+        guard let p = photo, p.video, began != p.id else { return }
+        began = p.id
+        if Model.shared.settings.playVideos { start() }
+    }
+    /** It plays as soon as its page is there, not only when the last bit of the spring is over. */
+    private func soonPlays() { later?.invalidate(); later = Timer.scheduledTimer(withTimeInterval: 0.22, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.auto() } } }
+    /** Nobody turned the page for a moment: what comes next is made ready, and what is behind begins anew. */
+    private func settled() {
+        tell()
+        for p in pages.values { if p.photo.id == photo?.id { p.film(near: true) } else { p.film(near: true) { r in if let r, r.at > 0 { r.seek(0) } } } }
+    }
+    private func start(then: ((Reel) -> Void)? = nil) {
+        guard isOpen, let p = now, p.photo.video else { return }
+        p.film(near: false) { [weak self, weak p] r in
+            guard let self, let p, p === self.now, self.isOpen else { return }
+            guard let r else { self.note.alpha = 0; self.waits(); return }
+            r.muted = !Viewer.loud
+            Reel.sound(Viewer.loud)
+            r.tell = { [weak self, weak p] in if let self, let p, p === self.now { self.film() } }
+            if let then { then(r) } else { r.play(true) }
         }
+    }
+    private func press() {
+        if let r = now?.reel, r.plays { r.play(false); return }
+        // Who starts it by hand wants to hear it.
+        if !Model.shared.settings.playVideos, now?.reel?.at ?? 0 == 0 { Viewer.loud = true }
+        start()
+    }
+    private func hush() {
+        Viewer.loud.toggle()
+        now?.reel?.muted = !Viewer.loud
+        Reel.sound(Viewer.loud)
+        film()
+    }
+    private func scrub(_ s: Double, _ ended: Bool) {
+        func go(_ r: Reel) { r.hold(); r.seek(s, exact: ended); if ended { r.go() } }
+        if let r = now?.reel { go(r) } else { start(then: go) }
     }
     private func stop() {
         later?.invalidate()
-        guard let p = pages.values.first(where: { $0.playing != nil }) else { return }
-        if let t = ticks { p.playing?.player?.removeTimeObserver(t) }
-        if let e = ended { NotificationCenter.default.removeObserver(e) }
-        ticks = nil; ended = nil
-        p.playing?.player?.pause()
-        p.playing?.removeFromSuperlayer()
-        p.playing = nil
-        line.alpha = 0
-        if isOpen { draw(v) }
+        for p in pages.values { if p.reel?.plays == true { p.reel?.play(false) } }
+        began = nil
     }
     private func held() -> Fingers.Drag? {
         guard let p = now, p.photo.live, v[K.i] < 0.1 else { return nil }

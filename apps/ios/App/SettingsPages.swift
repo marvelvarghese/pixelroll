@@ -6,6 +6,8 @@ import SwiftUI
 enum Servers {
     static let standard = Bundle.main.object(forInfoDictionaryKey: "PixelRollServer") as? String ?? ""
     private static let web = Bundle.main.object(forInfoDictionaryKey: "PixelRollWeb") as? String ?? ""
+    /** A build for one's own phone that signs in to PixelRoll's test server. That one mails nobody a code but gives it to whoever asks, so no photo may go there: this build has no backup and frees no space. */
+    static let trial = Bundle.main.object(forInfoDictionaryKey: "PixelRollTrial") as? String == "YES"
     /** The web page of a server; another server's is not known to the app. */
     static func page(of server: String) -> String? { server == standard && !web.isEmpty ? web : nil }
 }
@@ -32,7 +34,7 @@ struct SettingsPage: View {
                     Rows { NavigationLink(value: Page.signIn) { Row(go: .person, "Sign in", more: "For backup, sharing and a second device") }.accessibilityIdentifier("settings.signin") }
                 }
                 Rows {
-                    if m.account != nil {
+                    if m.account != nil, !Servers.trial {
                         NavigationLink(value: Page.backup) { Row(go: .up, "Backup", m.backup.line) }
                         if m.counts.freeable > 0 { NavigationLink(value: Page.free) { Row(go: .free, "Free up space", Said.bytes(m.counts.freeableBytes)) } }
                         NavigationLink(value: Page.storage) { Row(go: .store, "Storage") }
@@ -53,7 +55,7 @@ struct SettingsPage: View {
                 case .addStorage: R2Page { way.removeAll { $0 == .addStorage }; if !way.contains(.backup) { way.append(.backup) } }
                 case .photos: PhotosSettings()
                 case .account: AccountPage { way = [] }
-                case .signIn: SignInPage { way = m.account?.hasStorage == true ? [] : [.addStorage] }
+                case .signIn: SignInPage { way = m.account?.hasStorage == true || Servers.trial ? [] : [.addStorage] }
                 case .about: AboutPage()
                 }
             }
@@ -241,12 +243,12 @@ struct SignInPage: View {
     var body: some View {
         Paper(challenge == nil ? "Sign in" : "Your code") {
             if challenge == nil {
-                Text("Your email is all it takes. No password.").mona(16).foregroundStyle(Color.soft).padding(.bottom, 18)
+                Text(Servers.trial ? "Your email is all it takes. This test version backs up nothing." : "Your email is all it takes. No password.").mona(16).foregroundStyle(Color.soft).padding(.bottom, 18)
                 field("Email", $email).keyboardType(.emailAddress).textContentType(.emailAddress).accessibilityIdentifier("signin.email")
                 if own { field("https://", $server).keyboardType(.URL) }
             } else {
-                Text("We sent a code to \(email)").mona(16).foregroundStyle(Color.soft).padding(.bottom, 18)
-                if let testing { Text("Code for testing: \(testing)").mona(15).foregroundStyle(Color.soft).padding(.bottom, 10) }
+                Text(testing == nil ? "We sent a code to \(email)" : "This is PixelRoll's test server. It shows your code here and sends no email.").mona(16).foregroundStyle(Color.soft).padding(.bottom, 18)
+                if let testing { Text("Your code: \(testing)").mona(20, 700).textSelection(.enabled).accessibilityIdentifier("signin.testing").padding(.bottom, 10) }
                 field("Code", $code).keyboardType(.numberPad).textContentType(.oneTimeCode).accessibilityIdentifier("signin.code")
             }
             if let wrong { Text(wrong).mona(15).foregroundStyle(Color.bad).padding(.vertical, 8).accessibilityIdentifier("signin.wrong") }
@@ -262,6 +264,8 @@ struct SignInPage: View {
         await go { let s = try await api.loginStart(email.trimmingCharacters(in: .whitespaces)); challenge = s.challengeId; code = ""
             #if DEBUG
             testing = s.delivery?.code
+            #else
+            if Servers.trial, server == Servers.standard { testing = s.delivery?.code }
             #endif
         }
     }

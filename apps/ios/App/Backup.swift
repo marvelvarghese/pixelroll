@@ -51,6 +51,7 @@ import UniformTypeIdentifiers
     }
 
     func turn(_ on: Bool) {
+        if on, Servers.trial { return }
         model.settings.backup = on
         // Refused where the app has only part of the library, and in a simulator. The app's own way goes on then.
         if on, Phone.access != .all { try? PHPhotoLibrary.shared().setUploadJobExtensionEnabled(false) } else { try? PHPhotoLibrary.shared().setUploadJobExtensionEnabled(on) }
@@ -60,7 +61,7 @@ import UniformTypeIdentifiers
 
     /** `asked`: somebody pressed the button. Large videos go too then, and what failed is tried at once. */
     func start(asked: Bool = false) {
-        guard model.settings.backup, let a = model.account, let api = model.api else { state = .off; return }
+        guard !Servers.trial, model.settings.backup, let a = model.account, let api = model.api else { state = .off; return }
         guard a.hasStorage, let library = a.library else { state = .needs("Connect storage first"); return }
         if asked { model.store.tryAgain(); work?.cancel(); work = nil }
         if work != nil { return }

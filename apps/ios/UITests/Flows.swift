@@ -186,13 +186,60 @@ final class Photos: Flow {
         start()
         app.buttons["view"].tap(); calm(0.4); app.buttons["Videos"].tap(); calm(1)
         photo.tap(); wait(app.buttons["viewer.back"])
-        calm(1.6)
+        let play = app.buttons["viewer.play"], track = any("viewer.track"), sound = app.buttons["viewer.sound"]
+        wait(play)
+        XCTAssertTrue(play.wait(for: \.label, toEqual: "Pause", timeout: 8), "it plays by itself")
         shot("plays")
-        middle().tap(); calm()
-        shot("stopped")
-        wait(app.buttons["viewer.play"])
-        app.buttons["viewer.back"].tap(); calm(1)
+        play.tap(); calm(0.4)
+        XCTAssertEqual(play.label, "Play")
+        let was = track.value as? String
+        track.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 0.05, thenDragTo: track.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.2); calm()
+        XCTAssertNotEqual(track.value as? String, was, "the line goes along with the finger")
+        shot("moved-along")
+        XCTAssertEqual(sound.label, "Sound on")
+        sound.tap(); calm(0.3)
+        XCTAssertEqual(sound.label, "Sound off")
+        sound.tap(); calm(0.3)
+        // The buttons go away and come back; the video minds neither.
+        middle(0.5, 0.4).tap(); calm()
+        shot("bare")
+        XCTAssertFalse(play.exists && play.isHittable)
+        middle(0.5, 0.4).tap(); calm()
+        app.swipeRight(); calm(1.2)
+        shot("the-one-before")
+        middle(0.5, 0.35).press(forDuration: 0.02, thenDragTo: middle(0.55, 0.75)); calm(1)
         gone(app.buttons["viewer.back"])
+    }
+
+    /** Years, months and all, at the bottom, as soon as somebody goes into the wall. */
+    func test08_years_months_all() {
+        start()
+        calm(2)
+        XCTAssertFalse(app.buttons["reach.years"].exists, "at the newest photos the tabs are there")
+        XCTAssertTrue(app.tabBars.buttons["Albums"].exists)
+        app.swipeDown(velocity: .fast); calm(1.5)
+        wait(app.buttons["reach.years"])
+        shot("on-the-way")
+        app.buttons["reach.months"].tap(); calm(1.2)
+        wait(any("stretch"))
+        shot("months")
+        app.buttons["reach.years"].tap(); calm(1.2)
+        shot("years")
+        let year = app.buttons.matching(identifier: "stretch").allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(year)
+        let name = year.map { String($0.label.prefix(4)) } ?? ""
+        year?.tap(); calm(1.2)
+        shot("months-of-a-year")
+        let month = app.buttons.matching(NSPredicate(format: "identifier == 'stretch' AND label CONTAINS %@", name)).allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(month, "a year opens at its own months")
+        month?.tap(); calm(1.2)
+        shot("photos-of-a-month")
+        gone(any("stretch"))
+        wait(photo)
+        app.buttons["reach.tabs"].tap(); calm()
+        wait(app.tabBars.buttons["Albums"])
+        gone(app.buttons["reach.years"])
+        shot("tabs-again")
     }
 
     func test05_picking() {

@@ -91,6 +91,7 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
         due = true
         reading.async { [store] in
             usleep(16_000)
+            Calm.wait(4)
             DispatchQueue.main.async { MainActor.assumeIsolated { self.due = false } }
             let w = store.wall(), a = store.albums(), c = store.counts()
             DispatchQueue.main.async { MainActor.assumeIsolated {

@@ -25,6 +25,9 @@ import UIKit
     private var link: CADisplayLink?
     func add(_ b: Mover) {
         live[ObjectIdentifier(b)] = b
+        start()
+    }
+    private func start() {
         guard link == nil else { return }
         let l = CADisplayLink(target: self, selector: #selector(tick))
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
@@ -33,8 +36,10 @@ import UIKit
     }
     @objc private func tick(_ l: CADisplayLink) {
         for (k, b) in live { b.step(l.targetTimestamp); if !b.busy { live[k] = nil } }
-        if live.isEmpty { link?.invalidate(); link = nil }
+        if live.isEmpty, !fingers { link?.invalidate(); link = nil }
     }
+    /** While a finger drags something the screen goes on at its full pace, also between two of its movements. */
+    var fingers = false { didSet { if fingers { start() } } }
 }
 
 /**
@@ -54,6 +59,8 @@ import UIKit
     var takes: (UITouch) -> Bool = { _ in true }
 
     private var touches = [UITouch]()
+    /** How far it went before it was known for a drag: what it drags does not jump by that. */
+    private var slack = CGPoint.zero
     private var start = CGPoint.zero, moved = false, after = false, spread = 1.0
     private var one: Drag?, two: Pinch?, timer: Timer?
     private var trail = [(CGPoint, Double)]()
@@ -69,7 +76,7 @@ import UIKit
         for t in new {
             touches.append(t)
             if touches.count == 1 {
-                start = t.location(in: view); moved = false; after = false; one = nil
+                start = t.location(in: view); slack = .zero; moved = false; after = false; one = nil
                 trail = [(start, t.timestamp)]
                 Haptic.ready()
                 down(start)
@@ -83,6 +90,7 @@ import UIKit
                 let (c, d) = mid()
                 spread = d
                 two = pinch(c)
+                Ticker.shared.fingers = two != nil
                 if two != nil, state == .possible { state = .began }
             }
         }
@@ -94,6 +102,7 @@ import UIKit
         if state == .possible { state = .began }
     }
     override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent) {
+        Calm.stir()
         if touches.count > 1 { let (c, d) = mid(); two?.move(d / spread, c); return }
         guard !after, let f = touches.first else { return }
         let p = f.location(in: view), d = CGPoint(x: p.x - start.x, y: p.y - start.y)
@@ -103,10 +112,12 @@ import UIKit
             if hypot(d.x, d.y) < 7 { return }
             moved = true
             timer?.invalidate()
+            slack = d
             one = drag(start, d, abs(d.x) > abs(d.y) ? .x : .y)
+            Ticker.shared.fingers = one != nil
             if one != nil, state == .possible { state = .began }
         }
-        one?.move(d.x, d.y, p)
+        one?.move(d.x - slack.x, d.y - slack.y, p)
     }
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent) { up(t, false) }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent) { up(t, true) }
@@ -124,7 +135,7 @@ import UIKit
             if let a = recent.first, let b = recent.last, recent.count > 1 { let dt = max(0.012, b.1 - a.1); v = CGPoint(x: (b.0.x - a.0.x) / dt, y: (b.0.y - a.0.y) / dt) }
             if moved { let g = one; one = nil; g?.end(v.x, v.y, cancelled) } else if !cancelled { tap(start) }
         }
-        if touches.isEmpty { state = state == .possible ? .failed : cancelled ? .cancelled : .ended }
+        if touches.isEmpty { Ticker.shared.fingers = false; state = state == .possible ? .failed : cancelled ? .cancelled : .ended }
     }
-    override func reset() { touches = []; timer?.invalidate(); one = nil; two = nil }
+    override func reset() { Ticker.shared.fingers = false; touches = []; timer?.invalidate(); one = nil; two = nil }
 }

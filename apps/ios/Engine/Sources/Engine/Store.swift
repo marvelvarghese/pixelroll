@@ -48,6 +48,8 @@ public struct Due: Sendable { public let id: String, taken: Date, video: Bool, s
 public final class Store: @unchecked Sendable {
     private let w: SQLite
     private let r: SQLite
+    /** For what a screen asks while it is drawn: it never waits for a long reading of the others. */
+    private let q: SQLite
     /** Told after anything changed, on whichever thread changed it. */
     public var changed: (@Sendable () -> Void)?
 
@@ -55,6 +57,7 @@ public final class Store: @unchecked Sendable {
         w = try SQLite(file)
         try Store.make(w)
         r = try SQLite(file, readOnly: true)
+        q = try SQLite(file, readOnly: true)
     }
 
     private static let version = 1
@@ -148,7 +151,7 @@ public final class Store: @unchecked Sendable {
         quietly(()) { try w.together { try w.run("UPDATE local SET name = ?, camera = ?, lens = ?, size = ?, read = 1 WHERE id = ?", name, camera, lens, size, id); try index(id) } }
     }
 
-    public func tiny(_ id: String) -> Data? { quietly(nil) { try r.one("SELECT jpg FROM tiny WHERE id = ?", [id]) { $0.bytes(0) } ?? nil } }
+    public func tiny(_ id: String) -> Data? { quietly(nil) { try q.one("SELECT jpg FROM tiny WHERE id = ?", [id]) { $0.bytes(0) } ?? nil } }
     public func tiny(_ id: String, _ d: Data) { quietly(()) { try w.run("INSERT OR REPLACE INTO tiny VALUES (?, ?)", id, d) } }
 
     // What there is to see
@@ -197,14 +200,14 @@ public final class Store: @unchecked Sendable {
 
     public func details(_ id: String) -> Details? {
         quietly(nil) {
-            let albums = try r.rows("SELECT title FROM album WHERE id IN (SELECT album FROM album_photo WHERE photo = ? OR photo = (SELECT asset_id FROM local WHERE id = ?)) ORDER BY title", [id, id]) { $0.text(0)! }
-            if let d = try r.one("SELECT name, camera, lens, words, places, size, asset_id FROM local WHERE id = ?", [id], { c in (Details(name: c.text(0), camera: c.text(1), lens: c.text(2), words: c.text(3), place: c.text(4), size: Int64(c.int(5)), copies: nil, onPhone: true, sent: !c.none(6), albums: albums), c.text(6)) }) {
+            let albums = try q.rows("SELECT title FROM album WHERE id IN (SELECT album FROM album_photo WHERE photo = ? OR photo = (SELECT asset_id FROM local WHERE id = ?)) ORDER BY title", [id, id]) { $0.text(0)! }
+            if let d = try q.one("SELECT name, camera, lens, words, places, size, asset_id FROM local WHERE id = ?", [id], { c in (Details(name: c.text(0), camera: c.text(1), lens: c.text(2), words: c.text(3), place: c.text(4), size: Int64(c.int(5)), copies: nil, onPhone: true, sent: !c.none(6), albums: albums), c.text(6)) }) {
                 var out = d.0
                 if let a = d.1 { out.copies = try asset(a)?.copies }
                 return out
             }
             guard let a = try asset(id) else { return nil }
-            let words = try r.one("SELECT words FROM remote WHERE id = ?", [id]) { $0.text(0) } ?? nil
+            let words = try q.one("SELECT words FROM remote WHERE id = ?", [id]) { $0.text(0) } ?? nil
             return Details(name: a.originalName, camera: nil, lens: nil, words: words, place: nil, size: a.sizeBytes, copies: a.copies, onPhone: false, sent: true, albums: albums)
         }
     }

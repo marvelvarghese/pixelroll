@@ -12,8 +12,8 @@ struct Shell: View {
 
     var body: some View {
         if m.access == .unknown && m.wall.isEmpty { FirstOpen() } else {
-            TabView(selection: Binding(get: { place }, set: { if $0 == place, $0 == .photos { main.wall.toStart(animated: true) }; place = $0 })) {
-                Tab(value: Place.photos) { PhotosPage(state: main) } label: { label("Photos", .photo) }
+            TabView(selection: Binding(get: { place }, set: { if $0 == place, $0 == .photos { main.stay(); main.wall.toStart(animated: true) }; place = $0 })) {
+                Tab(value: Place.photos) { PhotosPage(state: main) { place = .search } } label: { label("Photos", .photo) }
                 Tab(value: Place.albums) { AlbumsPage() } label: { label("Albums", .album) }
                 Tab(value: Place.sharing) { SharingPage() } label: { label("Sharing", .people) }
                 Tab(value: Place.search, role: .search) { SearchPage() } label: { label("Search", .find) }
@@ -32,6 +32,14 @@ struct Shell: View {
     private(set) var title = ""
     private(set) var line: String?
     private(set) var size: Int
+    /** Somebody went into the wall, away from the newest: the tabs make room for years, months and all. */
+    private(set) var away = false
+    private(set) var reach = Reach.all
+    private(set) var stretches: [Stretch] = []
+    /** The card that is to be seen first. */
+    @ObservationIgnored private(set) var target: Int32?
+    /** The day that the wall is at. */
+    @ObservationIgnored private var at: Day?
 
     init(sizes: [Int], size: Int = 1, newestLast: Bool = false, main: Bool = false, header: UIView? = nil, headerHeight: CGFloat = 0) {
         let s = Model.shared.settings
@@ -42,19 +50,43 @@ struct Shell: View {
         wall.onOpen = { [weak wall] p in wall.map { Root.shared?.open(p, in: $0) } }
         wall.onPinchOpen = { [weak wall] p, at in wall.flatMap { Root.shared?.pinchOpen(p, at, in: $0) } }
         wall.onLook = { [weak wall] p, _ in wall.flatMap { Root.shared?.look(p, in: $0) } }
-        wall.onShow = { [weak wall] in if let v = Root.shared?.viewer, v.isOpen, v.wall === wall, let wall { v.follow(wall.photos) } }
+        wall.onShow = { [weak self, weak wall] in if let v = Root.shared?.viewer, v.isOpen, v.wall === wall, let wall { v.follow(wall.photos) }; self?.count() }
         wall.onPicking = { [weak self] on in withAnimation(Animation(.menus)) { self?.picking = on } }
         wall.onChoice = { [weak self] in guard let self else { return }; let c = self.wall.chosen; self.picked = self.wall.photos.filter { c.contains($0.id) } }
         wall.onSize = { [weak self] n in self?.size = n; if main { s.size = n } }
         wall.onSee = { [weak self] p, columns in
             guard let self else { return }
+            self.at = p?.day
             let names = self.wall.sections
             let t = p.map { columns > 6 && names ? String($0.day.year) : columns > (names ? 4 : 5) ? Said.month($0.day) : Said.day($0.day) } ?? ""
             let l = columns > (names ? 4 : 5) ? nil : p?.place
-            if t != self.title || l != self.line { withAnimation(Animation(.menus)) { self.title = t; self.line = l } }
+            if t != self.title || l != self.line {
+                // While the wall runs the words only change: each of them flying in costs frames.
+                if self.wall.runs { self.title = t; self.line = l } else { withAnimation(Animation(.menus)) { self.title = t; self.line = l } }
+            }
         }
+        if main { wall.onAway = { [weak self] on in guard let self, self.away != on, on || self.reach == .all else { return }; withAnimation(Animation(.menus)) { self.away = on } } }
     }
     func done() { wall.pick(false) }
+
+    private func count() { if reach != .all { stretches = Stretch.of(wall.photos, reach, covers: reach == .years ? 1 : 3) } }
+    /** Years, months or everything, at the time that one is looking at. */
+    func see(_ r: Reach) {
+        guard r != reach else { return }
+        target = at.map { (r == .years ? Day($0.year, 0, 0) : Day($0.year, $0.month, 0)).n }
+        if r == .all, let at { wall.go(to: at) }
+        withAnimation(Animation(.zoom)) { reach = r; count() }
+    }
+    /** Closer: from a year to its months, from a month to its photos. */
+    func open(_ s: Stretch) {
+        Haptic.level.play()
+        at = s.covers.first?.day
+        see(reach == .years ? .months : .all)
+    }
+    /** The card in the middle of the screen: years, months and all are at one time. */
+    func pass(_ seen: [Int32]) { if let id = seen.isEmpty ? nil : seen[seen.count / 2], let s = stretches.first(where: { $0.id == id }) { at = s.covers.first?.day } }
+    /** Back to the tabs. */
+    func stay() { withAnimation(Animation(.menus)) { reach = .all; away = false } }
 }
 struct WallBox: UIViewRepresentable {
     let state: WallState, photos: [Photo]
@@ -64,16 +96,17 @@ struct WallBox: UIViewRepresentable {
 extension View {
     /** The wall goes under the bars, and knows how much of it they cover. */
     /** `keyboard`: the wall ends above it, where one types to find photos. Elsewhere a sheet's keyboard is not the wall's. */
-    func room(for w: WallView, top: CGFloat = 60, keyboard: Bool = false) -> some View {
+    func room(for w: WallView, top: CGFloat = 60, keyboard: Bool = false, still: Bool = false) -> some View {
         background { GeometryReader { g in Color.clear.onChange(of: g.safeAreaInsets, initial: true) { _, i in
             // The bar goes away while picking; the wall stays where it is.
-            w.room = UIEdgeInsets(top: i.top + top, left: 0, bottom: w.picking ? max(w.room.bottom, i.bottom + 14) : i.bottom + 14, right: 0)
+            w.room = UIEdgeInsets(top: i.top + top, left: 0, bottom: w.picking || still ? max(w.room.bottom, i.bottom + 14) : i.bottom + 14, right: 0)
         } }.ignoresSafeArea(.keyboard, edges: keyboard ? [] : .bottom) }
     }
 }
 
 struct PhotosPage: View {
     let state: WallState
+    let find: () -> Void
     @State private var only = Only.all
     @Environment(\.dynamicTypeSize) private var large
     enum Only { case all, favourites, videos }
@@ -82,7 +115,9 @@ struct PhotosPage: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            WallBox(state: state, photos: photos).ignoresSafeArea()
+            WallBox(state: state, photos: photos).ignoresSafeArea().accessibilityHidden(state.reach != .all)
+            // Closer comes from behind, farther away from the front.
+            if state.reach != .all { TimesPage(state: state, reach: state.reach).id(state.reach).transition(.scale(state.reach == .years ? 0.9 : 1.06).combined(with: .opacity)) }
             LinearGradient(stops: [.init(color: .page, location: 0), .init(color: .page.opacity(0.78), location: 0.42), .init(color: .page.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 126).ignoresSafeArea().allowsHitTesting(false).opacity(photos.isEmpty ? 0 : 1)
             if photos.isEmpty { none.frame(maxHeight: .infinity) }
@@ -91,9 +126,9 @@ struct PhotosPage: View {
                 if m.access == .some { more }
             }
         }
-        .safeAreaInset(edge: .bottom) { if state.picking { PickBar(state: state) } }
-        .toolbarVisibility(state.picking ? .hidden : .visible, for: .tabBar)
-        .room(for: state.wall)
+        .safeAreaInset(edge: .bottom) { if state.picking { PickBar(state: state) } else if state.away { ReachBar(state: state) { state.stay(); find() } } }
+        .toolbarVisibility(state.picking || state.away ? .hidden : .visible, for: .tabBar)
+        .room(for: state.wall, still: state.away)
         .background(Color.page)
         .onChange(of: m.settings.sections) { _, on in state.wall.change(sections: on) }
         .onChange(of: m.settings.bigFavourites) { _, on in state.wall.change(bigFavourites: on) }
@@ -112,7 +147,7 @@ struct PhotosPage: View {
 
     private var bar: some View {
         HStack(spacing: 8) {
-            if state.picking { WhichMenu(state: state) } else if !state.title.isEmpty && !photos.isEmpty {
+            if state.picking { WhichMenu(state: state) } else if state.reach == .all, !state.title.isEmpty && !photos.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(state.title).mona(17, 720, 114, most: 24).minimumScaleFactor(0.7).id(state.title).transition(.push(from: .bottom).combined(with: .opacity))
                     if let l = state.line { Text(l).mona(13, most: 18).foregroundStyle(Color.soft).id(l).transition(.opacity) }
@@ -122,14 +157,14 @@ struct PhotosPage: View {
             }
             Spacer(minLength: 0)
             if state.picking { Button { state.done() } label: { Text("Done").mona(16, 640, most: 22).padding(.horizontal, 16).frame(minHeight: 48) }.glassEffect(.words.interactive(), in: .capsule).accessibilityIdentifier("done") } else {
-                HStack(spacing: 0) {
+                if state.reach == .all { HStack(spacing: 0) {
                     view
                     Button { state.wall.pick(true) } label: {
                         // The largest letters leave the room to the date.
                         if large.isAccessibilitySize { Icon(.check).frame(width: 50, height: 48).contentShape(.rect) } else { Text("Select").mona(16, 640, most: 22).padding(.trailing, 16).padding(.leading, 2).frame(minHeight: 48) }
                     }.accessibilityLabel("Select").disabled(photos.isEmpty).accessibilityIdentifier("select")
                 }
-                .glassEffect(.words.interactive(), in: .capsule)
+                .glassEffect(.words.interactive(), in: .capsule) }
                 AccountButton()
             }
         }

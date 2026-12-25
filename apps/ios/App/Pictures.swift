@@ -2,6 +2,28 @@ import Engine
 import Photos
 import UIKit
 
+/** The phone's own records of its photos, by id. Read once for all of them, so that no tile has to ask for its own while the wall runs; from any thread. */
+final class Assets: @unchecked Sendable {
+    static let shared = Assets()
+    private let lock = NSLock()
+    private var all = [String: PHAsset]()
+    subscript(_ id: String) -> PHAsset? { lock.withLock { all[id] } }
+    func put(_ some: [PHAsset]) { lock.withLock { for a in some { all[a.localIdentifier] = a } } }
+    /** Every photo there is: what is not among them is gone. */
+    func become(_ some: [String: PHAsset]) { let had = lock.withLock { () -> [String: PHAsset] in let h = all; all = some; return h }; _ = had.count }
+    func drop(_ ids: Set<String>) { lock.withLock { for id in ids { all[id] = nil } } }
+}
+
+/** Whether a finger, or what it set going, moves something. Work that can wait does. */
+enum Calm {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var last = 0.0
+    static func stir() { lock.withLock { last = CACurrentMediaTime() } }
+    static var now: Bool { lock.withLock { CACurrentMediaTime() - last > 0.35 } }
+    /** Not on the main thread. For whoever cannot wait for ever, not longer than `most` seconds. */
+    static func wait(_ most: Double = .infinity) { let from = CACurrentMediaTime(); while !now, CACurrentMediaTime() - from < most { Thread.sleep(forTimeInterval: 0.1) } }
+}
+
 /**
  * Gets the pictures. The phone's come from PhotoKit at the size they are drawn;
  * those that are only on storage from the server, and then they stay on the phone.
@@ -14,7 +36,8 @@ import UIKit
     private let ready = NSCache<NSString, UIImage>()
     /** The largest there is of each, whatever it was asked for. */
     private let any = NSCache<NSString, UIImage>()
-    private var assets = [String: PHAsset]()
+    private let assets = Assets.shared
+    private let ahead = DispatchQueue(label: "ahead", qos: .userInitiated)
     private let disk: URL
     /** Of photos that are no longer on the phone: iOS may not take these away. */
     private let kept: URL
@@ -28,9 +51,10 @@ import UIKit
 
     init(_ store: Store) {
         self.store = store
-        ready.countLimit = 900
-        ready.totalCostLimit = 120 << 20
-        any.countLimit = 600
+        // A few screens there and back; what iOS needs it takes away from these first.
+        ready.countLimit = 2000
+        ready.totalCostLimit = Int(min(320 << 20, ProcessInfo.processInfo.physicalMemory / 24))
+        any.countLimit = 5000
         any.totalCostLimit = 60 << 20
         disk = URL.cachesDirectory.appending(path: "pictures")
         kept = URL.applicationSupportDirectory.appending(path: "kept")
@@ -79,17 +103,19 @@ import UIKit
     func asset(_ id: String) -> PHAsset? {
         if let a = assets[id] { return a }
         let a = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
-        if let a { assets[id] = a }
+        if let a { assets.put([a]) }
         return a
     }
     /** Looked up together: one by one is slow. */
     func prepare(_ ids: [String]) {
         let missing = ids.filter { assets[$0] == nil }
         if missing.isEmpty { return }
-        PHAsset.fetchAssets(withLocalIdentifiers: missing, options: nil).enumerateObjects { a, _, _ in self.assets[a.localIdentifier] = a }
+        var some = [PHAsset]()
+        PHAsset.fetchAssets(withLocalIdentifiers: missing, options: nil).enumerateObjects { a, _, _ in some.append(a) }
+        assets.put(some)
     }
     func forget(_ ids: Set<String>) {
-        for id in ids { assets[id] = nil; any.removeObject(forKey: id as NSString) }
+        for id in ids { any.removeObject(forKey: id as NSString) }
         // The keys have the size in them.
         if !ids.isEmpty { ready.removeAllObjects() }
     }
@@ -120,7 +146,7 @@ import UIKit
      */
     @discardableResult func ask(_ p: Photo, side: CGFloat, square: Bool, exact: Bool = false, give: @escaping (UIImage, _ whole: Bool) -> Void, fail: ((Bool) -> Void)? = nil) -> Asked {
         let asked = Asked()
-        let step = side <= 160 ? 160 : side <= 420 ? 420 : side <= 1300 ? 1300 : side
+        let step = Pictures.step(side)
         let key = "\(p.id) \(Int(step)) \(square)" as NSString
         if let i = ready.object(forKey: key) { asked.ended = true; give(i, true); return asked }
         let took = { [weak self] (i: UIImage, whole: Bool) in
@@ -134,18 +160,15 @@ import UIKit
         if let id = p.localId, let a = asset(id) {
             // The smallest are taken as they lie there. A library that has none yet makes them.
             func request(_ fast: Bool) {
-                let o = PHImageRequestOptions()
-                o.deliveryMode = fast ? .fastFormat : .opportunistic
-                o.resizeMode = exact ? .exact : .fast
-                o.isNetworkAccessAllowed = true
-                // The crop is done here: a tile then grows into its photo without another picture.
-                let ratio = CGFloat(max(p.width, p.height)) / CGFloat(min(p.width, p.height))
-                let long = square ? min(step * ratio, step * 3) : step
+                let o = Pictures.how(fast: fast, exact: exact), long = square ? Pictures.long(p, step) : step
                 asked.phone = images.requestImage(for: a, targetSize: CGSize(width: long, height: long), contentMode: .aspectFit, options: o) { i, info in
                     let rough = info?[PHImageResultIsDegradedKey] as? Bool ?? false
                     let cloud = info?[PHImageResultIsInCloudKey] as? Bool ?? false
                     MainActor.assumeIsolated {
-                        if let i { took(i, !rough) } else if fast, !asked.ended { request(false) } else if !rough { asked.ended = true; fail?(cloud || info?[PHImageErrorKey] != nil) }
+                        if let i {
+                            // A large one is unpacked before it is drawn, and not while it is.
+                            if !rough, step > 1300 { i.prepareForDisplay { j in DispatchQueue.main.async { MainActor.assumeIsolated { took(j ?? i, true) } } } } else { took(i, !rough) }
+                        } else if fast, !asked.ended { request(false) } else if !rough { asked.ended = true; fail?(cloud || info?[PHImageErrorKey] != nil) }
                     }
                 }
             }
@@ -194,22 +217,57 @@ import UIKit
         }
     }
 
-    /** The phone gets these ready while the wall comes near them. */
-    func soon(_ photos: ArraySlice<Photo>, side: CGFloat) { prepare(photos.compactMap(\.localId)) }
+    private static func step(_ side: CGFloat) -> CGFloat { side <= 160 ? 160 : side <= 420 ? 420 : side <= 1300 ? 1300 : side }
+    /** The same words every time: the phone knows a picture that it made ready by them. */
+    private static func how(fast: Bool, exact: Bool) -> PHImageRequestOptions {
+        let o = PHImageRequestOptions()
+        o.deliveryMode = fast ? .fastFormat : .opportunistic
+        o.resizeMode = exact ? .exact : .fast
+        o.isNetworkAccessAllowed = true
+        return o
+    }
+    /** The crop is done by the tile, which then grows into its photo without another picture. */
+    private static func long(_ p: Photo, _ step: CGFloat) -> CGFloat { min(step * CGFloat(max(p.width, p.height)) / CGFloat(min(p.width, p.height)), step * 3).rounded() }
+
+    /** The wall comes near these, and goes away from those: the phone gets the first ready. */
+    func soon(_ come: [Photo], away: [Photo], side: CGFloat) {
+        let step = Pictures.step(side), store = store, any = any, assets = assets
+        func each(_ some: [Photo], _ f: ([PHAsset], CGSize, PHImageRequestOptions) -> Void) {
+            var by = [CGFloat: [PHAsset]]()
+            for p in some { if let id = p.localId, let a = assets[id] { by[Pictures.long(p, step), default: []].append(a) } }
+            for (l, a) in by { f(a, CGSize(width: l, height: l), Pictures.how(fast: step <= 160, exact: false)) }
+        }
+        each(away) { images.stopCachingImages(for: $0, targetSize: $1, contentMode: .aspectFit, options: $2) }
+        each(come) { images.startCachingImages(for: $0, targetSize: $1, contentMode: .aspectFit, options: $2) }
+        let ids = come.map(\.id), unknown = come.compactMap { p in p.localId.flatMap { assets[$0] == nil ? $0 : nil } }
+        ahead.async {
+            if !unknown.isEmpty {
+                var some = [PHAsset]()
+                PHAsset.fetchAssets(withLocalIdentifiers: unknown, options: nil).enumerateObjects { a, _, _ in some.append(a) }
+                assets.put(some)
+            }
+            for id in ids where any.object(forKey: id as NSString) == nil {
+                if let d = store.tiny(id), let i = UIImage(data: d)?.preparingForDisplay() { any.setObject(i, forKey: id as NSString, cost: 4096) }
+            }
+        }
+    }
+    /** Another size, or other photos. */
+    func letGo() { images.stopCachingImagesForAllAssets() }
 
     // Files, to share, to back up and to play
 
-    func player(_ p: Photo, done: @escaping (AVPlayerItem?) -> Void) {
+    /** `near`: only what is on the phone already, for a video that nobody has turned to yet. */
+    func player(_ p: Photo, near: Bool = false, done: @escaping (AVPlayerItem?) -> Void) {
         if let id = p.localId, let a = asset(id) {
             let o = PHVideoRequestOptions()
-            o.isNetworkAccessAllowed = true
+            o.isNetworkAccessAllowed = !near
             o.deliveryMode = .automatic
             images.requestPlayerItem(forVideo: a, options: o) { i, _ in
                 DispatchQueue.main.async { done(i) }
             }
             return
         }
-        guard let id = p.assetId, let server else { return done(nil) }
+        guard !near, let id = p.assetId, let server else { return done(nil) }
         Task {
             guard let r = try? await server.api.signed(Api.file(server.org, id, "playback")), let url = r.url else { return done(nil) }
             done(AVPlayerItem(asset: AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": r.allHTTPHeaderFields ?? [:]])))

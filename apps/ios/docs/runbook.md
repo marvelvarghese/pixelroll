@@ -19,7 +19,7 @@ With an Apple account in Xcode, a free one too, and the phone paired:
     xcrun devicectl list devices
     TEAM=ABCDE12345 PHONE=<identifier> scripts/phone.sh
 
-It is a release build without the upload extension and without a server, so it cannot send a photo anywhere. The library is the real one: deleting asks first, and favourites, albums, dates and edits are changed in Apple's Photos too. With a free account the phone opens it for 7 days.
+It is a release build without the upload extension. It signs in to stage, PixelRoll's test server, and shows the code that stage gives, since stage sends no email. Whoever knows an address can sign in with it there, so this build has no backup and frees no space (`PIXELROLL_TRIAL`): no photo leaves the phone. `SERVER=https://…` names another server, which then has to send its codes by email. The library is the real one: deleting asks first, and favourites, albums, dates and edits are changed in Apple's Photos too. With a free account the phone opens it for 7 days.
 
 ## Which server
 A debug build talks to stage; another one can be named before signing in. A release has none until `PIXELROLL_SERVER` and `PIXELROLL_WEB` are given to `xcodebuild`; it must not be stage, which gives the login code to whoever asks.

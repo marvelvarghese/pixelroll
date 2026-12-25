@@ -51,13 +51,15 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
         o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let all = PHAsset.fetchAssets(with: o)
         let first = store.word("phone:read") == nil
-        var items = [Local]()
+        var items = [Local](), assets = [String: PHAsset](minimumCapacity: all.count)
         items.reserveCapacity(all.count)
         all.enumerateObjects { a, n, _ in
             items.append(Phone.local(a))
+            assets[a.localIdentifier] = a
             // The first time, the wall fills from the newest while the rest is still read.
-            if first && n > 0 && n % 1000 == 0 { self.store.seen(Array(items.suffix(1000)), all: false) }
+            if first && n > 0 && n % 1000 == 0 { Assets.shared.put(Array(assets.values)); self.store.seen(Array(items.suffix(1000)), all: false) }
         }
+        Assets.shared.become(assets)
         let changed = store.changedFiles(items)
         if !changed.isEmpty { stale?(changed) }
         store.seen(items, all: true)
@@ -96,9 +98,11 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
         reading.async { [self] in
             if readingNow { return }
             readingNow = true
-            var some = false
-            defer { readingNow = false }
+            var some = false, told = CACurrentMediaTime()
+            // The wall is read anew each time it is told of: now and then, not after every few names.
+            defer { readingNow = false; if some { store.changed?() } }
             while true {
+                Calm.wait()
                 let ids = store.unread(20)
                 // How large a file is can say, too, that the library has it.
                 if ids.isEmpty { if some { match() }; return }
@@ -115,7 +119,7 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
                     }
                 }
                 for id in left { store.read(id, name: nil, camera: nil, lens: nil, size: 0) }
-                store.changed?()
+                if CACurrentMediaTime() - told > 8 { told = CACurrentMediaTime(); store.changed?() }
                 Thread.sleep(forTimeInterval: 0.1)
             }
         }
