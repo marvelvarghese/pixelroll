@@ -84,6 +84,10 @@ class Prefs(context: Context) : Keep {
     var largeCharging: Boolean
         get() = p.getBoolean("large", true)
         set(v) = put("large", v)
+    /** The last 30 days are left on the phone when space is freed. */
+    var keepNew: Boolean
+        get() = p.getBoolean("keepNew", true)
+        set(v) = put("keepNew", v)
     /** Also when they chose none. */
     val foldersChosen: Boolean get() = p.contains("folders")
     /** MediaStore's ids of the folders to back up. */

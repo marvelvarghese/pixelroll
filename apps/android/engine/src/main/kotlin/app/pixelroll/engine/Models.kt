@@ -119,6 +119,9 @@ data class Album(
 ) {
     val mayAdd: Boolean get() = role != "viewer"
 }
+/** Whether a photo is stored as its rules ask, found out when it was asked. Without `proven` it is not, whatever `why` says. */
+@Serializable data class Proof(val assetId: String, val proven: Boolean = false, val why: String? = null, val libraryId: String? = null, val sizeBytes: Long? = null, val checksum: String? = null)
+@Serializable internal data class Proofs(val proofs: List<Proof>)
 /** What a change to many photos did. `refused`: not theirs to change, or gone. */
 data class Did(val done: List<String>, val refused: Int)
 @Serializable internal data class Viewed(val assets: Map<String, JsonElement>)

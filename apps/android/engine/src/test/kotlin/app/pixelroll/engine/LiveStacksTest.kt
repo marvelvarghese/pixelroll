@@ -80,4 +80,19 @@ class LiveStacksTest {
         api.deleteAlbum(org, album.id)
         assertNotNull(find(org, Search(loose = true)).find { it.id == two[1] })
     }
+
+    @Test fun `a photo is proven with the checksum of its file, and not in the trash or when nobody knows it`() = runBlocking<Unit> {
+        val org = api.organizations().single().id
+        val library = api.setup(org).libraries.first().id
+        val a = find(org, Search(words = "trail")).first()
+        val file = bytes(api.file(org, a.id, "original"))
+        val sum = java.security.MessageDigest.getInstance("SHA-1").digest(file).joinToString("") { "%02x".format(it) }
+        fun about(all: List<Proof>) = stays(sum, file.size.toLong(), library, all.singleOrNull { it.assetId == a.id })
+        assertEquals(null, about(api.prove(org, listOf(a.id))))
+        assertEquals(emptyList<Proof>(), api.prove(org, listOf("ast_" + "0".repeat(26))))
+        api.trash(org, listOf(a.id))
+        assertEquals(Stays.NOT_THERE, about(api.prove(org, listOf(a.id))))
+        api.restore(org, listOf(a.id))
+        assertEquals(null, about(api.prove(org, listOf(a.id))))
+    }
 }

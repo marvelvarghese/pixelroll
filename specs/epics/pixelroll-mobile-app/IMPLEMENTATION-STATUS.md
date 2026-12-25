@@ -8,7 +8,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXN1: it backs up (PXN-1, PXN-5, PXN-8) | Built; what was measured is below | #80 |
 | PXN2: the first release | Begun: a wall, viewing, what is safe, and signing in with an email code are there in a first form | #80 |
 | Server: phones that stay signed in (PXN-3), deleting an account (PXN-2) | On `main`. Deleting is on for stage and test addresses, off on prod | #77, #79 |
-| PXN3: together | Begun: albums, selecting many, archive and trash, Account, Search, details, live photos, stacks | #80 |
+| PXN3: together | Begun: albums, selecting many, archive and trash, Account, Search, details, live photos, stacks, freeing space | #80 |
 | PXN4: Google Play | The checklist is written; its state is in `play-compliance.md` | |
 
 Nothing is published. No account, release key or listing was made, and no code of another project's app is here.
@@ -22,6 +22,7 @@ Nothing is published. No account, release key or listing was made, and no code o
 - **Account**: the phones that are signed in, ending another one, and "Delete account", which opens the web page and is there only where the server deletes accounts.
 - **What photos wait for** is said on Backup when it is not in the app's hands: a network, Wi-Fi, the charger, or a network on which Android found no internet. There Android starts nothing by itself, and "Back up now" does.
 - **Details, live photos, stacks.** What the phone knows of a photo is there without a network; camera, place and each copy come from the server. A live photo plays from the library, without sound; one that is only on the phone does not play yet. A stack is one photo on the wall. Picking it and deleting it deletes that one photo, and the next of the stack is seen, as on the web.
+- **Free up space** is built as `design.md` §3.3 says. Android deletes at the moment somebody allows it, so nothing can be looked at again after that. A video over 32 MB on a storage that gives no checksum always stays, because the server cannot prove it in time. Without the permission to see where photos were taken nothing goes: the app then sees another file than the one it would delete.
 - **One way to sign out** ends what runs, waits for it, and takes the library off the phone. The list of the phone's own photos stays only for the same person, workspace and server.
 - **No foreground service type** is declared: before Android 14 none is needed, and from then on the app uses none.
 

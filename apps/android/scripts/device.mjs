@@ -7,9 +7,11 @@
 //             phone restarted while it is sent, with the app closed throughout
 //   wall      how smooth a wall of 50,000 photos scrolls; with STORE=yes and a build
 //             that is not for debugging, once more compiled as a store has it done
+//   free      space is freed on the phone: not while a storage is down, not on "Deny", not
+//             on a question nobody answers for long, and then on "Allow"
 //   pages     goes through every page, light and dark, with a picture of each in SHOTS
 //
-//   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [wall] [pages] [--size-mb 1024] [--keep]
+//   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [free] [wall] [pages] [--size-mb 1024] [--keep]
 //
 // It needs adb with one device, and node_modules at the repository's root.
 
@@ -27,7 +29,7 @@ const sizeAt = args.indexOf("--size-mb");
 const SIZE = Number(sizeAt >= 0 ? args[sizeAt + 1] : 1024) * 1024 * 1024;
 /** On the wall. Fewer for a phone without hardware help. */
 const PHOTOS = Number(process.env.WALL_PHOTOS ?? 50_000);
-const chosen = args.filter((a) => ["instant", "video", "wall", "pages"].includes(a));
+const chosen = args.filter((a) => ["instant", "video", "free", "wall", "pages"].includes(a));
 const wants = (n) => chosen.length === 0 || chosen.includes(n);
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const APK = process.env.APK ?? fileURLToPath(new URL("../app/build/outputs/apk/debug/app-debug.apk", import.meta.url));
@@ -145,7 +147,19 @@ function video(name) {
 }
 
 /** What is on the screen, as Android tells it to a screen reader. */
-const screen = () => { quiet(() => sh("uiautomator dump /sdcard/ui.xml")); return quiet(() => sh("cat /sdcard/ui.xml")); };
+const dump = () => { quiet(() => sh("uiautomator dump /sdcard/ui.xml")); return quiet(() => sh("cat /sdcard/ui.xml")); };
+/** What is on the screen. Android's own bars may be too slow after a restart, and it then asks over everything whether to wait. Of this app the same question is a fault, and stays. */
+const screen = () => {
+  let now = dump();
+  for (let i = 0; i < 5 && /"System UI isn[^"]{1,6}t responding"/.test(now); i++) {
+    const b = /text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(now);
+    if (!b) break;
+    say("Android's own bars do not answer; waiting for them");
+    sh(`input tap ${(+b[1] + +b[3]) >> 1} ${(+b[2] + +b[4]) >> 1}; sleep 3`);
+    now = dump();
+  }
+  return now;
+};
 // In single quotes when there are double ones in it.
 const attr = (node, name) => { const m = new RegExp(` ${name}=(?:"([^"]*)"|'([^']*)')`).exec(node); return m?.[1] ?? m?.[2] ?? ""; };
 const place = (words) => {
@@ -338,6 +352,99 @@ try {
       say("video:", JSON.stringify(out.video));
       if (got !== want) throw new Error("The video is not what was sent");
     }
+    s.c.kill();
+    await sleep(1000);
+  }
+
+  if (wants("free")) {
+    const s = await server("demo");
+    const began = Date.now();
+    sh(`pm clear ${APP}`);
+    for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS"]) quiet(() => sh(`pm grant ${APP} android.permission.${p}`));
+    sh("rm -f /sdcard/DCIM/Camera/*; content delete --uri content://media/external/images/media");
+    const names = ["free-1.jpg", "free-2.jpg"];
+    names.forEach((n, i) => put(picture(n, 51 + i), n));
+    const there = () => sh("ls /sdcard/DCIM/Camera").split("\n").filter((n) => names.includes(n)).length;
+    say("set up:", await setup(s, true));
+    await until("both in the library", async () => (await listed(s)).filter((a) => names.includes(a.originalName)).length === 2, 300);
+    await until("both safe", () => { ask("sync"); return /here 0 /.test(ask("state")); }, 120, 3000);
+    const all = (await listed(s)).length;
+    // The button has the page's name, and stands below it.
+    const go = async () => { await see("Free up space"); const [x, y] = await until("the button", () => { const at = [...screen().matchAll(/<node [^>]*text="Free up space"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)]; return at.length > 1 && at.map((m) => [(+m[1] + +m[3]) >> 1, (+m[2] + +m[4]) >> 1]).sort((a, b) => b[1] - a[1])[0]; }, 60); sh(`input tap ${x} ${y}`); };
+    const enter = async () => { await press("Free up space"); await see(/^2 items, /); };
+    const down = async (name, is) => { const r = await fetch(`${API}/__test/down?name=${name}&down=${is}`); if (!r.ok) throw new Error(`down: ${r.status}`); };
+    const stays = (when) => { if (there() !== 2) throw new Error(`${when}: a file is gone from the phone`); };
+    await press("Settings"); await press("Backup"); await press("Free up space");
+    await see("Nothing to free up");
+    await press("Keep the last 30 days");
+    await see(/^2 items, /);
+    await shot("free");
+    await down("b2", true);
+    await go();
+    await see("Nothing was deleted");
+    await see("2 stay: they could not be checked");
+    await shot("free-refused");
+    stays("with a storage down");
+    await down("b2", false);
+    await press("Back"); await enter(); await go();
+    await until("Android's question", () => place(/^(Deny|Don.t allow)$/i), 120);
+    await shot("free-android");
+    await press(/^(Deny|Don.t allow)$/i);
+    await see("Nothing was deleted");
+    stays("after Deny");
+    await press("Back"); await enter(); await go();
+    await until("Android's question", () => place(/^Allow$/i), 120);
+    // Which question it is, by Android's own record of the page: on a fast phone the next is there before the screen was looked at again.
+    const questions = () => [...new Set([...sh("dumpsys activity activities").matchAll(/ActivityRecord\{(\w+) [^}]*PermissionActivity[^}]*\}/g)].filter((m) => !/ f\}$/.test(m[0])).map((m) => m[1]))];
+    // Somebody goes elsewhere, or the screen goes off: the question goes at once, without anybody coming back.
+    for (const [key, back] of [["HOME", () => {}], ["SLEEP", () => sh("input keyevent WAKEUP; wm dismiss-keyguard")]]) {
+      const [was] = questions();
+      if (!was) throw new Error("Android's question has no page");
+      sh(`input keyevent ${key}`);
+      await until(`the question gone after ${key}`, () => !questions().includes(was), 60);
+      back();
+      sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
+      await see("Nothing was deleted");
+      stays(`after ${key}`);
+      await press("Back"); await enter(); await go();
+      await until("Android's question", () => place(/^Allow$/i), 120);
+    }
+    // The app dies under it: Android starts the page again by itself, and that takes the question back.
+    const [left] = questions();
+    if (!left) throw new Error("Android's question has no page");
+    sh(`run-as ${APP} kill -9 $(pidof ${APP})`);
+    await until("the question gone, whose app has died", () => sh("dumpsys activity activities").includes("MainActivity") && !questions().includes(left), 120);
+    stays("after the app died");
+    await press("Settings"); await press("Backup"); await enter(); await go();
+    await until("Android's question", () => place(/^Allow$/i), 120);
+    const [from, [first]] = [Date.now(), questions()];
+    if (!first) throw new Error("Android's question has no page");
+    let most = 0;
+    await until("the question taken back", () => { const now = questions(); most = Math.max(most, now.length); return now.length > 0 && !now.includes(first); }, 200, 500);
+    if (most > 1) throw new Error("One question of Android's lay over another");
+    out.free = { takenBackAfterSeconds: Math.round((Date.now() - from) / 1000) };
+    stays("after a question nobody answered");
+    await until("the question again", () => place(/^Allow$/i), 120);
+    await press(/^Allow$/i);
+    await see(/ freed$/);
+    await shot("freed");
+    await until("no file on the phone", () => there() === 0, 60);
+    // How old the server's answer was when each question ended, whoever ended it: by Android's log of its pages and the server's own clock.
+    const ahead = Number(sh("date +%s")) * 1000 - Date.now();
+    const { proofs } = await (await fetch(`${API}/__test/state`)).json();
+    const pages = new Map();
+    for (const [, at, what, id] of sh("logcat -b events -d -v epoch").matchAll(/^\s*(\d+\.\d+) .*wm_(create|finish)_activity: \[\d+,(\d+),.*PermissionActivity/gm)) pages.set(id, { [what]: Number(at) * 1000 - ahead, ...pages.get(id) });
+    const asked = [...pages.values()].filter((q) => q.create > began && q.finish).map((q) => ({ ...q, proof: Math.max(...proofs.filter((t) => t < q.create + 1000)) }));
+    out.free.proofAgeSeconds = asked.map((q) => Math.round((q.finish - q.proof) / 1000));
+    if (asked.length !== 6) throw new Error(`Android asked ${asked.length} times, not 6`);
+    if (new Set(asked.map((q) => q.proof)).size !== asked.length) throw new Error("Two questions on one answer of the server");
+    // Ninety seconds, and some for a slow machine to close a page.
+    if (out.free.proofAgeSeconds.some((n) => !(n <= 100))) throw new Error(`A question stayed open on an old answer: ${out.free.proofAgeSeconds}`);
+    ask("sync");
+    Object.assign(out.free, { onThePhone: there(), inTheLibrary: (await listed(s)).length, before: all, state: ask("state") });
+    if (out.free.inTheLibrary !== all) throw new Error("A photo went from the library");
+    if (!/^here 0 /.test(out.free.state)) throw new Error(`The app takes them for something else: ${out.free.state}`);
+    say("free:", JSON.stringify(out.free));
     s.c.kill();
     await sleep(1000);
   }

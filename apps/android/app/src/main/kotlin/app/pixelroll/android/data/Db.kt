@@ -154,6 +154,11 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
     fun local(id: Long): Local? = readableDatabase.rawQuery("SELECT * FROM local WHERE id = ?", arrayOf(id.toString())).use { if (it.moveToFirst()) it.local() else null }
     fun localOf(assetId: String): Local? = readableDatabase.rawQuery("SELECT * FROM local WHERE asset_id = ? LIMIT 1", arrayOf(assetId)).use { if (it.moveToFirst()) it.local() else null }
 
+    /** Photos on the phone whose copy in the library was safe when last heard of, the oldest first: what might go from here. */
+    fun safeHere(before: Long): List<Local> = readableDatabase.rawQuery(
+        "SELECT l.* FROM local l JOIN remote r ON r.id = l.asset_id WHERE r.safe = 1 AND r.library = ? AND l.sha1 IS NOT NULL AND l.taken < $before ORDER BY l.taken, l.id", arrayOf(into().orEmpty()),
+    ).use { buildList { while (it.moveToNext()) add(it.local()) } }
+
     fun hashed(i: Local, sha1: String) = writableDatabase.execSQL("UPDATE local SET sha1 = ? WHERE id = ? AND size = ? AND modified = ?", arrayOf<Any>(sha1, i.id, i.size, i.modified))
     fun sent(i: Local, asset: Asset) {
         keep(listOf(asset))
