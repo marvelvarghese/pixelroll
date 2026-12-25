@@ -611,7 +611,21 @@ try {
       const [w, h] = /(\d+)x(\d+)/.exec(sh("wm size").split("\n").at(-1)).slice(1).map(Number);
       const up = async (words) => { await until(`"${words}" further down`, async () => { if (place(words)) return true; sh(`input swipe ${w / 2} ${Math.round(h * 0.85)} ${w / 2} ${Math.round(h * 0.45)} 600`); await sleep(1500); return false; }, 90, 700); };
       // Not only on the screen, but clear of the bar that lies over its lower end.
-      const clear = async (words) => { await until(`"${words}" clear of the bar`, async () => { const p = place(words); if (p && p[1] < h * 0.88) return true; sh(`input swipe ${w / 2} ${Math.round(h * 0.7)} ${w / 2} ${Math.round(h * 0.4)} 600`); await sleep(1500); return false; }, 90, 700); };
+      let stood = -1;
+      const clear = async (words) => {
+        stood = -1;
+        await until(`"${words}" clear of the bar`, async () => {
+          const p = place(words);
+          // Where it stays when it is pushed, it is at the end, and nothing lies over that.
+          if (p && (p[1] < h * 0.88 || p[1] === stood)) return true;
+          stood = p?.[1] ?? -1;
+          sh(`input swipe ${w / 2} ${Math.round(h * 0.7)} ${w / 2} ${Math.round(h * 0.4)} 600`);
+          await sleep(1500);
+          return false;
+        }, 90, 700);
+      };
+      /** On the narrowest phone much of a page is further down. */
+      const reach = async (words) => { await clear(words); await press(words); };
       // And back, slowly and not far at once: a sheet that is pulled down at its top goes away.
       const down = async (words) => { await until(`"${words}" further up`, async () => { if (place(words)) return true; sh(`input swipe ${w / 2} ${Math.round(h * 0.6)} ${w / 2} ${Math.round(h * 0.72)} 900`); await sleep(1500); return false; }, 90, 700); };
       await up(/^(Good|Being copied), /);
@@ -660,7 +674,7 @@ try {
       await press("Done");
       // What it says about it is gone after four seconds; what it did is not.
       await press("Albums");
-      await see("3 photos");
+      await clear("3 photos");
       await page("albums", "Nepal");
       await clear("Nepal");
       await press("Nepal");
@@ -714,7 +728,7 @@ try {
       await home();
       // One card at a time, and nothing is deleted without the question at the end.
       await press("Albums");
-      await press("Tidy up");
+      await reach("Tidy up");
       await page("tidy", "Keep");
       await press("Keep");
       await see(/ left$/);
@@ -726,7 +740,7 @@ try {
       await press("Sections by date");
       await shot(`sections-${night === "yes" ? "dark" : "light"}`);
       await press("Albums");
-      await press("Trash");
+      await reach("Trash");
       await page("trash", "Trash");
       await press("Back");
       await press("Search");
@@ -751,18 +765,18 @@ try {
       await page("settings", "Backup");
       await press("Asha Menon");
       await page("account", "This phone");
-      await see("Delete account");
-      await press("Sign out Old phone");
+      await reach("Sign out Old phone");
       await see("Sign out Old phone?");
       await press("Sign out");
       await until("the other phone gone", async () => (await call("/v1/auth/devices")).length === 1, 60);
+      await clear("Delete account");
       await press("Back");
-      await press("Backup");
+      await reach("Backup");
       await page("backup", "Back up now");
       await press("Back");
-      await press("Storage");
+      await reach("Storage");
       await page("storage", "Family R2");
-      await press("Add storage");
+      await reach("Add storage");
       await page("bucket", "Make a bucket");
       await typed("Name it", "my-photos-kept-here");
       await press("Done");
@@ -772,7 +786,7 @@ try {
       out.pages.push("paste");
       await home();
       await press("Settings");
-      await press("Sign out");
+      await reach("Sign out");
       await see("For backup, albums and sharing");
     }
     sh("cmd uimode night no; wm size reset; wm density reset");
