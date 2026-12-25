@@ -596,8 +596,13 @@ try {
       await see("Favourite");
       await press("Back");
       // The one the phone sent has a film in it: it plays, and stops by itself.
-      await until("the live photo", () => { ask("sync"); return place(/^Live photo, /); }, 180, 3000);
-      await press(/^Live photo, /);
+      // Of two, the one of this round: the newest is the last. The other one has its place and words already.
+      const lives = () => [...screen().matchAll(/<node [^>]*content-desc="Live photo, ([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)]
+        .filter((m) => !/Only on this phone/.test(m[1])).map((m) => [(+m[2] + +m[4]) >> 1, (+m[3] + +m[5]) >> 1]).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+      const rounds = out.pages.filter((n) => n === "first").length;
+      const mine = (await until("the live photo", () => { ask("sync"); const l = lives(); return l.length >= rounds ? l : null; }, 180, 3000)).at(-1);
+      sh(`input tap ${mine[0]} ${mine[1]}`);
+      await sleep(1200);
       await press("Play the live photo");
       await page("live", "Stop");
       await see("Play the live photo");
