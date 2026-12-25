@@ -147,7 +147,19 @@ function video(name) {
 }
 
 /** What is on the screen, as Android tells it to a screen reader. */
-const screen = () => { quiet(() => sh("uiautomator dump /sdcard/ui.xml")); return quiet(() => sh("cat /sdcard/ui.xml")); };
+const dump = () => { quiet(() => sh("uiautomator dump /sdcard/ui.xml")); return quiet(() => sh("cat /sdcard/ui.xml")); };
+/** What is on the screen. Android's own bars may be too slow after a restart, and it then asks over everything whether to wait. Of this app the same question is a fault, and stays. */
+const screen = () => {
+  let now = dump();
+  for (let i = 0; i < 5 && /"System UI isn[^"]{1,6}t responding"/.test(now); i++) {
+    const b = /text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(now);
+    if (!b) break;
+    say("Android's own bars do not answer; waiting for them");
+    sh(`input tap ${(+b[1] + +b[3]) >> 1} ${(+b[2] + +b[4]) >> 1}; sleep 3`);
+    now = dump();
+  }
+  return now;
+};
 // In single quotes when there are double ones in it.
 const attr = (node, name) => { const m = new RegExp(` ${name}=(?:"([^"]*)"|'([^']*)')`).exec(node); return m?.[1] ?? m?.[2] ?? ""; };
 const place = (words) => {
