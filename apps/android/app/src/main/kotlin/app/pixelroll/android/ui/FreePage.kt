@@ -34,6 +34,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Android's question before files are deleted. This app cannot delete them without it. */
 interface AsksAndroid {
     fun ask(files: List<Uri>, then: () -> Unit)
+    /** Into Android's own trash, or out of it again. `then` is told whether somebody agreed. */
+    fun trash(files: List<Uri>, into: Boolean, then: (Boolean) -> Unit) = then(false)
     /** Nobody answered, and what was found out may no longer be true. `then` is called all the same. */
     fun takeBack()
 }

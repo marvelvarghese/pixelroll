@@ -211,13 +211,22 @@ fun SettingsPage(app: App, back: () -> Unit, open: (String) -> Unit) {
     val changed by app.db.changes.collectAsStateWithLifecycle()
     val here by produceState(0, changed, prefs) { value = withContext(Dispatchers.IO) { app.db.counts(app.prefs.folders).onlyHere } }
     Page(stringResource(R.string.settings), back) {
-        Line(app.prefs.name ?: app.prefs.email ?: "", app.prefs.email.takeIf { app.prefs.name != null }, lead = { Letter(app, 52) }, onClick = { open("account") })
+        val signedIn = app.prefs.session != null
+        if (signedIn) Line(app.prefs.name ?: app.prefs.email ?: "", app.prefs.email.takeIf { app.prefs.name != null }, lead = { Letter(app, 52) }, onClick = { open("account") })
+        else Line(stringResource(R.string.sign_in), stringResource(R.string.sign_in_more), Icons.Person, onClick = { open("signin") })
         Rule()
-        Line(stringResource(R.string.backup), if (!app.prefs.backup) stringResource(R.string.backup_off) else if (here > 0) stringResource(R.string.stand_on_its_way, number(here)) else null, Icons.Up, onClick = { open("backup") })
-        Line(stringResource(R.string.storage), null, Icons.Storage, onClick = { open("storage") })
+        if (signedIn) {
+            Line(stringResource(R.string.backup), if (!app.prefs.backup) stringResource(R.string.backup_off) else if (here > 0) stringResource(R.string.stand_on_its_way, number(here)) else null, Icons.Up, onClick = { open("backup") })
+            Line(stringResource(R.string.storage), null, Icons.Storage, onClick = { open("storage") })
+            Rule()
+        }
+        Choice(stringResource(R.string.sections), app.prefs.sections) { app.prefs.sections = it }
+        Choice(stringResource(R.string.large_favourites), app.prefs.largeFavourites) { app.prefs.largeFavourites = it }
+        Choice(stringResource(R.string.newest_last), app.prefs.newestLast) { app.prefs.newestLast = it }
+        Choice(stringResource(R.string.haptics), app.prefs.haptics) { app.prefs.haptics = it }
         Rule()
         Line(stringResource(R.string.source), stringResource(R.string.licence), Icons.Picture, onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, BuildConfig.SOURCE_URL.toUri())) })
-        Line(stringResource(R.string.sign_out), stringResource(R.string.sign_out_more), Icons.Person, end = { }, onClick = {
+        if (signedIn) Line(stringResource(R.string.sign_out), stringResource(R.string.sign_out_more), Icons.Person, end = { }, onClick = {
             // Not this page's: it is gone before the work is done.
             app.scope.launch { signOut(app) }
         })

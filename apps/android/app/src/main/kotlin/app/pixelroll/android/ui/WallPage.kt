@@ -2,97 +2,189 @@ package app.pixelroll.android.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pixelroll.android.App
 import app.pixelroll.android.R
 import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Tile
-import app.pixelroll.engine.Chosen
+import app.pixelroll.android.wall.ActBar
+import app.pixelroll.android.wall.BigButton
+import app.pixelroll.android.wall.Choice
+import app.pixelroll.android.wall.Doing
+import app.pixelroll.android.wall.Feel
+import app.pixelroll.android.wall.GlassRow
+import app.pixelroll.android.wall.GlassWord
+import app.pixelroll.android.wall.LocalBehind
+import app.pixelroll.android.wall.Mark
+import app.pixelroll.android.wall.Marks
+import app.pixelroll.android.wall.NamePlate
+import app.pixelroll.android.wall.Opened
+import app.pixelroll.android.wall.Round
+import app.pixelroll.android.wall.SIZES
+import app.pixelroll.android.wall.Spot
+import app.pixelroll.android.wall.Taste
+import app.pixelroll.android.wall.Words
+import app.pixelroll.android.wall.behind
+import app.pixelroll.android.wall.faces
+import app.pixelroll.android.wall.glass
+import app.pixelroll.android.wall.ink
+import app.pixelroll.android.wall.press
+import app.pixelroll.android.wall.rememberBehind
+import app.pixelroll.android.wall.spanOf
+import app.pixelroll.android.wall.spot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+/** Room for the bar at the bottom. */
+val BAR = 86.dp
+
+/**
+ * Photos under glass: what they are at the top left, what can be done with them at the right,
+ * and below, while some are picked, what can be done with those.
+ * @param tiles null until they are known
+ * @param flush something else on the page is above it already
+ * @param title what stands at the top left; for the main wall the day that is in view
+ */
+@Composable
+fun UnderGlass(
+    shell: Shell, from: String, tiles: List<Tile>?, acting: Acting, acts: List<Act>, title: String?, more: String? = null, taste: Taste = Taste(newestLast = false),
+    back: (() -> Unit)? = null, tabs: Boolean = false, into: Boolean = false, flush: Boolean = false, below: @Composable BoxScope.() -> Unit = { }, empty: @Composable () -> Unit = { }, right: @Composable RowScope.() -> Unit,
+) {
+    val s = shell.wall(from)
+    val edge = edges().let { if (flush) Edges(0.dp, it.bottom, it.start, it.end) else it }
+    val under = rememberBehind()
+    BackHandler(s.picking && !into) { s.pick(false) }
+    Box(Modifier.fillMaxSize().background(ink.page)) {
+        Box(Modifier.fillMaxSize().behind(under)) {
+            if (tiles != null && tiles.isEmpty()) Box(Modifier.fillMaxSize().padding(top = edge.top + 70.dp, start = edge.start, end = edge.end)) { empty() }
+            else if (tiles != null) Photos(shell, from, tiles, if (taste.newestLast) 0.dp else edge.top + 66.dp, edge.bottom + if (tabs) BAR else 24.dp, taste, into)
+        }
+        CompositionLocalProvider(LocalBehind provides under) {
+            Row(Modifier.fillMaxWidth().padding(start = edge.start + 12.dp, end = edge.end + 12.dp, top = edge.top + 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                if (s.picking) {
+                    Box(Modifier.weight(1f)) {
+                        val stacks = s.picked.size in 2..100 && !into && from == "wall"
+                        val at = remember { Spot() }
+                        val words = stringResource(R.string.stack_them)
+                        val away = stringResource(R.string.archive_it)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GlassWord(if (s.picked.isEmpty()) stringResource(R.string.choose_photos) else pluralStringResource(R.plurals.picked, s.picked.size, s.picked.size)) { s.pick { false } }
+                            if (s.picked.isNotEmpty() && from == "wall" && !into) Box(Modifier.spot(at)) {
+                                Round(Marks.More, stringResource(R.string.more)) { shell.menu = Opened(at.at, listOfNotNull(Choice(away, Marks.Archive) { acting.start(Act.ARCHIVE, s.these()) }, if (stacks) Choice(words, Marks.Album) { acting.start(Act.STACK, s.these()) } else null)) }
+                            }
+                        }
+                    }
+                    GlassWord(stringResource(if (into) R.string.cancel else R.string.done)) { if (into) back?.invoke() else s.pick(false) }
+                } else {
+                    if (back != null) Round(Marks.Chev, stringResource(R.string.back)) { back() }
+                    // The name follows the photos, and says the day that most of the window shows.
+                    val seen by remember(s) { derivedStateOf { s.plan?.takeIf { s.window.height > 0 }?.let { p -> p.near(s.window.width / 2, s.roll.still + s.window.height / 2)?.let { p.shots.getOrNull(it)?.day }?.let { d -> shell.words.name(d, spanOf(SIZES[s.size])) } } } }
+                    val name = title ?: seen
+                    Box(Modifier.weight(1f)) { if (name != null) NamePlate(name, more) }
+                    right()
+                }
+            }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = edge.bottom + 12.dp)) {
+                ActBar(s.picking && !into, acts.map { Doing(it.name, stringResource(it.words), it.icon) }, s.picked.isNotEmpty()) { k ->
+                    val act = Act.valueOf(k)
+                    if (act == Act.TRASH) shell.feel(Feel.DELETE)
+                    acting.start(act, s.these())
+                }
+            }
+            below()
+        }
+    }
+}
+
+/** Select, and how the wall looks, on one piece of glass. */
+@Composable
+fun Looks(shell: Shell, from: String, main: Boolean) {
+    val app = shell.app
+    val s = shell.wall(from)
+    val at = remember { Spot() }
+    val larger = stringResource(R.string.larger)
+    val smaller = stringResource(R.string.smaller)
+    val sections = stringResource(R.string.sections)
+    val large = stringResource(R.string.large_favourites)
+    val last = stringResource(R.string.newest_last)
+    val words = stringResource(R.string.view)
+    GlassRow {
+        Box(Modifier.spot(at).size(46.dp, 48.dp).press(words) {
+            shell.menu = Opened(at.at, listOf(Choice(larger, Marks.Plus) { s.resize(s.size - 1) }, Choice(smaller, Marks.Minus) { s.resize(s.size + 1) }) + if (!main) emptyList() else listOf(
+                null,
+                Choice(sections, Marks.Calendar, app.prefs.sections) { shell.feel(Feel.SECTIONS); app.prefs.sections = !app.prefs.sections },
+                Choice(large, Marks.Heart, app.prefs.largeFavourites) { shell.feel(Feel.CHOOSE); app.prefs.largeFavourites = !app.prefs.largeFavourites },
+                Choice(last, Marks.Down, app.prefs.newestLast) { shell.feel(Feel.CHOOSE); app.prefs.newestLast = !app.prefs.newestLast },
+            ))
+        }, Alignment.Center) { Mark(Marks.View) }
+        Box(Modifier.press { s.pick(true) }.padding(start = 4.dp, end = 18.dp, top = 12.dp, bottom = 12.dp)) { Words(stringResource(R.string.select), faces.text(16.sp, 650).copy(color = ink.words), lines = 1) }
+    }
+}
+
 /** @param into an album photos are picked for: then a finger only picks, and the button puts them in. */
 @Composable
-fun WallPage(app: App, into: String? = null, photo: (String) -> Unit, open: (String) -> Unit, back: () -> Unit) {
+fun WallPage(shell: Shell, into: String? = null, open: (String) -> Unit, back: () -> Unit) {
+    val app = shell.app
     val changed by app.db.changes.collectAsStateWithLifecycle()
+    val prefs by app.prefs.changes.collectAsStateWithLifecycle()
+    val from = if (into == null) "wall" else "choose:$into"
     val tiles by produceState<List<Tile>?>(null, changed) {
         // Many changes in a row, as while the library is read the first time, are one.
-        if (value != null) delay(400)
+        if (value != null) delay(120)
         value = withContext(Dispatchers.IO) { app.db.wall().let { all -> if (into == null) all else all.filter { it.assetId != null } } }
     }
-    var chosen by rememberSaveable(stateSaver = PICKED) { mutableStateOf(Chosen()) }
-    val picking = into != null || chosen.size > 0
-    val acting = rememberActing(app) { chosen = Chosen() }
-    val keys = remember(tiles) { lazy { tiles.orEmpty().mapTo(HashSet()) { it.key } } }
-    LaunchedEffect(tiles, chosen) {
-        val was = chosen
-        if (tiles == null || was.size == 0) return@LaunchedEffect
-        // One that was only on the phone when it was picked may be in the library by now.
-        val next = withContext(Dispatchers.IO) { was.within(keys.value) { k -> if (k.startsWith("l")) k.drop(1).toLongOrNull()?.let(app.db::local)?.assetId else null } }
-        // A finger may have gone on meanwhile.
-        if (chosen === was) chosen = next
-    }
-    BackHandler(chosen.size > 0) { chosen = Chosen() }
-    fun these() = tiles.orEmpty().filter { it.key in chosen }
-    Column(Modifier.fillMaxSize()) {
-        if (picking) Picked(chosen.size, listOf(Act.STACK).takeIf { into == null && chosen.size in 2..100 }.orEmpty(), { acting.start(it, these()) }) { if (chosen.size > 0) chosen = Chosen() else back() }
-        else Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 60.dp).padding(start = EDGE, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.photos), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-            Me(app) { open("settings") }
-        }
-        val all = tiles
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (all != null && all.isEmpty()) Column { Nothing(app, open) } else if (all != null) Grid(app, all, chosen, picking, { chosen = it }, photo)
-        }
-        when {
-            into != null -> Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = EDGE, vertical = 8.dp)) {
-                Main(stringResource(R.string.add), chosen.size > 0 && !acting.busy) { acting.add(into, these()) { back() } }
+    val s = shell.wall(from)
+    val acting = rememberActing(app) { s.pick(false) }
+    val taste = remember(prefs) { tasteOf(app) }
+    val edge = edges()
+    UnderGlass(
+        shell, from, tiles, acting, WALL_ACTS, null, taste = taste, back = if (into == null) null else back, tabs = true, into = into != null,
+        below = {
+            if (into != null) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = edge.bottom + 12.dp, start = 16.dp, end = 16.dp)) {
+                BigButton(stringResource(R.string.add), on = s.picked.isNotEmpty()) { acting.add(into, s.these()) { back() } }
             }
-            picking -> Acts(WALL_ACTS) { acting.start(it, these()) }
-            else -> Tabs("wall", open)
-        }
+        },
+        empty = { Column { Nothing(app, open) } },
+    ) {
+        Looks(shell, from, main = true)
+        Me(app) { open("settings") }
     }
 }
 
 /** The account: a ring round it while something is being sent. */
 @Composable
-private fun Me(app: App, open: () -> Unit) {
+fun Me(app: App, open: () -> Unit) {
     val sending by Backup.sending.collectAsStateWithLifecycle()
     val words = stringResource(R.string.settings)
-    Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = open).semantics { contentDescription = words }, Alignment.Center) {
-        if (sending != null) Box(Modifier.size(42.dp).background(MaterialTheme.colorScheme.primary, CircleShape), Alignment.Center) { Box(Modifier.size(38.dp).background(MaterialTheme.colorScheme.background, CircleShape)) }
-        Letter(app, 34)
+    Box(Modifier.size(48.dp).press(words, act = open).glass(), Alignment.Center) {
+        if (sending != null) Box(Modifier.size(44.dp).background(ink.brand, CircleShape), Alignment.Center) { Box(Modifier.size(40.dp).background(ink.page, CircleShape)) }
+        if (app.prefs.session != null) Letter(app, 36) else Mark(Marks.Person)
     }
 }
 

@@ -49,6 +49,22 @@
     <string name="live_on">Live photo, %1$s</string>
     <string name="video_on">Video, %1$s</string>
     <string name="only_on_phone">Only on this phone</string>
+    <string name="view">View</string>
+    <string name="closer">Look closer</string>
+    <string name="larger">Larger photos</string>
+    <string name="smaller">Smaller photos</string>
+    <string name="sections">Sections by date</string>
+    <string name="large_favourites">Large favourites</string>
+    <string name="newest_last">Newest at the bottom</string>
+    <string name="search_hint">Name, place or date</string>
+    <string name="sharing">Sharing</string>
+    <string name="nothing_shared">Nothing is shared yet</string>
+    <string name="delete_in_gallery">On this Android version, delete it in the phone\'s own gallery.</string>
+    <string name="see_photos">Your photos, as they are</string>
+    <string name="see_photos_more">PixelRoll shows what is on this phone. Nothing leaves it until you turn on backup.</string>
+    <string name="see_my_photos">See my photos</string>
+    <string name="haptics">Haptics</string>
+    <string name="sign_in_more">For backup, albums and sharing</string>
     <string name="scroll_to">Scroll to a month</string>
     <string name="back">Back</string>
     <string name="share">Share</string>
@@ -56,7 +72,6 @@
     <string name="favourited">In favourites</string>
     <string name="delete">Delete</string>
     <string name="cancel">Cancel</string>
-    <string name="to_trash_phone">What is on this phone stays there.</string>
     <string name="play">Play</string>
     <plurals name="safe_copies">
         <item quantity="one">Safe, %1$d copy</item>
@@ -297,10 +312,6 @@
     <plurals name="photo_count">
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
-    </plurals>
-    <plurals name="ask_trash">
-        <item quantity="one">Move %1$d to the trash?</item>
-        <item quantity="other">Move %1$d to the trash?</item>
     </plurals>
     <plurals name="ask_erase">
         <item quantity="one">Delete %1$d for good?</item>

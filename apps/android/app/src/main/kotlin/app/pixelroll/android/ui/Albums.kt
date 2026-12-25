@@ -1,8 +1,6 @@
 package app.pixelroll.android.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,19 +9,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,16 +27,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,10 +41,22 @@ import app.pixelroll.android.App
 import app.pixelroll.android.R
 import app.pixelroll.android.data.Tile
 import app.pixelroll.android.data.tileOf
+import app.pixelroll.android.wall.Choice
+import app.pixelroll.android.wall.Group
+import app.pixelroll.android.wall.Heading
+import app.pixelroll.android.wall.Line2
+import app.pixelroll.android.wall.Marks
+import app.pixelroll.android.wall.Opened
+import app.pixelroll.android.wall.Part
+import app.pixelroll.android.wall.Round
+import app.pixelroll.android.wall.Spot
+import app.pixelroll.android.wall.glass
+import app.pixelroll.android.wall.ink
+import app.pixelroll.android.wall.press
+import app.pixelroll.android.wall.spot
 import app.pixelroll.engine.Album
 import app.pixelroll.engine.Asset
 import app.pixelroll.engine.AssetList
-import app.pixelroll.engine.Chosen
 import app.pixelroll.engine.json
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
@@ -80,8 +82,13 @@ class Listed {
     /** After something was done to some: those that do not belong here any more go. */
     fun without(ids: Set<String>, done: Int) {
         if (done == R.plurals.did_add || done == R.plurals.did_favourite || done == R.plurals.did_stack || done == R.plurals.did_unstack || done == R.plurals.did_lead) return
+        before = assets
         assets = assets?.filter { it.id !in ids }
     }
+
+    /** What was taken away comes back to where it was. */
+    fun putBack() { assets = before ?: assets; before = null }
+    private var before: List<Asset>? = null
 
     /** One of them says something else now. */
     fun now(a: Asset) { assets = assets?.map { if (it.id == a.id) a else it } }
@@ -119,57 +126,69 @@ fun albumWords(a: Album): String = pluralStringResource(R.plurals.photo_count, a
 
 @Composable
 fun Cover(app: App, asset: String?, size: Int? = null) = Box((if (size == null) Modifier.fillMaxWidth().aspectRatio(1f) else Modifier.size(size.dp)).background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
-    if (asset != null) AsyncImage(app.api.file(app.prefs.org!!, asset, "thumbnail"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    if (asset != null && app.prefs.org != null) AsyncImage(app.api.file(app.prefs.org!!, asset, "thumbnail"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     else Sign(Icons.Album, null, if (size == null) 36.dp else 20.dp, MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** @param shared only those that somebody shares, theirs or others' */
 @Composable
-fun AlbumsPage(app: App, open: (String) -> Unit) {
+fun AlbumsPage(shell: Shell, shared: Boolean = false, open: (String) -> Unit) {
+    val app = shell.app
     var albums by remember { mutableStateOf<List<Album>?>(null) }
     var wrong by remember { mutableStateOf<Int?>(null) }
     var tries by remember { mutableIntStateOf(0) }
     var making by remember { mutableStateOf(false) }
+    val signedIn = app.prefs.org != null
     LaunchedEffect(tries) {
+        if (!signedIn) { albums = emptyList(); return@LaunchedEffect }
         wrong = null
         albums = albums ?: albumsHere(app)
-        try { albums = albumsNow(app) } catch (e: Exception) { wrong = wordsFor(e) }
+        // Without a network the albums are there as they were last seen, and nothing is said of it.
+        try { albums = albumsNow(app) } catch (e: CancellationException) { throw e } catch (e: Exception) { if (albums == null) wrong = wordsFor(e) }
     }
-    val mine = albums.orEmpty().filter { it.role == "owner" }
-    val theirs = albums.orEmpty().filter { it.role != "owner" }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 60.dp).padding(start = EDGE, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.albums), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-            IconButton({ making = true }) { Sign(Icons.Plus, stringResource(R.string.new_album)) }
-        }
-        LazyVerticalGrid(GridCells.Adaptive(130.dp), Modifier.weight(1f), contentPadding = PaddingValues(horizontal = EDGE, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            val wide: (key: String, @Composable () -> Unit) -> Unit = { key, it -> item(key, { GridItemSpan(maxLineSpan) }) { it() } }
-            wide("shelf") {
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                    for ((name, icon, words) in listOf(Triple("favourites", Icons.Heart, R.string.favourites), Triple("archive", Icons.Archive, R.string.archive), Triple("trash", Icons.Bin, R.string.trash))) Column(
-                        Modifier.weight(1f).background(MaterialTheme.colorScheme.secondaryContainer).clickable(role = Role.Button) { open(name) }.heightIn(min = 64.dp).padding(8.dp), Arrangement.Center, Alignment.CenterHorizontally,
-                    ) {
-                        Sign(icon, null, tint = MaterialTheme.colorScheme.primary)
-                        Text(stringResource(words), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+    val all = albums.orEmpty().filter { !shared || it.shared || it.role != "owner" }
+    val mine = all.filter { it.role == "owner" }
+    val theirs = all.filter { it.role != "owner" }
+    val edge = edges()
+    LazyVerticalGrid(
+        GridCells.Adaptive(150.dp), Modifier.fillMaxSize().background(ink.page), contentPadding = PaddingValues(start = EDGE + edge.start, end = EDGE + edge.end, top = edge.top + 12.dp, bottom = edge.bottom + BAR + 16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        val wide: (key: String, @Composable () -> Unit) -> Unit = { key, it -> item(key, { GridItemSpan(maxLineSpan) }) { it() } }
+        wide("name") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Heading(stringResource(if (shared) R.string.sharing else R.string.albums), Modifier.weight(1f))
+                if (signedIn && !shared) Round(Marks.Plus, stringResource(R.string.new_album)) { making = true }
             }
-            wrong?.let { w -> wide("wrong") { Again(w) { tries++ } } }
-            if (albums?.isEmpty() == true && wrong == null) wide("none") { Column { Text(stringResource(R.string.no_albums), Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.headlineMedium); Main(stringResource(R.string.new_album)) { making = true } } }
-            items(mine, { it.id }) { One(app, it, open) }
-            if (theirs.isNotEmpty()) wide("theirs") { Text(stringResource(R.string.shared_with_you), Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
-            items(theirs, { it.id }) { One(app, it, open) }
         }
-        Tabs("albums", open)
+        if (!shared) wide("shelf") {
+            Group {
+                Line2(stringResource(R.string.favourites), mark = Marks.Heart, first = true) { open("favourites") }
+                Line2(stringResource(R.string.archive), mark = Marks.Archive) { open("archive") }
+                Line2(stringResource(R.string.trash), mark = Marks.Bin) { open("trash") }
+            }
+        }
+        wrong?.let { w -> wide("wrong") { Again(w) { tries++ } } }
+        if (albums != null && all.isEmpty() && wrong == null) wide("none") { Text(stringResource(if (shared) R.string.nothing_shared else R.string.no_albums), Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(mine, { it.id }) { One(app, it, open) }
+        if (theirs.isNotEmpty()) wide("theirs") { Part(stringResource(R.string.shared_with_you)) }
+        items(theirs, { it.id }) { One(app, it, open) }
     }
     if (making) NameIt(app, stringResource(R.string.new_album), "", { making = false }) { name -> open("album:" + app.api.makeAlbum(app.prefs.org!!, name).id) }
 }
 
 @Composable
-private fun One(app: App, a: Album, open: (String) -> Unit) = Column(Modifier.clickable(role = Role.Button) { open("album:${a.id}") }) {
-    Cover(app, a.coverAssetId)
-    Text(a.name, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Text(albumWords(a), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun One(app: App, a: Album, open: (String) -> Unit) {
+    val at = remember { Spot() }
+    val shell = LocalShell.current
+    Column(Modifier.press(by = 0.97f) { shell.cover = at; open("album:${a.id}") }) {
+        Box(Modifier.spot(at).clip(RoundedCornerShape(COVER))) { Cover(app, a.coverAssetId) }
+        Text(a.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(albumWords(a), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
+/** How round a cover is. */
+val COVER = 20.dp
 
 @Composable
 internal fun Again(words: Int, again: () -> Unit) = Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -189,31 +208,19 @@ fun actsOf(from: String, mayAdd: Boolean = true): List<Act> = when {
 
 /** What was deleted from the library and is still on the phone. */
 @Composable
-fun OutPage(app: App, photo: (String) -> Unit, back: () -> Unit) {
+fun OutPage(shell: Shell, back: () -> Unit) {
+    val app = shell.app
     val changed by app.db.changes.collectAsStateWithLifecycle()
     val tiles by produceState<List<Tile>?>(null, changed) { value = withContext(Dispatchers.IO) { app.db.out(app.prefs.folders) } }
-    var chosen by rememberSaveable(stateSaver = PICKED) { mutableStateOf(Chosen()) }
-    val acting = rememberActing(app) { chosen = Chosen() }
-    BackHandler(chosen.size > 0) { chosen = Chosen() }
-    Column(Modifier.fillMaxSize()) {
-        if (chosen.size > 0) Picked(chosen.size) { chosen = Chosen() }
-        else Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(back) { Sign(Icons.Back, stringResource(R.string.back)) }
-            Text(stringResource(R.string.out_title), Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-        }
-        val all = tiles
-        if (chosen.size == 0 && !all.isNullOrEmpty()) Text(stringResource(R.string.out_more), Modifier.padding(horizontal = EDGE, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (!all.isNullOrEmpty()) Grid(app, all, chosen, chosen.size > 0, { chosen = it }, photo) else if (all != null) Title(stringResource(R.string.out_none))
-        }
-        if (chosen.size > 0) Acts(actsOf("out")) { acting.start(it, tiles.orEmpty().filter { t -> t.key in chosen }) } else Box(Modifier.navigationBarsPadding())
-    }
+    val acting = rememberActing(app) { shell.wall("out").pick(false) }
+    UnderGlass(shell, "out", tiles, acting, actsOf("out"), stringResource(R.string.out_title), stringResource(R.string.out_more).takeIf { !tiles.isNullOrEmpty() }, back = back, empty = { Title(stringResource(R.string.out_none)) }) { Looks(shell, "out", main = false) }
 }
 
 /** An album, the favourites, the archive or the trash. */
 @Composable
-fun ListPage(app: App, from: String, photo: (String) -> Unit, open: (String) -> Unit, back: () -> Unit) {
-    val org = app.prefs.org!!
+fun ListPage(shell: Shell, from: String, open: (String) -> Unit, back: () -> Unit) {
+    val app = shell.app
+    val org = app.prefs.org.orEmpty()
     val id = from.removePrefix("album:").takeIf { it != from }
     val listed = remember(from) { app.lists.getOrPut(from) { Listed() } }
     var album by remember(from) { mutableStateOf<Album?>(null) }
@@ -232,39 +239,32 @@ fun ListPage(app: App, from: String, photo: (String) -> Unit, open: (String) -> 
             }
         }
     }
-    val tiles = remember(listed.assets) { listed.assets?.map(::tileOf) }
-    var chosen by rememberSaveable(stateSaver = PICKED) { mutableStateOf(Chosen()) }
-    val acting = rememberActing(app, listed, id) { chosen = Chosen() }
-    BackHandler(chosen.size > 0) { chosen = Chosen() }
-    var menu by remember { mutableStateOf(false) }
+    val changed by app.db.changes.collectAsStateWithLifecycle()
+    // The archive holds photos too that are only on this phone.
+    val here by produceState<List<Tile>?>(null, changed) { value = if (from == "archive") withContext(Dispatchers.IO) { app.db.away() } else emptyList() }
+    val tiles = remember(listed.assets, here) { listed.assets?.map(::tileOf)?.let { l -> if (here.isNullOrEmpty()) l else (l + here!!).sortedByDescending { it.takenAt } } ?: here?.takeIf { it.isNotEmpty() } }
+    val s = shell.wall(from)
+    val acting = rememberActing(app, listed, id) { s.pick(false) }
     var ask by remember { mutableStateOf("") }
     val mine = album?.role == "owner"
     val title = when (from) { "favourites" -> stringResource(R.string.favourites); "archive" -> stringResource(R.string.archive); "trash" -> stringResource(R.string.trash); else -> album?.name.orEmpty() }
-
-    Column(Modifier.fillMaxSize()) {
-        if (chosen.size > 0) Picked(chosen.size) { chosen = Chosen() }
-        else Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(back) { Sign(Icons.Back, stringResource(R.string.back)) }
-            Text(title, Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (id != null && album?.mayAdd == true) IconButton({ open("choose:$id") }) { Sign(Icons.Plus, stringResource(R.string.add_photos)) }
-            if (mine || (from == "trash" && !tiles.isNullOrEmpty())) Box {
-                IconButton({ menu = true }) { Sign(Icons.More, stringResource(R.string.more)) }
-                DropdownMenu(menu, { menu = false }) {
-                    for ((what, words) in if (mine) listOf("rename" to R.string.rename, "delete" to R.string.delete_album) else listOf("empty" to R.string.empty_trash)) DropdownMenuItem({ Text(stringResource(words)) }, { menu = false; ask = what })
-                }
-            }
-        }
-        if (from == "trash" && !tiles.isNullOrEmpty()) Text(stringResource(R.string.trash_days), Modifier.padding(horizontal = EDGE, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        listed.wrong?.let { w -> Box(Modifier.padding(horizontal = EDGE)) { Again(w) { listed.reload() } } }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (!tiles.isNullOrEmpty()) Grid(app, tiles, chosen, chosen.size > 0, { chosen = it }, photo)
-            else if (listed.whole) Column {
-                Title(stringResource(when (from) { "favourites" -> R.string.no_favourites; "archive" -> R.string.no_archive; "trash" -> R.string.no_trash; else -> R.string.no_photos }))
+    val edge = edges()
+    val more = remember { Spot() }
+    val lines = (if (mine) listOf("rename" to R.string.rename, "delete" to R.string.delete_album) else if (from == "trash" && !tiles.isNullOrEmpty()) listOf("empty" to R.string.empty_trash) else emptyList()).map { (what, words) -> what to stringResource(words) }
+    UnderGlass(
+        shell, from, if (tiles.isNullOrEmpty() && !listed.whole && listed.wrong == null) null else tiles.orEmpty(), acting, actsOf(from, album?.mayAdd == true), title,
+        if (from == "trash" && !tiles.isNullOrEmpty()) stringResource(R.string.trash_days) else album?.let { albumWords(it) }, back = back,
+        below = { listed.wrong?.let { w -> Box(Modifier.align(Alignment.BottomCenter).padding(bottom = edge.bottom + 16.dp, start = 16.dp, end = 16.dp).glass(RoundedCornerShape(24.dp), strong = true).padding(horizontal = 18.dp)) { Again(w) { listed.reload() } } } },
+        empty = {
+            Column {
+                if (listed.whole) Title(stringResource(when (from) { "favourites" -> R.string.no_favourites; "archive" -> R.string.no_archive; "trash" -> R.string.no_trash; else -> R.string.no_photos }))
                 if (id != null && album?.mayAdd == true) Column(Modifier.padding(horizontal = EDGE)) { Main(stringResource(R.string.add_photos)) { open("choose:$id") } }
             }
-        }
-        if (chosen.size > 0) Acts(actsOf(from, album?.mayAdd == true)) { acting.start(it, tiles.orEmpty().filter { t -> t.key in chosen }) }
-        else Box(Modifier.navigationBarsPadding())
+        },
+    ) {
+        if (id != null && album?.mayAdd == true) Round(Marks.Plus, stringResource(R.string.add_photos)) { open("choose:$id") }
+        if (!tiles.isNullOrEmpty()) Looks(shell, from, main = false)
+        if (lines.isNotEmpty()) Box(Modifier.spot(more)) { Round(Marks.More, stringResource(R.string.more)) { shell.menu = Opened(more.at, lines.map { (what, words) -> Choice(words, if (what == "rename") Marks.Edit else Marks.Bin, bad = what != "rename") { ask = what } }) } }
     }
 
     when (ask) {

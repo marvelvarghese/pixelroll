@@ -22,13 +22,22 @@ data class Local(
     val sha1: String? = null, val assetId: String? = null, val tries: Int = 0, val error: String? = null,
 )
 
-/** One place in the wall: in the library, on the phone, or both. */
-class Tile(val assetId: String?, val localId: Long, val video: Boolean, val takenAt: Long, val durationMs: Long, val safe: Boolean, /** How many it stands for, when it stands for more than itself. */ val stack: Int = 0, val motion: Boolean = false) {
+/**
+ * One place in the wall: in the library, on the phone, or both.
+ * @param localId its file on this phone, 0 when there is none
+ * @param stack how many it stands for, when it stands for more than itself
+ * @param ratio how wide it is for its height, 1 when nobody knows
+ */
+class Tile(val assetId: String?, val localId: Long, val video: Boolean, val takenAt: Long, val durationMs: Long, val safe: Boolean, val stack: Int = 0, val motion: Boolean = false, val favourite: Boolean = false, val ratio: Float = 1f) {
     val key: String get() = assetId ?: "l$localId"
 }
 
 /** The same for a photo that only the server told of, as in an album. */
-fun tileOf(a: Asset) = Tile(a.id, 0, a.kind == "video", millis(a.takenAt), a.durationMs ?: 0, Safety.isSafe(a), a.stack?.takeIf { it.primaryAssetId == a.id }?.count ?: 0, a.motion)
+fun tileOf(a: Asset) = Tile(a.id, 0, a.kind == "video", millis(a.takenAt), a.durationMs ?: 0, Safety.isSafe(a), a.stack?.takeIf { it.primaryAssetId == a.id }?.count ?: 0, a.motion, a.favourite, ratio(a.width, a.height))
+private fun ratio(w: Int?, h: Int?) = if (w == null || h == null || w <= 0 || h <= 0) 1f else w.toFloat() / h
+
+/** Something done to a photo of the library that the server has not been told of yet. `value` is what it is now, or the album. */
+class Waiting(val n: Long, val what: String, val asset: String, val value: String)
 
 /**
  * The checksums of files this phone sent. `back` is 0 once somebody deleted the
@@ -37,7 +46,8 @@ fun tileOf(a: Asset) = Tile(a.id, 0, a.kind == "video", millis(a.takenAt), a.dur
  */
 private const val REMOVED = "CREATE TABLE removed (sha1 TEXT PRIMARY KEY, back INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID"
 private const val BY_SUM = "CREATE INDEX local_sum ON local (sha1) WHERE asset_id IS NULL"
-private const val WALL = "CREATE INDEX remote_wall ON remote (taken DESC, id, video, duration, safe, front, many, motion) WHERE shown = 1"
+private const val WALL = "CREATE INDEX remote_wall ON remote (taken DESC, id, video, duration, safe, front, many, motion, fav, ratio) WHERE shown = 1"
+private const val WAITS = "CREATE TABLE waits (n INTEGER PRIMARY KEY AUTOINCREMENT, what TEXT NOT NULL, asset TEXT NOT NULL, value TEXT NOT NULL)"
 private const val BEHIND = "CREATE INDEX remote_front ON remote (front) WHERE front IS NOT NULL"
 /** On the phone, in a folder that is backed up, and out because it was deleted from the library. */
 private const val OUT = "asset_id IS NULL AND next_try = ${Long.MAX_VALUE}"
@@ -51,7 +61,7 @@ data class Counts(val safe: Int, val sent: Int, val onlyHere: Int, val library: 
  *
  * @param into the library this phone sends to. A photo that somebody else's has is not one that was sent.
  */
-class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(context, "photos", null, 5) {
+class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(context, "photos", null, 6) {
     private val changed = MutableStateFlow(0)
     val changes: StateFlow<Int> = changed
     fun tell() { changed.value++ }
@@ -61,16 +71,17 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE local (id INTEGER PRIMARY KEY, video INTEGER NOT NULL, folder_id TEXT NOT NULL, folder TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL,
             size INTEGER NOT NULL, modified INTEGER NOT NULL, taken INTEGER NOT NULL, duration INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL,
-            sha1 TEXT, asset_id TEXT, tries INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL DEFAULT 0, error TEXT)""")
+            sha1 TEXT, asset_id TEXT, tries INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL DEFAULT 0, error TEXT, fav INTEGER NOT NULL DEFAULT 0, away INTEGER NOT NULL DEFAULT 0)""")
         db.execSQL("CREATE INDEX local_asset ON local (asset_id)")
         db.execSQL("CREATE INDEX local_due ON local (folder_id, taken) WHERE asset_id IS NULL")
         db.execSQL("""CREATE TABLE remote (id TEXT PRIMARY KEY, library TEXT NOT NULL, video INTEGER NOT NULL, taken INTEGER NOT NULL, duration INTEGER NOT NULL,
-            shown INTEGER NOT NULL, safe INTEGER NOT NULL, json TEXT NOT NULL, sha1 TEXT, front TEXT, many INTEGER NOT NULL DEFAULT 0, motion INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID""")
+            shown INTEGER NOT NULL, safe INTEGER NOT NULL, json TEXT NOT NULL, sha1 TEXT, front TEXT, many INTEGER NOT NULL DEFAULT 0, motion INTEGER NOT NULL DEFAULT 0, fav INTEGER NOT NULL DEFAULT 0, ratio REAL NOT NULL DEFAULT 1, name TEXT) WITHOUT ROWID""")
         db.execSQL(WALL)
         db.execSQL(BEHIND)
         db.execSQL("CREATE TABLE word (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID")
         db.execSQL(REMOVED)
         db.execSQL(BY_SUM)
+        db.execSQL(WAITS)
     }
     override fun onUpgrade(db: SQLiteDatabase, from: Int, to: Int) {
         if (from < 2) {
@@ -82,24 +93,34 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
             db.execSQL("ALTER TABLE remote ADD COLUMN sha1 TEXT")
             db.execSQL(BY_SUM)
         }
-        db.execSQL("ALTER TABLE remote ADD COLUMN front TEXT")
-        db.execSQL("ALTER TABLE remote ADD COLUMN many INTEGER NOT NULL DEFAULT 0")
-        db.execSQL("ALTER TABLE remote ADD COLUMN motion INTEGER NOT NULL DEFAULT 0")
+        if (from < 5) {
+            db.execSQL("ALTER TABLE remote ADD COLUMN front TEXT")
+            db.execSQL("ALTER TABLE remote ADD COLUMN many INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE remote ADD COLUMN motion INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(BEHIND)
+        }
+        db.execSQL("ALTER TABLE remote ADD COLUMN fav INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE remote ADD COLUMN ratio REAL NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE remote ADD COLUMN name TEXT")
+        db.execSQL("ALTER TABLE local ADD COLUMN fav INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE local ADD COLUMN away INTEGER NOT NULL DEFAULT 0")
         db.execSQL("DROP INDEX IF EXISTS remote_wall")
         db.execSQL(WALL)
-        db.execSQL(BEHIND)
-        // The library is read once more, for the stacks.
+        db.execSQL(WAITS)
+        // The library is read once more, for the stacks, the favourites and the names.
         db.execSQL("DELETE FROM word WHERE k LIKE 'cursor:%'")
     }
 
     /**
      * Whose list this is: a server, a person and a workspace. The same again keeps
-     * what is known of the phone, what they deleted from the library included. For
-     * anybody else nothing here is true.
+     * what is known of the phone, what they deleted from the library included. The
+     * first one takes over what was done on this phone before anybody signed in.
+     * For anybody else nothing here is true.
      */
     fun belongTo(who: String) {
-        if (word("whose") == who) return
-        writableDatabase.transaction { for (t in listOf("local", "remote", "word", "removed")) execSQL("DELETE FROM $t") }
+        val was = word("whose")
+        if (was == who) return
+        writableDatabase.transaction { for (t in if (was == null) listOf("remote", "waits") else listOf("local", "remote", "word", "removed", "waits")) execSQL("DELETE FROM $t") }
         word("whose", who)
         tell()
     }
@@ -164,6 +185,10 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
         keep(listOf(asset))
         writableDatabase.execSQL("UPDATE local SET asset_id = ?, error = NULL, tries = 0 WHERE id = ? AND size = ? AND modified = ?", arrayOf<Any>(asset.id, i.id, i.size, i.modified))
         writableDatabase.execSQL("INSERT OR REPLACE INTO removed SELECT sha1, 1 FROM local WHERE id = ? AND sha1 IS NOT NULL", arrayOf<Any>(i.id))
+        // What was done to it while it was only here goes along.
+        val (fav, away) = readableDatabase.rawQuery("SELECT fav, away FROM local WHERE id = ?", arrayOf(i.id.toString())).use { if (it.moveToFirst()) (it.getInt(0) == 1) to (it.getInt(1) == 1) else false to false }
+        if (fav && !asset.favourite) wait(FAVOURITE, listOf(asset.id), "1")
+        if (away && asset.visibility != "archive") wait(ARCHIVE, listOf(asset.id), "1")
         tell()
     }
     fun failed(i: Local, why: String, nextTry: Long) {
@@ -177,6 +202,23 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
     fun gone(id: Long) { writableDatabase.execSQL("DELETE FROM local WHERE id = ?", arrayOf<Any>(id)); tell() }
     /** Someone asked for another try now. What was deleted from the library is none of it. */
     fun tryAgain() = writableDatabase.execSQL("UPDATE local SET next_try = 0 WHERE next_try < ${Long.MAX_VALUE}")
+    /** The same as `change`, for photos that are only on this phone. */
+    fun mark(ids: List<Long>, favourite: Boolean? = null, away: Boolean? = null) {
+        writableDatabase.transaction {
+            for (id in ids) {
+                favourite?.let { execSQL("UPDATE local SET fav = ? WHERE id = ?", arrayOf<Any>(if (it) 1 else 0, id)) }
+                away?.let { execSQL("UPDATE local SET away = ? WHERE id = ?", arrayOf<Any>(if (it) 1 else 0, id)) }
+            }
+        }
+        tell()
+    }
+    /** These files went to Android's own trash. */
+    fun trashed(ids: List<Long>) { writableDatabase.transaction { for (id in ids) execSQL("DELETE FROM local WHERE id = ?", arrayOf<Any>(id)) }; tell() }
+    /** And came back: what was known of them is true again, unless the file is another by now. */
+    fun back(files: List<Local>) {
+        writableDatabase.transaction { for (f in files) execSQL("UPDATE local SET sha1 = ?, asset_id = ? WHERE id = ? AND size = ?", arrayOf<Any?>(f.sha1, f.assetId, f.id, f.size)) }
+        tell()
+    }
     /** What was deleted from the library and is still on the phone, the newest first. */
     fun out(folders: Set<String>): List<Tile> = readableDatabase.rawQuery("SELECT id, video, taken, duration FROM local WHERE $OUT AND folder_id IN (${folders.joinToString(",") { "?" }}) ORDER BY taken DESC", folders.toTypedArray())
         .use { c -> buildList { while (c.moveToNext()) add(Tile(null, c.getLong(0), c.getInt(1) == 1, c.getLong(2), c.getLong(3), false)) } }
@@ -200,10 +242,13 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
 
     // The library
 
-    fun keep(assets: List<Asset>) {
+    fun keep(said: List<Asset>) {
         val db = writableDatabase
+        // The server does not know yet what waits here, so what it says of that is old.
+        val later: Map<String, List<Waiting>> = waits().groupBy { it.asset }
+        val assets = if (later.isEmpty()) said else said.map { a -> later[a.id].orEmpty().fold(a) { x, w -> after(x, w) } }
         db.transaction {
-            for (a in assets) db.insertWithOnConflict("remote", null, ContentValues(12).apply {
+            for (a in assets) db.insertWithOnConflict("remote", null, ContentValues(16).apply {
                 put("id", a.id)
                 put("library", a.libraryId)
                 put("video", if (a.kind == "video") 1 else 0)
@@ -216,6 +261,9 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
                 put("front", a.stack?.primaryAssetId?.takeIf { it != a.id })
                 put("many", a.stack?.takeIf { it.primaryAssetId == a.id }?.count ?: 0)
                 put("motion", if (a.motion) 1 else 0)
+                put("fav", if (a.favourite) 1 else 0)
+                put("ratio", ratio(a.width, a.height))
+                put("name", a.originalName)
             }, SQLiteDatabase.CONFLICT_REPLACE)
             // The same file, added from somewhere else or added again: one photo, and not deleted any more.
             val into = into()
@@ -229,6 +277,7 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
         // What this phone sent stays out, also when the file is not on it just now. What it never had is no word about a file that comes one day.
         writableDatabase.execSQL("UPDATE removed SET back = 0 WHERE sha1 = (SELECT sha1 FROM remote WHERE id = ? AND library = ?)", arrayOf<Any>(id, into().orEmpty()))
         writableDatabase.execSQL("DELETE FROM remote WHERE id = ?", arrayOf<Any>(id))
+        writableDatabase.execSQL("DELETE FROM waits WHERE asset = ?", arrayOf<Any>(id))
         // No longer in the library: if it is on the phone, it is only there now.
         writableDatabase.execSQL("INSERT OR REPLACE INTO removed SELECT sha1, 0 FROM local WHERE asset_id = ? AND sha1 IS NOT NULL", arrayOf<Any>(id))
         writableDatabase.execSQL("UPDATE local SET asset_id = NULL, error = 'removed', next_try = ${Long.MAX_VALUE} WHERE asset_id = ?", arrayOf<Any>(id))
@@ -242,6 +291,31 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
     /** What was just done to photos, where the library's copy here has them; the feed says the same a little later. */
     fun change(ids: List<String>, how: (Asset) -> Asset) { keep(ids.mapNotNull(::asset).map(how)); tell() }
 
+    // What was done here and the server is to hear of (Changes.kt)
+
+    /** Done here at once. For the same photo the later one counts. */
+    fun wait(what: String, ids: List<String>, value: String) {
+        writableDatabase.transaction {
+            for (id in ids) {
+                if (what == ADD || what == TAKE) execSQL("DELETE FROM waits WHERE asset = ? AND value = ? AND what IN ('$ADD', '$TAKE')", arrayOf<Any>(id, value))
+                else execSQL("DELETE FROM waits WHERE asset = ? AND what = ?", arrayOf<Any>(id, what))
+                execSQL("INSERT INTO waits (what, asset, value) VALUES (?, ?, ?)", arrayOf<Any>(what, id, value))
+            }
+        }
+        keep(ids.mapNotNull(::asset))
+        tell()
+    }
+    fun waits(most: Int = Int.MAX_VALUE): List<Waiting> = readableDatabase.rawQuery("SELECT n, what, asset, value FROM waits ORDER BY n LIMIT $most", null)
+        .use { buildList { while (it.moveToNext()) add(Waiting(it.getLong(0), it.getString(1), it.getString(2), it.getString(3))) } }
+    /** The server has heard of these, or will not have them. */
+    fun heard(some: List<Waiting>) = writableDatabase.transaction { for (w in some) execSQL("DELETE FROM waits WHERE n = ?", arrayOf<Any>(w.n)) }
+    private fun after(a: Asset, w: Waiting): Asset = when (w.what) {
+        FAVOURITE -> a.copy(favourite = w.value == "1")
+        ARCHIVE -> a.copy(visibility = if (w.value == "1") "archive" else "timeline")
+        TRASH -> if (w.value.isEmpty()) a.copy(trashedAt = null) else a.copy(trashedAt = a.trashedAt ?: w.value)
+        else -> a
+    }
+
     /** The photos of the stack this one is in, the one that stands for it first; nothing when it is in none. What is archived or in the trash is not among them. */
     fun stack(id: String): List<Asset> {
         val front = asset(id)?.stack?.primaryAssetId ?: return emptyList()
@@ -253,15 +327,27 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
     fun wall(): List<Tile> {
         val out = ArrayList<Tile>(1024)
         readableDatabase.rawQuery(
-            """SELECT r.id, 0, r.video, r.taken, r.duration, r.safe, r.many, r.motion FROM remote r WHERE r.shown = 1 AND (r.front IS NULL OR NOT EXISTS (SELECT 1 FROM remote p WHERE p.id = r.front AND p.shown = 1))
-               UNION ALL SELECT NULL, l.id, l.video, l.taken, l.duration, 0, 0, 0 FROM local l WHERE l.asset_id IS NULL OR NOT EXISTS (SELECT 1 FROM remote x WHERE x.id = l.asset_id)
+            """SELECT r.id, (SELECT h.id FROM local h WHERE h.asset_id = r.id LIMIT 1), r.video, r.taken, r.duration, r.safe, r.many, r.motion, r.fav, r.ratio FROM remote r WHERE r.shown = 1 AND (r.front IS NULL OR NOT EXISTS (SELECT 1 FROM remote p WHERE p.id = r.front AND p.shown = 1))
+               UNION ALL SELECT NULL, l.id, l.video, l.taken, l.duration, 0, 0, 0, l.fav, CASE WHEN l.width > 0 AND l.height > 0 THEN CAST(l.width AS REAL) / l.height ELSE 1 END FROM local l WHERE l.away = 0 AND (l.asset_id IS NULL OR NOT EXISTS (SELECT 1 FROM remote x WHERE x.id = l.asset_id))
                ORDER BY 4 DESC, 1""", null,
-        ).use { c -> while (c.moveToNext()) out += Tile(c.getString(0), c.getLong(1), c.getInt(2) == 1, c.getLong(3), c.getLong(4), c.getInt(5) == 1, c.getInt(6), c.getInt(7) == 1) }
+        ).use { c -> while (c.moveToNext()) out += Tile(c.getString(0), c.getLong(1), c.getInt(2) == 1, c.getLong(3), c.getLong(4), c.getInt(5) == 1, c.getInt(6), c.getInt(7) == 1, c.getInt(8) == 1, c.getFloat(9)) }
+        return out
+    }
+
+    /** Archived here, and not in the library: the library's own are asked of the server. */
+    fun away(): List<Tile> = readableDatabase.rawQuery("SELECT id, video, taken, duration, fav, width, height FROM local WHERE away = 1 AND asset_id IS NULL ORDER BY taken DESC", null)
+        .use { c -> buildList { while (c.moveToNext()) add(Tile(null, c.getLong(0), c.getInt(1) == 1, c.getLong(2), c.getLong(3), false, favourite = c.getInt(4) == 1, ratio = ratio(c.getInt(5), c.getInt(6)))) } }
+
+    /** What each photo on the wall is called and the folder it is in, in small letters, by its key: for looking on the phone alone. */
+    fun names(): Map<String, String> {
+        val out = HashMap<String, String>()
+        readableDatabase.rawQuery("SELECT r.id, r.name, (SELECT h.folder FROM local h WHERE h.asset_id = r.id LIMIT 1) FROM remote r WHERE r.shown = 1 UNION ALL SELECT 'l' || id, name, folder FROM local", null)
+            .use { c -> while (c.moveToNext()) out[c.getString(0)] = listOfNotNull(c.getString(1), c.getString(2)).joinToString(" ").lowercase() }
         return out
     }
 
     /** The months there are photos of, the newest first, as "2026-12": what one can look for by time. */
-    fun months(): List<String> = readableDatabase.rawQuery("SELECT DISTINCT strftime('%Y-%m', taken / 1000, 'unixepoch', 'localtime') FROM remote WHERE shown = 1 ORDER BY 1 DESC", null)
+    fun months(): List<String> = readableDatabase.rawQuery("SELECT DISTINCT strftime('%Y-%m', taken / 1000, 'unixepoch', 'localtime') FROM (SELECT taken FROM remote WHERE shown = 1 UNION ALL SELECT taken FROM local) ORDER BY 1 DESC", null)
         .use { buildList { while (it.moveToNext()) add(it.getString(0)) } }
 
     fun counts(folders: Set<String>): Counts {
@@ -279,7 +365,7 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
 
     /** Signed out: nothing of the library stays, nor where its feed was. */
     fun leave() {
-        writableDatabase.transaction { execSQL("DELETE FROM remote"); execSQL("DELETE FROM word WHERE k NOT IN ('whose', 'media')") }
+        writableDatabase.transaction { execSQL("DELETE FROM remote"); execSQL("DELETE FROM waits"); execSQL("DELETE FROM word WHERE k NOT IN ('whose', 'media')") }
         tell()
     }
 
@@ -289,6 +375,14 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
         return Local(l("id"), l("video") == 1L, s("folder_id"), s("folder"), s("name"), s("mime"), l("size"), l("modified"), l("taken"), l("duration"), l("width").toInt(), l("height").toInt(), s("sha1"), s("asset_id"), l("tries").toInt(), s("error"))
     }
 
+    companion object {
+        const val FAVOURITE = "favourite"
+        const val ARCHIVE = "archive"
+        /** `value` is when, or nothing when it came back. */
+        const val TRASH = "trash"
+        const val ADD = "add"
+        const val TAKE = "take"
+    }
 }
 
 private fun millis(iso: String): Long = runCatching { Instant.parse(iso).toEpochMilli() }.getOrElse { runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrDefault(0) }

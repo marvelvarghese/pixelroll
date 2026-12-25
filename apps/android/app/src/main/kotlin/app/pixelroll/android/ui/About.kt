@@ -1,6 +1,7 @@
 package app.pixelroll.android.ui
 
 import android.text.format.Formatter
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,14 +9,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,12 +53,10 @@ import kotlinx.serialization.json.JsonObject
 private val WHEN = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.FULL, FormatStyle.SHORT)
 
 /** When, with what and where a photo was taken, and where its copies are. What the phone knows is there at once; the server knows the rest. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun About(app: App, t: Tile, asset: Asset?, now: (Asset) -> Unit = { }, close: () -> Unit) = ModalBottomSheet(close, containerColor = MaterialTheme.colorScheme.background) {
-    // The photo behind it is on black.
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-        val org = app.prefs.org!!
+fun Facts(app: App, t: Tile, asset: Asset?, now: (Asset) -> Unit = { }) {
+    Box {
+        val org = app.prefs.org.orEmpty()
         val c = LocalContext.current
         var tries by remember { mutableIntStateOf(0) }
         var wrong by remember { mutableStateOf<Int?>(null) }
@@ -102,7 +97,7 @@ fun About(app: App, t: Tile, asset: Asset?, now: (Asset) -> Unit = { }, close: (
             val size = asset?.sizeBytes ?: local?.size
             if (size != null) Line(
                 name ?: stringResource(if (t.video) R.string.videos else R.string.photos),
-                listOfNotNull((asset?.width ?: local?.width)?.takeIf { it > 0 }?.let { "$it × ${asset?.height ?: local?.height}" }, Formatter.formatShortFileSize(c, size), length(t.durationMs).takeIf { t.durationMs > 0 }).joinToString(", "), Icons.Picture,
+                listOfNotNull((asset?.width ?: local?.width)?.takeIf { it > 0 }?.let { "$it × ${asset?.height ?: local?.height}" }, Formatter.formatShortFileSize(c, size), timeOf(t.durationMs).takeIf { t.durationMs > 0 }).joinToString(", "), Icons.Picture,
             )
             wrong?.let { Column(Modifier.padding(horizontal = EDGE)) { Again(it) { tries++ } } }
             if (t.assetId == null) Line(stringResource(R.string.only_on_phone), local?.folder, Icons.Phone)

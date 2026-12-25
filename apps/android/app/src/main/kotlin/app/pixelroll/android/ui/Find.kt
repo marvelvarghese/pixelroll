@@ -1,6 +1,7 @@
 package app.pixelroll.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -12,10 +13,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -23,14 +22,10 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,18 +38,19 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pixelroll.android.App
 import app.pixelroll.android.R
+import app.pixelroll.android.data.Tile
 import app.pixelroll.android.data.tileOf
-import app.pixelroll.engine.Chosen
+import app.pixelroll.android.wall.Heading
+import app.pixelroll.android.wall.ink
 import app.pixelroll.engine.Place
 import app.pixelroll.engine.Search
 import app.pixelroll.engine.Suggestion
@@ -64,6 +60,7 @@ import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -73,36 +70,43 @@ private fun month(n: Int, style: TextStyle) = Month.of(n).getDisplayName(style, 
 
 /** Photos by their name and words, when, where, with what camera, and photos or videos. The server looks; without a network it says so. */
 @Composable
-fun SearchPage(app: App, photo: (String) -> Unit, open: (String) -> Unit) {
-    val org = app.prefs.org!!
+fun SearchPage(shell: Shell) {
+    val app = shell.app
+    val org = app.prefs.org.orEmpty()
     var asked by rememberSaveable(stateSaver = KEPT) { mutableStateOf(Search()) }
-    var words by rememberSaveable { mutableStateOf("") }
     var sheet by remember { mutableStateOf<String?>(null) }
-    var chosen by rememberSaveable(stateSaver = PICKED) { mutableStateOf(Chosen()) }
-    val focus = LocalFocusManager.current
+    val s = shell.wall("search")
+    // What is typed in the bar is asked for once the fingers rest.
+    LaunchedEffect(shell.asked) { if (shell.asked.trim() != asked.words) { delay(350); s.pick(false); asked = asked.copy(words = shell.asked.trim()) } }
     // What was found stays while one of it is looked at, and goes with the question.
     val question = remember(asked) { json.encodeToString(Search.serializer(), asked) }
     val listed = remember(question) { app.lists["search"]?.takeIf { it.of == question } ?: Listed().also { it.of = question; app.lists["search"] = it } }
-    val acting = rememberActing(app, listed) { chosen = Chosen() }
-    fun ask(s: Search) { chosen = Chosen(); asked = s }
+    val acting = rememberActing(app, listed) { s.pick(false) }
+    fun ask(to: Search) { s.pick(false); asked = to }
+    // On this phone first: names and folders, at once and without a network. What the library knows besides comes to it.
+    val mine by produceState<List<Tile>?>(null, question) {
+        value = if (asked.words.isEmpty() || asked.copy(words = "") != Search()) emptyList() else withContext(Dispatchers.IO) {
+            val names = app.db.names()
+            val parts = asked.words.lowercase().split(" ").filter(String::isNotEmpty)
+            app.db.wall().filter { t -> names[t.key]?.let { n -> parts.all(n::contains) } == true }
+        }
+    }
     LaunchedEffect(listed, listed.again) {
-        if (asked.empty || (listed.whole && listed.again == 0)) return@LaunchedEffect
+        if (asked.empty || app.prefs.org == null || (listed.whole && listed.again == 0)) return@LaunchedEffect
         val filter = JsonObject(asked.filter(ZoneId.systemDefault()) + ("collapseStacks" to JsonPrimitive(true)))
         listed.read { at -> app.api.search(org, null, filter, at) }
     }
-    BackHandler(chosen.size > 0) { chosen = Chosen() }
-    BackHandler(chosen.size == 0 && !asked.empty) { words = ""; ask(Search()) }
-
-    Column(Modifier.fillMaxSize()) {
-        if (chosen.size > 0) Picked(chosen.size) { chosen = Chosen() }
-        else Column(Modifier.statusBarsPadding()) {
-            OutlinedTextField(
-                words, { words = it.take(200) }, Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 8.dp), label = { Text(stringResource(R.string.search_photos)) }, singleLine = true,
-                leadingIcon = { Sign(Icons.Find, null) },
-                trailingIcon = if (words.isEmpty()) null else ({ IconButton({ words = ""; ask(asked.copy(words = "")) }) { Sign(Icons.Close, stringResource(R.string.clear)) } }),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); ask(asked.copy(words = words.trim())) }),
-            )
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = EDGE, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
+    BackHandler(!s.picking && !asked.empty) { shell.asked = ""; ask(Search()) }
+    val tiles = remember(listed.assets, mine) {
+        val far = listed.assets.orEmpty().map(::tileOf)
+        val keys = far.mapTo(HashSet()) { it.key }
+        (far + mine.orEmpty().filter { it.key !in keys }).sortedByDescending { it.takenAt }
+    }
+    val edge = edges()
+    Column(Modifier.fillMaxSize().background(ink.page)) {
+        if (!s.picking) Column(Modifier.padding(top = edge.top + 12.dp, start = edge.start, end = edge.end)) {
+            if (asked.empty) Heading(stringResource(R.string.search), Modifier.padding(horizontal = EDGE))
+            if (app.prefs.org != null) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = EDGE, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
                 val time = asked.year?.let { y -> asked.month?.let { month(it, TextStyle.FULL_STANDALONE) + " " + y } ?: "$y" }
                 Chip(time ?: stringResource(R.string.`when`), time != null) { sheet = "when" }
                 Chip(asked.place?.name ?: stringResource(R.string.place), asked.place != null) { sheet = "place" }
@@ -113,17 +117,14 @@ fun SearchPage(app: App, photo: (String) -> Unit, open: (String) -> Unit) {
                 Chip(stringResource(R.string.no_album), asked.loose) { ask(asked.copy(loose = !asked.loose)) }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().imePadding()) {
-            val tiles = remember(listed.assets) { listed.assets?.map(::tileOf) }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                asked.empty -> Places(app, org) { ask(Search(place = it)) }
+                asked.empty -> if (app.prefs.org != null) Places(app, org) { ask(Search(place = it)) }
+                tiles.isNotEmpty() -> UnderGlass(shell, "search", tiles, acting, actsOf("search"), pluralStringResource(R.plurals.photo_count, tiles.size, tiles.size), tabs = true, flush = !s.picking) { Looks(shell, "search", main = false) }
                 listed.wrong != null -> Column(Modifier.padding(horizontal = EDGE)) { Again(listed.wrong!!) { listed.reload() } }
-                !tiles.isNullOrEmpty() -> Grid(app, tiles, chosen, chosen.size > 0, { chosen = it }, photo)
-                listed.whole -> Title(stringResource(R.string.nothing_like_it))
+                listed.whole || app.prefs.org == null -> Title(stringResource(R.string.nothing_like_it))
             }
         }
-        if (chosen.size > 0) Acts(actsOf("search")) { acting.start(it, listed.assets.orEmpty().map(::tileOf).filter { t -> t.key in chosen }) }
-        else Tabs("search", open)
     }
 
     when (sheet) {
@@ -145,7 +146,7 @@ private fun Places(app: App, org: String, go: (Place) -> Unit) {
     val places by produceState<List<Place>?>(null, tries) { wrong = null; try { value = app.api.places(org) } catch (e: Exception) { wrong = wordsFor(e) } }
     val none by produceState(false, places) { value = places?.isEmpty() == true && withContext(Dispatchers.IO) { app.db.months().isEmpty() } }
     if (none) return Title(stringResource(R.string.nothing_to_search))
-    LazyVerticalGrid(GridCells.Adaptive(130.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = EDGE, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyVerticalGrid(GridCells.Adaptive(130.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = EDGE, end = EDGE, top = 4.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         wrong?.let { w -> item("wrong", { GridItemSpan(maxLineSpan) }) { Again(w) { tries++ } } }
         if (!places.isNullOrEmpty()) item("name", { GridItemSpan(maxLineSpan) }) { Text(stringResource(R.string.places), Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
         items(places.orEmpty(), { "${it.country}/${it.state}/${it.city}" }) { p ->

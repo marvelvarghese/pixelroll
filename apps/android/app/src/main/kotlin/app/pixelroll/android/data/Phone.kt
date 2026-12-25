@@ -51,7 +51,7 @@ class Phone(private val c: Context) {
         val m = MediaStore.MediaColumns.SIZE
         val columns = arrayOf(
             f, MediaStore.Files.FileColumns.MEDIA_TYPE, MediaStore.MediaColumns.BUCKET_ID, MediaStore.MediaColumns.BUCKET_DISPLAY_NAME, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.MIME_TYPE,
-            m, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT,
+            m, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.ORIENTATION,
         )
         val kinds = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (${MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}, ${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})"
         val newer = if (since != null && Build.VERSION.SDK_INT >= 30) " AND ${MediaStore.MediaColumns.GENERATION_MODIFIED} > $since" else ""
@@ -60,9 +60,11 @@ class Phone(private val c: Context) {
                 val size = q.getLong(6)
                 if (size <= 0) continue
                 val modified = q.getLong(7)
+                // Held upright, a camera still writes the picture lying down, and says so beside it.
+                val lies = q.getInt(12) % 180 != 0
                 out += Local(
                     q.getLong(0), q.getInt(1) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO, q.getString(2) ?: "", q.getString(3) ?: "", q.getString(4) ?: "${q.getLong(0)}",
-                    q.getString(5) ?: "application/octet-stream", size, modified, q.getLong(8).takeIf { it > 0 } ?: (modified * 1000), q.getLong(9), q.getInt(10), q.getInt(11),
+                    q.getString(5) ?: "application/octet-stream", size, modified, q.getLong(8).takeIf { it > 0 } ?: (modified * 1000), q.getLong(9), q.getInt(if (lies) 11 else 10), q.getInt(if (lies) 10 else 11),
                 )
             }
         }
@@ -110,12 +112,12 @@ private class PhoneFile(private val c: Context, private val i: Local, private va
 }
 
 /** A small picture of something on the phone; Android keeps these, so it is quick. */
-data class LocalThumb(val id: Long, val video: Boolean) {
-    class Key : Keyer<LocalThumb> { override fun key(data: LocalThumb, options: Options) = "phone:${data.id}" }
+data class LocalThumb(val id: Long, val video: Boolean, val px: Int = 320) {
+    class Key : Keyer<LocalThumb> { override fun key(data: LocalThumb, options: Options) = "phone:${data.id}:${data.px}" }
     class Factory : Fetcher.Factory<LocalThumb> {
         override fun create(data: LocalThumb, options: Options, imageLoader: ImageLoader) = object : Fetcher {
             override suspend fun fetch(): FetchResult = ImageFetchResult(
-                options.context.contentResolver.loadThumbnail(Phone.uri(data.id, data.video), Size(320, 320), null).asImage(), isSampled = true, DataSource.DISK,
+                options.context.contentResolver.loadThumbnail(Phone.uri(data.id, data.video), Size(data.px, data.px), null).asImage(), isSampled = true, DataSource.DISK,
             )
         }
     }
