@@ -393,9 +393,16 @@ try {
     stays("after Deny");
     await press("Back"); await enter(); await go();
     await until("Android's question", () => place(/^Allow$/i), 120);
-    const from = Date.now();
-    await until("the question taken back", () => !place(/^Allow$/i), 200, 500);
-    out.free = { takenBackAfterSeconds: Math.round((Date.now() - from) / 1000) };
+    // Which question it is, by Android's own record of the page: on a fast phone the next is there before the screen was looked at again.
+    const questions = () => [...new Set([...sh("dumpsys activity activities").matchAll(/ActivityRecord\{(\w+) [^}]*PermissionActivity[^}]*\}/g)].filter((m) => !/ f\}$/.test(m[0])).map((m) => m[1]))];
+    const asked = async () => (await (await fetch(`${API}/__test/state`)).json()).proofs;
+    const [from, [first], before] = [Date.now(), questions(), await asked()];
+    if (!first) throw new Error("Android's question has no page");
+    let most = 0;
+    await until("the question taken back", () => { const now = questions(); most = Math.max(most, now.length); return now.length > 0 && !now.includes(first); }, 200, 500);
+    out.free = { takenBackAfterSeconds: Math.round((Date.now() - from) / 1000), askedAnew: (await asked()) - before };
+    if (most > 1) throw new Error("One question of Android's lay over another");
+    if (!(out.free.askedAnew > 0)) throw new Error("Android asked again, and the server was not");
     stays("after a question nobody answered");
     await until("the question again", () => place(/^Allow$/i), 120);
     await press(/^Allow$/i);

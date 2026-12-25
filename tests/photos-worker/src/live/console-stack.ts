@@ -303,8 +303,10 @@ const acts: Record<string, (b: Record<string, string>) => unknown> = {
   /** The other Immich server takes no key any more, or this one. */
   immichKey: (b) => void (oldServer.state.key = b.key!),
   slow: (b) => void (slow.ms = Number(b.ms)),
-  state: async () => ({ connections, ids, libraryId: w.libraryId, orgId: ORG, drive: drive.files.size }),
+  state: async () => ({ connections, ids, libraryId: w.libraryId, orgId: ORG, drive: drive.files.size, proofs }),
 };
+/** How often anybody asked whether photos are safe. */
+let proofs = 0;
 let held: "all" | "transfers" | null = null;
 
 // ── serving ────────────────────────────────────────────────────────────────
@@ -401,6 +403,7 @@ createServer((req, res) => {
       res.end(JSON.stringify(out ?? null));
       return;
     }
+    if (path.endsWith("/photos/assets:prove")) proofs++;
     const sample = samples.length && req.method === "GET" ? THUMB.exec(path) : null;
     let out: Response;
     if (sample) {

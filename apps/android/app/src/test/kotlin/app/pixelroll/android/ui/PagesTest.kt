@@ -302,12 +302,12 @@ class PagesTest {
     }
 
     /** Android's question, as a list of what it was asked. */
-    private class Asked(val answer: (List<Uri>) -> Boolean) : AsksAndroid {
+    private class Asked(val closes: Boolean = true, val answer: (List<Uri>) -> Boolean) : AsksAndroid {
         val times = mutableListOf<Int>()
         var back = 0
         private var then: (() -> Unit)? = null
         override fun ask(files: List<Uri>, then: () -> Unit) { times += files.size; if (answer(files)) then() else this.then = then }
-        override fun takeBack() { back++; then?.invoke() }
+        override fun takeBack() { back++; if (closes) then?.invoke() }
     }
     private fun freeing(library: FakeLibrary, android: AsksAndroid) {
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_MEDIA_LOCATION)
@@ -348,6 +348,21 @@ class PagesTest {
             assertEquals("three times, and then no more", listOf(2, 2, 2) to 3, android.times to android.back)
             assertEquals("the server is asked anew each time", listOf(2, 2, 2), library.asked)
             assertEquals(2, media.shots.size)
+        }
+    }
+
+    @Test fun `over a question that does not go away no other is asked`() {
+        FakeLibrary().use { library ->
+            val android = Asked(closes = false) { false }
+            freeing(library, android)
+            there("2 items, 14 B")
+            page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
+            page.waitUntil(10_000) { android.times.size == 1 }
+            page.mainClock.advanceTimeBy(91_000)
+            page.waitUntil(10_000) { android.back == 1 }
+            page.mainClock.advanceTimeBy(11_000)
+            there("Nothing was deleted")
+            assertEquals(listOf(2) to 1, android.times to android.back)
         }
     }
 }

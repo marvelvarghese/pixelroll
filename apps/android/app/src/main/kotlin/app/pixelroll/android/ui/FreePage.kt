@@ -78,10 +78,11 @@ fun FreePage(app: App, android: AsksAndroid?, back: () -> Unit) {
             val answer = CompletableDeferred<Unit>()
             android!!.ask(ready.map { Phone.uri(it.file.id, it.file.video) }) { answer.complete(Unit) }
             val inTime = withTimeoutOrNull(checked.left()) { answer.await() } != null
-            if (!inTime) { android.takeBack(); withTimeoutOrNull(5000) { answer.await() } }
+            val closed = inTime || run { android.takeBack(); withTimeoutOrNull(10_000) { answer.await() } != null }
             val gone = withContext(Dispatchers.IO) { Free.gone(app, ready) }
             freed = gone.sumOf { it.file.size }
-            if (inTime || gone.isNotEmpty()) break
+            // One that would not go away is left alone: no second question goes over it.
+            if (inTime || !closed || gone.isNotEmpty()) break
             step = Step.Checking(some.size, some.size)
         }
         seen = seen + some.map { it.id }.filter { it !in later }
