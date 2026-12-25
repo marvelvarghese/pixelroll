@@ -619,7 +619,10 @@ try {
         await until(`"${words}" clear of the bar`, async () => {
           const p = place(words);
           // Where it stays when it is pushed, it is at the end, and nothing lies over that.
-          if (p && (p[1] < h * 0.88 || p[1] === stood)) return true;
+          // On the search page the field floats above the bar.
+          const field = [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => n).find((n) => (attr(n, "text") || attr(n, "content-desc")) === "Name, place or date");
+          const over = Math.min(h * 0.88, field ? Number(/bounds="\[\d+,(\d+)\]/.exec(field)[1]) - h * 0.03 : h);
+          if (p && (p[1] < over || p[1] === stood)) return true;
           stood = p?.[1] ?? -1;
           sh(`input swipe ${w / 2} ${Math.round(h * 0.7)} ${w / 2} ${Math.round(h * 0.4)} 600`);
           await sleep(1500);
@@ -747,7 +750,7 @@ try {
       await press("Back");
       await press("Search");
       await page("search", "Places");
-      await press("Nepal");
+      await reach("Nepal");
       await page("found", /^Photo, /);
       // The country is picked, and stands where "Place" did; now one of its towns.
       await press("Nepal");

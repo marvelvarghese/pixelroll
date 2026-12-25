@@ -142,7 +142,9 @@ jobs:
           - { name: wall, what: wall }
           # Shrunk as a release is: what a person would have. Only measured, never handed out.
           - { name: wall as a release, what: wall, build: bench }
-          - { name: pages, what: pages }
+          # Light on a phone as most are, dark on the narrowest: each on a phone of its own, side by side.
+          - { name: pages, what: pages, nights: "no" }
+          - { name: pages in the dark, what: pages, nights: "yes" }
     env:
       npm_config_store_dir: /home/runner/.pnpm-store
       MINIO_VERSION: v0.0.0-20260212201848-7aac2a2c5b7c
@@ -192,6 +194,7 @@ jobs:
       - name: Try it (scripts/device.mjs)
         env:
           STORE: ${{ matrix.part.build && 'yes' || '' }}
+          NIGHTS: ${{ matrix.part.nights || 'no yes' }}
         run: |
           set -o pipefail
           apk="$(find app/build/outputs/apk/${{ matrix.part.build || 'debug' }} -name '*.apk' | head -1)"
