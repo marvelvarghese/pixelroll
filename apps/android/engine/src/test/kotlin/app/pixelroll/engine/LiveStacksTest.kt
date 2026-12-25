@@ -95,4 +95,22 @@ class LiveStacksTest {
         api.restore(org, listOf(a.id))
         assertEquals(null, about(api.prove(org, listOf(a.id))))
     }
+
+    @Test fun `date, place and description are changed and changed back`() = runBlocking<Unit> {
+        val org = api.organizations().single().id
+        val a = find(org, Search(words = "dusk")).first()
+        val was = api.details(org, a.id)
+        val taken = Edits.taken(was, java.time.Instant.parse(a.takenAt), ZoneId.of("UTC"))
+        val new = Edits.Taken(java.time.LocalDateTime.parse("2001-02-03T04:05:06"), java.time.ZoneOffset.of("+05:45"))
+        assertEquals("2001-02-02T22:20:06.000Z", api.edit(org, a.id, Edits.date(new))!!.takenAt)
+        api.edit(org, a.id, Edits.place(Edits.spot("38.7223, -9.1393")))
+        api.edit(org, a.id, Edits.description("The last boat"))
+        api.details(org, a.id).run {
+            assertEquals(new, Edits.taken(this, java.time.Instant.EPOCH, ZoneId.of("UTC")))
+            assertEquals("Lisbon" to "The last boat", place?.city to description)
+        }
+        assertEquals(listOf(a.id), find(org, Search(year = 2001, month = 2)).map { it.id })
+        api.edit(org, a.id, Edits.date(taken)); api.edit(org, a.id, Edits.place(was.place?.let { Edits.Spot(it.lat, it.lon) })); api.edit(org, a.id, Edits.description(was.description))
+        api.details(org, a.id).run { assertEquals(Triple(was.localTime, was.place, was.description), Triple(localTime, place, description)) }
+    }
 }

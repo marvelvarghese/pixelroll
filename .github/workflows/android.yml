@@ -20,6 +20,15 @@ on:
       - "packages/contracts/src/photos.ts"
       - "tests/photos-worker/src/live/**"
       - ".github/workflows/android.yml"
+  # Only for what Gradle downloads (job `downloads`): GitHub keeps a pull request's
+  # cache for that one alone, and main's for all of them. Without it each one
+  # downloads everything, and Maven refused that twice (429).
+  push:
+    branches: [main]
+    paths:
+      - "apps/android/gradle/**"
+      - "apps/android/**/*.gradle.kts"
+      - ".github/workflows/android.yml"
   workflow_dispatch:
 
 permissions:
@@ -34,8 +43,29 @@ defaults:
     working-directory: apps/android
 
 jobs:
+  downloads:
+    name: Android (what Gradle downloads, kept for pull requests)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      # The same as in `build`: another key would be another cache.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/**', 'apps/android/**/*.gradle.kts') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - run: ./gradlew :engine:test :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleBench --console=plain
   build:
     name: Android (build, lint, tests)
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

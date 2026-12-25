@@ -83,6 +83,9 @@ class Listed {
         assets = assets?.filter { it.id !in ids }
     }
 
+    /** One of them says something else now. */
+    fun now(a: Asset) { assets = assets?.map { if (it.id == a.id) a else it } }
+
     suspend fun read(page: suspend (String?) -> AssetList) {
         wrong = null
         try {

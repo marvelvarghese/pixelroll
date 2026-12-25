@@ -59,7 +59,7 @@ GP: Google Photos. IM: Immich's app. The columns were filled from use and public
 ## Changing
 | | GP | IM | Server | Web | Phone app |
 |---|---|---|---|---|---|
-| Date, place, description | yes | yes | yes | yes | Next |
+| Date, place, description | yes | yes | yes | yes | Built |
 | Crop, turn, light, filters | yes | partly | no | no | Later: the phone makes a new file, the original stays |
 | Edits made by AI | yes | no | no | no | Not |
 
