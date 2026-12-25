@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +59,7 @@ fun Tidy(all: List<Shot>, pictures: Pictures, words: TidyWords, spoken: (Shot) -
     var kept by remember { mutableIntStateOf(0) }
     val card = remember { Body(scope, { calm }, 0f, 0f).also { it.near[0] = 0.5f; it.near[1] = 0.5f } }
     var flies by remember { mutableStateOf(false) }
-    var wide by remember { mutableStateOf(1f) }
+    var wide by remember { mutableFloatStateOf(1f) }
     /** -1 aside, 1 kept, 2 kept and a favourite. */
     fun put(how: Int, speed: Offset = Offset.Zero) {
         val shot = all.getOrNull(at) ?: return

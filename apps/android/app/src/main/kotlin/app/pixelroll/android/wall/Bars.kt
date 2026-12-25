@@ -38,13 +38,14 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -71,9 +72,9 @@ fun Bar(tabs: List<Tab>, here: String, search: String, hint: String, clear: Stri
             val now = 62.dp + (wide - 62.dp) * full.coerceIn(0f, 1.1f)
             Box(Modifier.width(now).fillMaxHeight().glass()) {
                 Box(Modifier.fillMaxSize().clip(CircleShape)) {
-                    Box(Modifier.offset(4.dp + one * lens, 4.dp).size(one, 54.dp).graphicsLayer { alpha = full.coerceIn(0f, 1f) }.background(c.lens, CircleShape))
+                    Box(Modifier.offset { IntOffset((4.dp + one * lens).roundToPx(), 4.dp.roundToPx()) }.size(one, 54.dp).graphicsLayer { alpha = full.coerceIn(0f, 1f) }.background(c.lens, CircleShape))
                     // Folded, only the tab one came from is left, and leads back there.
-                    Row(Modifier.padding(4.dp).offset(x = (one * at + (one - 54.dp) / 2) * -(1 - full.coerceIn(0f, 1f)))) {
+                    Row(Modifier.padding(4.dp).offset { IntOffset(((one * at + (one - 54.dp) / 2) * -(1 - full.coerceIn(0f, 1f))).roundToPx(), 0) }) {
                         for ((i, t) in tabs.withIndex()) {
                             val on = i == at
                             Column(

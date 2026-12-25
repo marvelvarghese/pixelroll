@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,7 +78,7 @@ fun Editor(shot: Shot, pictures: Pictures, words: EditWords, top: Dp, bottom: Dp
     val calm = LocalCalm.current
     val feel = LocalFeel.current
     var e by remember { mutableStateOf(Edit()) }
-    var mode by remember { mutableStateOf(0) }
+    var mode by remember { mutableIntStateOf(0) }
     var dial by remember { mutableStateOf(Dial.LIGHT) }
     var plain by remember { mutableStateOf(false) }
     val b = remember { Body(scope, { calm }, 0f) }

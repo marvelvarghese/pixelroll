@@ -1,10 +1,11 @@
 package app.pixelroll.android.wall
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -64,10 +65,10 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.gestures.detectTapGestures
 import kotlinx.coroutines.launch
 
 /** One line of a menu. Null stands for a line between groups. */
@@ -199,7 +200,7 @@ fun Switch(on: Boolean) {
     val x by animateDpAsState(if (on) 23.dp else 3.dp, spring(0.7f, 420f), label = "switch")
     val ground by animateColorAsState(if (on) c.brand else c.off.copy(alpha = if (c.dark) 0.6f else 0.55f), spring(1f, 700f), label = "ground")
     Box(Modifier.size(58.dp, 32.dp).background(ground, CircleShape)) {
-        Box(Modifier.offset(x, 3.dp).size(32.dp, 26.dp).shadow(2.dp, CircleShape).background(if (on && c.dark) c.onBrand else Color.White, CircleShape))
+        Box(Modifier.offset { IntOffset(x.roundToPx(), 3.dp.roundToPx()) }.size(32.dp, 26.dp).shadow(2.dp, CircleShape).background(if (on && c.dark) c.onBrand else Color.White, CircleShape))
     }
 }
 

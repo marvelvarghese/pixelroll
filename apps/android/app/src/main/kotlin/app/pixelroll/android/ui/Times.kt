@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pixelroll.android.R
@@ -123,7 +124,7 @@ fun ReachBar(shell: Shell, find: () -> Unit) {
         BoxWithConstraints(Modifier.weight(1f).height(54.dp).glass()) {
             val one = (maxWidth - 8.dp) / 3
             val lens by animateFloatAsState(t.reach.ordinal.toFloat(), spring(0.8f, 380f), label = "reach")
-            Box(Modifier.offset(4.dp + one * lens, 4.dp).size(one, 46.dp).background(c.brand, CircleShape))
+            Box(Modifier.offset { IntOffset((4.dp + one * lens).roundToPx(), 4.dp.roundToPx()) }.size(one, 46.dp).background(c.brand, CircleShape))
             Row(Modifier.padding(4.dp)) {
                 for (r in Reach.entries) {
                     val on = t.reach == r
