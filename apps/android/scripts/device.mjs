@@ -518,6 +518,8 @@ try {
     const s = await server("demo");
     // An emulator has keys of its own, and then shows none.
     quiet(() => sh("settings put secure show_ime_with_hard_keyboard 1"));
+    // The emulator's own keyboard asks for the contacts once, over whatever is being tried.
+    quiet(() => sh("pm grant com.android.inputmethod.latin android.permission.READ_CONTACTS"));
     // What offers a way back stays longer for whoever asks Android for that, and a slow machine is one.
     sh("settings put secure accessibility_interactive_ui_timeout_ms 60000");
     out.pages = [];
