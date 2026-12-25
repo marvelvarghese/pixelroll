@@ -1,35 +1,133 @@
 import Engine
 import SwiftUI
 
-/** What the bar at the bottom becomes while somebody goes through the wall: years, months, or every photo. */
-struct ReachBar: View {
+/**
+ * The one bar at the bottom. It is never taken away for another: it is drawn
+ * from three pieces of glass, which move, grow and flow into each other.
+ *
+ *   tabs     ( Photos  Albums  Sharing ) (o)
+ *   reach    (▢) ( Years  Months  All )  (o)
+ *   search   (▢) (o  Name, place or date    )
+ */
+struct MainBar: View {
     let state: WallState
-    let find: () -> Void
-    @Namespace private var space
+    let place: Place, before: Place
+    /** Something else is there in its place. */
+    let away: Bool
+    @Binding var text: String
+    let go: (Place) -> Void
+    @FocusState private var types: Bool
+
+    static let height: CGFloat = 60
+    private static let gap: CGFloat = 10
+    private enum Turn { case tabs, reach, search }
+    private var turn: Turn { place == .search ? .search : place == .photos && state.away ? .reach : .tabs }
+
     var body: some View {
-        HStack(spacing: 10) {
-            side(.photo, "Show the tabs", "reach.tabs") { state.stay() }
-            HStack(spacing: 0) {
-                ForEach(Reach.allCases, id: \.self) { r in
-                    let on = state.reach == r
-                    Button { if !on { Haptic.choose.play(); state.see(r) } } label: {
-                        Text(ReachBar.name(r)).mona(15, on ? 700 : 600, most: 20).minimumScaleFactor(0.7).lineLimit(1)
-                            .foregroundStyle(on ? Color.onPetrol : .ink).frame(maxWidth: .infinity).frame(height: 44)
-                            .background { if on { Capsule().fill(Color.petrol).matchedGeometryEffect(id: "on", in: space) } }
-                            .contentShape(.capsule)
+        GeometryReader { g in
+            let W = max(240, min(g.size.width - 32, 460)), H = MainBar.height, gap = MainBar.gap, now = turn
+            let wide = W - H - gap, reach = wide - H - gap
+            GlassEffectContainer(spacing: 6) {
+                ZStack(alignment: .leading) {
+                    // Out of the left end of the tabs, and back into it.
+                    Button { if now == .search { types = false; go(before) } else { state.stay() } } label: {
+                        Icon(MainBar.sign(before)).foregroundStyle(Color.ink).frame(width: H, height: H).contentShape(.circle).opacity(now == .tabs ? 0 : 1)
                     }
-                    .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("reach.\(ReachBar.name(r).lowercased())")
+                    .glassEffect(now == .tabs ? .identity : .regular.interactive(), in: .circle)
+                    .allowsHitTesting(now != .tabs).accessibilityHidden(now == .tabs)
+                    .accessibilityLabel(now == .search ? "Close search" : "Show the tabs").accessibilityIdentifier("reach.tabs")
+
+                    ZStack(alignment: .leading) {
+                        tabs(wide).comes(now == .tabs)
+                        times(reach).comes(now == .reach)
+                    }
+                    .frame(width: now == .tabs ? wide : now == .reach ? reach : H, height: H, alignment: .leading)
+                    .clipShape(.capsule)
+                    .glassEffect(now == .search ? .identity : .words, in: .capsule)
+                    .padding(.leading, now == .reach ? H + gap : 0)
+
+                    ZStack(alignment: .leading) {
+                        field.frame(width: wide).comes(now == .search)
+                        Button { go(.search) } label: { Icon(.find).foregroundStyle(Color.ink).frame(width: H, height: H).contentShape(.circle) }
+                            .comes(now != .search).accessibilityLabel("Search").accessibilityIdentifier("tab.search")
+                    }
+                    .frame(width: now == .search ? wide : H, height: H, alignment: .leading)
+                    .clipShape(.capsule)
+                    .glassEffect(.words.interactive(), in: .capsule)
+                    .padding(.leading, now == .search ? H + gap : wide + gap)
+                }
+                .frame(width: W, height: H, alignment: .leading)
+            }
+            .animation(Animation(.zoom), value: now)
+            .accessibilityElement(children: .contain)
+            .offset(y: away ? H : 0).opacity(away ? 0 : 1).scaleEffect(away ? 0.92 : 1, anchor: .bottom)
+            .animation(Animation(.menus), value: away)
+            .allowsHitTesting(!away).accessibilityHidden(away)
+            .padding(.bottom, g.safeAreaInsets.bottom > 100 ? 8 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .offset(y: g.safeAreaInsets.bottom > 100 ? 0 : MainBar.low)
+        }
+    }
+    /** How far below the safe area it stands: near the edge, as the phone's own bars. */
+    static var low: CGFloat { (Root.shared?.view.window?.safeAreaInsets.bottom ?? 34) > 0 ? 8 : -8 }
+    static func sign(_ p: Place) -> Sign { switch p { case .photos, .search: .photo; case .albums: .album; case .sharing: .people } }
+    static func name(_ r: Reach) -> String { switch r { case .years: "Years"; case .months: "Months"; case .all: "All" } }
+
+    private func tabs(_ width: CGFloat) -> some View {
+        let all: [(Place, String)] = [(.photos, "Photos"), (.albums, "Albums"), (.sharing, "Sharing")]
+        return Pills(width: width, on: all.firstIndex { $0.0 == place } ?? all.firstIndex { $0.0 == before } ?? 0, names: all.map(\.1), ids: all.map { "tab.\($0.1.lowercased())" }, choose: { go(all[$0].0) }) { n, on in
+            VStack(spacing: 2) { Icon(MainBar.sign(all[n].0), 25); Text(all[n].1).font(Font(Mona.font(11, on ? 700 : 600) as CTFont)) }
+                .foregroundStyle(on ? Color.petrol : .ink)
+                .accessibilityShowsLargeContentViewer { Label { Text(all[n].1) } icon: { Image(uiImage: .sign(MainBar.sign(all[n].0), 40)) } }
+        }
+        .accessibilityElement(children: .contain).accessibilityAddTraits(.isTabBar)
+    }
+    private func times(_ width: CGFloat) -> some View {
+        let all = Reach.allCases
+        return Pills(width: width, on: all.firstIndex(of: state.reach) ?? 0, names: all.map(MainBar.name), ids: all.map { "reach.\(MainBar.name($0).lowercased())" }, choose: { if all[$0] != state.reach { Haptic.choose.play(); state.see(all[$0]) } }) { n, on in
+            Text(MainBar.name(all[n])).mona(15, on ? 700 : 600, most: 20).minimumScaleFactor(0.7).lineLimit(1).foregroundStyle(on ? Color.petrol : .ink)
+        }
+    }
+    private var field: some View {
+        HStack(spacing: 10) {
+            Icon(.find, 21).foregroundStyle(Color.soft)
+            TextField("", text: $text, prompt: Text("Name, place or date").foregroundStyle(Color.soft))
+                .mona(17, most: 24).foregroundStyle(Color.ink).focused($types).autocorrectionDisabled().submitLabel(.search).frame(maxHeight: .infinity)
+                .accessibilityLabel("Name, place or date").accessibilityIdentifier("find")
+            if !text.isEmpty {
+                Button { text = ""; types = true } label: { Icon(.close, 18).foregroundStyle(Color.soft).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Empty the search").transition(.opacity)
+            }
+        }
+        .padding(.leading, 18).padding(.trailing, 8)
+        .contentShape(.rect).onTapGesture { types = true }
+    }
+}
+private extension View {
+    /** What a piece of glass holds gives way to what it holds next. */
+    func comes(_ on: Bool) -> some View { opacity(on ? 1 : 0).blur(radius: on ? 0 : 6).scaleEffect(on ? 1 : 0.9).allowsHitTesting(on).accessibilityHidden(!on) }
+}
+/** Names side by side with a light under one of them. It goes where a finger goes that is drawn along them. */
+private struct Pills<C: View>: View {
+    let width: CGFloat, on: Int, names: [String], ids: [String]
+    let choose: (Int) -> Void
+    @ViewBuilder let name: (_ n: Int, _ on: Bool) -> C
+    var body: some View {
+        let count = names.count, one = (width - 8) / CGFloat(count), high = MainBar.height - 8
+        ZStack(alignment: .leading) {
+            Capsule().fill(Color.ink.opacity(0.1)).frame(width: one, height: high).offset(x: one * CGFloat(on))
+            HStack(spacing: 0) {
+                ForEach(0 ..< count, id: \.self) { n in
+                    Button { choose(n) } label: { name(n, n == on).frame(width: one, height: high).contentShape(.capsule) }
+                        .buttonStyle(Press()).accessibilityLabel(names[n]).accessibilityIdentifier(ids[n]).accessibilityAddTraits(n == on ? .isSelected : [])
                 }
             }
-            .padding(4).glassEffect(.words, in: .capsule)
-            side(.find, "Search", "reach.find", find)
         }
-        .padding(.horizontal, 16).padding(.bottom, 2)
-        .transition(.scale(0.9).combined(with: .opacity))
-    }
-    static func name(_ r: Reach) -> String { switch r { case .years: "Years"; case .months: "Months"; case .all: "All" } }
-    private func side(_ s: Sign, _ label: String, _ id: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { Icon(s).foregroundStyle(Color.ink).frame(width: 52, height: 52).contentShape(.circle) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(label).accessibilityIdentifier(id)
+        .animation(Animation(.menus), value: on)
+        .padding(4)
+        .simultaneousGesture(DragGesture(minimumDistance: 10).onChanged { v in
+            let n = clamp(Int((v.location.x - 4) / one), 0, count - 1)
+            if n != on { Haptic.choose.play(); choose(n) }
+        })
     }
 }
 
@@ -50,7 +148,6 @@ struct TimesPage: View {
             // Where the wall was, or where the tap came from.
             .onAppear { if let t = state.target { DispatchQueue.main.async { to.scrollTo(t, anchor: .center) } } }
         }
-        .background(Color.page.ignoresSafeArea())
     }
 
     private struct Card: View {

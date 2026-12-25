@@ -55,6 +55,7 @@ code=0; : > build/test.log
 for t in ${@+"$@"} ""; do
   [ -z "$t" ] && [ $# -gt 0 ] && continue
   [ "$t" = Together ] && { serve || { code=1; continue; }; }
+  [ "$t" = Many ] && { build/library "$PWD/build/library-small" 540 small 2> /dev/null; xcrun simctl addmedia "$phone" build/library-small/*; }
   xcrun simctl ui "$phone" appearance "$([ "$t" = Dark ] && echo dark || echo light)"
   xcrun simctl spawn "$phone" defaults write com.apple.Accessibility ReduceMotionEnabled -bool "$([ "$t" = Still ] && echo true || echo false)"
   say "${t:-everything}"
@@ -73,7 +74,7 @@ done
 say "what is on the pictures"
 swiftc -O scripts/look.swift -o build/look 2> /dev/null && build/look "$shots" > build/look.txt 2> /dev/null
 while read -r l; do echo "$l"; case "$l" in "▣ "*) n="${l#▣ }"; n="${n%%  *}";; *) [ -f "$shots/$n.txt" ] && sed 's/^/     /' "$shots/$n.txt" | grep -v 'scroll bar\|DimmingOverlay' | head -60; echo;; esac; done < build/look.txt
-for f in audit frames; do [ -f "$shots/$f.txt" ] && { say "$f"; cat "$shots/$f.txt"; echo; }; done
+for f in audit frames zoom; do [ -f "$shots/$f.txt" ] && { say "$f"; cat "$shots/$f.txt"; echo; }; done
 [ -f "$shots/server.log" ] && { say "what the server said"; grep -v '"level":"info"' "$shots/server.log" | cut -c1-600 | tail -20; grep -o '"route":"[^"]*"' "$shots/server.log" | sort | uniq -c; }
 say "what the app said"
 xcrun simctl spawn "$phone" log show --last 90m --predicate 'subsystem == "app.pixelroll.ios"' --style compact 2> /dev/null | cut -c1-900 | grep -v ^Timestamp | head -12

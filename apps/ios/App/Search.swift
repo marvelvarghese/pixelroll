@@ -3,9 +3,9 @@ import SwiftUI
 
 /** Places, years and kinds to begin with; then what is found, as it is typed. It asks nobody. */
 struct SearchPage: View {
-    @State private var text = ""
+    let wall: WallState
+    @Binding var text: String
     @State private var found = [Photo]()
-    @State private var wall = WallState(sizes: [2, 3, 5])
     @State private var places = [Found]()
     @State private var years = [Int]()
     @State private var cameras = [Found]()
@@ -13,25 +13,20 @@ struct SearchPage: View {
     private let m = Model.shared
 
     var body: some View {
-        NavigationStack {
-            ZStack(alignment: .top) {
-                Color.page.ignoresSafeArea()
-                if words.isEmpty { suggestions } else if found.isEmpty { Nothing(icon: .find, line: "No photos found").frame(maxHeight: .infinity) } else {
-                    WallBox(state: wall, photos: found.reversed()).ignoresSafeArea()
-                    HStack {
-                        if wall.picking { WhichMenu(state: wall) } else { Text(Said.photos(found.count)).mona(17, 700, 112, most: 24).padding(.horizontal, 16).frame(minHeight: 44).glassEffect(.words, in: .capsule).accessibilityIdentifier("found") }
-                        Spacer()
-                        if wall.picking { Button { wall.done() } label: { Text("Done").mona(16, 640, most: 22).padding(.horizontal, 16).frame(minHeight: 48) }.glassEffect(.words.interactive(), in: .capsule) }
-                    }
-                    .foregroundStyle(Color.ink).padding(.horizontal, 12)
+        ZStack(alignment: .top) {
+            Color.page.ignoresSafeArea()
+            if words.isEmpty { suggestions } else if found.isEmpty { Nothing(icon: .find, line: "No photos found").frame(maxHeight: .infinity) } else {
+                WallBox(state: wall, photos: found.reversed()).ignoresSafeArea()
+                HStack {
+                    if wall.picking { WhichMenu(state: wall) } else { Text(Said.photos(found.count)).mona(17, 700, 112, most: 24).padding(.horizontal, 16).frame(minHeight: 44).glassEffect(.words, in: .capsule).accessibilityIdentifier("found") }
+                    Spacer()
+                    if wall.picking { Button { wall.done() } label: { Text("Done").mona(16, 640, most: 22).padding(.horizontal, 16).frame(minHeight: 48) }.glassEffect(.words.interactive(), in: .capsule) }
                 }
+                .foregroundStyle(Color.ink).padding(.horizontal, 12)
             }
-            .safeAreaInset(edge: .bottom) { if wall.picking { PickBar(state: wall) } }
-            .room(for: wall.wall, keyboard: true)
-            .toolbarVisibility(.hidden, for: .navigationBar)
         }
-        .searchable(text: $text, prompt: "Name, place or date")
-        .autocorrectionDisabled()
+        .safeAreaInset(edge: .bottom) { BarRoom(state: wall) }
+        .room(for: wall.wall, keyboard: true)
         .onChange(of: text) { look() }
         .onChange(of: m.version, initial: true) { places = m.store.places(); years = m.store.years(); cameras = m.store.cameras(); look() }
     }

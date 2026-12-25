@@ -34,6 +34,11 @@ public final class WallLayout: @unchecked Sendable {
     public let columns: Int
     public let tile: CGFloat
     public let gap: CGFloat
+    /** From one photo to the next, and from one row to the next. */
+    public var step: CGFloat { tile + gap }
+    public let width: CGFloat
+    /** Every row goes on in the next, as words do in a line: beside the screen are the rows above and below. */
+    public let flows: Bool
     public let frames: [CGRect]
     public let heads: [WallHead]
     /** Below the last photo. */
@@ -42,21 +47,24 @@ public final class WallLayout: @unchecked Sendable {
     private let lowest: [CGFloat]
     private let highest: [CGFloat]
 
-    /** A line as thin as in the phone's own Photos. */
-    public static let line: CGFloat = 1
+    /** The thinnest that one still sees, and only between photos that are large. */
+    public static let line: CGFloat = 0.5
+    /** From five across on the photos touch. */
+    public static func line(_ columns: Int, dot: CGFloat) -> CGFloat { columns > 3 ? 0 : dot > 0 ? max(dot, (line / dot).rounded() * dot) : line }
     /** Days at the large sizes, months at five across, years at nine. */
     public static func key(_ d: Day, _ columns: Int) -> Day { columns > 6 ? Day(d.year, 0, 0) : columns > 4 ? Day(d.year, d.month, 0) : d }
 
     public init(_ photos: [Photo], columns c: Int, plan: WallPlan) {
         columns = c
-        gap = WallLayout.line
+        width = plan.width
+        flows = c > 1 && !plan.sections
+        gap = WallLayout.line(c, dot: plan.dot)
         tile = (plan.width - gap * CGFloat(c - 1)) / CGFloat(c)
         var frames = [CGRect]()
         frames.reserveCapacity(photos.count)
         var heads = [WallHead]()
         var y = plan.top
-        let step = tile + gap
-
+        
         var groups = [(Day?, Range<Int>)]()
         if plan.sections {
             var from = 0
@@ -68,6 +76,7 @@ public final class WallLayout: @unchecked Sendable {
         } else if !photos.isEmpty { groups = [(nil, 0 ..< photos.count)] }
 
         let big = plan.bigFavourites && c > 2 && c < 7 && photos.contains { !$0.favourite }
+        let step = tile + gap
         for (key, range) in groups {
             if let key {
                 heads.append(WallHead(y: y, key: key, photos: range))
@@ -198,6 +207,16 @@ public final class WallLayout: @unchecked Sendable {
     public func at(_ p: CGPoint) -> Int? { nearest(p).flatMap { frames[$0].insetBy(dx: -gap / 2 - 0.5, dy: -gap / 2 - 0.5).contains(p) ? $0 : nil } }
 
     public func most(_ screen: CGFloat) -> CGFloat { max(0, height - screen) }
+
+    /**
+     * The smallest of the sizes that one can go to: the photos fill the screen in it.
+     * Three across, or the first there is, one can always go to.
+     */
+    public static func furthest(_ sizes: [Int], photos: Int, width: CGFloat, screen: CGFloat) -> Int {
+        var n = sizes.lastIndex { $0 <= 3 } ?? 0
+        while n + 1 < sizes.count, CGFloat((photos + sizes[n + 1] - 1) / sizes[n + 1]) * width / CGFloat(sizes[n + 1]) > screen { n += 1 }
+        return n
+    }
 }
 
 /**
@@ -230,13 +249,17 @@ public struct WallPinch {
      *   - s: how far the fingers are apart, 1 at the start.
      *   - d: how far their middle moved.
      *   - scroll: where the present size is scrolled to.
-     *   - last: at either end of the sizes there is no `b`; at the smallest it gives way less.
+     *
+     * At either end of the sizes there is no `b`. The largest gives way a little; the
+     * smallest stays as it is, because there is nothing around it. Between the sizes
+     * the screen is full all the time: see `cover`, and `WallLayout.flows`.
      */
     public static func state(_ A: WallLayout, _ B: WallLayout?, anchor: Int, s: Double, d: CGPoint, scroll: CGFloat, screen: CGFloat) -> State {
         let a = A.frames[anchor]
         let ca = CGPoint(x: a.midX, y: a.midY - scroll)
         guard let B else {
-            let k = 1 + (s - 1) * (s > 1 ? 0.5 : 0.35)
+            if s <= 1 { return State(progress: 0, a: Layer(scale: 1, move: CGPoint(x: 0, y: -scroll), alpha: 1), b: nil, bOnTop: false, scrollB: scroll, ratio: 1) }
+            let k = 1 + (s - 1) * 0.5
             return State(progress: 0, a: layer(a, k, CGPoint(x: ca.x + d.x, y: ca.y + d.y), 1), b: nil, bOnTop: false, scrollB: scroll, ratio: 1)
         }
         let b = B.frames[anchor]
@@ -244,14 +267,23 @@ public struct WallPinch {
         let sb = clamp(b.midY - ca.y, 0, B.most(screen))
         let cb = CGPoint(x: b.midX, y: b.midY - sb)
         let p = clamp(log(s) / log(R), 0, 1)
-        let c = CGPoint(x: lerp(ca.x, cb.x, p) + d.x, y: lerp(ca.y, cb.y, p) + d.y)
         let grows = s > 1
+        var c = CGPoint(x: lerp(ca.x, cb.x, p) + (A.flows && B.flows ? d.x : 0), y: lerp(ca.y, cb.y, p) + d.y)
+        // The larger of the two is the one that has to fill the screen. Both move, so that the photo stays one; near either end nothing has to.
+        let w = CGFloat(min(1, p * 4, grows ? (1 - p) * 4 : 1)), off = grows ? cover(A, a, s, c, screen) : cover(B, b, s / R, c, screen)
+        c.x += off.x * w; c.y += off.y * w
         return State(
             progress: p,
             a: layer(a, s, c, grows ? 1 : 1 - clamp((p - 0.2) / 0.6, 0, 1)),
-            b: layer(b, s / R, c, grows ? clamp((p - 0.08) / 0.72, 0, 1) : clamp(p * 5, 0, 1)),
+            // Under the other it is there from the start: what that one leaves free is never empty.
+            b: layer(b, s / R, c, grows ? clamp((p - 0.08) / 0.72, 0, 1) : 1),
             bOnTop: grows, scrollB: sb, ratio: R
         )
+    }
+    /** How far a layout that is drawn `k` as large has to move for the screen to be full. */
+    private static func cover(_ L: WallLayout, _ q: CGRect, _ k: Double, _ c: CGPoint, _ screen: CGFloat) -> CGPoint {
+        func into(_ v: CGFloat, _ size: CGFloat, _ room: CGFloat) -> CGFloat { size < room ? 0 : clamp(v, room - size, 0) - v }
+        return CGPoint(x: L.flows ? 0 : into(c.x - k * q.midX, k * L.width, L.width), y: into(c.y - k * q.midY, k * L.height, screen))
     }
     private static func layer(_ q: CGRect, _ k: Double, _ c: CGPoint, _ alpha: Double) -> Layer {
         Layer(scale: k, move: CGPoint(x: c.x - k * q.midX, y: c.y - k * q.midY), alpha: alpha)

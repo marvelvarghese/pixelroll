@@ -11,7 +11,7 @@ final class WallTests: XCTestCase {
 
     func testColumnsAndGaps() {
         let photos = (0 ..< 100).map { photo($0) }
-        for (c, gap) in [(3, 1.0), (5, 1.0), (9, 1.0)] {
+        for (c, gap) in [(3, 0.5), (5, 0.0), (9, 0.0), (15, 0.0)] {
             let l = WallLayout(photos, columns: c, plan: plan())
             XCTAssertEqual(l.gap, gap)
             XCTAssertEqual(l.tile * CGFloat(c) + gap * CGFloat(c - 1), 390, accuracy: 0.001)
@@ -19,14 +19,15 @@ final class WallTests: XCTestCase {
         }
     }
 
-    /** On a screen with three dots to a point every line is three dots wide, and the last photo ends where the screen does. */
+    /** On a screen with three dots to a point every line between large photos is two dots wide, smaller ones touch, and the last photo ends where the screen does. */
     func testLinesAreEven() {
         for width in [375.0, 390, 402, 440] {
-            for c in [3, 5, 9] {
+            for c in [3, 5, 9, 15] {
+                let line = c > 3 ? 0 : 2.0 / 3
                 var p = WallPlan(width: width, screen: 844); p.dot = 1.0 / 3; p.top = 61
                 let l = WallLayout((0 ..< 90).map { photo($0) }, columns: c, plan: p)
-                for i in 1 ..< 90 where l.frames[i].minY == l.frames[i - 1].minY { XCTAssertEqual(l.frames[i].minX - l.frames[i - 1].maxX, 1, accuracy: 0.001) }
-                for i in c ..< 90 { XCTAssertEqual(l.frames[i].minY - l.frames[i - c].maxY, 1, accuracy: 0.001) }
+                for i in 1 ..< 90 where l.frames[i].minY == l.frames[i - 1].minY { XCTAssertEqual(l.frames[i].minX - l.frames[i - 1].maxX, line, accuracy: 0.001) }
+                for i in c ..< 90 { XCTAssertEqual(l.frames[i].minY - l.frames[i - c].maxY, line, accuracy: 0.001) }
                 XCTAssertEqual(l.frames.last!.maxX, width, accuracy: 0.001)
                 XCTAssertTrue(l.frames.allSatisfy { abs($0.width - l.tile) <= 0.34 && abs(($0.minX * 3).rounded() - $0.minX * 3) < 0.001 })
             }
@@ -140,8 +141,64 @@ final class WallTests: XCTestCase {
                 }
             }
         }
-        let end = WallPinch.state(sizes[3], nil, anchor: 5, s: 0.5, d: .zero, scroll: 0, screen: 844)
-        XCTAssertEqual(end.a.scale, 1 - 0.5 * 0.35, accuracy: 0.0001)
+        // There is nothing smaller: it stays where it is, whatever the fingers do.
+        let end = WallPinch.state(sizes[3], nil, anchor: 5, s: 0.5, d: CGPoint(x: 40, y: 30), scroll: 70, screen: 844)
+        XCTAssertEqual(end.a, WallPinch.Layer(scale: 1, move: CGPoint(x: 0, y: -70), alpha: 1))
+    }
+
+    /** At no moment of a pinch is there a place on the screen without a photo, wherever it begins. */
+    func testAPinchLeavesNothingEmpty() {
+        let photos = (0 ..< 3000).map { photo($0) }, screen: CGFloat = 844
+        for sections in [false, true] {
+            let sizes = [3, 5, 9, 15].map { WallLayout(photos, columns: $0, plan: plan { $0.sections = sections }) }
+            for (n, A) in sizes.enumerated() {
+                for scroll in [0, 3000, A.most(screen)] {
+                    for x in [5.0, 200, 385] {
+                        for y in [90.0, 420, 760] {
+                            let anchor = A.nearest(CGPoint(x: x, y: scroll + y))!
+                            for B in [n > 0 ? sizes[n - 1] : nil, n < 3 ? sizes[n + 1] : nil].compactMap({ $0 }) {
+                                let R = Double(B.frames[anchor].width / A.frames[anchor].width)
+                                for p in stride(from: 0.3, through: 1, by: 0.05) {
+                                    let q = WallPinch.state(A, B, anchor: anchor, s: pow(R, p), d: .zero, scroll: scroll, screen: screen)
+                                    // The one that is there in full and is drawn at its own size or larger.
+                                    let (l, L) = R > 1 && p < 0.95 ? (q.a, A) : (q.b!, B)
+                                    let left = l.move.x, right = l.move.x + L.width * l.scale, beside = L.flows ? (L.width + L.gap) * l.scale : 0
+                                    if L.flows || p < 0.75 || R < 1 {
+                                        XCTAssertLessThanOrEqual(left - beside, 0.6)
+                                        XCTAssertGreaterThanOrEqual(right + beside, L.width - 0.6)
+                                    }
+                                    if p < 0.75 || R < 1 {
+                                        XCTAssertLessThanOrEqual(l.move.y, 0.6, "\(A.columns) to \(B.columns) at \(p)")
+                                        XCTAssertGreaterThanOrEqual(l.move.y + L.height * l.scale, screen - 0.6)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** What stands beside the screen is the row before and the row after. */
+    func testRowsGoOn() {
+        let l = WallLayout((0 ..< 90).map { photo($0) }, columns: 9, plan: plan())
+        for i in 1 ..< 90 where l.frames[i].minY > l.frames[i - 1].minY + 1 {
+            XCTAssertEqual(l.frames[i].minX + l.width + l.gap, l.frames[i - 1].minX + l.step, accuracy: 0.01)
+            XCTAssertEqual(l.frames[i].minY - l.step, l.frames[i - 1].minY, accuracy: 0.01)
+        }
+        XCTAssertFalse(WallLayout([photo(0)], columns: 1, plan: plan()).flows)
+        XCTAssertFalse(WallLayout([photo(0)], columns: 9, plan: plan { $0.sections = true }).flows)
+    }
+
+    func testNoSizeLeavesTheScreenEmpty() {
+        func far(_ n: Int) -> Int { WallLayout.furthest([1, 3, 5, 9, 15], photos: n, width: 390, screen: 844) }
+        XCTAssertEqual([0, 1, 40, 51, 60, 170, 180, 480, 500, 50_000].map(far), [1, 1, 1, 2, 2, 2, 3, 3, 4, 4])
+        XCTAssertEqual(WallLayout.furthest([2, 3, 5], photos: 4, width: 390, screen: 844), 1)
+        for n in [51, 180, 500] {
+            let c = [1, 3, 5, 9, 15][far(n)], l = WallLayout((0 ..< n).map { photo($0) }, columns: c, plan: plan())
+            XCTAssertGreaterThan(l.end, 844)
+        }
     }
 
     func testTwentyThousandPhotosAreLaidOutInTime() {

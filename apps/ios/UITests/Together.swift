@@ -77,11 +77,11 @@ final class Together: Flow {
         middle(0.5, 0.2).tap(); calm(1)
         app.buttons["viewer.back"].tap(); calm(1)
 
-        app.tabBars.buttons["Sharing"].tap(); calm(3)
+        app.buttons["tab.sharing"].tap(); calm(3)
         shot("sharing")
-        app.tabBars.buttons["Albums"].tap(); calm(2)
+        app.buttons["tab.albums"].tap(); calm(2)
         shot("albums")
-        app.tabBars.buttons["Photos"].tap(); calm(1)
+        app.buttons["tab.photos"].tap(); calm(1)
         app.buttons["select"].tap(); calm(0.5)
         middle(0.83, 0.62).tap(); calm(0.5)
         app.buttons["pick.share"].tap(); calm(1.5)
@@ -96,7 +96,7 @@ final class Together: Flow {
         if any("done").exists { any("done").tap(); calm(1) }
 
         // An album for the family, and a word in it.
-        app.tabBars.buttons["Sharing"].tap(); calm(1.5)
+        app.buttons["tab.sharing"].tap(); calm(1.5)
         app.buttons["Share an album"].tap(); calm(1)
         let name = app.alerts.textFields.firstMatch
         wait(name); name.typeText("Harbour weekend")
@@ -170,7 +170,7 @@ final class Together: Flow {
         XCTAssertEqual(loved(), before)
         shot("favourite")
         app.buttons["viewer.back"].tap(); calm(1)
-        for t in ["Albums", "Sharing", "Search"] { app.tabBars.buttons[t].tap(); calm(1.2); shot(t.lowercased()) }
+        for t in ["Albums", "Sharing", "Search"] { app.buttons["tab.\(t.lowercased())"].tap(); calm(1.2); shot(t.lowercased()) }
         app.terminate()
         app.launchArguments = []
         app.launch()

@@ -59,6 +59,7 @@ struct RoundButton: View {
 }
 
 struct AlbumsPage: View {
+    @Binding var inside: Bool
     private let m = Model.shared
     @Namespace private var space
     @State private var way = [Shelf]()
@@ -88,10 +89,12 @@ struct AlbumsPage: View {
                 }
                 .padding(.horizontal, 18).padding(.bottom, 30)
             }
+            .safeAreaPadding(.bottom, MainBar.height)
             .background(Color.page)
             .toolbarVisibility(.hidden, for: .navigationBar)
             .navigationDestination(for: Shelf.self) { s in ShelfPage(shelf: s).navigationTransition(.zoom(sourceID: s, in: space)) }
         }
+        .onChange(of: way.isEmpty) { inside = !way.isEmpty }
         .onChange(of: m.version, initial: true) { memory = m.store.onThisDay(Day(Date())) }
         .alert("New album", isPresented: $naming) { TextField("Name", text: $name); Button("Cancel", role: .cancel) {}; Button("Make") { let n = name.trimmingCharacters(in: .whitespaces); if !n.isEmpty { Task { await m.makeAlbum(n, []) } } } }
         .fullScreenCover(isPresented: $showsMemory) { MemoryPage(years: memory).navigationTransition(.zoom(sourceID: "memory", in: space)) }
@@ -174,7 +177,7 @@ struct ShelfPage: View {
         ZStack {
             if photos.isEmpty { Nothing(icon: shelf.none.0, line: shelf.none.1).frame(maxHeight: .infinity) } else { WallBox(state: state, photos: photos).ignoresSafeArea() }
         }
-        .safeAreaInset(edge: .bottom) { if state.picking { PickBar(state: state) } }
+        .safeAreaInset(edge: .bottom) { if state.picking { PickBar(state: state).offset(y: MainBar.low) } }
         .background(Color.page)
         .toolbarVisibility(.hidden, for: .tabBar)
         .navigationTitle(photos.isEmpty ? shelf.title : "")

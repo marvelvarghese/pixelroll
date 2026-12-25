@@ -251,6 +251,11 @@ enum Calm {
             }
         }
     }
+    /** The very small ones, before a pinch needs hundreds of them at once. */
+    func near(_ ids: [String]) {
+        let store = store, any = any
+        ahead.async { for id in ids where any.object(forKey: id as NSString) == nil { if let d = store.tiny(id), let i = UIImage(data: d)?.preparingForDisplay() { any.setObject(i, forKey: id as NSString, cost: 4096) } } }
+    }
     /** Another size, or other photos. */
     func letGo() { images.stopCachingImagesForAllAssets() }
 

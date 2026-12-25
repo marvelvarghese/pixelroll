@@ -4,24 +4,43 @@ import SwiftUI
 
 enum Place { case photos, albums, sharing, search }
 
-/** The tabs. The bar and how it turns into a search field are the phone's own. */
+/** The pages, and the bar that is over all of them. */
 struct Shell: View {
     @State private var place = Place.photos
-    @State private var main = WallState(sizes: [1, 3, 5, 9], main: true)
+    /** Where search was opened from. */
+    @State private var before = Place.photos
+    @State private var main = WallState(sizes: [1, 3, 5, 9, 15], main: true)
+    @State private var found = WallState(sizes: [2, 3, 5])
+    @State private var text = ""
+    @State private var inAlbums = false
+    @State private var inSharing = false
     private let m = Model.shared
 
     var body: some View {
         if m.access == .unknown && m.wall.isEmpty { FirstOpen() } else {
-            TabView(selection: Binding(get: { place }, set: { if $0 == place, $0 == .photos { main.stay(); main.wall.toStart(animated: true) }; place = $0 })) {
-                Tab(value: Place.photos) { PhotosPage(state: main) { place = .search } } label: { label("Photos", .photo) }
-                Tab(value: Place.albums) { AlbumsPage() } label: { label("Albums", .album) }
-                Tab(value: Place.sharing) { SharingPage() } label: { label("Sharing", .people) }
-                Tab(value: Place.search, role: .search) { SearchPage() } label: { label("Search", .find) }
+            TabView(selection: $place) {
+                Tab(value: Place.photos) { PhotosPage(state: main).toolbarVisibility(.hidden, for: .tabBar) } label: { Text("Photos") }
+                Tab(value: Place.albums) { AlbumsPage(inside: $inAlbums).toolbarVisibility(.hidden, for: .tabBar) } label: { Text("Albums") }
+                Tab(value: Place.sharing) { SharingPage(inside: $inSharing).toolbarVisibility(.hidden, for: .tabBar) } label: { Text("Sharing") }
+                Tab(value: Place.search) { SearchPage(wall: found, text: $text).toolbarVisibility(.hidden, for: .tabBar) } label: { Text("Search") }
             }
             .tint(.petrol)
+            .overlay { MainBar(state: main, place: place, before: before, away: away, text: $text, go: go).ignoresSafeArea(place == .search ? [] : .keyboard, edges: .bottom) }
         }
     }
-    private func label(_ t: String, _ s: Sign) -> some View { Label { Text(t) } icon: { Image(uiImage: .sign(s, 25)) } }
+    private var away: Bool {
+        switch place {
+        case .photos: main.picking
+        case .albums: inAlbums
+        case .sharing: inSharing
+        case .search: found.picking
+        }
+    }
+    private func go(_ p: Place) {
+        if p == place { if p == .photos { main.stay(); main.wall.toStart(animated: true) }; return }
+        if p != .search { before = p } else if place != .search { before = place }
+        place = p
+    }
 }
 
 /** A wall and what the page around it has to know. */
@@ -35,6 +54,8 @@ struct Shell: View {
     /** Somebody went into the wall, away from the newest: the tabs make room for years, months and all. */
     private(set) var away = false
     private(set) var reach = Reach.all
+    /** Which of the other two the months come from or go to: from the years one goes closer, from all one goes away. */
+    private(set) var beside = Reach.all
     private(set) var stretches: [Stretch] = []
     /** The card that is to be seen first. */
     @ObservationIgnored private(set) var target: Int32?
@@ -53,7 +74,7 @@ struct Shell: View {
         wall.onShow = { [weak self, weak wall] in if let v = Root.shared?.viewer, v.isOpen, v.wall === wall, let wall { v.follow(wall.photos) }; self?.count() }
         wall.onPicking = { [weak self] on in withAnimation(Animation(.menus)) { self?.picking = on } }
         wall.onChoice = { [weak self] in guard let self else { return }; let c = self.wall.chosen; self.picked = self.wall.photos.filter { c.contains($0.id) } }
-        wall.onSize = { [weak self] n in self?.size = n; if main { s.size = n } }
+        wall.onSize = { [weak self] n, chosen in self?.size = n; if main, chosen { s.size = n } }
         wall.onSee = { [weak self] p, columns in
             guard let self else { return }
             self.at = p?.day
@@ -75,7 +96,14 @@ struct Shell: View {
         guard r != reach else { return }
         target = at.map { (r == .years ? Day($0.year, 0, 0) : Day($0.year, $0.month, 0)).n }
         if r == .all, let at { wall.go(to: at) }
-        withAnimation(Animation(.zoom)) { reach = r; count() }
+        turn(to: r) { self.reach = r; self.count() }
+    }
+    private func turn(to r: Reach, _ change: @escaping () -> Void) {
+        let other = r == .months ? reach : r
+        guard other != beside else { return withAnimation(Animation(.zoom), change) }
+        // The page that goes has to be told where to before it does.
+        beside = other
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.017) { withAnimation(Animation(.zoom), change) }
     }
     /** Closer: from a year to its months, from a month to its photos. */
     func open(_ s: Stretch) {
@@ -86,7 +114,7 @@ struct Shell: View {
     /** The card in the middle of the screen: years, months and all are at one time. */
     func pass(_ seen: [Int32]) { if let id = seen.isEmpty ? nil : seen[seen.count / 2], let s = stretches.first(where: { $0.id == id }) { at = s.covers.first?.day } }
     /** Back to the tabs. */
-    func stay() { withAnimation(Animation(.menus)) { reach = .all; away = false } }
+    func stay() { turn(to: .all) { self.reach = .all; self.away = false } }
 }
 struct WallBox: UIViewRepresentable {
     let state: WallState, photos: [Photo]
@@ -96,17 +124,16 @@ struct WallBox: UIViewRepresentable {
 extension View {
     /** The wall goes under the bars, and knows how much of it they cover. */
     /** `keyboard`: the wall ends above it, where one types to find photos. Elsewhere a sheet's keyboard is not the wall's. */
-    func room(for w: WallView, top: CGFloat = 60, keyboard: Bool = false, still: Bool = false) -> some View {
+    func room(for w: WallView, top: CGFloat = 60, keyboard: Bool = false) -> some View {
         background { GeometryReader { g in Color.clear.onChange(of: g.safeAreaInsets, initial: true) { _, i in
             // The bar goes away while picking; the wall stays where it is.
-            w.room = UIEdgeInsets(top: i.top + top, left: 0, bottom: w.picking || still ? max(w.room.bottom, i.bottom + 14) : i.bottom + 14, right: 0)
+            w.room = UIEdgeInsets(top: i.top + top, left: 0, bottom: w.picking ? max(w.room.bottom, i.bottom + 14) : i.bottom + 14, right: 0)
         } }.ignoresSafeArea(.keyboard, edges: keyboard ? [] : .bottom) }
     }
 }
 
 struct PhotosPage: View {
     let state: WallState
-    let find: () -> Void
     @State private var only = Only.all
     @Environment(\.dynamicTypeSize) private var large
     enum Only { case all, favourites, videos }
@@ -115,9 +142,10 @@ struct PhotosPage: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            WallBox(state: state, photos: photos).ignoresSafeArea().accessibilityHidden(state.reach != .all)
-            // Closer comes from behind, farther away from the front.
-            if state.reach != .all { TimesPage(state: state, reach: state.reach).id(state.reach).transition(.scale(state.reach == .years ? 0.9 : 1.06).combined(with: .opacity)) }
+            // All, months and years are one thing seen from farther and farther away: what one leaves goes on in the way that the next one comes.
+            WallBox(state: state, photos: photos).ignoresSafeArea().scaleEffect(state.reach == .all ? 1 : 0.88).accessibilityHidden(state.reach != .all)
+            Color.page.ignoresSafeArea().opacity(state.reach == .all ? 0 : 1).allowsHitTesting(false)
+            if state.reach != .all { TimesPage(state: state, reach: state.reach).id(state.reach).transition(.scale(state.reach == .months && state.beside == .years ? 0.88 : 1.12).combined(with: .opacity)) }
             LinearGradient(stops: [.init(color: .page, location: 0), .init(color: .page.opacity(0.78), location: 0.42), .init(color: .page.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 126).ignoresSafeArea().allowsHitTesting(false).opacity(photos.isEmpty ? 0 : 1)
             if photos.isEmpty { none.frame(maxHeight: .infinity) }
@@ -126,9 +154,8 @@ struct PhotosPage: View {
                 if m.access == .some { more }
             }
         }
-        .safeAreaInset(edge: .bottom) { if state.picking { PickBar(state: state) } else if state.away { ReachBar(state: state) { state.stay(); find() } } }
-        .toolbarVisibility(state.picking || state.away ? .hidden : .visible, for: .tabBar)
-        .room(for: state.wall, still: state.away)
+        .safeAreaInset(edge: .bottom) { BarRoom(state: state) }
+        .room(for: state.wall)
         .background(Color.page)
         .onChange(of: m.settings.sections) { _, on in state.wall.change(sections: on) }
         .onChange(of: m.settings.bigFavourites) { _, on in state.wall.change(bigFavourites: on) }
@@ -180,7 +207,7 @@ struct PhotosPage: View {
             }
             Section {
                 Button { state.wall.step(-1) } label: { Label { Text("Larger") } icon: { Image(uiImage: .sign(.plus, 21)) } }.disabled(state.size == 0)
-                Button { state.wall.step(1) } label: { Label { Text("Smaller") } icon: { Image(uiImage: .sign(.minus, 21)) } }.disabled(state.size == 3)
+                Button { state.wall.step(1) } label: { Label { Text("Smaller") } icon: { Image(uiImage: .sign(.minus, 21)) } }.disabled(state.size >= state.wall.furthest)
                 Toggle(isOn: Binding(get: { m.settings.sections }, set: { Haptic.sections.play(); m.settings.sections = $0 })) { Label { Text("Sections by date") } icon: { Image(uiImage: .sign(.calendar, 21)) } }
                 Toggle(isOn: Binding(get: { m.settings.bigFavourites }, set: { m.settings.bigFavourites = $0 })) { Label { Text("Favourites larger") } icon: { Image(uiImage: .sign(.album, 21)) } }
             }
@@ -218,6 +245,17 @@ struct WhichMenu: View {
         }
         .glassEffect(.words.interactive(), in: .capsule)
         .accessibilityIdentifier("which")
+    }
+}
+
+/** Where the bar is, and what there is in its place while somebody picks. */
+struct BarRoom: View {
+    let state: WallState
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.clear.frame(height: MainBar.height).allowsHitTesting(false)
+            if state.picking { PickBar(state: state).offset(y: MainBar.low) }
+        }
     }
 }
 

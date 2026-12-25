@@ -112,13 +112,16 @@ final class Photos: Flow {
         XCTAssertEqual(across(), 3)
         pinch(0.5); shot("smaller")
         XCTAssertEqual(across(), 5)
-        pinch(0.5); shot("smallest")
-        XCTAssertEqual(across(), 9)
+        // Nine across would not fill the screen with these few: the wall stays as it is.
+        pinch(0.5)
+        XCTAssertEqual(across(), 5)
+        XCTAssertEqual(photos.allElementsBoundByIndex.map(\.frame.minX).min() ?? 9, 0, accuracy: 0.5)
         app.buttons["view"].tap(); calm()
         shot("menu")
+        XCTAssertFalse(app.buttons["Smaller"].isEnabled)
         app.buttons["Sections by date"].tap(); calm(1.2)
-        shot("years")
-        for size in ["months", "days", "one"] { app.buttons["view"].tap(); calm(0.4); app.buttons["Larger"].tap(); calm(1); shot(size) }
+        shot("months")
+        for size in ["days", "one"] { app.buttons["view"].tap(); calm(0.4); app.buttons["Larger"].tap(); calm(1); shot(size) }
         app.buttons["view"].tap(); calm(0.4); app.buttons["Smaller"].tap(); calm(1)
         app.swipeDown(velocity: .fast); calm(0.3)
         shot("scrolled")
@@ -216,10 +219,19 @@ final class Photos: Flow {
         start()
         calm(2)
         XCTAssertFalse(app.buttons["reach.years"].exists, "at the newest photos the tabs are there")
-        XCTAssertTrue(app.tabBars.buttons["Albums"].exists)
+        XCTAssertTrue(app.buttons["tab.albums"].exists)
+        let search = app.buttons["tab.search"].frame
         app.swipeDown(velocity: .fast); calm(1.5)
         wait(app.buttons["reach.years"])
+        XCTAssertFalse(app.buttons["tab.albums"].exists)
+        XCTAssertEqual(app.buttons["tab.search"].frame, search, "it is one bar, and what stays in it stays where it is")
         shot("on-the-way")
+        // Back at the newest photos it turns back, and nothing has to be pressed for it.
+        for _ in 0 ..< 6 where !app.buttons["tab.albums"].exists { app.swipeUp(velocity: .fast); calm(0.8) }
+        wait(app.buttons["tab.albums"])
+        XCTAssertEqual(app.buttons["tab.search"].frame, search)
+        shot("back-at-the-end")
+        app.swipeDown(velocity: .fast); calm(1.5)
         app.buttons["reach.months"].tap(); calm(1.2)
         wait(any("stretch"))
         shot("months")
@@ -237,9 +249,18 @@ final class Photos: Flow {
         gone(any("stretch"))
         wait(photo)
         app.buttons["reach.tabs"].tap(); calm()
-        wait(app.tabBars.buttons["Albums"])
+        wait(app.buttons["tab.albums"])
         gone(app.buttons["reach.years"])
         shot("tabs-again")
+        app.buttons["tab.search"].tap(); calm()
+        wait(app.textFields["find"])
+        app.buttons["reach.tabs"].tap(); calm()
+        wait(app.buttons["tab.photos"])
+        XCTAssertTrue(app.buttons["tab.photos"].isSelected, "search closes to where it was opened")
+        // A finger that is drawn along the names takes the light with it.
+        app.buttons["tab.photos"].press(forDuration: 0.05, thenDragTo: app.buttons["tab.sharing"], withVelocity: .slow, thenHoldForDuration: 0.1); calm()
+        XCTAssertTrue(app.buttons["tab.sharing"].isSelected)
+        shot("sharing-by-a-slide")
     }
 
     func test05_picking() {
@@ -277,7 +298,7 @@ final class Photos: Flow {
         let name = app.textFields["add.name"]
         wait(name); name.tap(); name.typeText("Harbour weekend\n"); calm(1.5)
         shot("added")
-        app.tabBars.buttons["Albums"].tap(); calm(1.5)
+        app.buttons["tab.albums"].tap(); calm(1.5)
         wait(any("album"))
         shot("in-albums")
     }
@@ -314,7 +335,7 @@ final class Rest: Flow {
         middle(0.5, 0.45).tap(); wait(app.buttons["viewer.heart"]); calm(1)
         if app.buttons["viewer.heart"].label == "Favourite" { app.buttons["viewer.heart"].tap() }
         app.buttons["viewer.back"].tap(); calm(1)
-        app.tabBars.buttons["Albums"].tap(); calm(1.5)
+        app.buttons["tab.albums"].tap(); calm(1.5)
         shot("albums")
         wait(app.buttons["memory"])
         app.buttons["memory"].tap(); calm(1.6)
@@ -340,9 +361,9 @@ final class Rest: Flow {
     func test12_search() {
         start()
         calm(3)
-        app.tabBars.buttons["Search"].tap(); calm(1.5)
+        app.buttons["tab.search"].tap(); calm(1.5)
         shot("search")
-        let field = app.searchFields.firstMatch
+        let field = app.textFields["find"]
         if !app.keyboards.firstMatch.exists { field.tap(); calm() }
         field.typeText("paris"); calm(1.2)
         wait(any("found"))
@@ -354,7 +375,7 @@ final class Rest: Flow {
 
     func test13_sharing_and_settings() {
         start()
-        app.tabBars.buttons["Sharing"].tap(); calm(1)
+        app.buttons["tab.sharing"].tap(); calm(1)
         shot("sharing")
         app.buttons["Sign in"].tap(); calm(1.2)
         shot("sign-in")
@@ -376,7 +397,7 @@ final class Rest: Flow {
         app.switches["set.sections"].switches.firstMatch.tap(); calm(0.6)
         app.navigationBars.buttons.firstMatch.tap(); calm(0.8)
         app.buttons["settings.close"].tap(); calm(1)
-        app.tabBars.buttons["Photos"].tap(); calm(1)
+        app.buttons["tab.photos"].tap(); calm(1)
         wait(any("section"))
         shot("sections-on")
         // Holding a day's name picks the day.
@@ -435,7 +456,7 @@ class Screens: Flow {
         middle(0.5, 0.45).tap(); calm(1.2); shot("photo")
         app.buttons["viewer.info"].tap(); calm(1.2); shot("details")
         middle(0.5, 0.2).tap(); calm(1); app.buttons["viewer.back"].tap(); calm(1.2)
-        for t in ["Albums", "Sharing", "Search"] { app.tabBars.buttons[t].tap(); calm(1.5); shot(t.lowercased()) }
+        for t in ["Albums", "Sharing", "Search"] { app.buttons["tab.\(t.lowercased())"].tap(); calm(1.5); shot(t.lowercased()) }
         app.terminate()
         start(args)
         app.buttons["account"].tap(); calm(1.2); shot("settings")
@@ -477,10 +498,50 @@ final class Looks: Screens {
         }
         try check("Photos")
         middle(0.5, 0.45).tap(); wait(app.buttons["viewer.back"]); calm(1); try check("Photo"); app.buttons["viewer.back"].tap(); calm(1)
-        for t in ["Albums", "Sharing", "Search"] { app.tabBars.buttons[t].tap(); calm(1.2); try check(t) }
+        for t in ["Albums", "Sharing", "Search"] { app.buttons["tab.\(t.lowercased())"].tap(); calm(1.2); try check(t) }
         let dir = ProcessInfo.processInfo.environment["SHOTS"] ?? "/tmp/shots"
         try said.joined(separator: "\n").write(toFile: dir + "/audit.txt", atomically: true, encoding: .utf8)
         XCTAssertTrue(said.filter { $0.contains("description") }.isEmpty, said.joined(separator: "\n"))
+    }
+}
+
+/** With more than five hundred photos: the small sizes (simulator.sh adds them before this). */
+final class Many: Flow {
+    func test41_zoomed_out() {
+        start()
+        calm(6)
+        for (n, by) in [(5, 0.55), (9, 0.5), (15, 0.5)] { pinch(by); calm(1); XCTAssertEqual(across(), n); shot("\(n)-across") }
+        pinch(0.4); calm(1)
+        XCTAssertEqual(across(), 15, "there is nothing smaller")
+        app.swipeDown(velocity: .fast); calm(2)
+        shot("further-up")
+        // From edge to edge and from the top to the bottom, and nothing between them.
+        let all = photos.allElementsBoundByIndex.map(\.frame), rows = Dictionary(grouping: all) { Int($0.minY.rounded()) }.filter { $0.key > 0 && $0.key < 840 }
+        XCTAssertGreaterThan(rows.count, 28)
+        for (y, row) in rows {
+            let r = row.sorted { $0.minX < $1.minX }
+            XCTAssertEqual(r.count, 15, "at \(y)")
+            XCTAssertEqual(r[0].minX, 0, accuracy: 0.4)
+            for (a, b) in zip(r, r.dropFirst()) { XCTAssertEqual(a.maxX, b.minX, accuracy: 0.4) }
+        }
+        middle(0.5, 0.4).tap(); wait(app.buttons["viewer.back"]); calm(0.8)
+        shot("photo")
+        app.buttons["viewer.back"].tap(); calm(1)
+        app.buttons["view"].tap(); calm(0.4); app.buttons["Sections by date"].tap(); calm(1.2)
+        shot("years")
+        app.buttons["view"].tap(); calm(0.4); app.buttons["Sections by date"].tap(); calm(1.2)
+        for (n, by) in [(9, 1.8), (5, 1.9), (3, 1.8)] { pinch(by); calm(1); XCTAssertEqual(across(), n) }
+        shot("three-again")
+    }
+    /** Every frame of zooming out and in. */
+    func test42_frames() {
+        start(["-frames"])
+        calm(5)
+        for _ in 0 ..< 3 { for _ in 0 ..< 3 { pinch(0.45) }; app.swipeDown(velocity: .fast); app.swipeUp(velocity: .fast); for _ in 0 ..< 3 { pinch(2.2) } }
+        calm(1)
+        let said = any("frames").label, dir = ProcessInfo.processInfo.environment["SHOTS"] ?? "/tmp/shots"
+        try? said.write(toFile: dir + "/zoom.txt", atomically: true, encoding: .utf8)
+        XCTAssertFalse(said.isEmpty)
     }
 }
 

@@ -1,12 +1,11 @@
 import Engine
 import UIKit
 
-/** One photo on the wall. It is never empty: a very small picture is there before the right one. */
+/** One photo on the wall. It is never empty: a very small picture is there before the right one. There can be six hundred on the screen, so what only some of them show is made for those. */
 final class TileView: UIView {
-    private let inner = UIView()
     private let picture = UIImageView()
-    private let length = UILabel()
-    private let tick = UIImageView()
+    private var length: UILabel?
+    private var tick: UIImageView?
     private(set) var photo: Photo?
     private var asked: Pictures.Asked?
     private var side: CGFloat = 0
@@ -18,24 +17,9 @@ final class TileView: UIView {
         super.init(frame: frame)
         backgroundColor = .pressed
         clipsToBounds = true
-        inner.clipsToBounds = true
         picture.contentMode = .scaleAspectFill
         picture.clipsToBounds = true
-        addSubview(inner)
-        inner.addSubview(picture)
-        length.font = Mona.scaled(13, 620, most: 18)
-        length.textColor = .white
-        length.backgroundColor = .dark
-        length.textAlignment = .center
-        length.clipsToBounds = true
-        inner.addSubview(length)
-        tick.contentMode = .center
-        tick.backgroundColor = .petrol
-        tick.tintColor = .onPetrol
-        tick.layer.borderWidth = 2
-        tick.transform = CGAffineTransform(scaleX: 0.001, y: 0.001)
-        tick.isHidden = true
-        addSubview(tick)
+        addSubview(picture)
         isAccessibilityElement = true
         accessibilityIdentifier = "photo"
     }
@@ -43,7 +27,8 @@ final class TileView: UIView {
     /** Only made for whoever asks: it takes longer than all the rest of a tile. */
     override var accessibilityLabel: String? { get { photo.map { Said.aloud($0) } } set {} }
 
-    func show(_ p: Photo, side s: CGFloat, picked on: Bool, animated: Bool = false) {
+    /** - Returns: whether the right picture is still to be asked for, with `fetch`. */
+    @discardableResult func show(_ p: Photo, side s: CGFloat, picked on: Bool, later: Bool = false) -> Bool {
         let same = photo?.id == p.id
         if !same || s != side {
             if !same {
@@ -52,61 +37,96 @@ final class TileView: UIView {
                 picture.image = Model.shared.pictures.atOnce(p.id)
             }
             side = s
+            // What is there may do; one that is much larger glitters as it moves.
             let want = s * traitCollection.displayScale
-            let next = Model.shared.pictures.ask(p, side: want, square: true, give: { [weak self] i, _ in
-                guard let self, self.photo?.id == p.id || self.photo == nil else { return }
-                self.picture.image = i
-                #if DEBUG
-                if Frames.first == nil { Frames.photos() }
-                #endif
-            })
-            asked = next
+            waits = picture.image.map { let had = min($0.size.width, $0.size.height) * $0.scale; return had < want || had > want * 4 } ?? true
         }
-        if photo != p {
-            photo = p
-            length.text = p.video ? Said.length(p.duration) : nil
-        }
-        pick(on, animated: animated)
+        photo = p
+        pick(on, animated: false)
         setNeedsLayout()
+        if waits, !later { fetch() }
+        return waits
+    }
+    private var waits = false
+    /** The picture at the size it is drawn. */
+    func fetch() {
+        guard waits, let p = photo else { return }
+        waits = false
+        Model.shared.pictures.stop(asked)
+        asked = Model.shared.pictures.ask(p, side: side * traitCollection.displayScale, square: true, give: { [weak self] i, _ in
+            guard let self, self.photo?.id == p.id else { return }
+            self.picture.image = i
+            #if DEBUG
+            if Frames.first == nil { Frames.photos() }
+            #endif
+        })
     }
     /** Its picture is another now. */
     func again() { guard let p = photo else { return }; side = 0; photo = nil; let was = picture.image; show(p, side: bounds.width, picked: picked); if picture.image == nil { picture.image = was } }
     var drawn: Bool { picture.image != nil }
-    func rest() { Model.shared.pictures.stop(asked); asked = nil; photo = nil; side = 0; picture.image = nil; layer.removeAllAnimations(); alpha = 1; transform = .identity; isHidden = false; pick(false, animated: false) }
+    func rest() { Model.shared.pictures.stop(asked); asked = nil; waits = false; photo = nil; side = 0; picture.image = nil; layer.removeAllAnimations(); alpha = 1; transform = .identity; isHidden = false; pick(false, animated: false) }
 
     func pick(_ on: Bool, animated: Bool, after: Double = 0) {
         accessibilityTraits = on ? [.image, .selected] : .image
         guard on != picked else { return }
         picked = on
+        let tick = self.tick ?? made()
         tick.isHidden = false
-        if on, tick.image == nil { tick.image = .sign(.check, 15, line: 3) }
         let change = { [self] in
-            inner.transform = on ? CGAffineTransform(scaleX: 0.88, y: 0.88) : .identity
-            inner.layer.cornerRadius = on ? 8 : 0
+            picture.transform = on ? CGAffineTransform(scaleX: 0.88, y: 0.88) : .identity
+            picture.layer.cornerRadius = on ? 8 : 0
             tick.transform = on ? (bounds.width < 70 ? CGAffineTransform(scaleX: 0.7, y: 0.7) : .identity) : CGAffineTransform(scaleX: 0.001, y: 0.001)
         }
         guard animated else { change(); tick.isHidden = !on; return }
         if after > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in if self?.picked == on { glide(.menus, change) } } } else { glide(.menus, change) }
     }
+    private func label() -> UILabel {
+        let l = UILabel()
+        l.font = Mona.scaled(13, 620, most: 18)
+        l.textColor = .white
+        l.backgroundColor = .dark
+        l.textAlignment = .center
+        l.clipsToBounds = true
+        picture.addSubview(l)
+        length = l
+        return l
+    }
+    private func made() -> UIImageView {
+        let t = UIImageView(image: .sign(.check, 15, line: 3))
+        t.contentMode = .center
+        t.backgroundColor = .petrol
+        t.tintColor = .onPetrol
+        t.layer.borderWidth = 2
+        t.layer.cornerRadius = 13
+        t.bounds = CGRect(x: 0, y: 0, width: 26, height: 26)
+        t.transform = CGAffineTransform(scaleX: 0.001, y: 0.001)
+        addSubview(t)
+        tick = t
+        UIView.performWithoutAnimation { place(t) }
+        return t
+    }
+    private func place(_ t: UIImageView) {
+        let small = bounds.width < 70
+        t.center = CGPoint(x: bounds.width - (small ? 11 : 19), y: bounds.height - (small ? 11 : 19))
+        t.layer.borderColor = UIColor.page.resolvedColor(with: traitCollection).cgColor
+    }
     /** It was held: it gives a little jump before it steps back. */
-    func jump() { inner.transform = CGAffineTransform(scaleX: 1.1, y: 1.1); glide(.menus) { self.inner.transform = CGAffineTransform(scaleX: 0.88, y: 0.88) } }
+    func jump() { picture.transform = CGAffineTransform(scaleX: 1.1, y: 1.1); glide(.menus) { self.picture.transform = CGAffineTransform(scaleX: 0.88, y: 0.88) } }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        inner.bounds = bounds
-        inner.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        picture.frame = inner.bounds
-        let small = bounds.width < 70
-        length.isHidden = small || length.text == nil
-        if !length.isHidden {
-            let s = length.sizeThatFits(bounds.size)
-            length.frame = CGRect(x: bounds.width - s.width - 20, y: bounds.height - s.height - 8, width: s.width + 14, height: s.height + 2)
-            length.layer.cornerRadius = length.bounds.height / 2
+        picture.bounds = bounds
+        picture.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let says = bounds.width >= 70 && photo?.video == true
+        if says, let p = photo {
+            let l = length ?? label()
+            l.text = Said.length(p.duration)
+            let s = l.sizeThatFits(bounds.size)
+            l.frame = CGRect(x: bounds.width - s.width - 20, y: bounds.height - s.height - 8, width: s.width + 14, height: s.height + 2)
+            l.layer.cornerRadius = l.bounds.height / 2
         }
-        tick.bounds = CGRect(x: 0, y: 0, width: 26, height: 26)
-        tick.center = CGPoint(x: bounds.width - (small ? 11 : 19), y: bounds.height - (small ? 11 : 19))
-        tick.layer.cornerRadius = 13
-        tick.layer.borderColor = UIColor.page.resolvedColor(with: traitCollection).cgColor
+        length?.isHidden = !says
+        if let tick { place(tick) }
     }
     override func accessibilityActivate() -> Bool { act?(self, .open) ?? false }
     override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
@@ -167,6 +187,8 @@ final class TileHost: UIView {
     fileprivate(set) var heads = [Day: HeadView]()
     private var spare: TileSpare
     private var shown: (Range<Int>, Range<Int>, WallLayout)?
+    /** Their pictures are still to be asked for: more at once than fit in one frame. */
+    private var late = [TileView](), asking = false
     /** The fingers are the wall's: a tile that goes away under one would take the movement with it. */
     override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? { nil }
     /** Read aloud in the order they are seen in, whichever was put here first. */
@@ -188,6 +210,7 @@ final class TileHost: UIView {
         var left = tiles
         for i in see { left[photos[i].id] = nil }
         for (id, t) in left { tiles[id] = nil; spare.put(t) }
+        var new = 0
         UIView.performWithoutAnimation {
             for i in see {
                 let p = photos[i], f = L.frames[i]
@@ -195,7 +218,8 @@ final class TileHost: UIView {
                 let t: TileView
                 if let had = tiles[p.id] { t = had } else { t = spare.take(); tiles[p.id] = t; insertSubview(t, at: 0); t.act = { [weak wall] t, a in wall?.act(t, a) ?? false } }
                 if t.frame != f { t.frame = f }
-                t.show(p, side: L.columns == 1 ? max(f.width, f.height) : f.width, picked: wall.chosen.contains(p.id))
+                new += 1
+                if t.show(p, side: L.columns == 1 ? max(f.width, f.height) : f.width, picked: wall.chosen.contains(p.id), later: new > 40) { late.append(t) }
                 t.isHidden = wall.hiddenPhoto == p.id
                 t.layoutIfNeeded()
             }
@@ -210,8 +234,20 @@ final class TileHost: UIView {
                 v.layoutIfNeeded()
             }
         }
+        more()
     }
-    func empty() { for t in tiles.values { spare.put(t) }; tiles = [:]; for h in heads.values { h.removeFromSuperview() }; heads = [:]; shown = nil }
+    private func more() {
+        guard !asking, !late.isEmpty else { return }
+        asking = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.012) { [weak self] in
+            guard let self else { return }
+            asking = false
+            for t in late.suffix(40) { t.fetch() }
+            late.removeLast(min(40, late.count))
+            more()
+        }
+    }
+    func empty() { late = []; for t in tiles.values { spare.put(t) }; tiles = [:]; for h in heads.values { h.removeFromSuperview() }; heads = [:]; shown = nil }
     fileprivate func lose(_ id: String) -> TileView? { tiles.removeValue(forKey: id) }
     fileprivate func forgetWhatIsShown() { shown = nil }
 }
@@ -219,7 +255,32 @@ final class TileHost: UIView {
 final class TileSpare {
     private var all = [TileView]()
     func take() -> TileView { all.popLast() ?? TileView() }
-    func put(_ t: TileView) { t.removeFromSuperview(); t.rest(); if all.count < 260 { all.append(t) } }
+    func put(_ t: TileView) { t.removeFromSuperview(); t.rest(); if all.count < 700 { all.append(t) } }
+    /** The small sizes need hundreds: they are made while nothing moves, so that no pinch waits for them. */
+    func prepare() {
+        guard all.count < 420 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            if Calm.now { for _ in 0 ..< 12 { self?.all.append(TileView()) } }
+            self?.prepare()
+        }
+    }
+}
+/** A layout that is drawn at another size: where its rows go on, they do so beside it, so that there is no end to it. */
+private final class Rows: UIView {
+    let host: TileHost
+    override class var layerClass: AnyClass { CAReplicatorLayer.self }
+    init(_ s: TileSpare) { host = TileHost(s); super.init(frame: .zero); addSubview(host) }
+    required init?(coder: NSCoder) { fatalError() }
+    func put(_ l: WallPinch.Layer, _ L: WallLayout) {
+        guard let all = layer as? CAReplicatorLayer else { return }
+        let k = CGFloat(l.scale), across = (L.width + L.gap) * k, down = L.step * k
+        // The first is the one on the left, and each after it stands a row higher.
+        let goesOn = L.flows && (l.move.x > 0 || l.move.x + L.width * k < L.width)
+        all.instanceCount = goesOn ? 3 : 1
+        all.instanceTransform = CATransform3DMakeTranslation(across, -down, 0)
+        host.layer.setAffineTransform(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: l.move.x - (goesOn ? across : 0), ty: l.move.y + (goesOn ? down : 0)))
+        alpha = l.alpha
+    }
 }
 
 /**
@@ -232,8 +293,8 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     private lazy var host = TileHost(spare)
     /** The two sizes, while two fingers move. */
     private let over = UIView()
-    private lazy var hostA = TileHost(spare)
-    private lazy var hostB = TileHost(spare)
+    private lazy var rowsA = Rows(spare)
+    private lazy var rowsB = Rows(spare)
     private let foot = UILabel()
     private let years = YearsHandle()
     private(set) var header: UIView?
@@ -245,6 +306,8 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     private var layouts = [Int: (WallPlan, WallLayout)]()
     let sizes: [Int]
     private(set) var size: Int
+    /** The size somebody chose. It comes back when there are photos enough for it again. */
+    private var wanted: Int
     private(set) var newestLast: Bool
     private(set) var sections: Bool
     private(set) var bigFavourites: Bool
@@ -261,7 +324,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     var onChoice: () -> Void = {}
     var onPicking: (Bool) -> Void = { _ in }
     var onSee: (Photo?, _ columns: Int) -> Void = { _, _ in }
-    var onSize: (Int) -> Void = { _ in }
+    var onSize: (_ n: Int, _ chosen: Bool) -> Void = { _, _ in }
     /** The photos it shows are others now. */
     var onShow: () -> Void = {}
     var onLook: ((Photo, TileView?) -> Peek?)?
@@ -274,7 +337,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     var layout: WallLayout { lay(size) }
 
     init(sizes: [Int], size: Int, newestLast: Bool, sections: Bool = false, bigFavourites: Bool = false, header: UIView? = nil, headerHeight: CGFloat = 0) {
-        self.sizes = sizes; self.size = clamp(size, 0, sizes.count - 1); self.newestLast = newestLast; self.sections = sections; self.bigFavourites = bigFavourites; self.header = header; self.headerHeight = headerHeight
+        self.sizes = sizes; self.size = clamp(size, 0, sizes.count - 1); wanted = self.size; self.newestLast = newestLast; self.sections = sections; self.bigFavourites = bigFavourites; self.header = header; self.headerHeight = headerHeight
         super.init(frame: .zero)
         backgroundColor = .page
         scroll.delegate = self
@@ -290,7 +353,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         foot.font = Mona.scaled(14, 560, most: 22); foot.textColor = .soft; foot.textAlignment = .center
         scroll.addSubview(foot)
         over.isHidden = true; over.isUserInteractionEnabled = false; over.clipsToBounds = true
-        over.addSubview(hostA); over.addSubview(hostB)
+        over.addSubview(rowsA); over.addSubview(rowsB)
         addSubview(over)
         years.wall = self
         addSubview(years)
@@ -322,11 +385,20 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         return l
     }
     private var most: CGFloat { max(0, layout.height - bounds.height) }
+    /** The smallest size in which the photos still fill the screen: there is no going past it. */
+    var furthest: Int { bounds.height > 0 && !photos.isEmpty ? WallLayout.furthest(sizes, photos: photos.count, width: bounds.width, screen: bounds.height - headerHeight) : sizes.count - 1 }
+    private func holdSize() {
+        let n = min(wanted, furthest)
+        guard n != size else { return }
+        size = n
+        onSize(n, false)
+    }
 
     private func set(_ all: [Photo]) {
         photos = newestLast ? all : all.reversed()
         index = Dictionary(photos.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
         layouts = [:]
+        holdSize()
         chosen.keep(within: Set(index.keys))
     }
     private func fit() {
@@ -349,7 +421,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         #endif
     }
     /** Tiles are there before they come into sight; the smallest are too many for a whole screen of it. */
-    private var ahead: CGFloat { columns >= 7 ? 300 : max(300, bounds.height * 0.8) }
+    private var ahead: CGFloat { columns > 11 ? 140 : columns >= 7 ? 300 : max(300, bounds.height * 0.8) }
     /** The phone gets the pictures of two more screens ready, and lets go of those that are far away. */
     private var made: (Range<Int>, WallLayout, CGFloat)?
     private func soon(_ y: CGFloat) {
@@ -379,10 +451,12 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         let anchor = changed && !first ? host.tiles.values.compactMap(\.photo).min { abs((index[$0.id].map { layout.frames[$0].midY } ?? 0) - scroll.contentOffset.y - bounds.midY) < abs((index[$1.id].map { layout.frames[$0].midY } ?? 0) - scroll.contentOffset.y - bounds.midY) } : nil
         scroll.frame = bounds
         over.frame = bounds
+        rowsA.frame = over.bounds; rowsB.frame = over.bounds
         guard changed, bounds.width > 0 else { return }
         layouts = [:]
+        holdSize()
         fit()
-        if first { first = false; toStart() } else if let a = anchor, let i = index[a.id] { scroll.contentOffset.y = clamp(layout.frames[i].midY - bounds.midY, 0, most) }
+        if first { first = false; toStart(); if sizes.contains(where: { $0 > 6 }) { spare.prepare() } } else if let a = anchor, let i = index[a.id] { scroll.contentOffset.y = clamp(layout.frames[i].midY - bounds.midY, 0, most) }
         paint(again: true)
         seen()
     }
@@ -484,14 +558,15 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         seen()
         if s.isTracking || s.isDecelerating {
             years.show()
-            if fromStart > 120, !picking { onAway?(true) }
         }
+        // Where it turns back is nearer to the end than where it turned, so that it never goes to and fro.
+        if !picking { if fromStart > 140 { if s.isTracking || s.isDecelerating { onAway?(true) } } else if fromStart < 64 { onAway?(false) } }
     }
     private var fromStart: CGFloat { newestLast && header == nil ? most - scroll.contentOffset.y : scroll.contentOffset.y }
     fileprivate func rests() {
         guard !runs else { return }
         seen()
-        if fromStart < 8 { onAway?(false) }
+        if fromStart < 64 { onAway?(false) }
         if let w = waiting { waiting = nil; show(w) }
     }
     private var said = 0.0
@@ -628,7 +703,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     private var handed: (Fingers.Pinch, CGFloat)?
     private lazy var pull = Mover([1, 0, 0], near: [0.001, 0.2, 0.2]) { [weak self] _ in self?.drawPinch() }
 
-    private func other(_ from: Int, _ s: Double) -> Int? { let t = from + (s > 1 ? -1 : 1); return sizes.indices.contains(t) ? t : nil }
+    private func other(_ from: Int, _ s: Double) -> Int? { let t = from + (s > 1 ? -1 : 1); return t >= 0 && t <= max(furthest, from) && t < sizes.count ? t : nil }
     private func state(_ q: Pinching, _ s: Double, _ d: CGPoint) -> (WallPinch.State, Int?) {
         let t = abs(s - 1) < 0.0005 ? nil : other(q.from, s)
         return (WallPinch.state(lay(q.from), t.map(lay), anchor: q.anchor, s: s, d: d, scroll: q.scroll, screen: bounds.height), t)
@@ -646,20 +721,30 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         foot.alpha = 0
         years.hide()
         pull.set([0: 1, 1: 0, 2: 0])
+        near(a, y)
+    }
+    /** What either way of a pinch will show is looked up before it is seen. */
+    private func near(_ anchor: Int, _ y: CGFloat) {
+        let at = layout.frames[anchor].midY - y
+        for n in [size - 1, size + 1] where n >= 0 && n <= furthest && n < sizes.count {
+            let L = lay(n), top = L.frames[anchor].midY - at
+            Model.shared.pictures.near(L.visible(top - L.step, top + bounds.height + L.step).map { photos[$0].id })
+        }
     }
     private func drawPinch() {
         guard let q = pinch else { return }
+        Calm.stir()
         let (st, t) = state(q, pull.v[0], CGPoint(x: pull.v[1], y: pull.v[2]))
-        put(hostA, st.a, lay(q.from))
-        if let b = st.b, let t { put(hostB, b, lay(t)) } else { hostB.alpha = 0 }
-        if st.bOnTop { over.bringSubviewToFront(hostB) } else { over.bringSubviewToFront(hostA) }
+        put(rowsA, st.a, lay(q.from))
+        if let b = st.b, let t { put(rowsB, b, lay(t)) } else { rowsB.alpha = 0 }
+        if st.bOnTop { over.bringSubviewToFront(rowsB) } else { over.bringSubviewToFront(rowsA) }
         if let header { header.transform = CGAffineTransform(translationX: 0, y: st.a.move.y + CGFloat(st.a.scale) * headerHeight - (headerHeight - q.scroll)) }
     }
-    private func put(_ h: TileHost, _ l: WallPinch.Layer, _ L: WallLayout) {
-        let k = CGFloat(l.scale), (a, b) = l.shows(bounds.height)
-        h.layer.setAffineTransform(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: l.move.x, ty: l.move.y))
-        h.alpha = l.alpha
-        h.fill(L, photos, a, b, wall: self)
+    private func put(_ r: Rows, _ l: WallPinch.Layer, _ L: WallLayout) {
+        // Of rows that go on beside the screen, those above and below it are seen too.
+        let (a, b) = l.shows(bounds.height, spare: L.flows ? L.step + 20 : 60)
+        r.put(l, L)
+        r.host.fill(L, photos, a, b, wall: self)
     }
     @objc private func pinched(_ g: UIPinchGestureRecognizer) {
         let p = g.numberOfTouches >= 1 ? g.location(in: self) : pinch?.start ?? .zero
@@ -682,7 +767,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
                 Haptic.level.play()
                 q.from = t; q.scroll = st.scrollB; q.base = g.scale; q.start = p
                 pinch = q
-                swap(&hostA, &hostB)
+                swap(&rowsA, &rowsB)
                 pull.set([0: 1, 1: 0, 2: 0])
             } else { pull.set([0: s, 1: d.x, 2: d.y]) }
         default:
@@ -703,14 +788,15 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         pinch = nil
         let changed = n != size
         size = n
+        if changed { wanted = n }
         fit()
         scroll.contentOffset.y = clamp(y, 0, most)
         paint(again: true)
         host.isHidden = false; foot.alpha = 1
         over.isHidden = true
-        hostA.empty(); hostB.empty()
+        rowsA.host.empty(); rowsB.host.empty()
         header?.transform = .identity
-        if changed { onSize(n) }
+        if changed { onSize(n, true) }
         seen()
     }
     private func endPinch() {
@@ -722,7 +808,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     /** From the menu, and for whoever does not pinch. */
     func step(_ by: Int) {
         let t = size + by
-        guard sizes.indices.contains(t), !photos.isEmpty, pinch == nil else { return }
+        guard t >= 0, t <= max(furthest, size), sizes.indices.contains(t), !photos.isEmpty, pinch == nil else { return }
         begin(at: CGPoint(x: bounds.midX, y: bounds.midY))
         guard let q = pinch else { return }
         let (st, _) = state(q, by < 0 ? 1.001 : 0.999, .zero)

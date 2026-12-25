@@ -3,6 +3,8 @@ import SwiftUI
 
 /** What is shared, with the last thing that happened in it. */
 struct SharingPage: View {
+    @Binding var inside: Bool
+    @State private var way = [Shelf]()
     private let m = Model.shared
     @Namespace private var space
     @State private var last = [String: Activity]()
@@ -11,7 +13,7 @@ struct SharingPage: View {
     @State private var name = ""
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $way) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Title(text: "Sharing") { if m.account != nil { RoundButton(sign: .plus, label: "Share an album") { name = ""; naming = true } } }
@@ -21,9 +23,11 @@ struct SharingPage: View {
                 }
                 .padding(.horizontal, 18).padding(.bottom, 30)
             }
+            .safeAreaPadding(.bottom, MainBar.height)
             .background(Color.page).toolbarVisibility(.hidden, for: .navigationBar)
             .navigationDestination(for: Shelf.self) { s in ShelfPage(shelf: s).navigationTransition(.zoom(sourceID: s, in: space)) }
         }
+        .onChange(of: way.isEmpty) { inside = !way.isEmpty }
         .task(id: "\(m.account?.org ?? "") \(shared.count)") { await read() }
         .alert("New shared album", isPresented: $naming) { TextField("Name", text: $name); Button("Cancel", role: .cancel) {}; Button("Make") { make() } }
     }

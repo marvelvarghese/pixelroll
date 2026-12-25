@@ -1,5 +1,6 @@
 // Draws a library to test with, so that no picture has to be kept in the repository:
-//   swift scripts/library.swift <folder> [how many]
+//   swift scripts/library.swift <folder> [how many] [small]
+// `small`: many little ones, a day apart from ten years ago on, to fill a wall with.
 // Landscapes of different places, days and cameras, some of them upright, some
 // from this very day in the years before, and three short videos.
 import AVFoundation
@@ -10,7 +11,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 struct Rand { var s: UInt64; mutating func next() -> Double { s = s &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return Double(s >> 33) / Double(1 << 31) }; mutating func of(_ a: Double, _ b: Double) -> Double { a + (b - a) * next() } }
-let out = URL(fileURLWithPath: CommandLine.arguments[1]), many = CommandLine.arguments.count > 2 ? Int(CommandLine.arguments[2])! : 74
+let out = URL(fileURLWithPath: CommandLine.arguments[1]), many = CommandLine.arguments.count > 2 ? Int(CommandLine.arguments[2])! : 74, small = CommandLine.arguments.count > 3
 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 func hue(_ h: Double, _ s: Double, _ b: Double, _ a: Double = 1) -> CGColor {
@@ -73,12 +74,12 @@ func context(_ w: Int, _ h: Int) -> CGContext { CGContext(data: nil, width: w, h
 
 let places: [(Double, Double)?] = [(48.8566, 2.3522), (10.5276, 76.2144), (43.6596, -70.2568), (27.7172, 85.3240), (51.8985, -8.4756), nil]
 let cameras = [("Apple", "iPhone 16 Pro", 1.8), ("Google", "Pixel 9", 1.7), ("FUJIFILM", "X100V", 2.0)]
-let sizes = [(1600, 1200), (1200, 1600), (1600, 1067), (1600, 900), (1200, 1200)]
+let sizes = small ? [(320, 240), (240, 320), (320, 214)] : [(1600, 1200), (1200, 1600), (1600, 1067), (1600, 900), (1200, 1200)]
 // The newest is of yesterday evening, so that a night is as good as a day to test in.
 let cal = Calendar.current, now = cal.startOfDay(for: Date()).addingTimeInterval(-6 * 3600), today = Date()
 // Days from the newest back; on some of them several photos.
 var dates = [Date](), rand = Rand(s: 42)
-for y in [1, 2, 3, 5] { for k in 0 ..< 2 { dates.append(cal.startOfDay(for: cal.date(byAdding: .year, value: -y, to: today)!).addingTimeInterval(Double(10 + k) * 3600)) } }
+if small { for k in 0 ..< many { dates.append(now.addingTimeInterval(-Double(3650 - k) * 86_400)) } } else { for y in [1, 2, 3, 5] { for k in 0 ..< 2 { dates.append(cal.startOfDay(for: cal.date(byAdding: .year, value: -y, to: today)!).addingTimeInterval(Double(10 + k) * 3600)) } } }
 var back = 0.0
 while dates.count < many { let n = 1 + Int(rand.of(0, 5)); for k in 0 ..< n { dates.append(now.addingTimeInterval(-back * 86_400 - Double(k) * 1700 - 3000)) }; back += dates.count < 34 ? 1 + rand.of(0, 3).rounded() : rand.of(9, 60).rounded() }
 dates = Array(dates.prefix(many)).sorted()
@@ -86,7 +87,7 @@ let exif = DateFormatter(); exif.locale = Locale(identifier: "en_US_POSIX"); exi
 for (n, at) in dates.enumerated() {
     let day = Int(at.timeIntervalSince1970 / 86_400), (w, h) = sizes[(n * 7 + day) % sizes.count], kind = Kind(rawValue: (day * 5 + n / 9) % 6)!
     let c = context(w, h); draw(c, Double(w), Double(h), kind, Rand(s: UInt64(n * 977 + 13)))
-    let cam = cameras[day % 3], file = out.appendingPathComponent(String(format: "IMG_%04d.jpg", 2000 + n))
+    let cam = cameras[day % 3], file = out.appendingPathComponent(String(format: "IMG_%04d.jpg", (small ? 5000 : 2000) + n))
     var p: [CFString: Any] = [
         kCGImageDestinationLossyCompressionQuality: 0.82,
         kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: exif.string(from: at), kCGImagePropertyExifDateTimeDigitized: exif.string(from: at), kCGImagePropertyExifFNumber: cam.2, kCGImagePropertyExifExposureTime: 1.0 / 250, kCGImagePropertyExifISOSpeedRatings: [64]] as [CFString: Any],
@@ -96,7 +97,7 @@ for (n, at) in dates.enumerated() {
     let d = CGImageDestinationCreateWithURL(file as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
     CGImageDestinationAddImage(d, c.makeImage()!, p as CFDictionary); CGImageDestinationFinalize(d)
 }
-for (n, days) in [0.0, 6, 40].enumerated() where many > 10 {
+for (n, days) in [0.0, 6, 40].enumerated() where many > 10 && !small {
     let at = now.addingTimeInterval(-days * 86_400 - 1500), w = 960, h = 720, seconds = [4, 12, 7][n], file = out.appendingPathComponent(String(format: "MOV_%04d.mp4", 3000 + n))
     try? FileManager.default.removeItem(at: file)
     let writer = try AVAssetWriter(outputURL: file, fileType: .mp4), input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h])
