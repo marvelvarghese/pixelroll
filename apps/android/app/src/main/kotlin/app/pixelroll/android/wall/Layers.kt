@@ -205,7 +205,7 @@ fun Switch(on: Boolean) {
 
 enum class Big { MAIN, BAD, QUIET }
 @Composable
-fun BigButton(words: String, kind: Big = Big.MAIN, on: Boolean = true, modifier: Modifier = Modifier, act: () -> Unit) {
+fun BigButton(words: String, modifier: Modifier = Modifier, kind: Big = Big.MAIN, on: Boolean = true, act: () -> Unit) {
     val c = ink
     val ground = if (!on) c.pressed else when (kind) { Big.MAIN -> c.brand; Big.BAD -> c.bad; Big.QUIET -> c.field }
     val letters = if (!on) c.soft else when (kind) { Big.MAIN -> c.onBrand; Big.BAD -> c.onBad; Big.QUIET -> c.words }

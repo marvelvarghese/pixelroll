@@ -145,6 +145,6 @@ private fun Over(out: List<Shot>, kept: Int, pictures: Pictures, words: TidyWord
     }
     Heading(if (out.isEmpty()) words.allKept else words.toDelete(out.size), size = 30)
     Words(words.kept(kept), faces.text(16.sp).copy(color = ink.soft), Modifier.padding(top = 6.dp, bottom = 24.dp))
-    if (out.isEmpty()) BigButton(words.done, act = back) else BigButton(words.deleteNow(out.size), Big.BAD, act = delete)
+    if (out.isEmpty()) BigButton(words.done, act = back) else BigButton(words.deleteNow(out.size), kind = Big.BAD, act = delete)
     Spacer(Modifier.heightIn(min = 40.dp))
 }

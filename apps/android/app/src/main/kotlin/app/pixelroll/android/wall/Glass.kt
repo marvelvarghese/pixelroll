@@ -119,7 +119,7 @@ fun Modifier.press(words: String? = null, on: Boolean = true, role: Role = Role.
 }
 
 @Composable
-fun Mark(mark: ImageVector, words: String? = null, size: Dp = 24.dp, tint: Color = ink.words, modifier: Modifier = Modifier) =
+fun Mark(mark: ImageVector, modifier: Modifier = Modifier, words: String? = null, size: Dp = 24.dp, tint: Color = ink.words) =
     Image(rememberVectorPainter(mark), words, modifier.size(size), colorFilter = ColorFilter.tint(tint))
 
 @Composable

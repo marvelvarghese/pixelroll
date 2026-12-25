@@ -88,6 +88,10 @@ jobs:
         run: node --test scripts/check.test.mjs
       - name: Unit tests, lint, debug APK and an unsigned release
         run: ./gradlew :engine:test :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleBench --console=plain
+      # Gradle names only the first.
+      - name: What lint found
+        if: failure()
+        run: cat app/build/intermediates/lint_intermediate_text_report/release/lintReportRelease/lint-results-release.txt || true
       - name: The app's own code against the real Workers (scripts/live.mjs)
         run: |
           corepack enable

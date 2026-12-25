@@ -49,7 +49,7 @@ fun FirstOpen(title: String, more: String, button: String, other: String?, top: 
             Heading(title, Modifier.padding(top = 28.dp), 31)
             Words(more, faces.text(17.sp).copy(color = c.soft), Modifier.padding(top = 10.dp, bottom = 26.dp))
             BigButton(button, act = ask)
-            if (other != null) BigButton(other, Big.QUIET, act = notNow)
+            if (other != null) BigButton(other, kind = Big.QUIET, act = notNow)
         }
     }
 }
