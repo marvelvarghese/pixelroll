@@ -59,6 +59,7 @@ class Shell(val app: App, val scope: CoroutineScope, val calm: () -> Boolean, va
     val words = AppWords(app)
     /** Years, months or every photo, on the main wall. */
     val times = Times()
+    val reel = Reel()
     /** The page whose photos the viewer goes through. */
     var from by mutableStateOf("wall")
         private set

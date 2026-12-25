@@ -73,6 +73,10 @@
     <string name="delete">Delete</string>
     <string name="cancel">Cancel</string>
     <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="sound_on">Sound on</string>
+    <string name="sound_off">Sound off</string>
+    <string name="where_it_is">Where the video is</string>
     <plurals name="safe_copies">
         <item quantity="one">Safe, %1$d copy</item>
         <item quantity="other">Safe, %1$d copies</item>

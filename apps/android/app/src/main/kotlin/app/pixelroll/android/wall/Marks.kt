@@ -36,6 +36,8 @@ object Marks {
     val Album = line("M4 8h12v12H4zM8 8V4h12v12h-4")
     val Place = line("M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11zM10 10a2 2 0 1 0 4 0a2 2 0 1 0-4 0")
     val Video = line("M3 6h12v12H3zM15 11l6-3v8l-6-3")
+    val Sound = line("M4 10v4h3l5 4V6L7 10zM15 9.500a3.500 3.500 0 0 1 0 5M17.500 7a7 7 0 0 1 0 10")
+    val Mute = line("M4 10v4h3l5 4V6L7 10zM16 10l4 4M20 10l-4 4")
     val Lock = line("M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3")
     val Link = line("M10 14l4-4M9 11l-2 2a3.500 3.500 0 0 0 5 5l2-2M15 13l2-2a3.500 3.500 0 0 0-5-5l-2 2")
     val Edit = line("M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0")

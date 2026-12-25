@@ -1,6 +1,5 @@
 package app.pixelroll.android.ui
 
-import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,6 +72,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -83,7 +83,7 @@ fun Large(shell: Shell) {
     val v = shell.view
     val spoken = reads()
     // What takes a photo away takes the viewer to the next one, when the wall behind it has changed (Photos.kt).
-    View(v, shell.pictures, shell.words::spoken, edge.bottom + 14.dp, { s, m -> (s.of as? Tile)?.let { Movie(shell.app, it, m, if (it.video) null else ({ v.plays = false })) } }, { Around(shell, edge) }) { s -> Under(shell, s, edge) }
+    View(v, shell.pictures, shell.words::spoken, edge.bottom + 14.dp, { s, m -> (s.of as? Tile)?.let { if (it.video) Film(shell.app, it, shell.reel, m) else Movie(shell.app, it, m) { v.plays = false } } }, { Around(shell, edge) }) { s -> Under(shell, s, edge) }
     if (spoken && v.open && v.bare) LaunchedEffect(Unit) { v.bare(false) }
 }
 
@@ -119,8 +119,12 @@ private fun BoxScope.Around(shell: Shell, edge: Edges) {
         if (rest.isEmpty()) Box(Modifier.size(48.dp)) else Box(Modifier.spot(more)) { Round(Marks.More, stringResource(R.string.more)) { shell.menu = Opened(more.at, rest.mapIndexed { i, a -> Choice(words[i], a.icon) { act(a) } }) } }
     }
 
-    if (!v.plays && t.video) Box(Modifier.align(Alignment.Center).size(76.dp).press(stringResource(R.string.play)) { v.plays = true }.background(Color(0xCC041012), CircleShape), Alignment.Center) { Mark(Marks.PlayFull, size = 36.dp, tint = white) }
-    if (stack.size > 1) InStack(app, stack, t.key, Modifier.align(Alignment.BottomCenter).padding(bottom = edge.bottom + 160.dp)) { a ->
+    if (t.video) {
+        // It plays by itself as soon as its page stands, without sound.
+        LaunchedEffect(s.key) { delay(260); if (v.open && !v.leaving) v.plays = true }
+        ReelBar(shell.reel, t.durationMs, v.plays, Modifier.align(Alignment.BottomCenter).padding(start = edge.start + 16.dp, end = edge.end + 16.dp, bottom = edge.bottom + 156.dp)) { v.plays = true }
+    }
+    if (stack.size > 1) InStack(app, stack, t.key, Modifier.align(Alignment.BottomCenter).padding(bottom = edge.bottom + if (t.video) 212.dp else 160.dp)) { a ->
         shell.stands = shell.stands ?: s.key
         v.swap(shotsOf(listOf(tileOf(a)))[0])
     }
@@ -175,9 +179,9 @@ private fun InStack(app: App, all: List<Asset>, here: String, modifier: Modifier
 /** The picture for a small place on a page: the phone's own when it is only there. */
 fun small(app: App, t: Tile): Any? = t.assetId?.let { id -> app.prefs.org?.let { app.api.file(it, id, "thumbnail") } } ?: t.localId.takeIf { it != 0L }?.let { LocalThumb(it, t.video) }
 
-/** The phone's own player. It goes on while it loads, by asking for the parts it needs. @param over of a live photo, when its short film ends: it has no sound and nothing to press. */
+/** The short film of a live photo, by the phone's own player: it has no sound and nothing to press. */
 @Composable
-private fun Movie(app: App, t: Tile, modifier: Modifier, over: (() -> Unit)? = null) = Box(modifier, Alignment.Center) {
+private fun Movie(app: App, t: Tile, modifier: Modifier, over: () -> Unit) = Box(modifier, Alignment.Center) {
     val scope = rememberCoroutineScope()
     AndroidView({ c ->
         VideoView(c).apply {
@@ -185,14 +189,17 @@ private fun Movie(app: App, t: Tile, modifier: Modifier, over: (() -> Unit)? = n
             var used: String? = null
             fun load(id: String, at: Int) = scope.launch {
                 used = try { app.api.token() } catch (_: IOException) { app.prefs.session }
-                setVideoURI(app.api.file(app.prefs.org ?: return@launch, id, if (over == null) "playback" else "motion").toUri(), mapOf("Authorization" to "Bearer $used"))
+                setVideoURI(app.api.file(app.prefs.org ?: return@launch, id, "motion").toUri(), mapOf("Authorization" to "Bearer $used"))
                 if (at > 0) seekTo(at)
             }
             if (id == null) setVideoURI(Phone.uri(t.localId, true)) else load(id, 0)
             // A session lasts an hour and a film may last longer: it goes on with the next one, where it was.
-            setOnErrorListener { _, _, _ -> (id != null && used?.let(app.prefs::over) == true).also { if (it) load(id!!, currentPosition) else if (over != null) { app.say(Say(app.getString(R.string.went_wrong))); over() } } || over != null }
-            if (over == null) setMediaController(MediaController(c).also { it.setAnchorView(this) }) else setOnCompletionListener { over() }
-            setOnPreparedListener { if (over != null) it.setVolume(0f, 0f); start() }
+            setOnErrorListener { _, _, _ ->
+                if (id != null && used?.let(app.prefs::over) == true) load(id, currentPosition) else { app.say(Say(app.getString(R.string.went_wrong))); over() }
+                true
+            }
+            setOnCompletionListener { over() }
+            setOnPreparedListener { it.setVolume(0f, 0f); start() }
         }
     }, Modifier.fillMaxSize(), onRelease = { it.stopPlayback() })
 }
