@@ -60,6 +60,7 @@ import { CAMERA_FOLDER_RE, CAMERA_FOLDERS_RE, handleCameraFolder, handleCameraFo
 import { draftRoutes, isResumable } from "./resumable-draft.js";
 import { handleImport, handleImportAct, handleImportCheck, handleImportConnect, handleImportItems, handleImports, handleImportSources, handleNewImport, IMPORT_ACT_RE, IMPORT_CONNECT_RE, IMPORT_ITEMS_RE, IMPORT_RE, IMPORT_SOURCES_RE, IMPORTS_RE, LIBRARY_CHECK_RE, LIBRARY_IMPORTS_RE } from "./imports/routes.js";
 import { handleInspect, INSPECT_RE } from "./inspect.js";
+import { handleProve, PROVE_RE } from "./prove.js";
 import { handleMediaJobs, MEDIA_JOBS_RE } from "./media-jobs.js";
 import { handleJobs, handleRetry, JOBS_RE, JOBS_RETRY_RE, handleServerUsage, USAGE_RE } from "./jobs.js";
 import { CHANGES_RE, CHECK_RE, CURSORS_RE, VIEW_ANY_RE, VIEW_RE, handleChanges, handleCheck, handleCursors, handleView, handleViewAny } from "./feed.js";
@@ -229,6 +230,7 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
     [FEED_ACK_RE, ["POST"], (m) => handleFeedAck(request, env, m[1]!, actor.id, requestId)],
     [CHANGES_RE, ["GET"], (m) => handleChanges(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [VIEW_RE, ["GET"], (m) => handleView(request, env, m[1]!, m[2]!, actor.id, requestId)],
+    [PROVE_RE, ["POST"], (m) => handleProve(request, env, m[1]!, actor.id, requestId)],
     [VIEW_ANY_RE, ["POST"], (m) => handleViewAny(request, env, m[1]!, actor.id, requestId)],
     [CHECK_RE, ["POST"], (m) => handleCheck(request, env, m[1]!, m[2]!, actor.id, requestId)],
     [CURSORS_RE, ["GET", "PUT", "DELETE"], (m) => handleCursors(request, env, m[1]!, actor.id, requestId)],

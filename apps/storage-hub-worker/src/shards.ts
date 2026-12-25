@@ -56,9 +56,9 @@ export async function piecesOf(coding: Coding, shards: Pick<ShardRow, "id" | "co
 /**
  * Asks each provider about a photo's shards, now. `complete`: every one of the
  * k+m is there, in a place of its own, and is what the photo was cut into; with
- * `read`, its bytes say so. What is found bad is written down.
+ * `read`, its bytes say so. What is found bad is written down, unless `note` is false.
  */
-export async function shardsStand(env: Env, ctx: TenantContext, layout: Layout, assetId: string, sha256: string | null, opts: { read: boolean }, open: Open): Promise<{ complete: boolean; silent: boolean }> {
+export async function shardsStand(env: Env, ctx: TenantContext, layout: Layout, assetId: string, sha256: string | null, opts: { read: boolean; note?: boolean }, open: Open): Promise<{ complete: boolean; silent: boolean }> {
   const s = indexScope(env, ctx);
   const e = await s.first<ErasureRow>("photos_erasure", { asset_id: assetId });
   // Cut from another file than the copy in question: then they are no reason for it to go.
@@ -78,7 +78,7 @@ export async function shardsStand(env: Env, ctx: TenantContext, layout: Layout, 
       if (v.state === "ok") {
         found.add(r.shard_index);
         places.add(placeKey(c));
-      } else await s.update("photos_shard", { id: r.id, state: "ok", path: r.path }, { state: v.state === "missing" ? "missing" : "suspect" });
+      } else if (opts.note !== false) await s.update("photos_shard", { id: r.id, state: "ok", path: r.path }, { state: v.state === "missing" ? "missing" : "suspect" });
     } catch {
       silent = true;
     }

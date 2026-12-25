@@ -70,6 +70,8 @@ describe("an encrypted library", () => {
 
     const asset = await w.mine.asset(ORG, up.asset.id);
     expect(asset).toMatchObject({ originalName: null, mime: "application/octet-stream", kind: "image", width: 4000, height: 3000, takenAt: "2026-05-01T10:00:00.000Z", thumbnail: "ready", copies: { verified: 2, wanted: 2 }, encrypted: { keyId: key.keyId, plainBytes: JPEG.byteLength + 1 } });
+    // The checksum there is says nothing about the file on a phone.
+    expect((await w.post<{ proofs: unknown[] }>("/assets:prove", { assetIds: [asset.id] })).proofs).toEqual([{ assetId: asset.id, at: expect.any(String), proven: false, why: "encrypted" }]);
     // The people who have the key see all of it.
     expect(await w.mine.encryptedFile(ORG, key, asset, "original")).toEqual(new Uint8Array(await photo().arrayBuffer()));
     expect(text(await w.mine.encryptedFile(ORG, key, asset, "thumbnail"))).toBe("thumbnail of the birthday");

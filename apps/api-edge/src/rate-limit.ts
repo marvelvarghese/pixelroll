@@ -61,6 +61,7 @@ export type RouteFamily =
   | "notifications"
   | "integrations"
   | "photos"
+  | "photos-prove"
   | "share"
   | "agent"
   | "agent-pair"
@@ -93,6 +94,12 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   photos: {
     identity: { limit: 3000, windowSec: 60 },
     org: { limit: 9000, windowSec: 60 },
+  },
+  // Whether photos are stored as they should be, asked of every provider they
+  // are on: 20 photos a time, so 600 a minute for a person (PXN-13).
+  "photos-prove": {
+    identity: { limit: 30, windowSec: 60 },
+    org: { limit: 120, windowSec: 60 },
   },
   // A shared link's visitors, by address: a page is a screen of thumbnails.
   // Wrong passwords are counted per link as well, in photos-worker.

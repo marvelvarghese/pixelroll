@@ -347,7 +347,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
       FOLDERS_RE: [[`/libraries/${anns}/folders`]], TRASH_ACT_RE: "changes photos; refused below", TRASH_RE: [["/trash"]], TRASH_ALL_RE: "changes photos; checked below",
       PLAN_RE: [["/downloads:plan", send({ assetIds: [b] })], ["/downloads:plan", send({ albumId: mixed })]], ARCHIVE_RE: [["/downloads:archive", send({ assetIds: [b] })]], INSPECT_RE: "reads the file it is given",
       JOBS_RE: [["/jobs"]], JOBS_RETRY_RE: "changes; checked below",
-      FEED_RE: [["/changes?since=0&limit=500"], ["/changes?since=0&limit=500&detail=true"]], FEED_ACK_RE: "a number", CHANGES_RE: [[`/libraries/${anns}/changes`]], VIEW_RE: [[`/libraries/${anns}/assets:view?ids=${b}`]], VIEW_ANY_RE: [["/assets:view", send({ assetIds: [a, b] })]],
+      FEED_RE: [["/changes?since=0&limit=500"], ["/changes?since=0&limit=500&detail=true"]], FEED_ACK_RE: "a number", CHANGES_RE: [[`/libraries/${anns}/changes`]], VIEW_RE: [[`/libraries/${anns}/assets:view?ids=${b}`]], VIEW_ANY_RE: [["/assets:view", send({ assetIds: [a, b] })]], PROVE_RE: [["/assets:prove", send({ assetIds: [a, b] })]],
       CHECK_RE: "answers for one library; refused below", CURSORS_RE: "a number", FEATURE_OFF_RE: "nothing",
       "/ai/providers": "no photos", "/ai/connections": "no photos", "/ai/connections/(aic)": "no photos", "/ai/connections/(aic):(probe)": "no photos",
       "/libraries/${LIB}/ai": [[`/libraries/${anns}/ai`]], "/libraries/${LIB}/ai:reindex": "starts work; refused below", "/libraries/${LIB}/ai/results": [[`/libraries/${anns}/ai/results`]], "/libraries/${LIB}/ai/search": [[`/libraries/${anns}/ai/search?q=sign`]],
