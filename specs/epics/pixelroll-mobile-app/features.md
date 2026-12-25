@@ -14,7 +14,7 @@ GP: Google Photos. IM: Immich's app. The columns were filled from use and public
 | Wi-Fi only; only while charging | yes | yes | – | – | Built |
 | Back up now | yes | yes | – | – | Built |
 | What waits, and why | partly | partly | yes | yes | Built |
-| Free up space, only of what is proven safe | yes | yes | yes | – | Next |
+| Free up space, only of what is proven safe | yes | yes | yes | – | Built |
 | Two accounts on one phone | yes | no | yes | yes | Later |
 
 ## Looking

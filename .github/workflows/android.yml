@@ -104,7 +104,7 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: backup, what: instant video }
+          - { name: backup, what: instant video free }
           - { name: wall, what: wall }
           # Shrunk as a release is: what a person would have. Only measured, never handed out.
           - { name: wall as a release, what: wall, build: bench }

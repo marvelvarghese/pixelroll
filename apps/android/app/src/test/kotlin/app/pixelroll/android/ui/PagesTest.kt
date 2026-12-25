@@ -2,6 +2,7 @@ package app.pixelroll.android.ui
 
 import android.Manifest
 import android.content.ComponentName
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,8 +33,10 @@ import androidx.work.Configuration
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.pixelroll.android.App
 import app.pixelroll.android.FakeKeystore
+import app.pixelroll.android.FakeLibrary
 import app.pixelroll.android.FakeMedia
 import app.pixelroll.android.Shot
+import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Tile
 import app.pixelroll.android.data.tileOf
@@ -42,12 +45,13 @@ import app.pixelroll.engine.Chosen
 import app.pixelroll.engine.Copies
 import app.pixelroll.engine.Held
 import app.pixelroll.engine.Stack
+import java.time.Duration
 import java.util.Collections
+import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -59,6 +63,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
 
 /** What is chosen on a page is seen on it at once. */
 @RunWith(RobolectricTestRunner::class)
@@ -66,19 +71,21 @@ class PagesTest {
     /** The empty page that the test draws on is no part of the app. */
     @get:Rule(order = 0) val empty = object : ExternalResource() {
         override fun before() { shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java)) }
+        // After the page is gone: it reads while it is there.
+        override fun after() = app.db.close()
     }
     @get:Rule(order = 1) val page = createComposeRule()
     private val app get() = RuntimeEnvironment.getApplication() as App
 
+    private lateinit var media: FakeMedia
     @Before fun start() {
         FakeKeystore.install()
-        val media = Robolectric.buildContentProvider(FakeMedia::class.java).create("media").get()
+        media = Robolectric.buildContentProvider(FakeMedia::class.java).create("media").get()
         media.put(Shot(1)); media.put(Shot(2, folder = "Screenshots"))
         WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().build())
         shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
         app.prefs.run { server = "http://127.0.0.1:1"; held = Held("t"); org = "org_1"; library = "lib_1"; hasStorage = true }
     }
-    @After fun stop() = app.db.close()
 
     private fun there(words: String) = page.waitUntil(10_000) { page.onAllNodes(hasText(words)).fetchSemanticsNodes().isNotEmpty() }
     private fun switch(words: String) = page.onNode(isToggleable() and hasText(words, substring = true)).performScrollTo()
@@ -294,5 +301,88 @@ class PagesTest {
         page.onNode(hasContentDescription("3 of 3 in this stack")).performClick()
         page.waitUntil(10_000) { page.onAllNodes(hasText("Show this one first")).fetchSemanticsNodes().isNotEmpty() }
         page.onNode(hasContentDescription("3 of 3 in this stack")).assertIsSelected()
+    }
+
+    /** Android's question, as a list of what it was asked. */
+    private class Asked(val closes: Boolean = true, val answer: (List<Uri>) -> Boolean) : AsksAndroid {
+        val times = mutableListOf<Int>()
+        var back = 0
+        private var then: (() -> Unit)? = null
+        override fun ask(files: List<Uri>, then: () -> Unit) { times += files.size; if (answer(files)) then() else this.then = then }
+        override fun takeBack() { back++; if (closes) then?.invoke() }
+    }
+    private fun freeing(library: FakeLibrary, android: AsksAndroid, here: () -> Boolean = { true }) {
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_MEDIA_LOCATION)
+        app.db.belongTo("x")
+        app.prefs.run { server = library.url; folders = setOf("Camera", "Screenshots"); wifiOnly = false; backup = true }
+        runBlocking { Backup.run(app, asked = false) }
+        page.setContent { if (here()) FreePage(app, android) { } }
+    }
+
+    @Test fun `space is freed after Android has asked, and what stays is told with its reason`() {
+        FakeLibrary().use { library ->
+            val yes = library.proof
+            var n = 0
+            library.proof = { if (n++ == 0) """{"assetId":"${it.id}","proven":false,"why":"copies_missing"}""" else yes(it) }
+            val android = Asked { files -> files.forEach { media.shots.remove(it.lastPathSegment!!.toLong()) }; media.generation++; true }
+            freeing(library, android)
+            there("2 items, 14 B")
+            page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
+            there("7 B freed")
+            there("1 stays: a copy is missing")
+            assertEquals(listOf(1), android.times)
+            assertEquals("both are in the library and on the wall", 2, app.db.wall().count { it.assetId != null })
+            assertEquals(0, app.db.counts(app.prefs.folders).out)
+        }
+    }
+
+    @Test fun `with no yes nothing went, and a question nobody answers is taken back`() {
+        FakeLibrary().use { library ->
+            val android = Asked { false }
+            freeing(library, android)
+            there("2 items, 14 B")
+            page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
+            for (n in 1..3) {
+                page.waitUntil(10_000) { android.times.size == n }
+                // As after a sleep: the phone's clock went on, and nothing in the app did.
+                ShadowSystemClock.advanceBy(Duration.ofSeconds(91))
+                page.mainClock.advanceTimeBy(1_100)
+            }
+            there("Nothing was deleted")
+            assertEquals("three times, and then no more", listOf(2, 2, 2) to 3, android.times to android.back)
+            assertEquals("the server is asked anew each time", listOf(2, 2, 2), library.asked)
+            assertEquals(2, media.shots.size)
+        }
+    }
+
+    @Test fun `over a question that does not go away no other is asked`() {
+        FakeLibrary().use { library ->
+            val android = Asked(closes = false) { false }
+            freeing(library, android)
+            there("2 items, 14 B")
+            page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
+            page.waitUntil(10_000) { android.times.size == 1 }
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(91))
+            page.mainClock.advanceTimeBy(1_100)
+            page.waitUntil(10_000) { android.back == 1 }
+            page.mainClock.advanceTimeBy(11_000)
+            there("Nothing was deleted")
+            assertEquals(listOf(2) to 1, android.times to android.back)
+        }
+    }
+
+    @Test fun `a question goes with the page that asked it`() {
+        FakeLibrary().use { library ->
+            val android = Asked { false }
+            var here by mutableStateOf(true)
+            freeing(library, android) { here }
+            there("2 items, 14 B")
+            page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
+            page.waitUntil(10_000) { android.times.size == 1 }
+            assertEquals(0, android.back)
+            here = false
+            page.waitUntil(10_000) { page.waitForIdle(); android.back == 1 }
+            assertEquals(2, media.shots.size)
+        }
     }
 }

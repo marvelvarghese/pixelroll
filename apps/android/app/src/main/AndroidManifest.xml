@@ -26,9 +26,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.PixelRoll">
 
+        <!-- stateNotNeeded: if the app dies under Android's question about deleting files, the page is started again and takes it back. Otherwise the question would stay, alone. What is saved is still restored. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:stateNotNeeded="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
