@@ -44,6 +44,7 @@ import app.pixelroll.android.wall.Mark
 import app.pixelroll.android.wall.Marks
 import app.pixelroll.android.wall.NamePlate
 import app.pixelroll.android.wall.Opened
+import app.pixelroll.android.wall.Reach
 import app.pixelroll.android.wall.Round
 import app.pixelroll.android.wall.SIZES
 import app.pixelroll.android.wall.Spot
@@ -84,6 +85,7 @@ fun UnderGlass(
         Box(Modifier.fillMaxSize().behind(under)) {
             if (tiles != null && tiles.isEmpty()) Box(Modifier.fillMaxSize().padding(top = edge.top + 70.dp, start = edge.start, end = edge.end)) { empty() }
             else if (tiles != null) Photos(shell, from, tiles, if (taste.newestLast) 0.dp else edge.top + 66.dp, edge.bottom + if (tabs) BAR else 24.dp, taste, into)
+            if (tabs && !into && tiles != null) { Follow(shell.times, s); TimesOver(shell, s, edge.top + 68.dp, edge.bottom + BAR) }
         }
         CompositionLocalProvider(LocalBehind provides under) {
             Row(Modifier.fillMaxWidth().padding(start = edge.start + 12.dp, end = edge.end + 12.dp, top = edge.top + 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -105,7 +107,7 @@ fun UnderGlass(
                     if (back != null) Round(Marks.Chev, stringResource(R.string.back)) { back() }
                     // The name follows the photos, and says the day that most of the window shows.
                     val seen by remember(s) { derivedStateOf { s.plan?.takeIf { s.window.height > 0 }?.let { p -> p.near(s.window.width / 2, s.roll.still + s.window.height / 2)?.let { p.shots.getOrNull(it)?.day }?.let { d -> shell.words.name(d, spanOf(SIZES[s.size])) } } } }
-                    val name = title ?: seen
+                    val name = (title ?: seen).takeIf { !tabs || shell.times.reach == Reach.ALL }
                     Box(Modifier.weight(1f)) { if (name != null) NamePlate(name, more) }
                     right()
                 }
@@ -172,7 +174,7 @@ fun WallPage(shell: Shell, into: String? = null, open: (String) -> Unit, back: (
         },
         empty = { Column { Nothing(app, open) } },
     ) {
-        Looks(shell, from, main = true)
+        if (shell.times.reach == Reach.ALL) Looks(shell, from, main = true)
         Me(app) { open("settings") }
     }
 }

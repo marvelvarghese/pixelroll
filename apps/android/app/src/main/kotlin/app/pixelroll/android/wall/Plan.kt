@@ -182,7 +182,7 @@ fun plan(all: List<Shot>, columns: Int, taste: Taste, room: Room, numbers: Map<S
                 if (from >= rows * across) break
             }
         }
-        line += rows * (cell + gap) + if (taste.sections) room.gap * 1.5f else 0f
+        line += rows * (cell + gap) + if (taste.sections) room.gap * 6 else 0f
     }
     return Plan(columns, all, x, y, w, h, sections, line, line + room.foot + room.bottom, cell, numbers)
 }

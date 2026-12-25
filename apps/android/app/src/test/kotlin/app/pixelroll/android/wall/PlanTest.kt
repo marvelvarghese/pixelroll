@@ -48,4 +48,18 @@ class PlanTest {
         Plans(all, Taste(sections = true), room)
         assertTrue((System.nanoTime() - from) / 1e6 < 1500)
     }
+
+    @Test fun `years and months have what somebody loves for a picture, and every photo is counted once`() {
+        val all = (0 until 800).map { Shot("p$it", it * 86_400_000L, it, fav = it == 40) }
+        val years = stretches(all, Reach.YEARS, 1)
+        assertEquals(listOf(197000, 197100, 197200), years.map { it.key })
+        assertEquals(listOf(365, 365, 70), years.map { it.count })
+        assertEquals("p40", years[0].covers.single().key)
+        val months = stretches(all.reversed(), Reach.MONTHS, 3)
+        assertEquals(27, months.size)
+        assertEquals(800, months.sumOf { it.count })
+        assertEquals(197203, months[0].key)
+        assertTrue(months.all { m -> m.covers.map { it.key }.toSet().size == 3 && m.covers.all { keyOf(it.day, Reach.MONTHS) == m.key } })
+        assertEquals(0, stretches(emptyList(), Reach.YEARS, 1).size)
+    }
 }

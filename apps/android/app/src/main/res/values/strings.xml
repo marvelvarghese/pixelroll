@@ -243,6 +243,10 @@
 
     <!-- Search -->
     <string name="search">Search</string>
+    <string name="years">Years</string>
+    <string name="months">Months</string>
+    <string name="all">All</string>
+    <string name="show_tabs">Show the tabs</string>
     <string name="search_photos">Search your photos</string>
     <string name="clear">Clear</string>
     <string name="when">When</string>

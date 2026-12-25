@@ -54,7 +54,7 @@ fun Photos(shell: Shell, from: String, tiles: List<Tile>, top: Dp, bottom: Dp, t
     LaunchedEffect(tiles, taste, wide, top, bottom, density) {
         if (wide == 0) return@LaunchedEffect
         val app = shell.app
-        val room = with(density) { Room(wide.toFloat(), 4.dp.toPx(), 2.dp.toPx(), 46.dp.toPx(), top.toPx(), 0f, 44.dp.toPx(), bottom.toPx(), if (wide.toDp() >= 600.dp) 2 else 1) }
+        val room = with(density) { Room(wide.toFloat(), 1.dp.toPx(), 1.dp.toPx(), 46.dp.toPx(), top.toPx(), 0f, 44.dp.toPx(), bottom.toPx(), if (wide.toDp() >= 600.dp) 2 else 1) }
         val next = withContext(Dispatchers.Default) { Plans(shotsOf(tiles), taste, room) }
         snapshotFlow { down }.first { !it }
         // One that was only on the phone may be in the library by now, under another name.

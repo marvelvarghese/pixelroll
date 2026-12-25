@@ -95,7 +95,7 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
     fun back() { val top = open.lastOrNull() ?: run { tab = "wall"; return }; states[top]?.close { gone(top) } ?: gone(top) }
     fun go(to: String) {
         focus.clearFocus()
-        if (to in TABS) { if (to == tab && open.isEmpty()) shell.wall(to).home(); while (open.isNotEmpty()) gone(open.last()); tab = to; return }
+        if (to in TABS) { if (to == tab && open.isEmpty()) { shell.times.leave(); shell.wall(to).home() }; while (open.isNotEmpty()) gone(open.last()); tab = to; return }
         val page = if (!signedIn && to in NEEDS) "signin" else to
         if (page in open) return
         val from = shell.cover.also { shell.cover = null }
@@ -131,7 +131,9 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
                     }
                 }
                 CompositionLocalProvider(LocalBehind provides behind) {
-                    if (!shell.wall(tab).picking) Box(Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = edge.bottom + 12.dp)) {
+                    val away = tab == "wall" && shell.times.away
+                    if (away && !shell.wall(tab).picking) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = edge.bottom + 12.dp)) { ReachBar(shell) { shell.times.leave(); go("search") } }
+                    else if (!shell.wall(tab).picking) Box(Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = edge.bottom + 12.dp)) {
                         Bar(
                             listOf(Tab("wall", stringResource(R.string.photos), Marks.Photo), Tab("albums", stringResource(R.string.albums), Marks.Album), Tab("sharing", stringResource(R.string.sharing), Marks.People)),
                             tab, stringResource(R.string.search), stringResource(R.string.search_hint), stringResource(R.string.clear), shell.asked, { shell.asked = it }, go = ::go,
@@ -140,10 +142,11 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
                 }
             }
             for ((i, page) in open.withIndex()) key(page) {
-                val p = states[page] ?: return@key
-                LaunchedEffect(p) { p.open() }
-                Box(Modifier.fillMaxSize().under(open.getOrNull(i + 1)?.let(states::get))) {
-                    Grown(p) { Box(Modifier.fillMaxSize().background(ink.page)) { keep.SaveableStateProvider(page) { One(shell, page, ::go, ::back, ::begun) } } }
+                states[page]?.let { p ->
+                    LaunchedEffect(p) { p.open() }
+                    Box(Modifier.fillMaxSize().under(open.getOrNull(i + 1)?.let(states::get))) {
+                        Grown(p) { Box(Modifier.fillMaxSize().background(ink.page)) { keep.SaveableStateProvider(page) { One(shell, page, ::go, ::back, ::begun) } } }
+                    }
                 }
             }
             Large(shell)
