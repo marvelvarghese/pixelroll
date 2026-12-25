@@ -90,7 +90,7 @@ fun UnderGlass(
     Box(Modifier.fillMaxSize().background(ink.page)) {
         Box(Modifier.fillMaxSize().behind(under)) {
             if (tiles != null && tiles.isEmpty()) Box(Modifier.fillMaxSize().padding(top = edge.top + 70.dp, start = edge.start, end = edge.end)) { empty() }
-            else if (tiles != null) Box(Modifier.fillMaxSize().graphicsLayer { val k = 1 - 0.12f * far.value; scaleX = k; scaleY = k }) { Photos(shell, from, tiles, if (taste.newestLast) 0.dp else edge.top + 66.dp, edge.bottom + if (tabs) BAR else 24.dp, taste, into) }
+            else if (tiles != null) Box(Modifier.fillMaxSize().graphicsLayer { val k = 1 - 0.12f * far.value; scaleX = k; scaleY = k }) { Photos(shell, from, tiles, edge.top + 66.dp, edge.bottom + if (tabs) BAR else 24.dp, taste, into) }
             if (tabs && !into && tiles != null) { Follow(shell.times, s); TimesOver(shell, s, edge.top + 68.dp, edge.bottom + BAR) }
         }
         CompositionLocalProvider(LocalBehind provides under) {

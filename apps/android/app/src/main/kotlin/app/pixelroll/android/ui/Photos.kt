@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
  * Photos, on the whole window: the bars lie over them.
  * @param from the page they are on, for the viewer
  * @param tiles the newest first
- * @param top what is above the first photo, and `bottom` below the last
+ * @param top what is above the first photo, unless there are more than the window holds and the newest are last; and `bottom` below the last
  * @param picksOnly a tap picks, and nothing opens
  */
 @Composable
@@ -50,12 +50,14 @@ fun Photos(shell: Shell, from: String, tiles: List<Tile>, top: Dp, bottom: Dp, t
     val s = shell.wall(from)
     val density = LocalDensity.current
     var wide by remember { mutableIntStateOf(0) }
+    var high by remember { mutableIntStateOf(0) }
+    val tall = if (taste.newestLast && !taste.sections) high else 0
     // Under a finger the wall stands still. What arrives meanwhile is there when it is lifted.
     var down by remember { mutableStateOf(false) }
-    LaunchedEffect(tiles, taste, wide, top, bottom, density) {
+    LaunchedEffect(tiles, taste, wide, tall, top, bottom, density) {
         if (wide == 0) return@LaunchedEffect
         val app = shell.app
-        val room = with(density) { Room(wide.toFloat(), (0.5f * density.density).roundToInt().coerceAtLeast(1).toFloat(), 46.dp.toPx(), top.toPx(), 0f, 44.dp.toPx(), bottom.toPx(), if (wide.toDp() >= 600.dp) 2 else 1) }
+        val room = with(density) { Room(wide.toFloat(), (0.5f * density.density).roundToInt().coerceAtLeast(1).toFloat(), 46.dp.toPx(), top.toPx(), 0f, 44.dp.toPx(), bottom.toPx(), if (wide.toDp() >= 600.dp) 2 else 1, tall.toFloat()) }
         val next = withContext(Dispatchers.Default) { Plans(shotsOf(tiles), taste, room) }
         snapshotFlow { down }.first { !it }
         // One that was only on the phone may be in the library by now, under another name.
@@ -72,7 +74,7 @@ fun Photos(shell: Shell, from: String, tiles: List<Tile>, top: Dp, bottom: Dp, t
     var near by remember { mutableStateOf<Shot?>(null) }
     val spoken = reads()
     val go by rememberUpdatedState { i: Int -> shell.open(from, s, i) }
-    Box(Modifier.fillMaxSize().onSizeChanged { wide = it.width }.pointerInput(s) {
+    Box(Modifier.fillMaxSize().onSizeChanged { wide = it.width; high = it.height }.pointerInput(s) {
         awaitPointerEventScope { while (true) down = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed } }
     }) {
         // From the largest size on, two fingers open the photo between them.

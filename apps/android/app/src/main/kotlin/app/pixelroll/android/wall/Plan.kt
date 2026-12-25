@@ -49,16 +49,17 @@ class Section(val y: Float, val from: Int, val to: Int, val day: Int, val span: 
 @Immutable
 data class Taste(val newestLast: Boolean = true, val sections: Boolean = false, val largeFavourites: Boolean = false)
 
-/** How large things are, in pixels. */
+/** How large things are, in pixels. `tall` is the window, where it matters whether the photos fill it. */
 @Immutable
-data class Room(val width: Float, val gap: Float, val head: Float, val top: Float, val underHead: Float, val foot: Float, val bottom: Float, val wide: Int = 1)
+data class Room(val width: Float, val gap: Float, val head: Float, val top: Float, val underHead: Float, val foot: Float, val bottom: Float, val wide: Int = 1, val tall: Float = 0f)
 
 /**
  * Where every photo is, at one size of the wall. The order is the same at every size, so that a photo keeps its number.
  * @param gap from one photo to the next
+ * @param start where the first row or name begins
  * @param flows every row goes on in the next, as words do in a line: beside the window are the rows above and below
  */
-class Plan(val columns: Int, val shots: List<Shot>, private val x: FloatArray, private val y: FloatArray, private val w: FloatArray, private val h: FloatArray, val sections: List<Section>, val end: Float, val height: Float, val cell: Float, val gap: Float, val flows: Boolean, private val numbers: Map<String, Int>) {
+class Plan(val columns: Int, val shots: List<Shot>, private val x: FloatArray, private val y: FloatArray, private val w: FloatArray, private val h: FloatArray, val sections: List<Section>, val end: Float, val height: Float, val cell: Float, val gap: Float, val flows: Boolean, private val numbers: Map<String, Int>, val start: Float = 0f) {
     val size get() = shots.size
     fun numberOf(key: String): Int? = numbers[key]
 
@@ -189,7 +190,10 @@ fun plan(all: List<Shot>, columns: Int, taste: Taste, room: Room, numbers: Map<S
         }
         line += rows * (cell + gap) + if (taste.sections) room.head * 0.13f else 0f
     }
-    return Plan(columns, all, x, y, w, h, sections, line, if (columns > 6) line else line + room.foot + room.bottom, cell, gap, columns > 1 && !taste.sections, numbers)
+    // With the newest last the oldest go on to the very top, under what floats there. Too few to fill the window begin below it: there is nothing to scroll them out with.
+    val up = if (taste.newestLast && !taste.sections && room.tall > 0f && line - room.top > room.tall) room.top else 0f
+    if (up > 0f) { for (i in 0 until n) y[i] -= up; line -= up }
+    return Plan(columns, all, x, y, w, h, sections, line, if (columns > 6) line else line + room.foot + room.bottom, cell, gap, columns > 1 && !taste.sections, numbers, room.top - up)
 }
 
 /** The sizes of the wall, the largest photos first. */
@@ -203,7 +207,7 @@ class Plans(val shots: List<Shot>, val taste: Taste, val room: Room, sizes: List
     /** The smallest size in which the photos still fill the window: there is no going past it. Three across one can always go to. */
     fun furthest(window: Float): Int {
         var n = all.indexOfLast { it.columns <= 3 }.coerceAtLeast(0)
-        while (n < all.lastIndex && all[n + 1].end - room.top > window) n++
+        while (n < all.lastIndex && all[n + 1].end - all[n + 1].start > window) n++
         return n
     }
 }

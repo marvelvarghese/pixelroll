@@ -67,6 +67,18 @@ class PlanTest {
         for (n in listOf(60, 190, 510)) Plans(many(n), Taste(), room).let { assertTrue(it[it.furthest(2400f)].end > 2400f) }
     }
 
+    @Test fun `few photos begin below what floats at the top, many go on under it`() {
+        val phone = room.copy(top = 200f, tall = 2400f)
+        for (n in listOf(1, 2, 12)) Plans(many(n), Taste(), phone)[1].let { assertEquals("$n", 200f, it.top(0), 0f); assertEquals(200f, it.start, 0f) }
+        val more = Plans(many(300), Taste(), phone)
+        assertEquals(0f, more[1].top(0), 0.01f)
+        assertEquals(Plans(many(300), Taste(), phone.copy(top = 0f))[1].height, more[1].height, 0.01f)
+        for (n in listOf(60, 190, 510)) assertEquals(Plans(many(n), Taste(), room).furthest(2400f), Plans(many(n), Taste(), phone).furthest(2400f))
+        // Where the newest are first, and in sections, nothing goes under it to begin with.
+        assertEquals(200f, Plans(many(300), Taste(newestLast = false), phone)[1].top(0), 0f)
+        assertEquals(200f, Plans(many(300), Taste(sections = true), phone)[1].sections[0].y, 0f)
+    }
+
     @Test fun `50,000 photos are laid out in every size at once`() {
         val all = many(50_000)
         Plans(all, Taste(sections = true), room)
