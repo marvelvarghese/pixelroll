@@ -23,7 +23,7 @@ final class WallTests: XCTestCase {
     func testLinesAreEven() {
         for width in [375.0, 390, 402, 440] {
             for c in [3, 5, 9, 15] {
-                let line = c > 3 ? 0 : 2.0 / 3
+                let line: CGFloat = c > 3 ? 0 : 2.0 / 3
                 var p = WallPlan(width: width, screen: 844); p.dot = 1.0 / 3; p.top = 61
                 let l = WallLayout((0 ..< 90).map { photo($0) }, columns: c, plan: p)
                 for i in 1 ..< 90 where l.frames[i].minY == l.frames[i - 1].minY { XCTAssertEqual(l.frames[i].minX - l.frames[i - 1].maxX, line, accuracy: 0.001) }
