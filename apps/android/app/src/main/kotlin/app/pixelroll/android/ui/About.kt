@@ -81,29 +81,32 @@ fun Facts(app: App, t: Tile, asset: Asset?, now: (Asset) -> Unit = { }) {
                 if (no == null) tries++
             }
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-            Text(d?.title ?: stringResource(R.string.details), Modifier.padding(horizontal = EDGE, vertical = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        Column {
+            // Over what scrolls: whoever changed something further down sees it too, and can take it back.
             told?.let { (words, undo) ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = EDGE), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(words), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, color = if (undo == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                     if (undo != null) TextButton({ told = null; undo() }) { Text(stringResource(R.string.undo)) }
                 }
             }
-            Line(remember(t, d) { d?.localTime?.let { runCatching { LocalDateTime.parse(it).format(WHEN) }.getOrNull() } ?: Instant.ofEpochMilli(t.takenAt).atZone(ZoneId.systemDefault()).format(WHEN) }, d?.timeZone?.takeIf { d?.localTime != null }, Icons.Wait, onClick = if (may) ({ changing = "date" }) else null)
-            d?.run { if (camera != null || exposure != null) Line(camera ?: exposure!!, listOfNotNull(lensModel, exposure.takeIf { camera != null }).joinToString("\n").ifEmpty { null }, Icons.Camera) }
-            if (may || d?.place != null) Line(d?.place?.let(::where) ?: stringResource(R.string.add_place), null, Icons.Pin, faint = d?.place == null, onClick = if (may) ({ changing = "place" }) else null)
-            if (may || d?.description != null) Line(d?.description ?: stringResource(R.string.add_description), null, Icons.Words, faint = d?.description == null, onClick = if (may) ({ changing = "words" }) else null)
-            val name = asset?.originalName ?: local?.name
-            val size = asset?.sizeBytes ?: local?.size
-            if (size != null) Line(
-                name ?: stringResource(if (t.video) R.string.videos else R.string.photos),
-                listOfNotNull((asset?.width ?: local?.width)?.takeIf { it > 0 }?.let { "$it × ${asset?.height ?: local?.height}" }, Formatter.formatShortFileSize(c, size), timeOf(t.durationMs).takeIf { t.durationMs > 0 }).joinToString(", "), Icons.Picture,
-            )
-            wrong?.let { Column(Modifier.padding(horizontal = EDGE)) { Again(it) { tries++ } } }
-            if (t.assetId == null) Line(stringResource(R.string.only_on_phone), local?.folder, Icons.Phone)
-            else asset?.let { a ->
-                Line(if (Safety.isSafe(a)) pluralStringResource(R.plurals.safe_copies, a.copies.verified, a.copies.verified) else stringResource(R.string.some_copies, a.copies.verified, a.copies.wanted), local?.let { stringResource(R.string.also_on_phone) }, if (Safety.isSafe(a)) Icons.Safe else Icons.Alert)
-                for (r in d?.replicas.orEmpty()) Line(storages.find { it.id == r.connectionId }?.label ?: stringResource(R.string.a_storage), stands(r), Icons.Storage)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+                Text(d?.title ?: stringResource(R.string.details), Modifier.padding(horizontal = EDGE, vertical = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                Line(remember(t, d) { d?.localTime?.let { runCatching { LocalDateTime.parse(it).format(WHEN) }.getOrNull() } ?: Instant.ofEpochMilli(t.takenAt).atZone(ZoneId.systemDefault()).format(WHEN) }, d?.timeZone?.takeIf { d?.localTime != null }, Icons.Wait, onClick = if (may) ({ changing = "date" }) else null)
+                d?.run { if (camera != null || exposure != null) Line(camera ?: exposure!!, listOfNotNull(lensModel, exposure.takeIf { camera != null }).joinToString("\n").ifEmpty { null }, Icons.Camera) }
+                if (may || d?.place != null) Line(d?.place?.let(::where) ?: stringResource(R.string.add_place), null, Icons.Pin, faint = d?.place == null, onClick = if (may) ({ changing = "place" }) else null)
+                if (may || d?.description != null) Line(d?.description ?: stringResource(R.string.add_description), null, Icons.Words, faint = d?.description == null, onClick = if (may) ({ changing = "words" }) else null)
+                val name = asset?.originalName ?: local?.name
+                val size = asset?.sizeBytes ?: local?.size
+                if (size != null) Line(
+                    name ?: stringResource(if (t.video) R.string.videos else R.string.photos),
+                    listOfNotNull((asset?.width ?: local?.width)?.takeIf { it > 0 }?.let { "$it × ${asset?.height ?: local?.height}" }, Formatter.formatShortFileSize(c, size), timeOf(t.durationMs).takeIf { t.durationMs > 0 }).joinToString(", "), Icons.Picture,
+                )
+                wrong?.let { Column(Modifier.padding(horizontal = EDGE)) { Again(it) { tries++ } } }
+                if (t.assetId == null) Line(stringResource(R.string.only_on_phone), local?.folder, Icons.Phone)
+                else asset?.let { a ->
+                    Line(if (Safety.isSafe(a)) pluralStringResource(R.plurals.safe_copies, a.copies.verified, a.copies.verified) else stringResource(R.string.some_copies, a.copies.verified, a.copies.wanted), local?.let { stringResource(R.string.also_on_phone) }, if (Safety.isSafe(a)) Icons.Safe else Icons.Alert)
+                    for (r in d?.replicas.orEmpty()) Line(storages.find { it.id == r.connectionId }?.label ?: stringResource(R.string.a_storage), stands(r), Icons.Storage)
+                }
             }
         }
         d?.let { x ->
