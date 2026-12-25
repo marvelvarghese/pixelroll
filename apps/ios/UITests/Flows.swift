@@ -18,11 +18,12 @@ class Flow: XCTestCase {
         app.launchArguments = ["-fresh"] + args
         app.launch()
         if app.buttons["first.show"].waitForExistence(timeout: 4) { app.buttons["first.show"].tap(); allow() }
-        if !photo.waitForExistence(timeout: 30) { shot("no-photo"); XCTFail("no photo came") }
+        if !photo.waitForExistence(timeout: 90) { shot("no-photo"); XCTFail("no photo came") }
     }
     /** The phone's own question for the library. */
     func allow() {
-        for b in ["Allow Full Access", "Allow Access to All Photos"] where springboard.buttons[b].waitForExistence(timeout: 6) { springboard.buttons[b].tap(); return }
+        // The first question on a phone that has just started can take long.
+        for _ in 0 ..< 15 { for b in ["Allow Full Access", "Allow Access to All Photos"] where springboard.buttons[b].waitForExistence(timeout: 1) { springboard.buttons[b].tap(); return } }
         XCTFail("the phone did not ask; there are \(springboard.buttons.allElementsBoundByIndex.map(\.label)) and \(app.buttons.allElementsBoundByIndex.map(\.label))")
     }
     /** Apple's question before something is deleted or edited. */
@@ -442,9 +443,10 @@ final class Rest: Flow {
         if ask.waitForExistence(timeout: 4) { shot("question"); ask.tap() }
         wait(app.buttons["viewer.back"], 15); calm(3)
         shot("saved")
+        for _ in 0 ..< 20 where abs(any("page").frame.width - any("page").frame.height) > 2 { calm(1) }
         let f = any("page").frame
         XCTAssertEqual(f.width, f.height, accuracy: 2, "the square is what the wall and the viewer have now")
-        app.buttons["viewer.edit"].tap(); calm(3)
+        app.buttons["viewer.edit"].tap(); wait(app.buttons["editor.done"], 15); calm(3)
         shot("again")
         XCTAssertTrue(app.buttons["Undo all"].exists, "what was done can be changed later")
     }

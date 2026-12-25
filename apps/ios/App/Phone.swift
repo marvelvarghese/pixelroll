@@ -109,22 +109,25 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
                 // How large a file is can say, too, that the library has it.
                 if ids.isEmpty { if some { match() }; return }
                 some = true
-                var left = Set(ids)
-                PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { [self] a, _, _ in
-                    autoreleasepool {
-                        let all = PHAssetResource.assetResources(for: a)
-                        let r = all.first { $0.type == .photo || $0.type == .video } ?? all.first
-                        let size = all.reduce(Int64(0)) { $0 + ((($1.value(forKey: "fileSize")) as? Int64) ?? 0) }
-                        let (camera, lens) = a.mediaType == .image ? Phone.camera(a) : (nil, nil)
-                        store.read(a.localIdentifier, name: r?.originalFilename, camera: camera, lens: lens, size: size)
-                        left.remove(a.localIdentifier)
-                    }
-                }
-                for id in left { store.read(id, name: nil, camera: nil, lens: nil, size: 0) }
+                learn(ids)
                 if CACurrentMediaTime() - told > 8 { told = CACurrentMediaTime(); store.changed?() }
                 Thread.sleep(forTimeInterval: 0.1)
             }
         }
+    }
+    private func learn(_ ids: [String]) {
+        var left = Set(ids)
+        PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { [self] a, _, _ in
+            autoreleasepool {
+                let all = PHAssetResource.assetResources(for: a)
+                let r = all.first { $0.type == .photo || $0.type == .video } ?? all.first
+                let size = all.reduce(Int64(0)) { $0 + ((($1.value(forKey: "fileSize")) as? Int64) ?? 0) }
+                let (camera, lens) = a.mediaType == .image ? Phone.camera(a) : (nil, nil)
+                store.read(a.localIdentifier, name: r?.originalFilename, camera: camera, lens: lens, size: size)
+                left.remove(a.localIdentifier)
+            }
+        }
+        for id in left { store.read(id, name: nil, camera: nil, lens: nil, size: 0) }
     }
     private static func camera(_ a: PHAsset) -> (String?, String?) {
         let o = PHImageRequestOptions()
@@ -150,6 +153,9 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
     /** After somebody signed in again: which of the phone's photos the library has already. Nothing is sent, and nothing fetched. */
     func match() {
         matching.async { [self] in
+            // Many videos do not say when they were taken, and are known again only by their size. That is read at once: they have no camera to look for.
+            var last = [String]()
+            while case let ids = store.unread(50, videos: true), !ids.isEmpty, ids != last { learn(ids); last = ids }
             var not = Set<String>(), any = false
             while true {
                 let ids = store.twins(limit: 100 + not.count).filter { !not.contains($0) }

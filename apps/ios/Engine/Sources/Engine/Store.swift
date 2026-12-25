@@ -146,7 +146,7 @@ public final class Store: @unchecked Sendable {
     public func gone(_ ids: [String]) { write { for id in ids { try forget(id) } } }
 
     /** Photos of which nobody has read name and camera yet, the newest first. */
-    public func unread(_ n: Int) -> [String] { quietly([]) { try r.rows("SELECT id FROM local WHERE read = 0 ORDER BY taken DESC LIMIT ?", [n]) { $0.text(0)! } } }
+    public func unread(_ n: Int, videos: Bool = false) -> [String] { quietly([]) { try r.rows("SELECT id FROM local WHERE read = 0 \(videos ? "AND video = 1 " : "")ORDER BY taken DESC LIMIT ?", [n]) { $0.text(0)! } } }
     public func read(_ id: String, name: String?, camera: String?, lens: String?, size: Int64) {
         quietly(()) { try w.together { try w.run("UPDATE local SET name = ?, camera = ?, lens = ?, size = ?, read = 1 WHERE id = ?", name, camera, lens, size, id); try index(id) } }
     }
