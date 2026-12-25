@@ -66,6 +66,9 @@ class Shell(val app: App, val scope: CoroutineScope, val calm: () -> Boolean, va
     /** The photo on the wall whose place another of its stack has taken. */
     var stands by mutableStateOf<String?>(null)
     var menu by mutableStateOf<Opened?>(null)
+    /** The photo that is being changed, and what takes one out of there. */
+    var edits by mutableStateOf<Shot?>(null)
+    var leaves: (() -> Unit)? = null
     /** What was pressed last: the page that opens now grows out of it. */
     var cover: Spot? = null
     /** What is typed into the field at the bottom. */

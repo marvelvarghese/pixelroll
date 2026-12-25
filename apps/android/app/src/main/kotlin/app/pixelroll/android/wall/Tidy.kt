@@ -49,7 +49,7 @@ class TidyWords(val title: String, val back: String, val delete: String, val kee
 
 /** One card at a time: right keeps, left puts it aside, and nothing is deleted before the question at the end. */
 @Composable
-fun Tidy(all: List<Shot>, pictures: Pictures, words: TidyWords, spoken: (Shot) -> String, top: Dp, bottom: Dp, back: () -> Unit, heart: (Shot) -> Unit, over: (List<Shot>) -> Unit) {
+fun Tidy(all: List<Shot>, pictures: Pictures, words: TidyWords, spoken: (Shot) -> String, top: Dp, bottom: Dp, back: () -> Unit, heart: (Shot) -> Unit, over: (List<Shot>) -> Unit, done: () -> Unit) {
     val feel = LocalFeel.current
     val calm = LocalCalm.current
     val scope = rememberCoroutineScope()
@@ -82,7 +82,7 @@ fun Tidy(all: List<Shot>, pictures: Pictures, words: TidyWords, spoken: (Shot) -
             Heading(words.title, Modifier.weight(1f), 24)
             if (at < all.size) Words(words.left(all.size - at), faces.text(16.sp, 600).copy(color = c.soft), Modifier.padding(end = 6.dp))
         }
-        if (at >= all.size) return@Column Over(out, kept, pictures, words, back) { over(out.toList()) }
+        if (at >= all.size) return@Column Over(out, kept, pictures, words, done) { over(out.toList()) }
         Box(Modifier.weight(1f).widthIn(max = 460.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 22.dp).pointerInput(Unit) {
             // On what stands still, not on the card that moves with the finger.
             hands {

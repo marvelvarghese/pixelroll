@@ -89,6 +89,26 @@
 
     <!-- Details, stacks -->
     <string name="details">Details</string>
+    <string name="edit">Edit</string>
+    <string name="adjust">Adjust</string>
+    <string name="looks">Looks</string>
+    <string name="crop">Crop</string>
+    <string name="light">Light</string>
+    <string name="contrast">Contrast</string>
+    <string name="colour">Colour</string>
+    <string name="warmth">Warmth</string>
+    <string name="look_original">Original</string>
+    <string name="look_clear">Clear</string>
+    <string name="look_petrol">Petrol</string>
+    <string name="look_late_sun">Late sun</string>
+    <string name="look_soft">Soft</string>
+    <string name="look_black">Black and white</string>
+    <string name="as_taken">As taken</string>
+    <string name="square">Square</string>
+    <string name="four_three">4:3</string>
+    <string name="sixteen_nine">16:9</string>
+    <string name="straighten">Straighten</string>
+    <string name="saved_new">Saved as a new photo. The first one stays.</string>
     <string name="add_place">Add a place</string>
     <string name="add_description">Add a description</string>
     <string name="description">Description</string>
@@ -302,6 +322,29 @@
     <string name="archive">Archive</string>
     <string name="no_archive">Nothing in the archive</string>
     <string name="trash">Trash</string>
+    <string name="on_this_day">On this day</string>
+    <plurals name="years_of">
+        <item quantity="one">%1$s, %2$d year</item>
+        <item quantity="other">%1$s, %2$d years</item>
+    </plurals>
+    <string name="close">Close</string>
+    <string name="tidy_up">Tidy up</string>
+    <string name="tidy_more">Swipe to keep or delete</string>
+    <string name="keep">Keep</string>
+    <string name="left" tools:ignore="PluralsCandidate">%1$d left</string>
+    <plurals name="to_delete">
+        <item quantity="one">%1$d to delete</item>
+        <item quantity="other">%1$d to delete</item>
+    </plurals>
+    <string name="all_kept">All kept</string>
+    <plurals name="kept">
+        <item quantity="one">%1$d kept</item>
+        <item quantity="other">%1$d kept</item>
+    </plurals>
+    <plurals name="delete_them">
+        <item quantity="one">Delete %1$d</item>
+        <item quantity="other">Delete %1$d</item>
+    </plurals>
     <string name="no_trash">The trash is empty</string>
     <string name="trash_days">After 30 days they are deleted for good.</string>
     <string name="restore">Restore</string>

@@ -85,6 +85,7 @@ fun Large(shell: Shell) {
     // What takes a photo away takes the viewer to the next one, when the wall behind it has changed (Photos.kt).
     View(v, shell.pictures, shell.words::spoken, edge.bottom + 14.dp, { s, m -> (s.of as? Tile)?.let { if (it.video) Film(shell.app, it, shell.reel, m) else Movie(shell.app, it, m) { v.plays = false } } }, { Around(shell, edge) }) { s -> Under(shell, s, edge) }
     if (spoken && v.open && v.bare) LaunchedEffect(Unit) { v.bare(false) }
+    Editing(shell, edge)
 }
 
 @Composable
@@ -139,6 +140,7 @@ private fun BoxScope.Around(shell: Shell, edge: Edges) {
                 acting.like(t, liked)
             }
             if (t.motion) one(if (v.plays) Marks.PauseFull else Marks.PlayFull, stringResource(if (v.plays) R.string.stop else R.string.play_live)) { v.plays = !v.plays }
+            if (!t.video && from != "trash" && from != "out") one(Marks.Edit, stringResource(R.string.edit)) { v.plays = false; shell.edits = s }
             one(Marks.Info, stringResource(R.string.details)) { v.details(true) }
         }
         val last = acts.lastOrNull { it == Act.TRASH || it == Act.ERASE }

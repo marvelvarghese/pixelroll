@@ -139,6 +139,7 @@ fun AlbumsPage(shell: Shell, shared: Boolean = false, open: (String) -> Unit) {
     var tries by remember { mutableIntStateOf(0) }
     var making by remember { mutableStateOf(false) }
     val signedIn = app.prefs.org != null
+    val finds = found(app)
     LaunchedEffect(tries) {
         if (!signedIn) { albums = emptyList(); return@LaunchedEffect }
         wrong = null
@@ -161,11 +162,14 @@ fun AlbumsPage(shell: Shell, shared: Boolean = false, open: (String) -> Unit) {
                 if (signedIn && !shared) Round(Marks.Plus, stringResource(R.string.new_album)) { making = true }
             }
         }
+        val f = finds
+        if (!shared && f != null && f.years.isNotEmpty()) wide("years") { OnThisDay(shell, f.years) { open("memory") } }
         if (!shared) wide("shelf") {
             Group {
                 Line2(stringResource(R.string.favourites), mark = Marks.Heart, first = true) { open("favourites") }
                 Line2(stringResource(R.string.archive), mark = Marks.Archive) { open("archive") }
                 Line2(stringResource(R.string.trash), mark = Marks.Bin) { open("trash") }
+                if (f != null && f.month.isNotEmpty()) Line2(stringResource(R.string.tidy_up), stringResource(R.string.tidy_more), Marks.Looks) { open("tidy") }
             }
         }
         wrong?.let { w -> wide("wrong") { Again(w) { tries++ } } }

@@ -146,7 +146,7 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
                 states[page]?.let { p ->
                     LaunchedEffect(p) { p.open() }
                     Box(Modifier.fillMaxSize().unread(i < open.lastIndex).under(open.getOrNull(i + 1)?.let(states::get))) {
-                        Grown(p) { Box(Modifier.fillMaxSize().background(ink.page)) { keep.SaveableStateProvider(page) { One(shell, page, ::go, ::back, ::begun) } } }
+                        Grown(p) { Box(Modifier.fillMaxSize().background(ink.page)) { keep.SaveableStateProvider(page) { One(shell, p, page, ::go, ::back, ::begun) } } }
                     }
                 }
             }
@@ -163,6 +163,7 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
     PredictiveBackHandler(shell.view.open) { how ->
         try { how.collect { e -> shell.view.backMoves(e.progress, e.swipeEdge == 0, 0f) }; shell.view.back() } catch (e: CancellationException) { shell.view.backStays(); throw e }
     }
+    BackHandler(shell.edits != null) { shell.leaves?.invoke() }
     BackHandler(shell.menu != null) { shell.menu = null }
 }
 
@@ -173,11 +174,13 @@ private fun Modifier.unread(covered: Boolean) = if (covered) clearAndSetSemantic
 private val NEEDS = setOf("backup", "free", "storage", "r2", "account", "out")
 
 @Composable
-private fun One(shell: Shell, page: String, go: (String) -> Unit, back: () -> Unit, begun: () -> Unit) {
+private fun One(shell: Shell, state: PageState, page: String, go: (String) -> Unit, back: () -> Unit, begun: () -> Unit) {
     val app = shell.app
     when {
         page.startsWith("album:") || page in listOf("favourites", "archive", "trash") -> ListPage(shell, page, go, back)
         page.startsWith("choose:") -> WallPage(shell, page.removePrefix("choose:"), { }, back)
+        page == "memory" -> MemoryPage(shell, state, back)
+        page == "tidy" -> TidyPage(shell, back)
         page == "signin" -> SignIn(app)
         page == "storage1" -> FirstStorage({ go("r2") }) { go("folders") }
         page == "folders" -> FirstBackup(app, begun)

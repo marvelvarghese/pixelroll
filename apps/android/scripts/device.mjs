@@ -652,6 +652,27 @@ try {
       await press("Take apart");
       await until("no stack", () => !place(/in this stack/), 60);
       await home();
+      // Changed, it becomes a photo of its own beside the first one.
+      const files = () => sh("ls /sdcard/DCIM/Camera").split("\n").length;
+      const had = files();
+      await press(/^Live photo, /);
+      await press("Edit");
+      await page("editor", "Adjust");
+      await press("Looks");
+      await press("Late sun");
+      await shot(`looks-${night === "yes" ? "dark" : "light"}`);
+      await press("Done");
+      await see("Saved as a new photo. The first one stays.");
+      if (files() !== had + 1) throw new Error("The changed photo is not a new file");
+      await home();
+      // One card at a time, and nothing is deleted without the question at the end.
+      await press("Albums");
+      await press("Tidy up");
+      await page("tidy", "Keep");
+      await press("Keep");
+      await see(/ left$/);
+      await press("Back");
+      await home();
       // How the wall looks.
       await press("View");
       await page("view", "Sections by date");

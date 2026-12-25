@@ -106,6 +106,10 @@ class Prefs(context: Context) : Keep {
     var haptics: Boolean
         get() = p.getBoolean("haptics", true)
         set(v) = put("haptics", v)
+    /** What was looked through on "Tidy up", the last few thousand. */
+    var tidied: Set<String>
+        get() = p.getStringSet("tidied", null)?.toSet() ?: emptySet()
+        set(v) { file.edit(commit = true) { putStringSet("tidied", if (v.size > 5_000) v.drop(v.size - 5_000).toSet() else v) }; tell() }
     /** Also when they chose none. */
     val foldersChosen: Boolean get() = p.contains("folders")
     /** MediaStore's ids of the folders to back up. */
