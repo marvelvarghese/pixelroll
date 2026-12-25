@@ -1,3 +1,4 @@
+import CryptoKit
 import Engine
 import ImageIO
 import Photos
@@ -135,6 +136,33 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
             if !l.isEmpty { out.1 = l.joined(separator: ", ") }
         }
         return out
+    }
+
+    /** After somebody signed in again: which of the phone's photos the library has already. Nothing is sent, and nothing fetched. */
+    func match() {
+        reading.async { [self] in
+            var not = Set<String>(), any = false
+            while true {
+                let ids = store.twins(limit: 100 + not.count).filter { !not.contains($0) }
+                if ids.isEmpty { break }
+                PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { [self] a, _, _ in
+                    if let s = Phone.sum(a) { if store.hashed(a.localIdentifier, s).there { any = true } } else { not.insert(a.localIdentifier) }
+                }
+                // Those that are gone from the phone are not asked for again either.
+                not.formUnion(Set(ids).intersection(store.twins(limit: 100 + not.count)))
+                store.changed?()
+            }
+            if any { store.changed?() }
+        }
+    }
+    private static func sum(_ a: PHAsset) -> String? {
+        guard let r = PHAssetResource.assetResources(for: a).first(where: { $0.type == .photo || $0.type == .video }) else { return nil }
+        let o = PHAssetResourceRequestOptions(), done = DispatchSemaphore(value: 0)
+        o.isNetworkAccessAllowed = false
+        nonisolated(unsafe) var h = Insecure.SHA1(), good = false
+        PHAssetResourceManager.default().requestData(for: r, options: o, dataReceivedHandler: { h.update(data: $0) }, completionHandler: { good = $0 == nil; done.signal() })
+        done.wait()
+        return good ? h.finalize().map { String(format: "%02x", $0) }.joined() : nil
     }
 
     // Changes, which the phone's own app then has too

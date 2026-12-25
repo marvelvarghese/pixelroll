@@ -12,7 +12,9 @@ The phone's own database (`Store.swift`, SQLite) is what every page shows and wh
 | `tiny` | a very small picture of each photo, so that no tile is ever empty |
 | `look` | the full-text table that search uses |
 
-A photo that is on the phone and in the library is one photo.
+A photo that is on the phone and in the library is one photo. The checksum says so; for an app that was just installed, `Phone.match` reads the files whose moment fits one in the library.
+
+The small pictures of what is only on storage are fetched ahead, the newest 3,000, but not over a line that costs. A photo that leaves the phone through Free up space leaves a picture of 2,000 pixels and one for the wall behind, where iOS does not clear them away.
 
 ## What moves
 Everything a finger can catch is a `Mover`: numbers on springs, drawn on every frame, that can be stopped in mid-air and go on with the finger's speed. The sums (`Motion.swift`, `Wall.swift`) are in the engine and tested there.
@@ -23,6 +25,8 @@ The tab bar, the search field that grows out of it, menus, sheets, and albums th
 
 ## The backup
 iOS sends photos itself while the app is closed (`Uploads/`, from iOS 26.1). It needs the whole library and a real phone: a simulator refuses it. `Backup.swift` sends what is left while the app is open and when iOS gives it time: files over 90 MB, and everything where the extension may not run. What has arrived is asked of the server, never remembered.
+
+iOS turns every upload task into a resumable upload of the IETF's draft. The server speaks it, but must be told the size, since `api-edge` does not hand on `Content-Length`: the extension therefore says `Upload-Length`. The app's own requests are plain ones.
 
 ## Rules
 - The session is in the keychain, for this phone only, and goes to PixelRoll's address only. Requests to a person's storage carry nothing.

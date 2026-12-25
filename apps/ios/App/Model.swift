@@ -208,6 +208,8 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
         Task {
             do {
                 try await sync.run()
+                phone.match()
+                pictures.fill()
                 if people.isEmpty { people = (try? await api.members(account.org))?.filter { $0.subjectId != account.user && $0.subjectType != "service_principal" } ?? [] }
             } catch let e as ApiError where e.signedOut { signedOut = true } catch {}
         }

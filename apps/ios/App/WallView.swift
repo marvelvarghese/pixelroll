@@ -53,6 +53,9 @@ final class TileView: UIView {
             let next = Model.shared.pictures.ask(p, side: want, square: true, give: { [weak self] i, _ in
                 guard let self, self.photo?.id == p.id || self.photo == nil else { return }
                 self.picture.image = i
+                #if DEBUG
+                if Frames.first == nil { Frames.photos() }
+                #endif
             })
             asked = next
         }
@@ -431,6 +434,8 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     }
     func tile(_ id: String) -> TileView? { host.tiles[id] }
 
+    func scrollViewWillBeginDragging(_ s: UIScrollView) { Model.shared.pictures.touched = true }
+    func scrollViewDidEndDragging(_ s: UIScrollView, willDecelerate: Bool) { Model.shared.pictures.touched = false }
     func scrollViewDidScroll(_ s: UIScrollView) {
         paint()
         seen()

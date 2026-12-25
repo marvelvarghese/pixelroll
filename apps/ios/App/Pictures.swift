@@ -16,6 +16,11 @@ import UIKit
     private let any = NSCache<NSString, UIImage>()
     private var assets = [String: PHAsset]()
     private let disk: URL
+    /** Of photos that are no longer on the phone: iOS may not take these away. */
+    private let kept: URL
+    /** A finger is on the wall: nothing is fetched until it is gone. */
+    var touched = false
+    private var filling = false
     private let making = DispatchQueue(label: "tiny", qos: .utility)
     private var made = Set<String>()
     /** Where the library's pictures come from; nil while nobody is signed in. */
@@ -28,8 +33,46 @@ import UIKit
         any.countLimit = 600
         any.totalCostLimit = 60 << 20
         disk = URL.cachesDirectory.appending(path: "pictures")
-        try? FileManager.default.createDirectory(at: disk, withIntermediateDirectories: true)
+        kept = URL.applicationSupportDirectory.appending(path: "kept")
+        for d in [disk, kept] { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        var k = kept, v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try? k.setResourceValues(v)
     }
+
+    /** Before the phone's own file goes: a picture for the wall and one for the whole screen stay. How many bytes they are, or nil where one could not be made. */
+    func keep(_ id: String, as asset: String) async -> Int64? {
+        guard let a = self.asset(id) else { return nil }
+        var all: Int64 = 0
+        for (part, side) in [("preview", 2000.0), ("thumbnail", 420.0)] {
+            let o = PHImageRequestOptions()
+            o.deliveryMode = .highQualityFormat; o.resizeMode = .exact; o.isNetworkAccessAllowed = true
+            let i: UIImage? = await withCheckedContinuation { c in images.requestImage(for: a, targetSize: CGSize(width: side, height: side), contentMode: .aspectFit, options: o) { i, _ in c.resume(returning: i) } }
+            guard let i, let d = await Task.detached(operation: { i.jpegData(compressionQuality: 0.8) }).value else { return nil }
+            do { try d.write(to: kept.appending(path: "\(asset)-\(part)"), options: .atomic) } catch { return nil }
+            all += Int64(d.count)
+        }
+        return all
+    }
+    /** Small pictures of what is only on storage, the newest first, so that the wall has them without a connection. Not over a line that costs. */
+    func fill() {
+        guard !filling, let server else { return }
+        filling = true
+        let want = store.onlyThere(limit: 3000), disk = disk, kept = kept
+        Task {
+            defer { filling = false }
+            for id in want {
+                let name = "\(id)-thumbnail"
+                if await Task.detached(operation: { FileManager.default.fileExists(atPath: disk.appending(path: name).path) || FileManager.default.fileExists(atPath: kept.appending(path: name).path) }).value { continue }
+                await still()
+                guard self.server?.org == server.org, var r = try? await server.api.signed(Api.file(server.org, id, "thumbnail")) else { return }
+                r.allowsExpensiveNetworkAccess = false; r.allowsConstrainedNetworkAccess = false
+                guard let (d, res) = try? await server.api.net.send(r, nil) else { return }
+                if res.statusCode == 200 { try? d.write(to: disk.appending(path: name)) } else if res.statusCode == 401 { return }
+            }
+        }
+    }
+    private func still() async { while touched { try? await Task.sleep(for: .milliseconds(80)) } }
 
     // What the phone has
 
@@ -110,11 +153,12 @@ import UIKit
             return asked
         }
         guard let id = p.assetId else { return asked }
-        let part = step <= 420 ? "thumbnail" : "preview", file = disk.appending(path: "\(id)-\(part)"), server = self.server
+        let part = step <= 420 ? "thumbnail" : "preview", file = disk.appending(path: "\(id)-\(part)"), whole = kept.appending(path: "\(id)-\(part)"), server = self.server
         asked.task = Task {
-            var d = try? await Task.detached { try Data(contentsOf: file) }.value
+            var d = await Task.detached { (try? Data(contentsOf: file)) ?? (try? Data(contentsOf: whole)) }.value
             if d == nil, let server {
                 do {
+                    if square { await still(); try Task.checkCancellation() }
                     let path = Api.file(server.org, id, part)
                     var (b, r) = try await server.api.net.send(server.api.signed(path), nil)
                     if r.statusCode == 401 { (b, r) = try await server.api.net.send(server.api.signed(path, refused: "again"), nil) }

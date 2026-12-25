@@ -47,6 +47,19 @@ final class StoreTests: StoreCase {
         XCTAssertEqual(Set(store.wall().map(\.id)), ["ast_1", "ast_2", "b"])
     }
 
+    func testAPhotoThatWasSentBeforeIsFoundAgain() {
+        // 1_700_086_400 is 2023-11-15T22:13:20Z. A clock in India was five and a half hours ahead.
+        store.seen([local("a", 1), local("b", 2), local("c", 3)], all: true)
+        store.keep(assets: [asset(ast("ast_a", "2023-11-15T22:13:20Z", sha1: "s1")), asset(ast("ast_b", "2023-11-17T03:43:20Z", sha1: "s2")), asset(ast("ast_x", "2023-11-17T22:17:11Z"))])
+        XCTAssertEqual(store.wall().count, 6)
+        XCTAssertEqual(store.twins(), ["b", "a"], "c was taken at another moment")
+        XCTAssertEqual(store.onlyThere(limit: 9), ["ast_x", "ast_b", "ast_a"])
+        XCTAssertTrue(store.hashed("a", "s1").there)
+        XCTAssertFalse(store.hashed("b", "other").there)
+        XCTAssertEqual(store.twins(), [], "nothing is read twice")
+        XCTAssertEqual(store.wall().count, 5)
+    }
+
     func testAChangeIsThereAtOnceAndWaits() {
         store.seen([local("a", 1), local("b", 2)], all: true)
         store.favourite(["b"], true)

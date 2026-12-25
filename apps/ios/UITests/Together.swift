@@ -91,6 +91,59 @@ final class Together: Flow {
         app.buttons["Copy link"].tap(); calm(2.5)
         shot("link")
         XCTAssertEqual((ask("/v1/organizations/\(org)/photos/shared-links") as? [Any])?.count, before + 1)
+        app.swipeDown(velocity: .fast); calm(1)
+        if any("done").exists { any("done").tap(); calm(1) }
+
+        // An album for the family, and a word in it.
+        app.tabBars.buttons["Sharing"].tap(); calm(1.5)
+        app.buttons["Share an album"].tap(); calm(1)
+        let name = app.alerts.textFields.firstMatch
+        wait(name); name.typeText("Harbour weekend")
+        app.alerts.buttons["Make"].tap(); calm(3)
+        shot("shared-album")
+        app.staticTexts["Harbour weekend"].firstMatch.tap(); calm(1.5)
+        shot("empty-album")
+        app.buttons["Comments"].tap(); calm(1.5)
+        let say = app.textFields["Say something"].exists ? app.textFields["Say something"] : app.textViews.firstMatch
+        wait(say); say.tap(); say.typeText("Who has the photo of the boat?")
+        app.buttons["Send"].tap(); calm(2.5)
+        XCTAssertTrue(app.staticTexts["Who has the photo of the boat?"].exists)
+        shot("said")
+    }
+
+    /** What test41 sent is in the library, and still on the phone: one photo each, also for an app that has just been installed. Then it leaves the phone. */
+    func test43_free_up_space() {
+        start()
+        signIn()
+        let both = expectation(for: NSPredicate { [self] _, _ in app.staticTexts["146 photos, 4 videos"].exists }, evaluatedWith: nil)
+        app.buttons["settings.close"].tap(); calm(1)
+        wait(for: [both], timeout: 60)
+        shot("one-of-each")
+        app.buttons["account"].tap(); calm(1.2)
+        shot("settings")
+        wait(app.staticTexts["Free up space"].firstMatch, 30)
+        app.staticTexts["Free up space"].firstMatch.tap(); calm(1)
+        shot("free")
+        app.buttons["free.go"].tap()
+        confirm(["Delete"]); calm(4)
+        shot("freed")
+        app.navigationBars.buttons.firstMatch.tap(); calm(0.8)
+        app.buttons["settings.close"].tap(); calm(1.5)
+        shot("wall")
+        XCTAssertTrue(app.staticTexts["146 photos, 4 videos"].exists, "every photo is still there")
+        middle(0.5, 0.45).tap(); wait(app.buttons["viewer.info"]); calm(1.5)
+        app.buttons["viewer.info"].tap(); calm(1)
+        shot("from-storage")
+        middle(0.5, 0.2).tap(); calm(1); app.buttons["viewer.back"].tap(); calm(1)
+        // The first steps of a storage of one's own. No key is typed here.
+        app.buttons["account"].tap(); calm(1.2)
+        app.staticTexts["Storage"].firstMatch.tap(); calm(1.5)
+        app.staticTexts["Add storage"].firstMatch.tap(); calm(1.2)
+        shot("r2-bucket")
+        app.buttons["It is made"].tap(); calm(1)
+        shot("r2-key")
+        app.buttons["It is made"].tap(); calm(1)
+        shot("r2-paste")
     }
 
     /** Flight mode, as far as a simulator has one: the server is not there. What is done waits, and goes when it is back. */
