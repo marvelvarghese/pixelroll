@@ -147,7 +147,22 @@ function video(name) {
 }
 
 /** What is on the screen, as Android tells it to a screen reader. */
-const dump = () => { quiet(() => sh("uiautomator dump /sdcard/ui.xml")); return quiet(() => sh("cat /sdcard/ui.xml")); };
+let refused = "";
+const dump = () => {
+  // Where something on the screen never rests, Android gives none, and the last one would be read again for ever.
+  sh("rm -f /sdcard/ui.xml");
+  const said = quiet(() => sh("uiautomator dump /sdcard/ui.xml 2>&1"));
+  if (!/dumped to/.test(said) && said !== refused) say("no look at the screen:", (refused = said).slice(0, 200));
+  return quiet(() => sh("cat /sdcard/ui.xml 2>/dev/null"));
+};
+/** What keeps the app drawing while nobody touches it. */
+const rests = async () => {
+  const frames = () => Number(/Total frames rendered: (\d+)/.exec(sh(`dumpsys gfxinfo ${APP}`))?.[1] ?? 0);
+  const from = frames();
+  await sleep(3000);
+  const drawn = frames() - from;
+  return `${drawn} frames in 3 seconds of rest`;
+};
 /** What is on the screen. Android's own bars may be too slow after a restart, and it then asks over everything whether to wait. Of this app the same question is a fault, and stays. */
 const screen = () => {
   let now = dump();
@@ -643,6 +658,7 @@ try {
       await see(/^Photo, /);
       await page("album", "Add photos");
       await home();
+      say("on the wall again:", await rests());
       const [ax, ay] = await see(/^Photo, /);
       const before = screen().match(/content-desc="(Photo|Video), /g).length;
       sh(`input swipe ${ax} ${ay} ${ax} ${ay} 1500`);
@@ -755,6 +771,7 @@ try {
   console.error(e);
   // Before anything else is asked of the phone: what it shows.
   console.error("on the screen:", [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => attr(n, "text") || attr(n, "content-desc")).filter(Boolean).join(" | "));
+  console.error(await rests().catch(String));
   await shot("failed").catch(() => {});
   console.error(stands());
   console.error(quiet(() => adb("logcat", "-d", "-t", "200", "AndroidRuntime:E", "WM-WorkerWrapper:*", "*:S")));
