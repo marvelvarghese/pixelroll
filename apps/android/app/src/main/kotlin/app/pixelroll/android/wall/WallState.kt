@@ -133,7 +133,7 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
     // Sizes
 
     /** Two sizes on top of each other. The photo between the fingers has the same place in both. */
-    internal class Blend(val size: Int, val top: Float, val photo: Int)
+    internal class Blend(val size: Int, val top: Float, val photo: Int, val again: Boolean = false)
     internal var blend by mutableStateOf<Blend?>(null)
     internal val zoom = Body(scope, calm, 1f, 0f, 0f).also { it.near[1] = 0.3f; it.near[2] = 0.3f }
 
@@ -196,7 +196,7 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
                 if (q.b != null && q.p >= 1f) {
                     feel(Feel.LEVEL)
                     one = by
-                    blend = Blend(q.to!!, q.topB, i)
+                    blend = Blend(q.to!!, q.topB, i, again = true)
                     zoom[0] = 1f
                 }
             }
@@ -204,7 +204,8 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
                 hand?.let { return it.end() }
                 val m = blend ?: return
                 val q = pose(m)
-                scope.launch { finish(m, q, q.b != null && q.p > 0.28f) }
+                // Past a size that these fingers reached already, only most of the way to the next is meant.
+                scope.launch { finish(m, q, q.b != null && q.p > if (m.again) 0.5f else 0.28f) }
             }
         }
     }

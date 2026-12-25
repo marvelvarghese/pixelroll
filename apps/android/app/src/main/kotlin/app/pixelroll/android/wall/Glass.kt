@@ -59,6 +59,9 @@ class Behind(internal val layer: GraphicsLayer) {
     /** Counts the drawings, so that the glass is drawn again with them. */
     internal var drawn by mutableIntStateOf(0)
     internal var at by mutableStateOf(Offset.Zero)
+    private var count = 0
+    /** Only written while it is drawn: read there too, each drawing would ask for the next, for ever. */
+    internal fun drew() { drawn = ++count }
 }
 
 @Composable
@@ -72,7 +75,7 @@ val LocalBlurs = staticCompositionLocalOf { true }
 fun Modifier.behind(b: Behind): Modifier = onGloballyPositioned { b.at = it.positionInRoot() }.graphicsLayer { }.drawWithContent {
     b.layer.record { this@drawWithContent.drawContent() }
     drawLayer(b.layer)
-    b.drawn++
+    b.drew()
 }
 
 /** @param strong for menus and sheets, whose words must be read over any photo. */

@@ -401,7 +401,11 @@ private fun Handle(s: WallState, y: Years, words: WallWords, top: Dp, bottom: Dp
     val held = animateFloatAsState(if (s.runs) 1f else 0f, spring(0.8f, 500f), label = "held")
     val measure = rememberTextMeasurer(24)
     val style = faces.text(15.sp, 600).copy(color = c.onBrand)
-    Canvas(Modifier.fillMaxSize().semantics { contentDescription = words.years }) {
+    // Told of only where it is and while it is there: as large as the window, it would hide every photo from a screen reader.
+    if (y.shown) with(density) {
+        Box(Modifier.offset { IntOffset((s.window.width - y.wide).roundToInt(), y.y.roundToInt()) }.size(y.wide.toDp(), y.high.toDp()).semantics { contentDescription = words.years })
+    }
+    Canvas(Modifier.fillMaxSize()) {
         val a = into.value
         if (a <= 0.01f) return@Canvas
         val w = mix(34f, 42f, held.value).dp.toPx()
