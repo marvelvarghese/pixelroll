@@ -162,7 +162,15 @@ const screen = () => {
 };
 // In single quotes when there are double ones in it.
 const attr = (node, name) => { const m = new RegExp(` ${name}=(?:"([^"]*)"|'([^']*)')`).exec(node); return m?.[1] ?? m?.[2] ?? ""; };
+/** How high the screen is, as it is now. */
+const height = () => Number(/x(\d+)/.exec(sh("wm size").split("\n").at(-1))[1]);
 const place = (words) => {
+  // Of the photos on the wall the one nearest the middle: over those at the edges lies glass.
+  if (words instanceof RegExp && /^\^(Photo|Live photo|Video), /.test(words.source)) {
+    const mid = height() / 2;
+    return [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => ({ n, b: /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(n) })).filter(({ n, b }) => b && words.test(attr(n, "content-desc") || attr(n, "text")))
+      .map(({ b }) => [(+b[1] + +b[3]) >> 1, (+b[2] + +b[4]) >> 1]).sort((a, b) => Math.abs(a[1] - mid) - Math.abs(b[1] - mid))[0] ?? null;
+  }
   for (const [node] of screen().matchAll(/<node [^>]*>/g)) {
     const said = attr(node, "text") || attr(node, "content-desc");
     const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
@@ -187,8 +195,15 @@ const live = (name, n) => {
 };
 const see = (words) => until(`"${words}" on the screen`, () => place(words), 90, 700);
 const press = async (words) => { const [x, y] = await see(words); sh(`input tap ${x} ${y}`); await sleep(1200); };
-/** Back, until the wall is there and nothing on it. Looked for each time before it is pressed: once too often, and the app is left. */
-const home = () => until("the wall", () => { const now = screen(); if (/content-desc="Settings"/.test(now) && /text="Select"/.test(now)) return true; sh("input keyevent BACK; sleep 1"); }, 90, 700);
+/** Back, until the wall is there and nothing on it. Only where there is something to go back from: once too often, and the app is left. */
+const home = () => until("the wall", () => {
+  const now = screen();
+  const has = (...words) => words.some((w) => now.includes(`content-desc="${w}"`) || now.includes(`text="${w}"`));
+  const over = has("Back", "Close", "Close sheet", "Cancel");
+  if (!over && has("Settings") && has("Select")) return true;
+  if (over || has("Search")) sh("input keyevent BACK; sleep 1");
+  return false;
+}, 90, 700);
 const SHOTS = process.env.SHOTS;
 const shot = async (name) => { await sleep(1500); if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); writeFileSync(join(SHOTS, `${name}.png`), execFileSync(ADB, ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 27 })); } };
 
@@ -600,7 +615,7 @@ try {
       // Two that are side by side and are in the library, and one more. Which those are depends on the time of day.
       const some = () => {
         const all = [...screen().matchAll(/<node [^>]*content-desc="((?:Photo|Live photo|Video), [^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => ({ in: !/Only on this phone/.test(m[1]), y: +m[3], at: `${(+m[2] + +m[4]) >> 1} ${(+m[3] + +m[5]) >> 1}` }));
-        const n = all.findIndex((t, k) => t.in && all[k + 1]?.in && all[k + 1].y === t.y && all.slice(k + 2).some((x) => x.in));
+        const n = all.findIndex((t, k) => t.y > h * 0.15 && t.y < h * 0.7 && t.in && all[k + 1]?.in && all[k + 1].y === t.y && all.slice(k + 2).some((x) => x.in));
         return n < 0 ? null : [all[n].at, all[n + 1].at, all.slice(n + 2).find((x) => x.in).at];
       };
       await see(/^Photo, /);
