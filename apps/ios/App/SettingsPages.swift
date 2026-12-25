@@ -137,7 +137,7 @@ struct FreePage: View {
                 Text(done != nil ? "are free again when Recently deleted is emptied. Full size comes from your storage." : "\(Said.photos(c.freeable)) and videos are safe in your storage and also on this phone. A smaller copy of each stays here.").mona(16).foregroundStyle(Color.soft)
             }
             .padding(.bottom, 24)
-            Button(done != nil ? "Done" : busy ? "Making the smaller copies" : "Free up space") { Task { await free() } }.buttonStyle(Big()).disabled(busy || done != nil || c.freeable == 0).accessibilityIdentifier("free.go")
+            if done == nil { Button(busy ? "Making the smaller copies" : "Free up space") { Task { await free() } }.buttonStyle(Big()).disabled(busy || c.freeable == 0).accessibilityIdentifier("free.go") }
         }
     }
     private func free() async {

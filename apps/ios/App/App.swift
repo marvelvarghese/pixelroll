@@ -1,6 +1,5 @@
 import Engine
 import LocalAuthentication
-import os
 import SwiftUI
 import UIKit
 
@@ -95,17 +94,19 @@ final class Root: UIViewController {
             s.detents = large ? [.large()] : [.medium(), .large()]
             s.prefersGrabberVisible = !large
         }
-        #if DEBUG
-        Logger(subsystem: "app.pixelroll.ios", category: "sheet").error("on \(String(describing: type(of: self.top)), privacy: .public), \(self.presentedViewController == nil ? "nothing there" : "something there", privacy: .public)")
-        #endif
-        top.present(h, animated: true)
+        put(h, animated: true)
+    }
+    /** One that is on its way out is let out first: UIKit would drop the new one without a word. */
+    private func put(_ v: UIViewController, animated: Bool) {
+        let t = top
+        if t.presentedViewController?.isBeingDismissed == true || t.isBeingPresented { DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in self?.put(v, animated: animated) } } else { t.present(v, animated: animated) }
     }
     func full(_ v: some View, animated: Bool = true) {
         let h = UIHostingController(rootView: v)
         h.modalPresentationStyle = .overFullScreen
         h.modalTransitionStyle = .crossDissolve
         h.view.backgroundColor = .clear
-        top.present(h, animated: animated)
+        put(h, animated: animated)
     }
 
     func act(_ a: Viewer.Act, _ p: Photo, _ from: UIView) {
