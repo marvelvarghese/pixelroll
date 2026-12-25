@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -93,7 +94,7 @@ fun Bar(tabs: List<Tab>, here: String, search: String, hint: String, clear: Stri
                 Box(Modifier.fillMaxSize().clip(CircleShape).slides(one, tabs.size, at, !folded) { go(tabs[it].key) }) {
                     Box(Modifier.offset { IntOffset((4.dp + one * lens).roundToPx(), 4.dp.roundToPx()) }.size(one, 54.dp).graphicsLayer { alpha = full }.background(c.lens, CircleShape))
                     // Folded, only the tab one came from is left, and leads back there.
-                    Row(Modifier.padding(4.dp).offset { IntOffset(((one * at + (one - 54.dp) / 2) * -(1 - full)).roundToPx(), 0) }) {
+                    Row(Modifier.padding(4.dp).wrapContentWidth(Alignment.Start, unbounded = true).offset { IntOffset(((one * at + (one - 54.dp) / 2) * -(1 - full)).roundToPx(), 0) }) {
                         for ((i, t) in tabs.withIndex()) {
                             val on = i == at
                             Column(

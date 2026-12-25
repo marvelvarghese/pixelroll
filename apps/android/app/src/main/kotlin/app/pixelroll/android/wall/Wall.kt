@@ -255,7 +255,7 @@ private fun Rect.about(k: Float) = Rect(center.x - width / 2 * k, center.y - hei
 private fun DrawScope.tile(s: WallState, shot: Shot, r: Rect, columns: Int, pictures: Pictures, pen: Pen, alpha: Float, step: Float, k: Float) {
     val image = pictures.get(shot, (r.width / k).roundToInt())
     // Six hundred of them are on the window at the smallest size: what would be under a picture is not drawn.
-    if (image == null || step > 0.001f || alpha < 1f) drawRect(pen.ink.pressed, Offset(r.left.roundToInt().toFloat(), r.top.roundToInt().toFloat()), Size(r.right.roundToInt().toFloat() - r.left.roundToInt(), r.bottom.roundToInt().toFloat() - r.top.roundToInt()), alpha)
+    if (image == null || step > 0.001f) drawRect(pen.ink.pressed, Offset(r.left.roundToInt().toFloat(), r.top.roundToInt().toFloat()), Size(r.right.roundToInt().toFloat() - r.left.roundToInt(), r.bottom.roundToInt().toFloat() - r.top.roundToInt()), alpha)
     val inner = if (step > 0.001f) r.about(1 - 0.16f * step) else r
     if (image != null) {
         if (step > 0.001f) {

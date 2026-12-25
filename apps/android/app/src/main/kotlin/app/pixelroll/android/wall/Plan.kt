@@ -117,7 +117,7 @@ class Plan(val columns: Int, val shots: List<Shot>, private val x: FloatArray, p
 fun ordered(shots: List<Shot>, taste: Taste): List<Shot> = if (taste.newestLast) shots.reversed() else shots
 fun numbered(all: List<Shot>): Map<String, Int> = HashMap<String, Int>(all.size * 2).also { m -> all.forEachIndexed { i, s -> m[s.key] = i } }
 
-/** @param all in the order of the wall. */
+/** @param all in the order of the wall. The smallest photos go on under the bar, to the very edge: seen from that far there is no last row to press. */
 fun plan(all: List<Shot>, columns: Int, taste: Taste, room: Room, numbers: Map<String, Int> = numbered(all)): Plan {
     val n = all.size
     val x = FloatArray(n)
@@ -189,7 +189,7 @@ fun plan(all: List<Shot>, columns: Int, taste: Taste, room: Room, numbers: Map<S
         }
         line += rows * (cell + gap) + if (taste.sections) room.head * 0.13f else 0f
     }
-    return Plan(columns, all, x, y, w, h, sections, line, line + room.foot + room.bottom, cell, gap, columns > 1 && !taste.sections, numbers)
+    return Plan(columns, all, x, y, w, h, sections, line, if (columns > 6) line else line + room.foot + room.bottom, cell, gap, columns > 1 && !taste.sections, numbers)
 }
 
 /** The sizes of the wall, the largest photos first. */

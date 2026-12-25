@@ -63,6 +63,7 @@ class PlanTest {
         // 216 pixels a row at five across, 120 at nine, 72 at fifteen.
         fun far(n: Int) = Plans(many(n), Taste(), room).furthest(2400f)
         assertEquals(listOf(1, 1, 2, 2, 3, 3, 4), listOf(1, 50, 60, 180, 190, 495, 510).map(::far))
+        Plans(many(510), Taste(), room).let { assertEquals("small ones go on to the edge", it[4].end, it[4].height, 0f); assertEquals(it[2].end + 420f, it[2].height, 0.01f) }
         for (n in listOf(60, 190, 510)) Plans(many(n), Taste(), room).let { assertTrue(it[it.furthest(2400f)].end > 2400f) }
     }
 
