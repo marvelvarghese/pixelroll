@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
@@ -78,7 +79,7 @@ fun Bar(tabs: List<Tab>, here: String, search: String, hint: String, clear: Stri
                         for ((i, t) in tabs.withIndex()) {
                             val on = i == at
                             Column(
-                                Modifier.requiredWide(one).height(54.dp).graphicsLayer { alpha = if (on) 1f else full.coerceIn(0f, 1f) }.press(role = Role.Tab, on = on || !searching) { go(t.key) }.semantics(true) { selected = on && !searching },
+                                Modifier.requiredWide(one).height(54.dp).graphicsLayer { alpha = if (on) 1f else full.coerceIn(0f, 1f) }.press(role = Role.Tab, on = on || !searching) { go(t.key) }.then(if (searching && !on) Modifier.clearAndSetSemantics { } else Modifier.semantics(true) { selected = on && !searching; if (searching) contentDescription = t.words }),
                                 Arrangement.Center, Alignment.CenterHorizontally,
                             ) {
                                 Mark(t.mark, size = 25.dp, tint = if (on) c.brand else c.words)

@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -119,7 +120,7 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
     Box(Modifier.fillMaxSize().background(ink.page)) {
         Box(Modifier.fillMaxSize().behind(all)) {
             val behind = rememberBehind()
-            Box(Modifier.fillMaxSize().under(open.firstOrNull()?.let(states::get))) {
+            Box(Modifier.fillMaxSize().unread(open.isNotEmpty()).under(open.firstOrNull()?.let(states::get))) {
                 Box(Modifier.fillMaxSize().behind(behind)) {
                     keep.SaveableStateProvider(tab) {
                         when (tab) {
@@ -144,7 +145,7 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
             for ((i, page) in open.withIndex()) key(page) {
                 states[page]?.let { p ->
                     LaunchedEffect(p) { p.open() }
-                    Box(Modifier.fillMaxSize().under(open.getOrNull(i + 1)?.let(states::get))) {
+                    Box(Modifier.fillMaxSize().unread(i < open.lastIndex).under(open.getOrNull(i + 1)?.let(states::get))) {
                         Grown(p) { Box(Modifier.fillMaxSize().background(ink.page)) { keep.SaveableStateProvider(page) { One(shell, page, ::go, ::back, ::begun) } } }
                     }
                 }
@@ -164,6 +165,9 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
     }
     BackHandler(shell.menu != null) { shell.menu = null }
 }
+
+/** What lies under a page is not there for a screen reader. */
+private fun Modifier.unread(covered: Boolean) = if (covered) clearAndSetSemantics { } else this
 
 /** What nobody can use without an account. */
 private val NEEDS = setOf("backup", "free", "storage", "r2", "account", "out")

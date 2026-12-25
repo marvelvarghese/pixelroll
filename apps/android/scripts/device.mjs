@@ -170,6 +170,12 @@ const place = (words) => {
   }
   return null;
 };
+/** A short one, that plays. */
+const clip = (name) => {
+  const file = join(work, name);
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=480x270:d=30:r=15", "-f", "lavfi", "-i", "sine=d=30", "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", file]);
+  return file;
+};
 /** The same as phones take it now: a film behind the picture, in one file that says so. Longer than theirs, so that a slow one is seen playing. */
 const live = (name, n) => {
   const file = picture(name, n);
@@ -181,6 +187,8 @@ const live = (name, n) => {
 };
 const see = (words) => until(`"${words}" on the screen`, () => place(words), 90, 700);
 const press = async (words) => { const [x, y] = await see(words); sh(`input tap ${x} ${y}`); await sleep(1200); };
+/** Back, until the wall is there and nothing on it. Looked for each time before it is pressed: once too often, and the app is left. */
+const home = () => until("the wall", () => { const now = screen(); if (/content-desc="Settings"/.test(now) && /text="Select"/.test(now)) return true; sh("input keyevent BACK; sleep 1"); }, 90, 700);
 const SHOTS = process.env.SHOTS;
 const shot = async (name) => { await sleep(1500); if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); writeFileSync(join(SHOTS, `${name}.png`), execFileSync(ADB, ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 27 })); } };
 
@@ -415,6 +423,8 @@ try {
     sh(`run-as ${APP} kill -9 $(pidof ${APP})`);
     await until("the question gone, whose app has died", () => sh("dumpsys activity activities").includes("MainActivity") && !questions().includes(left), 120);
     stays("after the app died");
+    // It comes back with the page that was open.
+    await home();
     await press("Settings"); await press("Backup"); await enter(); await go();
     await until("Android's question", () => place(/^Allow$/i), 120);
     const [from, [first]] = [Date.now(), questions()];
@@ -490,8 +500,25 @@ try {
       for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION"]) quiet(() => sh(`pm revoke ${APP} android.permission.${p}`));
       const page = async (name, words) => { await see(words); await shot(`${name}-${night === "yes" ? "dark" : "light"}`); out.pages.push(name); };
       put(live(`first-${night}.jpg`, night === "no" ? 21 : 22), `first-${night}.jpg`);
-      // A new person: another server, an email, a code.
+      put(clip(`clip-${night}.mp4`), `clip-${night}.mp4`);
+      // The phone's own photos first, without an account.
       sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
+      await page("first", "See my photos");
+      for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION"]) sh(`pm grant ${APP} android.permission.${p}`);
+      await press("See my photos");
+      await page("phone", /^Video, /);
+      // A video plays by itself, stops, and goes on.
+      await press(/^Video, /);
+      await page("video", "Pause");
+      await press("Pause");
+      await see("Play");
+      await press("Sound on");
+      await see("Sound off");
+      await press("Back");
+      // Then a new person: another server, an email, a code.
+      await press("Settings");
+      await page("settings-alone", "For backup, albums and sharing");
+      await press("Sign in");
       await page("welcome", "Continue with email");
       await press("Use another server");
       // The keyboard stays open: the button that is pressed next has to be above it.
@@ -520,9 +547,6 @@ try {
       await press("Send code");
       await typed("Code", "123456");
       await press("Sign in");
-      await page("agree", "Agree");
-      for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION"]) sh(`pm grant ${APP} android.permission.${p}`);
-      await press("Agree");
       await page("folders", "Start");
       // Through this page and not past it: a switch shows what was chosen, Start starts, and a photo arrives.
       await until("the camera's folder on", () => switched("Camera") === true, 60);
@@ -571,9 +595,7 @@ try {
       await page("time", "Done");
       await press("Done");
       await see(/^Kathmandu, /);
-      // The clock may still be on its way out, and take the first one.
-      await until("the sheet gone", () => { if (!place("Close sheet") && place("Back")) return true; sh("input keyevent BACK; sleep 2"); }, 60);
-      await press("Back");
+      await home();
       // Two picked by a held finger that is drawn on, a third with a tap; into a new album, and out of the wall and back.
       // Two that are side by side and are in the library, and one more. Which those are depends on the time of day.
       const some = () => {
@@ -602,12 +624,12 @@ try {
       await press("Nepal");
       await see(/^Photo, /);
       await page("album", "Add photos");
-      await press("Back");
-      await press("Photos");
+      await home();
       const [ax, ay] = await see(/^Photo, /);
       const before = screen().match(/content-desc="(Photo|Video), /g).length;
       sh(`input swipe ${ax} ${ay} ${ax} ${ay} 1500`);
       await see("1 selected");
+      await press("More");
       await press("Archive");
       await press("Undo");
       await until("the photo back on the wall", () => (screen().match(/content-desc="(Photo|Video), /g) ?? []).length >= before, 60);
@@ -629,7 +651,12 @@ try {
       await press("More");
       await press("Take apart");
       await until("no stack", () => !place(/in this stack/), 60);
-      await press("Back");
+      await home();
+      // How the wall looks.
+      await press("View");
+      await page("view", "Sections by date");
+      await press("Sections by date");
+      await shot(`sections-${night === "yes" ? "dark" : "light"}`);
       await press("Albums");
       await press("Trash");
       await page("trash", "Trash");
@@ -650,10 +677,8 @@ try {
       await press("When");
       await see(String(new Date().getFullYear()));
       await shot(`when-${night === "yes" ? "dark" : "light"}`);
-      sh("input keyevent BACK");
-      // By way of the albums: "Photos" is a filter here as well.
-      await press("Albums");
-      await press("Photos");
+      sh("input keyevent BACK; sleep 2");
+      await home();
       await press("Settings");
       await page("settings", "Backup");
       await press("Asha Menon");
@@ -677,9 +702,10 @@ try {
       await press("Done");
       await see("Paste what it shows");
       out.pages.push("paste");
-      await press("Back"); await press("Back"); await press("Back"); await press("Back");
+      await home();
+      await press("Settings");
       await press("Sign out");
-      await see("Continue with email");
+      await see("For backup, albums and sharing");
     }
     sh("cmd uimode night no; wm size reset; wm density reset");
     say("pages:", out.pages.join(", "));
