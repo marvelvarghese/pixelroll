@@ -1,0 +1,183 @@
+import XCTest
+@testable import Engine
+
+func ast(_ id: String, _ taken: String = "2026-12-23T10:00:00Z", sha1: String? = nil, fav: Bool = false, vis: String = "timeline", trashed: Bool = false, safe: Bool = true, name: String = "IMG_7.jpg") -> String {
+    """
+    {"id":"\(id)","libraryId":"lib_1","ownerId":"usr_1","kind":"image","mime":"image/jpeg","sizeBytes":5,\(sha1.map { "\"checksum\":\"\($0)\"," } ?? "")"originalName":"\(name)","takenAt":"\(taken)","width":40,"height":30,"favourite":\(fav),"visibility":"\(vis)","trashedAt":\(trashed ? "\"2026-12-24T00:00:00Z\"" : "null"),"replicaState":"ok","copies":{"verified":\(safe ? 2 : 1),"wanted":2},"thumbnail":"ready","something":"new"}
+    """
+}
+func asset(_ s: String) -> Asset { try! JSONDecoder().decode(Asset.self, from: Data(s.utf8)) }
+
+class StoreCase: XCTestCase {
+    var file: String!
+    var store: Store!
+    override func setUpWithError() throws {
+        file = NSTemporaryDirectory() + "store-\(UUID().uuidString)"
+        store = try Store(file)
+    }
+    override func tearDown() { store = nil; for s in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: file + s) } }
+
+    func local(_ id: String, _ day: Int, fav: Bool = false, video: Bool = false, at: (Double, Double)? = nil, kind: String = "") -> Local {
+        Local(id: id, video: video, live: false, taken: Date(timeIntervalSince1970: 1_700_000_000 + Double(day) * 86_400), duration: video ? 12 : 0, width: 4000, height: 3000, favourite: fav, modified: 1, lat: at?.0, lon: at?.1, kind: kind)
+    }
+}
+
+final class StoreTests: StoreCase {
+    func testTheWallIsInOrderAndFollowsThePhone() {
+        XCTAssertEqual(store.seen([local("b", 2), local("a", 1), local("c", 3)], all: true), 3)
+        XCTAssertEqual(store.wall().map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(store.seen([local("b", 2), local("a", 1), local("c", 3)], all: true), 0, "nothing new")
+        XCTAssertEqual(store.seen([local("c", 3, fav: true)], all: true), 3)
+        XCTAssertEqual(store.wall().map(\.id), ["c"])
+        XCTAssertTrue(store.wall()[0].favourite)
+    }
+
+    func testAPhotoInBothPlacesIsOnePhoto() {
+        store.seen([local("a", 1), local("b", 2)], all: true)
+        XCTAssertFalse(store.hashed("a", "s1").there)
+        store.sent("a", asset(ast("ast_1", sha1: "s1")), sha1: "s1")
+        store.keep(assets: [asset(ast("ast_2", "2020-01-01T00:00:00Z"))])
+        let w = store.wall()
+        XCTAssertEqual(w.map(\.id), ["ast_2", "a", "b"])
+        XCTAssertEqual(w[1].assetId, "ast_1"); XCTAssertTrue(w[1].safe); XCTAssertNil(w[0].localId)
+        let c = store.counts()
+        XCTAssertEqual(c.photos, 3); XCTAssertEqual(c.safe, 2); XCTAssertEqual(c.onlyHere, 1)
+        // The file leaves the phone: the photo stays, from the library.
+        store.seen([local("b", 2)], all: true)
+        XCTAssertEqual(Set(store.wall().map(\.id)), ["ast_1", "ast_2", "b"])
+    }
+
+    func testAPhotoThatWasSentBeforeIsFoundAgain() {
+        // 1_700_086_400 is 2023-11-15T22:13:20Z. A clock in India was five and a half hours ahead.
+        store.seen([local("a", 1), local("b", 2), local("c", 3)], all: true)
+        store.keep(assets: [asset(ast("ast_a", "2023-11-15T22:13:20Z", sha1: "s1")), asset(ast("ast_b", "2023-11-17T03:43:20Z", sha1: "s2")), asset(ast("ast_x", "2023-11-17T22:17:11Z"))])
+        XCTAssertEqual(store.wall().count, 6)
+        XCTAssertEqual(store.twins(), ["b", "a"], "c was taken at another moment")
+        store.read("c", name: nil, camera: nil, lens: nil, size: 5)
+        XCTAssertEqual(store.twins(), ["c", "b", "a"], "but it is just as large")
+        XCTAssertFalse(store.hashed("c", "s3").there)
+        XCTAssertEqual(store.onlyThere(limit: 9), ["ast_x", "ast_b", "ast_a"])
+        XCTAssertTrue(store.hashed("a", "s1").there)
+        XCTAssertFalse(store.hashed("b", "other").there)
+        XCTAssertEqual(store.twins(), [], "nothing is read twice")
+        XCTAssertEqual(store.wall().count, 5)
+    }
+
+    func testAChangeIsThereAtOnceAndWaits() {
+        store.seen([local("a", 1), local("b", 2)], all: true)
+        store.favourite(["b"], true)
+        XCTAssertTrue(store.wall()[1].favourite)
+        XCTAssertTrue(store.waiting().isEmpty, "the library does not know b yet")
+        store.sent("b", asset(ast("ast_b")), sha1: nil)
+        XCTAssertEqual(store.waiting().map(\.what), [.favourite], "it is told once b is there")
+        store.favourite(["b"], false)
+        XCTAssertEqual(store.waiting().map(\.value), ["0"], "of two changes the later counts")
+        store.show(["b"], .archive)
+        XCTAssertEqual(store.wall().map(\.id), ["a"]); XCTAssertEqual(store.wall(.archive).map(\.id), ["b"])
+    }
+
+    func testUndoBeforeAnybodyHeardOfItIsNothing() {
+        store.keep(assets: [asset(ast("ast_1")), asset(ast("ast_2"))])
+        store.trash(["ast_1", "ast_2"])
+        XCTAssertTrue(store.wall().isEmpty)
+        store.restore(["ast_1"])
+        XCTAssertEqual(store.wall().map(\.id), ["ast_1"])
+        XCTAssertEqual(store.waiting().map(\.ids), [["ast_2"]])
+        store.trying(store.waiting()[0].n)
+        store.restore(["ast_2"])
+        XCTAssertEqual(store.waiting().map(\.what), [.trash, .restore], "it may have arrived, so both are told")
+    }
+
+    func testTheServerDoesNotUndoWhatItHasNotHeardOf() {
+        store.keep(assets: [asset(ast("ast_1"))])
+        store.favourite(["ast_1"], true)
+        store.keep(assets: [asset(ast("ast_1", fav: false))])
+        XCTAssertTrue(store.wall()[0].favourite)
+    }
+
+    func testDeletedInTheLibraryIsNotSentAgain() {
+        store.seen([local("a", 1)], all: true)
+        _ = store.hashed("a", "s1")
+        store.sent("a", asset(ast("ast_1", sha1: "s1")), sha1: "s1")
+        store.drop("ast_1")
+        XCTAssertEqual(store.wall().map(\.id), ["a"], "it is still on the phone")
+        XCTAssertTrue(store.due().isEmpty)
+        store.seen([local("again", 1)], all: true)
+        XCTAssertEqual(store.due().map(\.id), ["again"])
+        XCTAssertTrue(store.hashed("again", "s1").removed)
+        XCTAssertTrue(store.due().isEmpty)
+    }
+
+    func testSearch() {
+        store.seen([local("a", 1, at: (48.8566, 2.3522)), local("b", 40, video: true), local("c", 80, fav: true, at: (10.52, 76.21), kind: "screenshot")], all: true)
+        store.read("a", name: "IMG_2041.HEIC", camera: "Fujifilm X100V", lens: nil, size: 5)
+        store.describe("c", "Grandma's garden, é")
+        store.albums(.phone, [(AlbumRow(id: "al", title: "Harbour weekend", source: .phone, count: 1, cover: nil), ["b"])])
+        func ids(_ s: String) -> [String] { store.find(s).map(\.id) }
+        XCTAssertEqual(ids("paris"), ["a"]); XCTAssertEqual(ids("Par fran"), ["a"]); XCTAssertEqual(ids("thrissur"), ["c"])
+        XCTAssertEqual(ids("fuji"), ["a"]); XCTAssertEqual(ids("2041"), ["a"]); XCTAssertEqual(ids("video"), ["b"])
+        XCTAssertEqual(ids("favourites"), ["c"]); XCTAssertEqual(ids("garden E"), ["c"]); XCTAssertEqual(ids("harbour"), ["b"])
+        XCTAssertEqual(ids("screenshots").count, 0); XCTAssertEqual(ids("screenshot"), ["c"])
+        XCTAssertEqual(ids("2023"), ["b", "a"], "the newest first"); XCTAssertEqual(ids("november 2023"), ["a"])
+        XCTAssertEqual(ids("\" OR 1=1 --"), []); XCTAssertEqual(ids("  "), [])
+        XCTAssertEqual(Set(store.places().map(\.name)), ["Paris", "Thrissur"]); XCTAssertEqual(store.cameras().map(\.name), ["Fujifilm X100V"])
+        store.show(["a"], .locked)
+        XCTAssertEqual(ids("paris"), [], "a locked photo is not found")
+    }
+
+    func testAlbumsKeepTheirPhotos() {
+        store.seen([local("a", 1), local("b", 2)], all: true)
+        store.keep(assets: [asset(ast("ast_1"))])
+        store.albums(.phone, [(AlbumRow(id: "x", title: "X", source: .phone, count: 2, cover: "b"), ["a", "b"])])
+        store.albums(.library, [(AlbumRow(id: "y", title: "Y", source: .library, count: 1, cover: nil, shared: true, role: "owner"), ["ast_1"])])
+        XCTAssertEqual(store.photos(album: "x").map(\.id), ["a", "b"]); XCTAssertEqual(store.photos(album: "y").map(\.id), ["ast_1"])
+        store.albums(.phone, [])
+        XCTAssertEqual(store.albums().map(\.id), ["y"])
+        XCTAssertEqual(store.details("ast_1")?.albums, ["Y"])
+    }
+
+    func testOnThisDay() {
+        var c = Calendar.current
+        c.timeZone = .current
+        let today = Day(2026, 12, 24)
+        store.seen((2020 ... 2026).map { y in var l = local("y\(y)", 0); l.taken = c.date(from: DateComponents(year: y, month: 12, day: y == 2022 ? 23 : 24, hour: 9))!; return l }, all: true)
+        XCTAssertEqual(store.onThisDay(today).map(\.year), [2025, 2024, 2023, 2021, 2020])
+    }
+
+    func testAnotherPersonsLibraryIsNotKept() {
+        store.belong(to: "me")
+        store.seen([local("a", 1)], all: true)
+        store.sent("a", asset(ast("ast_1")), sha1: nil)
+        store.favourite(["a"], true)
+        store.belong(to: "me"); XCTAssertEqual(store.waiting().count, 1)
+        store.belong(to: nil)
+        XCTAssertTrue(store.waiting().isEmpty); XCTAssertNil(store.wall()[0].assetId); XCTAssertTrue(store.wall()[0].favourite, "the phone's own stays")
+    }
+
+    func testAWallOfTwentyThousandIsReadInTime() {
+        store.seen((0 ..< 20_000).map { local("p\($0)", $0 / 10) }, all: true)
+        measure { XCTAssertEqual(store.wall().count, 20_000) }
+    }
+    func testFindingAmongTwentyThousandIsInTime() {
+        store.seen((0 ..< 20_000).map { local("p\($0)", $0 / 10) }, all: true)
+        measure { XCTAssertGreaterThan(store.find("december 2024").count, 100) }
+    }
+
+    func testTownsWithoutAskingAnyone() {
+        XCTAssertEqual(Places.shared.nearest(27.7, 85.32)?.city, "Kathmandu"); XCTAssertEqual(Places.shared.nearest(27.7, 85.32)?.countryName, "Nepal")
+        XCTAssertNil(Places.shared.nearest(-40, -120), "the sea"); XCTAssertNil(Places.shared.nearest(0, 0), "a camera that knew no place"); XCTAssertNil(Places.shared.nearest(200, 0))
+        XCTAssertEqual(Places.shared.nearest(-18.14, 178.44)?.country, "FJ")
+    }
+    func testPastedKeys() {
+        let acc = String(repeating: "a1", count: 16), key = String(repeating: "b2", count: 16), secret = String(repeating: "c3", count: 32)
+        var k = R2Keys()
+        k.take("Access Key ID\n\(key)\nSecret Access Key\n\(secret.uppercased())\nhttps://\(acc).eu.r2.cloudflarestorage.com/bucket")
+        XCTAssertTrue(k.complete); XCTAssertEqual(k.endpoint, "https://\(acc).eu.r2.cloudflarestorage.com")
+        XCTAssertEqual(k.credentials(bucket: "b")?["secretAccessKey"], secret); XCTAssertFalse("\(k)".contains(key))
+        var one = R2Keys()
+        one.take(secret); XCTAssertFalse(one.complete); one.take(key); one.take("\(acc).r2.cloudflarestorage.com")
+        XCTAssertTrue(one.complete); XCTAssertNil(one.jurisdiction)
+        one.take("nothing of use"); XCTAssertTrue(one.complete)
+        XCTAssertTrue(R2Keys.bucketName("my-photos-2k")); XCTAssertFalse(R2Keys.bucketName("My photos")); XCTAssertFalse(R2Keys.bucketName("-a-"))
+    }
+}

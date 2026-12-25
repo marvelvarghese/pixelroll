@@ -1,0 +1,54 @@
+name: iOS
+
+# PXI: the iPhone app, apps/ios. It tests the engine, builds the app and tries it
+# on a simulator. It signs nothing, deploys nothing and publishes nothing, and no
+# other workflow waits for it: ci.yml's lanes know the component only as sources.
+on:
+  pull_request:
+    paths:
+      - "apps/ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Two machines, so that nobody waits an hour for what takes half of one. The
+  # first has what a photos app is first of all.
+  app:
+    name: iOS (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: engine, build and the wall
+            tests: Photos Many
+          - part: the other pages
+            tests: Rest First Looks Dark Still Measures Together
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: What needs no phone
+        if: contains(matrix.tests, 'Photos')
+        run: apps/ios/scripts/engine.sh
+      - name: Build it for a phone, unsigned (scripts/phone.sh)
+        if: contains(matrix.tests, 'Photos')
+        run: apps/ios/scripts/phone.sh check
+      - name: Build it and try it (scripts/simulator.sh)
+        run: apps/ios/scripts/simulator.sh "$RUNNER_TEMP/shots" ${{ matrix.tests }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,483 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		50000000000000000000000C /* embed file */ = {
+			isa = PBXBuildFile;
+			fileRef = 500000000000000000000002 /* product PixelRollUploads */;
+			settings = {
+				ATTRIBUTES = (
+					RemoveHeadersOnCopy,
+				);
+			};
+		};
+		500000000000000000000016 /* link engine PixelRoll */ = {
+			isa = PBXBuildFile;
+			productRef = 50000000000000000000000A /* engine PixelRoll */;
+		};
+		50000000000000000000001F /* link engine PixelRollUploads */ = {
+			isa = PBXBuildFile;
+			productRef = 50000000000000000000000B /* engine PixelRollUploads */;
+		};
+		50000000000000000000000F /* proxy PixelRoll */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 50000000000000000000000D /* project */;
+			proxyType = 1;
+			remoteGlobalIDString = 50000000000000000000000E /* target PixelRollUploads */;
+			remoteInfo = PixelRollUploads;
+		};
+		500000000000000000000011 /* proxy PixelRollUITests */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 50000000000000000000000D /* project */;
+			proxyType = 1;
+			remoteGlobalIDString = 500000000000000000000010 /* target PixelRoll */;
+			remoteInfo = PixelRoll;
+		};
+		50000000000000000000001B /* embed */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(EXTENSIONS_FOLDER_PATH)";
+			dstSubfolderSpec = 16;
+			files = (
+				50000000000000000000000C /* embed file */,
+			);
+			name = "Embed ExtensionKit Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		500000000000000000000001 /* product PixelRoll */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = PixelRoll.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		500000000000000000000003 /* product PixelRollUITests */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = PixelRollUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		500000000000000000000002 /* product PixelRollUploads */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.extensionkit-extension";
+			includeInIndex = 0;
+			path = PixelRollUploads.appex;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		500000000000000000000004 /* dir App */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = App;
+			sourceTree = "<group>";
+		};
+		500000000000000000000008 /* dir Config */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Config;
+			sourceTree = "<group>";
+		};
+		500000000000000000000005 /* dir Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		500000000000000000000007 /* dir UITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		500000000000000000000006 /* dir Uploads */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Uploads;
+			sourceTree = "<group>";
+		};
+		500000000000000000000019 /* frameworks PixelRoll */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				500000000000000000000016 /* link engine PixelRoll */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		500000000000000000000028 /* frameworks PixelRollUITests */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		500000000000000000000022 /* frameworks PixelRollUploads */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				50000000000000000000001F /* link engine PixelRollUploads */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		50000000000000000000002D /* main */ = {
+			isa = PBXGroup;
+			children = (
+				500000000000000000000004 /* dir App */,
+				500000000000000000000005 /* dir Shared */,
+				500000000000000000000006 /* dir Uploads */,
+				500000000000000000000007 /* dir UITests */,
+				500000000000000000000008 /* dir Config */,
+				500000000000000000000009 /* products */,
+			);
+			sourceTree = "<group>";
+		};
+		500000000000000000000009 /* products */ = {
+			isa = PBXGroup;
+			children = (
+				500000000000000000000001 /* product PixelRoll */,
+				500000000000000000000002 /* product PixelRollUploads */,
+				500000000000000000000003 /* product PixelRollUITests */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		500000000000000000000010 /* target PixelRoll */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 500000000000000000000017 /* configs PixelRoll */;
+			buildPhases = (
+				500000000000000000000018 /* sources PixelRoll */,
+				500000000000000000000019 /* frameworks PixelRoll */,
+				50000000000000000000001A /* resources PixelRoll */,
+				50000000000000000000001B /* embed */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				50000000000000000000001C /* needs PixelRoll */,
+			);
+			fileSystemSynchronizedGroups = (
+				500000000000000000000004 /* dir App */,
+				500000000000000000000005 /* dir Shared */,
+			);
+			name = PixelRoll;
+			productName = PixelRoll;
+			productReference = 500000000000000000000001 /* product PixelRoll */;
+			productType = "com.apple.product-type.application";
+			packageProductDependencies = (
+				50000000000000000000000A /* engine PixelRoll */,
+			);
+		};
+		50000000000000000000002B /* target PixelRollUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 500000000000000000000026 /* configs PixelRollUITests */;
+			buildPhases = (
+				500000000000000000000027 /* sources PixelRollUITests */,
+				500000000000000000000028 /* frameworks PixelRollUITests */,
+				500000000000000000000029 /* resources PixelRollUITests */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				50000000000000000000002A /* needs PixelRollUITests */,
+			);
+			fileSystemSynchronizedGroups = (
+				500000000000000000000007 /* dir UITests */,
+			);
+			name = PixelRollUITests;
+			productName = PixelRollUITests;
+			productReference = 500000000000000000000003 /* product PixelRollUITests */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		50000000000000000000000E /* target PixelRollUploads */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 500000000000000000000020 /* configs PixelRollUploads */;
+			buildPhases = (
+				500000000000000000000021 /* sources PixelRollUploads */,
+				500000000000000000000022 /* frameworks PixelRollUploads */,
+				500000000000000000000023 /* resources PixelRollUploads */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				500000000000000000000005 /* dir Shared */,
+				500000000000000000000006 /* dir Uploads */,
+			);
+			name = PixelRollUploads;
+			productName = PixelRollUploads;
+			productReference = 500000000000000000000002 /* product PixelRollUploads */;
+			productType = "com.apple.product-type.extensionkit-extension";
+			packageProductDependencies = (
+				50000000000000000000000B /* engine PixelRollUploads */,
+			);
+		};
+		50000000000000000000000D /* project */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					50000000000000000000002B = {
+						TestTargetID = 500000000000000000000010 /* target PixelRoll */;
+					};
+				};
+			};
+			buildConfigurationList = 50000000000000000000002C /* configs project */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 50000000000000000000002D /* main */;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				50000000000000000000002E /* engine package */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 500000000000000000000009 /* products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				500000000000000000000010 /* target PixelRoll */,
+				50000000000000000000000E /* target PixelRollUploads */,
+				50000000000000000000002B /* target PixelRollUITests */,
+			);
+		};
+		50000000000000000000001A /* resources PixelRoll */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		500000000000000000000029 /* resources PixelRollUITests */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		500000000000000000000023 /* resources PixelRollUploads */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		500000000000000000000018 /* sources PixelRoll */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		500000000000000000000027 /* sources PixelRollUITests */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		500000000000000000000021 /* sources PixelRollUploads */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		50000000000000000000001C /* needs PixelRoll */ = {
+			isa = PBXTargetDependency;
+			target = 50000000000000000000000E /* target PixelRollUploads */;
+			targetProxy = 50000000000000000000000F /* proxy PixelRoll */;
+		};
+		50000000000000000000002A /* needs PixelRollUITests */ = {
+			isa = PBXTargetDependency;
+			target = 500000000000000000000010 /* target PixelRoll */;
+			targetProxy = 500000000000000000000011 /* proxy PixelRollUITests */;
+		};
+		500000000000000000000014 /* debug PixelRoll */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = app.pixelroll.ios;
+				INFOPLIST_FILE = "Config/App-Info.plist";
+				CODE_SIGN_ENTITLEMENTS = Config/PixelRoll.entitlements;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+			};
+			name = Debug;
+		};
+		500000000000000000000024 /* debug PixelRollUITests */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = app.pixelroll.ios.uitests;
+				GENERATE_INFOPLIST_FILE = YES;
+				TEST_TARGET_NAME = PixelRoll;
+			};
+			name = Debug;
+		};
+		50000000000000000000001D /* debug PixelRollUploads */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = app.pixelroll.ios.uploads;
+				INFOPLIST_FILE = "Config/Uploads-Info.plist";
+				CODE_SIGN_ENTITLEMENTS = Config/PixelRoll.entitlements;
+				SKIP_INSTALL = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+			};
+			name = Debug;
+		};
+		500000000000000000000012 /* debug project */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
+				MARKETING_VERSION = 0.1.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				PIXELROLL_SERVER = "https://pixelroll-api-edge-stage.cookpool.workers.dev";
+				PIXELROLL_WEB = "https://pixelroll-web-console-next-stage.cookpool.workers.dev";
+			};
+			name = Debug;
+		};
+		500000000000000000000015 /* release PixelRoll */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = app.pixelroll.ios;
+				INFOPLIST_FILE = "Config/App-Info.plist";
+				CODE_SIGN_ENTITLEMENTS = Config/PixelRoll.entitlements;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+			};
+			name = Release;
+		};
+		500000000000000000000025 /* release PixelRollUITests */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = app.pixelroll.ios.uitests;
+				GENERATE_INFOPLIST_FILE = YES;
+				TEST_TARGET_NAME = PixelRoll;
+			};
+			name = Release;
+		};
+		50000000000000000000001E /* release PixelRollUploads */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = app.pixelroll.ios.uploads;
+				INFOPLIST_FILE = "Config/Uploads-Info.plist";
+				CODE_SIGN_ENTITLEMENTS = Config/PixelRoll.entitlements;
+				SKIP_INSTALL = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+			};
+			name = Release;
+		};
+		500000000000000000000013 /* release project */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
+				MARKETING_VERSION = 0.1.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+				PIXELROLL_SERVER = "";
+				PIXELROLL_WEB = "";
+			};
+			name = Release;
+		};
+		500000000000000000000017 /* configs PixelRoll */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				500000000000000000000014 /* debug PixelRoll */,
+				500000000000000000000015 /* release PixelRoll */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		500000000000000000000026 /* configs PixelRollUITests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				500000000000000000000024 /* debug PixelRollUITests */,
+				500000000000000000000025 /* release PixelRollUITests */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		500000000000000000000020 /* configs PixelRollUploads */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				50000000000000000000001D /* debug PixelRollUploads */,
+				50000000000000000000001E /* release PixelRollUploads */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		50000000000000000000002C /* configs project */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				500000000000000000000012 /* debug project */,
+				500000000000000000000013 /* release project */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		50000000000000000000002E /* engine package */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Engine;
+		};
+		50000000000000000000000A /* engine PixelRoll */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Engine;
+		};
+		50000000000000000000000B /* engine PixelRollUploads */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Engine;
+		};
+	};
+	rootObject = 50000000000000000000000D /* project */;
+}
