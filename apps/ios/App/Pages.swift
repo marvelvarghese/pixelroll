@@ -53,7 +53,7 @@ struct Shell: View {
     private(set) var size: Int
     /** Somebody went into the wall, away from the newest: the tabs make room for years, months and all. */
     private(set) var away = false
-    private(set) var reach = Reach.all { didSet { wall.accessibilityElementsHidden = reach != .all } }
+    private(set) var reach = Reach.all { didSet { wall.behind = reach != .all } }
     /** Which of the other two the months come from or go to: from the years one goes closer, from all one goes away. */
     private(set) var beside = Reach.all
     private(set) var stretches: [Stretch] = []

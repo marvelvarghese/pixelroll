@@ -191,9 +191,11 @@ final class TileHost: UIView {
     private var late = [TileView](), asking = false
     /** The fingers are the wall's: a tile that goes away under one would take the movement with it. */
     override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? { nil }
+    /** Something lies over them. */
+    var quiet = false
     /** Read aloud in the order they are seen in, whichever was put here first. */
     override var accessibilityElements: [Any]? {
-        get { (Array(heads.values) as [UIView] + Array(tiles.values) as [UIView]).filter { !$0.isHidden }.sorted { ($0.frame.minY.rounded(), $0.frame.minX) < ($1.frame.minY.rounded(), $1.frame.minX) } }
+        get { quiet ? [] : (Array(heads.values) as [UIView] + Array(tiles.values) as [UIView]).filter { !$0.isHidden }.sorted { ($0.frame.minY.rounded(), $0.frame.minX) < ($1.frame.minY.rounded(), $1.frame.minX) } }
         set {}
     }
     init(_ s: TileSpare) { spare = s; super.init(frame: .zero); layer.anchorPoint = .zero }
@@ -694,6 +696,9 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         scroll.contentOffset.y = clamp(scroll.contentOffset.y + v, 0, most)
         draw()
     }
+
+    /** The months lie over it: nothing of it is read out. Said to what is in it, because SwiftUI has its own say about the view it holds. */
+    var behind = false { didSet { host.quiet = behind; for v in subviews { v.accessibilityElementsHidden = behind } } }
 
     // Two fingers
 
