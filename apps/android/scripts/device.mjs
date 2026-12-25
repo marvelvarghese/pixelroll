@@ -548,8 +548,31 @@ try {
       await page("live", "Stop");
       await see("Play the live photo");
       await press("Details");
+      await see("Add a description");
+      const [w, h] = /(\d+)x(\d+)/.exec(sh("wm size").split("\n").at(-1)).slice(1).map(Number);
+      const up = async (words) => { await until(`"${words}" further down`, async () => { if (place(words)) return true; sh(`input swipe ${w / 2} ${Math.round(h * 0.85)} ${w / 2} ${Math.round(h * 0.45)} 600`); await sleep(1500); return false; }, 90, 700); };
+      await up(/^(Good|Being copied), /);
       await page("details", /^(Good|Being copied), /);
-      sh("input keyevent BACK"); await sleep(1500);
+      // Changed, and seen to be; the first of them is taken back.
+      await press("Add a description");
+      await typed("Description", "On the roof");
+      await press("Done");
+      await see("On the roof");
+      await see("Saved");
+      await press("Undo");
+      await see("Add a description");
+      await press("Add a place");
+      await page("where", "Kathmandu");
+      await press("Kathmandu");
+      await see(/^Kathmandu, /);
+      await press(/\b\d{4}\b.*\d\d?:\d\d/);
+      await page("date", "Next");
+      await press("Next");
+      await page("time", "Done");
+      await press("Done");
+      await see(/^Kathmandu, /);
+      // The clock may still be on its way out, and take the first one.
+      await until("the sheet gone", () => { if (!place("Close sheet") && place("Back")) return true; sh("input keyevent BACK; sleep 2"); }, 60);
       await press("Back");
       // Two picked by a held finger that is drawn on, a third with a tap; into a new album, and out of the wall and back.
       // Two that are side by side and are in the library, and one more. Which those are depends on the time of day.
