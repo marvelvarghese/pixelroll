@@ -1,6 +1,7 @@
 import BackgroundTasks
 import Engine
 import Network
+import os
 import Photos
 import SwiftUI
 import UniformTypeIdentifiers
@@ -17,6 +18,7 @@ import UniformTypeIdentifiers
     /** A video this large waits for the charger, unless someone asked for it now. */
     nonisolated static let large: Int64 = 200 << 20
 
+    nonisolated private static let log = Logger(subsystem: "app.pixelroll.ios", category: "backup")
     private(set) var state = State.off
     private(set) var name = ""
     private(set) var sent: Int64 = 0
@@ -42,7 +44,7 @@ import UniformTypeIdentifiers
     var line: String {
         switch state {
         case .off: "Off"
-        case .idle: model.counts.onlyHere == 0 ? "All sent" : "\(model.counts.onlyHere.formatted()) on their way"
+        case .idle: model.counts.onlyHere == 0 ? "All sent" : "\(model.counts.onlyHere.formatted()) not sent yet, tried again by itself"
         case .sending: "\(model.counts.onlyHere.formatted()) on their way"
         case let .waiting(s), let .needs(s): s
         }
@@ -78,7 +80,7 @@ import UniformTypeIdentifiers
         var later = Set<String>()
         while !Task.isCancelled {
             if let h = hold(asked) { state = .waiting(h); return }
-            guard let d = store.due(not: later).first else { state = later.isEmpty ? .idle : .waiting("Long videos wait for the charger"); model.catchUp(); return }
+            guard let d = store.due(not: later).first else { state = later.isEmpty ? .idle : .waiting("Long videos wait for the charger"); model.catchUp(); again(); return }
             guard let asset = model.pictures.asset(d.id) else { later.insert(d.id); continue }
             state = .sending
             do {
@@ -96,12 +98,19 @@ import UniformTypeIdentifiers
             } catch let e as ApiError where e.signedOut {
                 state = .needs("Sign in again"); return
             } catch {
+                Backup.log.error("not sent: \(String(describing: error), privacy: .public)")
                 let code = (error as? ApiError)?.code ?? (error as? UploadEnded)?.code ?? "changed"
                 store.failed(d.id, code, next: Date().addingTimeInterval(min(86_400, 60 * pow(4, Double(min(d.tries, 6))))))
                 // Nothing else would go either.
                 if ["storage_full", "quota_exceeded", "no_storage", "storage_unavailable"].contains(code) { state = .needs(code == "storage_unavailable" ? "Your storage does not answer" : "Your storage is full"); return }
             }
         }
+    }
+
+    /** What failed is tried again while the app is open, too. */
+    private func again() {
+        if model.store.due(now: Date().addingTimeInterval(3600)).isEmpty { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 61) { [weak self] in self?.start() }
     }
 
     /** The first photo as it came from the camera: edits are kept beside it by the phone. */

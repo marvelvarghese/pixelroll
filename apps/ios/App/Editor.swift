@@ -146,7 +146,7 @@ struct Editor: View {
                         ForEach(Edit.Look.allCases, id: \.self) { l in
                             Button { Haptic.choose.play(); e.look = l } label: {
                                 VStack(spacing: 6) {
-                                    ZStack { Color.white.opacity(0.1); if let i = looks[l] { Image(uiImage: i).resizable().scaledToFill() } }.frame(width: 78, height: 96).clipShape(.rect(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(e.look == l ? Color.petrol : .clear, lineWidth: 3))
+                                    ZStack { Color.white.opacity(0.1); if let i = looks[l] { Image(uiImage: i).resizable().scaledToFill().allowsHitTesting(false).accessibilityHidden(true) } }.frame(width: 78, height: 96).clipShape(.rect(cornerRadius: 14)).contentShape(.rect).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(e.look == l ? Color.petrol : .clear, lineWidth: 3))
                                     Text(l.rawValue).mona(13, 600, most: 18).foregroundStyle(e.look == l ? Color.petrol : .white)
                                 }
                             }

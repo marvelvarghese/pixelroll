@@ -331,6 +331,7 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         let y = scroll.contentOffset.y
         host.fill(layout, photos, y - 300, y + bounds.height + 300, wall: self, again: again)
         #if DEBUG
+        if !photos.isEmpty { Frames.mark("wall") }
         if Frames.first == nil, host.tiles.values.contains(where: \.drawn) { Frames.photos() }
         #endif
     }

@@ -63,11 +63,12 @@ struct WallBox: UIViewRepresentable {
 }
 extension View {
     /** The wall goes under the bars, and knows how much of it they cover. */
-    func room(for w: WallView, top: CGFloat = 60) -> some View {
+    /** `keyboard`: the wall ends above it, where one types to find photos. Elsewhere a sheet's keyboard is not the wall's. */
+    func room(for w: WallView, top: CGFloat = 60, keyboard: Bool = false) -> some View {
         background { GeometryReader { g in Color.clear.onChange(of: g.safeAreaInsets, initial: true) { _, i in
             // The bar goes away while picking; the wall stays where it is.
-            w.room = UIEdgeInsets(top: i.top + top, left: 0, bottom: max(w.room.bottom, i.bottom + 14), right: 0)
-        } } }
+            w.room = UIEdgeInsets(top: i.top + top, left: 0, bottom: w.picking ? max(w.room.bottom, i.bottom + 14) : i.bottom + 14, right: 0)
+        } }.ignoresSafeArea(.keyboard, edges: keyboard ? [] : .bottom) }
     }
 }
 

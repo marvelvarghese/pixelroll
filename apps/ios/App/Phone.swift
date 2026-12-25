@@ -63,7 +63,8 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
         store.word("phone:read", "1")
         readAlbums()
         looked?()
-        details()
+        // The first time, the wall's pictures come before the names of the cameras: both are asked of the same library.
+        if first { reading.asyncAfter(deadline: .now() + 4) { [self] in details() } } else { details() }
     }
     private static func local(_ a: PHAsset) -> Local {
         let s = a.mediaSubtypes
@@ -96,7 +97,7 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
             readingNow = true
             defer { readingNow = false }
             while true {
-                let ids = store.unread(40)
+                let ids = store.unread(20)
                 if ids.isEmpty { return }
                 var left = Set(ids)
                 PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { [self] a, _, _ in
@@ -111,7 +112,7 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
                 }
                 for id in left { store.read(id, name: nil, camera: nil, lens: nil, size: 0) }
                 store.changed?()
-                Thread.sleep(forTimeInterval: 0.05)
+                Thread.sleep(forTimeInterval: 0.1)
             }
         }
     }

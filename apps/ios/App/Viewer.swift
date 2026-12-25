@@ -226,6 +226,8 @@ final class Viewer: UIView {
         func small(_ z: Zoom) -> CGFloat { 1 + (min(1, (up + 24) / z.fit.height) - 1) * i }
         let lift = -i * (H / 2 - (up + 24) / 2)
         if let c = crop, v[K.c] > 0.001 { p.crop(CGFloat(c.ex * v[K.c]), CGFloat(c.ey * v[K.c])) } else if p.bounds.size != p.zoom.fit { p.crop(0, 0) }
+        // Along the strip a page takes over that was out of sight beside the last one.
+        p.isHidden = false
         p.center = CGPoint(x: mid.x + CGFloat(v[K.x] + v[K.t]), y: mid.y + CGFloat(v[K.y]) + lift)
         let k = CGFloat(v[K.s]) * small(p.zoom)
         p.transform = CGAffineTransform(scaleX: k, y: k)

@@ -27,7 +27,7 @@ struct SearchPage: View {
                 }
             }
             .safeAreaInset(edge: .bottom) { if wall.picking { PickBar(state: wall) } }
-            .room(for: wall.wall)
+            .room(for: wall.wall, keyboard: true)
             .toolbarVisibility(.hidden, for: .navigationBar)
         }
         .searchable(text: $text, prompt: "Name, place or date")

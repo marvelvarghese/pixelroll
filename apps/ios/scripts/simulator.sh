@@ -73,6 +73,7 @@ say "what is on the pictures"
 swiftc -O scripts/look.swift -o build/look 2> /dev/null && build/look "$shots" > build/look.txt 2> /dev/null
 while read -r l; do echo "$l"; case "$l" in "▣ "*) n="${l#▣ }"; n="${n%%  *}";; *) [ -f "$shots/$n.txt" ] && sed 's/^/     /' "$shots/$n.txt" | grep -v 'scroll bar\|DimmingOverlay' | head -60; echo;; esac; done < build/look.txt
 for f in audit frames; do [ -f "$shots/$f.txt" ] && { say "$f"; cat "$shots/$f.txt"; echo; }; done
-[ -s "$shots/faults.log" ] && { say faults; cut -c1-300 "$shots/faults.log" | tail -30; }
+[ -f "$shots/server.log" ] && { say "what the server said"; grep -v '"level":"info"' "$shots/server.log" | cut -c1-600 | tail -20; }
+[ -s "$shots/faults.log" ] && { say faults; cut -c1-700 "$shots/faults.log" | grep -v 'animationDidStop\|SystemGestureGate\|app_launch_measurement' | tail -30; }
 say "done, $code"
 exit $code

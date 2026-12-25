@@ -32,7 +32,7 @@ jobs:
       - name: What needs no phone
         run: apps/ios/scripts/engine.sh
       - name: Build it and try it (scripts/simulator.sh)
-        run: apps/ios/scripts/simulator.sh "$RUNNER_TEMP/shots" Photos First Rest Together
+        run: apps/ios/scripts/simulator.sh "$RUNNER_TEMP/shots" Together Photos Rest First
       - uses: actions/upload-artifact@v4
         if: always()
         with:

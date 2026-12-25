@@ -28,12 +28,22 @@ class Flow: XCTestCase {
     func confirm(_ words: [String]) {
         let until = Date().addingTimeInterval(12)
         while Date() < until {
-            for w in words { for a in [springboard, app] { let b = a.buttons[w].firstMatch; if b.exists && b.isHittable { shot("question"); b.tap(); return } } }
+            // Never the app's own button of that name.
+            for w in words { for a in [springboard, app] { let b = a.alerts.buttons[w].firstMatch; if b.exists { shot("question"); b.tap(); return } } }
             usleep(300_000)
         }
         shot("no-question")
         XCTFail("Apple did not ask")
     }
+    /** Two fingers on one photo in the middle: with the whole screen for a place, one of them would come down on a bar. */
+    func pinch(_ scale: CGFloat) {
+        let all = photos.allElementsBoundByIndex.map { ($0, $0.frame) }.filter { $0.1.minY > 100 && $0.1.maxY < 790 }
+        guard let mid = all.min(by: { hypot($0.1.midX - 201, $0.1.midY - 437) < hypot($1.1.midX - 201, $1.1.midY - 437) }) else { return XCTFail("no photo in the middle") }
+        mid.0.pinch(withScale: scale, velocity: scale > 1 ? 2.5 : -2.5)
+        calm()
+    }
+    /** How many photos side by side. */
+    func across() -> Int { Set(photos.allElementsBoundByIndex.map { Int($0.frame.minX.rounded()) }).count }
     var photo: XCUIElement { photos.firstMatch }
     var photos: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "photo") }
     /** One in the middle of the screen, away from the bars. */
@@ -95,14 +105,14 @@ final class Photos: Flow {
         start()
         calm(2)
         shot("three")
-        app.pinch(withScale: 2.6, velocity: 2.5); calm()
-        shot("larger")
-        app.pinch(withScale: 0.35, velocity: -2.5); calm()
-        shot("three-again")
-        app.pinch(withScale: 0.45, velocity: -2.5); calm()
-        shot("smaller")
-        app.pinch(withScale: 0.4, velocity: -2.5); calm()
-        shot("smallest")
+        pinch(2.6); shot("larger")
+        XCTAssertEqual(across(), 1)
+        pinch(0.45); shot("three-again")
+        XCTAssertEqual(across(), 3)
+        pinch(0.5); shot("smaller")
+        XCTAssertEqual(across(), 5)
+        pinch(0.5); shot("smallest")
+        XCTAssertEqual(across(), 9)
         app.buttons["view"].tap(); calm()
         shot("menu")
         app.buttons["Sections by date"].tap(); calm(1.2)
@@ -319,7 +329,9 @@ final class Rest: Flow {
         wait(any("section"))
         shot("sections-on")
         // Holding a day's name picks the day.
-        any("section").press(forDuration: 0.7); calm()
+        let day = app.descendants(matching: .any).matching(identifier: "section").allElementsBoundByIndex.first { $0.frame.minY > 150 && $0.frame.maxY < 740 }
+        XCTAssertNotNil(day)
+        day?.press(forDuration: 0.7); calm()
         wait(any("which"))
         shot("a-day-picked")
     }
@@ -343,9 +355,13 @@ final class Rest: Flow {
         ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))); calm()
         shot("crop")
         app.buttons["editor.done"].tap()
-        confirm(["Modify", "Edit"]); calm(3)
+        // Apple asks on some phones, and not on others that gave the whole library.
+        let ask = springboard.alerts.buttons["Modify"]
+        if ask.waitForExistence(timeout: 4) { shot("question"); ask.tap() }
+        wait(app.buttons["viewer.back"], 15); calm(3)
         shot("saved")
-        wait(app.buttons["viewer.back"])
+        let f = any("page").frame
+        XCTAssertEqual(f.width, f.height, accuracy: 2, "the square is what the wall and the viewer have now")
         app.buttons["viewer.edit"].tap(); calm(3)
         shot("again")
         XCTAssertTrue(app.buttons["Undo all"].exists, "what was done can be changed later")

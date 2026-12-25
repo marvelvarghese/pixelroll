@@ -222,9 +222,10 @@ struct MemoryPage: View {
     var body: some View {
         let p = all[min(at, all.count - 1)], ago = Day(Date()).year - p.day.year
         GeometryReader { g in
+            let high = g.size.height + g.safeAreaInsets.top + g.safeAreaInsets.bottom
             ZStack(alignment: .top) {
                 Color.black
-                ZStack { Picture(id: p.id, side: 900, whole: true).scaleEffect(still ? 1 : 1.02 + share * 0.1).frame(width: g.size.width, height: g.size.height).clipped().id(p.id).transition(.opacity) }
+                ZStack { Picture(id: p.id, side: 1000).scaleEffect(still ? 1 : 1.02 + share * 0.1).frame(width: g.size.width, height: high).clipped().id(p.id).transition(.opacity) }
                     .contentShape(.rect)
                     .onTapGesture { step($0.x < g.size.width * 0.32 ? -1 : 1) }
                     .onLongPressGesture(minimumDuration: 0.3, perform: {}, onPressingChanged: { held = $0 })
