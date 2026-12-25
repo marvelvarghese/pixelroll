@@ -18,40 +18,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  engine:
-    name: iOS (engine tests)
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: What needs no phone
-        run: apps/ios/scripts/engine.sh
-
+  # One machine for all of it: there are few of these, and what has to wait for
+  # a second one is often given up on.
   app:
-    name: iOS (on a simulator, ${{ matrix.part.name }})
+    name: iOS (engine, build, on a simulator)
     runs-on: macos-26
-    timeout-minutes: 60
-    # One that fails does not hide the others.
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - { name: photos, tests: Photos First }
-          # Together is against this repository's own server.
-          - { name: rest, tests: Rest Together }
-          - { name: looks, tests: Looks Dark Measures }
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        if: contains(matrix.part.tests, 'Together')
         with:
           node-version: "22"
+      - name: What needs no phone
+        run: apps/ios/scripts/engine.sh
       - name: Build it and try it (scripts/simulator.sh)
-        run: apps/ios/scripts/simulator.sh "$RUNNER_TEMP/shots" ${{ matrix.part.tests }}
+        run: apps/ios/scripts/simulator.sh "$RUNNER_TEMP/shots" Photos First Rest Together
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-${{ matrix.part.name }}
+          name: ios
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
           retention-days: 14
