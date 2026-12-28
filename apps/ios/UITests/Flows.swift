@@ -385,6 +385,37 @@ final class Rest: Flow {
         shot("nothing")
     }
 
+    /** Wherever one is in the photos, search opens with a field that can be typed in, and closes to the same place. */
+    func test15_search_from_everywhere() {
+        start()
+        calm(3)
+        func look(_ from: String) {
+            app.buttons["tab.search"].tap(); calm(1)
+            let field = app.textFields["find"], keys = app.keyboards.firstMatch
+            wait(field, 6, "the field, from \(from)")
+            XCTAssertTrue(field.isHittable, "it can be pressed, from \(from)")
+            XCTAssertGreaterThan(field.frame.width, 150, "from \(from)")
+            XCTAssertTrue(app.frame.contains(field.frame), "all of it is on the screen, from \(from): \(field.frame)")
+            if !keys.exists { field.tap(); calm(1) }
+            if keys.exists { XCTAssertLessThanOrEqual(field.frame.maxY, keys.frame.minY + 1, "the keyboard does not lie over it, from \(from)") }
+            field.typeText("paris"); calm(1.2)
+            wait(any("found"), 6, "photos, from \(from)")
+            shot("from-\(from)")
+            app.buttons["Empty the search"].tap(); calm(0.4)
+            app.buttons["reach.tabs"].tap(); calm(1)
+        }
+        look("newest")
+        wait(app.buttons["tab.photos"])
+        app.swipeDown(velocity: .fast); calm(1.5)
+        wait(app.buttons["reach.years"])
+        look("far-up")
+        wait(app.buttons["reach.years"], 6, "it closes to where it was opened")
+        for r in ["months", "years"] {
+            app.buttons["reach.\(r)"].tap(); calm(1.2)
+            look(r)
+            wait(any("stretch"), 6, "the \(r) again")
+        }
+    }
     func test13_sharing_and_settings() {
         start()
         app.buttons["tab.sharing"].tap(); calm(1)
