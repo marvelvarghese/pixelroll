@@ -11,6 +11,7 @@ import app.pixelroll.android.data.LocalThumb
 import app.pixelroll.android.data.Prefs
 import app.pixelroll.android.ui.Listed
 import app.pixelroll.android.ui.Say
+import app.pixelroll.android.ui.Wanted
 import app.pixelroll.engine.Api
 import app.pixelroll.engine.Session
 import app.pixelroll.engine.httpClient
@@ -20,6 +21,7 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,6 +42,13 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
     val lists = HashMap<String, Listed>()
     val said = MutableStateFlow<Say?>(null)
     fun say(s: Say) { said.value = s }
+
+    /** What somebody chose in Android's share drawer, or under More: the page that it needs lies over whatever is open. */
+    val wanted = MutableStateFlow<Wanted?>(null)
+    /** What was put into the drawer, under a number that nobody else can guess: no other app can ask for a link to somebody's photos. */
+    private val offered = LinkedHashMap<String, Wanted>()
+    @Synchronized fun offer(w: Wanted): String = UUID.randomUUID().toString().also { offered[it] = w; if (offered.size > 20) offered.remove(offered.keys.first()) }
+    @Synchronized fun taken(number: String?) { offered[number ?: return]?.let { wanted.value = it } }
 
     /** Another server means another client: a session is never sent to a server it is not from. */
     @Volatile private var made: Api? = null

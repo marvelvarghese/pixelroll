@@ -549,4 +549,42 @@ class PagesTest {
             page.onAllNodes(hasText("Undo")).assertCountEquals(0)
         }
     }
+
+    @Test fun `a link is asked for as it was chosen, and no address is made up for a server whose page is not known`() {
+        val sent = Collections.synchronizedList(mutableListOf<String>())
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.url.encodedPath.endsWith("/photos/shared-links")) sent += request.body!!.utf8()
+                    return MockResponse(body = """{"data":{"id":"lnk_1","key":"k1"}}""")
+                }
+            }
+            server.start()
+            app.prefs.server = server.url("/").toString()
+            page.setContent { Wants(app) }
+            app.wanted.value = Wanted(link = true, ids = listOf("ast_1", "ast_2"))
+            there("A link to 2 photos")
+            page.onNode(isToggleable() and hasText("Password")).performSemanticsAction(SemanticsActions.OnClick)
+            page.waitForIdle()
+            page.onNodeWithText("Copy link").assertIsNotEnabled()
+            page.onNode(hasSetTextAction()).performTextInput("open")
+            page.onNode(isToggleable() and hasText("Ends in 30 days")).performSemanticsAction(SemanticsActions.OnClick)
+            page.onNodeWithText("Copy link").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+            // This server is not the app's own, so nobody knows where its web page is: no address is made up.
+            there("The link is made. Your server's web page shows it.")
+            assertEquals(listOf("""{"assetIds":["ast_1","ast_2"],"password":"open"}"""), sent.toList())
+        }
+    }
+
+    @Test fun `only what the server has can be linked, and only this app can ask for it`() {
+        val sent = Tile("ast_1", 1, false, 0, 0, true)
+        val here = Tile(null, 2, false, 0, 0, false)
+        assertEquals(listOf(true, false, false, false), listOf(listOf(sent), listOf(here), listOf(sent, here), emptyList()).map { mayLink(app, it) })
+        app.prefs.held = null
+        assertEquals(false, mayLink(app, listOf(sent)))
+        val number = app.offer(Wanted(link = true, ids = listOf("ast_1")))
+        for (no in listOf(null, "", "1", number.dropLast(1))) { app.taken(no); assertEquals(null, app.wanted.value) }
+        app.taken(number)
+        assertEquals(listOf("ast_1"), app.wanted.value?.ids)
+    }
 }

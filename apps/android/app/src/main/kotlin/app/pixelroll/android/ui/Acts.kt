@@ -62,6 +62,8 @@ enum class Act(val icon: ImageVector, val words: Int) {
     STACK(Marks.Album, R.string.stack_them),
     UNSTACK(Marks.Album, R.string.unstack),
     LEAD(Marks.Album, R.string.lead),
+    LINK(Marks.Link, R.string.make_link),
+    SHARED(Marks.People, R.string.to_shared_album),
 }
 val WALL_ACTS = listOf(Act.SHARE, Act.ALBUM, Act.FAVOURITE, Act.TRASH)
 /** What needs no network. */
@@ -84,6 +86,7 @@ class Acting(private val app: App, private val list: Listed?, private val album:
         val onlyHere = tiles.count { it.assetId == null }
         when {
             act == Act.SHARE -> share(tiles)
+            act == Act.LINK || act == Act.SHARED -> { app.wanted.value = Wanted(act == Act.LINK, tiles.mapNotNull { it.assetId }); done() }
             act == Act.SEND -> sendAgain(tiles)
             act in HERE -> here(act, tiles)
             act == Act.TRASH -> trash(tiles)
@@ -128,7 +131,7 @@ class Acting(private val app: App, private val list: Listed?, private val album:
     /** The heart says it itself. */
     fun like(t: Tile, on: Boolean) = here(if (on) Act.FAVOURITE else Act.UNFAVOURITE, listOf(t), said = false)
 
-    private fun put(to: String, ids: List<String>) = app.scope.launch { withContext(Dispatchers.IO) { app.db.wait(Db.ADD, ids, to) }; Changes.soon(app) }
+    private fun put(to: String, ids: List<String>) = app.into(to, ids, said = false)
 
     /**
      * Off the wall: from the phone into Android's own trash, after Android has asked, and from the
@@ -180,8 +183,7 @@ class Acting(private val app: App, private val list: Listed?, private val album:
     fun add(to: String, tiles: List<Tile>, then: () -> Unit = {}) {
         val ids = tiles.mapNotNull { it.assetId }
         val onlyHere = tiles.size - ids.size
-        put(to, ids)
-        app.lists.remove("album:$to")
+        app.into(to, ids, said = false)
         app.say(Say(listOfNotNull(count(R.plurals.did_add, ids.size).takeIf { ids.isNotEmpty() }, count(R.plurals.only_here, onlyHere).takeIf { onlyHere > 0 }).joinToString(" ")))
         then()
         done()
@@ -256,10 +258,17 @@ class Acting(private val app: App, private val list: Listed?, private val album:
             val type = if (here.none { it.video }) "image/*" else if (here.all { it.video }) "video/*" else "*/*"
             val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).setType(here[0].mime).putExtra(Intent.EXTRA_STREAM, uris[0])
             else Intent(Intent.ACTION_SEND_MULTIPLE).setType(type).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            app.startActivity(Intent.createChooser(send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), app.getString(R.string.share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            app.startActivity(Intent.createChooser(send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), app.getString(R.string.share)).withOurs(app, tiles).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             done()
         }
     }
+}
+
+/** Into an album, now or when there is a network. */
+fun App.into(album: String, ids: List<String>, said: Boolean = true) {
+    scope.launch { withContext(Dispatchers.IO) { db.wait(Db.ADD, ids, album) }; Changes.soon(this@into) }
+    lists.remove("album:$album")
+    if (said) say(Say(resources.getQuantityString(R.plurals.did_add, ids.size, ids.size)))
 }
 
 /** With its questions and the list of albums, which it shows by itself. */
@@ -283,15 +292,18 @@ fun rememberActing(app: App, list: Listed? = null, album: String? = null, done: 
     return a
 }
 
+/** @param shared only those that others see too; a new one is nobody else's yet */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun IntoAlbum(app: App, close: () -> Unit, into: (String) -> Unit) = ModalBottomSheet(close, containerColor = MaterialTheme.colorScheme.background) {
+internal fun IntoAlbum(app: App, close: () -> Unit, shared: Boolean = false, into: (String) -> Unit) = ModalBottomSheet(close, containerColor = MaterialTheme.colorScheme.background) {
     val albums by produceState<List<Album>?>(null) { value = albumsHere(app); value = try { albumsNow(app) } catch (e: Exception) { app.say(Say(app.getString(wordsFor(e)))); value } }
     var making by remember { mutableStateOf(false) }
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        Text(stringResource(R.string.add_to_album), Modifier.padding(horizontal = EDGE, vertical = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-        Line(stringResource(R.string.new_album), null, Icons.Plus, onClick = { making = true })
-        for (x in albums.orEmpty()) if (x.mayAdd) Line(x.name, albumWords(x), lead = { Cover(app, x.coverAssetId, 42) }, onClick = { into(x.id) }, end = { })
+        Text(stringResource(if (shared) R.string.to_shared_album else R.string.add_to_album), Modifier.padding(horizontal = EDGE, vertical = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        if (!shared) Line(stringResource(R.string.new_album), null, Icons.Plus, onClick = { making = true })
+        val some = albums.orEmpty().filter { it.mayAdd && (!shared || it.shared || it.role != "owner") }
+        if (shared && albums != null && some.isEmpty()) Line(stringResource(R.string.nothing_shared), faint = true)
+        for (x in some) Line(x.name, albumWords(x), lead = { Cover(app, x.coverAssetId, 42) }, onClick = { into(x.id) }, end = { })
     }
     if (making) NameIt(app, stringResource(R.string.new_album), "", { making = false }) { name -> into(app.api.makeAlbum(app.prefs.org!!, name).id) }
 }

@@ -160,6 +160,7 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
             }
             Large(shell)
         }
+        Wants(app)
         CompositionLocalProvider(LocalBehind provides all) { Said(app, edge); Menu(shell.menu) { shell.menu = null } }
     }
 

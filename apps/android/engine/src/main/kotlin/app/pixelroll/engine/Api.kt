@@ -231,6 +231,12 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     suspend fun removeFromAlbum(org: String, id: String, assets: List<String>): Did = many(assets) { some ->
         send<Removed>("POST", "${at(org)}/photos/albums/${enc(id)}/assets:remove", ids(some)).let { Did(it.removed, some.size - it.removed.size) }
     }
+    /** A link to some photos. Its key is only in this answer, and stands after the # of its address, which no server is sent. @param until an ISO time, null for ever */
+    suspend fun makeLink(org: String, assets: List<String>, password: String?, until: String?): MadeLink = send("POST", "${at(org)}/photos/shared-links", buildJsonObject {
+        put("assetIds", json.encodeToJsonElement(ListSerializer(serializer<String>()), assets))
+        if (password != null) put("password", password)
+        if (until != null) put("expiresAt", until)
+    }.toString().toRequestBody(JSON))
     fun file(org: String, assetId: String, part: String): String = url("${at(org)}/photos/assets/${enc(assetId)}/$part")
 
     // Uploads

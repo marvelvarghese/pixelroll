@@ -273,6 +273,19 @@
     <string name="years">Years</string>
     <string name="months">Months</string>
     <string name="all">All</string>
+    <string name="make_link">Make a PixelRoll link</string>
+    <string name="to_shared_album">Add to a shared album</string>
+    <string name="password">Password</string>
+    <string name="password_least">At least 4 characters</string>
+    <string name="ends_30">Ends in 30 days</string>
+    <string name="copy_link">Copy link</string>
+    <string name="making_link">Making the link</string>
+    <string name="link_copied">Link copied</string>
+    <string name="link_there">The link is made. Your server\'s web page shows it.</string>
+    <plurals name="link_to">
+        <item quantity="one">A link to %1$d photo</item>
+        <item quantity="other">A link to %1$d photos</item>
+    </plurals>
     <string name="times_card">Years, months and filters</string>
     <string name="favourite_videos">Favourite videos</string>
     <string name="no_favourite_videos">No favourite videos</string>

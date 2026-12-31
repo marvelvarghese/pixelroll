@@ -106,6 +106,10 @@ data class Asset(
     val sha1: String? get() = checksum?.lowercase().takeIf { encrypted == null }
 }
 
+/** A link that was made just now. */
+@Serializable
+class MadeLink(val id: String, val key: String? = null)
+
 @Serializable
 data class Album(
     val id: String,

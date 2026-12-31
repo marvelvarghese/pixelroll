@@ -22,6 +22,7 @@ import app.pixelroll.android.data.Sync
 import app.pixelroll.android.ui.AsksAndroid
 import app.pixelroll.android.ui.Home
 import app.pixelroll.android.ui.PixelRollTheme
+import app.pixelroll.android.ui.WANTED
 import app.pixelroll.engine.ApiError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +71,8 @@ class MainActivity : ComponentActivity(), AsksAndroid {
         // A question of Android's that is still open was asked by a page that is gone. Nobody waits for it any more.
         takeBack()
         val app = App.of(this)
+        // Not once more when the page is only turned.
+        if (savedInstanceState == null) app.taken(intent.getStringExtra(WANTED))
         setContent {
             PixelRollTheme {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
@@ -87,6 +90,9 @@ class MainActivity : ComponentActivity(), AsksAndroid {
         super.onStop()
         takeBack()
     }
+
+    /** Out of Android's share drawer (ui/Links.kt). */
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); App.of(this).taken(intent.getStringExtra(WANTED)) }
 
     /** Opened again: what is new on the phone and in the library. */
     fun refresh() {
