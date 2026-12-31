@@ -9,6 +9,7 @@ import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDEN
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
@@ -28,18 +29,21 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pixelroll.android.App
 import app.pixelroll.android.R
@@ -96,8 +100,19 @@ private fun Outside(app: App, activity: Activity?, back: () -> Unit) {
     var there by remember { mutableStateOf(Door.there(app)) }
     // Whoever has just set a lock comes back to this page.
     LifecycleResumeEffect(Unit) { there = Door.there(app); onPauseOrDispose { } }
-    fun ask() { if (activity != null) Door.ask(activity) { app.unlocked.value = it } }
-    LaunchedEffect(there) { if (there) ask() }
+    var asking by remember { mutableStateOf(false) }
+    var answered by remember { mutableLongStateOf(-10_000) }
+    fun ask() {
+        if (activity == null || asking) return
+        asking = true
+        Door.ask(activity) { asking = false; answered = SystemClock.elapsedRealtime(); app.unlocked.value = it }
+    }
+    // Once each time somebody comes to this page, and only when the app is in front: Android asks nobody for one that is not.
+    // Before Android 11 the PIN has a page of its own, and whoever comes back from there has just said no.
+    var due by remember { mutableStateOf(false) }
+    val front = LocalWindowInfo.current.isWindowFocused
+    LifecycleStartEffect(there) { due = there && !asking && SystemClock.elapsedRealtime() - answered > 1000; onStopOrDispose { due = false } }
+    LaunchedEffect(due, front) { if (due && front) { due = false; ask() } }
     Page(stringResource(R.string.locked), back, bottom = { if (there) Main(stringResource(R.string.open_locked)) { ask() } else SetLock(activity) }) {
         if (there) Title(stringResource(R.string.locked_shut), stringResource(R.string.locked_shut_more)) else Title(stringResource(R.string.no_lock), stringResource(R.string.no_lock_more))
     }
