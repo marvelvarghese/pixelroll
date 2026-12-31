@@ -9,6 +9,7 @@ on:
     paths:
       - "apps/android/**"
       # What the app reads: another answer there is a fault here.
+      - "packages/contracts/photo-edits/**"
       - "apps/photos-worker/src/albums.ts"
       - "apps/photos-worker/src/assets.ts"
       - "apps/photos-worker/src/device-feed.ts"
