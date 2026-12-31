@@ -42,7 +42,8 @@ class FakeMedia : ContentProvider() {
     override fun onCreate() = true
     override fun call(method: String, arg: String?, extras: Bundle?) = Bundle().apply { putString("version", "v1"); putLong("generation", generation); putString("android.intent.extra.TEXT", "v1"); putLong("android.intent.extra.INDEX", generation) }
     override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, sort: String?): Cursor = MatrixCursor(columns!!).apply {
-        for (s in shots.values.toList()) if (s.id !in pending) addRow(columns.map<String, Any?> { c ->
+        val one = uri.lastPathSegment?.toLongOrNull()
+        for (s in shots.values.toList()) if (s.id !in pending && (one == null || s.id == one)) addRow(columns.map<String, Any?> { c ->
             when (c) {
                 "_id" -> s.id; "media_type" -> if (s.video) 3 else 1; "bucket_id", "bucket_display_name" -> s.folder; "_display_name" -> s.name; "mime_type" -> "image/jpeg"; "_size" -> s.bytes.size
                 "date_modified" -> s.modified; "datetaken" -> s.id * 1000; "width", "height" -> 10; "relative_path" -> s.path; "_data" -> null; else -> 0

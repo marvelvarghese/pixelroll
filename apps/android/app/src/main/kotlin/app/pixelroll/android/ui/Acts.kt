@@ -108,12 +108,14 @@ class Acting(private val app: App, private val list: Listed?, private val album:
 
     /** Done on the phone at once, network or not; the server hears of it when it can (Changes.kt). */
     private fun here(act: Act, tiles: List<Tile>, said: Boolean = true) {
-        val ids = tiles.mapNotNull { it.assetId }
-        val files = tiles.filter { it.assetId == null }.map { it.localId }
         val back = when (act) {
             Act.FAVOURITE -> Act.UNFAVOURITE; Act.UNFAVOURITE -> Act.FAVOURITE; Act.ARCHIVE -> Act.UNARCHIVE; Act.UNARCHIVE -> Act.ARCHIVE; else -> null
         }
         app.scope.launch {
+            // An edited photo is its original too, except in an album, where each is what was put there.
+            val all = if (act == Act.REMOVE) tiles else withContext(Dispatchers.IO) { app.db.withFirst(tiles) }
+            val ids = all.mapNotNull { it.assetId }
+            val files = all.filter { it.assetId == null }.map { it.localId }
             withContext(Dispatchers.IO) {
                 when (act) {
                     Act.FAVOURITE, Act.UNFAVOURITE -> (act == Act.FAVOURITE).let { on -> app.db.mark(files, favourite = on); app.db.wait(Db.FAVOURITE, ids, if (on) "1" else "0") }
@@ -142,9 +144,10 @@ class Acting(private val app: App, private val list: Listed?, private val album:
      * leave its gallery after that (Locked.kt), and comes back to it when it is taken out.
      */
     internal fun lock(tiles: List<Tile>, on: Boolean, take: Boolean = false) {
-        val ids = tiles.mapNotNull { it.assetId }
-        val files = tiles.filter { it.assetId == null }.map { it.localId }
         app.scope.launch {
+            val all = withContext(Dispatchers.IO) { app.db.withFirst(tiles) }
+            val ids = all.mapNotNull { it.assetId }
+            val files = all.filter { it.assetId == null }.map { it.localId }
             withContext(Dispatchers.IO) { app.db.lock(files, ids, on) }
             val words = if (on) R.plurals.did_lock else R.plurals.did_unlock
             if (on) for (l in app.lists.values) if (l !== list) l.forget(ids.toSet())
@@ -170,8 +173,10 @@ class Acting(private val app: App, private val list: Listed?, private val album:
     private fun trash(tiles: List<Tile>) {
         busy = true
         app.scope.launch {
-            val ids = tiles.mapNotNull { it.assetId }
-            val files = withContext(Dispatchers.IO) { tiles.mapNotNull { t -> if (t.localId != 0L) app.db.local(t.localId) else t.assetId?.let(app.db::localOf) } }
+            // With an edited photo goes its original. Otherwise that would come up in its place.
+            val all = withContext(Dispatchers.IO) { app.db.withFirst(tiles) }
+            val ids = all.mapNotNull { it.assetId }
+            val files = withContext(Dispatchers.IO) { all.mapNotNull { t -> if (t.localId != 0L) app.db.local(t.localId) else t.assetId?.let(app.db::localOf) } }
             val ask = asksAndroid?.takeIf { Build.VERSION.SDK_INT >= 30 }
             fun go() = app.scope.launch {
                 withContext(Dispatchers.IO) {

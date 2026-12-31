@@ -1,103 +1,54 @@
 package app.pixelroll.android.wall
 
-import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Canvas
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlin.math.sin
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.vector.ImageVector
+import app.pixelroll.engine.PhotoEdit
+import app.pixelroll.engine.Way
+import kotlin.math.hypot
 
-/** A ready-made set of colours. */
-enum class LookOf(internal val by: FloatArray?) {
-    ORIGINAL(null),
-    CLEAR(contrast(1.12f) after saturate(1.18f) after bright(1.04f)),
-    PETROL(saturate(0.75f) after hue(-12f) after contrast(1.08f)),
-    LATE_SUN(sepia(0.28f) after saturate(1.35f) after bright(1.03f)),
-    SOFT(contrast(0.86f) after bright(1.08f) after saturate(0.85f)),
-    BLACK_AND_WHITE(saturate(0f) after contrast(1.15f)),
+/** Who draws a picture with the colours of an edit: the graphics chip where it can, and otherwise the processor. */
+interface Tones {
+    /** All of the picture, from 0, 0 on, one of its points for one of the canvas. */
+    fun draw(on: DrawScope, image: ImageBitmap, e: PhotoEdit)
+    /** What Auto sets for it. */
+    suspend fun auto(image: ImageBitmap): Map<String, Double>
 }
 
-enum class Dial { LIGHT, CONTRAST, COLOUR, WARMTH }
-
-/** What is changed on a photo. The photo it was stays. @param ratio width for height, 0 as it was. @param turn in degrees. */
-@Immutable
-data class Edit(val light: Float = 0f, val contrast: Float = 0f, val colour: Float = 0f, val warmth: Float = 0f, val look: LookOf = LookOf.ORIGINAL, val turn: Float = 0f, val ratio: Float = 0f) {
-    operator fun get(d: Dial) = when (d) { Dial.LIGHT -> light; Dial.CONTRAST -> contrast; Dial.COLOUR -> colour; Dial.WARMTH -> warmth }
-    fun with(d: Dial, v: Float) = when (d) { Dial.LIGHT -> copy(light = v); Dial.CONTRAST -> copy(contrast = v); Dial.COLOUR -> copy(colour = v); Dial.WARMTH -> copy(warmth = v) }
-    val none get() = this == Edit()
-
-    /** All colour changes as one. */
-    val matrix: FloatArray by lazy {
-        var m = look.by ?: ColorMatrix().values.copyOf()
-        m = m after bright(1 + light / 160) after contrast(1 + contrast / 160) after saturate(1 + colour / 70)
-        if (warmth > 0) m = m after sepia(warmth / 170)
-        if (warmth != 0f) m = m after hue(-warmth * 0.25f)
-        m
-    }
-    val filter: ColorFilter? get() = if (light == 0f && contrast == 0f && colour == 0f && warmth == 0f && look == LookOf.ORIGINAL) null else ColorFilter.colorMatrix(ColorMatrix(matrix))
-
-    /** The part that stays, of a photo this large. */
-    fun frame(of: Size): Size = if (ratio == 0f) of else if (of.width / of.height > ratio) Size(of.height * ratio, of.height) else Size(of.width, of.width / ratio)
-    /** How much larger a turned photo is, so that it fills the part that stays to its corners. */
-    fun fills(of: Size, frame: Size): Float {
-        val a = abs(turn) * PI.toFloat() / 180
-        return maxOf((frame.width * cos(a) + frame.height * sin(a)) / of.width, (frame.width * sin(a) + frame.height * cos(a)) / of.height)
-    }
-
-    /** The photo as it is now, a new one. */
-    fun bake(image: ImageBitmap): ImageBitmap {
-        val of = Size(image.width.toFloat(), image.height.toFloat())
-        val to = frame(of)
-        val out = ImageBitmap(to.width.roundToInt().coerceAtLeast(1), to.height.roundToInt().coerceAtLeast(1))
-        val k = fills(of, to)
-        Canvas(out).run {
-            translate(out.width / 2f, out.height / 2f)
-            rotate(turn)
-            scale(k, k)
-            translate(-of.width / 2, -of.height / 2)
-            drawImageRect(image, IntOffset.Zero, IntSize(image.width, image.height), IntOffset.Zero, IntSize(image.width, image.height), Paint().apply { colorFilter = filter; filterQuality = FilterQuality.High })
-        }
-        return out
-    }
-}
-
-// Four rows of five, as Compose has them. The numbers are those that web pages use for the same words, so that a photo looks as in the design.
-private fun of(vararg v: Float) = floatArrayOf(v[0], v[1], v[2], 0f, 0f, v[3], v[4], v[5], 0f, 0f, v[6], v[7], v[8], 0f, 0f, 0f, 0f, 0f, 1f, 0f)
-private fun bright(k: Float) = of(k, 0f, 0f, 0f, k, 0f, 0f, 0f, k)
-private fun contrast(k: Float) = bright(k).also { m -> for (r in 0..2) m[r * 5 + 4] = 127.5f * (1 - k) }
-private fun saturate(k: Float) = of(
-    0.213f + 0.787f * k, 0.715f - 0.715f * k, 0.072f - 0.072f * k, 0.213f - 0.213f * k, 0.715f + 0.285f * k, 0.072f - 0.072f * k, 0.213f - 0.213f * k, 0.715f - 0.715f * k, 0.072f + 0.928f * k,
+/** What stands on the page for each slider, in the order of the page. */
+val SLIDER_MARKS: Map<String, ImageVector> = mapOf(
+    "brightness" to Marks.Sun, "contrast" to Marks.Half, "highlights" to Marks.High, "shadows" to Marks.Low, "blackPoint" to Marks.Black, "saturation" to Marks.Drop, "vibrance" to Marks.Vivid,
+    "warmth" to Marks.Warm, "tint" to Marks.Tint, "sharpness" to Marks.Sharp, "noise" to Marks.Grain, "vignette" to Marks.Vignette,
 )
-private fun sepia(a: Float): FloatArray {
-    val k = 1 - a.coerceIn(0f, 1f)
-    return of(0.393f + 0.607f * k, 0.769f - 0.769f * k, 0.189f - 0.189f * k, 0.349f - 0.349f * k, 0.686f + 0.314f * k, 0.168f - 0.168f * k, 0.272f - 0.272f * k, 0.534f - 0.534f * k, 0.131f + 0.869f * k)
+/** Those that are used every day; the others come with More. */
+val EVERY_DAY = listOf("brightness", "contrast", "saturation", "warmth")
+
+/** As Compose has it. */
+fun Way.matrix() = Matrix().also { m ->
+    m.values[Matrix.ScaleX] = a.toFloat(); m.values[Matrix.SkewX] = b.toFloat(); m.values[Matrix.TranslateX] = c.toFloat()
+    m.values[Matrix.SkewY] = d.toFloat(); m.values[Matrix.ScaleY] = e.toFloat(); m.values[Matrix.TranslateY] = f.toFloat()
 }
-private fun hue(degrees: Float): FloatArray {
-    val c = cos(degrees * PI.toFloat() / 180)
-    val s = sin(degrees * PI.toFloat() / 180)
-    return of(
-        0.213f + c * 0.787f - s * 0.213f, 0.715f - c * 0.715f - s * 0.715f, 0.072f - c * 0.072f + s * 0.928f,
-        0.213f - c * 0.213f + s * 0.143f, 0.715f + c * 0.285f + s * 0.140f, 0.072f - c * 0.072f - s * 0.283f,
-        0.213f - c * 0.213f - s * 0.787f, 0.715f - c * 0.715f + s * 0.715f, 0.072f + c * 0.928f + s * 0.072f,
-    )
+
+/** Darker toward the corners. The photo goes under it as it is. */
+fun DrawScope.vignette(much: Double, on: Rect, alpha: Float = 1f) {
+    if (much <= 0 || on.width < 1 || on.height < 1) return
+    val size = PhotoEdit.Size(on.width.toDouble(), on.height.toDouble())
+    drawRect(Brush.radialGradient(colorStops = shades(size, much, alpha), center = on.center, radius = hypot(on.width, on.height) / 2), on.topLeft, on.size)
 }
-/** First this, and `next` on what comes out of it. */
-private infix fun FloatArray.after(next: FloatArray): FloatArray {
-    val out = FloatArray(20)
-    for (r in 0..3) for (c in 0..4) {
-        var v = if (c == 4) next[r * 5 + 4] else 0f
-        for (i in 0..3) v += next[r * 5 + i] * this[i * 5 + c]
-        out[r * 5 + c] = v
-    }
-    return out
+/** How dark it is from the middle to a corner. */
+fun shades(size: PhotoEdit.Size, much: Double, alpha: Float = 1f): Array<Pair<Float, Color>> = Array(17) { i ->
+    val t = i / 16.0
+    // Along the line from the middle to the corner.
+    t.toFloat() to Color.Black.copy(alpha = (1 - PhotoEdit.vignette(size, much, 0.5 + t / 2, 0.5 + t / 2)).toFloat() * alpha)
 }
+
+internal fun mix(a: Rect, b: Rect, k: Float) = Rect(mix(a.left, b.left, k), mix(a.top, b.top, k), mix(a.right, b.right, k), mix(a.bottom, b.bottom, k))
+internal fun Rect.near(at: Offset, by: Float): Offset = Offset(
+    when { kotlin.math.abs(at.x - left) < by && at.y > top - by && at.y < bottom + by -> -1f; kotlin.math.abs(at.x - right) < by && at.y > top - by && at.y < bottom + by -> 1f; else -> 0f },
+    when { kotlin.math.abs(at.y - top) < by && at.x > left - by && at.x < right + by -> -1f; kotlin.math.abs(at.y - bottom) < by && at.x > left - by && at.x < right + by -> 1f; else -> 0f },
+)

@@ -74,6 +74,18 @@ private const val FINDABLE = """p AS (SELECT r.id AS key, r.taken AS taken, r.vi
        CASE WHEN r.front IS NOT NULL AND EXISTS (SELECT 1 FROM remote q WHERE q.id = r.front AND q.shown = 1) THEN r.front ELSE r.id END AS tile FROM remote r WHERE r.shown = 1
     UNION ALL SELECT 'l' || l.id, l.taken, l.video, l.fav, l.name, l.folder, 'l' || l.id FROM local l WHERE l.away = 0 AND l.locked = 0 AND (l.asset_id IS NULL OR NOT EXISTS (SELECT 1 FROM remote x WHERE x.id = l.asset_id)))"""
 
+/**
+ * Photos that were edited: the original stays as it is, and the picture this app made of it
+ * stands for it on the wall while it is there. `was` is the original's file and `asset` its
+ * photo in the library, `made` and `now` are the same of the picture; the sizes and the time
+ * tell a file from another one that has its number later.
+ */
+private const val EDITED = "CREATE TABLE edited (made INTEGER PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL, now TEXT, was INTEGER NOT NULL, was_size INTEGER NOT NULL, asset TEXT, edit TEXT NOT NULL)"
+/** Once a file is in the library, it can leave the phone and is still known. */
+private const val EDITED_SENT = """CREATE TRIGGER edited_sent AFTER UPDATE OF asset_id ON local WHEN new.asset_id IS NOT NULL BEGIN
+    UPDATE edited SET now = new.asset_id WHERE made = new.id AND size = new.size AND modified = new.modified; UPDATE edited SET asset = new.asset_id WHERE was = new.id AND was_size = new.size; END"""
+class Edited(val made: Long, val now: String?, val was: Long, val asset: String?, val edit: String)
+
 /** `onlyHere`: on its way. `out`: deleted from the library, and so only on the phone. */
 data class Counts(val safe: Int, val sent: Int, val onlyHere: Int, val library: Int, val out: Int)
 
@@ -83,7 +95,7 @@ data class Counts(val safe: Int, val sent: Int, val onlyHere: Int, val library: 
  *
  * @param into the library this phone sends to. A photo that somebody else's has is not one that was sent.
  */
-class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(context, "photos", null, 7) {
+class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(context, "photos", null, 8) {
     private val changed = MutableStateFlow(0)
     val changes: StateFlow<Int> = changed
     fun tell() { changed.value++ }
@@ -107,6 +119,8 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
         db.execSQL(PUT_AWAY)
         db.execSQL(ABOUT)
         db.execSQL(PLACED)
+        db.execSQL(EDITED)
+        db.execSQL(EDITED_SENT)
     }
     override fun onUpgrade(db: SQLiteDatabase, from: Int, to: Int) {
         if (from < 2) {
@@ -134,13 +148,17 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
             db.execSQL(WALL)
             db.execSQL(WAITS)
         }
-        db.execSQL("ALTER TABLE remote ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
-        db.execSQL("ALTER TABLE local ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
-        db.execSQL(PUT_AWAY)
-        db.execSQL(ABOUT)
-        db.execSQL(PLACED)
-        // The library is read once more, for the stacks, the favourites, the names and what is locked.
-        db.execSQL("DELETE FROM word WHERE k LIKE 'cursor:%'")
+        if (from < 7) {
+            db.execSQL("ALTER TABLE remote ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE local ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(PUT_AWAY)
+            db.execSQL(ABOUT)
+            db.execSQL(PLACED)
+            // The library is read once more, for the stacks, the favourites, the names and what is locked.
+            db.execSQL("DELETE FROM word WHERE k LIKE 'cursor:%'")
+        }
+        db.execSQL(EDITED)
+        db.execSQL(EDITED_SENT)
     }
 
     /**
@@ -155,6 +173,8 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
         writableDatabase.transaction {
             for (t in if (was == null) listOf("remote", "waits") else listOf("remote", "word", "removed", "waits", "put_away", "about", "placed")) execSQL("DELETE FROM $t")
             if (was != null) { execSQL("DELETE FROM local WHERE locked = 0"); execSQL("UPDATE local SET sha1 = NULL, asset_id = NULL, tries = 0, next_try = 0, error = NULL, fav = 0, away = 0") }
+            // What was done to a file on this phone stays true of it.
+            if (was != null) { execSQL("DELETE FROM edited WHERE was = 0"); execSQL("UPDATE edited SET now = NULL, asset = NULL") }
         }
         word("whose", who)
         tell()
@@ -265,7 +285,7 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
         """SELECT r.id, (SELECT h.id FROM local h WHERE h.asset_id = r.id LIMIT 1), r.video, r.taken, r.duration, r.safe, r.motion, r.fav, r.ratio FROM remote r WHERE r.locked = 1
            UNION ALL SELECT NULL, l.id, l.video, l.taken, l.duration, 0, 0, l.fav, CASE WHEN l.width > 0 AND l.height > 0 THEN CAST(l.width AS REAL) / l.height ELSE 1 END FROM local l WHERE l.locked = 1 AND (l.asset_id IS NULL OR NOT EXISTS (SELECT 1 FROM remote x WHERE x.id = l.asset_id))
            ORDER BY 4 DESC, 1""", null,
-    ).use { c -> buildList { while (c.moveToNext()) add(Tile(c.getString(0), c.getLong(1), c.getInt(2) == 1, c.getLong(3), c.getLong(4), c.getInt(5) == 1, 0, c.getInt(6) == 1, c.getInt(7) == 1, c.getFloat(8))) } }
+    ).use { c -> buildList { while (c.moveToNext()) add(Tile(c.getString(0), c.getLong(1), c.getInt(2) == 1, c.getLong(3), c.getLong(4), c.getInt(5) == 1, 0, c.getInt(6) == 1, c.getInt(7) == 1, c.getFloat(8))) } }.let { all -> under(locked = true).let { u -> if (u.isEmpty()) all else all.filter { it.key !in u } } }
     fun isLocked(t: Tile): Boolean = if (t.assetId == null) local(t.localId)?.locked == true else asset(t.assetId)?.visibility == "locked"
     /** The files of those that other apps still show. */
     fun lockedHere(): List<Local> = readableDatabase.rawQuery("SELECT * FROM local WHERE locked = 1 ORDER BY taken DESC", null).use { buildList { while (it.moveToNext()) add(it.local()) } }
@@ -407,17 +427,58 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
     /** The wall, newest first. Of a stack there is the one that stands for it, or all of them where that one is not shown. A photo that is in both places is there once. While the library is read anew, what it has not come to yet is shown from the phone. */
     fun wall(): List<Tile> {
         val out = ArrayList<Tile>(1024)
+        val under = under()
         readableDatabase.rawQuery(
             """SELECT r.id, (SELECT h.id FROM local h WHERE h.asset_id = r.id LIMIT 1), r.video, r.taken, r.duration, r.safe, r.many, r.motion, r.fav, r.ratio FROM remote r WHERE r.shown = 1 AND (r.front IS NULL OR NOT EXISTS (SELECT 1 FROM remote p WHERE p.id = r.front AND p.shown = 1))
                UNION ALL SELECT NULL, l.id, l.video, l.taken, l.duration, 0, 0, 0, l.fav, CASE WHEN l.width > 0 AND l.height > 0 THEN CAST(l.width AS REAL) / l.height ELSE 1 END FROM local l WHERE l.away = 0 AND l.locked = 0 AND (l.asset_id IS NULL OR NOT EXISTS (SELECT 1 FROM remote x WHERE x.id = l.asset_id))
                ORDER BY 4 DESC, 1""", null,
         ).use { c -> while (c.moveToNext()) out += Tile(c.getString(0), c.getLong(1), c.getInt(2) == 1, c.getLong(3), c.getLong(4), c.getInt(5) == 1, c.getInt(6), c.getInt(7) == 1, c.getInt(8) == 1, c.getFloat(9)) }
-        return out
+        return if (under.isEmpty()) out else out.filter { it.key !in under }
     }
 
     /** Archived here, and not in the library: the library's own are asked of the server. */
     fun away(): List<Tile> = readableDatabase.rawQuery("SELECT id, video, taken, duration, fav, width, height FROM local WHERE away = 1 AND locked = 0 AND asset_id IS NULL ORDER BY taken DESC", null)
         .use { c -> buildList { while (c.moveToNext()) add(Tile(null, c.getLong(0), c.getInt(1) == 1, c.getLong(2), c.getLong(3), false, favourite = c.getInt(4) == 1, ratio = ratio(c.getInt(5), c.getInt(6)))) } }
+
+    // Edited photos (ui/Edits.kt)
+
+    /** Each original that the picture made of it stands for, by its key, and the key of that picture. */
+    private fun under(locked: Boolean = false): Map<String, String> {
+        val (file, photo) = if (locked) "m.locked = 1" to "r.locked = 1" else "m.away = 0 AND m.locked = 0" to "r.shown = 1"
+        return readableDatabase.rawQuery(
+            """SELECT CASE WHEN o.size = e.was_size THEN o.id END, coalesce(e.asset, CASE WHEN o.size = e.was_size THEN o.asset_id END), m.id, r.id, coalesce($photo, 0) FROM edited e
+               LEFT JOIN local m ON m.id = e.made AND m.size = e.size AND m.modified = e.modified AND $file
+               LEFT JOIN remote r ON r.id = coalesce(m.asset_id, e.now) LEFT JOIN local o ON o.id = e.was""", null,
+        ).use { c ->
+            buildMap {
+                while (c.moveToNext()) {
+                    // In the library it is what the library says it is, and only here what the phone says.
+                    val stands = if (!c.isNull(3)) c.getString(3).takeIf { c.getInt(4) == 1 } else if (!c.isNull(2)) "l${c.getLong(2)}" else null
+                    if (stands == null) continue
+                    if (!c.isNull(0)) put("l${c.getLong(0)}", stands)
+                    if (!c.isNull(1)) put(c.getString(1), stands)
+                }
+            }
+        }
+    }
+    /** What was done to this photo, whether it is the original or the picture that was made of it. */
+    fun editOf(t: Tile): Edited? = readableDatabase.rawQuery(
+        """SELECT e.made, coalesce(m.asset_id, e.now), e.was, coalesce(e.asset, o.asset_id), e.edit FROM edited e LEFT JOIN local m ON m.id = e.made AND m.size = e.size AND m.modified = e.modified LEFT JOIN local o ON o.id = e.was AND o.size = e.was_size
+           WHERE m.id = ?1 OR o.id = ?1 OR coalesce(m.asset_id, e.now) = ?2 OR coalesce(e.asset, o.asset_id) = ?2 LIMIT 1""", arrayOf(t.localId.toString(), t.assetId.orEmpty()),
+    ).use { if (it.moveToFirst()) Edited(it.getLong(0), it.getString(1), it.getLong(2), it.getString(3), it.getString(4)) else null }
+    /** The photo it was made of, or null when that is nowhere any more. */
+    fun first(e: Edited): Tile? = e.asset?.let(::asset)?.takeIf { it.trashedAt == null }?.let { a -> tileOf(a).let { Tile(it.assetId, localOf(a.id)?.id ?: 0, it.video, it.takenAt, it.durationMs, it.safe, it.stack, it.motion, it.favourite, it.ratio) } }
+        ?: local(e.was)?.let { Tile(null, it.id, it.video, it.takenAt, it.durationMs, false, ratio = ratio(it.width, it.height)) }
+    /** Those, and the originals under them: what is done to one is done to both. */
+    fun withFirst(tiles: List<Tile>): List<Tile> = tiles.flatMap { t -> listOfNotNull(t, editOf(t)?.takeIf { it.made == t.localId || (it.now != null && it.now == t.assetId) }?.let(::first)) }.distinctBy { it.key }
+    /** @param of the original, `size` and `modified` those of the picture as the phone has it now */
+    fun edited(made: Long, size: Long, modified: Long, of: Tile, edit: String) {
+        val was = (if (of.localId != 0L) local(of.localId) else of.assetId?.let(::localOf))
+        unedited(of)
+        writableDatabase.execSQL("INSERT OR REPLACE INTO edited (made, size, modified, was, was_size, asset, edit) VALUES (?, ?, ?, ?, ?, ?, ?)", arrayOf<Any?>(made, size, modified, was?.id ?: 0, was?.size ?: 0, of.assetId ?: was?.assetId, edit))
+        tell()
+    }
+    fun unedited(of: Tile) { editOf(of)?.let { writableDatabase.execSQL("DELETE FROM edited WHERE made = ?", arrayOf<Any>(it.made)) }; tell() }
 
     // Looking for photos: all of it is here, and no server is asked
 
@@ -460,7 +521,11 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
                 tiles += tile
             }
         }
-        return if (tiles.isEmpty()) emptyList() else wall().filter { it.key in tiles }
+        if (tiles.isEmpty()) return emptyList()
+        // What is true of an original is true of the picture that stands for it.
+        val under = under()
+        val keys = if (under.isEmpty()) tiles else tiles.mapTo(HashSet()) { under[it] ?: it }
+        return wall().filter { it.key in keys }
     }
     private fun inAlbum(id: String): List<String> = readableDatabase.rawQuery("SELECT asset FROM placed WHERE album = ?", arrayOf(id)).use { buildList { while (it.moveToNext()) add(it.getString(0)) } }
 
@@ -476,7 +541,8 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
             }
         }
         val tiles = if (found.isEmpty()) emptyMap() else wall().associateBy { it.key }
-        return found.mapNotNull { (p, key) -> tiles[key]?.let { p to it } }
+        val under = if (found.isEmpty()) emptyMap() else under()
+        return found.mapNotNull { (p, key) -> tiles[under[key] ?: key]?.let { p to it } }
     }
     fun cameras(): List<Pair<String, Int>> = readableDatabase.rawQuery("WITH $FINDABLE SELECT a.camera, count(*) FROM p JOIN about a ON a.id = p.key WHERE a.camera IS NOT NULL GROUP BY a.camera ORDER BY 2 DESC", null)
         .use { buildList { while (it.moveToNext()) add(it.getString(0) to it.getInt(1)) } }

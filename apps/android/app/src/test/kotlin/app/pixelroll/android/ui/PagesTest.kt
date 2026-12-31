@@ -11,6 +11,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -51,15 +53,20 @@ import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Tile
 import app.pixelroll.android.data.tileOf
 import app.pixelroll.android.wall.Bar
+import app.pixelroll.android.wall.EditWords
+import app.pixelroll.android.wall.Editor
 import app.pixelroll.android.wall.Marks
 import app.pixelroll.android.wall.Menu
+import app.pixelroll.android.wall.Pictures
 import app.pixelroll.android.wall.Reach
 import app.pixelroll.android.wall.Tab
+import app.pixelroll.android.wall.Tones
 import app.pixelroll.android.wall.WallState
 import app.pixelroll.engine.Asset
 import app.pixelroll.engine.Copies
 import app.pixelroll.engine.End
 import app.pixelroll.engine.Held
+import app.pixelroll.engine.PhotoEdit
 import app.pixelroll.engine.Stack
 import java.time.Duration
 import java.util.Collections
@@ -255,6 +262,45 @@ class PagesTest {
         found(1)
         page.runOnIdle { shell.asked = "nothing" }
         there("No photos found")
+    }
+
+    @Test fun `an edit is made with Auto, sliders, a look and the part that stays, and each can be set back`() {
+        val words = EditWords("Cancel", "Done", "Undo all", listOf("Adjust", "Looks", "Crop"), "Auto", "More", PhotoEdit.SLIDERS.keys.associateWith { it }, listOf("Original") + PhotoEdit.LOOKS.keys, "Strength", listOf("Free", "As taken", "Square", "4:3", "16:9"), "Straighten", "Rotate", "Flip", "Newer")
+        val picture = ImageBitmap(8, 6)
+        val pictures = object : Pictures { override fun get(shot: app.pixelroll.android.wall.Shot, px: Int) = picture }
+        val tones = object : Tones {
+            override fun draw(on: DrawScope, image: ImageBitmap, e: PhotoEdit) = Unit
+            override suspend fun auto(image: ImageBitmap) = mapOf("brightness" to 12.0, "shadows" to 20.0)
+        }
+        var made: PhotoEdit? = null
+        val shot = app.pixelroll.android.wall.Shot("l1", 0, 0, false, 0, false, 4f / 3, null)
+        page.setContent { Editor(shot, pictures, tones, words, 0.dp, 0.dp, close = {}) { made = it } }
+        fun press(what: String) { page.onNode(hasContentDescription(what) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick); page.waitForIdle() }
+        fun dial(what: String, v: Float) { page.onNode(hasContentDescription(what) and !hasClickAction()).performSemanticsAction(SemanticsActions.SetProgress) { it(v) }; page.waitForIdle() }
+        page.onNodeWithText("Done").assertIsNotEnabled()
+        page.onAllNodes(hasContentDescription("shadows")).assertCountEquals(0)
+        press("Auto")
+        // It moved one that is behind More, so those are there now.
+        press("contrast"); dial("contrast", 40f)
+        press("brightness"); dial("brightness", 0f)
+        page.onNodeWithText("Looks").performSemanticsAction(SemanticsActions.OnClick)
+        page.waitForIdle()
+        page.onNodeWithText("petrol").performSemanticsAction(SemanticsActions.OnClick)
+        page.waitForIdle()
+        dial("Strength", 60f)
+        page.onNodeWithText("Crop").performSemanticsAction(SemanticsActions.OnClick)
+        page.waitForIdle()
+        page.onNodeWithText("Square").performSemanticsAction(SemanticsActions.OnClick)
+        press("Rotate")
+        dial("Straighten", 10f)
+        dial("Straighten", 0f)
+        page.onNodeWithText("Done").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+        page.waitUntil(10_000) { made != null }
+        assertEquals(mapOf("shadows" to 20.0, "contrast" to 40.0), made!!.adjust)
+        assertEquals(PhotoEdit.Look("petrol", 60.0), made!!.look)
+        val c = made!!.crop!!
+        assertEquals(listOf(1, false, 0.0), listOf(c.quarters, c.mirror, c.degrees))
+        assertEquals("the middle, as large as it was before the horizon was tried", listOf(1.0, 0.75, 0.0, 0.125), listOf(c.width, c.height, c.x, c.y).map { Math.round(it * 1000) / 1000.0 })
     }
 
     @Test fun `search on an empty library says so`() {

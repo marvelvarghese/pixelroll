@@ -101,4 +101,82 @@ class PhotoEditTest {
         }
         assertEquals("off by $worst", 0.0, worst, 0.02)
     }
+
+    @Test fun `what is drawn lies where the format says it does`() {
+        for (o in of("shape")) {
+            val c = crop(o["crop"])
+            val s = size(o)
+            val w = PhotoEdit.way(s, c)
+            val t = PhotoEdit.turned(s, c?.quarters ?: 0)
+            for (p in o.getValue("points").jsonArray.map { it.jsonObject }) {
+                val (x, y) = PhotoEdit.source(s, c, p.n("u"), p.n("v"))
+                assertEquals("$c", p.n("u") * t.width * (c?.width ?: 1.0), w.x(x * s.width, y * s.height), 0.01)
+                assertEquals("$c", p.n("v") * t.height * (c?.height ?: 1.0), w.y(x * s.width, y * s.height), 0.01)
+            }
+        }
+    }
+
+    @Test fun `a quarter turn and a mirror are of what is seen, whatever was done before`() {
+        val s = PhotoEdit.Size(4000.0, 3000.0)
+        for (o in of("shape")) {
+            val c = crop(o["crop"]) ?: PhotoEdit.Crop()
+            for ((u, v) in listOf(0.0 to 0.0, 0.2 to 0.7, 1.0 to 0.4)) {
+                fun near(what: String, a: Pair<Double, Double>, b: Pair<Double, Double>) { assertEquals("$what $c", a.first, b.first, near); assertEquals("$what $c", a.second, b.second, near) }
+                near("right", PhotoEdit.source(s, c, v, 1 - u), PhotoEdit.source(s, c.right(), u, v))
+                near("flipped", PhotoEdit.source(s, c, 1 - u, v), PhotoEdit.source(s, c.flipped(), u, v))
+            }
+            same("four quarters", c, c.right().right().right().right())
+            same("twice", c, c.flipped().flipped())
+        }
+    }
+
+    @Test fun `a part that is drawn too far stops at the photo's edge`() {
+        val s = PhotoEdit.Size(4000.0, 3000.0)
+        val from = PhotoEdit.fit(s, PhotoEdit.Crop(degrees = 12.0))
+        assertEquals(true, PhotoEdit.inside(s, from))
+        val to = from.copy(x = from.x - 0.3)
+        assertEquals(false, PhotoEdit.inside(s, to))
+        val got = PhotoEdit.toward(s, from, to)
+        assertEquals(true, PhotoEdit.inside(s, got) && got.x <= from.x && got.x > to.x)
+        val free = PhotoEdit.Crop(0.2, 0.2, 0.5, 0.5)
+        assertEquals(free, PhotoEdit.toward(s, PhotoEdit.Crop(), free))
+        assertEquals("the edge itself", 0.0, PhotoEdit.toward(s, free, free.copy(x = -0.4)).x, 0.001)
+    }
+
+    @Test fun `a corner that is drawn takes two sides along, and a shape that was chosen stays one`() {
+        val s = PhotoEdit.Size(4000.0, 3000.0)
+        val c = PhotoEdit.Crop(0.2, 0.2, 0.6, 0.6)
+        same("moved", PhotoEdit.Crop(0.4, 0.0, 0.6, 0.6), PhotoEdit.drawn(s, c, 0, 0, 0.7, -0.5, null))
+        same("its lower right corner", PhotoEdit.Crop(0.2, 0.2, 0.5, 0.7), PhotoEdit.drawn(s, c, 1, 1, -0.1, 0.1, null))
+        same("its top", PhotoEdit.Crop(0.2, 0.1, 0.6, 0.7), PhotoEdit.drawn(s, c, 0, -1, 0.3, -0.1, null))
+        assertEquals("never nothing", 0.06, PhotoEdit.drawn(s, c, 1, 0, -5.0, 0.0, null).width, near)
+        for ((sx, sy) in listOf(-1 to -1, 1 to 1, 1 to -1, 0 to 1, -1 to 0)) for (d in listOf(-0.9, -0.2, 0.05, 0.9)) {
+            val got = PhotoEdit.drawn(s, PhotoEdit.shape(s, 1.0, 9.0), sx, sy, d, d, 1.0)
+            assertEquals("a square at $sx $sy $d", 1.0, got.width * s.width / (got.height * s.height), 0.001)
+            assertEquals(true, PhotoEdit.inside(s, got) && got.width > 0.05)
+        }
+    }
+
+    private fun points(w: Int, h: Int, of: (Int, Int) -> Int) = ByteArray(w * h * 4) { i -> val p = i / 4; if (i % 4 == 3) -1 else (of(p % w, p / w) shr (16 - 8 * (i % 4))).toByte() }
+    private fun toned(e: PhotoEdit, from: ByteArray, w: Int, h: Int) = ByteArray(from.size).also { to -> val t = Toner(e); for (y in 0 until h) t.row(from, w, h, y, 1, to, y * w * 4) }
+    @Test fun `points become what their colour becomes, and edges stay under less noise`() {
+        val w = 64
+        val h = 48
+        val many = points(w, h) { x, y -> ((x * 4) shl 16) or ((y * 5) shl 8) or ((x * y) and 255) }
+        assertEquals("nothing done", many.toList(), toned(PhotoEdit(), many, w, h).toList())
+        val e = PhotoEdit(adjust = mapOf("brightness" to -20.0, "contrast" to 30.0, "vibrance" to 40.0))
+        val got = toned(e, many, w, h)
+        for (p in 0 until w * h step 7) {
+            val c = DoubleArray(3) { (many[p * 4 + it].toInt() and 255) / 255.0 }.also(e::colour)
+            for (i in 0..2) assertEquals(c[i] * 255, (got[p * 4 + i].toInt() and 255).toDouble(), 3.0)
+        }
+        // Half dark, half light, with a little noise.
+        val edge = points(w, h) { x, y -> ((if (x < w / 2) 40 else 200) + (x * 7 + y * 13) % 9).let { (it shl 16) or (it shl 8) or it } }
+        val calm = toned(PhotoEdit(adjust = mapOf("noise" to 100.0)), edge, w, h)
+        fun rough(b: ByteArray) = (0 until h).sumOf { y -> (1 until w / 2 - 2).sumOf { x -> kotlin.math.abs((b[(y * w + x) * 4].toInt() and 255) - (b[(y * w + x - 1) * 4].toInt() and 255)) } }
+        assertEquals("less than half of it is left", true, rough(calm) * 2 < rough(edge))
+        assertEquals("the edge is as sharp", true, (calm[(20 * w + w / 2) * 4].toInt() and 255) - (calm[(20 * w + w / 2 - 1) * 4].toInt() and 255) > 145)
+        assertEquals("sharper, not softer", true, rough(toned(PhotoEdit(adjust = mapOf("sharpness" to 60.0)), edge, w, h)) > rough(edge))
+        assertEquals(w * h, Toner.lights(edge, w * h).sum())
+    }
 }

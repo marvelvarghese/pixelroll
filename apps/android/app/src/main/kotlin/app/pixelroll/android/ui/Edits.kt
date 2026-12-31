@@ -2,26 +2,49 @@ package app.pixelroll.android.ui
 
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorSpace
+import android.graphics.Gainmap
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
 import app.pixelroll.android.App
 import app.pixelroll.android.R
 import app.pixelroll.android.backup.Backup
+import app.pixelroll.android.data.Changes
+import app.pixelroll.android.data.Db
+import app.pixelroll.android.data.Edited
 import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.Tile
-import app.pixelroll.android.wall.Edit
 import app.pixelroll.android.wall.EditWords
 import app.pixelroll.android.wall.Editor
 import app.pixelroll.android.wall.Feel
+import app.pixelroll.android.wall.shades
+import app.pixelroll.engine.PhotoEdit
+import app.pixelroll.engine.Toner
+import app.pixelroll.engine.json
+import app.pixelroll.engine.way
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -29,50 +52,102 @@ import java.nio.ByteBuffer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.stream.IntStream
+import kotlin.math.hypot
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 
-/** The editor over the photo that is looked at. What is done there becomes a photo of its own beside the first one. */
+/** What the editor is opened with: the original, and what was done to it. @param seen the picture that was made of it is what is looked at */
+private class Before(val first: Tile, val edit: PhotoEdit, val seen: Boolean)
+
+/** The editor over the photo that is looked at. The original stays as it is; the picture that is made of it stands for it on the wall, and can be changed or taken back. */
 @Composable
 fun Editing(shell: Shell, edge: Edges) {
     val shot = shell.edits ?: return
     val app = shell.app
+    val t = shot.of as? Tile ?: return
+    val before by produceState<Before?>(null, shot) {
+        value = withContext(Dispatchers.IO) {
+            val e = app.db.editOf(t)
+            val first = e?.let(app.db::first)
+            // Without its original, the picture is a photo like any other.
+            if (e == null || first == null) Before(t, PhotoEdit(), false)
+            else Before(first, PhotoEdit.read(json.parseToJsonElement(e.edit), PhotoEdit.Size(first.ratio * 1000.0, 1000.0)) ?: PhotoEdit(), first.key != t.key)
+        }
+    }
+    val b = before ?: return
     val words = EditWords(
-        stringResource(R.string.cancel), stringResource(R.string.done),
-        listOf(R.string.adjust, R.string.looks, R.string.crop).map { stringResource(it) },
-        listOf(R.string.light, R.string.contrast, R.string.colour, R.string.warmth).map { stringResource(it) },
+        stringResource(R.string.cancel), stringResource(R.string.done), stringResource(R.string.undo_all),
+        listOf(R.string.adjust, R.string.looks, R.string.crop).map { stringResource(it) }, stringResource(R.string.edit_auto), stringResource(R.string.more),
+        SLIDER_WORDS.mapValues { stringResource(it.value) },
         listOf(R.string.look_original, R.string.look_clear, R.string.look_petrol, R.string.look_late_sun, R.string.look_soft, R.string.look_black).map { stringResource(it) },
-        listOf(R.string.as_taken, R.string.square, R.string.four_three, R.string.sixteen_nine).map { stringResource(it) },
-        stringResource(R.string.straighten),
+        stringResource(R.string.strength), listOf(R.string.free, R.string.as_taken, R.string.square, R.string.four_three, R.string.sixteen_nine).map { stringResource(it) },
+        stringResource(R.string.straighten), stringResource(R.string.rotate), stringResource(R.string.flip), stringResource(R.string.edit_newer),
     )
-    Editor(shot, shell.pictures, words, edge.top + 6.dp, edge.bottom + 14.dp, remember(shot) { { leave -> shell.leaves = { leave { } } } }, { shell.edits = null; shell.leaves = null }) { e ->
-        val t = shot.of as? Tile ?: return@Editor
+    val shown = remember(b) { shotsOf(listOf(b.first))[0] }
+    Editor(shown, shell.pictures, rememberTones(), words, edge.top + 6.dp, edge.bottom + 14.dp, b.edit, b.seen, remember(shot) { { leave -> shell.leaves = { leave { } } } }, { shell.edits = null; shell.leaves = null }) { e ->
         app.scope.launch {
-            val well = withContext(Dispatchers.IO) {
-                try { Edits.save(app, t, e); Backup.look(app); true } catch (_: IOException) { false } catch (_: OutOfMemoryError) { false }
+            if (!e.none) app.say(Say(app.getString(R.string.edit_saving)))
+            val now = withContext(Dispatchers.IO) { try { Edits.done(app, b.first, e) } catch (_: IOException) { null } catch (_: OutOfMemoryError) { null } }
+            if (now != null) {
+                // Before the wall behind it hears of it, so that the viewer stays where it is.
+                now.picture?.let { shell.pictures.put(now.tile, it) }
+                if (shell.view.open && shell.view.shot?.key == shot.key) shell.view.swap(shotsOf(listOf(now.tile))[0])
+                withContext(Dispatchers.IO) { now.settle() }
+                Changes.soon(app)
+                shell.feel(Feel.DONE)
             }
-            if (well) shell.feel(Feel.DONE)
-            app.say(Say(app.getString(if (well) R.string.saved_new else R.string.went_wrong)))
+            app.say(Say(app.getString(if (now == null) R.string.went_wrong else if (e.none) R.string.edit_undone else if (now.smaller) R.string.edit_saved_smaller else R.string.edit_saved)))
         }
     }
 }
+private val SLIDER_WORDS = mapOf(
+    "brightness" to R.string.brightness, "contrast" to R.string.contrast, "highlights" to R.string.highlights, "shadows" to R.string.shadows, "blackPoint" to R.string.black_point, "saturation" to R.string.saturation,
+    "vibrance" to R.string.vibrance, "warmth" to R.string.warmth, "tint" to R.string.tint, "sharpness" to R.string.sharpness, "noise" to R.string.noise, "vignette" to R.string.vignette,
+)
 
-private object Edits {
-    /** More than this a phone may have no room for, twice at a time. */
-    const val MOST = 50_000_000f
+/** @param tile what is on the wall now @param settle writes it down and clears away what was made before */
+class Made(val tile: Tile, val smaller: Boolean, val picture: ImageBitmap?, val settle: () -> Unit)
+
+object Edits {
     /** What a photo says about itself and is still true of it. */
-    val SAME = listOf(
+    private val SAME = listOf(
         ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED, ExifInterface.TAG_DATETIME, ExifInterface.TAG_SUBSEC_TIME_ORIGINAL, "OffsetTimeOriginal", "OffsetTimeDigitized", "OffsetTime",
         ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_FOCAL_LENGTH, "PhotographicSensitivity", "ISOSpeedRatings",
         ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF, ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF, ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF,
     )
 
-    fun save(app: App, t: Tile, e: Edit) {
+    /** The picture of this edit in place of the one before it, or with none the original again. */
+    fun done(app: App, first: Tile, e: PhotoEdit): Made {
+        val old = app.db.editOf(first)
+        if (e.none) return Made(first, false, null) { app.db.unedited(first); old?.let { clear(app, it) } }
+        val (to, small, picture) = save(app, first, e)
+        val id = to.lastPathSegment!!.toLong()
+        val (size, modified) = app.contentResolver.query(to, arrayOf(MediaStore.Images.Media.SIZE, MediaStore.Images.Media.DATE_MODIFIED), null, null, null)?.use { q -> if (q.moveToFirst()) q.getLong(0) to q.getLong(1) else null } ?: throw FileNotFoundException()
+        val made = PhotoEdit.out(PhotoEdit.Size(first.ratio * 1000.0, 1000.0), e.crop)
+        return Made(Tile(null, id, false, first.takenAt, 0, false, favourite = first.favourite, ratio = (made.width / made.height).toFloat()), small, picture) {
+            // First that it stands for the original, and then that it is there: nothing is on the wall twice.
+            app.db.edited(id, size, modified, first, e.json().toString())
+            Backup.look(app)
+            if (first.favourite) app.db.mark(listOf(id), favourite = true)
+            old?.let { clear(app, it) }
+        }
+    }
+    /** What was made before goes: this app made it, and can make it again. What the library has of it goes to the trash there. */
+    private fun clear(app: App, e: Edited) {
+        // One that this app may no longer delete, as after it was installed anew, stays as a photo of its own.
+        try { app.contentResolver.delete(Phone.uri(e.made, false), null, null) } catch (_: SecurityException) { return app.db.tell() }
+        app.db.gone(e.made)
+        e.now?.let { app.db.wait(Db.TRASH, listOf(it), Instant.now().toString()) }
+    }
+
+    private fun save(app: App, t: Tile, e: PhotoEdit): Triple<Uri, Boolean, ImageBitmap> {
         val files = app.contentResolver
         val kept = File.createTempFile("edit", null, app.cacheDir)
+        val whole = File.createTempFile("edited", ".jpg", app.cacheDir)
         try {
             val here = if (t.localId != 0L) t.localId else t.assetId?.let { app.db.localOf(it)?.id }
             if (here != null) {
@@ -85,7 +160,10 @@ private object Edits {
                     kept.outputStream().use { r.body.byteStream().copyTo(it) }
                 }
             }
-            val made = e.bake(read(kept).asImageBitmap()).asAndroidBitmap()
+            var small = false
+            val made = Darkroom.make(Darkroom.read(kept, room(app)) { small = true }, e)
+            whole.outputStream().use { if (!made.compress(Bitmap.CompressFormat.JPEG, 95, it)) throw IOException("not written") }
+            tell(kept, whole, t.takenAt)
             val (folder, name) = here?.let { place(app, it) } ?: ("DCIM/Camera/" to "PixelRoll-${t.takenAt}")
             val about = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, name.substringBeforeLast('.') + "-edited.jpg")
@@ -95,21 +173,20 @@ private object Edits {
             }
             val to = files.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, about) ?: throw IOException("no room")
             try {
-                (files.openOutputStream(to) ?: throw FileNotFoundException()).use { if (!made.compress(Bitmap.CompressFormat.JPEG, 95, it)) throw IOException("not written") }
-                tell(app, kept, to, t.takenAt)
+                (files.openOutputStream(to) ?: throw FileNotFoundException()).use { out -> whole.inputStream().use { it.copyTo(out) } }
                 files.update(to, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
             } catch (x: IOException) {
                 files.delete(to, null, null)
                 throw x
             }
-        } finally { kept.delete() }
+            val k = minOf(1f, Pictured.LARGE.toFloat() / maxOf(made.width, made.height))
+            return Triple(to, small, made.scale((made.width * k).toInt().coerceAtLeast(1), (made.height * k).toInt().coerceAtLeast(1)).asImageBitmap())
+        } finally { kept.delete(); whole.delete() }
     }
-
-    private fun read(f: File): Bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(f.readBytes()))) { d, about, _ ->
-        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        d.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
-        val all = about.size.width.toFloat() * about.size.height
-        if (all > MOST) sqrt(MOST / all).let { d.setTargetSize((about.size.width * it).toInt(), (about.size.height * it).toInt()) }
+    /** How many points there is memory for, twice: the photo and what is made of it. Every phone has it for 50 million. */
+    private fun room(app: App): Long {
+        val m = android.app.ActivityManager.MemoryInfo().also { app.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }
+        return maxOf(50_000_000L, (m.availMem - m.threshold) / 2 / 8)
     }
 
     /** The folder it is in, where an app may put photos, and its name. */
@@ -121,17 +198,103 @@ private object Edits {
         }
 
     /** Its time, its place and its camera come along, so that it stands beside the first one. */
-    private fun tell(app: App, from: File, to: Uri, takenAt: Long) {
+    private fun tell(from: File, to: File, takenAt: Long) {
         val was = try { ExifInterface(from) } catch (_: IOException) { null }
-        (app.contentResolver.openFileDescriptor(to, "rw") ?: throw FileNotFoundException()).use { fd ->
-            val now = ExifInterface(fd.fileDescriptor)
-            for (tag in SAME) was?.getAttribute(tag)?.let { now.setAttribute(tag, it) }
-            if (now.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) == null) {
-                val at = Instant.ofEpochMilli(takenAt).atZone(ZoneId.systemDefault())
-                now.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, at.format(DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")))
-                now.setAttribute("OffsetTimeOriginal", at.format(DateTimeFormatter.ofPattern("xxx")))
+        val now = ExifInterface(to)
+        for (tag in SAME) was?.getAttribute(tag)?.let { now.setAttribute(tag, it) }
+        if (now.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) == null) {
+            val at = Instant.ofEpochMilli(takenAt).atZone(ZoneId.systemDefault())
+            now.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, at.format(DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")))
+            now.setAttribute("OffsetTimeOriginal", at.format(DateTimeFormatter.ofPattern("xxx")))
+        }
+        now.saveAttributes()
+    }
+}
+
+/** Makes the picture that is kept: all of its points, in its own colours, and with what makes it brighter on a screen that can. */
+object Darkroom {
+    /** So many rows at a time, for the memory's sake. */
+    private const val ROWS = 256
+
+    /** @param most points; a larger photo is made smaller, and `smaller` hears of it */
+    fun read(f: File, most: Long, smaller: () -> Unit = {}): Bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(f.readBytes()))) { d, about, _ ->
+        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        colours(about.colorSpace)?.let(d::setTargetColorSpace)
+        val all = about.size.width.toDouble() * about.size.height
+        if (all > most) sqrt(most / all).let { smaller(); d.setTargetSize((about.size.width * it).toInt(), (about.size.height * it).toInt()) }
+    }.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
+
+    /** Null where its own can stay. Eight bits are too few for colours that are meant for a brighter light than a page's. */
+    private fun colours(of: ColorSpace?): ColorSpace? = when {
+        of == null -> ColorSpace.get(ColorSpace.Named.SRGB)
+        of in listOf(ColorSpace.Named.SRGB, ColorSpace.Named.DISPLAY_P3, ColorSpace.Named.ADOBE_RGB).map { ColorSpace.get(it) } -> null
+        of.isWideGamut -> ColorSpace.get(ColorSpace.Named.DISPLAY_P3)
+        else -> ColorSpace.get(ColorSpace.Named.SRGB)
+    }
+
+    fun make(from: Bitmap, e: PhotoEdit): Bitmap {
+        val size = PhotoEdit.Size(from.width.toDouble(), from.height.toDouble())
+        val out = PhotoEdit.out(size, e.crop)
+        val w = out.width.toInt()
+        val h = out.height.toInt()
+        val way = PhotoEdit.way(size, e.crop).let { Matrix().apply { setValues(floatArrayOf(it.a.toFloat(), it.b.toFloat(), it.c.toFloat(), it.d.toFloat(), it.e.toFloat(), it.f.toFloat(), 0f, 0f, 1f)) } }
+        val colours = from.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
+        fun sheet(height: Int) = createBitmap(w, height, Bitmap.Config.ARGB_8888, false, colours)
+        val made = sheet(h)
+        val on = Canvas(made)
+        val toner = Toner(e)
+        if (toner.nothing) on.drawBitmap(from, way, SMOOTH)
+        else {
+            val step = Toner.step(w, h)
+            val around = if (toner.around) step else 0
+            val part = sheet(minOf(h, ROWS + 2 * around))
+            val points = ByteArray(w * part.height * 4)
+            val toned = ByteArray(w * minOf(h, ROWS) * 4)
+            for (top in 0 until h step ROWS) {
+                val rows = minOf(ROWS, h - top)
+                val first = (top - around).coerceAtLeast(0).coerceAtMost(h - part.height)
+                Canvas(part).run { drawColor(Color.BLACK); translate(0f, -first.toFloat()); drawBitmap(from, way, SMOOTH) }
+                part.copyPixelsToBuffer(ByteBuffer.wrap(points))
+                IntStream.range(0, rows).parallel().forEach { y -> toner.row(points, w, part.height, top - first + y, step, toned, y * w * 4) }
+                val strip = sheet(rows)
+                strip.copyPixelsFromBuffer(ByteBuffer.wrap(toned, 0, w * rows * 4).slice())
+                on.drawBitmap(strip, 0f, top.toFloat(), OVER)
+                strip.recycle()
             }
-            now.saveAttributes()
+            part.recycle()
+        }
+        if (e["vignette"] > 0) {
+            val dark = shades(out, e["vignette"])
+            on.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply {
+                isDither = true
+                shader = RadialGradient(w / 2f, h / 2f, hypot(w.toFloat(), h.toFloat()) / 2, dark.map { it.second.toArgb() }.toIntArray(), dark.map { it.first }.toFloatArray(), Shader.TileMode.CLAMP)
+            })
+        }
+        if (Build.VERSION.SDK_INT >= 34) from.gainmap?.let { g -> brighter(g, from, way, w, h)?.let(made::setGainmap) }
+        return made
+    }
+    private val SMOOTH = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val OVER = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
+
+    /** How much brighter each part may be, turned and cut as the photo is. */
+    @RequiresApi(34)
+    private fun brighter(g: Gainmap, from: Bitmap, way: Matrix, w: Int, h: Int): Gainmap? {
+        val was = g.gainmapContents.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
+        val kx = was.width.toFloat() / from.width
+        val ky = was.height.toFloat() / from.height
+        // One that lies another way than its photo is of no use.
+        if (kx <= 0 || kotlin.math.abs(kx / ky - 1) > 0.05f) return null
+        val now = createBitmap((w * kx).toInt().coerceAtLeast(1), (h * ky).toInt().coerceAtLeast(1), was.config ?: Bitmap.Config.ARGB_8888)
+        val m = Matrix().apply { setScale(1 / kx, 1 / ky); postConcat(way); postScale(now.width.toFloat() / w, now.height.toFloat() / h) }
+        Canvas(now).drawBitmap(was, m, SMOOTH)
+        return Gainmap(now).also {
+            g.ratioMin.let { v -> it.setRatioMin(v[0], v[1], v[2]) }
+            g.ratioMax.let { v -> it.setRatioMax(v[0], v[1], v[2]) }
+            g.gamma.let { v -> it.setGamma(v[0], v[1], v[2]) }
+            g.epsilonSdr.let { v -> it.setEpsilonSdr(v[0], v[1], v[2]) }
+            g.epsilonHdr.let { v -> it.setEpsilonHdr(v[0], v[1], v[2]) }
+            it.displayRatioForFullHdr = g.displayRatioForFullHdr
+            it.minDisplayRatioForHdrTransition = g.minDisplayRatioForHdrTransition
         }
     }
 }

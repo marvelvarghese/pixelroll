@@ -51,6 +51,9 @@ class Pictured(private val app: App, private val scope: CoroutineScope) : Pictur
         return null
     }
 
+    /** One that was just made is there at once, and nobody waits for its file. */
+    fun put(t: Tile, image: ImageBitmap) { held.put(name(t, SIZES.lastIndex), image); came++ }
+
     private fun name(t: Tile, size: Int) = "$size:${t.key}"
 
     private fun ask(t: Tile, size: Int) {
@@ -88,10 +91,12 @@ class Pictured(private val app: App, private val scope: CoroutineScope) : Pictur
         return (r as? SuccessResult)?.image?.toBitmap()?.asImageBitmap()
     }
 
-    private companion object {
-        val SIZES = listOf(160, 480, 2048)
-        const val AT_ONCE = 8
-        const val MOST = 640
-        const val AGAIN = 15_000L
+    companion object {
+        /** As large as one is ever shown whole. */
+        const val LARGE = 2048
+        private val SIZES = listOf(160, 480, LARGE)
+        private const val AT_ONCE = 8
+        private const val MOST = 640
+        private const val AGAIN = 15_000L
     }
 }

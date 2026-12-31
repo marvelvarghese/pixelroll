@@ -32,6 +32,10 @@ data class PhotoEdit(val version: Int = VERSION, val adjust: Map<String, Double>
     /** First quarter turns to the right, then a mirror left to right, then the horizon in degrees, and of that the part that stays, in shares. */
     data class Crop(val x: Double = 0.0, val y: Double = 0.0, val width: Double = 1.0, val height: Double = 1.0, val quarters: Int = 0, val mirror: Boolean = false, val degrees: Double = 0.0) {
         val whole get() = this == Crop()
+        /** What is seen, a quarter further to the right. */
+        fun right() = copy(x = 1 - y - height, y = x, width = height, height = width, quarters = (quarters + if (mirror) 3 else 1) % 4)
+        /** What is seen, as in a mirror. */
+        fun flipped() = copy(x = 1 - x - width, mirror = !mirror, degrees = if (degrees == 0.0) 0.0 else -degrees)
     }
     data class Size(val width: Double, val height: Double)
 
