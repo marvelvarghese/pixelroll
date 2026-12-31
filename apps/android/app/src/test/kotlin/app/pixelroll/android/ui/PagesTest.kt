@@ -88,6 +88,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.annotation.GraphicsMode
 
 /** What is chosen on a page is seen on it at once. */
 @RunWith(RobolectricTestRunner::class)
@@ -279,6 +280,7 @@ class PagesTest {
         there("No photos found")
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun `an edit is made with Auto, sliders, a look and the part that stays, and each can be set back`() {
         val words = EditWords("Cancel", "Done", "Undo all", listOf("Adjust", "Looks", "Crop"), "Auto", "More", PhotoEdit.SLIDERS.keys.associateWith { it }, listOf("Original") + PhotoEdit.LOOKS.keys, "Strength", listOf("Free", "As taken", "Square", "4:3", "16:9"), "Straighten", "Rotate", "Flip", "Newer")
         val picture = ImageBitmap(8, 6)

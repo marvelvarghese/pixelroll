@@ -61,10 +61,13 @@ class FakeMedia : ContentProvider() {
     }
     override fun getType(uri: Uri) = "image/jpeg"
     private val written = HashMap<Long, File>()
+    private var last = 0L
     override fun insert(uri: Uri, values: ContentValues?): Uri {
         val path = values!!.getAsString("relative_path")
         require(!path.startsWith(shut)) { "Primary directory not allowed" }
-        val id = (shots.keys.maxOrNull() ?: 0) + 100
+        // Android gives a number once only.
+        val id = maxOf(last, shots.keys.maxOrNull() ?: 0) + 100
+        last = id
         shots[id] = Shot(id, path.trimEnd('/').substringAfterLast('/'), ByteArray(0), name = values.getAsString("_display_name"), path = path)
         pending += id
         written[id] = File.createTempFile("shot", null).apply { deleteOnExit() }

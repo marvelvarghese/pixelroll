@@ -90,7 +90,7 @@ class EditsTest {
             val a = made.getPixel(x, y)
             val b = from.getPixel((u * 40).toInt().coerceIn(0, 39), (v * 30).toInt().coerceIn(0, 29))
             // Between two points where the part does not begin at one.
-            assertTrue("at $x, $y", abs(Color.red(a) - Color.red(b)) < 14 && abs(Color.green(a) - Color.green(b)) < 14)
+            assertTrue("at $x, $y, from ${u * 40}, ${v * 30}: ${Integer.toHexString(a)}, not ${Integer.toHexString(b)}", abs(Color.red(a) - Color.red(b)) < 14 && abs(Color.green(a) - Color.green(b)) < 14)
         }
     }
     @Test fun `the corners get darker and the middle stays`() {

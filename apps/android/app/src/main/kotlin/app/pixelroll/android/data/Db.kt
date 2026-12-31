@@ -84,7 +84,7 @@ private const val EDITED = "CREATE TABLE edited (made INTEGER PRIMARY KEY, size 
 /** Once a file is in the library, it can leave the phone and is still known. */
 private const val EDITED_SENT = """CREATE TRIGGER edited_sent AFTER UPDATE OF asset_id ON local WHEN new.asset_id IS NOT NULL BEGIN
     UPDATE edited SET now = new.asset_id WHERE made = new.id AND size = new.size AND modified = new.modified; UPDATE edited SET asset = new.asset_id WHERE was = new.id AND was_size = new.size; END"""
-class Edited(val made: Long, val now: String?, val was: Long, val asset: String?, val edit: String)
+class Edited(val made: Long, val now: String?, val was: Long, val asset: String?, val edit: String, /** The file is still the one that was made: numbers can be given anew when Android builds its list again. */ val here: Boolean)
 
 /** `onlyHere`: on its way. `out`: deleted from the library, and so only on the phone. */
 data class Counts(val safe: Int, val sent: Int, val onlyHere: Int, val library: Int, val out: Int)
@@ -463,9 +463,9 @@ class Db(context: Context, private val into: () -> String?) : SQLiteOpenHelper(c
     }
     /** What was done to this photo, whether it is the original or the picture that was made of it. */
     fun editOf(t: Tile): Edited? = readableDatabase.rawQuery(
-        """SELECT e.made, coalesce(m.asset_id, e.now), e.was, coalesce(e.asset, o.asset_id), e.edit FROM edited e LEFT JOIN local m ON m.id = e.made AND m.size = e.size AND m.modified = e.modified LEFT JOIN local o ON o.id = e.was AND o.size = e.was_size
+        """SELECT e.made, coalesce(m.asset_id, e.now), e.was, coalesce(e.asset, o.asset_id), e.edit, m.id IS NOT NULL FROM edited e LEFT JOIN local m ON m.id = e.made AND m.size = e.size AND m.modified = e.modified LEFT JOIN local o ON o.id = e.was AND o.size = e.was_size
            WHERE m.id = ?1 OR o.id = ?1 OR coalesce(m.asset_id, e.now) = ?2 OR coalesce(e.asset, o.asset_id) = ?2 LIMIT 1""", arrayOf(t.localId.toString(), t.assetId.orEmpty()),
-    ).use { if (it.moveToFirst()) Edited(it.getLong(0), it.getString(1), it.getLong(2), it.getString(3), it.getString(4)) else null }
+    ).use { if (it.moveToFirst()) Edited(it.getLong(0), it.getString(1), it.getLong(2), it.getString(3), it.getString(4), it.getInt(5) == 1) else null }
     /** The photo it was made of, or null when that is nowhere any more. */
     fun first(e: Edited): Tile? = e.asset?.let(::asset)?.takeIf { it.trashedAt == null }?.let { a -> tileOf(a).let { Tile(it.assetId, localOf(a.id)?.id ?: 0, it.video, it.takenAt, it.durationMs, it.safe, it.stack, it.motion, it.favourite, it.ratio) } }
         ?: local(e.was)?.let { Tile(null, it.id, it.video, it.takenAt, it.durationMs, false, ratio = ratio(it.width, it.height)) }

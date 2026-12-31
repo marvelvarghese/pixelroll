@@ -77,7 +77,7 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         // A test that never ends is stopped, and is the last one that the log names.
-        unitTests.all { it.testLogging.events("started", "failed"); it.timeout.set(Duration.ofMinutes(15)) }
+        unitTests.all { it.testLogging.events("started", "failed"); it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; it.timeout.set(Duration.ofMinutes(15)) }
     }
     androidResources { generateLocaleConfig = false }
     lint {

@@ -154,8 +154,10 @@ object Edits {
     /** What was made before goes: this app made it, and can make it again. What the library has of it goes to the trash there. */
     private fun clear(app: App, e: Edited) {
         // One that this app may no longer delete, as after it was installed anew, stays as a photo of its own.
-        try { app.contentResolver.delete(Phone.uri(e.made, false), null, null) } catch (_: SecurityException) { return app.db.tell() }
-        app.db.gone(e.made)
+        if (e.here) {
+            try { app.contentResolver.delete(Phone.uri(e.made, false), null, null) } catch (_: SecurityException) { return app.db.tell() }
+            app.db.gone(e.made)
+        }
         e.now?.let { app.db.wait(Db.TRASH, listOf(it), Instant.now().toString()) }
     }
 
