@@ -840,7 +840,8 @@ try {
       const had = files();
       const inLibrary = async () => (await listed(s)).filter((a) => a.edit);
       const photos = (await listed(s)).length;
-      const moves = await until("the live photo", () => /content-desc="Live photo(, [^"]*)"/.exec(screen())?.[1], 60);
+      // Others are of the same day: it is known by its place on the wall.
+      const [lx, ly] = await see(/^Live photo, /);
       await press(/^Live photo, /);
       await press("Edit");
       await page("editor", "Adjust");
@@ -864,7 +865,9 @@ try {
       const r = await fetch(`${API}/v1/organizations/${s.org}/photos/assets/${one.id}/edit`, { method: "PUT", headers: { authorization: "Bearer usr_owner", "content-type": "image/jpeg", "x-pixelroll-edit": edited, "x-pixelroll-edit-revision": "0" }, body: readFileSync(picture(`grey-${night}.jpg`, 5, "testsrc")) });
       if (!r.ok) throw new Error(`The edit was not kept: ${await r.text()}`);
       ask("sync");
-      await press(new RegExp(`^Photo${moves.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+      await until("its movement gone, which is the original's", () => { const at = place(/^Live photo, /); return screen().includes("Photo, ") && (!at || at[0] !== lx || at[1] !== ly); }, 90);
+      sh(`input tap ${lx} ${ly}`);
+      await see("Edit");
       await shot(`elsewhere-${night === "yes" ? "dark" : "light"}`);
       await press("Edit");
       await press("Undo all");
