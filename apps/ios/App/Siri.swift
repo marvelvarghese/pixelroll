@@ -116,7 +116,8 @@ struct PhotoEntity: IndexedEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Photo"
     static let defaultQuery = PhotoQuery()
     let id: String
-    let video: Bool, albums: [String]
+    let video: Bool
+    let albums: [String]
     @Property(title: "Date") var taken: Date
     @Property(title: "Place") var place: String?
     @Property(title: "Favourite") var favourite: Bool
@@ -163,7 +164,8 @@ struct PlaceQuery: EntityStringQuery {
 struct AlbumEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Album"
     static let defaultQuery = AlbumQuery()
-    let id: String, title: String
+    let id: String
+    let title: String
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)") }
 }
 struct AlbumQuery: EntityStringQuery {
