@@ -15,7 +15,9 @@ import app.pixelroll.android.data.mayGo
 import app.pixelroll.android.ui.AsksAndroid
 import app.pixelroll.android.ui.takeOff
 import app.pixelroll.engine.Held
+import app.pixelroll.engine.Search
 import java.security.MessageDigest
+import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -78,7 +80,7 @@ class LockedTest {
         app.db.lock(listOf(1L), emptyList(), true)
         assertEquals(setOf("l2"), wall())
         assertEquals(setOf("l1"), locked())
-        assertFalse("l1" in app.db.names())
+        assertEquals("it is not found either", listOf("l2"), app.db.find(Search(kind = Search.Kind.PHOTOS), emptyList(), ZoneId.systemDefault(), emptyList()).map { it.key })
         assertEquals("no folder is shown by it", 2L, Phone(app).folders(app.db.lockedHere().map { it.id }.toSet()).single().cover)
         // It is backed up as any other, and is locked in the library too.
         back(); send()

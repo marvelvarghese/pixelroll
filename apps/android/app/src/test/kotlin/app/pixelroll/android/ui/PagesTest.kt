@@ -57,6 +57,7 @@ import app.pixelroll.android.wall.Tab
 import app.pixelroll.android.wall.WallState
 import app.pixelroll.engine.Asset
 import app.pixelroll.engine.Copies
+import app.pixelroll.engine.End
 import app.pixelroll.engine.Held
 import app.pixelroll.engine.Stack
 import java.time.Duration
@@ -406,7 +407,7 @@ class PagesTest {
         nowhere.forEach(System::setProperty)
         app.prefs.run { server = BuildConfig.SERVER; backup = true }
         assertTrue(!Backup.on(app))
-        assertEquals(Backup.End.OFF, runBlocking { Backup.run(app, asked = true) })
+        assertEquals(End.OFF, runBlocking { Backup.run(app, asked = true) })
         var which by mutableStateOf("backup")
         page.setContent {
             when (which) {
