@@ -19,8 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Two parts, one after the other: GitHub gives this repository one Apple
-  # machine at a time, and cancels a part that waited 15 minutes for its own.
+  # Two parts, one after the other: GitHub cancels a part that waited 15 minutes
+  # for an Apple machine, and two at once more often have to.
   app:
     name: iOS (${{ matrix.part }})
     strategy:
