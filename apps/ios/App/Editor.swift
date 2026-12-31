@@ -1,63 +1,65 @@
 import CoreImage
-import CoreImage.CIFilterBuiltins
 import Engine
 import Photos
 import SwiftUI
 
-/** Does to a picture what somebody chose. The first photo is never touched. */
+/** Does to a picture what somebody chose (Engine/Develop.swift says how). The first photo is never touched. */
 enum Darkroom {
+    static let format = "app.pixelroll.edit"
     static let context = CIContext(options: [.cacheIntermediates: false])
 
-    static func light(_ i: CIImage, _ e: Edit) -> CIImage {
-        var o = i
-        switch e.look {
-        case .original: break
-        case .clear: o = controls(o, light: 0.02, contrast: 1.08, colour: 1.18)
-        case .petrol: o = tint(controls(o, light: 0, contrast: 1.06, colour: 0.78), -700)
-        case .late: o = tint(controls(o, light: 0.015, contrast: 1.02, colour: 1.18), 900)
-        case .soft: o = controls(o, light: 0.04, contrast: 0.88, colour: 0.85)
-        case .grey: o = controls(o, light: 0, contrast: 1.12, colour: 0)
-        }
-        if e.light != 0 { let f = CIFilter.exposureAdjust(); f.inputImage = o; f.ev = Float(e.light / 70); o = f.outputImage ?? o }
-        if e.contrast != 0 || e.colour != 0 { o = controls(o, light: 0, contrast: 1 + e.contrast / 260, colour: 1 + e.colour / 100) }
-        if e.warmth != 0 { o = tint(o, e.warmth * 18) }
-        return o
-    }
-    private static func controls(_ i: CIImage, light: Double, contrast: Double, colour: Double) -> CIImage { let f = CIFilter.colorControls(); f.inputImage = i; f.brightness = Float(light); f.contrast = Float(contrast); f.saturation = Float(colour); return f.outputImage ?? i }
-    /** Warmer, or cooler below zero. */
-    private static func tint(_ i: CIImage, _ by: Double) -> CIImage { let f = CIFilter.temperatureAndTint(); f.inputImage = i; f.neutral = CIVector(x: 6500 + by, y: 0); f.targetNeutral = CIVector(x: 6500, y: 0); return f.outputImage ?? i }
-
-    /** Light and colour, then the horizon and the shape. */
-    static func all(_ i: CIImage, _ e: Edit) -> CIImage {
-        let p = i.extent.size, f = e.frame(p), lit = light(i, e)
-        if e.turn == 0 && e.ratio == 0 { return lit.cropped(to: i.extent) }
-        let mid = CGPoint(x: i.extent.midX, y: i.extent.midY)
-        // Core Image counts upwards, so the turn is the other way round.
-        let t = CGAffineTransform(translationX: -mid.x, y: -mid.y).concatenating(CGAffineTransform(rotationAngle: -e.turn * .pi / 180)).concatenating(CGAffineTransform(scaleX: f.scale, y: f.scale)).concatenating(CGAffineTransform(translationX: f.size.width / 2, y: f.size.height / 2))
-        return lit.transformed(by: t).cropped(to: CGRect(origin: .zero, size: f.size).integral)
-    }
-    static func draw(_ i: CIImage) -> UIImage? { context.createCGImage(i, from: i.extent).map { UIImage(cgImage: $0) } }
+    static func draw(_ i: CIImage) -> UIImage? { context.createCGImage(i, from: i.extent, format: .RGBA8, colorSpace: Develop.space(i)).map { UIImage(cgImage: $0) } }
 
     static func options() -> PHContentEditingInputRequestOptions {
         let o = PHContentEditingInputRequestOptions()
         o.isNetworkAccessAllowed = true
-        // With this answer the phone gives the first photo, not the edited one.
-        o.canHandleAdjustmentData = { $0.formatIdentifier == Edit.format }
+        // With this answer the phone gives the first photo, not the edited one. What PixelRoll kept in earlier versions is read as well.
+        o.canHandleAdjustmentData = { $0.formatIdentifier == format }
         return o
     }
     static func input(_ a: PHAsset) async -> PHContentEditingInput? { await withCheckedContinuation { c in _ = a.requestContentEditingInput(with: options()) { i, _ in c.resume(returning: i) } } }
-    static func had(_ i: PHContentEditingInput) -> Edit { i.adjustmentData.flatMap { $0.formatIdentifier == Edit.format ? try? JSONDecoder().decode(Edit.self, from: $0.data) : nil } ?? Edit() }
+    static func had(_ i: PHContentEditingInput, _ size: CGSize) -> PhotoEdit { i.adjustmentData.flatMap { $0.formatIdentifier == format ? PhotoEdit.read($0.data, size: PhotoEdit.Size(size.width, size.height)) : nil } ?? PhotoEdit() }
 
-    static func save(_ e: Edit, _ input: PHContentEditingInput, _ a: PHAsset) async throws {
-        guard let url = input.fullSizeImageURL, let i = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw NoNetwork() }
+    /** - Returns: whether all of it came along; without it, what makes the photo brighter on a bright screen did not. */
+    static func save(_ e: PhotoEdit, _ input: PHContentEditingInput, _ a: PHAsset) async throws -> Bool {
         let out = PHContentEditingOutput(contentEditingInput: input)
-        out.adjustmentData = PHAdjustmentData(formatIdentifier: Edit.format, formatVersion: "1", data: try JSONEncoder().encode(e))
-        let done = all(i, e)
-        try context.writeJPEGRepresentation(of: done, to: out.renderedContentURL, colorSpace: done.colorSpace ?? CGColorSpace(name: CGColorSpace.displayP3)!, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.93])
+        out.adjustmentData = PHAdjustmentData(formatIdentifier: format, formatVersion: "2", data: e.data)
+        var whole = true
+        if input.livePhoto != nil, let live = PHLivePhotoEditingContext(livePhotoEditingInput: input) {
+            // Each picture of it, so that it still moves.
+            live.frameProcessor = { f, _ in Develop.all(f.image, e, in: Develop.space(f.image)) }
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, any Error>) in
+                live.saveLivePhoto(to: out, options: nil) { well, error in if well { c.resume() } else { c.resume(throwing: error ?? NoNetwork()) } }
+            }
+        } else { whole = try still(e, input, out) }
         try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest(for: a).contentEditingOutput = out }
+        return whole
+    }
+    private static func still(_ e: PhotoEdit, _ input: PHContentEditingInput, _ out: PHContentEditingOutput) throws -> Bool {
+        guard let url = input.fullSizeImageURL, let i = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw NoNetwork() }
+        let space = Develop.space(i), done = Develop.all(i, e, in: space)
+        let quality = [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.93 as Any]
+        func write(_ i: CIImage, _ o: [CIImageRepresentationOption: Any]) throws { try context.writeJPEGRepresentation(of: i, to: out.renderedContentURL, colorSpace: space, options: o) }
+        guard let more = CIImage(contentsOf: url, options: [.auxiliaryHDRGainMap: true, .applyOrientationProperty: true]) else { try write(done, quality); return true }
+        // How bright it may get is said in what the camera wrote down.
+        var said = i.properties
+        said[kCGImagePropertyOrientation as String] = 1
+        said[kCGImagePropertyTIFFDictionary as String] = (said[kCGImagePropertyTIFFDictionary as String] as? [String: Any])?.filter { $0.key != kCGImagePropertyTIFFOrientation as String }
+        do { try write(done.settingProperties(said), quality.merging([.hdrGainMapImage: Develop.cut(more, e)]) { a, _ in a }); return true } catch { try write(done, quality); return false }
     }
     static func undo(_ a: PHAsset) async throws { try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest(for: a).revertAssetContentToOriginal() } }
 }
+
+/** What each slider is called, and its sign. The other apps call them the same. */
+private let sliders: [String: (String, Sign)] = [
+    "brightness": ("Brightness", .sun), "contrast": ("Contrast", .half), "highlights": ("Highlights", .high), "shadows": ("Shadows", .low), "blackPoint": ("Black point", .black), "saturation": ("Saturation", .drop),
+    "vibrance": ("Vibrance", .vivid), "warmth": ("Warmth", .warm), "tint": ("Tint", .tint), "sharpness": ("Sharpness", .sharp), "noise": ("Noise reduction", .grain), "vignette": ("Vignette", .vignette),
+]
+/** Those that are used every day; the others come with More. */
+private let everyDay = ["brightness", "contrast", "saturation", "warmth"]
+private let looks: [(String?, String)] = [(nil, "Original"), ("clear", "Clear"), ("petrol", "Petrol"), ("lateSun", "Late sun"), ("soft", "Soft"), ("blackAndWhite", "Black and white")]
+/** Width by height; 0 as it was taken, nil for any. */
+private let shapes: [(Double?, String)] = [(nil, "Free"), (0, "As taken"), (1, "Square"), (4.0 / 3, "4:3"), (16.0 / 9, "16:9")]
 
 /** Light, looks and crop. The photo comes from where it was in the viewer, and goes back there. */
 struct Editor: View {
@@ -66,57 +68,127 @@ struct Editor: View {
     let box: CGRect
     let saved: () -> Void
     enum Tool: CaseIterable { case adjust, looks, crop }
-    enum Dial: CaseIterable { case light, contrast, colour, warmth
-        var name: String { switch self { case .light: "Light"; case .contrast: "Contrast"; case .colour: "Colour"; case .warmth: "Warmth" } }
-        var sign: Sign { switch self { case .light: .sun; case .contrast: .half; case .colour: .drop; case .warmth: .warm } }
-        var key: WritableKeyPath<Edit, Double> { switch self { case .light: \.light; case .contrast: \.contrast; case .colour: \.colour; case .warmth: \.warmth } }
-    }
     @State private var there = false
     @State private var tool = Tool.adjust
-    @State private var dial = Dial.light
-    @State private var e = Edit()
-    @State private var first = Edit()
+    @State private var dial = everyDay[0]
+    @State private var all = false
+    @State private var e = PhotoEdit()
+    @State private var first = PhotoEdit()
+    /** The part that was chosen, before the horizon made it smaller, and its shape. */
+    @State private var base = PhotoEdit.Crop()
+    @State private var shape: Double?
+    /** Quarters to the right as they were pressed, so that the fourth goes on and not back. */
+    @State private var turns = 0
+    /** Of the photo that is worked on. */
+    @State private var size: CGSize
     @State private var source: CIImage?
     @State private var lit: UIImage?
     @State private var plain: UIImage?
-    @State private var looks = [Edit.Look: UIImage]()
+    @State private var tiny = [String: UIImage]()
     @State private var input: PHContentEditingInput?
     @State private var comparing = false
     @State private var busy = false
     @State private var wrong: String?
     @State private var drawing: Task<Void, Never>?
+    @State private var grip: (Int, Int, PhotoEdit.Crop)?
+    @State private var tapped = Date.distantPast
     @Environment(\.dismiss) private var dismiss
     private let m = Model.shared
 
+    init(photo: Photo, box: CGRect, saved: @escaping () -> Void) {
+        self.photo = photo; self.box = box; self.saved = saved
+        _size = State(initialValue: CGSize(width: max(1, photo.width), height: max(1, photo.height)))
+    }
+
+    private var whole: PhotoEdit.Size { PhotoEdit.Size(size.width, size.height) }
+    /** Where everything lies: how large the photo is drawn, the middle of all of it, and the part that stays. */
+    private func lay(_ g: GeometryProxy) -> Lay {
+        let c = e.part, t = PhotoEdit.turned(whole, c.quarters), turned = CGSize(width: t.width, height: t.height)
+        let v = tool == .crop && there ? PhotoEdit.Crop() : c
+        let room = CGRect(x: 20, y: 62, width: g.size.width - 40, height: max(120, g.size.height - 382))
+        let stays = CGSize(width: turned.width * c.width, height: turned.height * c.height), fit = Zoom(photo: stays, screen: box.size, scale: 1).fit
+        let place = there ? room : CGRect(x: (g.size.width - fit.width) / 2, y: box.height / 2 - g.safeAreaInsets.top - fit.height / 2, width: fit.width, height: fit.height)
+        let k = min(place.width / (v.width * turned.width), place.height / (v.height * turned.height))
+        let left = place.midX - (v.x + v.width / 2) * turned.width * k, up = place.midY - (v.y + v.height / 2) * turned.height * k
+        return (k, turned, CGPoint(x: left + turned.width * k / 2, y: up + turned.height * k / 2), CGRect(x: left + c.x * turned.width * k, y: up + c.y * turned.height * k, width: stays.width * k, height: stays.height * k))
+    }
+
     var body: some View {
         GeometryReader { g in
-            let room = CGSize(width: g.size.width - 40, height: max(120, g.size.height - 330)), size = CGSize(width: photo.width, height: photo.height)
-            let f = e.frame(size), k = min(room.width / f.size.width, room.height / f.size.height), z = Zoom(photo: size, screen: box.size, scale: 1).fit
+            let l = lay(g), cropping = tool == .crop && there
             ZStack {
                 Color.black.ignoresSafeArea().opacity(there ? 1 : 0)
-                // The frame stands still and the turned photo behind it is large enough to fill it.
-                Color.clear.overlay {
-                    if let i = comparing ? plain : lit ?? plain { Image(uiImage: i).resizable().frame(width: size.width * k * f.scale, height: size.height * k * f.scale).rotationEffect(.degrees(e.turn)) }
+                picture(l, cropping)
+                if cropping { part(l) } else {
+                    Color.clear.contentShape(.rect).onLongPressGesture(minimumDuration: 0.25, perform: {}, onPressingChanged: { comparing = $0 && !e.none }).accessibilityHidden(true)
                 }
-                .overlay { if tool == .crop && there { Thirds().stroke(.white.opacity(0.45), lineWidth: 0.7); Rectangle().stroke(.white.opacity(0.9), lineWidth: 1) } }
-                .frame(width: there ? f.size.width * k : z.width, height: there ? f.size.height * k : z.height).clipped()
-                .position(x: g.size.width / 2, y: there ? 62 + room.height / 2 : box.height / 2 - g.safeAreaInsets.top)
-                .onLongPressGesture(minimumDuration: 0.25, perform: {}, onPressingChanged: { comparing = $0 && e != Edit() })
-                .accessibilityElement().accessibilityLabel(Said.aloud(photo)).accessibilityIdentifier("editor.photo")
                 VStack(spacing: 0) { top; Spacer(); tools; tabs }.opacity(there ? 1 : 0)
             }
         }
         .foregroundStyle(.white).environment(\.colorScheme, .dark).preferredColorScheme(nil).statusBarHidden()
         .task { await load() }
-        .onChange(of: e) { _, _ in render() }
+        .onChange(of: e) { was, now in if was.adjust != now.adjust || was.look != now.look { render() } }
         .onAppear { plain = m.pictures.atOnce(photo.id); withAnimation(Animation(.zoom)) { there = true } }
     }
+    private typealias Lay = (k: CGFloat, turned: CGSize, middle: CGPoint, stays: CGRect)
+    private func picture(_ l: Lay, _ cropping: Bool) -> some View {
+        let mirror: CGFloat = e.part.mirror ? -1 : 1
+        return ZStack {
+            if let i = comparing ? plain : lit ?? plain {
+                Image(uiImage: i).resizable().frame(width: size.width * l.k, height: size.height * l.k)
+                    .rotationEffect(.degrees(Double(turns) * 90)).scaleEffect(x: mirror, y: 1).rotationEffect(.degrees(e.part.degrees))
+                    .position(l.middle)
+            }
+            if e["vignette"] > 0, !comparing {
+                RadialGradient(stops: shades(l.stays.size), center: .center, startRadius: 0, endRadius: hypot(l.stays.width, l.stays.height) / 2)
+                    .frame(width: l.stays.width, height: l.stays.height).position(x: l.stays.midX, y: l.stays.midY)
+            }
+        }
+        .mask {
+            // What does not stay is darker while it is chosen, and otherwise not there. It reaches beyond the bars.
+            ZStack {
+                Rectangle().padding(-200).opacity(cropping ? 0.38 : 0)
+                Rectangle().frame(width: l.stays.width, height: l.stays.height).position(x: l.stays.midX, y: l.stays.midY)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement().accessibilityLabel(Said.aloud(photo)).accessibilityIdentifier("editor.photo")
+    }
+    @ViewBuilder private func part(_ l: Lay) -> some View {
+        ZStack {
+            Handles().stroke(.white.opacity(0.45), lineWidth: 0.7)
+            Rectangle().stroke(.white.opacity(0.9), lineWidth: 1)
+            Corners().stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round)).padding(-2)
+        }
+        .frame(width: l.stays.width, height: l.stays.height).position(x: l.stays.midX, y: l.stays.midY).allowsHitTesting(false).accessibilityHidden(true)
+        Color.clear.contentShape(.rect).gesture(draws(l)).accessibilityElement().accessibilityLabel("The part that stays").accessibilityIdentifier("editor.part")
+    }
+    private func shades(_ s: CGSize) -> [Gradient.Stop] {
+        (0 ... 16).map { i in let t = Double(i) / 16; return Gradient.Stop(color: .black.opacity(1 - PhotoEdit.vignette(PhotoEdit.Size(s.width, s.height), e["vignette"], u: 0.5 + t / 2, v: 0.5 + t / 2)), location: t) }
+    }
+    /** A corner, a side or all of it, whichever is under the finger. */
+    private func draws(_ l: Lay) -> some Gesture {
+        DragGesture(minimumDistance: 1).onChanged { d in
+            if grip == nil {
+                let p = d.startLocation, s = l.stays, near: CGFloat = 30
+                guard s.insetBy(dx: -near, dy: -near).contains(p) else { return }
+                grip = (abs(p.x - s.minX) < near ? -1 : abs(p.x - s.maxX) < near ? 1 : 0, abs(p.y - s.minY) < near ? -1 : abs(p.y - s.maxY) < near ? 1 : 0, e.part)
+                Haptic.pick.play()
+            }
+            guard let (sx, sy, c) = grip else { return }
+            let ratio = shape == nil ? nil : c.width * l.turned.width / (c.height * l.turned.height)
+            choose(PhotoEdit.drawn(whole, c, sx, sy, d.translation.width / (l.turned.width * l.k), d.translation.height / (l.turned.height * l.k), ratio: ratio))
+        }
+        .onEnded { _ in grip = nil }
+    }
+    /** The largest part of what was chosen that the horizon leaves whole. */
+    private func choose(_ c: PhotoEdit.Crop) { base = c; e.part = PhotoEdit.fit(whole, c) }
 
     private var top: some View {
         HStack {
             Button { leave() } label: { Text("Cancel").mona(16, 620, most: 24).frame(minHeight: 48).padding(.horizontal, 6) }.accessibilityIdentifier("editor.cancel")
             Spacer()
-            if first != Edit(), !busy { Button { Task { await undo() } } label: { Text("Undo all").mona(16, 620, most: 24).frame(minHeight: 48).padding(.horizontal, 6) } }
+            if !first.none, !busy { Button { Task { await undo() } } label: { Text("Undo all").mona(16, 620, most: 24).frame(minHeight: 48).padding(.horizontal, 6) } }
             Spacer()
             if busy { ProgressView().tint(.white).frame(width: 48, height: 48) } else {
                 Button { Task { await save() } } label: { Text("Done").mona(16, 700, most: 24).foregroundStyle(Color.onPetrol).padding(.horizontal, 18).frame(minHeight: 40).background(Color.petrol, in: .capsule) }.disabled(input == nil || e == first).opacity(input == nil || e == first ? 0.45 : 1).accessibilityIdentifier("editor.done")
@@ -125,77 +197,116 @@ struct Editor: View {
         .padding(.horizontal, 14).padding(.top, 2)
     }
     private var tools: some View {
-        VStack(spacing: 12) {
-            if let wrong { Text(wrong).mona(15).multilineTextAlignment(.center) }
+        VStack(spacing: 10) {
+            if let wrong { Text(wrong).mona(15).multilineTextAlignment(.center) } else if first.newer { Text("This was edited with a newer PixelRoll. Some of it is not shown here, and it stays.").mona(14).multilineTextAlignment(.center).padding(.horizontal, 24) }
             switch tool {
             case .adjust:
-                HStack(spacing: 14) {
-                    ForEach(Dial.allCases, id: \.self) { d in
-                        Button { dial = d } label: {
-                            ZStack { Circle().stroke(.white.opacity(0.22), lineWidth: 2.5); Circle().trim(from: 0, to: abs(e[keyPath: d.key]) / 100).stroke(Color.petrol, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90)).scaleEffect(x: e[keyPath: d.key] < 0 ? -1 : 1); Icon(d.sign, 22) }
-                                .foregroundStyle(dial == d ? Color.petrol : .white).frame(width: 52, height: 52)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        knob("Auto", .auto, on: false, 0, id: "editor.auto") { auto() }
+                        ForEach(all ? PhotoEdit.sliders : everyDay, id: \.self) { d in
+                            let (name, sign) = sliders[d]!
+                            knob(name, sign, on: dial == d, e[d] / 100, id: "dial.\(name)") {
+                                // Twice on the same one sets it back.
+                                if dial == d, Date.now.timeIntervalSince(tapped) < 0.35, e[d] != 0 { e[d] = 0; Haptic.zero.play() } else { Haptic.choose.play() }
+                                tapped = .now
+                                dial = d
+                            }
                         }
-                        .accessibilityLabel(d.name).accessibilityAddTraits(dial == d ? .isSelected : []).accessibilityIdentifier("dial.\(d.name)")
+                        if !all { knob("More", .more, on: false, 0, id: "editor.more") { Haptic.choose.play(); withAnimation(Animation(.menus)) { all = true } } }
                     }
+                    .padding(.horizontal, 18).padding(.vertical, 2)
                 }
-                Text("\(dial.name) \(signed(e[keyPath: dial.key]))").mona(15, 620, most: 24).monospacedDigit()
-                Ruler(value: Binding(get: { e[keyPath: dial.key] }, set: { e[keyPath: dial.key] = $0 }), most: 100, step: 5, spread: 5, label: dial.name).id(dial)
+                let name = sliders[dial]!.0
+                Text("\(name) \(signed(e[dial]))").mona(15, 620, most: 24).monospacedDigit()
+                Ruler(value: Binding(get: { e[dial] }, set: { e[dial] = $0 }), most: 100, step: 5, least: PhotoEdit.limits[dial]?.lowerBound, spread: 5, label: name).id(dial)
             case .looks:
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
-                        ForEach(Edit.Look.allCases, id: \.self) { l in
-                            Button { Haptic.choose.play(); e.look = l } label: {
-                                VStack(spacing: 6) {
-                                    ZStack { Color.white.opacity(0.1); if let i = looks[l] { Image(uiImage: i).resizable().scaledToFill().allowsHitTesting(false).accessibilityHidden(true) } }.frame(width: 78, height: 96).clipShape(.rect(cornerRadius: 14)).contentShape(.rect).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(e.look == l ? Color.petrol : .clear, lineWidth: 3))
-                                    Text(l.rawValue).mona(13, 600, most: 18).foregroundStyle(e.look == l ? Color.petrol : .white)
+                        ForEach(looks, id: \.1) { l, name in
+                            let on = e.look?.name == l
+                            Button { Haptic.choose.play(); e.look = l.map { PhotoEdit.Look($0) } } label: {
+                                VStack(spacing: 5) {
+                                    ZStack { Color.white.opacity(0.1); if let i = tiny[l ?? ""] { Image(uiImage: i).resizable().scaledToFill().allowsHitTesting(false).accessibilityHidden(true) } }.frame(width: 70, height: 78).clipShape(.rect(cornerRadius: 14)).contentShape(.rect).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(on ? Color.petrol : .clear, lineWidth: 3))
+                                    Text(name).mona(13, 600, most: 18).foregroundStyle(on ? Color.petrol : .white)
                                 }
                             }
-                            .buttonStyle(Press()).accessibilityAddTraits(e.look == l ? .isSelected : []).accessibilityIdentifier("look.\(l.rawValue)")
+                            .buttonStyle(Press()).accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("look.\(name)")
                         }
                     }
                     .padding(.horizontal, 18)
                 }
+                if let l = e.look, PhotoEdit.looks[l.name] != nil {
+                    Text("Strength \(Int(l.strength.rounded()))").mona(15, 620, most: 24).monospacedDigit()
+                    Ruler(value: Binding(get: { e.look?.strength ?? 0 }, set: { e.look?.strength = $0 }), most: 100, step: 5, least: 0, spread: 5, label: "Strength").id(l.name)
+                } else { Color.clear.frame(height: 76) }
             case .crop:
-                HStack(spacing: 8) {
-                    ForEach([(0.0, "Original"), (1, "Square"), (4.0 / 3, "4:3"), (16.0 / 9, "16:9")], id: \.1) { r, t in
-                        Button { Haptic.choose.play(); withAnimation(Animation(.pages)) { e.ratio = r } } label: { Text(t).mona(15, 620, most: 20).padding(.horizontal, 14).frame(minHeight: 44).foregroundStyle(e.ratio == r ? Color.onPetrol : .white).background(e.ratio == r ? Color.petrol : .white.opacity(0.12), in: .capsule) }
-                            .accessibilityAddTraits(e.ratio == r ? .isSelected : []).accessibilityIdentifier("crop.\(t)")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        knob("Rotate", .turn, on: false, 0, id: "crop.Rotate") { Haptic.choose.play(); withAnimation(Animation(.pages)) { turns += e.part.mirror ? -1 : 1; base = base.right; e.part = e.part.right } }
+                        knob("Flip", .flip, on: false, 0, id: "crop.Flip") { Haptic.choose.play(); withAnimation(Animation(.pages)) { base = base.flipped; e.part = e.part.flipped } }
+                        ForEach(shapes, id: \.1) { r, name in
+                            Button {
+                                Haptic.choose.play()
+                                withAnimation(Animation(.pages)) { shape = r; if let r { let c = e.part; var to = PhotoEdit.shape(of: whole, ratio: r, degrees: 0, quarters: c.quarters, mirror: c.mirror); to.degrees = c.degrees; choose(to) } }
+                            } label: { Text(name).mona(15, 620, most: 20).padding(.horizontal, 14).frame(minHeight: 44).foregroundStyle(shape == r ? Color.onPetrol : .white).background(shape == r ? Color.petrol : .white.opacity(0.12), in: .capsule) }
+                                .accessibilityAddTraits(shape == r ? .isSelected : []).accessibilityIdentifier("crop.\(name)")
+                        }
                     }
+                    .padding(.horizontal, 18).padding(.vertical, 2)
                 }
-                Text("\(Int(e.turn.rounded()))°").mona(15, 620, most: 24).monospacedDigit()
-                Ruler(value: $e.turn, most: 30, step: 1, spread: 14, label: "Horizon")
+                Text("\(Int(e.part.degrees.rounded()))°").mona(15, 620, most: 24).monospacedDigit()
+                Ruler(value: Binding(get: { e.part.degrees }, set: { var c = base; c.degrees = $0; choose(c) }), most: PhotoEdit.mostDegrees, step: 1, spread: 14, label: "Straighten")
             }
         }
-        .frame(height: 176)
+        .frame(height: 226)
+    }
+    private func knob(_ name: String, _ sign: Sign, on: Bool, _ much: Double, id: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            ZStack { Circle().stroke(.white.opacity(0.22), lineWidth: 2.5); Circle().trim(from: 0, to: abs(much)).stroke(Color.petrol, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90)).scaleEffect(x: much < 0 ? -1 : 1); Icon(sign, 22) }
+                .foregroundStyle(on ? Color.petrol : .white).frame(width: 50, height: 50).contentShape(.circle)
+        }
+        .accessibilityLabel(name).accessibilityValue(much == 0 ? "" : signed(much * 100)).accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier(id)
     }
     private var tabs: some View {
         HStack {
             ForEach([(Tool.adjust, "Adjust", Sign.edit), (.looks, "Looks", .looks), (.crop, "Crop", .crop)], id: \.1) { t, name, s in
-                Button { withAnimation(Animation(.menus)) { tool = t } } label: { VStack(spacing: 3) { Icon(s, 22); Text(name).mona(13, 620, most: 18) }.foregroundStyle(tool == t ? Color.petrol : .white).frame(maxWidth: .infinity, minHeight: 52) }.accessibilityAddTraits(tool == t ? .isSelected : []).accessibilityIdentifier("tool.\(name)")
+                Button { withAnimation(Animation(.zoom)) { tool = t } } label: { VStack(spacing: 3) { Icon(s, 22); Text(name).mona(13, 620, most: 18) }.foregroundStyle(tool == t ? Color.petrol : .white).frame(maxWidth: .infinity, minHeight: 52) }.accessibilityAddTraits(tool == t ? .isSelected : []).accessibilityIdentifier("tool.\(name)")
             }
         }
         .padding(.bottom, 4)
     }
     private func signed(_ v: Double) -> String { let n = Int(v.rounded()); return n > 0 ? "+\(n)" : "\(n)" }
 
+    private func auto() {
+        guard let i = tiny[""]?.cgImage else { return }
+        for (s, v) in PhotoEdit.auto(Develop.lights(i)) { e[s] = v; if !everyDay.contains(s) { all = true } }
+        Haptic.done.play()
+    }
+
     private func load() async {
         guard let id = photo.localId, let a = m.pictures.asset(id), let i = await Darkroom.input(a) else { wrong = "Full size comes when you're connected"; return }
-        input = i
-        let was = Darkroom.had(i)
         guard let url = i.fullSizeImageURL else { return }
         // A smaller one to work on; the full size is made when it is done.
         let small = await Task.detached { () -> CIImage? in
             let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1400]
             return CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, o as CFDictionary) }.map { CIImage(cgImage: $0) }
         }.value
+        guard let small else { return }
+        // The first photo in the place of the edited one, and with the same edit: it looks as it did.
+        let was = Darkroom.had(i, small.extent.size), now = Darkroom.draw(Develop.tones(small, was, in: Develop.space(small)))
+        plain = Darkroom.draw(small)
+        lit = now ?? plain
+        size = small.extent.size
+        first = was; e = was
+        base = was.part
+        turns = was.part.quarters
+        shape = was.crop == nil ? 0 : nil
+        all = was.adjust.keys.contains { !everyDay.contains($0) }
         source = small
-        if let small {
-            plain = Darkroom.draw(small)
-            let k = 240 / max(small.extent.width, small.extent.height), tiny = small.transformed(by: CGAffineTransform(scaleX: k, y: k))
-            for l in Edit.Look.allCases { var x = Edit(); x.look = l; looks[l] = Darkroom.draw(Darkroom.light(tiny, x).cropped(to: tiny.extent)) }
-        }
-        first = was
-        if was != e { withAnimation(Animation(.pages)) { e = was } } else { render() }
+        input = i
+        let k = 240 / max(small.extent.width, small.extent.height), less = small.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        for (l, _) in looks { var x = PhotoEdit(); x.look = l.map { PhotoEdit.Look($0) }; tiny[l ?? ""] = Darkroom.draw(Develop.tones(less, x, in: Develop.space(small))) }
     }
     /** One at a time, and always the newest. */
     private func render() {
@@ -203,48 +314,63 @@ struct Editor: View {
         drawing?.cancel()
         let now = e
         drawing = Task {
-            let i = await Task.detached(priority: .userInitiated) { Darkroom.draw(Darkroom.light(s, now).cropped(to: s.extent)) }.value
+            let i = await Task.detached(priority: .userInitiated) { Darkroom.draw(Develop.tones(s, now, in: Develop.space(s))) }.value
             if !Task.isCancelled, let i { lit = i }
         }
     }
-    private func leave() { withAnimation(Animation(.zoom)) { there = false; if e != first { e = first } } completion: { var t = Transaction(); t.disablesAnimations = true; withTransaction(t) { dismiss() } } }
+    private func leave() { withAnimation(Animation(.zoom)) { there = false; if e != first { e = first; turns = first.part.quarters } } completion: { var t = Transaction(); t.disablesAnimations = true; withTransaction(t) { dismiss() } } }
     private func save() async {
         guard let i = input, let id = photo.localId, let a = m.pictures.asset(id) else { return }
         busy = true; wrong = nil
         defer { busy = false }
         do {
             let e = e
-            if e.none { try await Darkroom.undo(a) } else { try await Task.detached { try await Darkroom.save(e, i, a) }.value }
+            var whole = true
+            if e.none { try await Darkroom.undo(a) } else { whole = try await Task.detached { try await Darkroom.save(e, i, a) }.value }
             first = e
             Haptic.done.play()
             saved()
             leave()
-            m.say("Saved. The first photo stays")
+            m.say(whole ? "Saved. The first photo stays" : "Saved, without its extra brightness on a bright screen. The first photo stays")
         } catch { wrong = (error as? PHPhotosError)?.code == .userCancelled ? nil : Model.words(error) }
     }
     private func undo() async {
         guard let id = photo.localId, let a = m.pictures.asset(id) else { return }
         busy = true
         defer { busy = false }
-        do { try await Darkroom.undo(a); first = Edit(); e = Edit(); Haptic.undo.play(); saved(); leave(); m.say("The first photo is back") } catch { if (error as? PHPhotosError)?.code != .userCancelled { wrong = Model.words(error) } }
+        do { try await Darkroom.undo(a); first = PhotoEdit(); withAnimation(Animation(.pages)) { e = PhotoEdit(); base = PhotoEdit.Crop(); turns = 0 }; Haptic.undo.play(); saved(); leave(); m.say("The first photo is back") } catch { if (error as? PHPhotosError)?.code != .userCancelled { wrong = Model.words(error) } }
     }
 }
-private struct Thirds: Shape {
+/** In thirds. */
+private struct Handles: Shape {
     func path(in r: CGRect) -> Path { Path { p in for n in 1 ... 2 { let x = r.width * CGFloat(n) / 3, y = r.height * CGFloat(n) / 3; p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: r.height)); p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: r.width, y: y)) } } }
+}
+/** Something to take hold of at each corner. */
+private struct Corners: Shape {
+    func path(in r: CGRect) -> Path {
+        let l = min(22, r.width / 3, r.height / 3)
+        return Path { p in
+            for (x, y, sx, sy) in [(r.minX, r.minY, 1.0, 1.0), (r.maxX, r.minY, -1, 1), (r.minX, r.maxY, 1, -1), (r.maxX, r.maxY, -1, -1)] {
+                p.move(to: CGPoint(x: x + sx * l, y: y)); p.addLine(to: CGPoint(x: x, y: y)); p.addLine(to: CGPoint(x: x, y: y + sy * l))
+            }
+        }
+    }
 }
 
 /** A ruler that runs under a pointer, and rests at zero. */
 struct Ruler: View {
     @Binding var value: Double
     let most: Double, step: Double
+    /** Where it begins; as far below zero as it goes above when nothing is said. */
+    var least: Double?
     /** Points for one. */
     let spread: CGFloat
     let label: String
     @State private var from: Double?
+    private var low: Double { least ?? -most }
     var body: some View {
         Canvas { c, s in
-            let n = Int(most / step)
-            for i in -n ... n {
+            for i in Int(low / step) ... Int(most / step) {
                 let v = Double(i) * step, x = s.width / 2 + CGFloat(v - value) * spread
                 if x < 0 || x > s.width { continue }
                 let h: CGFloat = i == 0 ? 26 : i % 5 == 0 ? 20 : 12
@@ -258,13 +384,13 @@ struct Ruler: View {
             if from == nil { from = value; Haptic.ready() }
             var v = f - Double(d.translation.width / spread)
             if abs(v) < step * 0.5 { v = 0 }
-            v = clamp(v, -most, most)
+            v = clamp(v, low, most)
             let a = Int((value / step).rounded()), b = Int((v / step).rounded())
             if a != b { (b == 0 ? Haptic.zero : .dial).play() }
             value = v
         }.onEnded { _ in from = nil; value = value.rounded() })
         .accessibilityElement().accessibilityLabel(label).accessibilityValue("\(Int(value.rounded()))")
-        .accessibilityAdjustableAction { value = clamp(value + ($0 == .increment ? step : -step), -most, most) }
+        .accessibilityAdjustableAction { value = clamp(value + ($0 == .increment ? step : -step), low, most) }
         .accessibilityIdentifier("ruler")
     }
 }

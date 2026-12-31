@@ -291,14 +291,4 @@ final class MotionTests: XCTestCase {
             }
         }
     }
-    func testACropFillsItsFrame() {
-        let p = CGSize(width: 400, height: 300)
-        XCTAssertEqual(Edit.frame(p, ratio: 0, turn: 0).size, p); XCTAssertEqual(Edit.frame(p, ratio: 0, turn: 0).scale, 1)
-        XCTAssertEqual(Edit.frame(p, ratio: 1, turn: 0).size, CGSize(width: 300, height: 300))
-        XCTAssertEqual(Edit.frame(CGSize(width: 300, height: 400), ratio: 16.0 / 9, turn: 0).size.height, 400)
-        let f = Edit.frame(p, ratio: 0, turn: 10), a = 10 * Double.pi / 180
-        // The corner of the frame, turned back, lies inside the photo.
-        XCTAssertLessThanOrEqual((200 * cos(a) + 150 * sin(a)) / f.scale, 200.001)
-        XCTAssertLessThanOrEqual((200 * sin(a) + 150 * cos(a)) / f.scale, 150.001)
-    }
 }
