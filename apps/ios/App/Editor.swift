@@ -286,8 +286,8 @@ struct Editor: View {
                     }
                     .padding(.horizontal, 18).padding(.vertical, 2)
                 }
-                // More of them come in between: the one that is being turned stays in sight.
-                .onChange(of: all) { withAnimation(Animation(.menus)) { row.scrollTo(dial, anchor: .center) } } }
+                // More of them come in between: the one that is being turned stays in sight. Its new place is known only once they are laid out.
+                .onChange(of: all) { Task { try? await Task.sleep(for: .milliseconds(60)); withAnimation(Animation(.menus)) { row.scrollTo(dial, anchor: .center) } } } }
                 let name = sliders[dial]!.0
                 Text("\(name) \(signed(e[dial]))").mona(15, 620, most: 24).monospacedDigit()
                 Ruler(value: Binding(get: { e[dial] }, set: { e[dial] = $0 }), most: 100, step: 5, least: PhotoEdit.limits[dial]?.lowerBound, spread: 5, label: name).id(dial)

@@ -634,7 +634,7 @@ final class Rest: Flow {
         XCTAssertTrue(app.buttons["dial.Highlights"].exists)
         // Twice on the same one sets it back.
         XCTAssertNotEqual(app.buttons["dial.Warmth"].value as? String, "")
-        calm()
+        calm(1.5)
         XCTAssertTrue(app.frame.contains(app.buttons["dial.Warmth"].frame), "the one that is being turned stays in sight")
         app.buttons["dial.Warmth"].doubleTap(); calm()
         XCTAssertEqual(app.buttons["dial.Warmth"].value as? String, "")
@@ -699,7 +699,11 @@ class Screens: Flow {
         app.buttons["select"].tap(); calm(0.5); middle(0.5, 0.45).tap(); middle(0.17, 0.45).tap(); calm(); shot("picked")
         app.buttons["pick.share"].tap(); wait(any("ActivityListView"), 20, "the phone's own drawer"); calm(); shot("share"); closeDrawer()
         if any("done").exists { any("done").tap(); calm(1) }
-        middle(0.5, 0.45).tap(); calm(1.2); shot("photo")
+        // The photo nearest the middle: a day's name can be there too.
+        let mid = CGPoint(x: app.frame.midX, y: app.frame.height * 0.45)
+        guard let t = tiles().min(by: { hypot($0.midX - mid.x, $0.midY - mid.y) < hypot($1.midX - mid.x, $1.midY - mid.y) }) else { return XCTFail("no photo") }
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: t.midX, dy: t.midY)).tap()
+        wait(app.buttons["viewer.info"]); calm(1.2); shot("photo")
         app.buttons["viewer.info"].tap(); calm(1.2); shot("details")
         middle(0.5, 0.2).tap(); calm(1); app.buttons["viewer.back"].tap(); calm(1.2)
         for t in ["Albums", "Sharing", "Search"] { app.buttons["tab.\(t.lowercased())"].tap(); calm(1.5); shot(t.lowercased()) }

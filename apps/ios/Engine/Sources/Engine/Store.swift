@@ -33,7 +33,7 @@ public struct AlbumRow: Identifiable, Hashable, Sendable {
     public init(id: String, title: String, source: Source, count: Int, cover: String?, shared: Bool = false, role: String? = nil) { self.id = id; self.title = title; self.source = source; self.count = count; self.cover = cover; self.shared = shared; self.role = role }
 }
 /** `onlyHere`: not in the library. `unsafe`: sent, and not yet with as many copies as wanted. */
-public struct Counts: Equatable, Sendable { public init() {}; public var photos = 0, videos = 0, safe = 0, unsafe = 0, onlyHere = 0, freeable = 0, freeableBytes: Int64 = 0 }
+public struct Counts: Equatable, Sendable { public init() {}; public var photos = 0, videos = 0, safe = 0, unsafe = 0, onlyHere = 0, freeable = 0, freeableBytes: Int64 = 0, inCleanup = 0 }
 /** Something somebody did that the server does not know yet. */
 public struct Waiting: Equatable, Sendable { public enum What: String, Sendable { case favourite, visibility, description, taken, trash, restore }; public let n: Int, what: What, ids: [String], value: String? }
 /** A photo that this app put into the phone's Hidden album. */
@@ -287,7 +287,8 @@ public final class Store: @unchecked Sendable {
             if let t = try r.one("SELECT count(*), sum(video) FROM \(Store.every) WHERE shown = 0", [], { ($0.int(0), $0.int(1)) }) { c.videos = t.1; c.photos = t.0 - t.1 }
             if let t = try r.one("SELECT sum(safe), count(*) FROM remote WHERE shown >= 0", [], { ($0.int(0), $0.int(1)) }) { c.safe = t.0; c.unsafe = t.1 - t.0 }
             c.onlyHere = try r.one("SELECT count(*) FROM local WHERE asset_id IS NULL AND error IS NOT 'removed'", []) { $0.int(0) } ?? 0
-            for f in try free() { c.freeable += 1; c.freeableBytes += f.1 }
+            let there = offered
+            for f in try safeHere() { if there.contains(f.0) { c.inCleanup += 1 } else { c.freeable += 1; c.freeableBytes += f.1 } }
             return c
         }
     }
@@ -296,8 +297,9 @@ public final class Store: @unchecked Sendable {
     /** What Cleanup offers is not counted here too: there the photo goes, and here only its file. */
     private func free() throws -> [(String, Int64)] {
         let there = offered
-        return try r.rows("SELECT l.id, l.size FROM local l JOIN remote x ON x.id = l.asset_id WHERE x.safe = 1 AND l.size > 0 AND l.hidden = 0") { ($0.text(0)!, Int64($0.int(1))) }.filter { !there.contains($0.0) }
+        return try safeHere().filter { !there.contains($0.0) }
     }
+    private func safeHere() throws -> [(String, Int64)] { try r.rows("SELECT l.id, l.size FROM local l JOIN remote x ON x.id = l.asset_id WHERE x.safe = 1 AND l.size > 0 AND l.hidden = 0") { ($0.text(0)!, Int64($0.int(1))) } }
     private let offers = NSLock()
     private var given = Set<String>()
     /** What Cleanup offered when it was last worked out. */

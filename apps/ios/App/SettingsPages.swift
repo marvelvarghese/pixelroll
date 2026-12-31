@@ -171,6 +171,7 @@ struct FreePage: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(Said.bytes(done ?? c.freeableBytes)).mona(44, 760, 118, most: 60).contentTransition(.numericText())
                 Text(done != nil ? "are free again when Recently deleted is emptied. Full size comes from your storage." : "\(Said.photos(c.freeable)) and videos are safe in your storage and also on this phone. A smaller copy of each stays here.").mona(16).foregroundStyle(Color.soft)
+                if done == nil, c.inCleanup > 0 { Text(c.inCleanup == 1 ? "1 more comes up in Cleanup, and is not counted here." : "\(c.inCleanup.formatted()) more come up in Cleanup, and are not counted here.").mona(16).foregroundStyle(Color.soft) }
             }
             .padding(.bottom, 24)
             if done == nil, !Servers.trial { Button(busy ? "Making the smaller copies" : "Free up space") { Task { await free() } }.buttonStyle(Big()).disabled(busy || c.freeable == 0).accessibilityIdentifier("free.go") }

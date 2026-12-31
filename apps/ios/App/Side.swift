@@ -78,6 +78,17 @@ import UIKit
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy o: UIGestureRecognizer) -> Bool { o is UIPanGestureRecognizer && o.view is UIScrollView }
 }
 
+/** Smaller around its middle, as `scaleEffect` does it, and nothing is laid out anew for it: what lies under the bars would otherwise move while they stand still, and stay off its place by some points. */
+struct Farther: GeometryEffect {
+    var scale: CGFloat, across: CGFloat = 0
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(scale, across) }
+        set { scale = newValue.first; across = newValue.second }
+    }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: size.width / 2 + across, y: size.height / 2).scaledBy(x: scale, y: scale).translatedBy(x: -size.width / 2, y: -size.height / 2))
+    }
+}
 /** What the card lies over goes back a little and gets darker. With less movement asked for it only gets darker. */
 struct Sinks: ViewModifier {
     let wall: WallView
@@ -86,7 +97,7 @@ struct Sinks: ViewModifier {
     func body(content: Content) -> some View {
         let p = min(1, side.share), k = still ? 0 : p
         content
-            .scaleEffect(1 - 0.085 * k).offset(x: 22 * k)
+            .modifier(Farther(scale: 1 - 0.085 * k, across: 22 * k).ignoredByLayout())
             .overlay { Color.black.opacity(0.2 * p).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
             .onChange(of: k) { _, k in wall.layer.cornerRadius = 36 * k; wall.clipsToBounds = k > 0 }
     }

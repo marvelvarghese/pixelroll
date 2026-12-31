@@ -275,7 +275,7 @@ final class CleanupTests: StoreCase {
         XCTAssertEqual(store.freeable().sorted(), ["a", "b"])
         store.offered = ["b"]
         XCTAssertEqual(store.freeable(), ["a"])
-        XCTAssertEqual(store.counts().freeableBytes, 7)
+        XCTAssertEqual(store.counts().freeableBytes, 7); XCTAssertEqual(store.counts().inCleanup, 1)
     }
     func testAJourneyIsFoundAndANoIsRemembered() {
         let home = (10.5276, 76.2144), away = (10.0892, 77.0597)
