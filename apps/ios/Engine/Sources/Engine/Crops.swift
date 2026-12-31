@@ -19,7 +19,8 @@ extension PhotoEdit {
         default: .identity
         }
         let flip = c.mirror ? CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: t.width, ty: 0) : .identity
-        let turn = CGAffineTransform(a: cos(a), b: sin(a), c: -sin(a), d: cos(a), tx: mx - mx * cos(a) + my * sin(a), ty: my - mx * sin(a) - my * cos(a))
+        let co: Double = cos(a), si: Double = sin(a), tx: Double = mx - mx * co + my * si, ty: Double = my - mx * si - my * co
+        let turn = CGAffineTransform(a: co, b: si, c: -si, d: co, tx: tx, ty: ty)
         return quarter.concatenating(flip).concatenating(turn).concatenating(CGAffineTransform(translationX: -c.x * t.width, y: -c.y * t.height))
     }
     /** Whether nothing of this part lies outside the photo. */

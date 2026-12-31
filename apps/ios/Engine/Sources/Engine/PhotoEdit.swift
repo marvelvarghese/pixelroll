@@ -178,17 +178,19 @@ public struct PhotoEdit: Equatable, Sendable {
         if bright != 0 { let gain = pow(2, bright * 1.4); for i in 0 ..< 3 { c[i] = coded(linear(c[i]) * gain) } }
         if high != 0 || low != 0 {
             let y = held(luma(c), 0, 1), d = 1 - y
-            c *= 1 + 0.9 * low * d * d * d + 0.9 * high * d * y * y
+            let up: Double = 0.9 * low * d * d * d, down: Double = 0.9 * high * d * y * y
+            c *= 1 + up + down
         }
         if black != 0 { let p = 0.12 * black; for i in 0 ..< 3 { c[i] = (c[i] - p) / (1 - p) } }
-        if hard != 0 { for i in 0 ..< 3 { let x = held(c[i], 0, 1); c[i] += 0.8 * hard * x * (1 - x) * (2 * x - 1) } }
+        if hard != 0 { for i in 0 ..< 3 { let x: Double = held(c[i], 0, 1), bend: Double = x * (1 - x) * (2 * x - 1); c[i] += 0.8 * hard * bend } }
         if warm != 0 || tint != 0 {
-            let k = SIMD3<Double>((1 + 0.16 * warm) * (1 + 0.06 * tint), 1 - 0.1 * tint, (1 - 0.2 * warm) * (1 + 0.06 * tint))
+            let both: Double = 1 + 0.06 * tint, r: Double = (1 + 0.16 * warm) * both, g: Double = 1 - 0.1 * tint, b: Double = (1 - 0.2 * warm) * both
+            let k = SIMD3<Double>(r, g, b)
             // Grey gets a colour and stays as light as it was.
             c = c * k / luma(k)
         }
         if sat != 0 || vib != 0 {
-            let y = luma(c), much = held(c.max() - c.min(), 0, 1), k = (1 + sat) * (1 + 0.9 * vib * (1 - much))
+            let y: Double = luma(c), much: Double = held(c.max() - c.min(), 0, 1), k: Double = (1 + sat) * (1 + 0.9 * vib * (1 - much))
             for i in 0 ..< 3 { c[i] = y + (c[i] - y) * k }
         }
         return c
@@ -214,7 +216,8 @@ public struct PhotoEdit: Equatable, Sendable {
     /** What a point of the picture that comes out is multiplied with. u, v: 0 to 1, from the top left. */
     public static func vignette(_ s: Size, _ much: Double, u: Double, v: Double) -> Double {
         let d = hypot((u - 0.5) * s.width, (v - 0.5) * s.height) / hypot(s.width / 2, s.height / 2), t = held((d - 0.35) / 0.65, 0, 1)
-        return 1 - 0.7 * (held(much, 0, 100) / 100) * t * t * (3 - 2 * t)
+        let edge: Double = t * t * (3 - 2 * t), strong: Double = held(much, 0, 100) / 100
+        return 1 - 0.7 * strong * edge
     }
 
     /** What Auto sets, from how light the photo is: how many points there are of each of 256 lightnesses, dark first. */
@@ -226,8 +229,9 @@ public struct PhotoEdit: Equatable, Sendable {
         // As JavaScript rounds: halves go up.
         func round(_ v: Double) -> Double { (v + 0.5).rounded(.down) }
         let low = at(0.005), mid = held(at(0.5), 8, 247), high = at(0.995)
+        let stops: Double = log2(linear(0.48) / linear(mid / 255))
         let set: [String: Double] = [
-            "brightness": round(held(log2(linear(0.48) / linear(mid / 255)) / 1.4 * 45, -35, 45)),
+            "brightness": round(held(stops / 1.4 * 45, -35, 45)),
             "contrast": round(held((215 - (high - low)) / 4, 0, 30)),
             "highlights": 0 - round(held(between(244, 256) * 400, 0, 40)),
             "shadows": round(held(between(0, 40) * 80, 0, 35)),

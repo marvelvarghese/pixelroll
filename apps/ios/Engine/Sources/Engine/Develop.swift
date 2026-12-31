@@ -74,7 +74,8 @@ public enum Develop {
         guard let c = e.crop else { return i.transformed(by: CGAffineTransform(translationX: -i.extent.minX, y: -i.extent.minY)) }
         let s = PhotoEdit.Size(i.extent.width, i.extent.height), w = PhotoEdit.way(s, c), out = PhotoEdit.out(s, c)
         // Core Image counts upwards, the edit downwards.
-        let up = CGAffineTransform(a: w.a, b: -w.b, c: -w.c, d: w.d, tx: w.c * s.height + w.tx, ty: out.height - w.d * s.height - w.ty)
+        let tx: CGFloat = w.c * s.height + w.tx, ty: CGFloat = out.height - w.d * s.height - w.ty
+        let up = CGAffineTransform(a: w.a, b: -w.b, c: -w.c, d: w.d, tx: tx, ty: ty)
         let at = CGAffineTransform(translationX: -i.extent.minX, y: -i.extent.minY).concatenating(up)
         return i.clampedToExtent().transformed(by: at, highQualityDownsample: false).cropped(to: CGRect(x: 0, y: 0, width: out.width, height: out.height))
     }
@@ -83,11 +84,14 @@ public enum Develop {
 
     /** How many points there are of each lightness: what Auto goes by. */
     public static func lights(_ i: CGImage) -> [Int] {
-        let k = min(1, 256 / Double(max(i.width, i.height))), w = max(1, Int(Double(i.width) * k)), h = max(1, Int(Double(i.height) * k))
+        let k: Double = min(1, 256 / Double(max(i.width, i.height))), w: Int = max(1, Int(Double(i.width) * k)), h: Int = max(1, Int(Double(i.height) * k))
         var p = [UInt8](repeating: 0, count: w * h * 4), n = [Int](repeating: 0, count: 256)
         let own = i.colorSpace?.model == .rgb ? i.colorSpace! : CGColorSpace(name: CGColorSpace.sRGB)!
         p.withUnsafeMutableBytes { b in CGContext(data: b.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: own, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h)) }
-        for q in stride(from: 0, to: p.count, by: 4) { n[min(255, Int(0.2126 * Double(p[q]) + 0.7152 * Double(p[q + 1]) + 0.0722 * Double(p[q + 2]) + 0.5))] += 1 }
+        for q in stride(from: 0, to: p.count, by: 4) {
+            let r: Double = 0.2126 * Double(p[q]), g: Double = 0.7152 * Double(p[q + 1]), b: Double = 0.0722 * Double(p[q + 2])
+            n[min(255, Int(r + g + b + 0.5))] += 1
+        }
         return n
     }
 }
@@ -119,11 +123,12 @@ final class Around: CIImageProcessorKernel {
             let q = r[x + i * n]
             all += q
             // What is much lighter or darker is an edge, and stays one.
-            let k = max(0, 1 - 8 * abs((q * light).sum() - l))
+            let away: Float = abs((q * light).sum() - l), k: Float = max(0, 1 - 8 * away)
             like += q * k
             much += k
         } }
-        var o = c + (like / much - c) * noise + (c - all / 9) * sharp
+        let calm: SIMD4<Float> = (like / much - c) * noise, crisp: SIMD4<Float> = (c - all / 9) * sharp
+        var o: SIMD4<Float> = c + calm + crisp
         o.w = c.w
         return o
     }
