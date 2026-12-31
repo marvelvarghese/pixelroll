@@ -99,6 +99,11 @@ describe("cleaning up", () => {
     // Once Ben is in the second library, what is there stays.
     await w.control.prepare("INSERT INTO photos_library_member (tenant_id, library_id, user_id, role) VALUES (?, ?, ?, 'viewer')").bind(lib!.tenant_id, second, BEN).run();
     expect((await of()).sort((x, y) => x.best.localeCompare(y.best))).toEqual([{ best: a2, others: [a] }, { best: b2, others: [b] }].sort((x, y) => x.best.localeCompare(y.best)));
+    // With both kept, neither is one too many.
+    await w.post("/cleanup:keep", { assetIds: [a, a2], keep: true });
+    expect(await of()).toEqual([{ best: b2, others: [b] }]);
+    await w.post("/cleanup:keep", { assetIds: [a], keep: false });
+    expect((await of()).map((g) => g.others)).toEqual(expect.arrayContaining([[a], [b]]));
     await w.post("/assets:trash", { assetIds: [a, b] });
     expect(await of()).toEqual([]);
     expect((await w.json<PhotoAsset>(`/assets/${a2}`)).trashedAt).toBeNull();

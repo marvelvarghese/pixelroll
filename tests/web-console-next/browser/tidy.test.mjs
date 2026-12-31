@@ -88,6 +88,14 @@ test("cleaning up: only of copies is anything ticked, what is ticked goes to the
     assert.deepEqual([...kept], [shots[0].id]);
     await page.getByRole("button", { name: "Undo" }).last().click();
     await page.getByText("5 to look through").waitFor();
+
+    // Of copies the one that stays anyway is kept too: otherwise it would come up in the place of the others.
+    await page.getByRole("button", { name: "Keep all of these" }).click();
+    await page.getByText("4 to look through").waitFor();
+    assert.deepEqual([...kept].sort(), [best.id, copy.id].sort());
+    await page.getByRole("button", { name: "Undo" }).last().click();
+    await page.getByText("5 to look through").waitFor();
+    assert.deepEqual([...kept], [best.id]);
     await page.context().close();
   }
 });

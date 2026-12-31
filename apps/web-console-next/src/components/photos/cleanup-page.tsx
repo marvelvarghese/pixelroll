@@ -62,7 +62,12 @@ export function Cleanup({ orgId, slug }: { orgId: string; slug: string }) {
     toast({ kind: problem ? "warning" : "success", title: said(changed.length), ...(problem ? { description: `Then it stopped. ${problem}` } : {}), action: { label: "Undo", onClick: () => void undo() } });
   };
   const trash = () => change(going, (some) => client.photoLibrary.trash(orgId, some), (some) => client.photoLibrary.restore(orgId, some), (n) => doneText("trash", n, 0));
-  const stay = (ids: string[]) => change(ids, (some) => client.photoLibrary.keep(orgId, some), (some) => client.photoLibrary.keep(orgId, some, false), (n) => (n === 1 ? "It stays, and won’t come up again" : `${n.toLocaleString("en-US")} stay, and won’t come up again`));
+  /** `best` is kept along with the others: otherwise it would be the one too many from then on. */
+  const keep = async (ids: string[], best?: string) => {
+    const r = await client.photoLibrary.keep(orgId, best ? [best, ...ids] : ids);
+    return { changed: r.changed.filter((id) => id !== best) };
+  };
+  const stay = (ids: string[], best?: string) => change(ids, (some) => keep(some, best), (some) => client.photoLibrary.keep(orgId, some, false), (n) => (n === 1 ? "It stays, and won’t come up again" : `${n.toLocaleString("en-US")} stay, and won’t come up again`));
 
   const head = (name: string, more: string, ids: string[]) => {
     const on = ids.every(picked);
@@ -116,7 +121,7 @@ export function Cleanup({ orgId, slug }: { orgId: string; slug: string }) {
                 <Tick orgId={orgId} asset={g.best} onCloser={() => setCloser(g.best)} />
                 {g.others.map(tick)}
               </ul>
-              <SmallAct className="mt-1" onClick={() => void stay(g.others.map((a) => a.id))} disabled={busy}>
+              <SmallAct className="mt-1" onClick={() => void stay(g.others.map((a) => a.id), g.best.id)} disabled={busy}>
                 Keep all of these
               </SmallAct>
             </div>
