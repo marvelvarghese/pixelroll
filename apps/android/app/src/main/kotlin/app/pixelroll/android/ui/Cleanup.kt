@@ -128,9 +128,10 @@ fun CleanupPage(shell: Shell, back: () -> Unit) {
     fun picked(key: String) = chosen[key] ?: (key in same)
     val going = all.offered.filter(::picked)
     fun turn(keys: List<String>, on: Boolean) { for (k in keys) chosen[k] = on }
-    fun stay(keys: List<String>) {
+    /** @param best kept along with the others: otherwise it would be the one too many from then on */
+    fun stay(keys: List<String>, best: String? = null) {
         val files = keys.mapNotNull { now?.files?.get(it)?.id }
-        app.scope.launchIO { app.db.stays(files, true) }
+        app.scope.launchIO { app.db.stays(files + listOfNotNull(best?.let { now?.files?.get(it)?.id }), true) }
         turn(keys, false)
         app.say(Say(app.resources.getQuantityString(R.plurals.they_stay, keys.size, keys.size)) { app.scope.launchIO { app.db.stays(files, false) } })
     }
@@ -168,7 +169,7 @@ fun CleanupPage(shell: Shell, back: () -> Unit) {
                             square(g.best)?.let { s -> Square(shell, s, null, Modifier.size(112.dp), { close = s }) { close = s } }
                             for (k in g.others) square(k)?.let { s -> Square(shell, s, picked(k), Modifier.size(112.dp), { close = s }) { turn(listOf(k), !picked(k)) } }
                         }
-                        Small(stringResource(R.string.keep_these)) { stay(g.others) }
+                        Small(stringResource(R.string.keep_these)) { stay(g.others, g.best) }
                     }
                 }
             }
