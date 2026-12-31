@@ -93,7 +93,7 @@ class CleanupTest {
         app.db.lookedAt(all.map { Looked(it, null, 0.1) })
         assertEquals((1..6).map { "l$it" }, offered().blurry.sorted())
         app.db.mark(listOf(1), favourite = true)
-        app.db.edited(2, 2, 1, app.db.wall().first { it.localId == 3L }, "{}")
+        app.db.edited(2, 2, 1, app.db.wall().first { it.localId == 3L }, "{}", 0)
         app.db.lock(listOf(4L), emptyList(), true)
         app.db.stays(listOf(5), true)
         assertEquals(listOf("l6"), offered().blurry)

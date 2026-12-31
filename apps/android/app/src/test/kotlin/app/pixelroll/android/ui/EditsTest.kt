@@ -27,6 +27,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.ZoneId
 import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -159,7 +160,7 @@ class EditsTest {
         // Somebody deletes it: with it goes the original, and nothing comes up in its place.
         assertEquals(setOf(again.key, "ast_1"), app.db.withFirst(listOf(again)).map { it.key }.toSet())
     }
-    @Test fun `an edit that is copied goes onto others, the part that stays only when that is asked for, and comes off all of them`() {
+    @Test fun `an edit that is copied goes onto others, the part that stays only when that is asked for, and comes off all of them`() = runBlocking<Unit> {
         for (id in 1L..3L) media.put(Shot(id, bytes = jpeg(picture(80, 60))))
         Backup.look(app)
         fun tile(id: Long) = app.db.wall().single { it.localId == id }
