@@ -26,6 +26,16 @@ class Flow: XCTestCase {
         for _ in 0 ..< 15 { for b in ["Allow Full Access", "Allow Access to All Photos"] where springboard.buttons[b].waitForExistence(timeout: 1) { springboard.buttons[b].tap(); return } }
         XCTFail("the phone did not ask; there are \(springboard.buttons.allElementsBoundByIndex.map(\.label)) and \(app.buttons.allElementsBoundByIndex.map(\.label))")
     }
+    /** Until `e` is there. Apple may ask first, and not every phone does; what the app says stays for a few seconds only. */
+    func through(_ words: [String], to e: XCUIElement, _ s: Double, _ what: String) {
+        let until = Date().addingTimeInterval(s)
+        while Date() < until {
+            if e.exists { return }
+            for w in words { let b = springboard.alerts.buttons[w].firstMatch; if b.exists { shot("question"); b.tap() } }
+            usleep(200_000)
+        }
+        XCTFail("missing: \(what)")
+    }
     /** Apple's question before something is deleted or edited. */
     func confirm(_ words: [String]) {
         let until = Date().addingTimeInterval(12)
@@ -590,7 +600,11 @@ final class Rest: Flow {
         wait(go, 6, "it asks first")
         XCTAssertEqual(app.switches["lock.hide"].switches.firstMatch.value as? String, "1", "the Photos app too, at first")
         shot("asks")
-        go.tap(); calm(4)
+        go.tap()
+        // The Photos app hides nothing without asking.
+        let hide = springboard.alerts.buttons["Hide"]
+        if hide.waitForExistence(timeout: 12) { shot("question"); hide.tap() }
+        calm(4)
         shot("locked")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'The Photos app still shows'")).firstMatch.exists)
         if app.buttons["viewer.back"].isHittable { app.buttons["viewer.back"].tap(); calm(1) }
@@ -676,10 +690,9 @@ final class Rest: Flow {
         app.buttons["pick.more"].tap(); calm(0.6)
         XCTAssertTrue(app.buttons["Paste edits and crop"].exists)
         app.buttons["Paste edits"].tap()
-        if ask.waitForExistence(timeout: 6) { shot("question-for-two"); ask.tap() }
-        wait(app.staticTexts["2 edited"], 20)
-        shot("pasted")
+        through(["Modify"], to: app.staticTexts["2 edited"], 30, "both are edited")
         app.buttons["Undo"].firstMatch.tap()
+        shot("pasted")
         if ask.waitForExistence(timeout: 6) { ask.tap() }
         calm(2)
         shot("taken-back")

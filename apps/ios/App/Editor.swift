@@ -159,7 +159,6 @@ struct Editor: View {
     @State private var wrong: String?
     @State private var drawing: Task<Void, Never>?
     @State private var grip: (Int, Int, PhotoEdit.Crop)?
-    @State private var tapped = Date.distantPast
     @Environment(\.dismiss) private var dismiss
     private let m = Model.shared
 
@@ -274,12 +273,9 @@ struct Editor: View {
                         knob("Auto", .auto, on: false, 0, id: "editor.auto") { auto() }
                         ForEach(all ? PhotoEdit.sliders : everyDay, id: \.self) { d in
                             let (name, sign) = sliders[d]!
-                            knob(name, sign, on: dial == d, e[d] / 100, id: "dial.\(name)") {
-                                // Twice on the same one sets it back.
-                                if dial == d, Date.now.timeIntervalSince(tapped) < 0.35, e[d] != 0 { e[d] = 0; Haptic.zero.play() } else { Haptic.choose.play() }
-                                tapped = .now
-                                dial = d
-                            }
+                            knob(name, sign, on: dial == d, e[d] / 100, id: "dial.\(name)") { if dial != d { Haptic.choose.play(); dial = d } }
+                            // Twice on the same one sets it back. By when the fingers came, not by when a busy phone got to it.
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { if e[d] != 0 { e[d] = 0; Haptic.zero.play() } })
                             .id(d)
                         }
                         if !all { knob("More", .more, on: false, 0, id: "editor.more") { Haptic.choose.play(); withAnimation(Animation(.menus)) { all = true } } }
