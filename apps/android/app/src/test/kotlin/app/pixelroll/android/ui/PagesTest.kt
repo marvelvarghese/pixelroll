@@ -611,6 +611,7 @@ class PagesTest {
             val android = Asked { files -> files.forEach { media.shots.remove(it.lastPathSegment!!.toLong()) }; media.generation++; true }
             freeing(library, android)
             there("2 items, 14 B")
+            there("1 more comes up in Cleanup, and is not counted here")
             page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
             there("7 B freed")
             there("1 stays: a copy is missing")

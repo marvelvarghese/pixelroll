@@ -121,10 +121,10 @@ const put = (file, name) => {
 };
 const sum = (stream) => new Promise((ok, no) => { const h = createHash("sha1"); let n = 0; stream.on("data", (b) => (h.update(b), (n += b.length))).on("end", () => ok(`${n} bytes, sha1 ${h.digest("hex")}`)).on("error", no); });
 
-function picture(name, n) {
+function picture(name, n, what = "testsrc2") {
   const file = join(work, name);
   // A real picture, another each time: one pixel's colour in a small PNG would do, but photos are JPEG.
-  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=s=1600x1200:d=1,hue=h=${n * 37}`, "-frames:v", "1", "-q:v", "3", file]);
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `${what}=s=1600x1200:d=1,hue=h=${n * 37}`, "-frames:v", "1", "-q:v", "3", file]);
   return file;
 }
 /** Bytes that are a video to MediaStore (its head says so) and like nothing else after that. */
@@ -403,7 +403,8 @@ try {
     for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS"]) quiet(() => sh(`pm grant ${APP} android.permission.${p}`));
     sh("rm -f /sdcard/DCIM/Camera/*; content delete --uri content://media/external/images/media");
     const names = ["free-1.jpg", "free-2.jpg"];
-    names.forEach((n, i) => put(picture(n, 51 + i), n));
+    // Not alike: Cleanup would offer one of them, and it would not be counted here.
+    names.forEach((n, i) => put(picture(n, 51 + i, ["testsrc2", "smptehdbars"][i]), n));
     const there = () => sh("ls /sdcard/DCIM/Camera").split("\n").filter((n) => names.includes(n)).length;
     say("set up:", await setup(s, true));
     await until("both in the library", async () => (await listed(s)).filter((a) => names.includes(a.originalName)).length === 2, 300);
@@ -542,7 +543,7 @@ try {
       const enter = async () => {
         // Its window is there whether or not Android lets a script read it.
         await until("Android's own page for the PIN", () => windows().some((w) => /Biometric|AuthContainer/i.test(w)) || /PIN|cancel authentication/i.test(screen()), 60).catch((e) => {
-          console.error(`windows: ${[...new Set(windows())].join(", ")}\n${quiet(() => sh("logcat -d | grep -iE 'biometric|authenticat|keyguard' | tail -40"))}`);
+          console.error(`windows: ${[...new Set(windows())].join(", ")}\n${quiet(() => sh("logcat -d -t 6000 | grep -iE 'biometric|authenticat|AuthService|keyguard' | tail -40; dumpsys biometric | head -60"))}`);
           throw e;
         });
         await sleep(1500); sh("input text 1357");
@@ -842,7 +843,6 @@ try {
       // And back.
       await press("Edit");
       await press("Undo all");
-      await press("Done");
       await see("The original is back.");
       await until("the picture made of it gone", () => files() === had, 30);
       await home();

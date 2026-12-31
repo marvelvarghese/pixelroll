@@ -237,6 +237,7 @@
     <string name="free_none_more">Photos have to be safe in your library first.</string>
     <string name="keep_new">Keep the last 30 days</string>
     <string name="free_size">%1$s, %2$s</string>
+    <plurals name="free_in_cleanup"><item quantity="one">%1$s more comes up in Cleanup, and is not counted here</item><item quantity="other">%1$s more come up in Cleanup, and are not counted here</item></plurals>
     <string name="free_some">%1$s at a time, the oldest first</string>
     <string name="free_reading">Checking</string>
     <string name="free_asking">Android asks you now</string>

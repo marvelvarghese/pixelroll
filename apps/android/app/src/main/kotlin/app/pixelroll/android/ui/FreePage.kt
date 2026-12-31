@@ -94,13 +94,14 @@ fun FreePage(app: App, android: AsksAndroid?, back: () -> Unit) {
     val prefs by app.prefs.changes.collectAsStateWithLifecycle()
     // What stayed is not looked at again while this page is open: the next ones are.
     var seen by remember { mutableStateOf(emptySet<Long>()) }
-    val files by produceState<List<Local>?>(null, changed, prefs, seen) {
+    // What Cleanup offers is not counted here too: there the photo goes, and here only its file.
+    val found by produceState<Pair<List<Local>, Int>?>(null, changed, prefs, seen) {
         value = withContext(Dispatchers.IO) {
-            // What Cleanup offers is not counted here too: there the photo goes, and here only its file.
             val there = Cleaning.find(app)?.offered.orEmpty().toSet()
-            app.db.safeHere(Free.before(app.prefs.keepNew)).filter { it.id !in seen && "l${it.id}" !in there }
+            app.db.safeHere(Free.before(app.prefs.keepNew)).filter { it.id !in seen }.partition { "l${it.id}" !in there }.let { (here, more) -> here to more.size }
         }
     }
+    val files = found?.first
     var step by remember { mutableStateOf<Step>(Step.Before) }
 
     fun go(some: List<Local>) = scope.launch {
@@ -124,6 +125,7 @@ fun FreePage(app: App, android: AsksAndroid?, back: () -> Unit) {
                 if (all.isEmpty()) Title(stringResource(R.string.free_none), stringResource(R.string.free_none_more))
                 else Title(stringResource(R.string.free_size, pluralStringResource(R.plurals.items, all.size, number(all.size)), size(all.sumOf { it.size })), stringResource(R.string.free_more))
                 Choice(stringResource(R.string.keep_new), app.prefs.keepNew) { app.prefs.keepNew = it }
+                found?.second?.let { n -> if (n > 0) Line(pluralStringResource(R.plurals.free_in_cleanup, n, number(n)), faint = true) }
                 if (all.size > Free.AT_ONCE) Line(stringResource(R.string.free_some, number(Free.AT_ONCE)), faint = true)
             }
             is Step.Checking -> {
