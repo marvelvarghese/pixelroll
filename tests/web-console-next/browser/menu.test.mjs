@@ -109,13 +109,13 @@ test("everything that left the menu is on the page of settings, and opens", asyn
   const main = page.getByRole("main");
   await main.getByRole("link", { name: /^Storage/ }).waitFor();
   const links = await main.getByRole("link").evaluateAll((all) => all.map((a) => [a.innerText.split("\n")[0], a.getAttribute("href")]));
-  assert.deepEqual(links.map(([name]) => name), ["Storage", "People", "Import", "Libraries", "AI", "Apps", "General", "Notifications", "Billing & plan", "Config", "Profile", "Security activity"]);
+  assert.deepEqual(links.map(([name]) => name), ["Storage", "People", "Import", "Photos", "Notifications", "Appearance", "Libraries", "Rules for copies", "AI", "Apps", "Plan", "Workspace", "Account", "Security activity", "About", "Config"]);
   for (const [name, href] of links) {
     const answer = await page.goto(`${CONSOLE}${href}`);
     assert.equal(answer.status(), 200, name);
     await page.getByRole("heading", { level: 1 }).waitFor();
     // Where one is, and the way back.
-    if (name !== "Storage") assert.equal(await page.getByRole("navigation", { name: "Storage and settings" }).getByRole("link", { name: "Settings" }).getAttribute("aria-current"), "page", name);
+    if (!["Storage", "Rules for copies"].includes(name)) assert.equal(await page.getByRole("navigation", { name: "Storage and settings" }).getByRole("link", { name: "Settings" }).getAttribute("aria-current"), "page", name);
     await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Settings" }).click();
     await page.waitForURL(`${AT}/settings`);
   }
@@ -132,9 +132,9 @@ test("settings: light and dark, on a phone and at 320 px", async () => {
     await page.context().close();
   }
   const page = await open(browser);
-  await page.goto(`${AT}/settings`);
-  await page.getByRole("button", { name: "Dark mode" }).click();
-  await page.getByRole("button", { name: "Light mode" }).waitFor();
+  await page.goto(`${AT}/settings/appearance`);
+  await page.getByRole("radio", { name: "Light", checked: true }).waitFor();
+  await page.getByRole("radio", { name: "Dark" }).check();
   assert.ok(await page.evaluate(() => document.documentElement.classList.contains("dark")));
 });
 

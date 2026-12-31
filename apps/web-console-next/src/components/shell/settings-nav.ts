@@ -2,7 +2,7 @@
  * Pure navigation model for the organization Settings surface.
  *
  * Dependency-free (no React, no icons) so the group/link composition is
- * unit-testable; `settingsPlaces` in nav-items.ts puts it on the page of
+ * unit-testable; `settingsGroups` in nav-items.ts puts it on the page of
  * settings, after what keeps the photos. Icon resolution happens in the renderer.
  *
  * Settings is the dedicated "organization administration" surface: the menu
@@ -62,7 +62,7 @@ export function buildSettingsNav(orgSlug: string, soloMode: boolean = SOLO_MODE)
       links: [
         {
           href: `${base}/general`,
-          label: "General",
+          label: "Workspace",
           icon: "Building2",
           description: "Name, slug, and identifiers",
         },
@@ -92,7 +92,7 @@ export function buildSettingsNav(orgSlug: string, soloMode: boolean = SOLO_MODE)
       links: [
         {
           href: `${base}/billing`,
-          label: "Billing & plan",
+          label: "Plan",
           icon: "Receipt",
           description: "Plan, invoices, payment",
         },

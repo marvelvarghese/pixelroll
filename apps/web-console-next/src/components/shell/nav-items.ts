@@ -106,24 +106,60 @@ export function isLinkActive(href: string, pathname: string | null): boolean {
 }
 
 /**
- * What is on the page of settings: first what is needed most, then the rest.
- * Each keeps its own address; only the way there is through this page.
+ * What is on the page of settings, in the words and the order the apps have
+ * (specs/epics/pixelroll-mobile-app/look.md, 20.2). Backup and Free up space,
+ * which come first there, are about the files on a phone: no browser has them.
+ * What the apps leave out, for developers, comes last. Each keeps its own
+ * address; only the way there is through this page.
  */
-export function settingsPlaces(orgSlug: string, soloMode: boolean = SOLO_MODE): { first: NavLink[]; more: NavLink[] } {
+export function settingsGroups(orgSlug: string, soloMode: boolean = SOLO_MODE): NavSection[] {
   const at = `/orgs/${orgSlug}`;
-  return {
-    first: [
-      { href: `${at}/storage`, label: "Storage", icon: "HardDrive" },
-      { href: `${at}/people`, label: "People", icon: "Users" },
-      { href: `${at}/import`, label: "Import", icon: "Import" },
-    ],
-    more: [
-      { href: `${at}/libraries`, label: "Libraries", icon: "Library" },
-      { href: `${at}/ai`, label: "AI", icon: "Sparkles" },
-      { href: `${at}/apps`, label: "Apps", icon: "Blocks" },
-      ...flattenSettingsNav(buildSettingsNav(orgSlug, soloMode)).map(({ href, label, icon }) => ({ href, label, icon })),
-    ],
+  const rest = flattenSettingsNav(buildSettingsNav(orgSlug, soloMode)).map(({ href, label, icon }) => ({ href, label, icon }));
+  const take = (path: string): NavLink[] => {
+    const i = rest.findIndex((l) => l.href === `${at}/settings/${path}`);
+    return i < 0 ? [] : rest.splice(i, 1);
   };
+  const [notifications, plan, workspace, members, invitations] = [take("notifications"), take("billing"), take("general"), take("members"), take("invitations")];
+  return [
+    {
+      id: "first",
+      label: "Your photos",
+      links: [
+        { href: `${at}/storage`, label: "Storage", icon: "HardDrive" },
+        { href: `${at}/people`, label: "People", icon: "Users" },
+        { href: `${at}/import`, label: "Import", icon: "Import" },
+      ],
+    },
+    {
+      id: "looks",
+      label: "Look and notifications",
+      links: [{ href: `${at}/settings/photos`, label: "Photos", icon: "Images" }, ...notifications, { href: `${at}/settings/appearance`, label: "Appearance", icon: "SunMoon" }],
+    },
+    {
+      id: "more",
+      label: "More",
+      links: [
+        { href: `${at}/libraries`, label: "Libraries", icon: "Library" },
+        { href: `${at}/storage/policies`, label: "Rules for copies", icon: "Split" },
+        { href: `${at}/ai`, label: "AI", icon: "Sparkles" },
+        { href: `${at}/apps`, label: "Apps", icon: "Blocks" },
+        ...plan,
+        ...workspace,
+        ...members,
+        ...invitations,
+      ],
+    },
+    {
+      id: "account",
+      label: "Account",
+      links: [
+        { href: "/account", label: "Account", icon: "User2" },
+        { href: "/account/security", label: "Security activity", icon: "ShieldCheck" },
+        { href: `${at}/settings/about`, label: "About", icon: "Info" },
+      ],
+    },
+    ...(rest.length ? [{ id: "developers", label: "For developers", links: rest }] : []),
+  ];
 }
 
 /** Whether this page is one behind the settings: the account's own pages too, and Immich servers, which are among the apps. */
@@ -131,6 +167,5 @@ export function inSettings(pathname: string | null, orgSlug: string | null, solo
   if (!pathname) return false;
   if (pathname === "/account" || pathname.startsWith("/account/")) return true;
   if (!orgSlug) return false;
-  const { first, more } = settingsPlaces(orgSlug, soloMode);
-  return [`/orgs/${orgSlug}/settings`, `/orgs/${orgSlug}/immich`, ...[...first, ...more].map((l) => l.href)].some((h) => isLinkActive(h, pathname));
+  return [`/orgs/${orgSlug}/settings`, `/orgs/${orgSlug}/immich`, ...settingsGroups(orgSlug, soloMode).flatMap((g) => g.links.map((l) => l.href))].some((h) => isLinkActive(h, pathname));
 }

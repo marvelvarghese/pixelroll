@@ -31,7 +31,7 @@ function Inner({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Billing" />
+      <PageHeader title="Plan" />
 
       {/* Plan / customer */}
       {summary.loading ? (
