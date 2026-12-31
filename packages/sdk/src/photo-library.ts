@@ -1,5 +1,5 @@
 import type {
-  AssetUpdate, DownloadPlan, FolderView, LockedFiles, MapCluster, MapMarker, PhotoAsset, PhotoChanges, PhotoMemory, PhotoPlace, PhotoSearch, PhotosStats, PhotoStack, PhotoTag, UploadedAsset,
+  AssetUpdate, DownloadPlan, EditedPhoto, FolderView, LockedFiles, MapCluster, MapMarker, PhotoAsset, PhotoChanges, PhotoMemory, PhotoPlace, PhotoSearch, PhotosStats, PhotoStack, PhotoTag, SavedPhotoEdit, UploadedAsset,
 } from "@saas/contracts/photos";
 
 import type { RequestOptions, Transport } from "./transport.js";
@@ -56,6 +56,27 @@ export class PhotoLibraryClient {
     if (filename) headers["x-pixelroll-filename"] = enc(filename);
     const res = await this.transport.raw("PUT", this.at(orgId, `assets/${enc(assetId)}/original${input.deleteFilesNow ? "?deleteFilesNow=true" : ""}`), { body: file, headers });
     return ((await res.json()) as { data: UploadedAsset }).data;
+  }
+
+  /** What was done to a photo's picture; null for one that was not edited. */
+  savedEdit(orgId: string, assetId: string, opts: RequestOptions = {}): Promise<SavedPhotoEdit | null> {
+    return this.transport.request({ method: "GET", path: this.at(orgId, `assets/${enc(assetId)}/edit`) }, opts);
+  }
+
+  /** Keeps an edit (`writePhotoEdit`) and the picture made with it, beside the original. `revision`: of the edit it goes on from, 0 for none; `conflict` when there is another by now. */
+  async saveEdit(orgId: string, assetId: string, edit: Record<string, unknown>, picture: Blob, revision: number, opts: Pick<RequestOptions, "signal"> = {}): Promise<EditedPhoto> {
+    const bytes = new TextEncoder().encode(JSON.stringify(edit));
+    const headers = {
+      "content-type": picture.type || "image/jpeg", "x-pixelroll-edit-revision": String(revision),
+      "x-pixelroll-edit": btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
+    };
+    const res = await this.transport.raw("PUT", this.at(orgId, `assets/${enc(assetId)}/edit`), { body: picture, headers, ...(opts.signal ? { signal: opts.signal } : {}) });
+    return ((await res.json()) as { data: EditedPhoto }).data;
+  }
+
+  /** Back to the original. The picture that was made goes. */
+  undoEdit(orgId: string, assetId: string, revision: number, opts: RequestOptions = {}): Promise<EditedPhoto> {
+    return this.transport.request({ method: "DELETE", path: this.at(orgId, `assets/${enc(assetId)}/edit`), query: { revision } }, opts);
   }
 
   search(orgId: string, filter: PhotoSearch = {}, opts: RequestOptions = {}) {

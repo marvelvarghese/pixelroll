@@ -397,7 +397,7 @@ export interface PhotoAsset {
   durationMs: number | null;
   favourite: boolean;
   archived: boolean;
-  /** hidden: the moving half of a live photo. */
+  /** hidden: the moving half of a live photo, or the picture of an edited one. */
   visibility: "timeline" | "archive" | "hidden" | "locked";
   trashedAt: string | null;
   replicaState: ReplicaState;
@@ -414,6 +414,33 @@ export interface PhotoAsset {
   encrypted?: { keyId: string; fileId: string; plainBytes: number; metadata: string | null };
   /** Photos shown as one, and the one that stands for them. */
   stack: { id: string; primaryAssetId: string; count: number } | null;
+  /**
+   * It was edited: its thumbnail, its preview, …/full, `width` and `height` are of the picture that was made;
+   * …/original and what is said of the file are the original's. Only told to the people whose library it is in:
+   * for anyone else the picture is the file.
+   */
+  edit?: { revision: number; updatedAt: string; mime: string; sizeBytes: number };
+}
+
+/** GET …/photos/assets/{ast}/edit; null for a photo that was not edited. */
+export interface SavedPhotoEdit {
+  /** See photo-edits.ts. */
+  edit: Record<string, unknown>;
+  /** The next edit says which it goes on from. */
+  revision: number;
+  updatedAt: string;
+  updatedBy: string;
+  picture: { mime: string; sizeBytes: number; width: number | null; height: number | null; checksum: string };
+}
+/**
+ * PUT …/photos/assets/{ast}/edit: the body is the picture, `x-pixelroll-edit`
+ * the edit as base64url of its JSON, and `x-pixelroll-edit-revision` that of the
+ * edit it goes on from. 409 `conflict` when there is another by now.
+ * DELETE …/edit?revision= takes it back.
+ */
+export interface EditedPhoto {
+  asset: PhotoAsset;
+  edit: SavedPhotoEdit | null;
 }
 
 /** POST …/photos/libraries/{lib}/assets */

@@ -27,7 +27,7 @@ export const BUCKET_RE = new RegExp(`^${LIBRARY}\\/buckets\\/(\\d{4}-(?:0[1-9]|1
 export const LIBRARY_RE = new RegExp(`^${LIBRARY}$`);
 export const LIBRARY_MEMBERS_RE = new RegExp(`^${LIBRARY}\\/members$`);
 export const LIBRARY_MEMBER_RE = new RegExp(`^${LIBRARY}\\/members\\/([a-z]{2,4}_[0-9A-Za-z_-]{1,64})$`);
-export const ASSET_RE = /^\/v1\/organizations\/([^/]+)\/photos\/assets\/(ast_[0-9A-HJKMNP-TV-Z]{26})(?:\/(thumbnail|preview|original|playback|motion))?$/;
+export const ASSET_RE = /^\/v1\/organizations\/([^/]+)\/photos\/assets\/(ast_[0-9A-HJKMNP-TV-Z]{26})(?:\/(thumbnail|preview|full|original|playback|motion))?$/;
 
 const PAGE = 200;
 
@@ -198,16 +198,16 @@ export async function handleAsset(request: Request, env: Env, org: string, asset
   if (o instanceof Response) return o;
   const [row] = await readableAssets<AssetRow>(env, o.ctx, o.viewer, [assetId]);
   if (!row) return errorResponse("asset_not_found", "No such asset", 404, requestId);
-  if (part) return assetFile(request, env, o.ctx, o.s, row, part as AssetPart, requestId);
+  if (part) return assetFile(request, env, o.ctx, o.s, row, part as AssetPart, requestId, false, row.owner_id === o.viewer.userId || o.viewer.libraries.has(row.library_id));
   const media = (await mediaOf(o.s, [assetId])).get(assetId);
   const data: PhotoAssetDetail = { ...(await assetViews(o.s, [row], o.viewer))[0]!, details: await detailOf(o.s, row, media, o.viewer) };
   return successResponse(data, requestId);
 }
 
 /** One of an asset's files, for a caller who has checked that it may be seen. */
-export async function assetFile(request: Request, env: Env, ctx: TenantContext, s: IndexScope, row: AssetRow, part: AssetPart, requestId: string, madeOnly = false): Promise<Response> {
+export async function assetFile(request: Request, env: Env, ctx: TenantContext, s: IndexScope, row: AssetRow, part: AssetPart, requestId: string, madeOnly = false, theirs = false): Promise<Response> {
   const media = (await mediaOf(s, [row.id])).get(row.id);
-  const file = await partOf(s, row, media, part, madeOnly);
+  const file = await partOf(s, row, media, part, madeOnly, theirs);
   if (file === "icon") return iconResponse(isVideoType(row.mime) ? "video" : "photo");
   if (file === "not_ready") return errorResponse("not_ready", "The thumbnail is still being made", 404, requestId);
   if (file === "not_found") return errorResponse("not_found", part === "motion" ? "Not a live photo" : "Not a video", 404, requestId);

@@ -7,6 +7,7 @@ import { emit } from "./events.js";
 import { errorResponse, successResponse } from "./http.js";
 import { mediaOf } from "./media.js";
 import { assetIdsOf, badCursor, bodyOf, cursorAfter, iso, open, pageResponse, readCursor, type Opened } from "./open.js";
+import { pictureIdsOf } from "./picture-edits.js";
 import { leaving } from "./stacks.js";
 import { askKeeper } from "./placement.js";
 import { deleteObject, StorageCallError } from "./storage-client.js";
@@ -57,12 +58,13 @@ interface Slim {
   taken_at: number;
 }
 
-/** Live photos' videos go where their stills go; one that another photo still has stays. */
+/** Live photos' videos go where their stills go, and the pictures of edited photos with them; one that another photo still has stays. */
 async function withClips<T extends Slim>(s: IndexScope, rows: T[]): Promise<Slim[]> {
   const clips = [...(await mediaOf(s, rows.map((r) => r.id))).values()].map((m) => m.motion_asset_id).filter((c) => c !== null);
   const going = new Set(rows.map((r) => r.id));
   const kept = new Set((clips.length ? await s.select<{ asset_id: string; motion_asset_id: string }>("photos_asset_media", { motion_asset_id: { in: clips } }, { columns: ["asset_id", "motion_asset_id"] }) : []).filter((m) => !going.has(m.asset_id)).map((m) => m.motion_asset_id));
-  const more = clips.length ? await s.select<Slim>("photos_asset", { id: { in: clips.filter((c) => !kept.has(c)) } }, { columns: ["id", "library_id", "owner_id", "taken_at"] }) : [];
+  const behind = [...clips.filter((c) => !kept.has(c)), ...(await pictureIdsOf(s, rows.map((r) => r.id)))];
+  const more = behind.length ? await s.select<Slim>("photos_asset", { id: { in: behind } }, { columns: ["id", "library_id", "owner_id", "taken_at"] }) : [];
   return [...new Map([...rows, ...more].map((r) => [r.id, { id: r.id, library_id: r.library_id, owner_id: r.owner_id, taken_at: r.taken_at }])).values()];
 }
 
@@ -132,7 +134,8 @@ export async function erase(env: Env, ctx: TenantContext, s: IndexScope, assetId
     s.deleteStatement("photos_asset_lock", { asset_id: ids }),
     ...(await leaving(s, ids.in, now)),
     s.updateStatement("photos_asset_media", { motion_asset_id: ids }, { motion_asset_id: null }),
-    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_asset_encryption", "photos_asset_media", "photos_job", "photos_media_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
+    s.deleteStatement("photos_picture_edit", { picture_id: ids }),
+    ...(["photos_activity", "photos_album_asset", "photos_asset_tag", "photos_asset_place", "photos_asset_folder", "photos_asset_edit", "photos_picture_edit", "photos_asset_encryption", "photos_asset_media", "photos_job", "photos_media_job", "photos_repair"] as const).map((t) => s.deleteStatement(t, { asset_id: ids })),
     ...aiResults(env, ctx).forgetStatements(ids.in),
     ...aiPeople(env, ctx).forgetStatements(all, now),
     s.deleteStatement("photos_asset", { id: ids }),

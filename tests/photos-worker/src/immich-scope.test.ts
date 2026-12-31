@@ -330,7 +330,7 @@ describe("a request about some libraries only (x-photos-libraries)", () => {
       LIBRARY_IMPORTS_RE: "adds files; refused below", LIBRARY_CHECK_RE: "asks another server; refused below", IMPORT_SOURCES_RE: "no photos", IMPORT_CONNECT_RE: "a sign-in, no photos",
       IMPORTS_RE: [["/imports"]], IMPORT_RE: [[`/imports/${brought}`]], IMPORT_ITEMS_RE: [[`/imports/${brought}/items`]], IMPORT_ACT_RE: "changes photos; refused below",
       ASSETS_RE: "adds a file; refused below", BUCKETS_RE: [[`/libraries/${anns}/buckets`]], BUCKET_RE: [[`/libraries/${anns}/buckets/${month}`]],
-      REPLACE_RE: "changes a file; refused below", ASSET_RE: ["", "/thumbnail", "/preview", "/original"].map((x) => [`/assets/${b}${x}`]),
+      REPLACE_RE: "changes a file; refused below", ASSET_RE: ["", "/thumbnail", "/preview", "/full", "/original"].map((x) => [`/assets/${b}${x}`]), PICTURE_EDIT_RE: [[`/assets/${b}/edit`], [`/assets/${b}/edit`, { method: "PUT", body: "x", headers: { "content-type": "image/jpeg" } }], [`/assets/${b}/edit?revision=1`, { method: "DELETE" }]],
       LIBRARIES_RE: "makes a library; refused below", ENCRYPTION_RE: "a library's key; refused below", ENCRYPTED_STILL_RE: "adds a file; refused below", LIBRARY_RE: "changes a library; refused below", LIBRARY_MEMBERS_RE: [[`/libraries/${anns}/members`]], LIBRARY_MEMBER_RE: "changes people; refused below",
       TIMELINE_RE: [["/timeline/buckets"]], TIMELINE_BUCKET_RE: [[`/timeline/buckets/${month}`]],
       ALBUMS_RE: [["/albums"]], ALBUM_RE: [[`/albums/${mixed}`], [`/albums/${far}`]], ALBUM_ASSETS_RE: [[`/albums/${mixed}/assets`], [`/albums/${far}/assets`]], ALBUM_REMOVE_RE: "changes an album; refused below", ALBUM_MEMBER_RE: "people of an album, no photos",

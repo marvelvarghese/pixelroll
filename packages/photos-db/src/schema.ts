@@ -119,6 +119,7 @@ export const INDEX_TABLES = {
   photos_asset_place: ["asset_id", "tenant_id", "library_id", "city", "state", "country"],
   photos_asset_folder: ["asset_id", "tenant_id", "library_id", "folder"],
   photos_asset_edit: ["asset_id", "tenant_id", "edits", "updated_by", "updated_at"],
+  photos_picture_edit: ["asset_id", "tenant_id", "library_id", "picture_id", "settings", "revision", "updated_by", "updated_at"],
   photos_file_delete: ["id", "tenant_id", "connection_id", "path", "size_bytes", "attempts", "error", "not_before", "created_at"],
   photos_change: ["seq", "id", "tenant_id", "library_id", "entity", "entity_id", "op", "at"],
   photos_device_cursor: ["tenant_id", "user_id", "device_id", "stream_type", "cursor", "acked_at"],

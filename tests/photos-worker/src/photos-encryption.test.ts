@@ -251,6 +251,9 @@ describe("what the server cannot do for it", () => {
     expect((await visit("/assets", { method: "POST", body: photo(9), headers: { "content-type": "image/jpeg" } })).status).toBe(201);
     expect((await w.rows<{ library_id: string }>("SELECT library_id FROM photos_asset WHERE mime = 'image/jpeg'")).every((r) => r.library_id === w.libraryId)).toBe(true);
     expect(await errorCode(await w.photos(`/assets/${asset.id}/original`, { method: "PUT", body: photo(3), headers: { "content-type": "image/jpeg" } }))).toEqual([409, "encrypted"]);
+    // Nor is an edit kept beside it, where the picture would lie unencrypted (PXE-2).
+    const edit = Buffer.from(JSON.stringify({ version: 1, adjust: { warmth: 30 } })).toString("base64url");
+    expect(await errorCode(await w.photos(`/assets/${asset.id}/edit`, { method: "PUT", body: photo(3), headers: { "content-type": "image/jpeg", "x-pixelroll-edit": edit } }))).toEqual([409, "encrypted"]);
     const server = (body: unknown) => immich(new Request(`https://immich-gateway.internal/v1/organizations/${ORG}/immich-servers`, { method: "POST", body: JSON.stringify(body), headers: { "x-actor-subject-id": "usr_owner", "x-actor-subject-type": "user" } }), w.env as never);
     expect(await errorCode(await server({ name: "Home", libraryIds: [lib.id] }))).toEqual([409, "encrypted"]);
     expect((await data<{ libraryIds: string[] }>(await server({ name: "Home" }))).libraryIds).toEqual([w.libraryId]);

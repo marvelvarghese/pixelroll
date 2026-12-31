@@ -23,6 +23,8 @@ export async function pairLivePhoto(s: IndexScope, assetId: string, now = Date.n
   const me = await s.first<Half>("photos_asset", { id: assetId }, COLUMNS);
   const mine = await s.first<{ content_id: string | null; motion_asset_id: string | null }>("photos_asset_media", { asset_id: assetId });
   if (!me || !mine?.content_id || mine.motion_asset_id) return null;
+  // The picture of an edited live photo says it is one too. It has no moving half.
+  if (await s.first("photos_picture_edit", { picture_id: assetId }, { columns: ["asset_id"] })) return null;
   const same = await s.select<{ asset_id: string; motion_asset_id: string | null }>("photos_asset_media", { library_id: me.library_id, content_id: mine.content_id, asset_id: { not: assetId } }, { limit: 50 });
   const video = me.mime.startsWith("video/");
   // One person's two files: someone else's upload of the same photo is theirs.

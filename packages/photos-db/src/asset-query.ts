@@ -142,7 +142,10 @@ export class AssetQuery {
     if (this.env.LIBRARY_SCOPE) parts.push(`a.library_id IN ${list([...this.env.LIBRARY_SCOPE])}`);
     if (f.visibility) parts.push(f.visibility === "unlocked" ? "a.visibility <> 'locked'" : `a.visibility = ${p(f.visibility)}`);
     if (f.shown) parts.push("a.visibility <> 'hidden'");
-    if (f.shown || f.visibility === "locked") parts.push(`(a.visibility <> 'locked' OR NOT EXISTS (SELECT 1 FROM photos_asset_media m WHERE m.tenant_id = ${p(this.ctx.tenantId)} AND m.motion_asset_id = a.id))`);
+    if (f.shown || f.visibility === "locked") {
+      parts.push(`(a.visibility <> 'locked' OR NOT EXISTS (SELECT 1 FROM photos_asset_media m WHERE m.tenant_id = ${p(this.ctx.tenantId)} AND m.motion_asset_id = a.id))`);
+      parts.push(`(a.visibility <> 'locked' OR NOT EXISTS (SELECT 1 FROM photos_picture_edit e WHERE e.tenant_id = ${p(this.ctx.tenantId)} AND e.picture_id = a.id))`);
+    }
     if (f.trashed) parts.push(`(${f.live ? "a.trashed_at IS NULL OR " : ""}(a.trashed_at IS NOT NULL AND (a.owner_id = ${p(f.userId)} OR a.library_id IN ${list(f.trashed)})))`);
     else parts.push("a.trashed_at IS NULL");
     for (const [from, before, column] of [[f.trashedFrom, f.trashedBefore, "a.trashed_at"], [f.updatedFrom, f.updatedBefore, "a.updated_at"]] as const) {

@@ -10,11 +10,12 @@ import { startPipeline } from "./jobs.js";
 import { mediaOf } from "./media.js";
 import { open } from "./open.js";
 import { originalKey } from "./original-key.js";
+import { pictureIdsOf } from "./picture-edits.js";
 import { PIPELINE } from "./pipeline.js";
 import { albumsThatCount, askKeeper, short } from "./placement.js";
 import { sha } from "./store-asset.js";
 import { StorageCallError, storeOriginal, type StoreResult } from "./storage-client.js";
-import { badFilesNow, deleteFiles, fileDeletes, filesNow, mayErase, sayingLocked, type Wait } from "./trash.js";
+import { badFilesNow, deleteFiles, erase, fileDeletes, filesNow, mayErase, sayingLocked, type Wait } from "./trash.js";
 import { filenameOf, readUpload } from "./upload.js";
 
 // A new file for a photo (PXA-12): one edited elsewhere takes the place of its
@@ -55,6 +56,8 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
   const [sha1, sha256] = await Promise.all([sha("SHA-1", bytes), sha("SHA-256", bytes)]);
   const same = await s.first<AssetRow>("photos_asset", { library_id: row.library_id, checksum_sha1: sha1 });
   if (same?.id === assetId) return successResponse({ asset: (await assetViews(s, [row], o.viewer))[0]!, duplicate: true } satisfies UploadedAsset, requestId);
+  // An edit was made of the old file, and so was its picture: they go with it.
+  const [picture] = await pictureIdsOf(s, [assetId]);
   const taken = () => errorResponse("conflict", "This file could not be added to the library: it may be there already", 409, requestId);
   if (same) return taken();
 
@@ -88,6 +91,8 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
       s.deleteStatement("photos_erasure", { asset_id: assetId }),
       // Another file, locked as a new one is.
       s.deleteStatement("photos_asset_lock", { asset_id: assetId }),
+      s.deleteStatement("photos_picture_edit", { asset_id: assetId }),
+      ...(picture ? [s.updateStatement("photos_asset", { id: picture }, { trashed_at: now, updated_at: now })] : []),
       s.updateStatement("photos_asset", { id: assetId }, {
         checksum_sha1: sha1, mime, kind: isVideoType(mime) ? "video" : isRawType(mime) ? "raw" : media?.motion_asset_id ? "live" : "image", size_bytes: bytes.byteLength, original_name: name,
         width: null, height: null, duration_ms: null, replica_state: verified >= stored.wanted ? "ok" : verified === 1 ? "last_copy" : "under", pipeline_state: "pending", updated_at: now,
@@ -121,6 +126,7 @@ export async function handleReplace(request: Request, env: Env, wait: Wait, org:
     throw err;
   }
   await startPipeline(env, ctx.tenantId, assetId, now);
+  if (picture) await erase(env, ctx, s, [picture], requestId, undefined, undefined, { unwanted: true });
   // For what it lacks, and for the old file on its way to the trash.
   wait(askKeeper(env, ctx, requestId));
   const [asset] = await assetViews(s, (await s.select<AssetRow>("photos_asset", { id: assetId })), o.viewer);
