@@ -143,7 +143,7 @@ export function PhotosView({ orgId, slug, source: months, view, label, empty, to
   }, [photo.id, source, grid]);
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" {...(selection.on ? { "data-choosing": true } : {})}>
       {status === "error" ? (
         <LoadError what={label.toLowerCase()} error={asProblem(source.error())} onRetry={() => source.retry()} />
       ) : status === "loading" || !ready ? (
@@ -154,7 +154,8 @@ export function PhotosView({ orgId, slug, source: months, view, label, empty, to
         <>
           <div className="sticky top-14 z-20 -mx-4 flex min-h-[3.25rem] items-center gap-2 border-b bg-background px-4 py-1.5 md:top-0 md:-ml-3 md:-mr-8 md:pl-3 md:pr-8">
             {toolbar}
-            <p className="ml-auto whitespace-nowrap text-xs tabular-nums text-muted-foreground max-sm:sr-only">
+            <div className="ml-auto" />
+            <p className="whitespace-nowrap text-xs tabular-nums text-muted-foreground max-sm:sr-only">
               {plural(total, "photo")}
               {source.more() && " so far"}
             </p>

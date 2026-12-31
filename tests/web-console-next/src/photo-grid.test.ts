@@ -120,9 +120,11 @@ describe("larger and smaller by hand", () => {
   });
 
   test("what the browser kept is taken only as far as it makes sense", () => {
-    for (const bad of [null, "", "{", "3", "null", '{"wide":9,"narrow":"2","names":1}']) expect(readWall(bad)).toEqual({ names: false });
-    expect(readWall('{"wide":0,"narrow":4,"names":true}')).toEqual({ names: true, narrow: 4, wide: 0 });
-    expect([sizeOf({ names: false }, true), sizeOf({ names: false }, false), sizeOf({ names: false, narrow: 4 }, true)]).toEqual([1, 2, 4]);
+    const first = readWall(null);
+    for (const bad of [null, "", "{", "3", "null", '{"wide":9,"narrow":"2","names":1}']) expect(readWall(bad)).toEqual({ names: false, newestLast: false });
+    expect(readWall('{"wide":0,"narrow":4,"names":true}')).toEqual({ names: true, newestLast: false, narrow: 4, wide: 0 });
+    expect(readWall('{"newestLast":true}').newestLast).toBe(true);
+    expect([sizeOf(first, true), sizeOf(first, false), sizeOf({ ...first, narrow: 4 }, true)]).toEqual([1, 2, 4]);
   });
 });
 
@@ -237,6 +239,26 @@ describe("a timeline's photos", () => {
     wall.retry();
     await wall.ensure(0, 4, 2);
     expect(wall.broken(0)).toBe(false);
+  });
+
+  test("turned round, the oldest month and its oldest photo come first, also while it is read again", async () => {
+    const day = (n: number) => ({ ...photo(n), takenAt: `2024-05-${String(n).padStart(2, "0")}T00:00:00.000Z` });
+    let month = Array.from({ length: 8 }, (_, i) => day(i + 1));
+    const source = new MonthSource({
+      oldestFirst: true,
+      buckets: async () => [{ bucket: "2024-06", count: 1 }, { bucket: "2024-05", count: month.length }],
+      page: async (_b, cursor) => ({ data: month.slice(Number(cursor ?? 0), Number(cursor ?? 0) + 3), meta: { cursor: Number(cursor ?? 0) + 3 < month.length ? String(Number(cursor ?? 0) + 3) : null } }),
+    });
+    await tick();
+    expect(source.sections().map((s) => s.id)).toEqual(["2024-05", "2024-06"]);
+    await source.ensure(0, 8);
+    source.look([{ section: 0, to: 2 }]);
+    month = [...month, day(20)];
+    await source.reload();
+    await tick();
+    expect(Array.from({ length: 8 }, (_, index) => source.at({ section: 0, index })?.id)).toEqual(month.slice(0, 8).map((a) => a.id));
+    await source.ensure(0, 9);
+    expect(source.at({ section: 0, index: 8 })?.id).toBe(day(20).id);
   });
 
   test("a photo whose date changed leaves its month at once", async () => {
