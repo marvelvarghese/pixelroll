@@ -432,6 +432,7 @@
     <string name="pick_none">Select none</string>
     <string name="stays">Stays</string>
     <string name="keep_these">Keep all of these</string>
+    <plurals name="keep_all"><item quantity="one">Keep it</item><item quantity="other">Keep all %1$s</item></plurals>
     <plurals name="keep_rest"><item quantity="one">Keep the other one</item><item quantity="other">Keep the other %1$s</item></plurals>
     <plurals name="they_stay"><item quantity="one">It stays, and won’t come up here again</item><item quantity="other">%1$d stay, and won’t come up here again</item></plurals>
     <string name="nudges">Remind me</string>

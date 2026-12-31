@@ -837,8 +837,14 @@ try {
       await press("Late sun");
       await shot(`looks-${night === "yes" ? "dark" : "light"}`);
       await press("Done");
-      await see("Saved as a new photo. The first one stays.");
-      if (files() !== had + 1) throw new Error("The changed photo is not a new file");
+      await see(/^Saved\. Undo all in Edit/);
+      if (files() !== had + 1) throw new Error("The original is not there any more, or the picture made of it is not");
+      // And back.
+      await press("Edit");
+      await press("Undo all");
+      await press("Done");
+      await see("The original is back.");
+      await until("the picture made of it gone", () => files() === had, 30);
       await home();
       // One card at a time, and nothing is deleted without the question at the end.
       await press("Albums");
@@ -846,6 +852,9 @@ try {
       await page("tidy", "Keep");
       await press("Keep");
       await see(/ left$/);
+      await press("Back");
+      await reach("Cleanup");
+      await page("cleanup", /^Nothing to clean up$|to look through$/);
       await press("Back");
       await home();
       // How the wall looks.

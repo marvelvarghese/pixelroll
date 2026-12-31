@@ -178,7 +178,7 @@ fun CleanupPage(shell: Shell, back: () -> Unit) {
                 items(keys, { "$kind:$it" }) { k -> square(k)?.let { s -> Square(shell, s, picked(k), Modifier.fillMaxWidth().aspectRatio(1f), { close = s }) { turn(listOf(k), !picked(k)) } } }
                 // Those that are not ticked were looked at, and stay.
                 val rest = keys.filterNot(::picked)
-                if (rest.isNotEmpty()) wide("$kind:keep") { Small(pluralStringResource(R.plurals.keep_rest, rest.size, number(rest.size))) { stay(rest) } }
+                if (rest.isNotEmpty()) wide("$kind:keep") { Small(pluralStringResource(if (rest.size == keys.size) R.plurals.keep_all else R.plurals.keep_rest, rest.size, number(rest.size))) { stay(rest) } }
             }
             several("copies", R.string.exact_copies, R.string.exact_copies_more, all.copies)
             several("alike", R.string.near_copies, R.string.near_copies_more, all.alike)
