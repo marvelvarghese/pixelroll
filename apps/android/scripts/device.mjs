@@ -537,8 +537,8 @@ try {
       if ((await visibility()) !== "locked") throw new Error("The library has it no more, or shows it");
       await home();
       if (screen().includes(name)) throw new Error("Its name is on the wall");
-      // The page asks for the phone's PIN, and shuts when somebody goes elsewhere.
-      const enter = async () => { await until("Android's own page for the PIN", () => /PIN/i.test(screen()), 60); await sleep(1500); sh("input text 1357"); sh("input keyevent 66"); return see(/^Photo, /); };
+      // The page asks for the phone's PIN, and shuts when somebody goes elsewhere. Android's own page says no more to a script than how to leave it.
+      const enter = async () => { await until("Android's own page for the PIN", () => /PIN|cancel authentication/i.test(screen()), 60); await sleep(1500); sh("input text 1357"); sh("input keyevent 66"); return see(/^Photo, /); };
       await press("Albums");
       await press("Locked");
       await enter();
