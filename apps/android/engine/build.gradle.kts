@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
@@ -19,7 +21,7 @@ abstract class Towns : DefaultTask() {
     @TaskAction fun write() {
         val text = list.get().asFile.readText()
         val dir = into.get().asFile
-        dir.resolve("places.bin").writeBytes(java.util.Base64.getDecoder().decode(Regex("\"([A-Za-z0-9+/=]{1000,})\"").find(text)!!.groupValues[1]))
+        dir.resolve("places.bin").writeBytes(Base64.getDecoder().decode(Regex("\"([A-Za-z0-9+/=]{1000,})\"").find(text)!!.groupValues[1]))
         dir.resolve("places.count").writeText(Regex("TOWNS = (\\d+)").find(text)!!.groupValues[1])
     }
 }
