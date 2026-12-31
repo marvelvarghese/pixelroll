@@ -14,6 +14,8 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 
 #75 brought the console to stage and the Workers to stage and prod. The console's deploy to prod stopped at its smoke check, which looked for the old title; #77 corrected that and brought it there.
 
+#94 brought the wall and its sizes (PXD-14) to stage and prod on 31 December 2026.
+
 ## What was seen live
 In Chromium, at 1280, 390 and 320 px, light and dark, with axe: no fault, no error in the browser's console, and no request to a third party.
 
