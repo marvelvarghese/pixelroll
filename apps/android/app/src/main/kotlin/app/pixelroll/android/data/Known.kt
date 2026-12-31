@@ -11,6 +11,7 @@ import app.pixelroll.engine.Town
 import app.pixelroll.engine.Towns
 import app.pixelroll.engine.countryName
 import app.pixelroll.engine.json
+import java.io.FileInputStream
 import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -101,7 +102,7 @@ object Known {
                     val m = MediaMetadataRetriever()
                     try { m.setDataSource(fd.fileDescriptor); fact(f, stamp, m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION)?.let(::placeIn), null, emptyList()) } finally { m.release() }
                 } else {
-                    val x = ExifInterface(fd.fileDescriptor)
+                    val x = ExifInterface(FileInputStream(fd.fileDescriptor))
                     val make = x.getAttribute(ExifInterface.TAG_MAKE)?.trim()
                     fact(f, stamp, x.latLong?.let { (lat, lon) -> lat to lon }, x.getAttribute(ExifInterface.TAG_MODEL)?.trim()?.ifEmpty { null }, listOf(make, x.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION)))
                 }

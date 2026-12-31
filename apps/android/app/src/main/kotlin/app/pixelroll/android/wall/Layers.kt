@@ -167,10 +167,10 @@ fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
 
 /** @param more under the words. @param end at the right, in place of the arrow that a line one can press has. */
 @Composable
-fun Line2(words: String, more: String? = null, mark: ImageVector? = null, first: Boolean = false, bad: Boolean = false, on: Boolean = true, lead: (@Composable () -> Unit)? = null, note: String? = null, end: (@Composable () -> Unit)? = null, act: (() -> Unit)? = null) {
+fun Line2(words: String, more: String? = null, mark: ImageVector? = null, first: Boolean = false, bad: Boolean = false, on: Boolean = true, lead: (@Composable () -> Unit)? = null, note: String? = null, turned: Boolean? = null, end: (@Composable () -> Unit)? = null, act: (() -> Unit)? = null) {
     val c = ink
     Row(
-        (if (act != null) Modifier.press(on = on, by = 0.985f, act = act) else Modifier).graphicsLayer { alpha = if (on) 1f else 0.5f }.fillMaxWidth()
+        (if (turned != null) Modifier.semantics(true) { toggleableState = ToggleableState(turned); role(Role.Switch) } else Modifier).then(if (act != null) Modifier.press(on = on, by = 0.985f, act = act) else Modifier).graphicsLayer { alpha = if (on) 1f else 0.5f }.fillMaxWidth()
             .drawBehind { if (!first) drawLine(c.line, Offset(53.dp.toPx(), 0f), Offset(size.width - 16.dp.toPx(), 0f), 1.dp.toPx()) }.defaultMinSize(minHeight = 56.dp).padding(horizontal = 16.dp, vertical = 9.dp),
         Arrangement.spacedBy(13.dp), Alignment.CenterVertically,
     ) {
@@ -184,13 +184,11 @@ fun Line2(words: String, more: String? = null, mark: ImageVector? = null, first:
     }
 }
 
-/** A line with a switch: the whole line can be pressed. */
+/** A line with a switch: the whole line can be pressed, and is one thing to a screen reader. */
 @Composable
 fun SwitchLine(words: String, on: Boolean, more: String? = null, mark: ImageVector? = null, first: Boolean = false, enabled: Boolean = true, turn: (Boolean) -> Unit) {
     val feel = LocalFeel.current
-    Box(Modifier.semantics(true) { toggleableState = ToggleableState(on); role(Role.Switch) }) {
-        Line2(words, more, mark, first, on = enabled, end = { Switch(on) }) { feel(if (on) Feel.OFF else Feel.ON); turn(!on) }
-    }
+    Line2(words, more, mark, first, on = enabled, turned = on, end = { Switch(on) }) { feel(if (on) Feel.OFF else Feel.ON); turn(!on) }
 }
 private fun androidx.compose.ui.semantics.SemanticsPropertyReceiver.role(r: Role) { this[androidx.compose.ui.semantics.SemanticsProperties.Role] = r }
 

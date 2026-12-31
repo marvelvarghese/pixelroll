@@ -46,6 +46,7 @@ import app.pixelroll.android.FakeLibrary
 import app.pixelroll.android.FakeMedia
 import app.pixelroll.android.Shot
 import app.pixelroll.android.backup.Backup
+import app.pixelroll.android.data.Fact
 import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Tile
 import app.pixelroll.android.data.tileOf
@@ -232,42 +233,28 @@ class PagesTest {
         }
     }
 
-    @Test fun `search asks the server for what was typed and picked, and shows what it found`() {
-        val asked = Collections.synchronizedList(mutableListOf<String>())
-        MockWebServer().use { server ->
-            server.dispatcher = object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse {
-                    val path = request.url.encodedPath
-                    return MockResponse(body = when {
-                        path.endsWith("/places") -> if (request.url.queryParameter("country") == "NP") """{"data":[{"country":"NP","countryName":"Nepal","state":"Bagmati Province","city":"Kathmandu","count":3,"coverAssetId":"ast_1"}]}""" else """{"data":[{"country":"NP","countryName":"Nepal","state":null,"city":null,"count":3,"coverAssetId":"ast_1"}]}"""
-                        path.endsWith("/suggestions") -> """{"data":[{"value":"Pixel 8","count":7}]}"""
-                        path.endsWith("/search") -> { val b = request.body!!.utf8(); asked += b; if ("nothing" in b) """{"data":[],"meta":{"cursor":null}}""" else """{"data":[{"id":"ast_1","libraryId":"lib_1","ownerId":"usr_1","kind":"image","mime":"image/jpeg","sizeBytes":1,"takenAt":"2026-12-24T00:00:00Z","replicaState":"ok","copies":{"verified":1,"wanted":1}}],"meta":{"cursor":null}}""" }
-                        else -> return MockResponse(404, body = "{}")
-                    })
-                }
-            }
-            server.start()
-            app.prefs.server = server.url("/").toString()
-            lateinit var shell: Shell
-            shown { shell = it; SearchPage(it) }
-            there("Nepal")
-            assertEquals("nothing was asked for", emptyList<String>(), asked.toList())
-            page.onNodeWithText("Place").performClick()
-            there("Kathmandu")
-            there("Bagmati Province, Nepal")
-            page.onNodeWithText("Kathmandu").performClick()
-            fun found(n: Int) = page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("Photo", substring = true)).fetchSemanticsNodes().size == n }
-            found(1)
-            assertTrue(asked.last().let { "\"country\":\"NP\"" in it && "\"city\":\"Kathmandu\"" in it })
-            page.onNodeWithText("Camera").performClick()
-            there("Pixel 8")
-            page.onNodeWithText("Pixel 8").performClick()
-            page.waitUntil(10_000) { "\"model\":\"Pixel 8\"" in asked.last() }
-            found(1)
-            page.runOnIdle { shell.asked = "nothing" }
-            there("No photos found")
-            assertTrue("all of it holds", asked.last().let { "Kathmandu" in it && "Pixel 8" in it && "\"query\":\"nothing\"" in it })
-        }
+    @Test fun `search finds what was typed and picked, all of it at once, with no server in reach`() {
+        fun said(n: Int, town: Boolean, camera: String): Fact = if (town) Fact("ast_$n", "1", "NP", "Bagmati Province", "Kathmandu", camera, listOf("Kathmandu", "Bagmati Province", "Nepal", camera)) else Fact("ast_$n", "1", camera = camera, words = listOf(camera))
+        app.db.keep((1..3).map { n -> Asset("ast_$n", "lib_1", "usr_1", "image", "image/jpeg", 1, originalName = "IMG_$n.jpg", takenAt = "2026-12-2${n}T00:00:00Z", replicaState = "ok", copies = Copies(1, 1)) })
+        app.db.learn(listOf(said(1, true, "Pixel 8"), said(2, true, "X-T5"), said(3, false, "Pixel 8")))
+        lateinit var shell: Shell
+        shown { shell = it; SearchPage(it) }
+        there("Nepal")
+        page.onNodeWithText("Place").performClick()
+        there("Kathmandu")
+        there("Bagmati Province, Nepal")
+        page.onNodeWithText("Kathmandu").performClick()
+        fun found(n: Int) = page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("Photo", substring = true)).fetchSemanticsNodes().size == n }
+        found(2)
+        page.onNodeWithText("Camera").performClick()
+        there("Pixel 8")
+        page.onNodeWithText("Pixel 8").performClick()
+        found(1)
+        page.runOnIdle { shell.asked = "img_1" }
+        page.waitForIdle()
+        found(1)
+        page.runOnIdle { shell.asked = "nothing" }
+        there("No photos found")
     }
 
     @Test fun `search on an empty library says so`() {
