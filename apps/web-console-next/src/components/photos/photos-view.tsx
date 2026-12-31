@@ -133,6 +133,14 @@ export function PhotosView({ orgId, slug, source: months, view, label, empty, to
   const sections = source.sections();
   const status = source.status();
   const total = sections.reduce((n, s) => n + s.count, 0);
+  // While one goes from photo to photo the list goes along, so that the photo's square is there to go back into.
+  const over = React.useRef(photo.id);
+  React.useEffect(() => {
+    const was = over.current;
+    over.current = photo.id;
+    const place = was && photo.id && was !== photo.id ? source.find(photo.id) : null;
+    if (place) grid.current?.show(place, false);
+  }, [photo.id, source, grid]);
   // However it was closed, by the button or by Back, the focus goes to the photo that was open.
   const last = React.useRef(photo.id);
   React.useEffect(() => {
