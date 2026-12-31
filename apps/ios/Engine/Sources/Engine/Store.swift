@@ -60,12 +60,19 @@ public final class Store: @unchecked Sendable {
         q = try SQLite(file, readOnly: true)
     }
 
-    private static let version = 1
+    /** What each version added. One that was made before gets what came since, and keeps what it has. */
     private static func make(_ db: SQLite) throws {
-        let has = try db.one("PRAGMA user_version") { $0.int(0) } ?? 0
-        if has >= version { return }
+        func has() throws -> Int { try db.one("PRAGMA user_version") { $0.int(0) } ?? 0 }
+        if try has() >= versions.count { return }
+        // Asked again once nobody else writes: the backup opens the same file.
         try db.together {
-            for s in [
+            let n = try has()
+            for v in versions.dropFirst(n) { for s in v { try db.run(s) } }
+            if n < versions.count { try db.run("PRAGMA user_version = \(versions.count)") }
+        }
+    }
+    private static let versions = [
+            [
                 """
                 CREATE TABLE local (id TEXT PRIMARY KEY, video INTEGER NOT NULL, live INTEGER NOT NULL, taken REAL NOT NULL, duration REAL NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL,
                 favourite INTEGER NOT NULL, modified REAL NOT NULL, lat REAL, lon REAL, kind TEXT NOT NULL, place TEXT, places TEXT, name TEXT, camera TEXT, lens TEXT, words TEXT, size INTEGER NOT NULL DEFAULT 0, read INTEGER NOT NULL DEFAULT 0,
@@ -86,10 +93,12 @@ public final class Store: @unchecked Sendable {
                 "CREATE TABLE tiny (id TEXT PRIMARY KEY, jpg BLOB NOT NULL) WITHOUT ROWID",
                 "CREATE TABLE row (n INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE)",
                 "CREATE VIRTUAL TABLE look USING fts5(name, words, date, camera, kind, album, place, tokenize = 'unicode61 remove_diacritics 2')",
-                "PRAGMA user_version = \(version)",
-            ] { try db.run(s) }
-        }
-    }
+            ],
+            [
+                // What the server knows of a photo besides what a list says. `old`: asked for once more.
+                "CREATE TABLE about (id TEXT PRIMARY KEY, old INTEGER NOT NULL DEFAULT 0, camera TEXT, lens TEXT, words TEXT, kind TEXT, place TEXT, places TEXT) WITHOUT ROWID",
+            ],
+    ]
 
     /** A database that fails cannot be helped by the one who asked; the screen shows what it had. */
     private func quietly<T>(_ none: T, _ f: () throws -> T) -> T {
@@ -161,7 +170,7 @@ public final class Store: @unchecked Sendable {
     private static let every = """
         (SELECT l.id AS id, l.id AS local_id, l.asset_id AS asset_id, l.taken AS taken, l.width AS width, l.height AS height, l.video AS video, l.live AS live, l.duration AS duration, l.favourite AS favourite,
           coalesce(x.safe, 0) AS safe, l.place AS place, l.shown AS shown FROM local l LEFT JOIN remote x ON x.id = l.asset_id
-        UNION ALL SELECT m.id, NULL, m.id, m.taken, m.width, m.height, m.video, m.live, m.duration, m.favourite, m.safe, NULL, m.shown FROM remote m WHERE m.shown >= 0 AND NOT EXISTS (SELECT 1 FROM local y WHERE y.asset_id = m.id))
+        UNION ALL SELECT m.id, NULL, m.id, m.taken, m.width, m.height, m.video, m.live, m.duration, m.favourite, m.safe, (SELECT place FROM about WHERE id = m.id), m.shown FROM remote m WHERE m.shown >= 0 AND NOT EXISTS (SELECT 1 FROM local y WHERE y.asset_id = m.id))
         """
     private func photos(_ rule: String, _ args: [Any?] = [], order: String = "taken, id") -> [Photo] {
         let zone = TimeZone.current
@@ -208,7 +217,8 @@ public final class Store: @unchecked Sendable {
             }
             guard let a = try asset(id) else { return nil }
             let words = try q.one("SELECT words FROM remote WHERE id = ?", [id]) { $0.text(0) } ?? nil
-            return Details(name: a.originalName, camera: nil, lens: nil, words: words, place: nil, size: a.sizeBytes, copies: a.copies, onPhone: false, sent: true, albums: albums)
+            let b = try q.one("SELECT camera, lens, places FROM about WHERE id = ?", [id]) { ($0.text(0), $0.text(1), $0.text(2)) }
+            return Details(name: a.originalName, camera: b?.0, lens: b?.1, words: words, place: b?.2, size: a.sizeBytes, copies: a.copies, onPhone: false, sent: true, albums: albums)
         }
     }
     private func asset(_ id: String) throws -> Asset? { try r.one("SELECT json FROM remote WHERE id = ?", [id]) { $0.text(0) }.flatMap { $0 }.flatMap { try? JSONDecoder().decode(Asset.self, from: Data($0.utf8)) } }
@@ -244,7 +254,7 @@ public final class Store: @unchecked Sendable {
         let albums = try w.rows("SELECT title FROM album WHERE id IN (SELECT album FROM album_photo WHERE photo = ?)", [id]) { $0.text(0)! }.joined(separator: " ")
         struct Words { var name, words, camera, kind, place: String?; var taken: Double; var video, live: Bool }
         guard let f = try w.one("SELECT name, words, camera, kind, places, taken, video, live FROM local WHERE id = ?", [id], { Words(name: $0.text(0), words: $0.text(1), camera: $0.text(2), kind: $0.text(3), place: $0.text(4), taken: $0.double(5), video: $0.flag(6), live: $0.flag(7)) })
-            ?? (try w.one("SELECT json, words, taken, video, live FROM remote WHERE id = ?", [id], { c in Words(name: c.text(0).flatMap { try? JSONDecoder().decode(Asset.self, from: Data($0.utf8)) }?.originalName, words: c.text(1), camera: nil, kind: nil, place: nil, taken: c.double(2), video: c.flag(3), live: c.flag(4)) }))
+            ?? (try w.one("SELECT json, x.words, taken, video, live, trim(coalesce(b.camera, '') || ' ' || coalesce(b.words, '')), b.kind, b.places FROM remote x LEFT JOIN about b ON b.id = x.id WHERE x.id = ?", [id], { c in Words(name: c.text(0).flatMap { try? JSONDecoder().decode(Asset.self, from: Data($0.utf8)) }?.originalName, words: c.text(1), camera: c.text(5), kind: c.text(6), place: c.text(7), taken: c.double(2), video: c.flag(3), live: c.flag(4)) }))
         else { return }
         try w.run("INSERT OR IGNORE INTO row (id) VALUES (?)", id)
         let n = try w.one("SELECT n FROM row WHERE id = ?", [id]) { $0.int(0) }!
@@ -271,8 +281,15 @@ public final class Store: @unchecked Sendable {
     /** Places there are photos of, the most frequent first. */
     public func places(_ n: Int = 12) -> [Found] { some("place", n) }
     public func cameras(_ n: Int = 4) -> [Found] { some("camera", n) }
+    /** On the phone or not. The newest of them stands for all. */
     private func some(_ what: String, _ n: Int) -> [Found] {
-        quietly([]) { try r.rows("SELECT \(what), count(*), (SELECT id FROM local x WHERE x.\(what) = l.\(what) AND x.shown = 0 ORDER BY x.taken DESC LIMIT 1) FROM local l WHERE \(what) IS NOT NULL AND shown = 0 GROUP BY 1 ORDER BY 2 DESC LIMIT ?", [n]) { Found(name: $0.text(0)!, count: $0.int(1), cover: $0.text(2) ?? "") } }
+        quietly([]) {
+            try r.rows("""
+                SELECT what, count(*), id, max(taken) FROM (SELECT \(what) AS what, id, taken FROM local WHERE \(what) IS NOT NULL AND shown = 0
+                UNION ALL SELECT b.\(what), x.id, x.taken FROM about b JOIN remote x ON x.id = b.id WHERE b.\(what) IS NOT NULL AND x.shown = 0 AND NOT EXISTS (SELECT 1 FROM local y WHERE y.asset_id = x.id))
+                GROUP BY what ORDER BY 2 DESC, what LIMIT ?
+                """, [n]) { Found(name: $0.text(0)!, count: $0.int(1), cover: $0.text(2) ?? "") }
+        }
     }
     public func years() -> [Int] { quietly([]) { try r.rows("SELECT DISTINCT CAST(strftime('%Y', taken, 'unixepoch', 'localtime') AS INTEGER) FROM \(Store.every) WHERE shown = 0 ORDER BY 1 DESC") { $0.int(0) } } }
 
@@ -387,6 +404,20 @@ public final class Store: @unchecked Sendable {
 
     // The library
 
+    /** Photos that are only in the library, of which nobody has asked yet where and with what they were taken; the newest first. */
+    func toAsk(_ n: Int) -> [String] {
+        quietly([]) { try w.rows("SELECT x.id FROM remote x LEFT JOIN about b ON b.id = x.id WHERE x.shown >= 0 AND (b.id IS NULL OR b.old = 1) ORDER BY x.taken DESC LIMIT ?", [n]) { $0.text(0)! } }
+    }
+    /** One of which the server says nothing is not asked for again. */
+    func learn(_ all: [String: About?]) {
+        write {
+            for (id, a) in all {
+                try w.run("INSERT OR REPLACE INTO about (id, camera, lens, words, kind, place, places) VALUES (?,?,?,?,?,?,?)", id, a?.camera, a?.lens, a?.words, a?.kind, a?.town, a?.places)
+                if try w.one("SELECT 1 FROM local WHERE asset_id = ?", [id], { $0.int(0) }) == nil { try index(id) }
+            }
+        }
+    }
+
     func keep(_ all: [Asset]) throws {
         for a in all {
             let shown = a.shown?.rawValue ?? -1
@@ -411,25 +442,27 @@ public final class Store: @unchecked Sendable {
             }
         }
     }
-    public func keep(assets: [Asset]) { write { try keep(assets) } }
+    /** `changed`: something is another now, and nobody says what: it may be the place. */
+    public func keep(assets: [Asset], changed: Bool = false) { write { try keep(assets); if changed { for a in assets { try w.run("UPDATE about SET old = 1 WHERE id = ?", a.id) } } } }
     /** No longer in the library: if it is on the phone, it is only there now, and it does not go back by itself. */
     public func drop(_ id: String) {
         write {
             try w.run("INSERT OR IGNORE INTO removed SELECT sha1 FROM local WHERE asset_id = ? AND sha1 IS NOT NULL", id)
             try w.run("UPDATE local SET asset_id = NULL, error = 'removed' WHERE asset_id = ?", id)
             try w.run("DELETE FROM remote WHERE id = ?", id)
+            try w.run("DELETE FROM about WHERE id = ?", id)
             try w.run("DELETE FROM tiny WHERE id = ?", id)
         }
     }
     /** Photos that were sent and are not in the copy of the library: archived, in the trash, or gone. The server knows. */
     func unknown() -> [String] { quietly([]) { try w.rows("SELECT asset_id FROM local WHERE asset_id IS NOT NULL AND asset_id NOT IN (SELECT id FROM remote)") { $0.text(0)! } } }
-    func forgetLibrary() { write { try w.run("DELETE FROM remote") } }
+    func forgetLibrary() { write { try w.run("DELETE FROM remote"); try w.run("UPDATE about SET old = 1") } }
 
     /** Whose library this is. For anybody else nothing of it is true; the phone's own photos stay as they are. */
     public func belong(to who: String?) {
         if word("whose") == who { return }
         write {
-            for t in ["remote", "removed", "pending"] { try w.run("DELETE FROM \(t)") }
+            for t in ["remote", "removed", "pending", "about"] { try w.run("DELETE FROM \(t)") }
             try w.run("DELETE FROM word WHERE k NOT LIKE 'phone:%'")
             try w.run("DELETE FROM album_photo WHERE album IN (SELECT id FROM album WHERE source = 1)")
             try w.run("DELETE FROM album WHERE source = 1")

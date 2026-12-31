@@ -138,14 +138,9 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
         PHImageManager.default().requestImageDataAndOrientation(for: a, options: o) { d, _, _, _ in
             guard let d, let s = CGImageSourceCreateWithData(d as CFData, [kCGImageSourceShouldCache: false] as CFDictionary), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any] else { return }
             let t = p[kCGImagePropertyTIFFDictionary] as? [CFString: Any], e = p[kCGImagePropertyExifDictionary] as? [CFString: Any]
-            let make = (t?[kCGImagePropertyTIFFMake] as? String)?.trimmingCharacters(in: .whitespaces), model = (t?[kCGImagePropertyTIFFModel] as? String)?.trimmingCharacters(in: .whitespaces)
-            // "Apple iPhone 16 Pro" says one thing twice; "X100V" needs its maker.
-            if let model { out.0 = make == nil || make == "Apple" || model.lowercased().hasPrefix(make!.lowercased().prefix(4)) ? model : "\(make!.capitalized) \(model)" }
-            var l = [String]()
-            if let f = e?[kCGImagePropertyExifFNumber] as? Double { l.append("f/\(f.formatted(.number.precision(.fractionLength(0 ... 1))))") }
-            if let x = e?[kCGImagePropertyExifExposureTime] as? Double, x > 0 { l.append(x < 0.5 ? "1/\(Int((1 / x).rounded())) s" : "\(x.formatted(.number.precision(.fractionLength(0 ... 1)))) s") }
-            if let i = (e?[kCGImagePropertyExifISOSpeedRatings] as? [Int])?.first { l.append("ISO \(i)") }
-            if !l.isEmpty { out.1 = l.joined(separator: ", ") }
+            out.0 = Camera.name(make: t?[kCGImagePropertyTIFFMake] as? String, model: t?[kCGImagePropertyTIFFModel] as? String)
+            let time = (e?[kCGImagePropertyExifExposureTime] as? Double).flatMap { x in x <= 0 ? nil : x < 0.5 ? "1/\(Int((1 / x).rounded()))" : x.formatted(.number.precision(.fractionLength(0 ... 1))) }
+            out.1 = Camera.lens(f: e?[kCGImagePropertyExifFNumber] as? Double, time: time, iso: (e?[kCGImagePropertyExifISOSpeedRatings] as? [Int])?.first)
         }
         return out
     }

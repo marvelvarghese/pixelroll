@@ -136,6 +136,23 @@ final class StoreTests: StoreCase {
         XCTAssertEqual(store.details("ast_1")?.albums, ["Y"])
     }
 
+    /** The app over the one before it: nothing that was known is lost, and what is new is there. */
+    func testADatabaseOfTheVersionBefore() throws {
+        store.seen([local("a", 1)], all: true)
+        store.keep(assets: [asset(ast("ast_1"))])
+        do {
+            let old = try SQLite(file)
+            try old.run("DROP TABLE about")
+            try old.run("PRAGMA user_version = 1")
+        }
+        store = nil
+        store = try Store(file)
+        XCTAssertEqual(store.wall().count, 2)
+        XCTAssertEqual(store.toAsk(9), ["ast_1"], "asked about by itself, without the library being read again")
+        store.learn(["ast_1": nil])
+        XCTAssertEqual(store.toAsk(9), [])
+    }
+
     func testOnThisDay() {
         var c = Calendar.current
         c.timeZone = .current

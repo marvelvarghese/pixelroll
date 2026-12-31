@@ -189,6 +189,8 @@ public final class Api: Sendable {
 
     /** Which of them there are and this person may see, wherever they are. At most 500. */
     func known(_ org: String, _ ids: [String]) async throws -> Set<String> { Set((try await send("POST", "\(at(org))/photos/assets:view", ["assetIds": ids]) as Viewed).assets.keys) }
+    /** Where and with what each was taken; at most 500. One that is not in the answer is not this person's to see, or gone. */
+    func about(_ org: String, _ ids: [String]) async throws -> [String: About] { (try await send("POST", "\(at(org))/photos/assets:view", ["assetIds": ids]) as Told).assets.compactMapValues(\.about) }
     func asset(_ org: String, _ id: String) async throws -> Asset { try await get("\(at(org))/photos/assets/\(Api.enc(id))") }
     public func members(_ org: String) async throws -> [Member] { (try await get("\(at(org))/members") as Members).members }
 

@@ -16,6 +16,8 @@ public actor Sync {
         let t = Task {
             defer { running = nil }
             try await tell(); try await read(); try await readAlbums()
+            // The photos are there without it, and the next time it goes on.
+            try? await learn()
         }
         running = t
         try await t.value
@@ -47,12 +49,12 @@ public actor Sync {
             if page.reset ?? false { try await readAll(); continue }
             var keep = [Asset]()
             for c in page.changes where c.kind == "asset" {
-                if c.op == "delete" { if let id = c.id { store.keep(assets: keep); keep = []; store.drop(id) } } else if let a = c.asset?.asset {
+                if c.op == "delete" { if let id = c.id { store.keep(assets: keep, changed: true); keep = []; store.drop(id) } } else if let a = c.asset?.asset {
                     // One that this app cannot read stays as it was: that is no word of its being deleted.
-                    if a.visibility == "hidden" { store.keep(assets: keep); keep = []; store.drop(a.id) } else { keep.append(a) }
+                    if a.visibility == "hidden" { store.keep(assets: keep, changed: true); keep = []; store.drop(a.id) } else { keep.append(a) }
                 }
             }
-            if !keep.isEmpty { store.keep(assets: keep) }
+            if !keep.isEmpty { store.keep(assets: keep, changed: true) }
             if page.changes.contains(where: { $0.kind.hasPrefix("album") }) { store.word("albums", nil) }
             store.word("cursor", page.cursor)
             if !(page.more ?? false) { break }
@@ -85,7 +87,8 @@ public actor Sync {
     }
     private func archived() async throws {
         var at: String?
-        repeat { let p = try await api.search(org, library: nil, ["visibility": "archive"], cursor: at); store.keep(assets: p.data.all); at = p.meta?.cursor } while at != nil
+        // The locked ones are given to their owner only.
+        for v in ["archive", "locked"] { repeat { let p = try await api.search(org, library: nil, ["visibility": v], cursor: at); store.keep(assets: p.data.all); at = p.meta?.cursor } while at != nil }
     }
     /** What the phone sent and is not there may be in the trash; what the server does not know was deleted. */
     private func findUnknown() async throws {
@@ -99,6 +102,16 @@ public actor Sync {
             n += 500
             let known = try await api.known(org, some)
             for id in some where !known.contains(id) { store.drop(id) }
+        }
+    }
+
+    /** For the search on the phone. A library that was read before this was there is asked about as well, by itself; it goes on where it was stopped. */
+    private func learn() async throws {
+        var last = [String]()
+        while case let ids = store.toAsk(500), !ids.isEmpty, ids != last {
+            last = ids
+            let said = try await api.about(org, ids)
+            store.learn(Dictionary(ids.map { ($0, said[$0]) }, uniquingKeysWith: { a, _ in a }))
         }
     }
 

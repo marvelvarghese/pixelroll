@@ -208,7 +208,7 @@ final class UploaderTests: XCTestCase {
 final class SyncTests: StoreCase {
     /** A library, as the photos worker answers for it. */
     final class Lib: @unchecked Sendable {
-        var assets = [ast("ast_1", "2026-01-01T00:00:00Z"), ast("ast_2", "2026-02-01T00:00:00Z")], feed = [String](), told = [(String, [String: Any])](), offline = false, refuse = false
+        var assets = [ast("ast_1", "2026-01-01T00:00:00Z"), ast("ast_2", "2026-02-01T00:00:00Z")], feed = [String](), told = [(String, [String: Any])](), asked = 0, about = [String: String](), offline = false, refuse = false
         lazy var net = Fake { [unowned self] r, body in
             let p = r.url!.path, o = object(body)
             if offline { return no(503, "unavailable") }
@@ -219,6 +219,7 @@ final class SyncTests: StoreCase {
             }
             if p.hasSuffix("/tenants") { return ok("{\"libraries\":[{\"id\":\"lib_1\",\"name\":\"Mine\",\"role\":\"owner\"}]}") }
             if p.hasSuffix("/search") {
+                if o["visibility"] as? String == "locked" { return (200, "{\"data\":[\(ast("ast_l", vis: "locked"))],\"meta\":{\"cursor\":null}}", [:]) }
                 if o["visibility"] as? String != "timeline" { return (200, "{\"data\":[],\"meta\":{\"cursor\":null}}", [:]) }
                 let at = Int(o["cursor"] as? String ?? "0")!
                 return (200, "{\"data\":[\(assets[at]),{\"id\":\"what is this\"}],\"meta\":{\"cursor\":\(at + 1 < assets.count ? "\"\(at + 1)\"" : "null")}}", [:])
@@ -227,6 +228,7 @@ final class SyncTests: StoreCase {
             if p.hasSuffix("/alb_1/assets") { return (200, "{\"data\":[\(assets[0])]}", [:]) }
             if p.contains("/assets:") {
                 if refuse { return no(422, "validation_failed") }
+                if p.hasSuffix(":view") { asked += 1; return ok("{\"assets\":{\((o["assetIds"] as! [String]).compactMap { id in about[id].map { "\"\(id)\":\($0)" } }.joined(separator: ","))}}") }
                 told.append((String(p.split(separator: ":").last!), o))
                 return ok(p.hasSuffix("update") ? "{\"assets\":[],\"refused\":[]}" : "{\"changed\":[],\"refused\":[]}")
             }
@@ -242,6 +244,28 @@ final class SyncTests: StoreCase {
         lib.feed = ["{\"kind\":\"asset\",\"id\":\"ast_1\",\"op\":\"delete\"}", "{\"kind\":\"asset\",\"id\":\"ast_3\",\"op\":\"upsert\",\"asset\":\(ast("ast_3", "2026-03-01T00:00:00Z"))}", "{\"kind\":\"tag\",\"id\":\"t\",\"op\":\"delete\"}"]
         try await sync().run()
         XCTAssertEqual(store.wall().map(\.id), ["ast_2", "ast_3"])
+    }
+    func testWhatIsOnlyThereIsFoundByPlaceAndCamera() async throws {
+        lib.about = ["ast_1": "{\"id\":\"ast_1\",\"place\":{\"city\":\"Paris\",\"state\":null,\"country\":\"FR\"},\"exif\":{\"make\":\"FUJIFILM\",\"model\":\"X100V\",\"lensModel\":\"Fujinon 23mm\",\"fNumber\":2,\"exposureTime\":\"1/250\",\"iso\":160,\"projectionType\":\"cubestrip\"}}"]
+        // A library that was read by the version before this one: its photos are there, and nobody has asked about them.
+        try await sync().run()
+        func ids(_ s: String) -> [String] { store.find(s).map(\.id) }
+        for w in ["paris", "france", "x100v", "fujifilm", "fujinon", "panorama"] { XCTAssertEqual(ids(w), ["ast_1"], w) }
+        XCTAssertEqual(store.wall().first?.place, "Paris")
+        XCTAssertEqual(store.places(), [Found(name: "Paris", count: 1, cover: "ast_1")]); XCTAssertEqual(store.cameras().map(\.name), ["Fujifilm X100V"])
+        let d = store.details("ast_1")
+        XCTAssertEqual(d?.camera, "Fujifilm X100V"); XCTAssertEqual(d?.lens, "f/2, 1/250 s, ISO 160"); XCTAssertEqual(d?.place, "Paris France")
+        XCTAssertEqual(store.wall(.locked).map(\.id), ["ast_l"], "the locked ones are read too, for their folder")
+        XCTAssertEqual(lib.asked, 1)
+        try await sync().run()
+        XCTAssertEqual(lib.asked, 1, "nothing is asked twice, also what the server says nothing of")
+        // Somebody corrects the place on the website.
+        lib.about["ast_1"] = "{\"place\":{\"city\":\"Lyon\",\"country\":\"FR\"},\"exif\":null}"
+        lib.feed = ["{\"kind\":\"asset\",\"id\":\"ast_1\",\"op\":\"upsert\",\"asset\":\(lib.assets[0])}"]
+        try await sync().run()
+        XCTAssertEqual(ids("paris"), []); XCTAssertEqual(ids("lyon"), ["ast_1"])
+        store.belong(to: "somebody else")
+        XCTAssertEqual(ids("lyon"), []); XCTAssertEqual(store.places(), [])
     }
     func testWhatWasDoneWithoutANetworkIsToldInOrder() async throws {
         try await sync().run()

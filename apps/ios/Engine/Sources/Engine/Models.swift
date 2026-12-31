@@ -139,6 +139,34 @@ struct Members: Decodable { let members: [Member] }
 /** What a change to many photos did. `refused`: not theirs to change, or gone. */
 public struct Did: Equatable, Sendable { public var done: [String]; public var refused: Int }
 struct Viewed: Decodable { let assets: [String: There] }
+struct Told: Decodable { let assets: [String: One]; struct One: Decodable { let about: About?; init(from d: Decoder) { about = try? About(from: d) } } }
+/** Where and with what a photo was taken, as the server found it in the file. */
+struct About: Decodable, Sendable {
+    struct Where: Decodable, Sendable { var city: String?; var state: String?; let country: String }
+    struct Exif: Decodable, Sendable { var make, model, lensModel, exposureTime, projectionType: String?; var fNumber, iso, fps: Double? }
+    var place: Where?
+    var exif: Exif?
+    var town: String? { place?.city ?? place?.state ?? place.map { Places.Town(city: "", state: nil, country: $0.country).countryName } }
+    var places: String? { place.map { p in [p.city, p.state, Places.Town(city: "", state: nil, country: p.country).countryName].compactMap { $0 }.joined(separator: " ") } }
+    var camera: String? { exif.flatMap { Camera.name(make: $0.make, model: $0.model) } }
+    var lens: String? { exif.flatMap { Camera.lens(f: $0.fNumber, time: $0.exposureTime, iso: $0.iso.map { Int($0) }) } }
+    /** To be found by only. */
+    var words: String? { let w = [exif?.make, exif?.lensModel].compactMap { $0 }; return w.isEmpty ? nil : w.joined(separator: " ") }
+    var kind: String? { let k = [exif?.projectionType == nil ? nil : "panorama", (exif?.fps ?? 0) >= 100 ? "slow motion" : nil].compactMap { $0 }; return k.isEmpty ? nil : k.joined(separator: " ") }
+}
+/** How a camera is called, for photos on the phone and for others. */
+public enum Camera {
+    /** "Apple iPhone 16 Pro" says one thing twice; "X100V" needs its maker. */
+    public static func name(make: String?, model: String?) -> String? {
+        let make = make?.trimmingCharacters(in: .whitespaces) ?? ""
+        guard let model = model?.trimmingCharacters(in: .whitespaces), !model.isEmpty else { return nil }
+        return make.isEmpty || make == "Apple" || model.lowercased().hasPrefix(make.lowercased().prefix(4)) ? model : "\(make.capitalized) \(model)"
+    }
+    public static func lens(f: Double?, time: String?, iso: Int?) -> String? {
+        let l = [f.map { "f/\($0.formatted(.number.precision(.fractionLength(0 ... 1))))" }, time.map { "\($0) s" }, iso.map { "ISO \($0)" }].compactMap { $0 }
+        return l.isEmpty ? nil : l.joined(separator: ", ")
+    }
+}
 struct Added: Decodable { let added: [String]; let refused: [String] }
 struct Removed: Decodable { let removed: [String] }
 struct Acted: Decodable { let changed: [String]; let refused: [String] }
