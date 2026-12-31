@@ -71,8 +71,8 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
   const [before, after] = place ? [step(sections, place, -1), step(sections, place, 1)] : [null, null];
   React.useEffect(() => {
     // Read on before the end is reached.
-    if (place) void source.ensure(place.section, place.index + 30).catch(() => undefined);
-    for (const p of [before, after]) if (p && !source.at(p)) void source.ensure(p.section, p.index + 1).catch(() => undefined);
+    if (place) void source.ensure(place.section, place.index + 30, place.index).catch(() => undefined);
+    for (const p of [before, after]) if (p && !source.at(p)) void source.ensure(p.section, p.index + 1, p.index).catch(() => undefined);
   }, [assetId, place?.section, place?.index, source]);
 
   const shown = React.useRef<string | null>(assetId);
@@ -84,7 +84,7 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
     async (to: GridPlace | null) => {
       if (!to) return;
       const from = shown.current;
-      if (!source.at(to)) await source.ensure(to.section, to.index + 1).catch(() => undefined);
+      if (!source.at(to)) await source.ensure(to.section, to.index + 1, to.index).catch(() => undefined);
       const a = source.at(to);
       // Closed, or gone on from, while that was read.
       if (a && shown.current === from) onGo(a.id);
