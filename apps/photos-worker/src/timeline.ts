@@ -10,12 +10,14 @@ import { timelinePartners } from "./partners.js";
 // A person's timeline across their libraries (photos-api design §2), with their
 // partners' photos in it if they want them, or one partner's alone.
 //
-//   GET …/photos/timeline/buckets             ?library=&partners=true&owner=&visibility=&favourite=&tag=&stacks=collapse
-//   GET …/photos/timeline/buckets/{YYYY-MM}   the same, and cursor=
+//   GET …/photos/timeline/buckets             ?library=&partners=true&owner=&visibility=&favourite=&kind=image|video&tag=&stacks=collapse&covers=true
+//   GET …/photos/timeline/buckets/{YYYY-MM}   the same but for covers, and order=asc&cursor=
 
 export const TIMELINE_RE = /^\/v1\/organizations\/([^/]+)\/photos\/timeline\/buckets$/;
 export const TIMELINE_BUCKET_RE = /^\/v1\/organizations\/([^/]+)\/photos\/timeline\/buckets\/(\d{4}-(?:0[1-9]|1[0-2]))$/;
 const PAGE = 200;
+/** What a person calls a photo is any still picture, one that moves for a second too. */
+const KINDS: Record<string, string[]> = { image: ["image", "raw", "live"], video: ["video"] };
 const VISIBILITY = new Set(["timeline", "archive", "locked"]);
 
 /** What a timeline's query asks for, or why it cannot be. */
@@ -33,6 +35,9 @@ async function filterOf(o: Opened, q: URLSearchParams): Promise<AssetFilter | Re
   };
   const tag = q.get("tag");
   if (tag !== null) filter.tag = tag;
+  const kind = q.get("kind");
+  if (kind !== null && !Object.hasOwn(KINDS, kind)) return bad("kind: image or video");
+  if (kind !== null) filter.kinds = KINDS[kind]!;
   const stacks = q.get("stacks");
   if (stacks !== null && stacks !== "collapse") return bad("stacks: collapse, or leave it out");
   if (stacks) filter.collapse = true;
@@ -49,8 +54,15 @@ async function filterOf(o: Opened, q: URLSearchParams): Promise<AssetFilter | Re
 export async function handleTimeline(request: Request, env: Env, org: string, actorId: string, requestId: string): Promise<Response> {
   const o = await open(env, org, actorId, requestId);
   if (o instanceof Response) return o;
-  const filter = await filterOf(o, new URL(request.url).searchParams);
+  const q = new URL(request.url).searchParams;
+  const filter = await filterOf(o, q);
   if (filter instanceof Response) return filter;
+  const covers = q.get("covers");
+  if (covers !== null && covers !== "true" && covers !== "false") return errorResponse("validation_failed", "covers: true or false", 400, requestId);
+  if (covers === "true") {
+    const rows = await new AssetQuery(env, o.ctx).bucketCovers(filter);
+    return successResponse(rows.map((r): TimelineBucket => ({ bucket: r.bucket, count: r.n, coverAssetId: r.cover })), requestId);
+  }
   const rows = await new AssetQuery(env, o.ctx).buckets(filter);
   return successResponse(rows.map((r): TimelineBucket => ({ bucket: r.bucket, count: r.n })), requestId);
 }
@@ -61,8 +73,10 @@ export async function handleTimelineBucket(request: Request, env: Env, org: stri
   const q = new URL(request.url).searchParams;
   const filter = await filterOf(o, q);
   if (filter instanceof Response) return filter;
+  const order = q.get("order") ?? "desc";
+  if (order !== "asc" && order !== "desc") return errorResponse("validation_failed", "order: asc or desc", 400, requestId);
   const after = readCursor(q.get("cursor"));
   if (after === "bad") return badCursor(requestId);
-  const rows = await new AssetQuery(env, o.ctx).page<AssetRow>({ ...filter, ...monthRange(bucket) }, { order: "desc", limit: PAGE, after });
+  const rows = await new AssetQuery(env, o.ctx).page<AssetRow>({ ...filter, ...monthRange(bucket) }, { order, limit: PAGE, after });
   return pageResponse(await assetViews(o.s, rows, o.viewer), cursorAfter(rows, PAGE), requestId);
 }

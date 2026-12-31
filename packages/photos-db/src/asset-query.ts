@@ -227,6 +227,25 @@ export class AssetQuery {
     return res.results;
   }
 
+  /**
+   * The same months, each with one photo to stand for it: the newest favourite
+   * of this person's own, or else the newest photo. Null where no photo of the
+   * month has a picture yet. Which are other people's favourites is not told.
+   */
+  async bucketCovers(f: AssetFilter): Promise<{ bucket: string; n: number; cover: string | null }[]> {
+    const w = this.where(f);
+    // SQLite gives a bare column the value of the row that has the max(). A favourite outranks any date a photo can have.
+    const rank = `CASE WHEN a.pipeline_state = 'done' AND a.visibility <> 'locked' AND a.trashed_at IS NULL AND m.still IS NOT 'icon' THEN a.taken_at + (a.favourite = 1 AND a.owner_id = ?) * 1000000000000000 END`;
+    const res = await this.db
+      .prepare(
+        `SELECT strftime('%Y-%m', a.taken_at / 1000, 'unixepoch') AS bucket, count(*) AS n, a.id AS id, max(${rank}) AS rank
+         FROM photos_asset a LEFT JOIN photos_asset_media m ON m.asset_id = a.id AND m.tenant_id = a.tenant_id WHERE ${w.sql} GROUP BY 1 ORDER BY 1 DESC`,
+      )
+      .bind(f.userId, ...w.params)
+      .all<{ bucket: string; n: number; id: string; rank: number | null }>();
+    return res.results.map((r) => ({ bucket: r.bucket, n: r.n, cover: r.rank === null ? null : r.id }));
+  }
+
   async page<R extends { id: string; taken_at: number }>(f: AssetFilter, o: AssetPage): Promise<R[]> {
     if (!Number.isInteger(o.limit) || o.limit < 1 || o.limit > 1000) throw new TenancyError("limit must be 1..1000");
     const w = this.where(f);
