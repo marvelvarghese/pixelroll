@@ -27,6 +27,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -48,6 +49,7 @@ import app.pixelroll.android.data.Counts
 import app.pixelroll.android.data.LocalThumb
 import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.Sync
+import app.pixelroll.android.wall.Ends
 import app.pixelroll.android.wall.Group
 import app.pixelroll.engine.Connection
 import app.pixelroll.engine.Health
@@ -229,7 +231,7 @@ fun SettingsPage(app: App, back: () -> Unit, open: (String) -> Unit) {
         Pack {
             Choice(stringResource(R.string.sections), app.prefs.sections) { app.prefs.sections = it }
             Choice(stringResource(R.string.large_favourites), app.prefs.largeFavourites) { app.prefs.largeFavourites = it }
-            Choice(stringResource(R.string.newest_last), app.prefs.newestLast) { app.prefs.newestLast = it }
+            Line(stringResource(R.string.sort_by), stringResource(R.string.newest_at), Icons.Picture, end = { Ends(ends(app, prefs), Modifier.width(170.dp)) })
             Choice(stringResource(R.string.haptics), app.prefs.haptics) { app.prefs.haptics = it }
         }
         Pack {

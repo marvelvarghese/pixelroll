@@ -590,6 +590,28 @@ try {
       await until("the first photo in the library", async () => (await listed(s)).some((a) => a.originalName === `first-${night}.jpg`), 300);
       await until("the library", () => Number(/library (\d+)/.exec(ask("state"))?.[1]) > 60, 120);
       await page("wall", /^Photo, /);
+      // At the very top the first photo is clear of the buttons, and opens. Then the card at the left, by a finger that begins beside Android's own edge.
+      const box = (re) => [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => ({ n, b: /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(n)?.slice(1).map(Number) })).filter(({ n, b }) => b && re.test(attr(n, "content-desc") || attr(n, "text"))).map(({ b }) => b).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+      const [first] = await until("the first photo", () => { const l = box(/^(Photo|Live photo|Video), /); return l.length && l; }, 60);
+      const [over] = box(/^Settings$/);
+      if (first[1] < over[3]) throw new Error(`The first photo begins at ${first[1]}, under the buttons that end at ${over[3]}`);
+      sh(`input tap ${(first[0] + first[2]) >> 1} ${(first[1] + first[3]) >> 1}`);
+      await see("Details");
+      await press("Back");
+      const wide = Number(/(\d+)x/.exec(sh("wm size").split("\n").at(-1))[1]);
+      const card = async () => { sh(`input swipe ${Math.round(wide * 0.2)} ${Math.round(height() * 0.5)} ${Math.round(wide * 0.8)} ${Math.round(height() * 0.5)} 500`); await see("Newest at the"); };
+      await card();
+      await page("card", "Newest at the");
+      await press("Videos");
+      sh("input keyevent BACK; sleep 1");
+      await see(/^Video, /);
+      if (place(/^Photo, /)) throw new Error("A photo is there although only videos were asked for");
+      await card();
+      await press("Videos");
+      await press("Years");
+      await page("years", String(new Date().getFullYear()));
+      sh("input keyevent BACK; sleep 1");
+      await see(/^Photo, /);
       await press(/^Photo, /);
       await page("photo", "Favourite");
       await press("Favourite");
@@ -598,11 +620,11 @@ try {
       await see("Favourite");
       await press("Back");
       // The one the phone sent has a film in it: it plays, and stops by itself.
-      // Of two, the one of this round: the newest is the last. The other one has its place and words already.
+      // Of two, the one of this round: the newest is the first. The other one has its place and words already.
       const lives = () => [...screen().matchAll(/<node [^>]*content-desc="Live photo, ([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)]
         .filter((m) => !/Only on this phone/.test(m[1])).map((m) => [(+m[2] + +m[4]) >> 1, (+m[3] + +m[5]) >> 1]).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
       const rounds = out.pages.filter((n) => n === "first").length;
-      const mine = (await until("the live photo", () => { ask("sync"); const l = lives(); return l.length >= rounds ? l : null; }, 180, 3000)).at(-1);
+      const mine = (await until("the live photo", () => { ask("sync"); const l = lives(); return l.length >= rounds ? l : null; }, 180, 3000))[0];
       sh(`input tap ${mine[0]} ${mine[1]}`);
       await sleep(1200);
       await press("Play the live photo");

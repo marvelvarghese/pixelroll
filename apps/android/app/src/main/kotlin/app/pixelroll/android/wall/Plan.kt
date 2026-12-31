@@ -49,9 +49,9 @@ class Section(val y: Float, val from: Int, val to: Int, val day: Int, val span: 
 @Immutable
 data class Taste(val newestLast: Boolean = true, val sections: Boolean = false, val largeFavourites: Boolean = false)
 
-/** How large things are, in pixels. `tall` is the window, where it matters whether the photos fill it. */
+/** How large things are, in pixels. `top` is what the first photo stays clear of: the buttons that float there. */
 @Immutable
-data class Room(val width: Float, val gap: Float, val head: Float, val top: Float, val underHead: Float, val foot: Float, val bottom: Float, val wide: Int = 1, val tall: Float = 0f)
+data class Room(val width: Float, val gap: Float, val head: Float, val top: Float, val underHead: Float, val foot: Float, val bottom: Float, val wide: Int = 1)
 
 /**
  * Where every photo is, at one size of the wall. The order is the same at every size, so that a photo keeps its number.
@@ -190,10 +190,7 @@ fun plan(all: List<Shot>, columns: Int, taste: Taste, room: Room, numbers: Map<S
         }
         line += rows * (cell + gap) + if (taste.sections) room.head * 0.13f else 0f
     }
-    // With the newest last the oldest go on to the very top, under what floats there. Too few to fill the window begin below it: there is nothing to scroll them out with.
-    val up = if (taste.newestLast && !taste.sections && room.tall > 0f && line - room.top > room.tall) room.top else 0f
-    if (up > 0f) { for (i in 0 until n) y[i] -= up; line -= up }
-    return Plan(columns, all, x, y, w, h, sections, line, if (columns > 6) line else line + room.foot + room.bottom, cell, gap, columns > 1 && !taste.sections, numbers, room.top - up)
+    return Plan(columns, all, x, y, w, h, sections, line, if (columns > 6) line else line + room.foot + room.bottom, cell, gap, columns > 1 && !taste.sections, numbers, room.top)
 }
 
 /** The sizes of the wall, the largest photos first. */

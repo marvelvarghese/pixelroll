@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -37,8 +36,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -48,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -58,72 +62,45 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 class Tab(val key: String, val words: String, val mark: ImageVector)
-/** What the bar has instead of the tabs while somebody goes through the wall. `leave` is said of the round button that is left of them. */
-class Ways(val on: Boolean, val names: List<String>, val at: Int, val leave: String, val choose: (Int) -> Unit, val back: () -> Unit)
 
 /**
  * The one bar at the bottom, over the photos. It is never taken away for another: its
  * pieces of glass move and grow, and what is on them gives way to what comes.
  *
  *     tabs     ( Photos  Albums  Sharing ) (o)
- *     ways     (▢) ( Years  Months  All )  (o)
  *     search   (▢) (o  Name, place or date   )
  */
 @Composable
-fun Bar(tabs: List<Tab>, here: String, search: String, hint: String, clear: String, asked: String, ask: (String) -> Unit, modifier: Modifier = Modifier, ways: Ways? = null, go: (String) -> Unit) {
+fun Bar(tabs: List<Tab>, here: String, search: String, hint: String, clear: String, asked: String, ask: (String) -> Unit, modifier: Modifier = Modifier, go: (String) -> Unit) {
     val c = ink
     val searching = here == "search"
-    val under = !searching && ways?.on == true
-    val folded = searching || under
     var last by remember { mutableStateOf(tabs.first().key) }
     if (!searching) last = here
     Box(modifier.fillMaxWidth().padding(horizontal = 16.dp).height(62.dp)) {
         val at = tabs.indexOfFirst { it.key == last }.coerceAtLeast(0)
         val lens by animateFloatAsState(at.toFloat(), spring(0.8f, 380f), label = "lens")
-        // Each piece runs on its own and all by the same spring, so that a turn that is turned round halfway goes back from where it is.
-        val fold by animateFloatAsState(if (folded) 1f else 0f, spring(0.86f, 260f), label = "tabs")
+        // The tabs draw together as the field grows, by one spring, so that a turn that is turned round halfway goes back from where it is.
         val asks by animateFloatAsState(if (searching) 1f else 0f, spring(0.86f, 260f), label = "search")
-        val through by animateFloatAsState(if (under) 1f else 0f, spring(0.86f, 260f), label = "ways")
-        val full = (1 - fold).coerceIn(0f, 1f)
+        val full = (1 - asks).coerceIn(0f, 1f)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Narrow phones keep room for the round button.
             val one = ((maxWidth - 62.dp - 10.dp - 8.dp) / tabs.size).coerceAtMost(110.dp)
             val wide = one * tabs.size + 8.dp
-            val left = 62.dp + (wide - 62.dp) * (1 - fold).coerceIn(0f, 1.1f)
+            val left = 62.dp + (wide - 62.dp) * (1 - asks).coerceIn(0f, 1.1f)
             Box(Modifier.width(left).fillMaxHeight().glass()) {
-                Box(Modifier.fillMaxSize().clip(CircleShape).slides(one, tabs.size, at, !folded) { go(tabs[it].key) }) {
+                Box(Modifier.fillMaxSize().clip(CircleShape).slides(one, tabs.size, at, !searching) { go(tabs[it].key) }) {
                     Box(Modifier.offset { IntOffset((4.dp + one * lens).roundToPx(), 4.dp.roundToPx()) }.size(one, 54.dp).graphicsLayer { alpha = full }.background(c.lens, CircleShape))
                     // Folded, only the tab one came from is left, and leads back there.
                     Row(Modifier.padding(4.dp).wrapContentWidth(Alignment.Start, unbounded = true).offset { IntOffset(((one * at + (one - 54.dp) / 2) * -(1 - full)).roundToPx(), 0) }) {
                         for ((i, t) in tabs.withIndex()) {
                             val on = i == at
                             Column(
-                                Modifier.width(one).height(54.dp).graphicsLayer { alpha = if (on) 1f else full }.press(role = Role.Tab, on = on || !folded) { if (under) ways?.back?.invoke() else go(t.key) }
-                                    .then(if (folded && !on) Modifier.clearAndSetSemantics { } else Modifier.semantics { selected = on && !folded; if (under && ways != null) contentDescription = ways.leave else if (folded) contentDescription = t.words }),
+                                Modifier.width(one).height(54.dp).graphicsLayer { alpha = if (on) 1f else full }.press(role = Role.Tab, on = on || !searching) { go(t.key) }
+                                    .then(if (searching && !on) Modifier.clearAndSetSemantics { } else Modifier.semantics { selected = on && !searching; if (searching) contentDescription = t.words }),
                                 Arrangement.Center, Alignment.CenterHorizontally,
                             ) {
                                 Mark(t.mark, size = 25.dp, tint = if (on) c.brand else c.words)
                                 if (full > 0.4f) Words(t.words, faces.text(13.sp, 600).copy(color = if (on) c.brand else c.words, lineHeight = 14.sp), Modifier.graphicsLayer { alpha = (full - 0.4f) / 0.6f }, 1)
-                            }
-                        }
-                    }
-                }
-            }
-            if (ways != null && through > 0.02f) {
-                // It comes out of the right end of the tabs as they draw together, and there it goes back.
-                val room = (maxWidth - 144.dp).coerceAtMost(330.dp)
-                val x = left + 10.dp
-                val w = (wide + (72.dp + room - wide) * through - x).coerceAtLeast(0.dp)
-                if (w > 8.dp) Box(Modifier.offset { IntOffset(x.roundToPx(), 0) }.width(w).fillMaxHeight().graphicsLayer { alpha = (through * 2.4f).coerceIn(0f, 1f) }.glass()) {
-                    val each = (room - 8.dp) / ways.names.size
-                    val on by animateFloatAsState(ways.at.toFloat(), spring(0.8f, 380f), label = "way")
-                    Box(Modifier.fillMaxSize().clip(CircleShape)) {
-                        Box(Modifier.align(Alignment.CenterEnd).requiredWidth(room).fillMaxHeight().graphicsLayer { alpha = ((through - 0.35f) / 0.65f).coerceIn(0f, 1f) }.slides(each, ways.names.size, ways.at, under, ways.choose)) {
-                            Box(Modifier.offset { IntOffset((4.dp + each * on).roundToPx(), 4.dp.roundToPx()) }.size(each, 54.dp).background(c.lens, CircleShape))
-                            Row(Modifier.padding(4.dp)) {
-                                for ((i, name) in ways.names.withIndex()) Box(Modifier.size(each, 54.dp).press(role = Role.Tab, on = under) { ways.choose(i) }.then(if (under) Modifier.semantics { selected = i == ways.at } else Modifier.clearAndSetSemantics { }), Alignment.Center) {
-                                    Words(name, faces.text(15.sp, if (i == ways.at) 700 else 600).copy(color = if (i == ways.at) c.brand else c.words, textAlign = TextAlign.Center), lines = 1)
-                                }
                             }
                         }
                     }
@@ -187,12 +164,15 @@ fun ActBar(shown: Boolean, all: List<Doing>, some: Boolean, modifier: Modifier =
     }
 }
 
-/** Glass at the top left that names what is on the screen. A new name comes up from below while the old one leaves. */
+/**
+ * Glass at the top left that names what is on the screen. A new name comes up from below while the old one leaves.
+ * @param opens what a press on it does, in words; then a short line on its left end says that something is there
+ */
 @Composable
-fun NamePlate(first: String, second: String?, modifier: Modifier = Modifier) {
+fun NamePlate(first: String, second: String?, modifier: Modifier = Modifier, opens: String? = null, act: () -> Unit = { }) {
     val c = ink
     androidx.compose.animation.AnimatedContent(
-        first to second, modifier.glass().height(48.dp),
+        first to second, modifier.then(if (opens == null) Modifier else Modifier.press(by = 0.97f, act = act).semantics { onClick(opens) { act(); true } }).glass().height(48.dp),
         transitionSpec = {
             val up = 14
             androidx.compose.animation.ContentTransform(
@@ -202,7 +182,7 @@ fun NamePlate(first: String, second: String?, modifier: Modifier = Modifier) {
             )
         }, contentAlignment = Alignment.CenterStart, label = "name",
     ) { (a, b) ->
-        Column(Modifier.height(48.dp).padding(horizontal = 18.dp), Arrangement.Center) {
+        Column(Modifier.height(48.dp).drawBehind { if (opens != null) drawRoundRect(c.brand, Offset(11.dp.toPx(), 14.dp.toPx()), Size(3.5f.dp.toPx(), 20.dp.toPx()), CornerRadius(2.dp.toPx())) }.padding(start = if (opens == null) 18.dp else 23.dp, end = 18.dp), Arrangement.Center) {
             Words(a, faces.head(17.sp).copy(color = c.words), lines = 1)
             if (b != null) Words(b, faces.text(13.sp).copy(color = c.soft, lineHeight = 15.sp), lines = 1)
         }

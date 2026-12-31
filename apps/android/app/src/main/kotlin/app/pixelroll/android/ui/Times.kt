@@ -46,14 +46,19 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pixelroll.android.App
 import app.pixelroll.android.R
+import app.pixelroll.android.data.Tile
 import app.pixelroll.android.wall.Feel
+import app.pixelroll.android.wall.Marks
+import app.pixelroll.android.wall.Pick
 import app.pixelroll.android.wall.Reach
 import app.pixelroll.android.wall.Shot
+import app.pixelroll.android.wall.SideCard
 import app.pixelroll.android.wall.Span
 import app.pixelroll.android.wall.Stretch
 import app.pixelroll.android.wall.WallState
-import app.pixelroll.android.wall.Ways
 import app.pixelroll.android.wall.Words
 import app.pixelroll.android.wall.faces
 import app.pixelroll.android.wall.fill
@@ -62,11 +67,14 @@ import app.pixelroll.android.wall.keyOf
 import app.pixelroll.android.wall.press
 import app.pixelroll.android.wall.stretches
 
-/** Whether somebody is on the way through the wall, and how much of the time they see. */
+/** How much of the time somebody sees, and which photos: what they chose on the card at the left. */
 @Stable
 class Times {
-    /** Away from the newest photo: the tabs make room for years, months and all. */
-    var away by mutableStateOf(false)
+    var favourites by mutableStateOf(false)
+    var videos by mutableStateOf(false)
+    val some get() = favourites || videos
+    /** Both together: favourite videos. */
+    fun wants(t: Tile) = (!favourites || t.favourite) && (!videos || t.video)
     var reach by mutableStateOf(Reach.ALL)
         private set
     /** The day that is looked at, for all three. */
@@ -77,7 +85,7 @@ class Times {
         if (to == Reach.ALL) day?.let { wall.month(it) }
         reach = to
     }
-    fun leave() { reach = Reach.ALL; away = false }
+    fun leave() { reach = Reach.ALL }
 }
 
 /** To the first photo of a month, as the wall shows it. */
@@ -89,30 +97,45 @@ private fun WallState.month(day: Int) {
     if (i >= 0) roll.jump(p.top(i) - maxOf(topBar, window.height * 0.13f))
 }
 
-/** Follows the wall: away from its newest end the bar at the bottom changes, and there it comes back. */
+/** Knows the day that is looked at, and has the card at the left look out once, the first time that somebody is far from the newest photo. */
 @Composable
-fun Follow(times: Times, s: WallState) {
-    // Where it turns back is nearer to the end than where it turned, so that it never goes to and fro.
-    val far = with(LocalDensity.current) { 140.dp.toPx() }
-    val near = with(LocalDensity.current) { 64.dp.toPx() }
-    LaunchedEffect(times, s) {
+fun Follow(shell: Shell, s: WallState) {
+    val out = with(LocalDensity.current) { 24.dp.toPx() }
+    LaunchedEffect(shell, s) {
         snapshotFlow { s.roll.at }.collect { at ->
             val p = s.plan ?: return@collect
+            val times = shell.times
             if (times.reach != Reach.ALL || s.window.height == 0f) return@collect
             p.near(s.window.width / 2, at + s.window.height / 2)?.let { times.day = p.shots.getOrNull(it)?.day }
-            val from = if (s.plans?.taste?.newestLast != false) s.roll.max - at else at
-            if (from > far && !s.picking) times.away = true else if (from < near) times.away = false
+            val from = if (s.plans?.taste?.newestLast == true) s.roll.max - at else at
+            if (from > 3 * s.window.height && !s.picking && !shell.app.prefs.looked) { shell.app.prefs.looked = true; shell.side.peek(out) }
         }
     }
 }
 
-/** Years, months or all, which the bar has instead of the tabs on the way through the wall. */
+/** The card at the left: how far back, which photos, and at which end the newest are. */
 @Composable
-fun reaches(shell: Shell, here: Boolean): Ways {
+fun TimesCard(shell: Shell, top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp) {
     val t = shell.times
-    val names = Reach.entries.map { stringResource(when (it) { Reach.YEARS -> R.string.years; Reach.MONTHS -> R.string.months; Reach.ALL -> R.string.all }) }
-    return Ways(here && t.away, names, t.reach.ordinal, stringResource(R.string.show_tabs), { i -> if (i != t.reach.ordinal) { shell.feel(Feel.CHOOSE); t.see(Reach.entries[i], shell.wall("wall")) } }, t::leave)
+    val prefs by shell.app.prefs.changes.collectAsStateWithLifecycle()
+    SideCard(
+        shell.side, stringResource(R.string.times_card), stringResource(R.string.close),
+        Reach.entries.map { r -> Pick(stringResource(when (r) { Reach.YEARS -> R.string.years; Reach.MONTHS -> R.string.months; Reach.ALL -> R.string.all }), null, r == t.reach) { shell.feel(Feel.CHOOSE); t.see(r, shell.wall("wall")) } },
+        listOf(
+            Pick(stringResource(R.string.favourites), Marks.Heart, t.favourites) { shell.feel(Feel.CHOOSE); t.favourites = !t.favourites },
+            Pick(stringResource(R.string.videos), Marks.Video, t.videos) { shell.feel(Feel.CHOOSE); t.videos = !t.videos },
+        ),
+        stringResource(R.string.newest_at), ends(shell.app, prefs) { shell.feel(Feel.SORT) }, top, bottom,
+    )
 }
+/** Sort by: the newest at the top or at the bottom. */
+@Composable
+fun ends(app: App, @Suppress("UNUSED_PARAMETER") changed: Int, chosen: () -> Unit = { }): List<Pick> = listOf(R.string.at_top to false, R.string.at_bottom to true).map { (words, last) ->
+    Pick(stringResource(words), null, app.prefs.newestLast == last) { if (app.prefs.newestLast != last) { chosen(); app.prefs.newestLast = last } }
+}
+/** Which photos, in words; null for all of them. */
+@Composable
+fun Times.which(): String? = if (favourites && videos) stringResource(R.string.favourite_videos) else if (favourites) stringResource(R.string.favourites) else if (videos) stringResource(R.string.videos) else null
 
 /** Years or months over the wall, a card for each. A tap goes closer: into the year's months, and from a month to its photos. */
 @Composable

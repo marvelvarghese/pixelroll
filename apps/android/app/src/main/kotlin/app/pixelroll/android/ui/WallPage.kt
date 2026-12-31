@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -55,6 +59,9 @@ import app.pixelroll.android.wall.Spot
 import app.pixelroll.android.wall.Taste
 import app.pixelroll.android.wall.Words
 import app.pixelroll.android.wall.behind
+import app.pixelroll.android.wall.beside
+import app.pixelroll.android.wall.draws
+import app.pixelroll.android.wall.gives
 import app.pixelroll.android.wall.faces
 import app.pixelroll.android.wall.glass
 import app.pixelroll.android.wall.ink
@@ -85,16 +92,20 @@ fun UnderGlass(
     val edge = edges().let { if (flush) Edges(0.dp, it.bottom, it.start, it.end) else it }
     val under = rememberBehind()
     // Years and months are the wall seen from farther away: it draws together as they come.
-    val far = animateFloatAsState(if (tabs && !into && shell.times.reach != Reach.ALL) 1f else 0f, spring(0.86f, 380f), label = "far")
+    val main = tabs && !into
+    val far = animateFloatAsState(if (main && shell.times.reach != Reach.ALL) 1f else 0f, spring(0.86f, 380f), label = "far")
+    BackHandler(main && shell.times.reach != Reach.ALL) { shell.times.leave() }
     BackHandler(s.picking && !into) { s.pick(false) }
-    Box(Modifier.fillMaxSize().background(ink.page)) {
-        Box(Modifier.fillMaxSize().behind(under)) {
+    // The edge itself is Android's own, for Back, as wide as the phone has it set.
+    val ours = WindowInsets.systemGestures.asPaddingValues().calculateLeftPadding(LocalLayoutDirection.current)
+    Box(Modifier.fillMaxSize().background(ink.page).draws(shell.side, ours, maxOf(150.dp, ours + 110.dp), main && !s.picking)) {
+        Box(Modifier.fillMaxSize().then(if (main) Modifier.beside(shell.side) else Modifier).behind(under)) {
             if (tiles != null && tiles.isEmpty()) Box(Modifier.fillMaxSize().padding(top = edge.top + 70.dp, start = edge.start, end = edge.end)) { empty() }
             else if (tiles != null) Box(Modifier.fillMaxSize().graphicsLayer { val k = 1 - 0.12f * far.value; scaleX = k; scaleY = k }) { Photos(shell, from, tiles, edge.top + 66.dp, edge.bottom + if (tabs) BAR else 24.dp, taste, into) }
-            if (tabs && !into && tiles != null) { Follow(shell.times, s); TimesOver(shell, s, edge.top + 68.dp, edge.bottom + BAR) }
+            if (main && tiles != null) { Follow(shell, s); TimesOver(shell, s, edge.top + 68.dp, edge.bottom + BAR) }
         }
         CompositionLocalProvider(LocalBehind provides under) {
-            Row(Modifier.fillMaxWidth().padding(start = edge.start + 12.dp, end = edge.end + 12.dp, top = edge.top + 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Row(Modifier.then(if (main) Modifier.gives(shell.side) else Modifier).fillMaxWidth().padding(start = edge.start + 12.dp, end = edge.end + 12.dp, top = edge.top + 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 if (s.picking) {
                     Box(Modifier.weight(1f)) {
                         val stacks = s.picked.size in 2..100 && !into && from == "wall"
@@ -113,8 +124,11 @@ fun UnderGlass(
                     if (back != null) Round(Marks.Chev, stringResource(R.string.back)) { back() }
                     // The name follows the photos, and says the day that most of the window shows.
                     val seen by remember(s) { derivedStateOf { s.plan?.takeIf { s.window.height > 0 }?.let { p -> p.near(s.window.width / 2, s.roll.still + s.window.height / 2)?.let { p.shots.getOrNull(it)?.day }?.let { d -> shell.words.name(d, if (s.plans?.taste?.sections == true) spanOf(SIZES[s.size]) else if (SIZES[s.size] > 5) Span.MONTH else Span.DAY) } } } }
-                    val name = (title ?: seen).takeIf { !tabs || shell.times.reach == Reach.ALL }
-                    Box(Modifier.weight(1f)) { if (name != null) NamePlate(name, more) }
+                    if (main) {
+                        val which = shell.times.which()
+                        val name = when (shell.times.reach) { Reach.YEARS -> stringResource(R.string.years); Reach.MONTHS -> stringResource(R.string.months); Reach.ALL -> seen ?: which ?: stringResource(R.string.all) }
+                        Box(Modifier.weight(1f)) { NamePlate(name, which.takeIf { it != name }, opens = stringResource(R.string.times_card)) { shell.side.show() } }
+                    } else Box(Modifier.weight(1f)) { (title ?: seen)?.let { NamePlate(it, more) } }
                     right()
                 }
             }
@@ -140,7 +154,6 @@ fun Looks(shell: Shell, from: String, main: Boolean) {
     val smaller = stringResource(R.string.smaller)
     val sections = stringResource(R.string.sections)
     val large = stringResource(R.string.large_favourites)
-    val last = stringResource(R.string.newest_last)
     val words = stringResource(R.string.view)
     GlassRow {
         Box(Modifier.spot(at).size(46.dp, 48.dp).press(words) {
@@ -148,7 +161,6 @@ fun Looks(shell: Shell, from: String, main: Boolean) {
                 null,
                 Choice(sections, Marks.Calendar, app.prefs.sections) { shell.feel(Feel.SECTIONS); app.prefs.sections = !app.prefs.sections },
                 Choice(large, Marks.Heart, app.prefs.largeFavourites) { shell.feel(Feel.CHOOSE); app.prefs.largeFavourites = !app.prefs.largeFavourites },
-                Choice(last, Marks.Down, app.prefs.newestLast) { shell.feel(Feel.CHOOSE); app.prefs.newestLast = !app.prefs.newestLast },
             ))
         }, Alignment.Center) { Mark(Marks.View) }
         Box(Modifier.press { s.pick(true) }.padding(start = 4.dp, end = 18.dp, top = 12.dp, bottom = 12.dp)) { Words(stringResource(R.string.select), faces.text(16.sp, 650).copy(color = ink.words), lines = 1) }
@@ -168,17 +180,19 @@ fun WallPage(shell: Shell, into: String? = null, open: (String) -> Unit, back: (
         value = withContext(Dispatchers.IO) { app.db.wall().let { all -> if (into == null) all else all.filter { it.assetId != null } } }
     }
     val s = shell.wall(from)
+    val times = shell.times
+    val shown = remember(tiles, times.favourites, times.videos) { if (into != null || !times.some) tiles else tiles?.filter(times::wants) }
     val acting = rememberActing(app) { s.pick(false) }
     val taste = remember(prefs) { tasteOf(app) }
     val edge = edges()
     UnderGlass(
-        shell, from, tiles, acting, WALL_ACTS, null, taste = taste, back = if (into == null) null else back, tabs = true, into = into != null,
+        shell, from, shown, acting, WALL_ACTS, null, taste = taste, back = if (into == null) null else back, tabs = true, into = into != null,
         below = {
             if (into != null) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = edge.bottom + 12.dp, start = 16.dp, end = 16.dp)) {
                 BigButton(stringResource(R.string.add), on = s.picked.isNotEmpty()) { acting.add(into, s.these()) { back() } }
             }
         },
-        empty = { Column { Nothing(app, open) } },
+        empty = { if (tiles?.isNotEmpty() == true) None(times) else Column { Nothing(app, open) } },
     ) {
         if (shell.times.reach == Reach.ALL) Looks(shell, from, main = true)
         Me(app) { open("settings") }
@@ -206,4 +220,11 @@ private fun Nothing(app: App, open: (String) -> Unit) {
     Title(stringResource(R.string.no_photos))
     if (!app.prefs.hasStorage) Line(stringResource(R.string.add_storage), stringResource(R.string.stand_no_storage_more), Icons.Storage, onClick = { open("r2") })
     else if (!app.prefs.backup) Line(stringResource(R.string.back_up_phone), null, Icons.Up, onClick = { open("backup") })
+}
+
+/** Nothing is left of what was asked for on the card. */
+@Composable
+private fun None(times: Times) {
+    Title(stringResource(if (times.favourites && times.videos) R.string.no_favourite_videos else if (times.favourites) R.string.no_favourites else R.string.no_videos))
+    Second(stringResource(R.string.show_all)) { times.favourites = false; times.videos = false }
 }

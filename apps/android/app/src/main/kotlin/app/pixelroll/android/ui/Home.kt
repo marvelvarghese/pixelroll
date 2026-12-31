@@ -54,6 +54,7 @@ import app.pixelroll.android.wall.PageState
 import app.pixelroll.android.wall.Tab
 import app.pixelroll.android.wall.Toast
 import app.pixelroll.android.wall.behind
+import app.pixelroll.android.wall.gives
 import app.pixelroll.android.wall.ink
 import app.pixelroll.android.wall.rememberBehind
 import app.pixelroll.android.wall.under
@@ -99,6 +100,7 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
     fun back() { val top = open.lastOrNull() ?: run { tab = "wall"; return }; states[top]?.close { gone(top) } ?: gone(top) }
     fun go(to: String) {
         focus.clearFocus()
+        shell.side.hide()
         if (to in TABS) { if (to == tab && open.isEmpty()) { shell.times.leave(); shell.wall(to).home() }; while (open.isNotEmpty()) gone(open.last()); tab = to; return }
         val page = if (!signedIn && to in NEEDS) "signin" else to
         if (page in open) return
@@ -124,7 +126,9 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
         Box(Modifier.fillMaxSize().behind(all)) {
             val behind = rememberBehind()
             Box(Modifier.fillMaxSize().unread(open.isNotEmpty()).under(open.firstOrNull()?.let(states::get))) {
-                Box(Modifier.fillMaxSize().behind(behind)) {
+                // While the card is there, the photos and the bar are not, for a screen reader.
+                val card = tab == "wall" && shell.side.open
+                Box(Modifier.fillMaxSize().unread(card).behind(behind)) {
                     keep.SaveableStateProvider(tab) {
                         when (tab) {
                             "albums" -> AlbumsPage(shell, open = ::go)
@@ -137,12 +141,13 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
                 CompositionLocalProvider(LocalBehind provides behind) {
                     // While somebody picks, what can be done with those is in its place.
                     val there by animateFloatAsState(if (shell.wall(tab).picking) 0f else 1f, spring(0.78f, 360f), label = "bar")
-                    if (there > 0.01f) Box(Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = edge.bottom + 12.dp).graphicsLayer { alpha = there.coerceIn(0f, 1f); scaleX = 0.9f + 0.1f * there; scaleY = scaleX; translationY = (1 - there) * 16.dp.toPx() }) {
+                    if (there > 0.01f) Box(Modifier.unread(card).align(Alignment.BottomCenter).imePadding().padding(bottom = edge.bottom + 12.dp).graphicsLayer { alpha = there.coerceIn(0f, 1f); scaleX = 0.9f + 0.1f * there; scaleY = scaleX; translationY = (1 - there) * 16.dp.toPx() }.then(if (tab == "wall") Modifier.gives(shell.side) else Modifier)) {
                         Bar(
                             listOf(Tab("wall", stringResource(R.string.photos), Marks.Photo), Tab("albums", stringResource(R.string.albums), Marks.Album), Tab("sharing", stringResource(R.string.sharing), Marks.People)),
-                            tab, stringResource(R.string.search), stringResource(R.string.search_hint), stringResource(R.string.clear), shell.asked, { shell.asked = it }, ways = reaches(shell, tab == "wall"), go = ::go,
+                            tab, stringResource(R.string.search), stringResource(R.string.search_hint), stringResource(R.string.clear), shell.asked, { shell.asked = it }, go = ::go,
                         )
                     }
+                    if (tab == "wall") TimesCard(shell, edge.top + 66.dp, edge.bottom + 24.dp)
                 }
             }
             for ((i, page) in open.withIndex()) key(page) {
@@ -166,6 +171,7 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
     PredictiveBackHandler(shell.view.open) { how ->
         try { how.collect { e -> shell.view.backMoves(e.progress, e.swipeEdge == 0, 0f) }; shell.view.back() } catch (e: CancellationException) { shell.view.backStays(); throw e }
     }
+    BackHandler(tab == "wall" && open.isEmpty() && shell.side.open) { shell.side.hide() }
     BackHandler(shell.edits != null) { shell.leaves?.invoke() }
     BackHandler(shell.menu != null) { shell.menu = null }
 }

@@ -34,6 +34,7 @@ import app.pixelroll.android.wall.Opened
 import app.pixelroll.android.wall.Plan
 import app.pixelroll.android.wall.Section
 import app.pixelroll.android.wall.Shot
+import app.pixelroll.android.wall.SideState
 import app.pixelroll.android.wall.Span
 import app.pixelroll.android.wall.Spot
 import app.pixelroll.android.wall.ViewState
@@ -59,6 +60,8 @@ class Shell(val app: App, val scope: CoroutineScope, val calm: () -> Boolean, va
     val words = AppWords(app)
     /** Years, months or every photo, on the main wall. */
     val times = Times()
+    /** The card at the left of the main wall, on which that is chosen. */
+    val side = SideState(scope, calm, feel)
     val reel = Reel()
     /** The page whose photos the viewer goes through. */
     var from by mutableStateOf("wall")

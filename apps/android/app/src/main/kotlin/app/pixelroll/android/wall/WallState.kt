@@ -82,7 +82,8 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
             keepPicked()
             return
         }
-        val end = if (next.taste.newestLast) top >= roll.max - 6 else top <= 6
+        // Turned round, it goes to the newest, wherever that is now.
+        val end = plans!!.taste.newestLast != next.taste.newestLast || if (next.taste.newestLast) top >= roll.max - 6 else top <= 6
         val seen = ArrayList<Int>().also { l -> old.each(top, top + window.height) { l += it } }
         val smaller = wanted.coerceAtMost(next.furthest(window.height))
         val now = next[smaller]
@@ -115,7 +116,7 @@ class WallState(val scope: CoroutineScope, private val calm: () -> Boolean, priv
 
     /** To the newest photo. */
     fun home(slowly: Boolean = true) {
-        val to = if (plans?.taste?.newestLast != false) roll.max else 0f
+        val to = if (plans?.taste?.newestLast == true) roll.max else 0f
         if (slowly) roll.go(to) else roll.jump(to)
     }
 

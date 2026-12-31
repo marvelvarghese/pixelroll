@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -49,9 +51,9 @@ import app.pixelroll.android.data.tileOf
 import app.pixelroll.android.wall.Bar
 import app.pixelroll.android.wall.Marks
 import app.pixelroll.android.wall.Menu
+import app.pixelroll.android.wall.Reach
 import app.pixelroll.android.wall.Tab
 import app.pixelroll.android.wall.WallState
-import app.pixelroll.android.wall.Ways
 import app.pixelroll.engine.Asset
 import app.pixelroll.engine.Copies
 import app.pixelroll.engine.Held
@@ -303,39 +305,75 @@ class PagesTest {
         }
     }
 
-    @Test fun `the bar at the bottom is one that turns, and each of its names can be pressed`() {
-        var tab by mutableStateOf("wall")
-        var on by mutableStateOf(false)
-        var at by mutableStateOf(2)
+    @Test fun `the search button grows into its field and stays where it is, and the tab one came from leads back`() {
+        var tab by mutableStateOf("albums")
         page.setContent {
-            Bar(
-                listOf(Tab("wall", "Photos", Marks.Photo), Tab("albums", "Albums", Marks.Album), Tab("sharing", "Sharing", Marks.People)), tab, "Search", "Name, place or date", "Empty", "", { },
-                ways = Ways(on, listOf("Years", "Months", "All"), at, "Show the tabs", { at = it }, { on = false }),
-            ) { tab = it }
+            Bar(listOf(Tab("wall", "Photos", Marks.Photo), Tab("albums", "Albums", Marks.Album), Tab("sharing", "Sharing", Marks.People)), tab, "Search", "Name, place or date", "Empty", "", { }) { tab = it }
         }
-        fun none(words: String) = page.waitUntil(10_000) { page.onAllNodes(hasText(words)).fetchSemanticsNodes().isEmpty() }
-        page.onNode(hasText("Photos")).assertIsSelected()
-        page.onAllNodes(hasText("Years")).assertCountEquals(0)
+        page.onNode(hasText("Albums")).assertIsSelected()
         val round = page.onNode(hasContentDescription("Search")).fetchSemanticsNode().boundsInRoot
-        on = true
-        there("Years")
-        none("Albums")
+        page.onNode(hasContentDescription("Search")).performClick()
+        page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("Name, place or date")).fetchSemanticsNodes().isNotEmpty() }
         page.waitForIdle()
-        page.onNode(hasText("All")).assertIsSelected()
-        assertEquals("what stays in it stays where it is", round, page.onNode(hasContentDescription("Search")).fetchSemanticsNode().boundsInRoot)
-        page.onNode(hasText("Years")).performClick()
-        page.waitForIdle()
-        assertEquals(0, at)
-        page.onNode(hasContentDescription("Show the tabs")).performClick()
-        there("Albums")
-        none("Years")
-        page.onNode(hasText("Albums")).performClick()
-        page.waitForIdle()
+        page.onNode(hasContentDescription("Name, place or date")).assertIsFocused()
+        assertEquals("the one end that does not move", round.right, page.onNode(hasContentDescription("Name, place or date")).fetchSemanticsNode().boundsInRoot.right.coerceAtLeast(round.right), 0f)
+        page.onAllNodes(hasText("Photos")).assertCountEquals(0)
+        page.onNode(hasContentDescription("Albums")).performClick()
+        there("Photos")
         assertEquals("albums", tab)
         // A finger that is drawn along the names takes the light with it.
         page.onNode(hasText("Albums")).performTouchInput { down(center); repeat(12) { moveBy(Offset(width / 10f, 0f)) }; up() }
         page.waitForIdle()
         assertEquals("sharing", tab)
+    }
+
+    @Test fun `years, favourites, videos and Sort by are on the card at the left, and what is chosen is seen`() {
+        fun of(n: Int, day: String, fav: Boolean = false, kind: String = "image") = shot.copy(id = "ast_$n", kind = kind, originalName = "$n.jpg", takenAt = "${day}T10:00:00Z", favourite = fav)
+        app.db.keep(listOf(of(1, "2026-12-24"), of(2, "2026-11-03", fav = true), of(3, "2025-06-01", kind = "video"), of(4, "2025-05-01", fav = true, kind = "video")))
+        app.db.tell()
+        lateinit var shell: Shell
+        shown { shell = it; Box(Modifier.fillMaxSize()) { WallPage(it, null, { }) { }; TimesCard(it, 60.dp, 20.dp) } }
+        fun items(n: Int) = page.waitUntil(10_000) { shell.wall("wall").plan?.size == n }
+        fun first() = shell.wall("wall").plan!!.shots.first().key
+        fun open() { page.runOnIdle { shell.side.show() }; there("Newest at the") }
+        items(4)
+        assertEquals("the newest at the top, until somebody chooses", "ast_1" to false, first() to app.prefs.newestLast)
+        // A finger from the left brings the card; one that scrolls does not.
+        page.onRoot().performTouchInput { down(Offset(60.dp.toPx(), 300.dp.toPx())); repeat(20) { moveBy(Offset(9.dp.toPx(), 0f)); advanceEventTime(16) }; up() }
+        there("Newest at the")
+        page.runOnIdle { assertTrue(shell.side.open) }
+        page.onNode(isToggleable() and hasText("Favourites")).performClick()
+        items(2)
+        page.onNode(isToggleable() and hasText("Videos")).performClick()
+        items(1)
+        assertEquals("ast_4", first())
+        page.onNode(isToggleable() and hasText("Favourites")).performClick()
+        items(2)
+        page.onNode(isToggleable() and hasText("Videos")).performClick()
+        items(4)
+        page.onNode(hasText("Bottom")).performClick()
+        page.waitUntil(10_000) { first() == "ast_4" }
+        assertTrue(app.prefs.newestLast)
+        page.onNode(hasText("All")).assertIsSelected()
+        page.onNode(hasText("Years")).performClick()
+        there("2025")
+        page.runOnIdle { assertTrue(!shell.side.open) }
+        // A year leads to its months, a month to its photos.
+        page.onNodeWithText("2025").performClick()
+        there("June 2025")
+        page.onNodeWithText("June 2025").performClick()
+        page.waitUntil(10_000) { shell.times.reach == Reach.ALL }
+        open()
+        page.onNode(hasText("Top")).performClick()
+        page.waitUntil(10_000) { first() == "ast_1" }
+    }
+
+    @Test fun `who had chosen where the newest are keeps it`() {
+        assertTrue(!app.prefs.newestLast)
+        app.prefs.newestLast = true
+        assertTrue(app.prefs.newestLast)
+        app.prefs.signOut()
+        assertTrue(app.prefs.newestLast)
     }
 
     @Test fun `a stack is one on the wall, and its photos are looked at one by one`() {

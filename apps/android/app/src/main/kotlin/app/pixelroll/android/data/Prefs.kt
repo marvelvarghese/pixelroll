@@ -90,12 +90,18 @@ class Prefs(context: Context) : Keep {
         set(v) = put("keepNew", v)
     // How the wall is
 
+    /** The card at the left has looked out once. */
+    var looked: Boolean
+        get() = p.getBoolean("looked", false)
+        set(v) = put("looked", v)
+
     /** The photos were asked for once, on the first page. */
     var welcomed: Boolean
         get() = p.getBoolean("welcomed", false) || started || session != null
         set(v) = put("welcomed", v)
+    /** Sort by. At first the newest are at the top, as on most Android phones; whoever chose keeps what they chose. */
     var newestLast: Boolean
-        get() = p.getBoolean("newestLast", true)
+        get() = p.getBoolean("newestLast", false)
         set(v) = put("newestLast", v)
     var sections: Boolean
         get() = p.getBoolean("sections", false)
@@ -135,7 +141,7 @@ class Prefs(context: Context) : Keep {
     @Synchronized fun signOut() {
         val keep = mapOf("server" to server, "told" to told)
         // How the wall looks is the phone's and not the account's.
-        val likes = listOf("newestLast", "sections", "largeFavourites", "haptics", "welcomed").filter(file::contains).associateWith { file.getBoolean(it, true) } + ("welcomed" to true)
+        val likes = listOf("newestLast", "sections", "largeFavourites", "haptics", "welcomed", "looked").filter(file::contains).associateWith { file.getBoolean(it, true) } + ("welcomed" to true)
         open = null
         file.edit(commit = true) { clear(); keep.forEach { (k, v) -> putString(k, v) }; likes.forEach { (k, v) -> putBoolean(k, v) } }
         tell()
