@@ -18,6 +18,9 @@ import app.pixelroll.engine.Held
 import app.pixelroll.engine.Search
 import java.security.MessageDigest
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -53,7 +56,15 @@ class LockedTest {
     private fun sum(id: Long) = MessageDigest.getInstance("SHA-1").digest("photo $id".toByteArray()).joinToString("") { "%02x".format(it) }
     private fun ast(id: Long) = "ast_${sum(id)}"
     private fun back() = runBlocking { Backup.run(app, asked = false) }
-    private fun send() = runBlocking { Changes.all(app) }
+    /** Off the main thread, as the app does it: what was refused is told there, and a test that waited on it would wait for ever. */
+    private fun send(): Boolean {
+        val done = CompletableDeferred<Boolean>()
+        app.scope.launch(Dispatchers.IO) { try { done.complete(Changes.all(app)) } catch (e: Throwable) { done.completeExceptionally(e) } }
+        val end = System.currentTimeMillis() + 20_000
+        while (!done.isCompleted && System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(); Thread.sleep(5) }
+        assertTrue("it ends", done.isCompleted)
+        return runBlocking { done.await() }
+    }
     private fun wall() = app.db.wall().map { it.assetId ?: "l${it.localId}" }.toSet()
     private fun locked() = app.db.locked().map { it.assetId ?: "l${it.localId}" }.toSet()
     private fun lock(id: Long) = app.db.lock(emptyList(), listOf(ast(id)), true)

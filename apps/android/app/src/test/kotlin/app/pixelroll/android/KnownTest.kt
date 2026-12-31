@@ -60,7 +60,7 @@ class KnownTest {
 
     /** A photo as a camera writes it. */
     private fun photo(lat: Double?, lon: Double?, model: String?): ByteArray {
-        val f = File.createTempFile("p", ".jpg")
+        val f = File.createTempFile("photo", ".jpg")
         ByteArrayOutputStream().also { Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 80, it) }.let { f.writeBytes(it.toByteArray()) }
         ExifInterface(f).apply { if (lat != null && lon != null) setLatLong(lat, lon); setAttribute(ExifInterface.TAG_MODEL, model); setAttribute(ExifInterface.TAG_MAKE, "FUJIFILM"); saveAttributes() }
         return f.readBytes().also { f.delete() }
