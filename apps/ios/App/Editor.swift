@@ -269,7 +269,7 @@ struct Editor: View {
             if let wrong { Text(wrong).mona(15).multilineTextAlignment(.center) } else if first.newer { Text("This was edited with a newer PixelRoll. Some of it is not shown here, and it stays.").mona(14).multilineTextAlignment(.center).padding(.horizontal, 24) }
             switch tool {
             case .adjust:
-                ScrollView(.horizontal, showsIndicators: false) {
+                ScrollViewReader { row in ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
                         knob("Auto", .auto, on: false, 0, id: "editor.auto") { auto() }
                         ForEach(all ? PhotoEdit.sliders : everyDay, id: \.self) { d in
@@ -280,11 +280,14 @@ struct Editor: View {
                                 tapped = .now
                                 dial = d
                             }
+                            .id(d)
                         }
                         if !all { knob("More", .more, on: false, 0, id: "editor.more") { Haptic.choose.play(); withAnimation(Animation(.menus)) { all = true } } }
                     }
                     .padding(.horizontal, 18).padding(.vertical, 2)
                 }
+                // More of them come in between: the one that is being turned stays in sight.
+                .onChange(of: all) { withAnimation(Animation(.menus)) { row.scrollTo(dial, anchor: .center) } } }
                 let name = sliders[dial]!.0
                 Text("\(name) \(signed(e[dial]))").mona(15, 620, most: 24).monospacedDigit()
                 Ruler(value: Binding(get: { e[dial] }, set: { e[dial] = $0 }), most: 100, step: 5, least: PhotoEdit.limits[dial]?.lowerBound, spread: 5, label: name).id(dial)

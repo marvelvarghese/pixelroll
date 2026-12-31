@@ -703,8 +703,9 @@ final class Strip: UIView {
     func place(_ f: CGFloat) {
         x = f
         guard !photos.isEmpty, bounds.width > 0 else { return }
-        let half = Int(bounds.width / Strip.step / 2) + 2, c = Int(f.rounded())
-        let want = max(0, c - half) ... min(photos.count - 1, max(0, c + half))
+        let half = Int(bounds.width / Strip.step / 2) + 2, c = min(photos.count - 1, max(0, Int(f.rounded())))
+        // Never outside of them: where a page with few photos opens, `f` is for a moment that of a longer one.
+        let want = max(0, c - half) ... min(photos.count - 1, c + half)
         for (n, t) in tiles where !want.contains(n) { t.removeFromSuperview(); tiles[n] = nil }
         for n in want {
             let on = n == at, w: CGFloat = on ? 44 : 28

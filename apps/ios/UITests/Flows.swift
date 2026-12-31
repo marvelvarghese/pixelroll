@@ -627,8 +627,11 @@ final class Rest: Flow {
         XCTAssertTrue(app.buttons["dial.Highlights"].exists)
         // Twice on the same one sets it back.
         XCTAssertNotEqual(app.buttons["dial.Warmth"].value as? String, "")
+        calm()
+        XCTAssertTrue(app.frame.contains(app.buttons["dial.Warmth"].frame), "the one that is being turned stays in sight")
         app.buttons["dial.Warmth"].doubleTap(); calm()
         XCTAssertEqual(app.buttons["dial.Warmth"].value as? String, "")
+        for _ in 0 ..< 4 where app.buttons["editor.auto"].frame.minX < 0 { let y = app.buttons["dial.Warmth"].frame.midY; app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 100, dy: y)).press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 340, dy: y))); calm() }
         app.buttons["editor.auto"].tap(); calm()
         shot("auto")
         app.buttons["tool.Looks"].tap(); calm(1)
@@ -730,7 +733,10 @@ final class Looks: Screens {
         calm(2)
         var said = [String]()
         func check(_ page: String) throws {
-            try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion, .contrast, .textClipped, .trait]) { i in said.append("\(page): \(i.compactDescription) \(i.element?.label ?? "") \(i.element?.identifier ?? "")"); return true }
+            // Apple's own keyboard, whose suggestions say nothing while there are none, and what lies under it.
+            let keys = app.keyboards.firstMatch, words = app.otherElements["Typing Predictions"]
+            let under = min(keys.exists ? keys.frame.minY : .infinity, words.exists ? words.frame.minY : .infinity)
+            try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion, .contrast, .textClipped, .trait]) { i in if let e = i.element, e.frame.minY >= under - 1 { return true }; said.append("\(page): \(i.compactDescription) \(i.element?.label ?? "") \(i.element?.identifier ?? "")"); return true }
         }
         try check("Photos")
         middle(0.5, 0.45).tap(); wait(app.buttons["viewer.back"]); calm(1); try check("Photo"); app.buttons["viewer.back"].tap(); calm(1)

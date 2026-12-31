@@ -251,7 +251,7 @@ struct CleanupPage: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 4)], spacing: 4) { ForEach(all, id: \.self) { k in if let p = photos[k] { square(p, same) } } }
             // Those that are not ticked were looked at, and stay.
             let rest = all.filter { !(chosen[$0] ?? same.contains($0)) }
-            if !rest.isEmpty { small(rest.count == 1 ? "Keep the other one" : "Keep the other \(rest.count.formatted())") { stay(rest) } }
+            if !rest.isEmpty { small(rest.count == all.count ? (rest.count == 1 ? "Keep it" : "Keep all \(rest.count.formatted())") : rest.count == 1 ? "Keep the other one" : "Keep the other \(rest.count.formatted())") { stay(rest) } }
         }
     }
     private func square(_ p: Photo, _ same: Set<String>) -> some View {
