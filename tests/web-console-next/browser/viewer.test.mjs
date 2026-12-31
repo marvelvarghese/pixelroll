@@ -220,3 +220,64 @@ test("with the keyboard, the wheel and the button, also with reduced motion", as
     assert.deepEqual(page.problems, []);
   }
 });
+
+test("Share opens the device's own drawer with the photos; where there is none it makes a link", async () => {
+  const withDrawer = async (how) => {
+    const page = await open(browser, how);
+    await page.addInitScript(() => {
+      window.given = [];
+      window.answer = null;
+      navigator.canShare = ({ files }) => files.every((f) => /jpeg|png|webp|mp4/.test(f.type));
+      navigator.share = async ({ files }) => {
+        window.given.push(files.map((f) => [f.name, f.type, f.size]));
+        if (window.answer) throw new DOMException("no", window.answer);
+      };
+    });
+    await page.goto(`${AT}/photos`);
+    await tiles(page).first().waitFor();
+    await settle(page);
+    return page;
+  };
+  const page = await withDrawer({ viewport: PHONE });
+  await tiles(page).nth(2).click();
+  await page.getByRole("dialog").first().getByRole("button", { name: "Share", exact: true }).click();
+  await page.waitForFunction(() => window.given.length === 1);
+  const [[name, type, size]] = (await page.evaluate(() => window.given))[0];
+  assert.match(name, /\.\w+$/);
+  assert.match(type, /^image\//);
+  assert.ok(size > 100);
+  await page.getByRole("dialog", { name: /^Share/ }).waitFor({ state: "detached" });
+  await page.goBack();
+
+  // Put away without choosing anybody: they stay chosen. Refused for want of a press: the button is one.
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
+  await tiles(page).nth(0).click();
+  await tiles(page).nth(1).click();
+  const bar = page.getByRole("region", { name: "Chosen photos" });
+  await page.evaluate(() => (window.answer = "NotAllowedError"));
+  await bar.getByRole("button", { name: "Share", exact: true }).click();
+  const ask = page.getByRole("dialog", { name: "Share 2 photos" });
+  await page.waitForFunction(() => window.given.length === 2);
+  await ask.getByRole("button", { name: "Share", exact: true }).waitFor();
+  assert.deepEqual(await faults(page), []);
+  await page.evaluate(() => (window.answer = "AbortError"));
+  await ask.getByRole("button", { name: "Share", exact: true }).click();
+  await ask.waitFor({ state: "detached" });
+  await bar.getByRole("button", { name: "Share", exact: true }).waitFor();
+  assert.equal((await page.evaluate(() => window.given)).at(-1).length, 2);
+  await page.evaluate(() => (window.answer = "NotAllowedError"));
+  await bar.getByRole("button", { name: "Share", exact: true }).click();
+  await ask.getByRole("button", { name: "Make a PixelRoll link" }).click();
+  await page.getByRole("dialog").getByText(/link/i).first().waitFor();
+  await page.keyboard.press("Escape");
+  // More than it takes at once.
+  await tiles(page).nth(11).click({ modifiers: ["Shift"] });
+  await bar.getByRole("button", { name: "Share", exact: true }).click();
+  await page.getByText(/10 photos at a time/).waitFor();
+  assert.deepEqual(page.problems, []);
+
+  const none = await start({ reducedMotion: "reduce", viewport: { width: 1280, height: 860 } });
+  await tiles(none).nth(2).click();
+  assert.equal(await none.getByRole("button", { name: "Share", exact: true }).count(), 0);
+  await none.getByRole("button", { name: "Share with a link" }).waitFor();
+});
