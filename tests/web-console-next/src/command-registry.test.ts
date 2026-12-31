@@ -6,7 +6,7 @@ import {
   type CommandContext,
   type CommandDescriptor,
 } from "@web-console-next/components/shell/command-registry";
-import { buildNavSections, settingsPlaces } from "@web-console-next/components/shell/nav-items";
+import { buildNavSections, settingsGroups } from "@web-console-next/components/shell/nav-items";
 
 const baseCtx: CommandContext = {
   orgSlug: null,
@@ -138,8 +138,7 @@ describe("the palette in Solo", () => {
   const to = solo.flatMap((c) => (c.kind === "navigate" ? [c.to] : []));
 
   it("finds every place, those too that are not in the menu", () => {
-    const { first, more } = settingsPlaces("acme", true);
-    const places = [...buildNavSections({ orgSlug: "acme" }, true).flatMap((s) => s.links), ...first, ...more].map((l) => l.href);
+    const places = [...buildNavSections({ orgSlug: "acme" }, true).flatMap((s) => s.links), ...settingsGroups("acme", true).flatMap((g) => g.links)].map((l) => l.href);
     for (const p of [...places, "/orgs/acme/search", "/orgs/acme/immich", "/orgs/acme/settings", "/account", "/account/security"]) expect(to).toContain(p);
     expect(new Set(solo.map((c) => c.id)).size).toBe(solo.length);
   });

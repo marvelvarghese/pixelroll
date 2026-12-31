@@ -18,7 +18,7 @@ describe("buildSettingsNav", () => {
 
   it("leaves the settings address itself to the page that leads to all of them", () => {
     const links = flattenSettingsNav(buildSettingsNav("acme"));
-    expect(links.find((l) => l.label === "General")!.href).toBe("/orgs/acme/settings/general");
+    expect(links.find((l) => l.label === "Workspace")!.href).toBe("/orgs/acme/settings/general");
     expect(links.map((l) => l.href)).not.toContain("/orgs/acme/settings");
   });
 

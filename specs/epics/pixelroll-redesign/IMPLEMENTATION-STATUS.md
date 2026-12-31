@@ -10,7 +10,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXD3: arriving (PXD-5, PXD-6) | Live on stage and prod | #75 |
 | PXD4: home (PXD-7) | Live on stage and prod | #75 |
 | PXD5: the rest (PXD-8 to PXD-13) | Live on stage and prod, with the page of computers at home (PXG) | #75 |
-| PXD6: the photos as on the phones (PXD-14 to PXD-20) | Begun: the wall and its sizes (PXD-14), the card from the left with years, months, filters and Sort by (PXD-15), the bar and search on a phone (PXD-16), a photo that opens out of its place (PXD-17), Share with the device's drawer (PXD-18) | |
+| PXD6: the photos as on the phones (PXD-14 to PXD-20) | Begun: the wall and its sizes (PXD-14), the card from the left with years, months, filters and Sort by (PXD-15), the bar and search on a phone (PXD-16), a photo that opens out of its place (PXD-17), Share with the device's drawer (PXD-18), Settings in the apps' words and order (PXD-19) | |
 
 #75 brought the console to stage and the Workers to stage and prod. The console's deploy to prod stopped at its smoke check, which looked for the old title; #77 corrected that and brought it there.
 

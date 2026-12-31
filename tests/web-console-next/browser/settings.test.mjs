@@ -48,6 +48,9 @@ const PAGES = {
   billing: `${AT}/settings/billing`,
   plans: `${AT}/settings/billing/change-plan`,
   config: `${AT}/settings/config`,
+  photos: `${AT}/settings/photos`,
+  appearance: `${AT}/settings/appearance`,
+  about: `${AT}/settings/about`,
   account: `${CONSOLE}/account`,
   security: `${CONSOLE}/account/security`,
   delete: `${CONSOLE}/account/delete`,
@@ -237,4 +240,22 @@ test("in a workspace that goes on, the storage is not theirs, and the page says 
   await page.getByRole("radio", { name: /Delete them too/ }).check();
   assert.equal(await page.getByText("Files left on the storage of Hiking club").count(), 0);
   await page.context().close();
+});
+
+test("how photos are shown is chosen here and holds on the photos", async () => {
+  const page = await visit(PAGES.photos);
+  const size = page.getByRole("slider", { name: "Size of photos" });
+  const before = await size.getAttribute("aria-valuetext");
+  await size.focus();
+  await page.keyboard.press("ArrowRight");
+  assert.notEqual(await size.getAttribute("aria-valuetext"), before);
+  await page.getByRole("button", { name: "Bottom" }).click();
+  await page.getByRole("switch", { name: "Show each month under its name" }).click();
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("pixelroll.photos.wall"))), { names: true, newestLast: true, wide: 1 });
+  await page.reload();
+  await page.getByRole("switch", { name: "Show each month under its name", checked: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Bottom" }).getAttribute("aria-pressed"), "true");
+  await page.goto(`${AT}/photos`);
+  await page.locator("[data-look]").waitFor();
+  await page.getByRole("heading", { level: 2 }).first().waitFor();
 });
