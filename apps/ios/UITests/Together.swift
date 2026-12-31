@@ -180,4 +180,29 @@ final class Together: Flow {
         XCTAssertEqual(abs(loved() - before), 1, "what was done without a connection is told now")
         shot("back")
     }
+
+    /** The build for one's own phone, against the test server: every page is there, and nothing can be sent, freed or connected. */
+    func test42_the_test_version() {
+        XCTAssertFalse(org.isEmpty, "the server is not there")
+        func all() -> Int { (ask("/v1/organizations/\(org)/photos/search", ["limit": 500]) as? [Any])?.count ?? -1 }
+        func storages() -> Int { (ask("/v1/organizations/\(org)/storage/connections") as? [Any])?.count ?? -1 }
+        let had = (all(), storages())
+        start(["-trial"])
+        signIn()
+        calm(1)
+        let note = app.staticTexts["This test version sends no photos and takes no storage keys. Its server gives a sign-in code to whoever asks."].firstMatch
+        for page in ["Backup", "Free up space", "Storage"] {
+            app.staticTexts[page].firstMatch.tap(); calm(1.5)
+            wait(note, 6, page)
+            for b in ["Add storage", "Connect storage", "Back up now", "free.go"] { XCTAssertFalse(app.buttons[b].exists, "\(b) on \(page)") }
+            if app.switches["backup.on"].exists { XCTAssertFalse(app.switches["backup.on"].switches.firstMatch.isEnabled); app.switches["backup.on"].switches.firstMatch.tap() }
+            shot(page.lowercased().replacingOccurrences(of: " ", with: "-"))
+            app.navigationBars.buttons.firstMatch.tap(); calm(1)
+        }
+        XCTAssertTrue(app.staticTexts["Not in this test version"].firstMatch.exists)
+        for page in ["Libraries", "Workspace"] { app.staticTexts[page].firstMatch.tap(); calm(1.5); shot(page.lowercased()); app.navigationBars.buttons.firstMatch.tap(); calm(1) }
+        calm(4)
+        XCTAssertEqual(all(), had.0, "no photo went")
+        XCTAssertEqual(storages(), had.1, "no storage was added")
+    }
 }

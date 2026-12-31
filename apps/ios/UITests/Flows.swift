@@ -522,6 +522,31 @@ final class Rest: Flow {
         shot("a-day-picked")
     }
 
+    /** Every setting has its row, in its place, also for somebody without an account. */
+    func test16_all_settings() {
+        start()
+        app.buttons["account"].tap(); calm(1.2)
+        let names = ["Backup", "Free up space", "Storage", "People", "Import", "Photos", "Notifications", "Appearance", "Libraries", "Rules for copies", "AI", "Apps", "Plan", "Workspace", "About"]
+        let at = names.map { app.staticTexts[$0].firstMatch }
+        for (n, e) in zip(names, at) { XCTAssertTrue(e.exists, n) }
+        let y = at.map(\.frame.minY)
+        XCTAssertEqual(y, y.sorted(), "in their order")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == 'Sign in first'")).count, 12)
+        shot("signed-out")
+        at[2].tap(); calm(1)
+        wait(app.textFields["signin.email"], 6, "storage leads to signing in")
+        app.navigationBars.buttons.firstMatch.tap(); calm(1)
+        at[7].tap(); calm(1)
+        app.buttons["Dark"].tap(); calm(1)
+        shot("dark")
+        app.navigationBars.buttons.firstMatch.tap(); calm(1)
+        shot("settings-dark")
+        at[7].tap(); calm(1); app.buttons["As the phone"].tap(); calm(1)
+        app.navigationBars.buttons.firstMatch.tap(); calm(1)
+        at[14].tap(); calm(1)
+        shot("about")
+    }
+
     func test14_editor() {
         start()
         calm(1)

@@ -25,6 +25,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         Model.shared.start()
         let w = UIWindow(windowScene: s)
         w.tintColor = .petrol
+        w.overrideUserInterfaceStyle = Model.shared.settings.look.style
         w.rootViewController = Root()
         w.makeKeyAndVisible()
         window = w

@@ -263,3 +263,31 @@ final class SyncTests: StoreCase {
         XCTAssertTrue(store.waiting().isEmpty)
     }
 }
+
+final class SettingsTests: XCTestCase {
+    func testWhatIsSetAboutOneself() async throws {
+        let net = Fake { r, body in
+            switch (r.httpMethod!, r.url!.path) {
+            case ("PATCH", "/v1/auth/profile"): return ok("{\"user\":{\"id\":\"usr_1\",\"email\":\"a@example.com\",\"displayName\":\"\(object(body)["displayName"] as! String)\"}}")
+            case ("GET", "/v1/auth/profile"): return ok("{\"user\":{\"id\":\"usr_1\",\"email\":\"a@example.com\"}}")
+            case ("GET", "/v1/notifications/preferences"): return ok("{\"preferences\":[{\"channel\":\"email\",\"categories\":{\"billing\":false,\"support\":null}}]}")
+            case ("PUT", "/v1/notifications/preferences"):
+                let b = object(body), c = b["categories"] as! [String: Bool]
+                XCTAssertEqual(b["subjectId"] as? String, "usr_1"); XCTAssertEqual(b["orgId"] as? String, "org_1"); XCTAssertEqual(b["channel"] as? String, "email")
+                XCTAssertEqual(c, ["security": true, "invitation": true, "billing": false, "product": false, "support": true])
+                return ok("{}")
+            default: return ok("{\"customer\":null,\"plan\":\(r.url!.path.contains("org_2") ? "null" : "{\"id\":\"p\",\"code\":\"pro\",\"name\":\"Pro\"}"),\"entitlements\":[]}")
+            }
+        }
+        let api = Api("https://p.test", net: net, tokens: Fixed("t"))!
+        let name = try await api.rename("Asha").displayName
+        XCTAssertEqual(name, "Asha")
+        var l = try await api.letters("org_1")
+        XCTAssertFalse(l.billing); XCTAssertTrue(l.support && l.security && l.product && l.invitation, "what was never chosen is on")
+        l.product = false
+        try await api.letters("org_1", l)
+        let one = try await api.plan("org_1").name, none = try await api.plan("org_2").name
+        XCTAssertEqual(one, "Pro"); XCTAssertNil(none)
+        XCTAssertEqual(net.log.filter { $0.0.hasPrefix("PUT") }.count, 1)
+    }
+}

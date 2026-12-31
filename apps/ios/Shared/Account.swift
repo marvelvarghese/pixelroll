@@ -27,6 +27,8 @@ enum Shared {
 /** Who is signed in, where, and what of theirs this phone sends to. No secret is in it. */
 struct Account: Codable, Equatable {
     var server: String, user: String, email: String, name: String?, org: String, library: String?, hasStorage: Bool
+    /** The workspace's name in the website's addresses. */
+    var slug: String?
     var initial: String { String((name ?? email).prefix(1)).uppercased() }
 
     static var current: Account? {

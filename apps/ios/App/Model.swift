@@ -2,12 +2,20 @@ import Engine
 import Photos
 import SwiftUI
 
+/** Light or dark, or as the phone is. */
+enum Look: String, CaseIterable {
+    case phone, light, dark
+    var words: String { switch self { case .phone: "As the phone"; case .light: "Light"; case .dark: "Dark" } }
+    var style: UIUserInterfaceStyle { switch self { case .phone: .unspecified; case .light: .light; case .dark: .dark } }
+}
+
 /** What the person set, on this phone. */
 @MainActor @Observable final class Settings {
     private let d = UserDefaults.standard
     var newestLast: Bool { didSet { d.set(newestLast, forKey: "newestLast") } }
     var sections: Bool { didSet { d.set(sections, forKey: "sections") } }
     var bigFavourites: Bool { didSet { d.set(bigFavourites, forKey: "bigFavourites") } }
+    var look: Look { didSet { d.set(look.rawValue, forKey: "look"); Root.shared?.view.window?.overrideUserInterfaceStyle = look.style } }
     /** The card at the left has looked out once. */
     var looked: Bool { didSet { d.set(looked, forKey: "looked") } }
     var haptics: Bool { didSet { d.set(!haptics, forKey: "quiet") } }
@@ -20,7 +28,7 @@ import SwiftUI
     init() {
         d.register(defaults: ["newestLast": true, "playVideos": true, "size": 1])
         Shared.settings.register(defaults: ["wifiOnly": true, "largeCharging": true])
-        newestLast = d.bool(forKey: "newestLast"); sections = d.bool(forKey: "sections"); bigFavourites = d.bool(forKey: "bigFavourites"); looked = d.bool(forKey: "looked"); haptics = !d.bool(forKey: "quiet"); playVideos = d.bool(forKey: "playVideos"); lock = d.bool(forKey: "lock"); size = d.integer(forKey: "size")
+        newestLast = d.bool(forKey: "newestLast"); sections = d.bool(forKey: "sections"); bigFavourites = d.bool(forKey: "bigFavourites"); looked = d.bool(forKey: "looked"); look = Look(rawValue: d.string(forKey: "look") ?? "") ?? .phone; haptics = !d.bool(forKey: "quiet"); playVideos = d.bool(forKey: "playVideos"); lock = d.bool(forKey: "lock"); size = d.integer(forKey: "size")
         wifiOnly = Shared.settings.bool(forKey: "wifiOnly"); largeCharging = Shared.settings.bool(forKey: "largeCharging"); backup = Shared.settings.bool(forKey: "backup")
     }
 }
@@ -203,6 +211,9 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
         connect()
         store.belong(to: nil)
     }
+    private func keep(_ change: (inout Account) -> Void) { guard var a = account else { return }; change(&a); if a != account { Account.current = a; account = a } }
+    func slug(_ s: String) { keep { $0.slug = s } }
+    func rename(_ to: String) async throws { guard let api else { return }; let n = try await api.rename(to).displayName; keep { $0.name = n } }
     func storageConnected() { guard var a = account else { return }; a.hasStorage = true; Account.current = a; account = a }
 
     /** Changes go out and come in, when there is a way. When there is none, nothing is said and nothing is lost. */

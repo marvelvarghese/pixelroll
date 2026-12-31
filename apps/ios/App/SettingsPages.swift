@@ -7,14 +7,19 @@ enum Servers {
     static let standard = Bundle.main.object(forInfoDictionaryKey: "PixelRollServer") as? String ?? ""
     private static let web = Bundle.main.object(forInfoDictionaryKey: "PixelRollWeb") as? String ?? ""
     /** A build for one's own phone that signs in to PixelRoll's test server. That one mails nobody a code but gives it to whoever asks, so no photo may go there: this build has no backup and frees no space. */
-    static let trial = Bundle.main.object(forInfoDictionaryKey: "PixelRollTrial") as? String == "YES"
+    static let trial: Bool = {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-trial") { return true }
+        #endif
+        return Bundle.main.object(forInfoDictionaryKey: "PixelRollTrial") as? String == "YES"
+    }()
     /** The web page of a server; another server's is not known to the app. */
     static func page(of server: String) -> String? { server == standard && !web.isEmpty ? web : nil }
 }
 
 /** What PixelRoll adds beyond a photos app, behind the account picture. */
 struct SettingsPage: View {
-    enum Page: Hashable { case backup, free, storage, addStorage, photos, account, signIn, about }
+    enum Page: Hashable { case backup, free, storage, addStorage, photos, notifications, appearance, libraries, plan, workspace, account, signIn, about }
     @State private var way: [Page]
     @Environment(\.dismiss) private var dismiss
     private let m = Model.shared
@@ -33,16 +38,26 @@ struct SettingsPage: View {
                 } else {
                     Rows { NavigationLink(value: Page.signIn) { Row(go: .person, "Sign in", more: "For backup, sharing and a second device") }.accessibilityIdentifier("settings.signin") }
                 }
+                // Under the website's names and in its order. Without an account those that need one lead to signing in.
                 Rows {
-                    if m.account != nil, !Servers.trial {
-                        NavigationLink(value: Page.backup) { Row(go: .up, "Backup", m.backup.line) }
-                        if m.counts.freeable > 0 { NavigationLink(value: Page.free) { Row(go: .free, "Free up space", Said.bytes(m.counts.freeableBytes)) } }
-                        NavigationLink(value: Page.storage) { Row(go: .store, "Storage") }
-                    }
-                    NavigationLink(value: Page.photos) { Row(go: .photo, "Photos", "Order, sizes, app lock") }.accessibilityIdentifier("settings.photos")
+                    needs(.backup, .up, "Backup", m.backup.line)
+                    needs(.free, .free, "Free up space", m.counts.freeable > 0 ? Said.bytes(m.counts.freeableBytes) : nil)
+                    needs(.storage, .store, "Storage")
+                }
+                Rows { WebRow(.people, "People", "people"); WebRow(.down, "Import", "import") }
+                Rows {
+                    NavigationLink(value: Page.photos) { Row(go: .photo, "Photos", more: "Sort by, sections, app lock") }.accessibilityIdentifier("settings.photos")
+                    needs(.notifications, .bell, "Notifications")
+                    NavigationLink(value: Page.appearance) { Row(go: .half, "Appearance", m.settings.look.words) }
                 }
                 Rows {
-                    if m.account != nil { NavigationLink(value: Page.account) { Row(go: .person, "Account") } }
+                    needs(.libraries, .album, "Libraries")
+                    WebRow(.copy, "Rules for copies", "storage/policies"); WebRow(.ai, "AI", "ai"); WebRow(.box, "Apps", "apps")
+                    needs(.plan, .card, "Plan")
+                    needs(.workspace, .gear, "Workspace")
+                }
+                Rows {
+                    if m.account != nil { NavigationLink(value: Page.account) { Row(go: .person, "Account") }; WebRow(.safe, "Security activity", "/account/security") }
                     NavigationLink(value: Page.about) { Row(go: .info, "About") }
                 }
             }
@@ -52,8 +67,13 @@ struct SettingsPage: View {
                 case .backup: BackupPage { way.append(.addStorage) }
                 case .free: FreePage()
                 case .storage: StoragePage { way.append(.addStorage) }
-                case .addStorage: R2Page { way.removeAll { $0 == .addStorage }; if !way.contains(.backup) { way.append(.backup) } }
+                case .addStorage: if Servers.trial { Paper("Storage") { TrialNote() } } else { R2Page { way.removeAll { $0 == .addStorage }; if !way.contains(.backup) { way.append(.backup) } } }
                 case .photos: PhotosSettings()
+                case .notifications: NotificationsPage()
+                case .appearance: AppearancePage()
+                case .libraries: LibrariesPage()
+                case .plan: PlanPage()
+                case .workspace: WorkspacePage()
                 case .account: AccountPage { way = [] }
                 case .signIn: SignInPage { way = m.account?.hasStorage == true || Servers.trial ? [] : [.addStorage] }
                 case .about: AboutPage()
@@ -61,6 +81,9 @@ struct SettingsPage: View {
             }
         }
         .tint(.petrol)
+    }
+    private func needs(_ to: Page, _ icon: Sign, _ title: String, _ said: String? = nil) -> some View {
+        NavigationLink(value: m.account == nil ? Page.signIn : to) { m.account == nil ? Row(go: icon, title, more: "Sign in first") : Row(go: icon, title, said) }
     }
 }
 
@@ -88,7 +111,6 @@ struct PhotosSettings: View {
                 SwitchRow(icon: .calendar, title: "Sections by date", more: "Names of days between photos", on: $s.sections).accessibilityIdentifier("set.sections")
                 SwitchRow(icon: .heart, title: "Favourites larger on the wall", on: $s.bigFavourites)
                 SwitchRow(icon: .video, title: "Videos play by themselves", more: "Without sound", on: $s.playVideos)
-                SwitchRow(icon: .phone, title: "Haptics", more: "Follows the phone", on: $s.haptics)
             }
             if Unlock.possible { Rows { SwitchRow(icon: .lock, title: "Lock PixelRoll", more: "Face, finger or the phone's code", on: Binding(get: { s.lock }, set: { on in Task { if await Unlock.ask("Changes the lock") { s.lock = on } } })) } }
         }
@@ -102,6 +124,7 @@ struct BackupPage: View {
     var body: some View {
         let b = m.backup, c = m.counts, share = b.share ?? 0
         Paper("Backup") {
+            TrialNote()
             ZStack {
                 Circle().stroke(Color.pressed, lineWidth: 10)
                 Circle().trim(from: 0, to: share).stroke(Color.good, style: StrokeStyle(lineWidth: 10, lineCap: .round)).rotationEffect(.degrees(-90)).animation(Animation(.pages), value: share)
@@ -109,7 +132,7 @@ struct BackupPage: View {
             }
             .frame(width: 168, height: 168).frame(maxWidth: .infinity).padding(.bottom, 22).accessibilityElement(children: .combine)
             Rows {
-                SwitchRow(icon: .up, title: "Back up this phone", more: Phone.access == .some ? "Only the photos you chose" : nil, on: Binding(get: { s.backup }, set: { b.turn($0) })).accessibilityIdentifier("backup.on")
+                SwitchRow(icon: .up, title: "Back up this phone", more: Phone.access == .some ? "Only the photos you chose" : nil, on: Binding(get: { s.backup }, set: { b.turn($0) })).disabled(Servers.trial).accessibilityIdentifier("backup.on")
                 Row(icon(b), b.line)
                 if b.state == .sending, b.size > 0 {
                     VStack(alignment: .leading, spacing: 6) {
@@ -121,7 +144,7 @@ struct BackupPage: View {
                 }
                 if c.unsafe > 0 { Row(.wait, "\(c.unsafe.formatted()) being checked") }
             }
-            if m.account?.hasStorage != true { Button("Connect storage", action: storage).buttonStyle(Big()).padding(.bottom, 18) } else if s.backup { Button("Back up now") { b.start(asked: true) }.buttonStyle(Big()).disabled(b.state == .sending || c.onlyHere == 0).padding(.bottom, 18) }
+            if Servers.trial {} else if m.account?.hasStorage != true { Button("Connect storage", action: storage).buttonStyle(Big()).padding(.bottom, 18) } else if s.backup { Button("Back up now") { b.start(asked: true) }.buttonStyle(Big()).disabled(b.state == .sending || c.onlyHere == 0).padding(.bottom, 18) }
             Rows { SwitchRow(icon: .phone, title: "Only on Wi-Fi", on: $s.wifiOnly); SwitchRow(icon: .video, title: "Long videos while charging", on: $s.largeCharging) }
             Text("The phone decides when it sends photos while the app is closed.").mona(14).foregroundStyle(Color.soft)
         }
@@ -137,12 +160,13 @@ struct FreePage: View {
     var body: some View {
         let c = m.counts
         Paper("Free up space") {
+            TrialNote()
             VStack(alignment: .leading, spacing: 8) {
                 Text(Said.bytes(done ?? c.freeableBytes)).mona(44, 760, 118, most: 60).contentTransition(.numericText())
                 Text(done != nil ? "are free again when Recently deleted is emptied. Full size comes from your storage." : "\(Said.photos(c.freeable)) and videos are safe in your storage and also on this phone. A smaller copy of each stays here.").mona(16).foregroundStyle(Color.soft)
             }
             .padding(.bottom, 24)
-            if done == nil { Button(busy ? "Making the smaller copies" : "Free up space") { Task { await free() } }.buttonStyle(Big()).disabled(busy || c.freeable == 0).accessibilityIdentifier("free.go") }
+            if done == nil, !Servers.trial { Button(busy ? "Making the smaller copies" : "Free up space") { Task { await free() } }.buttonStyle(Big()).disabled(busy || c.freeable == 0).accessibilityIdentifier("free.go") }
         }
     }
     private func free() async {
@@ -170,12 +194,13 @@ struct StoragePage: View {
     private let m = Model.shared
     var body: some View {
         Paper("Storage") {
+            TrialNote()
             if let all {
                 if all.isEmpty { Text("Where should your photos go?").mona(17).foregroundStyle(Color.soft).padding(.bottom, 16) } else {
                     let s = Standing.of(health, all, photos: m.counts.photos, onlyHere: m.counts.onlyHere)
                     Rows { Row(s.tone == .good ? .check : .info, Self.words(s), tint: s.tone == .good ? .good : s.tone == .bad ? .bad : .petrol); ForEach(all) { c in Row(.store, c.label, said(c)) } }
                 }
-                Rows { Button(action: add) { Row(go: .plus, "Add storage") } }
+                if !Servers.trial { Rows { Button(action: add) { Row(go: .plus, "Add storage") } } }
             } else if let wrong { Nothing(icon: .store, line: wrong, button: "Try again") { Task { await read() } } } else { ProgressView().frame(maxWidth: .infinity).padding(40) }
         }
         .task { await read() }
@@ -203,9 +228,12 @@ struct AccountPage: View {
     let left: () -> Void
     @State private var phones = [Device]()
     @State private var asking = false
+    @State private var naming = false
+    @State private var name = ""
     private let m = Model.shared
     var body: some View {
         Paper("Account") {
+            Rows { Button { name = m.account?.name ?? ""; naming = true } label: { Row(go: .edit, "Name", m.account?.name) }.accessibilityIdentifier("account.name") }
             if !phones.isEmpty {
                 Heading("Signed-in phones")
                 Rows { ForEach(phones) { p in Row(icon: .phone, title: p.name, more: p.current == true ? "This phone" : Iso.date(p.lastUsedAt).map { "Last used \($0.formatted(.relative(presentation: .named)))" }) { if p.current != true { Button { end(p) } label: { Text("Sign out").mona(15, 660).foregroundStyle(Color.bad).frame(minHeight: 44) } } } } }
@@ -216,6 +244,7 @@ struct AccountPage: View {
             }
         }
         .task { phones = (try? await m.api?.devices()) ?? [] }
+        .alert("Your name", isPresented: $naming) { TextField("Name", text: $name); Button("Cancel", role: .cancel) {}; Button("Done") { let n = name.trimmingCharacters(in: .whitespaces); if !n.isEmpty { Task { do { try await m.rename(n) } catch { m.say(Model.words(error)) } } } } }
         .confirmationDialog("Sign out? The backup of this phone stops.", isPresented: $asking, titleVisibility: .visible) { Button("Sign out", role: .destructive) { Task { await m.signOut(); left() } } }
     }
     private func end(_ p: Device) { Task { do { try await m.api?.endDevice(p.id); phones.removeAll { $0.id == p.id }; m.say("\(p.name) is signed out") } catch { m.say(Model.words(error)) } } }
@@ -224,7 +253,7 @@ struct AccountPage: View {
 struct AboutPage: View {
     var body: some View {
         Paper("About") {
-            Rows { Row(.photo, "PixelRoll", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) }
+            Rows { Row(.photo, "PixelRoll", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String); if Servers.trial { Row(.alert, "Test version", TrialNote.words) } }
             Text("PixelRoll's code is under the AGPL-3.0. Names of places come from GeoNames, CC BY 4.0, changed. The typeface is Mona Sans, SIL Open Font License 1.1.").mona(15).foregroundStyle(Color.soft)
         }
     }
@@ -282,7 +311,7 @@ struct SignInPage: View {
             guard let org = orgs.first(where: { $0.slug == s.user.lastOrgSlug }) ?? orgs.first else { wrong = "Finish setting up on the web, then sign in here."; return }
             let libraries = try await new.setup(org.id).libraries.filter { !$0.encrypted }
             let storage = try await new.connections(org.id).contains { $0.state != "removed" }
-            m.signedIn(Account(server: api.base, user: s.user.id, email: s.user.email, name: s.user.displayName, org: org.id, library: (libraries.first { $0.role == "owner" } ?? libraries.first { $0.role != "viewer" })?.id, hasStorage: storage), Held(s))
+            m.signedIn(Account(server: api.base, user: s.user.id, email: s.user.email, name: s.user.displayName, org: org.id, library: (libraries.first { $0.role == "owner" } ?? libraries.first { $0.role != "viewer" })?.id, hasStorage: storage, slug: org.slug), Held(s))
             Haptic.done.play()
             done()
         }

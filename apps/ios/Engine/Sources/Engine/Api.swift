@@ -119,6 +119,24 @@ public final class Api: Sendable {
     }
     public func organizations() async throws -> [Org] { (try await get("/v1/organizations") as Orgs).organizations }
 
+    // What can be set
+
+    public func rename(_ name: String) async throws -> User { (try await send("PATCH", "/v1/auth/profile", ["displayName": name]) as Profile).user }
+    public func letters(_ org: String) async throws -> Letters {
+        let all = try await get("/v1/notifications/preferences?orgId=\(Api.enc(org))&channel=email") as AllLetters
+        let c = all.preferences.first { $0.channel == "email" }?.categories ?? [:]
+        func on(_ what: String) -> Bool { (c[what] ?? nil) != false }
+        var l = Letters()
+        l.security = on("security"); l.invitation = on("invitation"); l.billing = on("billing"); l.product = on("product"); l.support = on("support")
+        return l
+    }
+    /** All of them at once, as the server keeps them. */
+    public func letters(_ org: String, _ to: Letters) async throws {
+        let who = (try await get("/v1/auth/profile") as Profile).user.id
+        _ = try await raw("PUT", "/v1/notifications/preferences", json(["orgId": org, "subjectKind": "user", "subjectId": who, "channel": "email", "categories": ["security": to.security, "invitation": to.invitation, "billing": to.billing, "product": to.product, "support": to.support]]))
+    }
+    public func plan(_ org: String) async throws -> Plan { (try await get("\(at(org))/billing/summary") as Billing).plan ?? Plan() }
+
     // Libraries and storage
 
     /** Makes the photo service's own record of the workspace, or finds it. */

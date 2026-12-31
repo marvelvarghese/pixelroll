@@ -16,12 +16,19 @@ struct Renewed: Decodable { let token: String; let renewalToken: String; let dev
 public struct Device: Decodable, Identifiable, Sendable { public let id: String; public let name: String; public let lastUsedAt: String; public var current: Bool? }
 public struct Org: Decodable, Sendable { public let id: String; public let name: String; public let slug: String }
 struct Orgs: Decodable { let organizations: [Org] }
+struct Profile: Decodable { let user: User }
+/** Which mails PixelRoll sends to somebody. What was never chosen is on. */
+public struct Letters: Codable, Equatable, Sendable { public var security = true, invitation = true, billing = true, product = true, support = true; public init() {} }
+struct LettersOf: Decodable { let channel: String; let categories: [String: Bool?] }
+struct AllLetters: Decodable { let preferences: [LettersOf] }
+public struct Plan: Decodable, Sendable { public var name: String? }
+struct Billing: Decodable { var plan: Plan? }
 struct Nothing: Decodable { init(from: Decoder) {} }
 
 /** Something that is there or not, whatever it says. */
 struct There: Codable, Hashable { init(from: Decoder) {}; func encode(to e: Encoder) throws { var c = e.singleValueContainer(); try c.encode(true) } }
 
-public struct Library: Decodable, Sendable {
+public struct Library: Decodable, Identifiable, Sendable {
     public let id: String
     public let name: String
     public let role: String
