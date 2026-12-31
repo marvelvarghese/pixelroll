@@ -26,6 +26,9 @@ No Android app can hide a photo from the others: it can only take the file off t
 
 The page opens with Android's own question for the phone's lock, cannot be photographed, and is shut when the app leaves the screen.
 
+## Looking for photos
+All of it is on the phone, and no server is asked. `Known` (data/Known.kt) brings beforehand what there is to find: of the library's photos the place, camera, words and tags with the change feed's photos, 500 at a time; of what only the phone has, the place and camera out of each file, once. Towns are named from the server's own list (`packages/places`, GeoNames), which the build puts into the app; `TownsTest` holds the two to the same answers. `Db.find` looks through it.
+
 ## Rules
 - The session goes to PixelRoll's address only. Requests to a person's storage carry nothing.
 - Safe means proven copies, as many as the library wants (`Safety.kt`). What could not be checked is said as that.

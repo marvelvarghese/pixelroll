@@ -179,6 +179,9 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     }
     /** Which of them there are and this person may see, wherever they are. At most 500. The answer has more, in a shape of its own, which is not Asset's. */
     suspend fun known(org: String, assets: List<String>): Set<String> = send<Viewed>("POST", "${at(org)}/photos/assets:view", ids(assets)).assets.keys
+    /** Where, with what camera, and the words that go with each; at most 500. One that is not in the answer is not this person's to see, or gone. */
+    suspend fun about(org: String, assets: List<String>): Map<String, About> =
+        send<Viewed>("POST", "${at(org)}/photos/assets:view", ids(assets)).assets.mapValues { (_, a) -> runCatching { json.decodeFromJsonElement(About.serializer(), a) }.getOrDefault(About()) }
     suspend fun asset(org: String, id: String): Asset = get("${at(org)}/photos/assets/${enc(id)}")
     suspend fun details(org: String, id: String): Details = get<Detailed>("${at(org)}/photos/assets/${enc(id)}").details
     /** Shown as one from now on, by the first of them. One that was in another stack leaves it. Gives them as they are now. */
@@ -187,9 +190,6 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     suspend fun lead(org: String, stack: String, id: String): List<Asset> = send<Stacked>("PATCH", "${at(org)}/photos/stacks/${enc(stack)}", fields("primaryAssetId" to id)).assets
     /** The stack goes, its photos stay. */
     suspend fun unstack(org: String, stack: String) { raw("DELETE", "${at(org)}/photos/stacks/${enc(stack)}") { } }
-    suspend fun tags(org: String): List<Tag> = get("${at(org)}/photos/tags")
-    /** What there is to look for: `field` is model, city and others; the most frequent first. */
-    suspend fun suggestions(org: String, field: String): List<Suggestion> = get("${at(org)}/photos/search/suggestions?field=${enc(field)}")
     /** The countries there are photos of; or, of one, its towns. */
     suspend fun places(org: String, country: String? = null): List<Place> = get("${at(org)}/photos/places" + (country?.let { "?country=${enc(it)}" } ?: ""))
     /** Each country and after it its towns, for one to be picked. Few people have been to more than this. */

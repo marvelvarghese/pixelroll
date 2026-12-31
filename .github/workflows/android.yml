@@ -18,6 +18,7 @@ on:
       - "apps/photos-worker/src/upload*.ts"
       - "apps/identity-worker/src/handlers/devices.ts"
       - "packages/contracts/src/photos.ts"
+      - "packages/places/src/data.ts"
       - "tests/photos-worker/src/live/**"
       - ".github/workflows/android.yml"
   # Only for what Gradle downloads (job `downloads`): GitHub keeps a pull request's

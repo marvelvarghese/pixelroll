@@ -91,6 +91,10 @@ class FakeLibrary : AutoCloseable {
     /** The files that came, by checksum, as often as they came. */
     val came: MutableList<String> = Collections.synchronizedList(mutableListOf())
     var reset = false
+    /** What it says of a photo besides, as in `"place":{…}`; how many it was asked about; and what is in its albums, by "alb_" and their name. */
+    val about = HashMap<String, String>()
+    var viewed = 0
+    val albums = linkedMapOf<String, List<String>>()
     /** Photos of which it says what no app can read. */
     val odd = mutableSetOf<String>()
     /** What the feed says next, once. */
@@ -132,7 +136,9 @@ class FakeLibrary : AutoCloseable {
                     path.endsWith("assets:prove") -> if (refused()) MockResponse(429, okhttp3.Headers.headersOf("Retry-After", "2"), """{"error":{"code":"rate_limited","message":"slower"}}""")
                     else if (proveCode != 200) MockResponse(proveCode, body = """{"error":{"code":"internal_error","message":"no"}}""")
                     else Regex("ast_\\w+").findAll(request.body!!.utf8()).toList().let { ids -> asked += ids.size; ok("""{"proofs":[${ids.mapNotNull { photos[it.value]?.let(proof) }.joinToString(",")}]}""") }
-                    path.endsWith("assets:view") -> Regex("ast_\\w+").findAll(request.body!!.utf8()).mapNotNull { photos[it.value] }.toList().let { all -> ok("""{"assets":{${all.joinToString(",") { "\"${it.id}\":{\"id\":\"${it.id}\",\"takenAt\":1}" }}}}""") }
+                    path.endsWith("assets:view") -> Regex("ast_\\w+").findAll(request.body!!.utf8()).mapNotNull { photos[it.value] }.toList().let { all -> viewed += all.size; ok("""{"assets":{${all.joinToString(",") { "\"${it.id}\":{\"id\":\"${it.id}\",\"takenAt\":1${about[it.id]?.let { a -> ",$a" }.orEmpty()}}" }}}}""") }
+                    path.endsWith("/photos/albums") -> ok("[${albums.keys.joinToString(",") { """{"id":"$it","ownerId":"usr_1","name":"${it.drop(4)}","role":"owner","assetCount":${albums[it]!!.size}}""" }}]")
+                    "/photos/albums/" in path && path.endsWith("/assets") -> ok("[" + albums[path.substringBeforeLast('/').substringAfterLast('/')]!!.mapNotNull { photos[it] }.joinToString(",", transform = ::json) + "]")
                     path.endsWith("assets:update") -> request.body!!.utf8().let { b ->
                         val (no, yes) = Regex("ast_\\w+").findAll(b).map { it.value }.partition { it in theirs }
                         val to = Regex("\"visibility\":\"(\\w+)\"").find(b)?.groupValues?.get(1)

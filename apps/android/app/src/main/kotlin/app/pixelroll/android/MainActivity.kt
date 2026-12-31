@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Changes
+import app.pixelroll.android.data.Known
 import app.pixelroll.android.data.Sync
 import app.pixelroll.android.ui.AsksAndroid
 import app.pixelroll.android.ui.Home
@@ -102,7 +103,7 @@ class MainActivity : ComponentActivity(), AsksAndroid {
         lifecycleScope.launch(Dispatchers.IO) {
             Backup.look(app)
             app.db.tell()
-            val org = app.prefs.org ?: return@launch
+            val org = app.prefs.org ?: return@launch Known.run(app)
             Backup.plan(app)
             Backup.soon(app)
             Changes.all(app)
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity(), AsksAndroid {
             } catch (e: Exception) {
                 if (e is ApiError && e.signedOut && app.prefs.session != null) app.prefs.trouble = "signin"
             }
+            Known.run(app)
         }
     }
 }

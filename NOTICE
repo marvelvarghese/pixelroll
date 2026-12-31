@@ -67,7 +67,7 @@ other: a ported file without its header, or a header not listed here, fails.
 Data from others
 ================
 
-  packages/places/src/data.ts
+  packages/places/src/data.ts, and places.bin in the Android app, which is made from it
     Names and places of towns from GeoNames (https://www.geonames.org),
     licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
     Changed: towns under 5,000 people and parts of towns are left out, and

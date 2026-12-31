@@ -240,6 +240,7 @@ fun SettingsPage(app: App, back: () -> Unit, open: (String) -> Unit) {
         }
         Pack {
             Line(stringResource(R.string.source), stringResource(R.string.licence), Icons.Picture, onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, BuildConfig.SOURCE_URL.toUri())) })
+            Line(stringResource(R.string.place_names), stringResource(R.string.place_names_by), Icons.Picture)
             if (signedIn) Line(stringResource(R.string.sign_out), stringResource(R.string.sign_out_more), Icons.Person, end = { }, onClick = {
                 // Not this page's: it is gone before the work is done.
                 app.scope.launch { signOut(app) }

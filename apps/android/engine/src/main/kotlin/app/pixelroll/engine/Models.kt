@@ -10,6 +10,8 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 
 // The shapes of packages/contracts (auth.ts, photos.ts, membership.ts) that the
@@ -41,6 +43,13 @@ data class LoginStarted(val challengeId: String, val delivery: Delivery? = null)
 @Serializable data class Stack(val id: String, val primaryAssetId: String, val count: Int)
 @Serializable internal data class Stacked(@Serializable(with = Readable::class) val assets: List<Asset>)
 @Serializable data class Tag(val id: String, val name: String)
+
+/** What one can look for besides its name and its time. */
+@Serializable
+data class About(val place: Where? = null, val exif: JsonObject? = null, val tags: List<Tag> = emptyList()) {
+    @Serializable data class Where(val city: String? = null, val state: String? = null, val country: String)
+    fun said(what: String): String? = (exif?.get(what) as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null }
+}
 
 /** What is known of one photo besides what a list says. */
 @Serializable
@@ -210,7 +219,7 @@ internal object Readable : KSerializer<List<Asset>> {
 }
 
 @Serializable data class AssetList(@Serializable(with = Readable::class) val data: List<Asset>, val meta: Meta = Meta()) { @Serializable data class Meta(val cursor: String? = null) }
-@Serializable data class Change(val kind: String, val id: String? = null, val op: String? = null, val asset: JsonElement? = null) {
+@Serializable data class Change(val kind: String, val id: String? = null, val op: String? = null, val asset: JsonElement? = null, val albumId: String? = null, val assetId: String? = null) {
     val readable: Asset? get() = asset?.let(::readable)
 }
 @Serializable data class Changes(val changes: List<Change>, val cursor: String, val more: Boolean = false, val reset: Boolean = false)

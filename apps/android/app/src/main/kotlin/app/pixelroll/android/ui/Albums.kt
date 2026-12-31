@@ -70,8 +70,6 @@ import kotlinx.serialization.json.JsonPrimitive
 /** Photos that come from the server and not from the copy on the phone. Kept while the app is open, so that the viewer goes through the same ones. */
 class Listed {
     var assets by mutableStateOf<List<Asset>?>(null)
-    /** What was asked for, where that can change. */
-    var of = ""
     /** Every page of it was read. */
     var whole by mutableStateOf(false)
     var wrong by mutableStateOf<Int?>(null)
