@@ -47,11 +47,13 @@ class Flow: XCTestCase {
     /** How many photos side by side. */
     func across() -> Int { Set(tiles().map { Int($0.minX.rounded()) }).count }
     /** Where the photos are, all in one look: asked one by one, six hundred take minutes. */
-    func tiles() -> [CGRect] {
-        var out = [CGRect]()
-        func walk(_ e: XCUIElementSnapshot) { if e.identifier == "photo" { out.append(e.frame) }; for c in e.children { walk(c) } }
+    func tiles() -> [CGRect] { named().map(\.1) }
+    /** The same with what each is called, in the order they are seen in. */
+    func named() -> [(String, CGRect)] {
+        var out = [(String, CGRect)]()
+        func walk(_ e: XCUIElementSnapshot) { if e.identifier == "photo" { out.append((e.label, e.frame)) }; for c in e.children { walk(c) } }
         if let s = try? app.snapshot() { walk(s) }
-        return out
+        return out.sorted { ($0.1.minY.rounded(), $0.1.minX) < ($1.1.minY.rounded(), $1.1.minX) }
     }
     var photo: XCUIElement { photos.firstMatch }
     var photos: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "photo") }
@@ -86,7 +88,7 @@ class Flow: XCTestCase {
         try? places().write(toFile: "\(dir)/\(name).txt", atomically: true, encoding: .utf8)
     }
     /** Where everything is, in words: photos by their columns, the rest one by one. */
-    private func places() -> String {
+    func places() -> String {
         guard let s = try? app.snapshot() else { return "no app" }
         var tiles = [CGRect](), out = [String]()
         func say(_ f: CGRect) -> String { "\(Int(f.minX.rounded())),\(Int(f.minY.rounded())) \(Int(f.width.rounded()))x\(Int(f.height.rounded()))" }
@@ -329,14 +331,14 @@ final class Photos: Flow {
         }
         app.buttons["view"].tap(); calm(0.4); app.buttons["Larger"].tap(); calm(1.2)
         app.buttons["tab.photos"].tap(); calm(1.5)
-        let newest = app.buttons["date"].value as? String
+        let newest = named().last?.0
         app.buttons["date"].tap(); calm(1)
         app.buttons["Top"].tap(); calm(1)
         middle(0.9, 0.35).tap(); calm(1)
         shot("newest-at-the-top")
-        XCTAssertEqual(app.buttons["date"].value as? String, newest, "it leads to the newest")
+        XCTAssertEqual(named().first?.0, newest, "it leads to the newest")
         let top = tiles().map(\.minY).min() ?? 0
-        XCTAssertGreaterThanOrEqual(top, app.buttons["date"].frame.maxY - 1, "the newest is the first")
+        XCTAssertGreaterThanOrEqual(top, app.buttons["date"].frame.maxY - 1, "the newest is the first: \(tiles().prefix(4)) \(app.buttons["date"].frame)")
         app.terminate()
         app.launchArguments = []
         app.launch()
@@ -699,8 +701,6 @@ final class Many: Flow {
         XCTAssertFalse(app.buttons["Smaller"].isEnabled, "there is nothing smaller")
         middle(0.5, 0.75).tap(); calm(0.6)
         XCTAssertGreaterThanOrEqual(tiles().map(\.maxY).max() ?? 0, app.frame.maxY - 1, "they go on to the edge")
-        app.swipeDown(velocity: .fast); calm(2)
-        shot("further-up")
         // From edge to edge and from the top to the bottom, and nothing between them.
         let all = tiles(), rows = Dictionary(grouping: all) { Int($0.minY.rounded()) }.filter { $0.key > 0 && $0.key < 840 }
         XCTAssertGreaterThan(rows.count, 28)
@@ -710,6 +710,9 @@ final class Many: Flow {
             XCTAssertEqual(r[0].minX, 0, accuracy: 0.4)
             for (a, b) in zip(r, r.dropFirst()) { XCTAssertEqual(a.maxX, b.minX, accuracy: 0.4) }
         }
+        app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); calm(2)
+        shot("further-up")
+        XCTAssertGreaterThanOrEqual(tiles().map(\.minY).min() ?? 0, app.buttons["date"].frame.maxY - 1, "the first is clear of the buttons at this size too")
         middle(0.5, 0.4).tap(); wait(app.buttons["viewer.back"]); calm(0.8)
         shot("photo")
         app.buttons["viewer.back"].tap(); calm(1)
