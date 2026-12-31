@@ -129,6 +129,10 @@
     <string name="edit_saving">Saving</string>
     <string name="edit_saved">Saved. Undo all in Edit brings the original back.</string>
     <string name="edit_saved_smaller">Saved, a little smaller: this phone has too little free memory for all of it.</string>
+    <string name="copy_edit">Copy edits</string>
+    <string name="paste_edit">Paste edits</string>
+    <string name="paste_edit_crop">Paste edits and crop</string>
+    <string name="edit_copied">Edits copied. Pick other photos and paste them.</string>
     <string name="edit_undone">The original is back.</string>
     <string name="add_place">Add a place</string>
     <string name="add_description">Add a description</string>
@@ -449,6 +453,14 @@
     <plurals name="did_add">
         <item quantity="one">%1$d added.</item>
         <item quantity="other">%1$d added.</item>
+    </plurals>
+    <plurals name="did_edit">
+        <item quantity="one">%1$d edited.</item>
+        <item quantity="other">%1$d edited.</item>
+    </plurals>
+    <plurals name="not_edited">
+        <item quantity="one">%1$d could not be edited.</item>
+        <item quantity="other">%1$d could not be edited.</item>
     </plurals>
     <plurals name="did_favourite">
         <item quantity="one">%1$d added to favourites.</item>

@@ -104,6 +104,7 @@ private fun BoxScope.Around(shell: Shell, edge: Edges) {
     val changed by app.db.changes.collectAsStateWithLifecycle()
     val stack by produceState(emptyList<Asset>(), t.assetId, changed) { value = withContext(Dispatchers.IO) { t.assetId?.takeIf { from != "trash" }?.let(app.db::stack).orEmpty() } }
     val here by produceState(t.assetId == null, t, changed) { value = withContext(Dispatchers.IO) { t.assetId == null || t.localId != 0L || app.db.localOf(t.assetId) != null } }
+    val edited by produceState(false, t, changed) { value = !t.video && withContext(Dispatchers.IO) { Edits.of(app, t) != null } }
     var liked by remember(s) { mutableStateOf(s.fav) }
     val acts = actsOf(from, mayAdd = false)
     val acting = rememberActing(app, listed, null) { }
@@ -121,7 +122,7 @@ private fun BoxScope.Around(shell: Shell, edge: Edges) {
         // In the share drawer already, where Android lets them be and there is a file to open it with.
         val links = (!OWN_ROWS || !here) && from != "trash" && from != "out" && from != "locked" && mayLink(app, listOf(t))
         val rest = acts.filter { it == Act.ALBUM || it == Act.ARCHIVE || it == Act.UNARCHIVE || it == Act.SEND || it == Act.UNLOCK } + listOfNotNull(
-            Act.LINK.takeIf { links }, Act.SHARED.takeIf { links }, Act.ARCHIVE.takeIf { from == "wall" || from == "search" }, Act.LOCK.takeIf { from != "locked" && from != "trash" && from != "out" }, Act.LEAD.takeIf { stack.isNotEmpty() && stack[0].id != t.assetId }, Act.UNSTACK.takeIf { stack.isNotEmpty() },
+            Act.LINK.takeIf { links }, Act.SHARED.takeIf { links }, Act.ARCHIVE.takeIf { from == "wall" || from == "search" }, Act.LOCK.takeIf { from != "locked" && from != "trash" && from != "out" }, Act.LEAD.takeIf { stack.isNotEmpty() && stack[0].id != t.assetId }, Act.UNSTACK.takeIf { stack.isNotEmpty() }, Act.COPY_EDIT.takeIf { edited },
         )
         val words = rest.map { stringResource(if (it == Act.ALBUM) R.string.add_to_album else it.words) }
         if (rest.isEmpty()) Box(Modifier.size(48.dp)) else Box(Modifier.spot(more)) { Round(Marks.More, stringResource(R.string.more)) { shell.menu = Opened(more.at, rest.mapIndexed { i, a -> Choice(words[i], a.icon) { act(a) } }) } }

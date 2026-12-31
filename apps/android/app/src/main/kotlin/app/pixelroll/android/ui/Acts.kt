@@ -66,6 +66,9 @@ enum class Act(val icon: ImageVector, val words: Int) {
     SHARED(Marks.People, R.string.to_shared_album),
     LOCK(Marks.Lock, R.string.lock_it),
     UNLOCK(Marks.Lock, R.string.unlock_it),
+    COPY_EDIT(Marks.Copy, R.string.copy_edit),
+    PASTE_EDIT(Marks.Looks, R.string.paste_edit),
+    PASTE_CROP(Marks.Crop, R.string.paste_edit_crop),
 }
 val WALL_ACTS = listOf(Act.SHARE, Act.ALBUM, Act.FAVOURITE, Act.TRASH)
 /** What needs no network. */
@@ -94,6 +97,8 @@ class Acting(private val app: App, private val list: Listed?, private val album:
             act == Act.UNLOCK -> lock(tiles, on = false)
             act == Act.LINK || act == Act.SHARED -> { app.wanted.value = Wanted(act == Act.LINK, tiles.mapNotNull { it.assetId }); done() }
             act == Act.SEND -> sendAgain(tiles)
+            act == Act.COPY_EDIT -> app.scope.launch { app.copied.value = withContext(Dispatchers.IO) { Edits.of(app, tiles[0]) }; app.say(Say(app.getString(R.string.edit_copied))) }
+            act == Act.PASTE_EDIT || act == Act.PASTE_CROP -> paste(tiles.filter { !it.video }, act == Act.PASTE_CROP)
             act in HERE -> here(act, tiles)
             act == Act.TRASH -> trash(tiles)
             onlyHere == tiles.size -> app.say(Say(count(R.plurals.only_here, onlyHere)))
@@ -270,6 +275,24 @@ class Acting(private val app: App, private val list: Listed?, private val album:
         else if (act == Act.UNSTACK) { app.api.unstack(org, stack.id); apart(all.map { it.id }) }
         else app.api.lead(org, stack.id, id).let { now -> withContext(Dispatchers.IO) { app.db.keep(now); app.db.tell() } }
         Triple(Did(listOf(id), 0), if (act == Act.LEAD) R.plurals.did_lead else R.plurals.did_unstack, null)
+    }
+
+    /** The copied edit onto each of them, one after the other; the way back takes it off all of them. */
+    private fun paste(tiles: List<Tile>, crop: Boolean) {
+        val edit = app.copied.value ?: return
+        if (tiles.isEmpty()) return
+        busy = true
+        app.say(Say(app.getString(R.string.edit_saving)))
+        app.scope.launch {
+            val did = tiles.mapNotNull { t -> withContext(Dispatchers.IO) { Edits.paste(app, t, edit, crop) } }
+            busy = false
+            Changes.soon(app)
+            val not = tiles.size - did.size
+            app.say(Say(listOfNotNull(count(R.plurals.did_edit, did.size).takeIf { did.isNotEmpty() }, count(R.plurals.not_edited, not).takeIf { not > 0 }).joinToString(" "), if (did.isEmpty()) null else ({
+                app.scope.launch { withContext(Dispatchers.IO) { for ((first, was) in did) Edits.put(app, first, was) }; Changes.soon(app) }
+            })))
+            done()
+        }
     }
 
     /** On purpose, and only so, does what was deleted go into the library again. */

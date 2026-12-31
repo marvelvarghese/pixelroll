@@ -160,6 +160,24 @@ class EditsTest {
         // Somebody deletes it: with it goes the original, and nothing comes up in its place.
         assertEquals(setOf(again.key, "ast_1"), app.db.withFirst(listOf(again)).map { it.key }.toSet())
     }
+    @Test fun `an edit that is copied goes onto others, the part that stays only when that is asked for, and comes off all of them`() {
+        for (id in 1L..3L) media.put(Shot(id, bytes = jpeg(picture(80, 60))))
+        Backup.look(app)
+        fun tile(id: Long) = app.db.wall().single { it.localId == id }
+        val copied = PhotoEdit(adjust = mapOf("contrast" to 30.0), look = PhotoEdit.Look("petrol", 50.0), crop = PhotoEdit.Crop(quarters = 1))
+        val own = done(tile(2), PhotoEdit(adjust = mapOf("tint" to 9.0), crop = PhotoEdit.Crop(mirror = true)))
+        val before = own.key
+        val (first, was) = Edits.paste(app, own, copied, crop = false)!!
+        assertEquals("l2", first.key)
+        val now = app.db.wall().single { it.key !in setOf("l1", "l3") }
+        assertEquals(copied.copy(crop = PhotoEdit.Crop(mirror = true)), Edits.of(app, now))
+        assertTrue(now.key != before)
+        Edits.paste(app, tile(3), copied, crop = true)!!
+        assertEquals(3, wall().size)
+        assertEquals(setOf(copied), app.db.wall().mapNotNull { Edits.of(app, it) }.filter { it.crop?.quarters == 1 }.toSet())
+        assertTrue(Edits.put(app, first, was))
+        assertEquals("as it was before", PhotoEdit(adjust = mapOf("tint" to 9.0), crop = PhotoEdit.Crop(mirror = true)), Edits.of(app, app.db.wall().single { it.key !in setOf("l1") && Edits.of(app, it)?.crop?.mirror == true }))
+    }
     @Test fun `a file that has its number later is not taken for it`() {
         media.put(Shot(1, bytes = jpeg(picture(80, 60))))
         Backup.look(app)

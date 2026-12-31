@@ -14,6 +14,7 @@ import app.pixelroll.android.ui.Say
 import app.pixelroll.android.ui.Step
 import app.pixelroll.android.ui.Wanted
 import app.pixelroll.engine.Api
+import app.pixelroll.engine.PhotoEdit
 import app.pixelroll.engine.Session
 import app.pixelroll.engine.httpClient
 import coil3.ImageLoader
@@ -42,6 +43,8 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
     /** Lists of photos that only the server has, by the page they are on (Albums.kt). */
     val lists = HashMap<String, Listed>()
     val said = MutableStateFlow<Say?>(null)
+    /** What was done to a photo, to be done to others, until the app ends. */
+    val copied = MutableStateFlow<PhotoEdit?>(null)
     fun say(s: Say) { said.value = s }
 
     /** Locked is open: only while its page is there and the app is on the screen. */

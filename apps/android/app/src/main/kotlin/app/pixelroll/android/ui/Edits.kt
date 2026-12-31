@@ -136,6 +136,21 @@ object Edits {
             old?.let { clear(app, it) }
         }
     }
+    /** What was done to it, or nothing. */
+    fun of(app: App, t: Tile): PhotoEdit? = app.db.editOf(t)?.let { e -> PhotoEdit.read(json.parseToJsonElement(e.edit), (app.db.first(e) ?: t).let { PhotoEdit.Size(it.ratio * 1000.0, 1000.0) }) }?.takeUnless { it.none }
+    /** As when it is done by hand, without anybody looking on. */
+    fun put(app: App, first: Tile, e: PhotoEdit): Boolean = try { done(app, first, e).settle(); true } catch (_: IOException) { false } catch (_: OutOfMemoryError) { false }
+    /**
+     * Light, colour and the look of another photo's edit; the part that stays only if that was asked for.
+     * @return the original and what was done to it before, or null when it did not work
+     */
+    fun paste(app: App, t: Tile, e: PhotoEdit, crop: Boolean): Pair<Tile, PhotoEdit>? {
+        val first = app.db.editOf(t)?.let(app.db::first) ?: t
+        val was = of(app, first) ?: PhotoEdit()
+        val now = was.copy(version = e.version, adjust = e.adjust, look = e.look).let { if (crop) it.with(PhotoEdit.fit(PhotoEdit.Size(first.ratio * 1000.0, 1000.0), e.crop ?: PhotoEdit.Crop())) else it }
+        return if (now == was || put(app, first, now)) first to was else null
+    }
+
     /** What was made before goes: this app made it, and can make it again. What the library has of it goes to the trash there. */
     private fun clear(app: App, e: Edited) {
         // One that this app may no longer delete, as after it was installed anew, stays as a photo of its own.
