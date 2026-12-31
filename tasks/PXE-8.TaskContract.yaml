@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXE-8
+  title: "The everyday tools in the browser"
+spec:
+  goal: "A photo can be cropped, turned and brightened on the website."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/sdk/**"
+    - "tests/web-console-next/**"
+    - "NOTICE"
+    - "specs/epics/pixelroll-editing/**"
+    - "tasks/**"
+  doneWhen:
+    - "The tools of PXE-5 that a browser can do well, in the format of PXE-1, with the same names."
+    - "The full photo is worked on, on the person's own computer, and sent to no other service."
+    - "The original can be had back."
+  gates:
+    - "After PXE-2."

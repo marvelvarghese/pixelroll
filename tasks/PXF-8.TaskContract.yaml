@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXF-8
+  title: "Search by what is in a photo, Android"
+spec:
+  goal: "The same on Android."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-on-the-phone/**"
+    - "tasks/**"
+  doneWhen:
+    - "The same model file, preparation, cut-off and test set as PXF-7."
+  gates:
+    - "After PXF-6 says yes, and after PXN-25."

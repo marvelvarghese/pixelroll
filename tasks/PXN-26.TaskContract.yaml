@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-26
+  title: "All settings are there"
+spec:
+  goal: "What can be set on the website can be set, or at least seen, on Android, under the same names as on the iPhone."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "Every row of look.md section 20.2 is there under the same name and in the same order."
+    - "What opens the website says that it does."
+  gates:
+    - "Goes with PXN-15, whose list this completes."

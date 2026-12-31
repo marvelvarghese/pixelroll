@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXE-9
+  title: "Perspective and drawing"
+spec:
+  goal: "Buildings can be set straight, and a photo can be written and drawn on."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-editing/**"
+    - "tasks/**"
+  doneWhen:
+    - "Perspective both ways; pen, text and shapes that can be changed again later."
+  gates:
+    - "Later: after the everyday tools."

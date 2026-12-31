@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-14
+  title: "The wall as on the phones"
+spec:
+  goal: "The timeline in the browser is one wall of photos whose size a person chooses."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/sdk/**"
+    - "tests/web-console-next/**"
+    - "NOTICE"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "Photos can be made larger and smaller, from one across to many, with two fingers, Ctrl and the wheel, the keyboard and a button; the photo under the pointer stays where it is."
+    - "Small photos touch; larger ones have the joint of 4 px. Names of months can be switched off."
+    - "The size is remembered in the browser."
+    - "50,000 photos scroll as smoothly as before, measured the same way."
+  gates: []

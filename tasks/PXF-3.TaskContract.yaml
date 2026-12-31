@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXF-3
+  title: "Trips on the iPhone"
+spec:
+  goal: "After a journey PixelRoll offers an album of it, and makes it only after a yes."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-on-the-phone/**"
+    - "tasks/**"
+  doneWhen:
+    - "A trip is at least one night well away from home with 15 photos or more; home is worked out on the phone and never sent."
+    - "A card in Albums asks; photos can be taken out first; No is remembered."
+    - "Photos without a place between two of the trip are offered as maybe; screenshots are not."
+  gates:
+    - "To be done: tried on a real phone."

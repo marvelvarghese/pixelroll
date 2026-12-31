@@ -10,11 +10,11 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 | Field | Value |
 |-------|-------|
 | Status | In progress on `orun/PXN-mobile-app` |
-| Cluster | **PXN** (PXN0–PXN4) |
+| Cluster | **PXN** (PXN0–PXN5) |
 | Owner(s) | `apps/android` · `apps/identity-worker` and `apps/web-console-next` for accounts |
 | Builds on | Large uploads (PXU), the photos API and its change feed (PXA), copies and their health (PXP), the look The wall (PXD) |
 | Changes | A phone app. On the server: deleting an account, sessions for phones, reporting and blocking for shared things |
-| Decided by the owner, 2026-12-23 | (1) The app is called PixelRoll. (2) An app of our own, not made from Immich's: ideas may be learned, no code. (3) Native: Kotlin and Compose. (4) Android only, for Google Play; iPhone later. (5) The layout and gestures people know from Google Photos, in PixelRoll's own look. (6) In the end all that Google Photos and Immich do, and all of PixelRoll's settings. (7) Google Play's rules shape it from the start |
+| Decided by the owner, 2026-12-23 | (1) The app is called PixelRoll. (2) An app of our own, not made from Immich's: ideas may be learned, no code. (3) Native: Kotlin and Compose. (4) Android only, for Google Play; iPhone later. The iPhone app is now an epic of its own, [`pixelroll-iphone-app`](../pixelroll-iphone-app/) (PXJ). (5) The layout and gestures people know from Google Photos, in PixelRoll's own look. (6) In the end all that Google Photos and Immich do, and all of PixelRoll's settings. (7) Google Play's rules shape it from the start |
 | Gate | Publishing, the signing key, the application id, costs and the licence of the app's code are the owner's |
 | Shipped as | |
 
@@ -27,6 +27,7 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 6. `research.md`: what people complain about in other apps, and what phones do to work in the background
 7. `sign-in-and-accounts.md`: sessions for phones and deleting an account, for review
 8. `IMPLEMENTATION-STATUS.md`: what is built and what was measured
+9. `look.md`: how both phone apps look and move, for PXN5 and PXJ
 
 ## Milestones at a glance
 | Milestone | What it lands | Done when |
@@ -36,3 +37,4 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 | PXN2: the first release | sign-in, the wall, viewing, what is safe, deleting an account | everything in "first" of `features.md` works on real phones |
 | PXN3: together | albums, sharing, people, search, free up space, the rest of Settings | "next" of `features.md` |
 | PXN4: Google Play | the checklist met, the closed test | anyone can install it |
+| PXN5: as easy as the iPhone's | the new look, the card from the left, Sort by, Locked, search without a connection | it was tried on a real phone beside an iPhone |

@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-19
+  title: "Settings in the same words and order as in the apps"
+spec:
+  goal: "A person who knows Settings in the app finds everything on the website, and the other way round."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/sdk/**"
+    - "tests/web-console-next/**"
+    - "NOTICE"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "The names and the order are those of look.md section 20.2, in one list that a test holds."
+    - "Photos has its own page: size, Sort by, names of months."
+    - "Every address of today still works."
+  gates: []

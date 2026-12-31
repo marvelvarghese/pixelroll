@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXF-5
+  title: "Cleanup and trips on the website"
+spec:
+  goal: "What is only in the library can be cleaned up and gathered into trips in the browser."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/sdk/**"
+    - "tests/web-console-next/**"
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "tests/photos-worker/**"
+    - "tests/photos-db/**"
+    - "NOTICE"
+    - "specs/epics/pixelroll-on-the-phone/**"
+    - "tasks/**"
+  doneWhen:
+    - "The server finds exact copies, screenshots and trips from what it knows already; no picture is sent to a model."
+    - "The rules and words are those of the phones, and what goes, goes to the trash."
+  gates:
+    - "After PXF-1 and PXF-3, whose rules it takes."

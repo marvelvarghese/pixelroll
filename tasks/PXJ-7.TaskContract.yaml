@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXJ-7
+  title: "Sort by"
+spec:
+  goal: "A person chooses whether the newest photo is at the bottom or at the top."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-iphone-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "Sort by is in Settings, Photos and on the card, and turns round the wall, Years, Months and where the app opens."
+    - "At first the newest is at the bottom; who had chosen keeps their choice."
+    - "New photos that arrive while the wall is open do not move what is being looked at."
+  gates: []

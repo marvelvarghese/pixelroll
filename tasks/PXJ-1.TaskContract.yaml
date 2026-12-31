@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXJ-1
+  title: "The iPhone app, in a first form"
+spec:
+  goal: "An iPhone app in Swift that is a photos app first, and backs up to the person's own storage."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-iphone-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "The wall, the photo, picking, albums, search, On this day, Tidy up and the editor work without an account and without a connection."
+    - "Sign-in by email code, storage at Cloudflare R2, the backup, freeing up space, shared albums and links work against this repository's own server."
+    - "The engine's tests, the build and the run on a simulator pass."
+  gates:
+    - "To be done: tried on a real phone."

@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXE-11
+  title: "A brush for spots"
+spec:
+  goal: "Dust, spots and wires can be painted away."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-editing/**"
+    - "tasks/**"
+  doneWhen:
+    - "It uses OpenCV, with no trained model, and is in NOTICE."
+  gates:
+    - "Later: after the everyday tools."

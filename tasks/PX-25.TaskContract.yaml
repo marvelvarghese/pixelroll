@@ -1,0 +1,15 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PX-25
+  title: "The specs of the next build"
+spec:
+  goal: "What comes next on both phones, the website and the server is written down as epics and tasks, so that each can be built and checked by itself."
+  affects:
+    - "specs/epics/**"
+    - "tasks/**"
+  doneWhen:
+    - "The epics PXJ, PXE, PXF and PXV have their documents, and PXN, PXD and PXA their new milestones."
+    - "Every task has a contract that says what it may touch and when it is done; what waits for somebody says for whom."
+    - "The design of both phone apps is in the repository."
+  gates: []

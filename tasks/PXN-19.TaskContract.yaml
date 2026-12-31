@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-19
+  title: "The topmost photos can be reached"
+spec:
+  goal: "At the very top of the wall the first photo lies clear of the buttons and can be opened."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "At every size the first row lies wholly below the buttons at the top, however many photos there are."
+    - "A unit test holds it for every size, and the run on an emulator opens the first photo."
+  gates:
+    - "To be done: tried on a real phone."

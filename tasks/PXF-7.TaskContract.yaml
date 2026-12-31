@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXF-7
+  title: "Search by what is in a photo, iPhone"
+spec:
+  goal: "Typing what is in a photo finds it, on the phone and without a connection."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-on-the-phone/**"
+    - "tasks/**"
+  doneWhen:
+    - "The model comes after a yes, on Wi-Fi; until then search is what it is today."
+    - "Photos are read newest first, on the charger, and it can be stopped and deleted with all it made."
+    - "Dates and places in the words are taken as such; names and albums come first; nothing alike shows as nothing found."
+    - "Locked photos are never read."
+  gates:
+    - "After PXF-6 says yes."

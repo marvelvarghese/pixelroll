@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXJ-3
+  title: "All settings are there"
+spec:
+  goal: "What can be set on the website can be set, or at least seen, on the iPhone."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-iphone-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "Every row of look.md section 20.2 is there under the same name and in the same order, signed in or not."
+    - "What needs an account says so and leads to signing in."
+    - "In a test version the pages show, say why nothing can be sent, and no upload, storage key or connection call leaves the phone: a test counts them."
+    - "What opens the website says that it does."
+  gates:
+    - "To be done: tried on a real phone."
