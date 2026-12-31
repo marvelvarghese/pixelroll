@@ -85,9 +85,10 @@ class Away(val trips: List<Trip>, private val shots: Map<String, Shot>) { fun sh
 fun away(app: App): Away? {
     val changed by app.db.changes.collectAsStateWithLifecycle()
     val learned by Known.learned.collectAsStateWithLifecycle()
-    val a by produceState<Away?>(null, changed, learned) {
+    val of = listOf(changed, learned, LocalDate.now())
+    val a by produceState(app.worked["away"]?.takeIf { it.first == of }?.second as? Away, changed, learned) {
         if (value != null) delay(400)
-        value = withContext(Dispatchers.IO) { journeys(app).let { t -> Away(t, if (t.isEmpty()) emptyMap() else shotsOf(app.db.wall()).associateBy { it.key }) } }
+        value = withContext(Dispatchers.IO) { journeys(app).let { t -> Away(t, if (t.isEmpty()) emptyMap() else shotsOf(app.db.wall()).associateBy { it.key }) } }.also { app.worked["away"] = of to it }
     }
     return a
 }

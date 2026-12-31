@@ -51,6 +51,8 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
 
     /** Locked is open: only while its page is there and the app is on the screen. */
     val unlocked = MutableStateFlow(false)
+    /** What a page last worked out, and from what: whoever comes back to it finds it as it was, and nothing moves under a finger. */
+    val worked = java.util.concurrent.ConcurrentHashMap<String, Pair<Any, Any>>()
     /** How far it is with taking locked photos off the phone's gallery (ui/Locked.kt); null when nothing is being taken. */
     internal val taking = MutableStateFlow<Step?>(null)
 

@@ -62,8 +62,9 @@ fun toTidy(all: List<Shot>, done: Set<String>): List<Shot> {
 @Composable
 fun found(app: App): Found? {
     val changed by app.db.changes.collectAsStateWithLifecycle()
-    val f by produceState<Found?>(null, changed) {
-        value = withContext(Dispatchers.IO) { shotsOf(app.db.wall()).let { Found(onThisDay(it, LocalDate.now()), toTidy(it, app.prefs.tidied)) } }
+    val of = listOf(changed, LocalDate.now(), app.prefs.tidied)
+    val f by produceState(app.worked["found"]?.takeIf { it.first == of }?.second as? Found, changed) {
+        value = withContext(Dispatchers.IO) { shotsOf(app.db.wall()).let { Found(onThisDay(it, LocalDate.now()), toTidy(it, app.prefs.tidied)) } }.also { app.worked["found"] = of to it }
     }
     return f
 }

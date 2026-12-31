@@ -735,7 +735,9 @@ try {
           // On the search page the field floats above the bar.
           const field = [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => n).find((n) => (attr(n, "text") || attr(n, "content-desc")) === "Name, place or date");
           const over = Math.min(h * 0.84, field ? Number(/bounds="\[\d+,(\d+)\]/.exec(field)[1]) - h * 0.03 : h);
-          if (p && (p[1] < over || p[1] === stood)) return true;
+          // Twice in the same place: what is above it may still come in and push it down.
+          if (p && p[1] === stood) return true;
+          if (p && p[1] < over) { stood = p[1]; return false; }
           stood = p?.[1] ?? -1;
           // With the keyboard open the field is higher, and a finger has to begin above both.
           const from = Math.round(Math.min(h * 0.7, over - h * 0.02));
