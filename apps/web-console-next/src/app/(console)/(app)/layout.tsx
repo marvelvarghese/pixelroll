@@ -55,8 +55,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           {ready ? <VaultProvider><UploadsProvider>{children}</UploadsProvider></VaultProvider> : <ShellSkeleton />}
         </main>
         {/* Reserves the bottom tab bar's space on mobile, as <main> did. */}
-        <SourceFooter className="w-full max-w-[100rem] px-4 pb-[calc(env(safe-area-inset-bottom)+5rem)] md:pl-3 md:pr-8 md:pb-6" />
-        {ready && <BottomTabs />}
+        <SourceFooter className="w-full max-w-[100rem] px-4 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] md:pl-3 md:pr-8 md:pb-6" />
+        {ready && (
+          <React.Suspense>
+            <BottomTabs />
+          </React.Suspense>
+        )}
       </div>
       {ready && <LastOrgRecorder />}
       {ready && <OnboardingGate />}
