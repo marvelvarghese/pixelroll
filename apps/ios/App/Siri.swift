@@ -54,9 +54,9 @@ import UniformTypeIdentifiers
 
     // Answers
 
-    static func found(_ a: Asked) -> [Photo] { on ? Model.shared.store.asked(a) : [] }
+    static func found(_ a: Wanted) -> [Photo] { on ? Model.shared.store.asked(a) : [] }
     /** - Parameter where_: "from Munnar", as it is said after "photos". */
-    static func answer(_ a: Asked, _ where_: String) async -> (String, Answer) {
+    static func answer(_ a: Wanted, _ where_: String) async -> (String, Answer) {
         let m = Model.shared
         guard on else { return ("Siri can't look here yet. Switch it on in PixelRoll, under Settings, Photos.", Answer()) }
         let all = m.store.asked(a)

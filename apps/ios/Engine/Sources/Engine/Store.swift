@@ -40,7 +40,7 @@ public struct Waiting: Equatable, Sendable { public enum What: String, Sendable 
 public struct Hid: Equatable, Sendable { public let id: String, shown: Shown, asset: String?, safe: Bool }
 public struct Found: Hashable, Identifiable, Sendable { public let name: String; public let count: Int; public let cover: String; public var id: String { name } }
 /** What Siri can be asked for. */
-public enum Asked: Sendable { case favourites, place(String), album(String), time(Range<Date>), words(String), these([String]) }
+public enum Wanted: Sendable { case favourites, place(String), album(String), time(Range<Date>), words(String), these([String]) }
 /** What the phone's own list has of a photo: words, and no picture. */
 public struct Listed: Sendable { public let id: String, taken: Date, favourite: Bool, video: Bool, place: String?; public internal(set) var albums: [String]; let what: String }
 /** A time in words, as somebody says it. */
@@ -240,7 +240,7 @@ public final class Store: @unchecked Sendable {
     }
     public func photos(album: String) -> [Photo] { photos("shown < 2 AND (id IN (SELECT photo FROM album_photo WHERE album = ?) OR asset_id IN (SELECT photo FROM album_photo WHERE album = ?))", [album, album]) }
     /** What Siri is asked for, the newest first: only ever photos on the wall. One that is locked, archived or deleted is not there, whatever it is asked by. */
-    public func asked(_ a: Asked) -> [Photo] {
+    public func asked(_ a: Wanted) -> [Photo] {
         switch a {
         case .favourites: return photos("shown = 0 AND favourite = 1", order: "taken DESC, id")
         case let .place(n): return photos("shown = 0 AND place = ?", [n], order: "taken DESC, id")
