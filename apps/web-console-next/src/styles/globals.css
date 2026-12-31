@@ -137,6 +137,37 @@
     display: none;
   }
 
+  /* A slider that is filled from its 0, wherever that is. */
+  .photo-dial {
+    --track: linear-gradient(to right, transparent var(--from), hsl(var(--primary)) var(--from) var(--to), transparent var(--to));
+  }
+  .photo-dial::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--track), hsl(var(--muted-foreground) / 0.4);
+  }
+  .photo-dial::-moz-range-track {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--track), hsl(var(--muted-foreground) / 0.4);
+  }
+  .photo-dial::-webkit-slider-thumb {
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    margin-top: -8px;
+    border: 0;
+    border-radius: 50%;
+    background: hsl(var(--primary));
+  }
+  .photo-dial::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border: 0;
+    border-radius: 50%;
+    background: hsl(var(--primary));
+  }
+
   /* iOS safe-area helpers (notch / home indicator). Used by the sticky topbar,
      the bottom tab bar, and the slide-out drawer. */
   .pt-safe {

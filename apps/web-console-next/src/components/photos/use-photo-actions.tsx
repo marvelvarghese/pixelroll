@@ -15,13 +15,17 @@ import { doneText, fits, inPieces, mayEdit, type PhotoAct, type Who } from "./ph
 import type { PhotoSource } from "./photo-source";
 import { LockedError, safeType } from "./encryption";
 import { saveBlob } from "./save-file";
+import { named } from "./send";
 import { plural } from "./storage";
 import { photosKeys } from "./storage-data";
 import { TagDialog } from "./tag-dialog";
 import { useReadFile } from "./use-read-file";
 import { useVault } from "./vault";
 
-type Asking = { act: "erase" | "tag" | "edit" | "lock"; photos: PhotoAsset[] } | null;
+/** Read when somebody edits a photo, and not before. */
+const PhotoEditor = React.lazy(() => import("./photo-editor").then((m) => ({ default: m.PhotoEditor })));
+
+type Asking = { act: "erase" | "tag" | "adjust" | "edit" | "lock"; photos: PhotoAsset[] } | null;
 
 export interface PhotoActions {
   /** Does it, or asks first. Photos it is not for are left alone. */
@@ -115,6 +119,7 @@ export function usePhotoActions({ orgId, source, who, onDone }: { orgId: string;
           return void attempt("Restoring", () => moved("restore", false));
         case "erase":
         case "tag":
+        case "adjust":
         case "edit":
           return setAsking({ act, photos: mine });
         case "stack":
@@ -144,7 +149,7 @@ export function usePhotoActions({ orgId, source, who, onDone }: { orgId: string;
             }
             const open = mine.filter((a) => !a.encrypted);
             if (open.length === 0) return;
-            if (open.length === 1) return saveBlob(await client.photos.file(orgId, open[0]!.id, "original"), open[0]!.originalName ?? "photo");
+            if (open.length === 1) return saveBlob(await client.photos.file(orgId, open[0]!.id, open[0]!.edit ? "full" : "original"), open[0]!.edit ? named(open[0]!.originalName ?? "photo", open[0]!.edit.mime) : (open[0]!.originalName ?? "photo"));
             const { archives } = await library.planDownload(orgId, { assetIds: open.map((a) => a.id) });
             for (const [i, a] of archives.entries()) {
               if (archives.length > 1) setBusy(`Downloading file ${i + 1} of ${archives.length}`);
@@ -192,6 +197,21 @@ export function usePhotoActions({ orgId, source, who, onDone }: { orgId: string;
         onConfirm={() => run("lock", lock!, true)}
       />
       {asking?.act === "tag" && <TagDialog orgId={orgId} photos={asking.photos} onClose={() => setAsking(null)} onDone={(ids) => finish("tag", ids)} />}
+      {asking?.act === "adjust" && (
+        <React.Suspense fallback={null}>
+          <PhotoEditor
+            orgId={orgId}
+            photo={asking.photos[0]!}
+            onClose={() => setAsking(null)}
+            onDone={({ asset, edit }, smaller) => {
+              source.patch([asset]);
+              setAsking(null);
+              toast(edit ? { kind: "success", title: smaller ? "Saved, a little smaller: this browser cannot hold all of the photo" : "Saved", description: "Undo all in Edit brings the original back." } : { kind: "success", title: "The original is back" });
+              finish("adjust", [asset.id]);
+            }}
+          />
+        </React.Suspense>
+      )}
       {asking?.act === "edit" && (
         <EditDialog
           orgId={orgId}

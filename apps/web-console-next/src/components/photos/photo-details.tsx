@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
-import { Camera, CalendarDays, FileImage, Folder, MapPin, Pencil, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { Camera, CalendarDays, FileImage, Folder, MapPin, Pencil, ShieldAlert, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import type { PhotoAsset, PhotoAssetDetail, PhotoReplica } from "@saas/contracts/photos";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -15,6 +15,7 @@ import { useSession } from "@/lib/session";
 import { cameraText, dayHere, dayOf, exposureText, fileText, placeText, takenText } from "./describe";
 import { LoadError, Notice } from "./page-parts";
 import { isTheirs, mayEdit, type Who } from "./photo-rules";
+import { saveBlob } from "./save-file";
 import { copiesLabel, copiesTone, photosErrorMessage } from "./photos";
 import { REPAIR_REASONS } from "./storage";
 import { photosKeys, useConnections } from "./storage-data";
@@ -32,6 +33,11 @@ export function PhotoDetails({ orgId, slug, asset, detail, who, onEdit, onTag }:
   const d = detail.data ? withSealed(detail.data.details, sealed) : undefined;
   const own = isTheirs(asset, who);
   const edit = mayEdit(asset, who) && asset.trashedAt === null;
+  const original = async () => {
+    const r = await wrap(() => client.photos.file(orgId, asset.id, "original"));
+    if (r.ok) saveBlob(r.data, asset.originalName ?? "photo");
+    else toast({ kind: "error", title: "Could not read the original", description: photosErrorMessage(r.error.code, "Try again in a moment.") });
+  };
   const untag = async (tag: { id: string; name: string }) => {
     const r = await wrap(() => client.photoLibrary.unassignTags(orgId, [tag.id], [asset.id]));
     if (r.ok && r.data.refused.length) toast({ kind: "warning", title: "This photo is not yours to change" });
@@ -91,6 +97,14 @@ export function PhotoDetails({ orgId, slug, asset, detail, who, onEdit, onTag }:
             <span className="[overflow-wrap:anywhere]">{sealed?.name ?? asset.originalName ?? (asset.encrypted ? "Encrypted" : "No name")}</span>
             <span className="block text-xs text-muted-foreground">{fileText(asset.encrypted ? { ...asset, mime: sealed?.mime ?? "", sizeBytes: asset.encrypted.plainBytes } : asset)}</span>
           </Fact>
+          {asset.edit && (
+            <Fact icon={SlidersHorizontal} name="Edited">
+              Edited {dayHere(asset.edit.updatedAt)}
+              <button type="button" className="block min-h-6 text-xs underline underline-offset-2 hover:no-underline" onClick={() => void original()}>
+                Download the original
+              </button>
+            </Fact>
+          )}
           {d?.folder && (
             <Fact icon={Folder} name="Came from">
               <span className="[overflow-wrap:anywhere]">{d.folder}</span>

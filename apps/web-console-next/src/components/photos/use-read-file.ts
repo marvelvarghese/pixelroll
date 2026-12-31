@@ -11,8 +11,8 @@ export function useReadFile(orgId: string) {
   const { client } = useSession();
   const vault = useVault();
   return React.useCallback(
-    async (asset: Pick<PhotoAsset, "id" | "encrypted">, part: "original" | "playback" | "motion", o: { signal?: AbortSignal; type?: string } = {}): Promise<Blob> => {
-      const file = await client.photos.file(orgId, asset.id, part, o.signal ? { signal: o.signal } : {});
+    async (asset: Pick<PhotoAsset, "id" | "encrypted">, part: "full" | "original" | "playback" | "motion", o: { signal?: AbortSignal; type?: string; version?: string } = {}): Promise<Blob> => {
+      const file = await client.photos.file(orgId, asset.id, part, { ...(o.signal ? { signal: o.signal } : {}), ...(o.version ? { version: o.version } : {}) });
       return asset.encrypted ? openFile(file, "original", vault.byId, asset.encrypted.fileId, o.type) : new Blob([file], { type: safeType(file.type) });
     },
     [client, orgId, vault],
