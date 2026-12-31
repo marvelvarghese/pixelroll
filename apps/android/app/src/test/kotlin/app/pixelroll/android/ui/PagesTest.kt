@@ -59,6 +59,7 @@ import app.pixelroll.android.wall.Marks
 import app.pixelroll.android.wall.Menu
 import app.pixelroll.android.wall.Pictures
 import app.pixelroll.android.wall.Reach
+import app.pixelroll.android.wall.Shot as WallShot
 import app.pixelroll.android.wall.Tab
 import app.pixelroll.android.wall.Tones
 import app.pixelroll.android.wall.WallState
@@ -281,13 +282,13 @@ class PagesTest {
     @Test fun `an edit is made with Auto, sliders, a look and the part that stays, and each can be set back`() {
         val words = EditWords("Cancel", "Done", "Undo all", listOf("Adjust", "Looks", "Crop"), "Auto", "More", PhotoEdit.SLIDERS.keys.associateWith { it }, listOf("Original") + PhotoEdit.LOOKS.keys, "Strength", listOf("Free", "As taken", "Square", "4:3", "16:9"), "Straighten", "Rotate", "Flip", "Newer")
         val picture = ImageBitmap(8, 6)
-        val pictures = object : Pictures { override fun get(shot: app.pixelroll.android.wall.Shot, px: Int) = picture }
+        val pictures = object : Pictures { override fun get(shot: WallShot, px: Int) = picture }
         val tones = object : Tones {
             override fun draw(on: DrawScope, image: ImageBitmap, e: PhotoEdit) = Unit
             override suspend fun auto(image: ImageBitmap) = mapOf("brightness" to 12.0, "shadows" to 20.0)
         }
         var made: PhotoEdit? = null
-        val shot = app.pixelroll.android.wall.Shot("l1", 0, 0, false, 0, false, 4f / 3, null)
+        val shot = WallShot("l1", 0, 0, false, 0, false, 4f / 3, null)
         page.setContent { Editor(shot, pictures, tones, words, 0.dp, 0.dp, close = {}) { made = it } }
         fun press(what: String) { page.onNode(hasContentDescription(what) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick); page.waitForIdle() }
         fun dial(what: String, v: Float) { page.onNode(hasContentDescription(what) and !hasClickAction()).performSemanticsAction(SemanticsActions.SetProgress) { it(v) }; page.waitForIdle() }
