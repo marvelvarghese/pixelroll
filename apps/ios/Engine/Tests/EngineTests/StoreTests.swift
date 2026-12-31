@@ -306,7 +306,7 @@ final class AskedTests: StoreCase {
         let place = store.photos(ids: ["p1"]).first?.place ?? ""
         XCTAssertFalse(place.isEmpty)
         let all = Date(timeIntervalSince1970: 0) ..< Date(timeIntervalSince1970: 2_000_000_000)
-        func ways() -> [[String]] { [.favourites, .place(place), .album("A"), .time(all), .words(place), .these((1 ... 6).map { "p\($0)" })].map { (a: Asked) in store.asked(a).map(\.id).sorted() } }
+        func ways() -> [[String]] { [.favourites, .place(place), .album("A"), .time(all), .words(place), .these((1 ... 6).map { "p\($0)" })].map { (a: Wanted) in store.asked(a).map(\.id).sorted() } }
         XCTAssertEqual(ways(), Array(repeating: ["p1", "p2", "p3", "p4", "p5", "p6"], count: 6))
         let list = store.toList(100)
         XCTAssertEqual(list.map(\.id), ["p6", "p5", "p4", "p3", "p2", "p1"])
