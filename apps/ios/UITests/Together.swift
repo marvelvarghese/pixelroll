@@ -116,8 +116,10 @@ final class Together: Flow {
 
     /** One photo everywhere: what is done to it here is in the library, what is done to it there is shown here, and it can be taken back. */
     private func edits() {
-        // One that is on this phone: the library's own are on the wall too, and cannot be edited here.
-        guard let spot = [(0.83, 0.62), (0.5, 0.62), (0.17, 0.62), (0.83, 0.45), (0.5, 0.45), (0.17, 0.45)].first(where: { x, y in
+        // A photo that is on this phone: the library's own are on the wall too, and cannot be edited here. The newest first.
+        let all = app.frame.size
+        let some = named().filter { $0.0.hasPrefix("Photo, ") && $0.1.minY > 130 && $0.1.maxY < 770 }.map { ($0.1.midX / all.width, $0.1.midY / all.height) }
+        guard let spot = some.reversed().prefix(10).first(where: { x, y in
             middle(x, y).tap(); wait(app.buttons["viewer.edit"]); calm(1)
             app.buttons["viewer.edit"].tap(); wait(app.buttons["editor.done"]); calm(2)
             app.buttons["tool.Crop"].tap(); calm()
