@@ -107,7 +107,9 @@ fun Modifier.draws(s: SideState, from: Dp, to: Dp, on: Boolean): Modifier = if (
                 val by = c.position - start
                 if (one == null) {
                     if (!c.pressed || e.changes.count { it.pressed } > 1) return@awaitEachGesture
-                    if (by.getDistance() <= viewConfiguration.touchSlop) { if (c.uptimeMillis - first.uptimeMillis > HELD_MS - 30) return@awaitEachGesture else continue }
+                    // Held first, it picks photos. A finger that lies still says nothing until it moves: the time counts then too.
+                    if (c.uptimeMillis - first.uptimeMillis > HELD_MS - 30) return@awaitEachGesture
+                    if (by.getDistance() <= viewConfiguration.touchSlop) continue
                     if (abs(by.x) <= abs(by.y) || (by.x < 0 && !s.open)) return@awaitEachGesture
                     one = s.drag()
                 }
