@@ -150,7 +150,7 @@ final class Together: Flow {
         let said = Data("{\"version\":1,\"adjust\":{\"saturation\":-100}}".utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         for (k, v) in ["authorization": "Bearer usr_owner", "content-type": "image/jpeg", "x-pixelroll-edit": said, "x-pixelroll-edit-revision": "\(revision)"] { r.setValue(v, forHTTPHeaderField: k) }
         let done = expectation(description: "the edit of the web")
-        URLSession.shared.dataTask(with: r) { d, a, _ in XCTAssertEqual((a as? HTTPURLResponse)?.statusCode, 201, d.map { String(decoding: $0, as: UTF8.self) } ?? ""); done.fulfill() }.resume()
+        URLSession.shared.dataTask(with: r) { d, a, _ in XCTAssertEqual((a as? HTTPURLResponse)?.statusCode, 200, d.map { String(decoding: $0, as: UTF8.self) } ?? ""); done.fulfill() }.resume()
         wait(for: [done], timeout: 30)
         app.buttons["viewer.back"].tap(); calm(1)
         // The app asks for news when it is opened.
