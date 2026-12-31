@@ -10,7 +10,6 @@ import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,7 +27,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,10 +35,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pixelroll.android.App
-import app.pixelroll.android.BuildConfig
 import app.pixelroll.android.R
 import app.pixelroll.android.backup.BackUpNow
 import app.pixelroll.android.backup.Backup
@@ -51,8 +47,7 @@ import app.pixelroll.android.data.Counts
 import app.pixelroll.android.data.LocalThumb
 import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.Sync
-import app.pixelroll.android.wall.Ends
-import app.pixelroll.android.wall.Group
+import app.pixelroll.android.data.onTestServer
 import app.pixelroll.android.wall.Mark
 import app.pixelroll.android.wall.Marks
 import app.pixelroll.engine.Connection
@@ -89,7 +84,8 @@ fun BackupPage(app: App, back: () -> Unit, open: (String) -> Unit) {
     val hold by produceState<Backup.Hold?>(null, changed, prefs, sending == null) { while (true) { value = withContext(Dispatchers.IO) { Backup.hold(app) }; delay(3000) } }
     val context = LocalContext.current
     val phone = remember { Phone(app) }
-    val on = app.prefs.backup
+    val on = Backup.on(app)
+    val test = onTestServer(app)
     // Without it a backup runs all the same, only unseen.
     val scope = rememberCoroutineScope()
     var costs by remember { mutableStateOf(false) }
@@ -103,7 +99,8 @@ fun BackupPage(app: App, back: () -> Unit, open: (String) -> Unit) {
     Page(
         stringResource(R.string.backup), back,
         bottom = {
-            if (!on) Main(stringResource(R.string.turn_on)) { if (access == Access.NONE) photos.launch(PHOTO_PERMISSIONS) else { app.prefs.backup = true; Backup.plan(app); Backup.soon(app) } }
+            if (test) Unit
+            else if (!on) Main(stringResource(R.string.turn_on)) { if (access == Access.NONE) photos.launch(PHOTO_PERMISSIONS) else { app.prefs.backup = true; Backup.plan(app); Backup.soon(app) } }
             else Main(stringResource(if (sending == null) R.string.back_up_now else R.string.backing_up), sending == null) {
                 scope.launch {
                     val left = withContext(Dispatchers.IO) { app.db.unsent(app.prefs.folders).sumOf { it.size } }
@@ -112,6 +109,7 @@ fun BackupPage(app: App, back: () -> Unit, open: (String) -> Unit) {
             }
         },
     ) {
+        TestOnly(app)
         val c = counts ?: return@Page
         said?.let { (health, connections) -> Stands(Safety.standing(health, connections, c.library, if (on) c.onlyHere else 0), c, on, open) }
         when (hold) {
@@ -200,7 +198,8 @@ fun StoragePage(app: App, back: () -> Unit, add: () -> Unit) {
     val context = LocalContext.current
     var asked by remember { mutableStateOf(false) }
     val all by produceState<List<Connection>?>(null) { value = ask(app).second; asked = true }
-    Page(stringResource(R.string.storage), back, bottom = { Main(stringResource(R.string.add_storage), onClick = add) }) {
+    Page(stringResource(R.string.storage), back, bottom = { if (!onTestServer(app)) Main(stringResource(R.string.add_storage), onClick = add) }) {
+        TestOnly(app)
         if (asked && all == null) Wrong(stringResource(R.string.no_network))
         all?.forEach { c ->
             val role = stringResource(when (c.role) { "backup" -> R.string.role_backup; "spare" -> R.string.role_spare; else -> R.string.role_primary })
@@ -209,44 +208,5 @@ fun StoragePage(app: App, back: () -> Unit, add: () -> Unit) {
             val used = c.usedBytes?.let { u -> Formatter.formatShortFileSize(context, u).let { if (total != null) stringResource(R.string.progress, it, Formatter.formatShortFileSize(context, total)) else it } }
             Line(c.label, listOfNotNull(trouble ?: role, used).joinToString(", "), Icons.Storage, tint = if (trouble != null) tones.waiting else androidx.compose.ui.graphics.Color.Unspecified)
         }
-    }
-}
-
-/** Lines that belong together. */
-@Composable
-private fun Pack(content: @Composable ColumnScope.() -> Unit) = Group(Modifier.padding(horizontal = 12.dp), content)
-
-@Composable
-fun SettingsPage(app: App, back: () -> Unit, open: (String) -> Unit) {
-    val context = LocalContext.current
-    val prefs by app.prefs.changes.collectAsStateWithLifecycle()
-    val changed by app.db.changes.collectAsStateWithLifecycle()
-    val here by produceState(0, changed, prefs) { value = withContext(Dispatchers.IO) { app.db.counts(app.prefs.folders).onlyHere } }
-    Page(stringResource(R.string.settings), back) {
-        val signedIn = app.prefs.session != null
-        Pack {
-            if (signedIn) Line(app.prefs.name ?: app.prefs.email ?: "", app.prefs.email.takeIf { app.prefs.name != null }, lead = { Letter(app, 52) }, onClick = { open("account") })
-            else Line(stringResource(R.string.sign_in), stringResource(R.string.sign_in_more), Icons.Person, onClick = { open("signin") })
-        }
-        if (signedIn) Pack {
-            Line(stringResource(R.string.backup), if (!app.prefs.backup) stringResource(R.string.backup_off) else if (here > 0) stringResource(R.string.stand_on_its_way, number(here)) else null, Icons.Up, onClick = { open("backup") })
-            Line(stringResource(R.string.storage), null, Icons.Storage, onClick = { open("storage") })
-        }
-        Pack {
-            Choice(stringResource(R.string.sections), app.prefs.sections) { app.prefs.sections = it }
-            Choice(stringResource(R.string.large_favourites), app.prefs.largeFavourites) { app.prefs.largeFavourites = it }
-            Line(stringResource(R.string.sort_by), stringResource(R.string.newest_at), Icons.Picture, end = { Ends(ends(app, prefs), Modifier.width(170.dp)) })
-            Choice(stringResource(R.string.haptics), app.prefs.haptics) { app.prefs.haptics = it }
-        }
-        Pack {
-            Line(stringResource(R.string.source), stringResource(R.string.licence), Icons.Picture, onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, BuildConfig.SOURCE_URL.toUri())) })
-            Line(stringResource(R.string.place_names), stringResource(R.string.place_names_by), Icons.Picture)
-            if (signedIn) Line(stringResource(R.string.sign_out), stringResource(R.string.sign_out_more), Icons.Person, end = { }, onClick = {
-                // Not this page's: it is gone before the work is done.
-                app.scope.launch { signOut(app) }
-            })
-        }
-        if (BuildConfig.TEST_VERSION) Line(stringResource(R.string.test_version), null, Icons.Alert, tint = tones.waiting)
-        Line(stringResource(R.string.app_name) + " " + BuildConfig.VERSION_NAME, faint = true)
     }
 }

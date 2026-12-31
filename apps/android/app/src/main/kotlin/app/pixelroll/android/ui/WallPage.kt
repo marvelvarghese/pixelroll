@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pixelroll.android.App
 import app.pixelroll.android.R
 import app.pixelroll.android.backup.Backup
+import app.pixelroll.android.data.onTestServer
 import app.pixelroll.android.data.Tile
 import app.pixelroll.android.wall.ActBar
 import app.pixelroll.android.wall.BigButton
@@ -222,6 +223,7 @@ fun Letter(app: App, size: Int) = Box(Modifier.size(size.dp).background(Material
 @Composable
 private fun Nothing(app: App, open: (String) -> Unit) {
     Title(stringResource(R.string.no_photos))
+    if (onTestServer(app)) return
     if (!app.prefs.hasStorage) Line(stringResource(R.string.add_storage), stringResource(R.string.stand_no_storage_more), Icons.Storage, onClick = { open("r2") })
     else if (!app.prefs.backup) Line(stringResource(R.string.back_up_phone), null, Icons.Up, onClick = { open("backup") })
 }

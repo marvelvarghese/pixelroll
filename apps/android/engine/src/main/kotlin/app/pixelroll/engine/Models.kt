@@ -34,6 +34,14 @@ data class LoginStarted(val challengeId: String, val delivery: Delivery? = null)
 @Serializable data class Org(val id: String, val name: String, val slug: String)
 @Serializable data class Orgs(val organizations: List<Org> = emptyList())
 
+@Serializable data class Profile(val user: User)
+/** Which mails PixelRoll sends to somebody. What was never chosen is on. */
+@Serializable data class Letters(val security: Boolean = true, val invitation: Boolean = true, val billing: Boolean = true, val product: Boolean = true, val support: Boolean = true)
+@Serializable internal data class LettersOf(val channel: String, val categories: Map<String, Boolean?> = emptyMap())
+@Serializable internal data class ChosenAll(val preferences: List<LettersOf> = emptyList())
+@Serializable data class Plan(val name: String? = null)
+@Serializable internal data class Billing(val plan: Plan? = null)
+
 @Serializable data class Library(val id: String, val name: String, val role: String, val homeConnectionId: String? = null, val encryption: JsonElement? = null)
 @Serializable data class Setup(val libraries: List<Library>)
 

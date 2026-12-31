@@ -22,6 +22,7 @@ import app.pixelroll.android.App
 import app.pixelroll.android.R
 import app.pixelroll.android.backup.Free
 import app.pixelroll.android.backup.Read
+import app.pixelroll.android.data.onTestServer
 import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Phone
 import app.pixelroll.engine.Stays
@@ -107,10 +108,11 @@ fun FreePage(app: App, android: AsksAndroid?, back: () -> Unit) {
     fun size(n: Long) = Formatter.formatShortFileSize(c, n)
     Page(stringResource(R.string.free_up), back, bottom = {
         val s = step
-        if (all.isNullOrEmpty() || android == null) Unit
+        if (all.isNullOrEmpty() || android == null || onTestServer(app)) Unit
         else if (s is Step.Before) Main(stringResource(R.string.free_up)) { go(some) }
         else if (s is Step.After) Main(stringResource(R.string.go_on)) { go(some) }
     }) {
+        TestOnly(app)
         when (val s = step) {
             is Step.Before -> if (all != null) {
                 if (all.isEmpty()) Title(stringResource(R.string.free_none), stringResource(R.string.free_none_more))

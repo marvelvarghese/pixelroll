@@ -18,6 +18,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.pixelroll.android.App
+import app.pixelroll.android.data.onTestServer
 import app.pixelroll.android.data.Access
 import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Phone
@@ -63,13 +64,16 @@ object Backup {
     /** A video this large waits for the charger, unless someone asked for it now. */
     const val LARGE = 200L shl 20
 
+    /** Turned on, by somebody who is signed in. Never on the test server: nothing leaves the phone there, whatever was chosen. */
+    fun on(app: App) = app.prefs.backup && app.prefs.session != null && !onTestServer(app)
+
     /**
      * @param asked someone pressed "Back up now": large videos go too, and what failed is tried at once.
      * @param mayCost they said that this once it may go without Wi-Fi.
      */
     suspend fun run(app: App, asked: Boolean, mayCost: Boolean = false): End {
         val p = app.prefs
-        if (!p.backup || p.session == null || p.library == null) return End.OFF
+        if (!on(app) || p.library == null) return End.OFF
         // Whoever comes second leaves, and looks again: the first may be about to end.
         if (!one.tryLock()) return End.WAIT
         try {
@@ -227,7 +231,7 @@ object Backup {
     /** Everything that starts the backup by itself, as the person's choices say. Safe to call often. */
     fun plan(app: App) {
         val w = WorkManager.getInstance(app)
-        if (!app.prefs.backup || app.prefs.session == null) {
+        if (!on(app)) {
             for (n in listOf(NOW, LATER, CHARGER, OFTEN, NIGHT)) w.cancelUniqueWork(n)
             NewPhotos.stop(app)
             BackUpNow.stop(app)
@@ -240,7 +244,7 @@ object Backup {
 
     /** As soon as there is a network that may be used. */
     fun soon(app: App, then: Runnable = Runnable { }) {
-        if (!app.prefs.backup || app.prefs.session == null) return then.run()
+        if (!on(app)) return then.run()
         val run = OneTimeWorkRequestBuilder<Run>().setConstraints(network(app).build())
             // Sent in the first seconds, where Android has that to give; else as any other work.
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
@@ -284,7 +288,7 @@ object Backup {
 class Run(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     override suspend fun doWork(): Result {
         val app = App.of(applicationContext)
-        if (app.prefs.backup) NewPhotos.watch(app)
+        if (Backup.on(app)) NewPhotos.watch(app)
         // Arranging is the last thing done: this run may itself be the one that is replaced.
         return if (Backup.arrange(app, Backup.run(app, asked = false))) Result.retry() else Result.success()
     }

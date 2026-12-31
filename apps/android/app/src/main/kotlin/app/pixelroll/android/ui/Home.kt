@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pixelroll.android.App
 import app.pixelroll.android.R
+import app.pixelroll.android.data.onTestServer
 import app.pixelroll.android.wall.Bar
 import app.pixelroll.android.wall.Feel
 import app.pixelroll.android.wall.FirstOpen
@@ -94,7 +95,7 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
     val states = remember { HashMap<String, PageState>() }
     // Those that were open when the app was left stand there at once.
     remember { open.forEach { states[it] = PageState(scope, shell.calm, shell.feel).also(PageState::stand) }; true }
-    LaunchedEffect(signedIn) { if (!signedIn) { open.removeAll { it !in listOf("settings", "signin") }; app.lists.clear() } }
+    LaunchedEffect(signedIn) { if (!signedIn) { open.removeAll { it !in listOf("settings", "signin", "photos", "appearance", "about") }; app.lists.clear() } }
 
     fun gone(page: String) { open.remove(page); states.remove(page); shell.forget(page); keep.removeState(page) }
     fun back() { val top = open.lastOrNull() ?: run { tab = "wall"; return }; states[top]?.close { gone(top) } ?: gone(top) }
@@ -102,7 +103,8 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
         focus.clearFocus()
         shell.side.hide()
         if (to in TABS) { if (to == tab && open.isEmpty()) { shell.times.leave(); shell.wall(to).home() }; while (open.isNotEmpty()) gone(open.last()); tab = to; return }
-        val page = if (!signedIn && to in NEEDS) "signin" else to
+        // The test server takes no storage keys: its page of the storages says so.
+        val page = if (!signedIn && to in NEEDS) "signin" else if (to == "r2" && onTestServer(app)) "storage" else to
         if (page in open) return
         val from = shell.cover.also { shell.cover = null }
         states[page] = PageState(scope, shell.calm, shell.feel).also { p -> p.unit = density; if (from != null) { p.cover = { from.at }; p.round = COVER.value * density } }
@@ -118,7 +120,7 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
         )
     }
     // Signed in for the first time: where the photos go, and which.
-    LaunchedEffect(signedIn) { if (signedIn && !app.prefs.started && open.none { it in listOf("storage1", "folders") }) { while (open.isNotEmpty()) gone(open.last()); go(if (app.prefs.hasStorage) "folders" else "storage1") } }
+    LaunchedEffect(signedIn) { if (signedIn && !app.prefs.started && onTestServer(app)) begun() else if (signedIn && !app.prefs.started && open.none { it in listOf("storage1", "folders") }) { while (open.isNotEmpty()) gone(open.last()); go(if (app.prefs.hasStorage) "folders" else "storage1") } }
 
     val edge = edges()
     val all = rememberBehind()
@@ -181,7 +183,7 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
 private fun Modifier.unread(covered: Boolean) = if (covered) clearAndSetSemantics { } else this
 
 /** What nobody can use without an account. */
-private val NEEDS = setOf("backup", "free", "storage", "r2", "account", "out")
+private val NEEDS = setOf("backup", "free", "storage", "r2", "account", "out", "notifications", "libraries", "plan", "workspace")
 
 @Composable
 private fun One(shell: Shell, state: PageState, page: String, go: (String) -> Unit, back: () -> Unit, begun: () -> Unit) {
@@ -201,6 +203,13 @@ private fun One(shell: Shell, state: PageState, page: String, go: (String) -> Un
         page == "locked" -> LockedPage(shell, back)
         page == "out" -> OutPage(shell, back)
         page == "account" -> AccountPage(app, back)
+        page == "photos" -> PhotosSettings(app, back)
+        page == "appearance" -> AppearancePage(app, back)
+        page == "notifications" -> NotificationsPage(app, back)
+        page == "libraries" -> LibrariesPage(app, back)
+        page == "plan" -> PlanPage(app, back)
+        page == "workspace" -> WorkspacePage(app, back)
+        page == "about" -> AboutPage(app, back)
         else -> SettingsPage(app, back, go)
     }
 }

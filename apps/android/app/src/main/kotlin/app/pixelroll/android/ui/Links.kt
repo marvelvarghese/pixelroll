@@ -117,4 +117,4 @@ private fun LinkSheet(app: App, ids: List<String>, close: () -> Unit) {
     }
 }
 /** Where a server's web pages are. The app knows it only of its own. */
-private fun pageOf(app: App): String? = BuildConfig.WEB.trimEnd('/').takeIf { it.isNotEmpty() && app.prefs.server.trimEnd('/') == BuildConfig.SERVER.trimEnd('/') }
+fun pageOf(app: App): String? = BuildConfig.WEB.trimEnd('/').takeIf { it.isNotEmpty() && app.prefs.server.trimEnd('/') == BuildConfig.SERVER.trimEnd('/') }

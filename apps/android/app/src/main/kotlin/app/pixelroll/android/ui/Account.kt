@@ -38,6 +38,7 @@ fun AccountPage(app: App, back: () -> Unit) {
     var deletable by remember { mutableStateOf(false) }
     var wrong by remember { mutableStateOf<Int?>(null) }
     var ending by remember { mutableStateOf<Device?>(null) }
+    var naming by remember { mutableStateOf(false) }
     var again by remember { mutableIntStateOf(0) }
     LaunchedEffect(again) {
         try {
@@ -52,6 +53,7 @@ fun AccountPage(app: App, back: () -> Unit) {
     }
     Page(stringResource(R.string.account), back) {
         Line(app.prefs.name ?: app.prefs.email ?: "", app.prefs.email.takeIf { app.prefs.name != null }, lead = { Letter(app, 52) })
+        Line(stringResource(R.string.change_name), null, Icons.Person, onClick = { naming = true })
         wrong?.let { Wrong(stringResource(it)); Quiet(stringResource(R.string.try_again)) { again++ } }
         phones?.takeIf { it.isNotEmpty() }?.let { all ->
             Rule()
@@ -73,6 +75,7 @@ fun AccountPage(app: App, back: () -> Unit) {
             else Line(stringResource(R.string.delete_account), stringResource(R.string.delete_account_own), Icons.Bin)
         }
     }
+    if (naming) NameIt(app, stringResource(R.string.change_name), app.prefs.name.orEmpty(), { naming = false }) { app.prefs.name = app.api.rename(it).displayName }
     ending?.let { d ->
         AlertDialog(
             { ending = null },

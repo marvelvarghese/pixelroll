@@ -64,6 +64,10 @@ class Prefs(context: Context) : Keep {
     var org: String?
         get() = p.getString("org", null)
         set(v) = put("org", v)
+    /** The workspace's name in the website's addresses. */
+    var slug: String?
+        get() = p.getString("slug", null)
+        set(v) = put("slug", v)
     var library: String?
         get() = p.getString("library", null)
         set(v) = put("library", v)
@@ -88,6 +92,13 @@ class Prefs(context: Context) : Keep {
     var keepNew: Boolean
         get() = p.getBoolean("keepNew", true)
         set(v) = put("keepNew", v)
+    // How the app looks
+
+    /** As the phone, light or dark. */
+    var look: String
+        get() = p.getString("look", null) ?: PHONE
+        set(v) = put("look", v)
+
     // How the wall is
 
     /** The card at the left has looked out once. */
@@ -144,7 +155,7 @@ class Prefs(context: Context) : Keep {
     val device: String get() = p.getString("device", null) ?: UUID.randomUUID().toString().also { put("device", it) }
 
     @Synchronized fun signOut() {
-        val keep = mapOf("server" to server, "told" to told)
+        val keep = mapOf("server" to server, "told" to told, "look" to look)
         // How the wall looks is the phone's and not the account's.
         val likes = listOf("newestLast", "sections", "largeFavourites", "haptics", "welcomed", "looked").filter(file::contains).associateWith { file.getBoolean(it, true) } + ("welcomed" to true)
         open = null
@@ -174,8 +185,11 @@ class Prefs(context: Context) : Keep {
         String(c.doFinal(b, 12, b.size - 12))
     }.getOrNull()
 
-    private companion object {
-        const val ALIAS = "session"
-        const val AES = "AES/GCM/NoPadding"
+    companion object {
+        const val PHONE = "phone"
+        const val LIGHT = "light"
+        const val DARK = "dark"
+        private const val ALIAS = "session"
+        private const val AES = "AES/GCM/NoPadding"
     }
 }

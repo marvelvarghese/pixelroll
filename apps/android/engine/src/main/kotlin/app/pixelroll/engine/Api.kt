@@ -156,6 +156,25 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     suspend fun providers(): List<Provider> = get<Providers>("/v1/auth/oauth/providers").providers
     suspend fun organizations(): List<Org> = get<Orgs>("/v1/organizations").organizations
 
+    // What can be set
+
+    suspend fun rename(name: String): User = send<Profile>("PATCH", "/v1/auth/profile", fields("displayName" to name)).user
+    suspend fun letters(org: String): Letters {
+        val c = get<ChosenAll>("/v1/notifications/preferences?orgId=${enc(org)}&channel=email").preferences.firstOrNull { it.channel == "email" }?.categories.orEmpty()
+        fun on(what: String) = c[what] != false
+        return Letters(on("security"), on("invitation"), on("billing"), on("product"), on("support"))
+    }
+    /** All of them at once, as the server keeps them. */
+    suspend fun letters(org: String, to: Letters) {
+        val who = get<Profile>("/v1/auth/profile").user.id
+        val body = buildJsonObject {
+            put("orgId", org); put("subjectKind", "user"); put("subjectId", who); put("channel", "email")
+            put("categories", buildJsonObject { put("security", to.security); put("invitation", to.invitation); put("billing", to.billing); put("product", to.product); put("support", to.support) })
+        }
+        raw("PUT", "/v1/notifications/preferences", body.toString().toRequestBody(JSON)) { }
+    }
+    suspend fun plan(org: String): Plan = get<Billing>("${at(org)}/billing/summary").plan ?: Plan()
+
     // Libraries and storage
 
     /** Makes the photo service's own record of the workspace, or finds it. */

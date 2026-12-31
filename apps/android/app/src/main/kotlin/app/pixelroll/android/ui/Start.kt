@@ -121,6 +121,7 @@ fun SignIn(app: App) {
         val storage = api.connections(org.id).any { it.state != "removed" }
         withContext(Dispatchers.IO) { app.db.belongTo("${p.server.trimEnd('/')} ${s.user.id} ${org.id}") }
         p.org = org.id
+        p.slug = org.slug
         p.library = (setup.libraries.firstOrNull { it.role == "owner" && it.encryption == null } ?: setup.libraries.firstOrNull { it.role != "viewer" && it.encryption == null })?.id
         p.hasStorage = storage
         p.name = s.user.displayName

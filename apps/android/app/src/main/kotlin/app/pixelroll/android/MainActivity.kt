@@ -1,24 +1,29 @@
 package app.pixelroll.android
 
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Changes
 import app.pixelroll.android.data.Known
+import app.pixelroll.android.data.Prefs
 import app.pixelroll.android.data.Sync
 import app.pixelroll.android.ui.AsksAndroid
 import app.pixelroll.android.ui.Home
@@ -75,7 +80,10 @@ class MainActivity : ComponentActivity(), AsksAndroid {
         // Not once more when the page is only turned.
         if (savedInstanceState == null) app.taken(intent.getStringExtra(WANTED))
         setContent {
-            PixelRollTheme {
+            val night = when (app.prefs.look) { Prefs.LIGHT -> false; Prefs.DARK -> true; else -> isSystemInDarkTheme() }
+            // The clock and the buttons of Android stand out from the page, whatever the phone itself is.
+            LaunchedEffect(night) { SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { night }.let { enableEdgeToEdge(it, it) } }
+            PixelRollTheme(night) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { Home(app, ::refresh) }
                 }

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.work.Configuration
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.pixelroll.android.App
+import app.pixelroll.android.BuildConfig
 import app.pixelroll.android.FakeKeystore
 import app.pixelroll.android.FakeLibrary
 import app.pixelroll.android.FakeMedia
@@ -374,6 +375,89 @@ class PagesTest {
         assertTrue(app.prefs.newestLast)
         app.prefs.signOut()
         assertTrue(app.prefs.newestLast)
+    }
+
+    private val inOrder = listOf("Backup", "Free up space", "Storage", "People", "Import", "Photos", "Notifications", "Appearance", "Libraries", "Rules for copies", "AI", "Apps", "Plan", "Workspace")
+
+    /** Where each of them begins on the page, from the top. */
+    private fun follow(names: List<String>) = names.map { page.onNode(hasText(it)).fetchSemanticsNode().positionInRoot.y }.zipWithNext().all { (a, b) -> a < b }
+
+    @Test fun `all settings are there in their order, and without an account each that needs one leads to signing in`() {
+        val went = mutableListOf<String>()
+        app.prefs.held = null
+        page.setContent { SettingsPage(app, { }) { went += it } }
+        there("For backup, albums and sharing")
+        assertTrue(follow(inOrder + "About"))
+        assertEquals("Backup, Free up space, Storage, People, Import, Notifications, and seven more", 12, page.onAllNodes(hasText("Sign in first")).fetchSemanticsNodes().size)
+        page.onAllNodes(hasText("Security activity")).assertCountEquals(0)
+        for (row in listOf("Storage", "People")) page.onNode(hasText(row)).performScrollTo().performClick()
+        assertEquals("the first is led there by Home", listOf("storage", "signin"), went)
+        page.runOnIdle { app.prefs.held = Held("t") }
+        there("Security activity")
+        assertTrue(follow(inOrder + listOf("Account", "Security activity", "About", "Sign out")))
+        page.onAllNodes(hasText("Sign in first")).assertCountEquals(0)
+        // Another server's page is not known to the app.
+        assertTrue(page.onAllNodes(hasText("On your server's web page")).fetchSemanticsNodes().size >= 5)
+    }
+
+    @Test fun `on the test server nothing is sent, freed or connected, and the pages say why`() {
+        // The real address, and no way to it: a test asks nothing of anybody.
+        val nowhere = mapOf("https.proxyHost" to "127.0.0.1", "https.proxyPort" to "1")
+        nowhere.forEach(System::setProperty)
+        app.prefs.run { server = BuildConfig.SERVER; backup = true }
+        assertTrue(!Backup.on(app))
+        assertEquals(Backup.End.OFF, runBlocking { Backup.run(app, asked = true) })
+        var which by mutableStateOf("backup")
+        page.setContent {
+            when (which) {
+                "backup" -> BackupPage(app, { }) { }
+                "free" -> FreePage(app, Asked { false }) { }
+                "storage" -> StoragePage(app, { }) { }
+                else -> SettingsPage(app, { }) { }
+            }
+        }
+        for (at in listOf("backup", "free", "storage")) {
+            page.runOnIdle { which = at }
+            page.waitForIdle()
+            there("This test version sends no photos and takes no storage keys. Its server gives a sign-in code to whoever asks.")
+            for (words in listOf("Turn on backup", "Back up now", "Add storage")) page.onAllNodes(hasText(words) and hasClickAction()).assertCountEquals(0)
+        }
+        page.runOnIdle { which = "settings" }
+        there("Not in this test version")
+        nowhere.keys.forEach(System::clearProperty)
+    }
+
+    @Test fun `light or dark is chosen, and stays after signing out`() {
+        page.setContent { AppearancePage(app) { } }
+        assertEquals("phone", app.prefs.look)
+        page.onNodeWithText("Dark").performClick()
+        page.waitForIdle()
+        assertEquals("dark", app.prefs.look)
+        page.onNodeWithText("Dark").assertIsSelected()
+        app.prefs.signOut()
+        assertEquals("dark", app.prefs.look)
+    }
+
+    @Test fun `a mail that is turned off is turned off on the server, with the others as they were`() {
+        MockWebServer().use { server ->
+            val sent = Collections.synchronizedList(mutableListOf<String>())
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when {
+                    request.method == "PUT" -> { sent += request.body!!.utf8(); MockResponse(body = """{"data":{"preference":{}}}""") }
+                    request.url.encodedPath == "/v1/auth/profile" -> MockResponse(body = """{"data":{"user":{"id":"usr_1","email":"a@example.com"}}}""")
+                    else -> MockResponse(body = """{"data":{"preferences":[{"channel":"email","categories":{"billing":false,"support":null}}]}}""")
+                }
+            }
+            server.start()
+            app.prefs.server = server.url("/").toString()
+            page.setContent { NotificationsPage(app) { } }
+            there("Product news")
+            switch("Billing").assertIsOff()
+            switch("Support").assertIsOn()
+            turns("Product news", on = false)
+            page.waitUntil(10_000) { sent.isNotEmpty() }
+            assertEquals("""{"orgId":"org_1","subjectKind":"user","subjectId":"usr_1","channel":"email","categories":{"security":true,"invitation":true,"billing":false,"product":false,"support":true}}""", sent.single())
+        }
     }
 
     @Test fun `a stack is one on the wall, and its photos are looked at one by one`() {

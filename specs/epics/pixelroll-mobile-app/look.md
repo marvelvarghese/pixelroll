@@ -402,6 +402,7 @@ Compared with the website's settings (`settingsPlaces`, Account). The iPhone hid
 - **Not signed in:** Backup, Free up space, Storage and People show too, each with "Sign in first", and lead to sign-in.
 - **Test version (`Servers.trial`):** the pages show. Turning on backup, freeing space, adding storage, a new key and connecting an AI model stay off, and the page says: "This test version sends no photos and takes no storage keys. Its server gives a sign-in code to whoever asks." Rows that open the website say "Not in this test version". `Backup` keeps its own two guards, so no page can start it.
 - **Android** shows Backup and Storage already and gets the missing pages with the same names and order.
+- **Built on Android (PXN-26), and where it departs:** native are Photos, Notifications, Appearance, Libraries (a list), Plan, Workspace, Account with the name, and About. People, Import, Rules for copies, AI, Apps, Security activity and the page of one storage are rows that open the website and say so; there is one place to change them, and the app adds no second set of rules. On a server of one's own the app does not know the website's address, and the row says that it is there.
 - **Check:** signed out, signed in, and as the test version: every row above is there and opens; on the test version no upload, key or connection call leaves the phone.
 
 ### 20.3 Search always has its box

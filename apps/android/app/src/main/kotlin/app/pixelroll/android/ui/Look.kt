@@ -92,8 +92,7 @@ private val type = Typography().let { t ->
 }
 
 @Composable
-fun PixelRollTheme(content: @Composable () -> Unit) {
-    val night = isSystemInDarkTheme()
+fun PixelRollTheme(night: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val t = if (night) Tones(Color(0xFF85E0B2), Color(0xFFFFCD7A), Color(0xFFFFB0A3)) else Tones(Color(0xFF0A6140), Color(0xFF7A4100), Color(0xFFA31414))
     CompositionLocalProvider(LocalTones provides t, LocalInk provides if (night) Ink.Dark else Ink.Light, LocalFaces provides faces, LocalBlurs provides (Build.VERSION.SDK_INT >= 31), LocalCalm provides !ValueAnimator.areAnimatorsEnabled()) { MaterialTheme(if (night) dark else light, typography = type, content = content) }
 }

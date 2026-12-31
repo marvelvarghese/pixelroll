@@ -875,7 +875,26 @@ try {
       await until("the other phone gone", async () => (await call("/v1/auth/devices")).length === 1, 60);
       await clear("Delete account");
       await press("Back");
-      await reach("Backup");
+      // What the app itself sets: light on a dark phone and back, and what can be read and copied.
+      await reach("Photos");
+      await page("photos", "Large favourites");
+      await press("Back");
+      await reach("Appearance");
+      await press(night === "yes" ? "Light" : "Dark");
+      await page("appearance", "As the phone");
+      await press("As the phone");
+      await press("Back");
+      await reach("Libraries");
+      await page("libraries", "Yours");
+      await press("Back");
+      await reach("Workspace");
+      await page("workspace", "Address");
+      await press("Back");
+      await reach("About");
+      await page("about", "Source code");
+      await press("Back");
+      await down("Backup");
+      await press("Backup");
       await page("backup", "Back up now");
       await press("Back");
       await reach("Storage");
@@ -891,7 +910,7 @@ try {
       await home();
       await press("Settings");
       await reach("Sign out");
-      await see("For backup, albums and sharing");
+      await down("For backup, albums and sharing");
     }
     sh("cmd uimode night no; wm size reset; wm density reset");
     say("pages:", out.pages.join(", "));
