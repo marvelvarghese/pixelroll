@@ -177,6 +177,20 @@ class PagesTest {
         page.runOnIdle { assertEquals(setOf("ast_1", "ast_2", "ast_3"), wall.picked) }
     }
 
+    @Test fun `on the wall itself a photo that is held goes on picking, though the card from the left can be drawn in there`() {
+        app.db.seen((1L..6L).map { Local(it, false, "Camera", "Camera", "$it.jpg", "image/jpeg", 7, it, it * 1000, 0, 1, 1) }, all = false)
+        shown { WallPage(it, null, { }) { } }
+        photos(6)
+        val at = photos().fetchSemanticsNodes().map { it.boundsInRoot.center }
+        page.onRoot().performTouchInput { down(at[0]) }
+        page.mainClock.advanceTimeBy(1000)
+        there("1 selected")
+        page.onRoot().performTouchInput { moveTo(at[1]) }
+        there("2 selected")
+        page.onRoot().performTouchInput { up() }
+        there("2 selected")
+    }
+
     @Test fun `a photo that is picked stays picked when it has been backed up`() {
         val l = Local(1, false, "Camera", "Camera", "1.jpg", "image/jpeg", 7, 1, 1000, 0, 1, 1)
         app.db.seen(listOf(l), all = false)

@@ -26,6 +26,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -99,7 +100,8 @@ fun UnderGlass(
     BackHandler(s.picking && !into) { s.pick(false) }
     // The edge itself is Android's own, for Back, as wide as the phone has it set.
     val ours = WindowInsets.systemGestures.asPaddingValues().calculateLeftPadding(LocalLayoutDirection.current)
-    Box(Modifier.fillMaxSize().background(ink.page).draws(shell.side, ours, maxOf(150.dp, ours + 110.dp), main && !s.picking)) {
+    val mayDraw by rememberUpdatedState(main && !s.picking)
+    Box(Modifier.fillMaxSize().background(ink.page).draws(shell.side, ours, maxOf(150.dp, ours + 110.dp)) { mayDraw }) {
         Box(Modifier.fillMaxSize().then(if (main) Modifier.beside(shell.side) else Modifier).behind(under)) {
             if (tiles != null && tiles.isEmpty()) Box(Modifier.fillMaxSize().padding(top = edge.top + 70.dp, start = edge.start, end = edge.end)) { empty() }
             else if (tiles != null) Box(Modifier.fillMaxSize().graphicsLayer { val k = 1 - 0.12f * far.value; scaleX = k; scaleY = k }) { Photos(shell, from, tiles, edge.top + 66.dp, edge.bottom + if (tabs) BAR else 24.dp, taste, into) }

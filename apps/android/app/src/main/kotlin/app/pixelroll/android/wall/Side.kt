@@ -91,12 +91,13 @@ class SideState(private val scope: CoroutineScope, private val calm: () -> Boole
  * The finger that draws the card in: to the right, from within `from` and `to` of the left side, which
  * leaves the edge itself to Android's Back. While the card is there, any that moves sideways has it.
  * It is asked before the photos are, and lets go of what turns out to be a scroll, or a photo that is held.
+ * @param on whether it may, asked at each touch. The modifier itself stays: one that goes while a finger is down takes the finger from the photos under it as well.
  */
-fun Modifier.draws(s: SideState, from: Dp, to: Dp, on: Boolean): Modifier = if (!on) this else pointerInput(s, from, to) {
+fun Modifier.draws(s: SideState, from: Dp, to: Dp, on: () -> Boolean): Modifier = pointerInput(s, from, to) {
     awaitEachGesture {
         val first = awaitFirstDown(false, PointerEventPass.Initial)
         val start = first.position
-        if (!s.open && start.x !in from.toPx()..to.toPx()) return@awaitEachGesture
+        if (!on() || (!s.open && start.x !in from.toPx()..to.toPx())) return@awaitEachGesture
         val speed = VelocityTracker().apply { addPosition(first.uptimeMillis, start) }
         var one: Drag? = null
         try {
@@ -142,7 +143,7 @@ class Pick(val words: String, val mark: ImageVector?, val on: Boolean, val act: 
 fun SideCard(s: SideState, name: String, close: String, one: List<Pick>, some: List<Pick>, sort: String, end: List<Pick>, top: Dp = 0.dp, bottom: Dp = 0.dp) {
     val c = ink
     if (s.share <= 0.002f && !s.open) return
-    Box(Modifier.fillMaxSize().draws(s, 0.dp, 10_000.dp, s.open)) {
+    Box(Modifier.fillMaxSize().draws(s, 0.dp, 10_000.dp) { s.open }) {
         if (s.open) Box(Modifier.fillMaxSize().pointerInput(s) { detectTapGestures(onPress = { }, onTap = { s.hide() }) }.semantics { contentDescription = close; onClick { s.hide(); true } })
         Box(Modifier.fillMaxSize().padding(top = top, bottom = bottom), BiasAlignment(-1f, 0.45f)) {
             val shape = RoundedCornerShape(30.dp)
