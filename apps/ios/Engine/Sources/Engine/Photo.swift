@@ -43,8 +43,10 @@ public struct Photo: Identifiable, Hashable, Sendable {
     public var favourite: Bool
     public var safe: Bool
     public var place: String?
+    /** When it was edited on another phone or on the web: the library has a picture of it that this phone does not. */
+    public var there: String?
 
-    public init(id: String, localId: String? = nil, assetId: String? = nil, taken: Date, width: Int, height: Int, video: Bool = false, live: Bool = false, duration: Double = 0, favourite: Bool = false, safe: Bool = false, place: String? = nil, zone: TimeZone = .current) {
+    public init(id: String, localId: String? = nil, assetId: String? = nil, taken: Date, width: Int, height: Int, video: Bool = false, live: Bool = false, duration: Double = 0, favourite: Bool = false, safe: Bool = false, place: String? = nil, there: String? = nil, zone: TimeZone = .current) {
         self.id = id
         self.localId = localId
         self.assetId = assetId
@@ -58,6 +60,7 @@ public struct Photo: Identifiable, Hashable, Sendable {
         self.favourite = favourite
         self.safe = safe
         self.place = place
+        self.there = there
     }
 }
 

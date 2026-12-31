@@ -1,9 +1,9 @@
 import XCTest
 @testable import Engine
 
-func ast(_ id: String, _ taken: String = "2026-12-23T10:00:00Z", sha1: String? = nil, fav: Bool = false, vis: String = "timeline", trashed: Bool = false, safe: Bool = true, name: String = "IMG_7.jpg") -> String {
+func ast(_ id: String, _ taken: String = "2026-12-23T10:00:00Z", sha1: String? = nil, fav: Bool = false, vis: String = "timeline", trashed: Bool = false, safe: Bool = true, name: String = "IMG_7.jpg", edit: (Int, String)? = nil) -> String {
     """
-    {"id":"\(id)","libraryId":"lib_1","ownerId":"usr_1","kind":"image","mime":"image/jpeg","sizeBytes":5,\(sha1.map { "\"checksum\":\"\($0)\"," } ?? "")"originalName":"\(name)","takenAt":"\(taken)","width":40,"height":30,"favourite":\(fav),"visibility":"\(vis)","trashedAt":\(trashed ? "\"2026-12-24T00:00:00Z\"" : "null"),"replicaState":"ok","copies":{"verified":\(safe ? 2 : 1),"wanted":2},"thumbnail":"ready","something":"new"}
+    {"id":"\(id)","libraryId":"lib_1","ownerId":"usr_1","kind":"image","mime":"image/jpeg","sizeBytes":5,\(sha1.map { "\"checksum\":\"\($0)\"," } ?? "")"originalName":"\(name)","takenAt":"\(taken)","width":40,"height":30,"favourite":\(fav),"visibility":"\(vis)","trashedAt":\(trashed ? "\"2026-12-24T00:00:00Z\"" : "null"),"replicaState":"ok","copies":{"verified":\(safe ? 2 : 1),"wanted":2},"thumbnail":"ready",\(edit.map { "\"edit\":{\"revision\":\($0.0),\"updatedAt\":\"\($0.1)\",\"mime\":\"image/jpeg\",\"sizeBytes\":3}," } ?? "")"something":"new"}
     """
 }
 func asset(_ s: String) -> Asset { try! JSONDecoder().decode(Asset.self, from: Data(s.utf8)) }
@@ -142,8 +142,9 @@ final class StoreTests: StoreCase {
         store.keep(assets: [asset(ast("ast_1"))])
         do {
             let old = try SQLite(file)
-            for t in ["about", "looked", "answered", "listed"] { try old.run("DROP TABLE \(t)") }
+            for t in ["about", "looked", "answered", "listed", "edited"] { try old.run("DROP TABLE \(t)") }
             try old.run("ALTER TABLE local DROP COLUMN hidden")
+            for c in ["edit", "revision"] { try old.run("ALTER TABLE remote DROP COLUMN \(c)") }
             try old.run("PRAGMA user_version = 1")
         }
         store = nil
@@ -152,6 +153,41 @@ final class StoreTests: StoreCase {
         XCTAssertEqual(store.toAsk(9), ["ast_1"], "asked about by itself, without the library being read again")
         store.learn(["ast_1": nil])
         XCTAssertEqual(store.toAsk(9), [])
+    }
+
+    func testAnEditGoesToTheLibraryAndOneMadeElsewhereIsShown() {
+        store.seen([local("a", 1), local("b", 2)], all: true)
+        store.edited("a", Data("{1}".utf8))
+        XCTAssertEqual(store.toKeep(), [], "its original first")
+        store.sent("a", asset(ast("ast_1", sha1: "s1")), sha1: "s1"); store.read("a", name: nil, camera: nil, lens: nil, size: 5)
+        let k = store.toKeep()
+        XCTAssertEqual(k, [ToKeep(id: "a", asset: "ast_1", edit: Data("{1}".utf8), revision: 0)])
+        XCTAssertEqual(store.freeable(), [], "nowhere else is there a picture of it")
+        store.kept(k[0], asset(ast("ast_1", sha1: "s1", edit: (1, "T1"))))
+        XCTAssertEqual(store.toKeep(), []); XCTAssertEqual(store.freeable(), ["a"])
+        XCTAssertNil(store.wall().first { $0.id == "a" }?.there, "the phone has that very picture"); XCTAssertEqual(store.wall().first { $0.id == "a" }?.width, 4000)
+        // On the web it is edited further.
+        store.keep(assets: [asset(ast("ast_1", sha1: "s1", edit: (2, "T2")))])
+        XCTAssertEqual(store.wall().first { $0.id == "a" }?.there, "T2"); XCTAssertEqual(store.wall().first { $0.id == "a" }?.width, 40)
+        // And here again, from there; and once more before the answer comes.
+        store.edited("a", Data("{3}".utf8))
+        XCTAssertNil(store.wall().first { $0.id == "a" }?.there)
+        let third = store.toKeep()[0]
+        XCTAssertEqual(third.revision, 2)
+        store.edited("a", nil)
+        store.kept(third, asset(ast("ast_1", sha1: "s1", edit: (3, "T3"))))
+        XCTAssertEqual(store.toKeep(), [ToKeep(id: "a", asset: "ast_1", edit: nil, revision: 3)])
+        store.kept(store.toKeep()[0], asset(ast("ast_1", sha1: "s1")))
+        XCTAssertEqual(store.toKeep(), []); XCTAssertNil(store.wall().first { $0.id == "a" }?.there)
+        // Two at once: the library's is shown.
+        store.edited("a", Data("{5}".utf8))
+        let late = store.toKeep()[0]
+        store.keep(assets: [asset(ast("ast_1", sha1: "s1", edit: (1, "T6")))])
+        store.notKept(late)
+        XCTAssertEqual(store.toKeep(), []); XCTAssertEqual(store.wall().first { $0.id == "a" }?.there, "T6")
+        // Off the phone, it is what the library has.
+        store.gone(["a"])
+        XCTAssertEqual(store.wall().first { $0.id == "ast_1" }?.there, "T6"); XCTAssertEqual(store.onlyThere(limit: 9), [])
     }
 
     func testAPhotoInTheHiddenAlbumIsNotForgotten() {

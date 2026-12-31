@@ -61,6 +61,8 @@ public struct Asset: Codable, Hashable, Sendable {
     public var thumbnail: String?
     public var playback: String?
     public var motion: Bool?
+    /** It was edited, and the library keeps the picture that was made of it: its thumbnail, its preview and its size are that one's. */
+    public var edit: OfEdit?
 
     /** The file's own, which an encrypted photo's is not. */
     public var sha1: String? { encrypted == nil ? checksum?.lowercased() : nil }
@@ -224,6 +226,12 @@ struct Readable: Decodable {
     let all: [Asset]
     init(from d: Decoder) throws { all = try [One](from: d).compactMap(\.asset) }
 }
+/** `revision`: the next edit says which one it goes on from. */
+public struct OfEdit: Codable, Hashable, Sendable { public let revision: Int, updatedAt: String }
+/** What was done to a photo of the library (PhotoEdit.swift), as its JSON. */
+public struct SavedEdit: Sendable { public let edit: Data, revision: Int, updatedAt: String }
+struct EditedPhoto: Decodable { let asset: Asset }
+
 struct AssetList: Decodable { struct Meta: Decodable { var cursor: String? }; let data: Readable; var meta: Meta? }
 struct Change: Decodable { let kind: String; var id: String?; var op: String?; var asset: Readable.One?; var album: Album?; var albumId: String?; var assetId: String? }
 struct Changes: Decodable { let changes: [Change]; let cursor: String; var more: Bool?; var reset: Bool? }

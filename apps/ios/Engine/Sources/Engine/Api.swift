@@ -192,6 +192,22 @@ public final class Api: Sendable {
     /** Where and with what each was taken; at most 500. One that is not in the answer is not this person's to see, or gone. */
     func about(_ org: String, _ ids: [String]) async throws -> [String: About] { (try await send("POST", "\(at(org))/photos/assets:view", ["assetIds": ids]) as Told).assets.compactMapValues(\.about) }
     func asset(_ org: String, _ id: String) async throws -> Asset { try await get("\(at(org))/photos/assets/\(Api.enc(id))") }
+
+    /** What was done to a photo's picture, or nil where nothing was. */
+    public func savedEdit(_ org: String, _ id: String) async throws -> SavedEdit? {
+        let all = try JSONSerialization.jsonObject(with: try await raw("GET", "\(at(org))/photos/assets/\(Api.enc(id))/edit")) as? [String: Any]
+        guard let d = all?["data"] as? [String: Any], let edit = d["edit"] as? [String: Any], let n = d["revision"] as? Int, let when = d["updatedAt"] as? String else { return nil }
+        return SavedEdit(edit: try json(edit), revision: n, updatedAt: when)
+    }
+    /** The picture that was made of it, beside its original. `revision` of the edit it goes on from, 0 for none; `conflict` when there is another by now. */
+    public func keepEdit(_ org: String, _ id: String, _ edit: Data, revision: Int, picture: Data, type: String) async throws -> Asset {
+        let said = edit.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return try read(try await raw("PUT", "\(at(org))/photos/assets/\(Api.enc(id))/edit", picture, headers: ["content-type": type, "x-pixelroll-edit": said, "x-pixelroll-edit-revision": "\(revision)"]), Envelope<EditedPhoto>.self).data.asset
+    }
+    /** Back to the original. */
+    public func dropEdit(_ org: String, _ id: String, revision: Int) async throws -> Asset {
+        try read(try await raw("DELETE", "\(at(org))/photos/assets/\(Api.enc(id))/edit?revision=\(revision)"), Envelope<EditedPhoto>.self).data.asset
+    }
     public func members(_ org: String) async throws -> [Member] { (try await get("\(at(org))/members") as Members).members }
 
     // Albums, what is said in them, and links

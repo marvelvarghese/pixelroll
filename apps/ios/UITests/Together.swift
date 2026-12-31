@@ -76,6 +76,7 @@ final class Together: Flow {
         shot("details")
         middle(0.5, 0.2).tap(); calm(1)
         app.buttons["viewer.back"].tap(); calm(1)
+        edits()
 
         app.buttons["tab.sharing"].tap(); calm(3)
         shot("sharing")
@@ -110,6 +111,59 @@ final class Together: Flow {
         app.buttons["Send"].tap(); calm(2.5)
         XCTAssertTrue(app.staticTexts["Who has the photo of the boat?"].exists)
         shot("said")
+    }
+
+    /** One photo everywhere: what is done to it here is in the library, what is done to it there is shown here, and it can be taken back. */
+    private func edits() {
+        // One that is on this phone: the library's own are on the wall too, and cannot be edited here.
+        guard let spot = [(0.83, 0.62), (0.5, 0.62), (0.17, 0.62), (0.83, 0.45), (0.5, 0.45), (0.17, 0.45)].first(where: { x, y in
+            middle(x, y).tap(); wait(app.buttons["viewer.edit"]); calm(1)
+            app.buttons["viewer.edit"].tap(); wait(app.buttons["editor.done"]); calm(2)
+            app.buttons["tool.Crop"].tap(); calm()
+            if app.buttons["crop.Square"].exists { app.buttons["crop.Square"].tap(); calm() }
+            if app.buttons["editor.done"].isEnabled { return true }
+            app.buttons["editor.cancel"].tap(); calm(1.5)
+            app.buttons["viewer.back"].tap(); calm(1)
+            return false
+        }) else { return XCTFail("no photo can be edited") }
+        func edited() -> [[String: Any]] { (ask("/v1/organizations/\(org)/photos/search", ["limit": 500]) as? [[String: Any]] ?? []).filter { $0["edit"] is [String: Any] } }
+        // Apple asks on some phones, and not on others that gave the whole library.
+        func closed(_ what: String) {
+            let end = Date().addingTimeInterval(30)
+            while Date() < end, app.buttons["editor.cancel"].exists { for w in ["Modify", "Revert"] { let b = springboard.alerts.buttons[w].firstMatch; if b.exists { shot("question"); b.tap() } }; usleep(300_000) }
+            XCTAssertFalse(app.buttons["editor.cancel"].exists, what); calm(1.5)
+        }
+        func until(_ n: Int, _ what: String) { let end = Date().addingTimeInterval(60); while Date() < end, edited().count != n { sleep(2) }; XCTAssertEqual(edited().count, n, what) }
+        app.buttons["editor.done"].tap()
+        closed("it is saved")
+        until(1, "the library has the picture")
+        shot("edit-sent")
+        guard let one = edited().first, let id = one["id"] as? String, let revision = (one["edit"] as? [String: Any])?["revision"] as? Int else { return }
+        XCTAssertEqual(Double(one["width"] as? Int ?? 0), Double(one["height"] as? Int ?? -9), accuracy: 2)
+        // On the web it is made twice as wide as it is high.
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 400)).jpegData(withCompressionQuality: 0.8) { c in UIColor.systemTeal.setFill(); c.fill(CGRect(x: 0, y: 0, width: 800, height: 400)) }
+        var r = URLRequest(url: URL(string: "\(server)/v1/organizations/\(org)/photos/assets/\(id)/edit")!)
+        r.httpMethod = "PUT"; r.httpBody = picture
+        let said = Data("{\"version\":1,\"adjust\":{\"saturation\":-100}}".utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        for (k, v) in ["authorization": "Bearer usr_owner", "content-type": "image/jpeg", "x-pixelroll-edit": said, "x-pixelroll-edit-revision": "\(revision)"] { r.setValue(v, forHTTPHeaderField: k) }
+        let done = expectation(description: "the edit of the web")
+        URLSession.shared.dataTask(with: r) { d, a, _ in XCTAssertEqual((a as? HTTPURLResponse)?.statusCode, 201, d.map { String(decoding: $0, as: UTF8.self) } ?? ""); done.fulfill() }.resume()
+        wait(for: [done], timeout: 30)
+        app.buttons["viewer.back"].tap(); calm(1)
+        // The app asks for news when it is opened.
+        app.terminate(); app.launchArguments = []; app.launch()
+        wait(photo, 20); calm(6)
+        shot("edit-of-the-web")
+        middle(spot.0, spot.1).tap(); wait(app.buttons["viewer.edit"]); calm(2)
+        for _ in 0 ..< 10 where abs(any("page").frame.width - 2 * any("page").frame.height) > 4 { calm(1) }
+        XCTAssertEqual(any("page").frame.width, 2 * any("page").frame.height, accuracy: 4, "what was done on the web is shown here")
+        shot("edited-there")
+        app.buttons["viewer.edit"].tap(); wait(app.buttons["editor.done"], 15); calm(2)
+        shot("goes-on-from-there")
+        wait(app.buttons["Undo all"]); app.buttons["Undo all"].tap()
+        closed("it is taken back")
+        until(0, "the library shows the original again")
+        app.buttons["viewer.back"].tap(); calm(1)
     }
 
     /** What test41 sent is in the library, and still on the phone: one photo each, also for an app that has just been installed. Then it leaves the phone. */

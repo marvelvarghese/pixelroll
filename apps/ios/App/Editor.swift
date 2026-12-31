@@ -2,6 +2,7 @@ import CoreImage
 import Engine
 import Photos
 import SwiftUI
+import UniformTypeIdentifiers
 
 /** Does to a picture what somebody chose (Engine/Develop.swift says how). The first photo is never touched. */
 enum Darkroom {
@@ -41,27 +42,36 @@ enum Darkroom {
         return (out, whole)
     }
 
+    /** How large the first photo is. */
+    private static func large(_ i: PHContentEditingInput, _ a: PHAsset) -> CGSize { i.fullSizeImageURL.flatMap { CIImage(contentsOf: $0, options: [.applyOrientationProperty: true]) }?.extent.size ?? CGSize(width: a.pixelWidth, height: a.pixelHeight) }
+    static func read(_ edit: Data, _ a: PHAsset) async -> PhotoEdit? {
+        guard let i = await input(a) else { return nil }
+        let s = large(i, a)
+        return PhotoEdit.read(edit, size: PhotoEdit.Size(s.width, s.height)).flatMap { $0.none ? nil : $0 }
+    }
     /** What PixelRoll did to it, or nil. */
     static func of(_ a: PHAsset) async -> PhotoEdit? { guard a.hasAdjustments, let i = await input(a) else { return nil }; let e = had(i, CGSize(width: a.pixelWidth, height: a.pixelHeight)); return e.none ? nil : e }
     /**
      Gives each of them another edit, and the phone asks once for all of them.
-     - Parameter edit: from what was done to a photo before, and how large the photo is, to what is to be done to it now
-     - Returns: those that were changed, with what was done to them before
+     - Parameters:
+       - theirs: what was done to some of them on another phone or on the web, as JSON; it goes on from there
+       - edit: from what was done to a photo before, and how large the photo is, to what is to be done to it now
+     - Returns: those that were changed, with what was done to them before and is now
      */
-    static func change(_ some: [PHAsset], _ edit: @escaping @Sendable (PHAsset, PhotoEdit, CGSize) -> PhotoEdit) async throws -> [(PHAsset, PhotoEdit)] {
-        var all = [(PHAsset, PhotoEdit, PHContentEditingOutput?)]()
+    static func change(_ some: [PHAsset], theirs: [String: Data] = [:], _ edit: @escaping @Sendable (PHAsset, PhotoEdit, CGSize) -> PhotoEdit) async throws -> [(PHAsset, PhotoEdit, PhotoEdit)] {
+        var all = [(PHAsset, PhotoEdit, PhotoEdit, PHContentEditingOutput?)]()
         for a in some {
             guard let i = await input(a) else { continue }
-            let size = i.fullSizeImageURL.flatMap { CIImage(contentsOf: $0, options: [.applyOrientationProperty: true]) }?.extent.size ?? CGSize(width: a.pixelWidth, height: a.pixelHeight)
-            let was = had(i, size), now = edit(a, was, size)
+            let size = large(i, a)
+            let was = theirs[a.localIdentifier].flatMap { PhotoEdit.read($0, size: PhotoEdit.Size(size.width, size.height)) } ?? had(i, size), now = edit(a, was, size)
             if now == was { continue }
             // One that cannot be done stays as it is, and the others go on.
-            if now.none { all.append((a, was, nil)) } else if let (out, _) = try? await made(now, i) { all.append((a, was, out)) }
+            if now.none { all.append((a, was, now, nil)) } else if let (out, _) = try? await made(now, i) { all.append((a, was, now, out)) }
         }
         guard !all.isEmpty else { return [] }
         let these = all
-        try await PHPhotoLibrary.shared().performChanges { for (a, _, out) in these { let r = PHAssetChangeRequest(for: a); if let out { r.contentEditingOutput = out } else { r.revertAssetContentToOriginal() } } }
-        return all.map { ($0.0, $0.1) }
+        try await PHPhotoLibrary.shared().performChanges { for (a, _, _, out) in these { let r = PHAssetChangeRequest(for: a); if let out { r.contentEditingOutput = out } else { r.revertAssetContentToOriginal() } } }
+        return all.map { ($0.0, $0.1, $0.2) }
     }
     private static func still(_ e: PhotoEdit, _ input: PHContentEditingInput, _ out: PHContentEditingOutput) throws -> Bool {
         guard let url = input.fullSizeImageURL, let i = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw NoNetwork() }
@@ -81,21 +91,26 @@ enum Darkroom {
 extension Model {
     /** For the next photos: what PixelRoll did to this one. */
     func copyEdit(_ p: Photo) {
-        guard let a = p.localId.flatMap(pictures.asset) else { return }
         Task {
-            if let e = await Darkroom.of(a) { copied = e; Haptic.done.play(); say("Edits copied. Pick other photos and paste them") } else { say("PixelRoll did not edit this one") }
+            guard let here = p.localId.flatMap(pictures.asset) else { return }
+            let theirs = await edits(of: [p])[p.id]
+            var e: PhotoEdit?
+            if let theirs { e = await Darkroom.read(theirs, here) } else if p.there == nil { e = await Darkroom.of(here) } else { return say("This needs a connection") }
+            if let e { copied = e; Haptic.done.play(); say("Edits copied. Pick other photos and paste them") } else { say("PixelRoll did not edit this one") }
         }
     }
     /** Light, colour and the look of the copied edit; the part that stays only when that was asked for. */
     func pasteEdit(_ photos: [Photo], crop: Bool) {
         guard let e = copied else { return }
-        let some = photos.filter { !$0.video }.compactMap { $0.localId.flatMap(pictures.asset) }
+        let these = photos.filter { !$0.video && $0.localId != nil }, some = these.compactMap { $0.localId.flatMap(pictures.asset) }
         guard !some.isEmpty else { return say("Only photos that are on this iPhone can be edited") }
         say("Saving")
         Task {
+            // What was done to it on another phone or on the web goes on from there.
+            let theirs = await edits(of: these)
             do {
                 let did = try await Task.detached {
-                    try await Darkroom.change(some) { _, was, size in
+                    try await Darkroom.change(some, theirs: theirs) { _, was, size in
                         var to = was
                         to.version = e.version; to.adjust = e.adjust; to.look = e.look
                         if crop { to.part = PhotoEdit.fit(PhotoEdit.Size(size.width, size.height), e.part) }
@@ -103,18 +118,73 @@ extension Model {
                     }
                 }.value
                 Haptic.done.play()
+                for (a, _, now) in did { store.edited(a.localIdentifier, now.none ? nil : now.data) }
                 phone.look()
+                keepEdits()
                 guard !did.isEmpty else { return say("Nothing had to be changed") }
                 let before = Dictionary(uniqueKeysWithValues: did.map { ($0.0.localIdentifier, $0.1) })
                 say("\(did.count.formatted()) edited") { [self] in
                     Task {
                         // As they are now, and not as they were found.
                         let now = before.keys.compactMap(pictures.asset)
-                        do { _ = try await Task.detached { try await Darkroom.change(now) { a, _, _ in before[a.localIdentifier] ?? PhotoEdit() } }.value; Haptic.undo.play(); phone.look() } catch { say(Model.words(error)) }
+                        do {
+                            let back = try await Task.detached { try await Darkroom.change(now) { a, _, _ in before[a.localIdentifier] ?? PhotoEdit() } }.value
+                            for (a, _, now) in back { store.edited(a.localIdentifier, now.none ? nil : now.data) }
+                            Haptic.undo.play(); phone.look(); keepEdits()
+                        } catch { say(Model.words(error)) }
                     }
                 }
             } catch { if (error as? PHPhotosError)?.code != .userCancelled { say(Model.words(error)) } }
         }
+    }
+}
+
+extension Model {
+    /** What was done to these on another phone or on the web, by the photo, as JSON. */
+    func edits(of some: [Photo]) async -> [String: Data] {
+        guard let api, let account else { return [:] }
+        var all = [String: Data]()
+        for p in some { if p.there != nil, let id = p.assetId, let s = try? await api.savedEdit(account.org, id) { all[p.id] = s.edit } }
+        return all
+    }
+    /**
+     The pictures that PixelRoll made of photos that the library has go there, each beside its original
+     (PXE-2): it is one photo everywhere, and can be edited further on another phone and on the web.
+     */
+    func keepEdits() {
+        // Nothing leaves the phone on the test server.
+        guard !Servers.trial, !keeping, let api, let account else { return }
+        keeping = true
+        Task {
+            defer { keeping = false }
+            var tried = Set<String>()
+            while let k = store.toKeep().first(where: { !tried.contains($0.id) }), backup.hold(false) == nil {
+                tried.insert(k.id)
+                do {
+                    if let edit = k.edit {
+                        guard let (d, type) = await Darkroom.picture(k.id) else { continue }
+                        store.kept(k, try await api.keepEdit(account.org, k.asset, edit, revision: k.revision, picture: d, type: type))
+                    } else if k.revision > 0 { store.kept(k, try await api.dropEdit(account.org, k.asset, revision: k.revision)) } else { store.notKept(k) }
+                    // Edited further meanwhile: once more.
+                    if store.toKeep().contains(where: { $0.id == k.id && $0.edit != k.edit }) { tried.remove(k.id) }
+                } catch let e as ApiError where !e.passing && !e.signedOut {
+                    store.notKept(k)
+                    if e.code == "conflict" { say("This photo was edited somewhere else too. That one is shown here; yours is in the Photos app") }
+                } catch { return }
+            }
+        }
+    }
+}
+extension Darkroom {
+    /** The picture of an edited photo as the phone keeps it, and its kind; nil where the phone has not made it yet. */
+    static func picture(_ id: String) async -> (Data, String)? {
+        guard let a = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject, let r = PHAssetResource.assetResources(for: a).first(where: { $0.type == .fullSizePhoto }) else { return nil }
+        let o = PHAssetResourceRequestOptions()
+        o.isNetworkAccessAllowed = true
+        let to = FileManager.default.temporaryDirectory.appending(path: "edit-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: to) }
+        guard (try? await PHAssetResourceManager.default().writeData(for: r, toFile: to, options: o)) != nil, let d = try? Data(contentsOf: to) else { return nil }
+        return (d, UTType(r.uniformTypeIdentifier)?.preferredMIMEType ?? "image/jpeg")
     }
 }
 
@@ -360,8 +430,14 @@ struct Editor: View {
             return CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, o as CFDictionary) }.map { CIImage(cgImage: $0) }
         }.value
         guard let small else { return }
+        var theirs: PhotoEdit?
+        if photo.there != nil {
+            // Done on another phone or on the web: it goes on from there.
+            theirs = await m.edits(of: [photo])[photo.id].flatMap { PhotoEdit.read($0, size: PhotoEdit.Size(small.extent.width, small.extent.height)) }
+            if theirs == nil { wrong = "This needs a connection"; return }
+        }
         // The first photo in the place of the edited one, and with the same edit: it looks as it did.
-        let was = Darkroom.had(i, small.extent.size), now = Darkroom.draw(Develop.tones(small, was, in: Develop.space(small)))
+        let was = theirs ?? Darkroom.had(i, small.extent.size), now = Darkroom.draw(Develop.tones(small, was, in: Develop.space(small)))
         plain = Darkroom.draw(small)
         lit = now ?? plain
         size = small.extent.size
@@ -393,10 +469,12 @@ struct Editor: View {
         do {
             let e = e
             var whole = true
-            if e.none { try await Darkroom.undo(a) } else { whole = try await Task.detached { try await Darkroom.save(e, i, a) }.value }
+            if e.none { if a.hasAdjustments { try await Darkroom.undo(a) } } else { whole = try await Task.detached { try await Darkroom.save(e, i, a) }.value }
             first = e
+            m.store.edited(id, e.none ? nil : e.data)
             Haptic.done.play()
             saved()
+            m.keepEdits()
             leave()
             m.say(whole ? "Saved. The first photo stays" : "Saved, without its extra brightness on a bright screen. The first photo stays")
         } catch { wrong = (error as? PHPhotosError)?.code == .userCancelled ? nil : Model.words(error) }
@@ -405,7 +483,7 @@ struct Editor: View {
         guard let id = photo.localId, let a = m.pictures.asset(id) else { return }
         busy = true
         defer { busy = false }
-        do { try await Darkroom.undo(a); first = PhotoEdit(); withAnimation(Animation(.pages)) { e = PhotoEdit(); base = PhotoEdit.Crop(); turns = 0 }; Haptic.undo.play(); saved(); leave(); m.say("The first photo is back") } catch { if (error as? PHPhotosError)?.code != .userCancelled { wrong = Model.words(error) } }
+        do { if a.hasAdjustments { try await Darkroom.undo(a) }; m.store.edited(id, nil); m.keepEdits(); first = PhotoEdit(); withAnimation(Animation(.pages)) { e = PhotoEdit(); base = PhotoEdit.Crop(); turns = 0 }; Haptic.undo.play(); saved(); leave(); m.say("The first photo is back") } catch { if (error as? PHPhotosError)?.code != .userCancelled { wrong = Model.words(error) } }
     }
 }
 /** In thirds. */

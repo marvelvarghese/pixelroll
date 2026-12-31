@@ -28,7 +28,7 @@ import UIKit
             v.popoverPresentationController?.sourceView = from ?? top.view
             top.present(v, animated: true)
             // What is only on storage is fetched now. Where there is no way to it, the drawer would have nothing to give.
-            for s in sent where s.photo.localId == nil {
+            for s in sent where s.photo.localId == nil || s.photo.there != nil {
                 if await s.file() == nil, v.presentingViewController != nil { v.dismiss(animated: true); Model.shared.say("Full size comes when you're connected"); return }
             }
         }

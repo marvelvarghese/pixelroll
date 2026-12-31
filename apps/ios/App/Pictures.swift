@@ -1,6 +1,7 @@
 import Engine
 import Photos
 import UIKit
+import UniformTypeIdentifiers
 
 /** The phone's own records of its photos, by id. Read once for all of them, so that no tile has to ask for its own while the wall runs; from any thread. */
 final class Assets: @unchecked Sendable {
@@ -67,13 +68,14 @@ enum Calm {
     /** Before the phone's own file goes: a picture for the wall and one for the whole screen stay. How many bytes they are, or nil where one could not be made. */
     func keep(_ id: String, as asset: String) async -> Int64? {
         guard let a = self.asset(id) else { return nil }
+        let there = store.editThere(asset)
         var all: Int64 = 0
         for (part, side) in [("preview", 2000.0), ("thumbnail", 420.0)] {
             let o = PHImageRequestOptions()
             o.deliveryMode = .highQualityFormat; o.resizeMode = .exact; o.isNetworkAccessAllowed = true
             let i: UIImage? = await withCheckedContinuation { c in images.requestImage(for: a, targetSize: CGSize(width: side, height: side), contentMode: .aspectFit, options: o) { i, _ in c.resume(returning: i) } }
             guard let i, let d = await Task.detached(operation: { i.jpegData(compressionQuality: 0.8) }).value else { return nil }
-            do { try d.write(to: kept.appending(path: "\(asset)-\(part)"), options: .atomic) } catch { return nil }
+            do { try d.write(to: kept.appending(path: Pictures.name(asset, there, part)), options: .atomic) } catch { return nil }
             all += Int64(d.count)
         }
         return all
@@ -120,6 +122,9 @@ enum Calm {
         if !ids.isEmpty { ready.removeAllObjects() }
     }
 
+    /** The same, and the very small ones that are kept of them. */
+    func looksNew(_ ids: Set<String>) { forget(ids); made.subtract(ids) }
+
     // Something to show now
 
     func atOnce(_ id: String) -> UIImage? {
@@ -157,7 +162,7 @@ enum Calm {
             if whole { self.small(p, i) }
             if !asked.ended { if whole { asked.ended = true }; give(i, whole) }
         }
-        if let id = p.localId, let a = asset(id) {
+        if let id = p.localId, p.there == nil, let a = asset(id) {
             // The smallest are taken as they lie there. A library that has none yet makes them.
             func request(_ fast: Bool) {
                 let o = Pictures.how(fast: fast, exact: exact), long = square ? Pictures.long(p, step) : step
@@ -176,7 +181,7 @@ enum Calm {
             return asked
         }
         // Apple keeps it where no app sees it: PixelRoll has a copy of its own.
-        if let id = p.localId, let f = Locked.picture(id) {
+        if let id = p.localId, p.there == nil, let f = Locked.picture(id) {
             let long = square ? Pictures.long(p, step) : step
             asked.task = Task {
                 let i = await Task.detached { Locked.image(f, p.video, side: long) }.value
@@ -186,7 +191,9 @@ enum Calm {
             return asked
         }
         guard let id = p.assetId else { return asked }
-        let part = step <= 420 ? "thumbnail" : "preview", file = disk.appending(path: "\(id)-\(part)"), whole = kept.appending(path: "\(id)-\(part)"), server = self.server
+        // The small pictures of an edit may not be made yet, and the library gives the original's in their place without a word: for a while its whole picture is taken.
+        let young = p.there.flatMap(Iso.date).map { Date().timeIntervalSince($0) < 600 } ?? false
+        let part = young ? "full" : step <= 420 ? "thumbnail" : "preview", name = Pictures.name(id, p.there, part), file = disk.appending(path: name), whole = kept.appending(path: name), server = self.server
         asked.task = Task {
             var d = await Task.detached { (try? Data(contentsOf: file)) ?? (try? Data(contentsOf: whole)) }.value
             if d == nil, let server {
@@ -228,6 +235,8 @@ enum Calm {
     }
 
     private static func step(_ side: CGFloat) -> CGFloat { side <= 160 ? 160 : side <= 420 ? 420 : side <= 1300 ? 1300 : side }
+    /** An edit makes other pictures of a photo; those from before do not stand for them. */
+    nonisolated private static func name(_ asset: String, _ there: String?, _ part: String) -> String { there.map { "\(asset)-\($0.filter(\.isNumber))-\(part)" } ?? "\(asset)-\(part)" }
     /** The same words every time: the phone knows a picture that it made ready by them. */
     private static func how(fast: Bool, exact: Bool) -> PHImageRequestOptions {
         let o = PHImageRequestOptions()
@@ -244,7 +253,7 @@ enum Calm {
         let step = Pictures.step(side), store = store, any = any, assets = assets
         func each(_ some: [Photo], _ f: ([PHAsset], CGSize, PHImageRequestOptions) -> Void) {
             var by = [CGFloat: [PHAsset]]()
-            for p in some { if let id = p.localId, let a = assets[id] { by[Pictures.long(p, step), default: []].append(a) } }
+            for p in some { if let id = p.localId, p.there == nil, let a = assets[id] { by[Pictures.long(p, step), default: []].append(a) } }
             for (l, a) in by { f(a, CGSize(width: l, height: l), Pictures.how(fast: step <= 160, exact: false)) }
         }
         each(away) { images.stopCachingImages(for: $0, targetSize: $1, contentMode: .aspectFit, options: $2) }
@@ -306,7 +315,7 @@ enum Calm {
     func file(_ p: Photo) async throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appending(path: "share-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        if let id = p.localId, let a = asset(id) {
+        if let id = p.localId, p.there == nil, let a = asset(id) {
             let all = PHAssetResource.assetResources(for: a)
             let want: [PHAssetResourceType] = p.video ? [.fullSizeVideo, .video] : [.fullSizePhoto, .photo]
             guard let r = want.lazy.compactMap({ t in all.first { $0.type == t } }).first else { throw NoNetwork() }
@@ -318,15 +327,18 @@ enum Calm {
             try await PHAssetResourceManager.default().writeData(for: r, toFile: to, options: o)
             return to
         }
-        if let id = p.localId, let f = Locked.film(id) {
+        if let id = p.localId, p.there == nil, let f = Locked.film(id) {
             let to = dir.appending(path: ((store.details(id)?.name ?? "photo") as NSString).deletingPathExtension + "." + f.pathExtension)
             try FileManager.default.copyItem(at: f, to: to)
             return to
         }
         guard let id = p.assetId, let server else { throw NoNetwork() }
-        let (d, res) = try await server.api.net.send(server.api.signed(Api.file(server.org, id, "original")), nil)
+        let (d, res) = try await server.api.net.send(server.api.signed(Api.file(server.org, id, p.there == nil ? "original" : "full")), nil)
         guard res.statusCode == 200 else { throw NoNetwork() }
-        let to = dir.appending(path: store.details(id)?.name.map { ($0 as NSString).lastPathComponent } ?? "photo.jpg")
+        var called = store.details(p.id)?.name.map { ($0 as NSString).lastPathComponent } ?? "photo.jpg"
+        // The picture that was made of it may be of another kind than the photo.
+        if p.there != nil, let e = res.mimeType.flatMap({ UTType(mimeType: $0) })?.preferredFilenameExtension { called = ((called as NSString).deletingPathExtension as NSString).appendingPathExtension(e) ?? called }
+        let to = dir.appending(path: called)
         try d.write(to: to)
         return to
     }

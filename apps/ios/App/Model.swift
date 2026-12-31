@@ -70,6 +70,8 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
     @ObservationIgnored private var sync: Sync?
     @ObservationIgnored private let reading = DispatchQueue(label: "model", qos: .userInitiated)
     @ObservationIgnored private var due = false
+    /** Pictures of edited photos are on their way (Editor.swift). */
+    @ObservationIgnored var keeping = false
 
     private init() {
         do { store = try Shared.store() } catch {
@@ -112,7 +114,13 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
             DispatchQueue.main.async { MainActor.assumeIsolated { self.due = false } }
             let w = store.wall(), a = store.albums(), c = store.counts()
             DispatchQueue.main.async { MainActor.assumeIsolated {
-                if w != self.wall { self.wall = w }
+                if w != self.wall {
+                    // Edited on another phone or on the web, or taken back there: what is in memory of it is another picture.
+                    let was = Dictionary(self.wall.map { ($0.id, $0.there) }, uniquingKeysWith: { a, _ in a }), new = Set(w.filter { p in was[p.id].map { $0 != p.there } ?? false }.map(\.id))
+                    if !new.isEmpty { self.store.looksNew(new); self.pictures.looksNew(new) }
+                    self.wall = w
+                    if !new.isEmpty { NotificationCenter.default.post(name: .pictureChanged, object: new) }
+                }
                 if a != self.albums { self.albums = a }
                 if c != self.counts { self.counts = c }
                 self.version += 1
@@ -253,6 +261,7 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
             do {
                 try await sync.run()
                 phone.match()
+                keepEdits()
                 pictures.fill()
                 Locked.shared.tidy()
                 if people.isEmpty { people = (try? await api.members(account.org))?.filter { $0.subjectId != account.user && $0.subjectType != "service_principal" } ?? [] }

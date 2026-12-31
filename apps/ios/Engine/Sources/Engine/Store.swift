@@ -36,6 +36,8 @@ public struct AlbumRow: Identifiable, Hashable, Sendable {
 public struct Counts: Equatable, Sendable { public init() {}; public var photos = 0, videos = 0, safe = 0, unsafe = 0, onlyHere = 0, freeable = 0, freeableBytes: Int64 = 0, inCleanup = 0 }
 /** Something somebody did that the server does not know yet. */
 public struct Waiting: Equatable, Sendable { public enum What: String, Sendable { case favourite, visibility, description, taken, trash, restore }; public let n: Int, what: What, ids: [String], value: String? }
+/** An edit that the library is to have; without `edit` it is to go back to the original. `revision`: the one that is there. */
+public struct ToKeep: Equatable, Sendable { public let id: String, asset: String, edit: Data?, revision: Int }
 /** A photo that this app put into the phone's Hidden album. */
 public struct Hid: Equatable, Sendable { public let id: String, shown: Shown, asset: String?, safe: Bool }
 public struct Found: Hashable, Identifiable, Sendable { public let name: String; public let count: Int; public let cover: String; public var id: String { name } }
@@ -129,6 +131,13 @@ public final class Store: @unchecked Sendable {
                 // What the phone's own list was given of each photo, for Siri: to take a photo out again, and to give what has changed.
                 "CREATE TABLE listed (id TEXT PRIMARY KEY, what TEXT NOT NULL) WITHOUT ROWID",
             ],
+            [
+                // The library's edit of a photo: when it was made, and which one it is.
+                "ALTER TABLE remote ADD COLUMN edit TEXT", "ALTER TABLE remote ADD COLUMN revision INTEGER NOT NULL DEFAULT 0",
+                // What PixelRoll did to photos of this phone: the picture is with Apple's, and goes to the library beside the original. `edit` is nothing where it was
+                // taken back, `waits` until the library knows, and `at` says which of its edits that became. Where it has another by now, that one is shown.
+                "CREATE TABLE edited (id TEXT PRIMARY KEY, edit TEXT, waits INTEGER NOT NULL DEFAULT 1, at TEXT) WITHOUT ROWID",
+            ],
     ]
 
     /** A database that fails cannot be helped by the one who asked; the screen shows what it had. */
@@ -185,10 +194,40 @@ public final class Store: @unchecked Sendable {
         try w.run("DELETE FROM album_photo WHERE photo = ?", id)
         try w.run("DELETE FROM tiny WHERE id = ?", id)
         try w.run("DELETE FROM looked WHERE id = ?", id)
+        try w.run("DELETE FROM edited WHERE id = ?", id)
         if let n = try w.one("SELECT n FROM row WHERE id = ?", [id], { $0.int(0) }) { try w.run("DELETE FROM look WHERE rowid = ?", n); try w.run("DELETE FROM row WHERE n = ?", n) }
     }
     /** Deleted from the phone just now, by this app. */
     public func gone(_ ids: [String]) { write { for id in ids { try forget(id) } } }
+
+    // Edited photos
+
+    /** What PixelRoll did to a photo of this phone just now, as JSON; nil: it is as it was taken again. */
+    public func edited(_ id: String, _ edit: Data?) {
+        write { try w.run("INSERT INTO edited (id, edit) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET edit = excluded.edit, waits = 1, at = NULL", id, edit.map { String(decoding: $0, as: UTF8.self) }) }
+    }
+    /** What the library is to hear of, of photos that it has. */
+    public func toKeep() -> [ToKeep] {
+        quietly([]) {
+            try w.rows("SELECT d.id, x.id, d.edit, x.revision FROM edited d JOIN local l ON l.id = d.id JOIN remote x ON x.id = l.asset_id WHERE d.waits = 1 AND x.shown >= 0 ORDER BY l.taken DESC") {
+                ToKeep(id: $0.text(0)!, asset: $0.text(1)!, edit: $0.text(2).map { Data($0.utf8) }, revision: $0.int(3))
+            }
+        }
+    }
+    /** The library has it, unless it was edited further meanwhile: then that goes on from there. */
+    public func kept(_ k: ToKeep, _ a: Asset) {
+        write {
+            try keep([a])
+            try w.run("UPDATE edited SET waits = 0, at = ? WHERE id = ? AND edit IS ?", a.edit?.updatedAt, k.id, k.edit.map { String(decoding: $0, as: UTF8.self) })
+        }
+    }
+    /** The library has another, or will not have this one. */
+    public func notKept(_ k: ToKeep) { write { try w.run("UPDATE edited SET waits = 0, at = NULL WHERE id = ?", k.id) } }
+    public func revision(_ asset: String) -> Int { quietly(0) { try w.one("SELECT revision FROM remote WHERE id = ?", [asset]) { $0.int(0) } ?? 0 } }
+    /** The library's edit of a photo, by when it was made. */
+    public func editThere(_ asset: String) -> String? { quietly(nil) { try w.one("SELECT edit FROM remote WHERE id = ?", [asset]) { $0.text(0) } ?? nil } }
+    /** It looks different now: the very small pictures of these are made anew. */
+    public func looksNew(_ ids: Set<String>) { quietly(()) { try w.together { for i in ids { try w.run("DELETE FROM tiny WHERE id = ?", i) } } } }
 
     // The phone's Hidden album
 
@@ -215,18 +254,20 @@ public final class Store: @unchecked Sendable {
 
     // What there is to see
 
-    private static let photo = "id, local_id, asset_id, taken, width, height, video, live, duration, favourite, safe, place"
+    private static let photo = "id, local_id, asset_id, taken, width, height, video, live, duration, favourite, safe, place, there"
+    /** The library has an edit of `l` that is not the one that was made here. */
+    private static let other = "x.edit IS NOT NULL AND NOT EXISTS (SELECT 1 FROM edited d WHERE d.id = l.id AND (d.waits = 1 OR d.at = x.edit))"
     /** Each photo once: one that is on the phone and in the library is one photo. */
     private static let every = """
-        (SELECT l.id AS id, l.id AS local_id, l.asset_id AS asset_id, l.taken AS taken, l.width AS width, l.height AS height, l.video AS video, l.live AS live, l.duration AS duration, l.favourite AS favourite,
-          coalesce(x.safe, 0) AS safe, l.place AS place, l.shown AS shown FROM local l LEFT JOIN remote x ON x.id = l.asset_id
-        UNION ALL SELECT m.id, NULL, m.id, m.taken, m.width, m.height, m.video, m.live, m.duration, m.favourite, m.safe, (SELECT place FROM about WHERE id = m.id), m.shown FROM remote m WHERE m.shown >= 0 AND NOT EXISTS (SELECT 1 FROM local y WHERE y.asset_id = m.id))
+        (SELECT l.id AS id, l.id AS local_id, l.asset_id AS asset_id, l.taken AS taken, CASE WHEN \(other) THEN x.width ELSE l.width END AS width, CASE WHEN \(other) THEN x.height ELSE l.height END AS height, l.video AS video, CASE WHEN \(other) THEN 0 ELSE l.live END AS live, l.duration AS duration, l.favourite AS favourite,
+          coalesce(x.safe, 0) AS safe, l.place AS place, l.shown AS shown, CASE WHEN \(other) THEN x.edit END AS there FROM local l LEFT JOIN remote x ON x.id = l.asset_id
+        UNION ALL SELECT m.id, NULL, m.id, m.taken, m.width, m.height, m.video, m.live, m.duration, m.favourite, m.safe, (SELECT place FROM about WHERE id = m.id), m.shown, m.edit FROM remote m WHERE m.shown >= 0 AND NOT EXISTS (SELECT 1 FROM local y WHERE y.asset_id = m.id))
         """
     private func photos(_ rule: String, _ args: [Any?] = [], order: String = "taken, id") -> [Photo] {
         let zone = TimeZone.current
         return quietly([]) {
             try r.rows("SELECT \(Store.photo) FROM \(Store.every) WHERE \(rule) ORDER BY \(order)", args) { c in
-                Photo(id: c.text(0)!, localId: c.text(1), assetId: c.text(2), taken: Date(timeIntervalSince1970: c.double(3)), width: c.int(4), height: c.int(5), video: c.flag(6), live: c.flag(7), duration: c.double(8), favourite: c.flag(9), safe: c.flag(10), place: c.text(11), zone: zone)
+                Photo(id: c.text(0)!, localId: c.text(1), assetId: c.text(2), taken: Date(timeIntervalSince1970: c.double(3)), width: c.int(4), height: c.int(5), video: c.flag(6), live: c.flag(7), duration: c.double(8), favourite: c.flag(9), safe: c.flag(10), place: c.text(11), there: c.text(12), zone: zone)
             }
         }
     }
@@ -299,7 +340,7 @@ public final class Store: @unchecked Sendable {
         let there = offered
         return try safeHere().filter { !there.contains($0.0) }
     }
-    private func safeHere() throws -> [(String, Int64)] { try r.rows("SELECT l.id, l.size FROM local l JOIN remote x ON x.id = l.asset_id WHERE x.safe = 1 AND l.size > 0 AND l.hidden = 0") { ($0.text(0)!, Int64($0.int(1))) } }
+    private func safeHere() throws -> [(String, Int64)] { try r.rows("SELECT l.id, l.size FROM local l JOIN remote x ON x.id = l.asset_id WHERE x.safe = 1 AND l.size > 0 AND l.hidden = 0 AND NOT EXISTS (SELECT 1 FROM edited d WHERE d.id = l.id AND d.waits = 1)") { ($0.text(0)!, Int64($0.int(1))) } }
     private let offers = NSLock()
     private var given = Set<String>()
     /** What Cleanup offered when it was last worked out. */
@@ -543,7 +584,7 @@ public final class Store: @unchecked Sendable {
         }
     }
     /** What the wall needs of the library's own photos, the newest first. */
-    public func onlyThere(limit: Int) -> [String] { quietly([]) { try r.rows("SELECT id FROM remote x WHERE shown = 0 AND NOT EXISTS (SELECT 1 FROM local WHERE asset_id = x.id) ORDER BY taken DESC LIMIT ?", [limit]) { $0.text(0)! } } }
+    public func onlyThere(limit: Int) -> [String] { quietly([]) { try r.rows("SELECT id FROM remote x WHERE shown = 0 AND edit IS NULL AND NOT EXISTS (SELECT 1 FROM local WHERE asset_id = x.id) ORDER BY taken DESC LIMIT ?", [limit]) { $0.text(0)! } } }
     /** The photo is in the library already, sent from somewhere else; or somebody deleted it there, and then it stays out. */
     public func hashed(_ id: String, _ sum: String) -> (there: Bool, removed: Bool) {
         quietly((false, false)) {
@@ -591,9 +632,9 @@ public final class Store: @unchecked Sendable {
         for a in all {
             let shown = a.shown?.rawValue ?? -1
             try w.run("""
-                INSERT INTO remote (id, library, video, live, taken, duration, width, height, favourite, shown, safe, sha1, json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-                ON CONFLICT (id) DO UPDATE SET taken = excluded.taken, duration = excluded.duration, width = excluded.width, height = excluded.height, favourite = excluded.favourite, shown = excluded.shown, safe = excluded.safe, sha1 = excluded.sha1, json = excluded.json
-                """, a.id, a.libraryId, a.video, a.motion ?? false, a.taken.timeIntervalSince1970, Double(a.durationMs ?? 0) / 1000, a.width ?? 1, a.height ?? 1, a.favourite ?? false, shown, a.safe, a.sha1, String(decoding: (try? JSONEncoder().encode(a)) ?? Data(), as: UTF8.self))
+                INSERT INTO remote (id, library, video, live, taken, duration, width, height, favourite, shown, safe, sha1, json, edit, revision) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT (id) DO UPDATE SET taken = excluded.taken, duration = excluded.duration, width = excluded.width, height = excluded.height, favourite = excluded.favourite, shown = excluded.shown, safe = excluded.safe, sha1 = excluded.sha1, json = excluded.json, edit = excluded.edit, revision = excluded.revision
+                """, a.id, a.libraryId, a.video, a.motion ?? false, a.taken.timeIntervalSince1970, Double(a.durationMs ?? 0) / 1000, a.width ?? 1, a.height ?? 1, a.favourite ?? false, shown, a.safe, a.sha1, String(decoding: (try? JSONEncoder().encode(a)) ?? Data(), as: UTF8.self), a.edit?.updatedAt, a.edit?.revision ?? 0)
             if let s = a.sha1, a.trashedAt == nil {
                 try w.run("UPDATE local SET asset_id = ?, error = NULL WHERE asset_id IS NULL AND sha1 = ?", a.id, s)
                 try w.run("DELETE FROM removed WHERE sha1 = ?", s)
@@ -636,6 +677,9 @@ public final class Store: @unchecked Sendable {
             try w.run("DELETE FROM album_photo WHERE album IN (SELECT id FROM album WHERE source = 1)")
             try w.run("DELETE FROM album WHERE source = 1")
             try w.run("UPDATE local SET asset_id = NULL, error = NULL, tries = 0, next_try = 0")
+            // What was done to a photo of this phone stays true of it.
+            try w.run("DELETE FROM edited WHERE edit IS NULL")
+            try w.run("UPDATE edited SET waits = 1, at = NULL")
         }
         word("whose", who)
     }

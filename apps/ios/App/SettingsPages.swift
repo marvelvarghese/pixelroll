@@ -183,7 +183,8 @@ struct FreePage: View {
         // A smaller copy stays here before the first photo goes; one of which there is none stays as it is.
         var ids = [String](), won: Int64 = 0
         for p in m.store.photos(ids: m.store.freeable()) {
-            guard let here = p.localId, let there = p.assetId, let copy = await m.pictures.keep(here, as: there) else { continue }
+            // Of one that was edited somewhere else the library has the picture, and this phone does not.
+            guard p.there == nil, let here = p.localId, let there = p.assetId, let copy = await m.pictures.keep(here, as: there) else { continue }
             ids.append(here); won += (m.store.details(here)?.size ?? 0) - copy
         }
         if ids.isEmpty { return }

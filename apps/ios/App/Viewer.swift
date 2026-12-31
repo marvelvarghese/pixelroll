@@ -166,7 +166,7 @@ final class Viewer: UIView {
             guard let self, let p = self.photo else { return give([]) }
             @MainActor func one(_ t: String, _ s: Sign, _ a: Act) -> UIAction { UIAction(title: t, image: .sign(s, 22)) { [weak self] _ in self.map { $0.act(a, p, more) } } }
             if Locked.shared.open { return give([p.video ? nil : one("Copy photo", .copy, .copy), one("Take out of Locked", .lock, .unlock)].compactMap { $0 }) }
-            give([one("Add to album", .plus, .add), p.video ? nil : one("Copy photo", .copy, .copy), !p.video && p.localId.flatMap(Model.shared.pictures.asset)?.hasAdjustments == true ? one("Copy edits", .looks, .copyEdit) : nil, one("Archive", .archive, .archive), one("Move to Locked", .lock, .lock)].compactMap { $0 })
+            give([one("Add to album", .plus, .add), p.video ? nil : one("Copy photo", .copy, .copy), !p.video && (p.there != nil || p.localId.flatMap(Model.shared.pictures.asset)?.hasAdjustments == true) ? one("Copy edits", .looks, .copyEdit) : nil, one("Archive", .archive, .archive), one("Move to Locked", .lock, .lock)].compactMap { $0 })
         } }])
         let share = glass(.out, "Share", "viewer.share") { [weak self] v in self.map { s in s.photo.map { s.act(.share, $0, v) } } }
         let bin = glass(.bin, "Delete", "viewer.delete") { [weak self] v in self.map { s in s.photo.map { s.act(.delete, $0, v) } } }

@@ -69,7 +69,8 @@ import UniformTypeIdentifiers
         Backup.plan()
     }
 
-    private func hold(_ asked: Bool) -> String? {
+    /** Why nothing is sent just now, or nil. */
+    func hold(_ asked: Bool) -> String? {
         guard let way else { return nil }
         if way.status != .satisfied { return "Waiting for a network" }
         if way.isExpensive || way.isConstrained, model.settings.wifiOnly, !asked { return "Waiting for Wi-Fi" }
