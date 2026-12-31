@@ -48,12 +48,12 @@ class Flow: XCTestCase {
     func across() -> Int { Set(tiles().map { Int($0.minX.rounded()) }).count }
     /** Where the photos are, all in one look: asked one by one, six hundred take minutes. */
     func tiles() -> [CGRect] { named().map(\.1) }
-    /** The same with what each is called, in the order they are seen in. */
+    /** The same with what each is called. */
     func named() -> [(String, CGRect)] {
         var out = [(String, CGRect)]()
         func walk(_ e: XCUIElementSnapshot) { if e.identifier == "photo" { out.append((e.label, e.frame)) }; for c in e.children { walk(c) } }
         if let s = try? app.snapshot() { walk(s) }
-        return out.sorted { ($0.1.minY.rounded(), $0.1.minX) < ($1.1.minY.rounded(), $1.1.minX) }
+        return out
     }
     var photo: XCUIElement { photos.firstMatch }
     var photos: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "photo") }
@@ -331,12 +331,12 @@ final class Photos: Flow {
         }
         app.buttons["view"].tap(); calm(0.4); app.buttons["Larger"].tap(); calm(1.2)
         app.buttons["tab.photos"].tap(); calm(1.5)
-        let newest = named().last?.0
+        let newest = named().max { ($0.1.minY.rounded(), $0.1.minX) < ($1.1.minY.rounded(), $1.1.minX) }?.0
         app.buttons["date"].tap(); calm(1)
         app.buttons["Top"].tap(); calm(1)
         middle(0.9, 0.35).tap(); calm(1)
         shot("newest-at-the-top")
-        XCTAssertEqual(named().first?.0, newest, "it leads to the newest")
+        XCTAssertEqual(named().min { ($0.1.minY.rounded(), $0.1.minX) < ($1.1.minY.rounded(), $1.1.minX) }?.0, newest, "it leads to the newest")
         let top = tiles().map(\.minY).min() ?? 0
         XCTAssertGreaterThanOrEqual(top, app.buttons["date"].frame.maxY - 1, "the newest is the first: \(tiles().prefix(4)) \(app.buttons["date"].frame)")
         app.terminate()
@@ -552,8 +552,10 @@ final class Rest: Flow {
     /** Into Locked and Apple's Hidden album, seen there, shut when the app leaves the screen, and out again. */
     func test19_locked() {
         start(["-opened"])
-        let name = photo.label, count = photos.matching(NSPredicate(format: "label == %@", name)).count
-        photo.tap(); calm(1)
+        // The first there is lies above the screen: one that can be seen.
+        guard let (name, at) = named().first(where: { $0.1.minY > 200 && $0.1.maxY < 700 }) else { return XCTFail("no photo") }
+        let count = photos.matching(NSPredicate(format: "label == %@", name)).count
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.midY)).tap(); calm(1)
         let more = app.buttons["viewer.more"]
         wait(more); more.tap(); calm(0.6)
         app.buttons["Move to Locked"].tap(); calm(1)
@@ -649,7 +651,7 @@ class Screens: Flow {
         shot("wall")
         app.buttons["view"].tap(); calm(); shot("menu"); app.buttons["Sections by date"].tap(); calm(1.2); shot("sections")
         app.buttons["select"].tap(); calm(0.5); middle(0.5, 0.45).tap(); middle(0.17, 0.45).tap(); calm(); shot("picked")
-        app.buttons["pick.share"].tap(); calm(1.2); shot("share"); app.swipeDown(velocity: .fast); calm(1)
+        app.buttons["pick.share"].tap(); wait(any("ActivityListView"), 20, "the phone's own drawer"); calm(); shot("share"); closeDrawer()
         if any("done").exists { any("done").tap(); calm(1) }
         middle(0.5, 0.45).tap(); calm(1.2); shot("photo")
         app.buttons["viewer.info"].tap(); calm(1.2); shot("details")
@@ -699,7 +701,7 @@ final class Looks: Screens {
         for t in ["Albums", "Sharing", "Search"] { app.buttons["tab.\(t.lowercased())"].tap(); calm(1.2); try check(t) }
         let dir = ProcessInfo.processInfo.environment["SHOTS"] ?? "/tmp/shots"
         try said.joined(separator: "\n").write(toFile: dir + "/audit.txt", atomically: true, encoding: .utf8)
-        XCTAssertTrue(said.filter { $0.contains("description") }.isEmpty, said.joined(separator: "\n"))
+        XCTAssertTrue(said.filter { $0.contains("description") }.isEmpty, said.joined(separator: " | "))
     }
 }
 
