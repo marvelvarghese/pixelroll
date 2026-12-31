@@ -1,8 +1,13 @@
 package app.pixelroll.android
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -43,9 +48,11 @@ import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Sync
 import app.pixelroll.android.ui.AccountPage
 import app.pixelroll.android.ui.AlbumsPage
+import app.pixelroll.android.ui.AsksAndroid
 import app.pixelroll.android.ui.BackupPage
 import app.pixelroll.android.ui.FirstBackup
 import app.pixelroll.android.ui.FirstStorage
+import app.pixelroll.android.ui.FreePage
 import app.pixelroll.android.ui.ListPage
 import app.pixelroll.android.ui.OutPage
 import app.pixelroll.android.ui.PixelRollTheme
@@ -61,10 +68,34 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), AsksAndroid {
+    private var answered: (() -> Unit)? = null
+    /** Android's own page: it says how many files would be deleted from the phone, and deletes them when somebody agrees. */
+    override fun ask(files: List<Uri>, then: () -> Unit) {
+        // Before Android 11 there is no such question, and the page is not offered.
+        if (Build.VERSION.SDK_INT < 30) return then()
+        answered = then
+        @Suppress("DEPRECATION") // Only a request with a number can be taken back.
+        startIntentSenderForResult(MediaStore.createDeleteRequest(contentResolver, files).intentSender, DELETE, null, 0, 0, 0)
+    }
+    override fun takeBack() = finishActivity(DELETE)
+    @Deprecated("Only so can Android's question be taken back (finishActivity)")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        // Yes or no, what is gone is looked up: that is the only truth about it.
+        if (requestCode != DELETE) return
+        val then = answered
+        answered = null
+        // Turned meanwhile, this is another page than the one that asked.
+        if (then != null) then() else App.of(this).let { app -> app.scope.launch(Dispatchers.IO) { Backup.lookAtAll(app) } }
+    }
+    private companion object { const val DELETE = 1300 }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // A question of Android's that is still open was asked by a page that is gone. Nobody waits for it any more.
+        takeBack()
         val app = App.of(this)
         setContent {
             PixelRollTheme {
@@ -73,6 +104,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Somebody left, or the screen went off. Android may let nothing of the app run from
+     * here on, so its question goes at once. Under a question alone the page is not stopped.
+     */
+    override fun onStop() {
+        super.onStop()
+        takeBack()
     }
 
     /** Opened again: what is new on the phone and in the library. */
@@ -151,6 +191,7 @@ private fun MainActivity.Pages(app: App) {
             here.startsWith("album:") || here in listOf("favourites", "archive", "trash") -> ListPage(app, here, { open += "photo|$here|$it" }, ::go, ::back)
             here.startsWith("choose:") -> WallPage(app, here.removePrefix("choose:"), { }, { }, ::back)
             here == "backup" -> BackupPage(app, ::back) { open += it }
+            here == "free" -> FreePage(app, LocalActivity.current as? AsksAndroid, ::back)
             here == "storage" -> StoragePage(app, ::back) { open += "r2" }
             here == "r2" -> R2Page(app, ::back) { open.clear() }
             here == "settings" -> SettingsPage(app, ::back) { open += it }

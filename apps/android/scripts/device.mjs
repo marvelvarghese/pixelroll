@@ -7,15 +7,17 @@
 //             phone restarted while it is sent, with the app closed throughout
 //   wall      how smooth a wall of 50,000 photos scrolls; with STORE=yes and a build
 //             that is not for debugging, once more compiled as a store has it done
+//   free      space is freed on the phone: not while a storage is down, not on "Deny", not
+//             on a question nobody answers for long, and then on "Allow"
 //   pages     goes through every page, light and dark, with a picture of each in SHOTS
 //
-//   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [wall] [pages] [--size-mb 1024] [--keep]
+//   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [free] [wall] [pages] [--size-mb 1024] [--keep]
 //
 // It needs adb with one device, and node_modules at the repository's root.
 
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
 import { tmpdir } from "node:os";
@@ -27,7 +29,7 @@ const sizeAt = args.indexOf("--size-mb");
 const SIZE = Number(sizeAt >= 0 ? args[sizeAt + 1] : 1024) * 1024 * 1024;
 /** On the wall. Fewer for a phone without hardware help. */
 const PHOTOS = Number(process.env.WALL_PHOTOS ?? 50_000);
-const chosen = args.filter((a) => ["instant", "video", "wall", "pages"].includes(a));
+const chosen = args.filter((a) => ["instant", "video", "free", "wall", "pages"].includes(a));
 const wants = (n) => chosen.length === 0 || chosen.includes(n);
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const APK = process.env.APK ?? fileURLToPath(new URL("../app/build/outputs/apk/debug/app-debug.apk", import.meta.url));
@@ -145,7 +147,19 @@ function video(name) {
 }
 
 /** What is on the screen, as Android tells it to a screen reader. */
-const screen = () => { quiet(() => sh("uiautomator dump /sdcard/ui.xml")); return quiet(() => sh("cat /sdcard/ui.xml")); };
+const dump = () => { quiet(() => sh("uiautomator dump /sdcard/ui.xml")); return quiet(() => sh("cat /sdcard/ui.xml")); };
+/** What is on the screen. Android's own bars may be too slow after a restart, and it then asks over everything whether to wait. Of this app the same question is a fault, and stays. */
+const screen = () => {
+  let now = dump();
+  for (let i = 0; i < 5 && /"System UI isn[^"]{1,6}t responding"/.test(now); i++) {
+    const b = /text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(now);
+    if (!b) break;
+    say("Android's own bars do not answer; waiting for them");
+    sh(`input tap ${(+b[1] + +b[3]) >> 1} ${(+b[2] + +b[4]) >> 1}; sleep 3`);
+    now = dump();
+  }
+  return now;
+};
 // In single quotes when there are double ones in it.
 const attr = (node, name) => { const m = new RegExp(` ${name}=(?:"([^"]*)"|'([^']*)')`).exec(node); return m?.[1] ?? m?.[2] ?? ""; };
 const place = (words) => {
@@ -155,6 +169,15 @@ const place = (words) => {
     if (b && (words instanceof RegExp ? words.test(said) : said === words)) return [(+b[1] + +b[3]) / 2, (+b[2] + +b[4]) / 2].map(Math.round);
   }
   return null;
+};
+/** The same as phones take it now: a film behind the picture, in one file that says so. Longer than theirs, so that a slow one is seen playing. */
+const live = (name, n) => {
+  const file = picture(name, n);
+  const film = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:d=40:r=5", "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "-"], { maxBuffer: 1 << 26 });
+  const about = Buffer.from(`http://ns.adobe.com/xap/1.0/\0<x GCamera:MicroVideoOffset="${film.length}">`);
+  const still = readFileSync(file);
+  writeFileSync(file, Buffer.concat([still.subarray(0, 2), Buffer.from([0xff, 0xe1, (about.length + 2) >> 8, (about.length + 2) & 255]), about, still.subarray(2), film]));
+  return file;
 };
 const see = (words) => until(`"${words}" on the screen`, () => place(words), 90, 700);
 const press = async (words) => { const [x, y] = await see(words); sh(`input tap ${x} ${y}`); await sleep(1200); };
@@ -333,6 +356,99 @@ try {
     await sleep(1000);
   }
 
+  if (wants("free")) {
+    const s = await server("demo");
+    const began = Date.now();
+    sh(`pm clear ${APP}`);
+    for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS"]) quiet(() => sh(`pm grant ${APP} android.permission.${p}`));
+    sh("rm -f /sdcard/DCIM/Camera/*; content delete --uri content://media/external/images/media");
+    const names = ["free-1.jpg", "free-2.jpg"];
+    names.forEach((n, i) => put(picture(n, 51 + i), n));
+    const there = () => sh("ls /sdcard/DCIM/Camera").split("\n").filter((n) => names.includes(n)).length;
+    say("set up:", await setup(s, true));
+    await until("both in the library", async () => (await listed(s)).filter((a) => names.includes(a.originalName)).length === 2, 300);
+    await until("both safe", () => { ask("sync"); return /here 0 /.test(ask("state")); }, 120, 3000);
+    const all = (await listed(s)).length;
+    // The button has the page's name, and stands below it.
+    const go = async () => { await see("Free up space"); const [x, y] = await until("the button", () => { const at = [...screen().matchAll(/<node [^>]*text="Free up space"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)]; return at.length > 1 && at.map((m) => [(+m[1] + +m[3]) >> 1, (+m[2] + +m[4]) >> 1]).sort((a, b) => b[1] - a[1])[0]; }, 60); sh(`input tap ${x} ${y}`); };
+    const enter = async () => { await press("Free up space"); await see(/^2 items, /); };
+    const down = async (name, is) => { const r = await fetch(`${API}/__test/down?name=${name}&down=${is}`); if (!r.ok) throw new Error(`down: ${r.status}`); };
+    const stays = (when) => { if (there() !== 2) throw new Error(`${when}: a file is gone from the phone`); };
+    await press("Settings"); await press("Backup"); await press("Free up space");
+    await see("Nothing to free up");
+    await press("Keep the last 30 days");
+    await see(/^2 items, /);
+    await shot("free");
+    await down("b2", true);
+    await go();
+    await see("Nothing was deleted");
+    await see("2 stay: they could not be checked");
+    await shot("free-refused");
+    stays("with a storage down");
+    await down("b2", false);
+    await press("Back"); await enter(); await go();
+    await until("Android's question", () => place(/^(Deny|Don.t allow)$/i), 120);
+    await shot("free-android");
+    await press(/^(Deny|Don.t allow)$/i);
+    await see("Nothing was deleted");
+    stays("after Deny");
+    await press("Back"); await enter(); await go();
+    await until("Android's question", () => place(/^Allow$/i), 120);
+    // Which question it is, by Android's own record of the page: on a fast phone the next is there before the screen was looked at again.
+    const questions = () => [...new Set([...sh("dumpsys activity activities").matchAll(/ActivityRecord\{(\w+) [^}]*PermissionActivity[^}]*\}/g)].filter((m) => !/ f\}$/.test(m[0])).map((m) => m[1]))];
+    // Somebody goes elsewhere, or the screen goes off: the question goes at once, without anybody coming back.
+    for (const [key, back] of [["HOME", () => {}], ["SLEEP", () => sh("input keyevent WAKEUP; wm dismiss-keyguard")]]) {
+      const [was] = questions();
+      if (!was) throw new Error("Android's question has no page");
+      sh(`input keyevent ${key}`);
+      await until(`the question gone after ${key}`, () => !questions().includes(was), 60);
+      back();
+      sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
+      await see("Nothing was deleted");
+      stays(`after ${key}`);
+      await press("Back"); await enter(); await go();
+      await until("Android's question", () => place(/^Allow$/i), 120);
+    }
+    // The app dies under it: Android starts the page again by itself, and that takes the question back.
+    const [left] = questions();
+    if (!left) throw new Error("Android's question has no page");
+    sh(`run-as ${APP} kill -9 $(pidof ${APP})`);
+    await until("the question gone, whose app has died", () => sh("dumpsys activity activities").includes("MainActivity") && !questions().includes(left), 120);
+    stays("after the app died");
+    await press("Settings"); await press("Backup"); await enter(); await go();
+    await until("Android's question", () => place(/^Allow$/i), 120);
+    const [from, [first]] = [Date.now(), questions()];
+    if (!first) throw new Error("Android's question has no page");
+    let most = 0;
+    await until("the question taken back", () => { const now = questions(); most = Math.max(most, now.length); return now.length > 0 && !now.includes(first); }, 200, 500);
+    if (most > 1) throw new Error("One question of Android's lay over another");
+    out.free = { takenBackAfterSeconds: Math.round((Date.now() - from) / 1000) };
+    stays("after a question nobody answered");
+    await until("the question again", () => place(/^Allow$/i), 120);
+    await press(/^Allow$/i);
+    await see(/ freed$/);
+    await shot("freed");
+    await until("no file on the phone", () => there() === 0, 60);
+    // How old the server's answer was when each question ended, whoever ended it: by Android's log of its pages and the server's own clock.
+    const ahead = Number(sh("date +%s")) * 1000 - Date.now();
+    const { proofs } = await (await fetch(`${API}/__test/state`)).json();
+    const pages = new Map();
+    for (const [, at, what, id] of sh("logcat -b events -d -v epoch").matchAll(/^\s*(\d+\.\d+) .*wm_(create|finish)_activity: \[\d+,(\d+),.*PermissionActivity/gm)) pages.set(id, { [what]: Number(at) * 1000 - ahead, ...pages.get(id) });
+    const asked = [...pages.values()].filter((q) => q.create > began && q.finish).map((q) => ({ ...q, proof: Math.max(...proofs.filter((t) => t < q.create + 1000)) }));
+    out.free.proofAgeSeconds = asked.map((q) => Math.round((q.finish - q.proof) / 1000));
+    if (asked.length !== 6) throw new Error(`Android asked ${asked.length} times, not 6`);
+    if (new Set(asked.map((q) => q.proof)).size !== asked.length) throw new Error("Two questions on one answer of the server");
+    // Ninety seconds, and some for a slow machine to close a page.
+    if (out.free.proofAgeSeconds.some((n) => !(n <= 100))) throw new Error(`A question stayed open on an old answer: ${out.free.proofAgeSeconds}`);
+    ask("sync");
+    Object.assign(out.free, { onThePhone: there(), inTheLibrary: (await listed(s)).length, before: all, state: ask("state") });
+    if (out.free.inTheLibrary !== all) throw new Error("A photo went from the library");
+    if (!/^here 0 /.test(out.free.state)) throw new Error(`The app takes them for something else: ${out.free.state}`);
+    say("free:", JSON.stringify(out.free));
+    s.c.kill();
+    await sleep(1000);
+  }
+
   if (wants("wall")) {
     const s = await server("large");
     // As adb installs it, nothing is compiled, and Android does that while the wall scrolls.
@@ -373,7 +489,7 @@ try {
       sh(`pm clear ${APP}`);
       for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION"]) quiet(() => sh(`pm revoke ${APP} android.permission.${p}`));
       const page = async (name, words) => { await see(words); await shot(`${name}-${night === "yes" ? "dark" : "light"}`); out.pages.push(name); };
-      put(picture(`first-${night}.jpg`, night === "no" ? 21 : 22), `first-${night}.jpg`);
+      put(live(`first-${night}.jpg`, night === "no" ? 21 : 22), `first-${night}.jpg`);
       // A new person: another server, an email, a code.
       sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
       await page("welcome", "Continue with email");
@@ -425,10 +541,43 @@ try {
       await press("In favourites");
       await see("Favourite");
       await press("Back");
+      // The one the phone sent has a film in it: it plays, and stops by itself.
+      await until("the live photo", () => { ask("sync"); return place(/^Live photo, /); }, 180, 3000);
+      await press(/^Live photo, /);
+      await press("Play the live photo");
+      await page("live", "Stop");
+      await see("Play the live photo");
+      await press("Details");
+      await see("Add a description");
+      const [w, h] = /(\d+)x(\d+)/.exec(sh("wm size").split("\n").at(-1)).slice(1).map(Number);
+      const up = async (words) => { await until(`"${words}" further down`, async () => { if (place(words)) return true; sh(`input swipe ${w / 2} ${Math.round(h * 0.85)} ${w / 2} ${Math.round(h * 0.45)} 600`); await sleep(1500); return false; }, 90, 700); };
+      await up(/^(Good|Being copied), /);
+      await page("details", /^(Good|Being copied), /);
+      // Changed, and seen to be; the first of them is taken back.
+      await press("Add a description");
+      await typed("Description", "On the roof");
+      await press("Done");
+      await see("On the roof");
+      await see("Saved");
+      await press("Undo");
+      await see("Add a description");
+      await press("Add a place");
+      await page("where", "Kathmandu");
+      await press("Kathmandu");
+      await see(/^Kathmandu, /);
+      await press(/\b\d{4}\b.*\d\d?:\d\d/);
+      await page("date", "Next");
+      await press("Next");
+      await page("time", "Done");
+      await press("Done");
+      await see(/^Kathmandu, /);
+      // The clock may still be on its way out, and take the first one.
+      await until("the sheet gone", () => { if (!place("Close sheet") && place("Back")) return true; sh("input keyevent BACK; sleep 2"); }, 60);
+      await press("Back");
       // Two picked by a held finger that is drawn on, a third with a tap; into a new album, and out of the wall and back.
       // Two that are side by side and are in the library, and one more. Which those are depends on the time of day.
       const some = () => {
-        const all = [...screen().matchAll(/<node [^>]*content-desc="((?:Photo|Video), [^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => ({ in: !/Only on this phone/.test(m[1]), y: +m[3], at: `${(+m[2] + +m[4]) >> 1} ${(+m[3] + +m[5]) >> 1}` }));
+        const all = [...screen().matchAll(/<node [^>]*content-desc="((?:Photo|Live photo|Video), [^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => ({ in: !/Only on this phone/.test(m[1]), y: +m[3], at: `${(+m[2] + +m[4]) >> 1} ${(+m[3] + +m[5]) >> 1}` }));
         const n = all.findIndex((t, k) => t.in && all[k + 1]?.in && all[k + 1].y === t.y && all.slice(k + 2).some((x) => x.in));
         return n < 0 ? null : [all[n].at, all[n + 1].at, all.slice(n + 2).find((x) => x.in).at];
       };
@@ -462,6 +611,25 @@ try {
       await press("Archive");
       await press("Undo");
       await until("the photo back on the wall", () => (screen().match(/content-desc="(Photo|Video), /g) ?? []).length >= before, 60);
+      // Two become one, are looked at, and are two again.
+      sh(`input motionevent DOWN ${(await until("two side by side", some, 60))[0]}`);
+      await sleep(1500);
+      const [, beside] = some();
+      sh(`input motionevent MOVE ${beside}`); await sleep(300); sh(`input motionevent MOVE ${beside}`); sh(`input motionevent UP ${beside}`);
+      await see("2 selected");
+      await press("More");
+      await press("Stack");
+      await press(/, 2 in a stack/);
+      await press("2 of 2 in this stack");
+      await page("stack", "2 of 2 in this stack");
+      await press("More");
+      await press("Show this one first");
+      await see("1 of 2 in this stack");
+      await sleep(2000);
+      await press("More");
+      await press("Take apart");
+      await until("no stack", () => !place(/in this stack/), 60);
+      await press("Back");
       await press("Albums");
       await press("Trash");
       await page("trash", "Trash");

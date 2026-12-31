@@ -397,7 +397,7 @@ export interface PhotoAsset {
   durationMs: number | null;
   favourite: boolean;
   archived: boolean;
-  /** hidden: the moving half of a live photo. */
+  /** hidden: the moving half of a live photo, or the picture of an edited one. */
   visibility: "timeline" | "archive" | "hidden" | "locked";
   trashedAt: string | null;
   replicaState: ReplicaState;
@@ -414,6 +414,33 @@ export interface PhotoAsset {
   encrypted?: { keyId: string; fileId: string; plainBytes: number; metadata: string | null };
   /** Photos shown as one, and the one that stands for them. */
   stack: { id: string; primaryAssetId: string; count: number } | null;
+  /**
+   * It was edited: its thumbnail, its preview, …/full, `width` and `height` are of the picture that was made;
+   * …/original and what is said of the file are the original's. Only told to the people whose library it is in:
+   * for anyone else the picture is the file.
+   */
+  edit?: { revision: number; updatedAt: string; mime: string; sizeBytes: number };
+}
+
+/** GET …/photos/assets/{ast}/edit; null for a photo that was not edited. */
+export interface SavedPhotoEdit {
+  /** See photo-edits.ts. */
+  edit: Record<string, unknown>;
+  /** The next edit says which it goes on from. */
+  revision: number;
+  updatedAt: string;
+  updatedBy: string;
+  picture: { mime: string; sizeBytes: number; width: number | null; height: number | null; checksum: string };
+}
+/**
+ * PUT …/photos/assets/{ast}/edit: the body is the picture, `x-pixelroll-edit`
+ * the edit as base64url of its JSON, and `x-pixelroll-edit-revision` that of the
+ * edit it goes on from. 409 `conflict` when there is another by now.
+ * DELETE …/edit?revision= takes it back.
+ */
+export interface EditedPhoto {
+  asset: PhotoAsset;
+  edit: SavedPhotoEdit | null;
 }
 
 /** POST …/photos/libraries/{lib}/assets */
@@ -731,6 +758,36 @@ export interface PhotoMemory {
   assets: PhotoAsset[];
 }
 
+/** What can go from somebody's own photos (PXF-5; the rules are in photo-tidy.ts). Nothing goes by itself. */
+export interface PhotoCleanup {
+  /** The same file in several of their libraries. `best` stays. */
+  copies: { best: PhotoAsset; others: PhotoAsset[] }[];
+  /** Older than 30 days, the newest first. */
+  screenshots: PhotoAsset[];
+  /** How many there are to look through; there can be more than are in this answer. */
+  count: number;
+}
+
+/** Days away from home with enough photos, that nobody has answered for yet. */
+export interface PhotoTrip {
+  /** YYYY-MM-DD, by the clocks where it was. */
+  firstDay: string;
+  lastDay: string;
+  town: string | null;
+  /** Of two letters each: one, or the two with most photos. */
+  countries: string[];
+  count: number;
+  cover: PhotoAsset;
+}
+export interface PhotoTripDetail extends PhotoTrip {
+  /** Every photo of it, the newest first. */
+  assetIds: string[];
+  /** The first of them, up to 1,000. */
+  assets: PhotoAsset[];
+  /** Taken on those days, and nobody knows where. */
+  maybe: PhotoAsset[];
+}
+
 export interface MapMarker {
   assetId: string;
   lat: number;
@@ -911,6 +968,31 @@ export interface MediaJob {
   maxPlaybackBytes: number;
 }
 
+/**
+ * POST …/photos/assets:prove {assetIds}, up to 20: whether each is stored as its
+ * rules ask, now. The rules are read as they are, and each copy is asked for at
+ * its provider. Before the file it was made from is deleted. It changes nothing,
+ * and is as old as its question: never keep it. A photo that is not there, or
+ * that the asker may not know this of, is not in the answer.
+ */
+export interface PhotoProof {
+  assetId: string;
+  proven: boolean;
+  /** When it was asked. Whatever happened since is not in it. */
+  at: string;
+  /**
+   * `unreachable`: a provider did not answer in time, so nothing is known.
+   * `unchecked`: one has no checksum of it that is as it was, and the file is too
+   * large to be read for this.
+   */
+  why?: "trashed" | "encrypted" | "copies_missing" | "unchecked" | "unreachable";
+  copies?: { good: number; wanted: number };
+  libraryId?: string;
+  sizeBytes?: number;
+  /** SHA-1 of the file. */
+  checksum?: string;
+}
+
 /** POST …/photos/assets:inspect: what the pipeline would make of a file; nothing is stored. */
 export interface InspectedFile {
   type: string;
@@ -928,6 +1010,8 @@ export interface TimelineBucket {
   /** YYYY-MM */
   bucket: string;
   count: number;
+  /** With `covers=true`: the photo that stands for the month, a favourite if there is one; null while none has a picture. */
+  coverAssetId?: string | null;
 }
 
 export type PhotosErrorCode =

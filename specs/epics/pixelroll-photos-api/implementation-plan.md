@@ -58,5 +58,13 @@ A change feed per device, with cursors, checkpoints and acks, so every client (o
 **Done when**
 - two browser sessions and the CLI stay consistent through edits, deletes and album changes in an e2e test.
 
+## PXA5: what the new pages need
+**Tasks**
+- PXA-15: A timeline by kind, with a picture for each month
+
+**Done when**
+- the website (PXD-15) shows Years and Months and filters by videos without reading every photo;
+- an answer without the new parameters is what it was.
+
 ## Sequencing note
 PXA1 lands first because the later milestones depend on its interfaces. The immich-server epic (PXK) maps each group after it lands here. Milestones are user-visible on stage before prod. Cross-epic order is set in the grand epic's sequencing note.

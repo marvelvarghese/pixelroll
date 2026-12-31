@@ -7,6 +7,7 @@ import { assetIdsOf, bodyOf, open, openLibrary, type Opened } from "./open.js";
 import { stacksOf } from "./assets.js";
 import { tagWire, type TagRow } from "./tags.js";
 import { mediaOf, type MediaRow } from "./media.js";
+import { pictureEditsOf } from "./picture-edits.js";
 
 // The native change feed and device cursors (design §1.2, §2.1; PX-20). The
 // Immich gateway (and the photos web app later) read changes after a cursor
@@ -64,7 +65,9 @@ interface AssetRow {
   device_asset_id: string | null; device_id: string | null; created_at: number; updated_at: number;
 }
 
-export function feedAsset(r: AssetRow, media?: MediaRow): FeedAsset {
+/** `shown`: how large the picture of an edited photo is. */
+export function feedAsset(r: AssetRow, media?: MediaRow, shown?: { width: number | null; height: number | null }): FeedAsset {
+  if (shown?.width && shown.height) return { ...feedAsset(r, media), width: shown.width, height: shown.height, motionAssetId: null, motionInside: false };
   return {
     id: r.id, ownerId: r.owner_id, libraryId: r.library_id, checksumSha1: r.checksum_sha1, kind: r.kind, mime: r.mime, sizeBytes: r.size_bytes,
     originalName: r.original_name, takenAt: r.taken_at, tz: r.tz, width: r.width, height: r.height, durationMs: r.duration_ms,
@@ -166,7 +169,8 @@ export async function handleView(request: Request, env: Env, org: string, lib: s
   const { s } = o;
   const rows = ids.length ? await s.select<AssetRow>("photos_asset", { library_id: lib, id: { in: ids } }) : [];
   const media = await mediaOf(s, rows.map((r) => r.id));
-  return successResponse({ assets: Object.fromEntries(rows.filter((r) => r.visibility !== "locked" || r.owner_id === actorId).map((r) => [r.id, feedAsset(r, media.get(r.id))])) }, requestId);
+  const edits = await pictureEditsOf(s, rows.map((r) => r.id));
+  return successResponse({ assets: Object.fromEntries(rows.filter((r) => r.visibility !== "locked" || r.owner_id === actorId).map((r) => [r.id, feedAsset(r, media.get(r.id), edits.get(r.id)?.picture)])) }, requestId);
 }
 
 /** What else there is to say of a photo, to someone looking at it. */
@@ -194,8 +198,9 @@ export async function fullViews(o: Opened, rows: AssetRow[]): Promise<FullAsset[
   ]);
   const tags = new Map(tagged.length ? (await s.select<TagRow>("photos_tag", { owner_id: viewer.userId, id: { in: [...new Set(tagged.map((t) => t.tag_id))] } })).map((t) => [t.id, tagWire(t)]) : []);
   const place = new Map(places.map(({ asset_id, ...p }) => [asset_id, { ...p, countryName: countryName(p.country) }]));
+  const edits = await pictureEditsOf(s, ids);
   return rows.map((r) => ({
-    ...feedAsset(r, media.get(r.id)),
+    ...feedAsset(r, media.get(r.id), edits.get(r.id)?.picture),
     place: place.get(r.id) ?? null,
     ...(r.owner_id === viewer.userId || viewer.libraries.has(r.library_id)
       ? { stack: stacks.get(r.id) ?? null, tags: tagged.flatMap((t) => (t.asset_id === r.id && tags.has(t.tag_id) ? [tags.get(t.tag_id)!] : [])) }

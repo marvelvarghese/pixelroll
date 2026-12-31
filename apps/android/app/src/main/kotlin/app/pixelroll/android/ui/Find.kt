@@ -109,6 +109,8 @@ fun SearchPage(app: App, photo: (String) -> Unit, open: (String) -> Unit) {
                 Chip(asked.camera ?: stringResource(R.string.camera), asked.camera != null) { sheet = "camera" }
                 for ((kind, name) in listOf(Search.Kind.PHOTOS to R.string.photos, Search.Kind.VIDEOS to R.string.videos)) Chip(stringResource(name), asked.kind == kind) { ask(asked.copy(kind = if (asked.kind == kind) null else kind)) }
                 Chip(stringResource(R.string.favourites), asked.favourites) { ask(asked.copy(favourites = !asked.favourites)) }
+                Chip(asked.tag ?: stringResource(R.string.tag), asked.tag != null) { sheet = "tag" }
+                Chip(stringResource(R.string.no_album), asked.loose) { ask(asked.copy(loose = !asked.loose)) }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth().imePadding()) {
@@ -127,6 +129,7 @@ fun SearchPage(app: App, photo: (String) -> Unit, open: (String) -> Unit) {
     when (sheet) {
         "when" -> Months(app, asked, { sheet = null }) { y, m -> sheet = null; ask(asked.copy(year = y, month = m)) }
         "place" -> Pick(app, R.string.place, { sheet = null }, asked.place != null, { app.api.countriesAndTowns(org) }, { p -> p.name to listOfNotNull(p.state?.takeIf { p.city != null && it != p.city }, p.countryName).filter { it != p.name }.joinToString(", ").ifEmpty { null } }, Place::count) { sheet = null; ask(asked.copy(place = it)) }
+        "tag" -> Pick(app, R.string.tag, { sheet = null }, asked.tag != null, { app.api.tags(org) }, { it.name to null }, { null }) { sheet = null; ask(asked.copy(tag = it?.name)) }
         "camera" -> Pick(app, R.string.camera, { sheet = null }, asked.camera != null, { app.api.suggestions(org, "model") }, { it.value to null }, Suggestion::count) { sheet = null; ask(asked.copy(camera = it?.value)) }
     }
 }
@@ -140,6 +143,8 @@ private fun Places(app: App, org: String, go: (Place) -> Unit) {
     var tries by remember { mutableIntStateOf(0) }
     var wrong by remember { mutableStateOf<Int?>(null) }
     val places by produceState<List<Place>?>(null, tries) { wrong = null; try { value = app.api.places(org) } catch (e: Exception) { wrong = wordsFor(e) } }
+    val none by produceState(false, places) { value = places?.isEmpty() == true && withContext(Dispatchers.IO) { app.db.months().isEmpty() } }
+    if (none) return Title(stringResource(R.string.nothing_to_search))
     LazyVerticalGrid(GridCells.Adaptive(130.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = EDGE, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         wrong?.let { w -> item("wrong", { GridItemSpan(maxLineSpan) }) { Again(w) { tries++ } } }
         if (!places.isNullOrEmpty()) item("name", { GridItemSpan(maxLineSpan) }) { Text(stringResource(R.string.places), Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
@@ -156,7 +161,7 @@ private fun Places(app: App, org: String, go: (Place) -> Unit) {
 /** One of what the library has; the first line takes it back. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun <T : Any> Pick(app: App, title: Int, close: () -> Unit, on: Boolean, ask: suspend () -> List<T>, words: (T) -> Pair<String, String?>, count: (T) -> Int, pick: (T?) -> Unit) = ModalBottomSheet(close, containerColor = MaterialTheme.colorScheme.background) {
+private fun <T : Any> Pick(app: App, title: Int, close: () -> Unit, on: Boolean, ask: suspend () -> List<T>, words: (T) -> Pair<String, String?>, count: (T) -> Int?, pick: (T?) -> Unit) = ModalBottomSheet(close, containerColor = MaterialTheme.colorScheme.background) {
     var tries by remember { mutableIntStateOf(0) }
     var wrong by remember { mutableStateOf<Int?>(null) }
     val all by produceState<List<T>?>(null, tries) { wrong = null; try { value = ask() } catch (e: Exception) { wrong = wordsFor(e) } }
@@ -165,7 +170,7 @@ private fun <T : Any> Pick(app: App, title: Int, close: () -> Unit, on: Boolean,
         if (on) item { Line(stringResource(R.string.any), onClick = { pick(null) }, end = { }) }
         wrong?.let { w -> item { Column(Modifier.padding(horizontal = EDGE)) { Again(w) { tries++ } } } }
         if (all?.isEmpty() == true) item { Line(stringResource(R.string.none_known), faint = true) }
-        items(all.orEmpty()) { x -> words(x).let { (name, more) -> Line(name, more, onClick = { pick(x) }, end = { Text(number(count(x)), color = MaterialTheme.colorScheme.onSurfaceVariant) }) } }
+        items(all.orEmpty()) { x -> words(x).let { (name, more) -> Line(name, more, onClick = { pick(x) }, end = { count(x)?.let { Text(number(it), color = MaterialTheme.colorScheme.onSurfaceVariant) } }) } }
     }
 }
 

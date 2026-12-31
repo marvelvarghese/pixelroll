@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-21
+  title: "The card from the left"
+spec:
+  goal: "How far back to look and which photos to see are chosen on a small card that comes in from the left."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "A drag to the right that starts clear of the system's Back gesture, as wide as the phone has it set, brings the card in under the finger."
+    - "The edge itself stays Back, and Back closes the card."
+    - "The date at the top left opens the same card; TalkBack reads it."
+    - "It holds Years, Months and All; Favourites and Videos, one or both; and Sort by."
+    - "The bar at the bottom no longer turns into Years, Months and All."
+  gates:
+    - "To be done: tried on a real phone."

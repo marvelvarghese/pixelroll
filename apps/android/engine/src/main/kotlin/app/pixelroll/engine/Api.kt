@@ -5,15 +5,16 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,8 +24,8 @@ import kotlinx.serialization.serializer
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -32,7 +33,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
 /** What PixelRoll refused, by its own code. */
-class ApiError(val status: Int, val code: String, message: String) : IOException(message) {
+/** @param after seconds to wait, where the server says so. */
+class ApiError(val status: Int, val code: String, message: String, val after: Long? = null) : IOException(message) {
     /** Trying again can help. What is refused for good is for the person to hear. */
     val passing: Boolean
         get() = status == 429 || status == 408 || status >= 500 ||
@@ -93,7 +95,7 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
             val text = res.body.string()
             if (res.isSuccessful) return read(text)
             val error = runCatching { json.decodeFromString(Failure.serializer(), text).error }.getOrNull()
-            throw ApiError(res.code, error?.code ?: "http_${res.code}", error?.message ?: "The server answered ${res.code}")
+            throw ApiError(res.code, error?.code ?: "http_${res.code}", error?.message ?: "The server answered ${res.code}", res.header("retry-after")?.toLongOrNull())
         }
     }
 
@@ -170,6 +172,14 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     /** Which of them there are and this person may see, wherever they are. At most 500. The answer has more, in a shape of its own, which is not Asset's. */
     suspend fun known(org: String, assets: List<String>): Set<String> = send<Viewed>("POST", "${at(org)}/photos/assets:view", ids(assets)).assets.keys
     suspend fun asset(org: String, id: String): Asset = get("${at(org)}/photos/assets/${enc(id)}")
+    suspend fun details(org: String, id: String): Details = get<Detailed>("${at(org)}/photos/assets/${enc(id)}").details
+    /** Shown as one from now on, by the first of them. One that was in another stack leaves it. Gives them as they are now. */
+    suspend fun stack(org: String, ids: List<String>): List<Asset> = send<Stacked>("POST", "${at(org)}/photos/stacks", ids(ids)).assets
+    /** Another of them stands for the stack. */
+    suspend fun lead(org: String, stack: String, id: String): List<Asset> = send<Stacked>("PATCH", "${at(org)}/photos/stacks/${enc(stack)}", fields("primaryAssetId" to id)).assets
+    /** The stack goes, its photos stay. */
+    suspend fun unstack(org: String, stack: String) { raw("DELETE", "${at(org)}/photos/stacks/${enc(stack)}") { } }
+    suspend fun tags(org: String): List<Tag> = get("${at(org)}/photos/tags")
     /** What there is to look for: `field` is model, city and others; the most frequent first. */
     suspend fun suggestions(org: String, field: String): List<Suggestion> = get("${at(org)}/photos/search/suggestions?field=${enc(field)}")
     /** The countries there are photos of; or, of one, its towns. */
@@ -180,6 +190,8 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
         val towns = countries.take(40).chunked(5).flatMap { some -> some.map { c -> async { places(org, c.country).filter { it.city != null || it.state != null } } }.awaitAll() }
         countries.flatMapIndexed { n, c -> listOf(c) + towns.getOrElse(n) { emptyList() } }
     }
+    /** Up to `PROVE_MOST`. One that is not in the answer is not proven. */
+    suspend fun prove(org: String, assets: List<String>): List<Proof> = send<Proofs>("POST", "${at(org)}/photos/assets:prove", ids(assets)).proofs
     suspend fun trash(org: String, ids: List<String>): Did = act(org, "trash", ids)
     suspend fun restore(org: String, ids: List<String>): Did = act(org, "restore", ids)
     /** For good. Only what is in the trash, and only for whoever added it or owns its library. */
@@ -193,6 +205,11 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     suspend fun favourite(org: String, ids: List<String>, on: Boolean): Did = update(org, ids) { put("favourite", on) }
     /** Out of the wall and still in the library, or back. */
     suspend fun archive(org: String, ids: List<String>, on: Boolean): Did = update(org, ids) { put("visibility", if (on) "archive" else "timeline") }
+    /** Date, place or description of one photo (Edits.kt), as it is afterwards; null when it is not theirs to change. */
+    suspend fun edit(org: String, id: String, what: JsonObject): Asset? {
+        val body = JsonObject(what + ("assetIds" to JsonArray(listOf(JsonPrimitive(id)))))
+        return send<Updated>("POST", "${at(org)}/photos/assets:update", body.toString().toRequestBody(JSON)).assets.firstOrNull()
+    }
     private suspend fun update(org: String, ids: List<String>, what: JsonObjectBuilder.() -> Unit) = many(ids) { some ->
         val body = buildJsonObject { put("assetIds", json.encodeToJsonElement(ListSerializer(serializer<String>()), some)); what() }
         send<Updated>("POST", "${at(org)}/photos/assets:update", body.toString().toRequestBody(JSON)).let { u -> Did(u.assets.map { it.id }, u.refused.size) }
@@ -236,6 +253,7 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
         private val NEEDS_BODY = setOf("POST", "PUT", "PATCH")
         private val EMPTY = ByteArray(0).toRequestBody()
         val JSON = "application/json".toMediaType()
+        const val PROVE_MOST = 20
         fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
         private fun at(org: String) = "/v1/organizations/${enc(org)}"
         private fun fields(vararg f: Pair<String, String>): RequestBody = JsonObject(f.associate { it.first to JsonPrimitive(it.second) }).toString().toRequestBody(JSON)

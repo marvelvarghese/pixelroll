@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXJ-4
+  title: "Search is one button that grows into its box"
+spec:
+  goal: "Search always has a box to type in, and it grows out of the button that was pressed."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-iphone-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "From the newest photos, far up, Years and Months, the box is wholly on the screen, has the keyboard at once, and closing leads back to the same place."
+    - "It is one piece of glass with one magnifier from start to end, both ways, and can be turned round halfway."
+    - "The bar and the keyboard move together."
+  gates:
+    - "To be done: tried on a real phone."

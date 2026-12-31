@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXF-2
+  title: "Cleanup on Android"
+spec:
+  goal: "The same list on Android."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-on-the-phone/**"
+    - "tasks/**"
+  doneWhen:
+    - "The same four kinds with the same rules and the same samples as PXF-1."
+    - "It is off on Android 10, which has no trash."
+  gates:
+    - "To be done: tried on a real phone."

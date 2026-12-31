@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXE-2
+  title: "The library keeps the original and its edit"
+spec:
+  goal: "An edited photo is one photo, and its original can always be had back."
+  affects:
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "tests/photos-worker/**"
+    - "tests/photos-db/**"
+    - "specs/epics/pixelroll-editing/**"
+    - "tasks/**"
+  doneWhen:
+    - "An asset takes an edit and the picture made from it; the original's copies stay as they are and are counted as before."
+    - "Whoever looks sees the edited picture; the original is one act away, and going back removes only what was made."
+    - "Changes on two devices do not overwrite each other unsaid."
+    - "Encrypted libraries refuse it with a reason."
+  gates:
+    - "Schema and routes are looked at by the owner of the photos API before they are merged."

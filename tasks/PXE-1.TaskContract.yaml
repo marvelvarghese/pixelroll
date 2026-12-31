@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXE-1
+  title: "One way to write down an edit"
+spec:
+  goal: "An edit made on one device can be read, continued and taken back on every other."
+  affects:
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "tests/photos-worker/**"
+    - "tests/photos-db/**"
+    - "specs/epics/pixelroll-editing/**"
+    - "tasks/**"
+  doneWhen:
+    - "`packages/contracts` has one format for sliders, looks and crop, with a version, limits and a default for whatever is missing."
+    - "Edits the iPhone app saved before read as what they were."
+    - "A set of samples gives the same numbers in TypeScript, Swift and Kotlin."
+  gates: []

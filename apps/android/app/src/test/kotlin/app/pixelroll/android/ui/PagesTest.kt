@@ -2,6 +2,7 @@ package app.pixelroll.android.ui
 
 import android.Manifest
 import android.content.ComponentName
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -31,20 +33,25 @@ import androidx.work.Configuration
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.pixelroll.android.App
 import app.pixelroll.android.FakeKeystore
+import app.pixelroll.android.FakeLibrary
 import app.pixelroll.android.FakeMedia
 import app.pixelroll.android.Shot
+import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Tile
+import app.pixelroll.android.data.tileOf
 import app.pixelroll.engine.Asset
 import app.pixelroll.engine.Chosen
 import app.pixelroll.engine.Copies
 import app.pixelroll.engine.Held
+import app.pixelroll.engine.Stack
+import java.time.Duration
 import java.util.Collections
+import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -56,6 +63,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
 
 /** What is chosen on a page is seen on it at once. */
 @RunWith(RobolectricTestRunner::class)
@@ -63,19 +71,21 @@ class PagesTest {
     /** The empty page that the test draws on is no part of the app. */
     @get:Rule(order = 0) val empty = object : ExternalResource() {
         override fun before() { shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java)) }
+        // After the page is gone: it reads while it is there.
+        override fun after() = app.db.close()
     }
     @get:Rule(order = 1) val page = createComposeRule()
     private val app get() = RuntimeEnvironment.getApplication() as App
 
+    private lateinit var media: FakeMedia
     @Before fun start() {
         FakeKeystore.install()
-        val media = Robolectric.buildContentProvider(FakeMedia::class.java).create("media").get()
+        media = Robolectric.buildContentProvider(FakeMedia::class.java).create("media").get()
         media.put(Shot(1)); media.put(Shot(2, folder = "Screenshots"))
         WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().build())
         shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
         app.prefs.run { server = "http://127.0.0.1:1"; held = Held("t"); org = "org_1"; library = "lib_1"; hasStorage = true }
     }
-    @After fun stop() = app.db.close()
 
     private fun there(words: String) = page.waitUntil(10_000) { page.onAllNodes(hasText(words)).fetchSemanticsNodes().isNotEmpty() }
     private fun switch(words: String) = page.onNode(isToggleable() and hasText(words, substring = true)).performScrollTo()
@@ -237,6 +247,208 @@ class PagesTest {
             page.onNode(hasSetTextAction()).performImeAction()
             there("No photos found")
             assertTrue("all of it holds", asked.last().let { "Kathmandu" in it && "Pixel 8" in it && "\"query\":\"nothing\"" in it })
+        }
+    }
+
+    @Test fun `search on an empty library says so`() {
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = MockResponse(body = """{"data":[]}""") }
+            server.start()
+            app.prefs.server = server.url("/").toString()
+            page.setContent { SearchPage(app, { }) { } }
+            there("Nothing to search yet")
+        }
+    }
+
+    private val shot = Asset("ast_1", "lib_1", "usr_1", "image", "image/jpeg", 3_200_000, originalName = "Ridge.jpg", takenAt = "2026-12-24T10:00:00Z", width = 4000, height = 3000, replicaState = "ok", copies = Copies(2, 2))
+    @Test fun `details say when, with what, where and in which storages, and what is known without a network`() {
+        var down = true
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when {
+                    down -> MockResponse(503, body = "{}")
+                    request.url.encodedPath.endsWith("/connections") -> MockResponse(body = """{"data":[{"id":"con_1","provider":"r2","label":"My bucket","role":"primary","state":"healthy"}]}""")
+                    else -> MockResponse(body = """{"data":{"id":"ast_1","details":{"make":"FUJIFILM","model":"X-T5","fNumber":2.8,"exposureTime":"1/250","iso":200,"focalLength":35,"localTime":"2026-12-24T15:45:00","timeZone":"+05:45",
+                        "place":{"lat":27.7,"lon":85.3,"altitude":null,"city":"Kathmandu","state":"Bagmati Province","country":"NP"},"tags":[],"folder":null,"edited":[],"motionAssetId":null,"iconReason":null,
+                        "replicas":[{"connectionId":"con_1","state":"ok","verifiedAt":"2026-12-20T00:00:00Z","sizeBytes":1},{"connectionId":"con_2","state":"pending","verifiedAt":null,"sizeBytes":1}]}}}""")
+                }
+            }
+            server.start()
+            app.prefs.server = server.url("/").toString()
+            page.setContent { About(app, tileOf(shot), shot) { } }
+            there("Ridge.jpg")
+            there("Safe, 2 copies")
+            there("Try again")
+            down = false
+            page.onNodeWithText("Try again").performClick()
+            for (words in listOf("FUJIFILM X-T5", "f/2.8, 1/250 s, ISO 200, 35 mm", "Kathmandu, Bagmati Province, Nepal", "+05:45", "My bucket", "A storage", "Being copied, not checked yet")) there(words)
+            page.onNodeWithText("Good, checked", substring = true).assertExists()
+        }
+    }
+
+    @Test fun `a stack is one on the wall, and its photos are looked at one by one`() {
+        fun of(n: Int) = shot.copy(id = "ast_$n", originalName = "$n.jpg", takenAt = "2026-12-24T10:00:0${n}Z", stack = Stack("stk_1", "ast_2", 3))
+        app.db.keep((1..3).map(::of) + shot.copy(id = "ast_9", takenAt = "2026-12-23T10:00:00Z"))
+        app.db.tell()
+        assertEquals(listOf("ast_2" to 3, "ast_9" to 0), app.db.wall().map { it.assetId to it.stack })
+        page.setContent { Viewer(app, "wall", "ast_2") { } }
+        page.waitUntil(10_000) { page.onAllNodes(hasContentDescription("in this stack", substring = true)).fetchSemanticsNodes().size == 3 }
+        page.onNode(hasContentDescription("1 of 3 in this stack")).assertIsSelected()
+        page.onNode(hasContentDescription("More")).performClick()
+        there("Take apart")
+        page.onAllNodes(hasText("Show this one first")).assertCountEquals(0)
+        page.onNodeWithText("Take apart").assertExists()
+        page.onNode(hasContentDescription("3 of 3 in this stack")).performClick()
+        page.waitUntil(10_000) { page.onAllNodes(hasText("Show this one first")).fetchSemanticsNodes().isNotEmpty() }
+        page.onNode(hasContentDescription("3 of 3 in this stack")).assertIsSelected()
+    }
+
+    /** Android's question, as a list of what it was asked. */
+    private class Asked(val closes: Boolean = true, val answer: (List<Uri>) -> Boolean) : AsksAndroid {
+        val times = mutableListOf<Int>()
+        var back = 0
+        private var then: (() -> Unit)? = null
+        override fun ask(files: List<Uri>, then: () -> Unit) { times += files.size; if (answer(files)) then() else this.then = then }
+        override fun takeBack() { back++; if (closes) then?.invoke() }
+    }
+    private fun freeing(library: FakeLibrary, android: AsksAndroid, here: () -> Boolean = { true }) {
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_MEDIA_LOCATION)
+        app.db.belongTo("x")
+        app.prefs.run { server = library.url; folders = setOf("Camera", "Screenshots"); wifiOnly = false; backup = true }
+        runBlocking { Backup.run(app, asked = false) }
+        page.setContent { if (here()) FreePage(app, android) { } }
+    }
+
+    @Test fun `space is freed after Android has asked, and what stays is told with its reason`() {
+        FakeLibrary().use { library ->
+            val yes = library.proof
+            var n = 0
+            library.proof = { if (n++ == 0) """{"assetId":"${it.id}","proven":false,"why":"copies_missing"}""" else yes(it) }
+            val android = Asked { files -> files.forEach { media.shots.remove(it.lastPathSegment!!.toLong()) }; media.generation++; true }
+            freeing(library, android)
+            there("2 items, 14 B")
+            page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
+            there("7 B freed")
+            there("1 stays: a copy is missing")
+            assertEquals(listOf(1), android.times)
+            assertEquals("both are in the library and on the wall", 2, app.db.wall().count { it.assetId != null })
+            assertEquals(0, app.db.counts(app.prefs.folders).out)
+        }
+    }
+
+    @Test fun `with no yes nothing went, and a question nobody answers is taken back`() {
+        FakeLibrary().use { library ->
+            val android = Asked { false }
+            freeing(library, android)
+            there("2 items, 14 B")
+            page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
+            for (n in 1..3) {
+                page.waitUntil(10_000) { android.times.size == n }
+                // As after a sleep: the phone's clock went on, and nothing in the app did.
+                ShadowSystemClock.advanceBy(Duration.ofSeconds(91))
+                page.mainClock.advanceTimeBy(1_100)
+            }
+            there("Nothing was deleted")
+            assertEquals("three times, and then no more", listOf(2, 2, 2) to 3, android.times to android.back)
+            assertEquals("the server is asked anew each time", listOf(2, 2, 2), library.asked)
+            assertEquals(2, media.shots.size)
+        }
+    }
+
+    @Test fun `over a question that does not go away no other is asked`() {
+        FakeLibrary().use { library ->
+            val android = Asked(closes = false) { false }
+            freeing(library, android)
+            there("2 items, 14 B")
+            page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
+            page.waitUntil(10_000) { android.times.size == 1 }
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(91))
+            page.mainClock.advanceTimeBy(1_100)
+            page.waitUntil(10_000) { android.back == 1 }
+            page.mainClock.advanceTimeBy(11_000)
+            there("Nothing was deleted")
+            assertEquals(listOf(2) to 1, android.times to android.back)
+        }
+    }
+
+    @Test fun `a question goes with the page that asked it`() {
+        FakeLibrary().use { library ->
+            val android = Asked { false }
+            var here by mutableStateOf(true)
+            freeing(library, android) { here }
+            there("2 items, 14 B")
+            page.onAllNodes(hasText("Free up space") and hasClickAction())[0].performClick()
+            page.waitUntil(10_000) { android.times.size == 1 }
+            assertEquals(0, android.back)
+            here = false
+            page.waitUntil(10_000) { page.waitForIdle(); android.back == 1 }
+            assertEquals(2, media.shots.size)
+        }
+    }
+
+    @Test fun `date, place and description are changed on the sheet, taken back, and refused where they are not theirs`() {
+        val sent = Collections.synchronizedList(mutableListOf<String>())
+        var refuses = false
+        var words = "null"
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.url.encodedPath
+                    val a = """{"id":"ast_1","libraryId":"lib_1","ownerId":"usr_1","kind":"image","mime":"image/jpeg","sizeBytes":7,"takenAt":"2026-12-24T10:00:00Z","replicaState":"ok","copies":{"verified":1,"wanted":1}}"""
+                    return MockResponse(body = when {
+                        path.endsWith("assets:update") -> {
+                            val b = request.body!!.utf8(); sent += b
+                            Regex("\"description\":(null|\"[^\"]*\")").find(b)?.let { words = it.groupValues[1] }
+                            if (refuses) """{"data":{"assets":[],"refused":["ast_1"]}}""" else """{"data":{"assets":[$a],"refused":[]}}"""
+                        }
+                        path.endsWith("/connections") -> """{"data":[]}"""
+                        path.endsWith("/places") -> if (request.url.queryParameter("country") == null) """{"data":[{"country":"NP","countryName":"Nepal","count":3}]}""" else """{"data":[{"country":"NP","countryName":"Nepal","city":"Kathmandu","count":3,"coverAssetId":"ast_7"}]}"""
+                        else -> """{"data":{"id":"x","details":{"localTime":"2026-12-24T15:45:10","timeZone":"+05:45","description":$words,"place":${if (path.endsWith("ast_7")) """{"lat":27.7,"lon":85.3}""" else "null"},"replicas":[]}}}"""
+                    })
+                }
+            }
+            server.start()
+            app.prefs.server = server.url("/").toString()
+            page.setContent { About(app, tileOf(shot), shot) { } }
+            fun sends(n: Int) = page.waitUntil(10_000) { page.waitForIdle(); sent.size == n }
+            // A window over a window over a small page: pressed as a screen reader does.
+
+            there("Add a description")
+            page.onNodeWithText("Add a description").performSemanticsAction(SemanticsActions.OnClick)
+            page.onNode(hasSetTextAction()).performTextInput("On the roof")
+            page.onNodeWithText("Done").performSemanticsAction(SemanticsActions.OnClick)
+            sends(1)
+            assertEquals("""{"description":"On the roof","assetIds":["ast_1"]}""", sent.last())
+            there("On the roof"); there("Saved")
+            page.onNodeWithText("Undo").performSemanticsAction(SemanticsActions.OnClick)
+            sends(2)
+            assertEquals("""{"description":null,"assetIds":["ast_1"]}""", sent.last())
+            there("Add a description")
+
+            page.onNodeWithText("Add a place").performSemanticsAction(SemanticsActions.OnClick)
+            there("Kathmandu")
+            page.onNode(hasSetTextAction()).performTextInput("somewhere")
+            page.onNode(hasSetTextAction()).performImeAction()
+            there("As in 27.7172, 85.3240")
+            assertEquals("not sent", 2, sent.size)
+            page.onNodeWithText("Kathmandu").performSemanticsAction(SemanticsActions.OnClick)
+            sends(3)
+            assertEquals("""{"place":{"lat":27.7,"lon":85.3},"assetIds":["ast_1"]}""", sent.last())
+
+            page.onNode(hasText("+05:45")).performSemanticsAction(SemanticsActions.OnClick)
+            there("Next")
+            page.onNodeWithText("Next").performSemanticsAction(SemanticsActions.OnClick)
+            there("Done")
+            page.onNodeWithText("Done").performSemanticsAction(SemanticsActions.OnClick)
+            page.waitForIdle()
+            assertEquals("the same day and time is no change", 3, sent.size)
+
+            refuses = true
+            page.onNodeWithText("Add a description").performSemanticsAction(SemanticsActions.OnClick)
+            page.onNode(hasSetTextAction()).performTextInput("x")
+            page.onNodeWithText("Done").performSemanticsAction(SemanticsActions.OnClick)
+            there("This photo is not yours to change.")
+            page.onAllNodes(hasText("Undo")).assertCountEquals(0)
         }
     }
 }

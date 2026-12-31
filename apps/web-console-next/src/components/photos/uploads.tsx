@@ -325,7 +325,7 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
 
   if (items.length === 0)
     return elsewhere ? (
-      <p role="status" className="fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+4rem)] z-40 flex items-center gap-2 rounded-xl border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-xl sm:left-auto sm:right-4 md:bottom-4">
+      <p role="status" className="fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] z-40 flex items-center gap-2 rounded-xl border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-xl sm:left-auto sm:right-4 md:bottom-4">
         <Loader2 aria-hidden className="h-4 w-4 text-primary motion-safe:animate-spin" /> Uploads to another workspace go on
       </p>
     ) : null;
@@ -348,7 +348,7 @@ function UploadPanel({ queue }: { queue: UploadQueue }) {
   const rows = [...items].sort((a, b) => FIRST.indexOf(a.state) - FIRST.indexOf(b.state)).slice(0, ROWS);
 
   return (
-    <section aria-label="Uploads" className="fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+4rem)] z-40 rounded-xl border bg-popover text-popover-foreground shadow-xl sm:left-auto sm:right-4 sm:w-96 md:bottom-4">
+    <section aria-label="Uploads" className="fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] z-40 rounded-xl border bg-popover text-popover-foreground shadow-xl sm:left-auto sm:right-4 sm:w-96 md:bottom-4">
       <header className="flex items-center gap-1 p-2 pl-4">
         <p role="status" className="min-w-0 flex-1 truncate text-sm font-medium">
           {title}

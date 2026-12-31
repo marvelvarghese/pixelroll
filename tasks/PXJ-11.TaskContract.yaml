@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXJ-11
+  title: "The App Store"
+spec:
+  goal: "The iPhone app can be installed by anyone."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-iphone-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "The privacy labels, the review notes and the reasons for each permission are written and true."
+    - "Reporting and blocking are there before sharing is."
+  gates:
+    - "The owner's: the paid Apple developer account, the bundle id, the oldest iPhone, and the added permission for app stores in the licence (PXN-C)."

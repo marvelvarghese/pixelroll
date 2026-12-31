@@ -42,9 +42,12 @@ test("the menu holds four places, the same on a phone, and nothing hides in a dr
   assert.equal(await wide.getByRole("button", { name: /^Workspace/ }).count(), 0, "there is only one to be in");
   await fine(wide);
   const phone = await home({ viewport: PHONE, theme: "dark" });
-  assert.deepEqual(await phone.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), PLACES);
+  // On a phone home is the name above, and beside the other three is the search button.
+  assert.deepEqual(await phone.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts(), PLACES.slice(1));
+  assert.equal(await phone.getByRole("banner").getByRole("link", { name: "PixelRoll, home" }).getAttribute("aria-current"), "page");
   assert.equal(await phone.getByRole("button", { name: /menu|navigation/i }).count(), 0);
-  for (const name of ["Search", "Settings"]) assert.ok(await phone.getByRole("banner").getByRole("link", { name }).isVisible());
+  assert.ok(await phone.getByRole("button", { name: "Search", exact: true }).isVisible());
+  assert.ok(await phone.getByRole("banner").getByRole("link", { name: "Settings" }).isVisible());
   await fine(phone);
 });
 
@@ -55,12 +58,12 @@ const TASKS = {
   }],
   "find a photo": [1, async (page, press) => {
     const field = page.getByRole("searchbox", { name: "Search your photos" });
-    if (await field.count()) {
+    if (!(await page.getByRole("button", { name: "Search", exact: true }).isVisible())) {
       await press(field);
       await page.keyboard.type("ridge");
       await page.keyboard.press("Enter");
       await page.waitForURL(/\/search\?q=ridge$/);
-    } else await press(page.getByRole("banner").getByRole("link", { name: "Search" }));
+    } else await press(page.getByRole("button", { name: "Search", exact: true }));
     await page.getByRole("heading", { level: 1, name: "Search" }).waitFor();
   }],
   "connect storage": [2, async (page, press, phone) => {
@@ -106,13 +109,13 @@ test("everything that left the menu is on the page of settings, and opens", asyn
   const main = page.getByRole("main");
   await main.getByRole("link", { name: /^Storage/ }).waitFor();
   const links = await main.getByRole("link").evaluateAll((all) => all.map((a) => [a.innerText.split("\n")[0], a.getAttribute("href")]));
-  assert.deepEqual(links.map(([name]) => name), ["Storage", "People", "Import", "Libraries", "AI", "Apps", "General", "Notifications", "Billing & plan", "Config", "Profile", "Security activity"]);
+  assert.deepEqual(links.map(([name]) => name), ["Storage", "People", "Import", "Photos", "Notifications", "Appearance", "Libraries", "Rules for copies", "AI", "Apps", "Plan", "Workspace", "Account", "Security activity", "About", "Config"]);
   for (const [name, href] of links) {
     const answer = await page.goto(`${CONSOLE}${href}`);
     assert.equal(answer.status(), 200, name);
     await page.getByRole("heading", { level: 1 }).waitFor();
     // Where one is, and the way back.
-    if (name !== "Storage") assert.equal(await page.getByRole("navigation", { name: "Storage and settings" }).getByRole("link", { name: "Settings" }).getAttribute("aria-current"), "page", name);
+    if (!["Storage", "Rules for copies"].includes(name)) assert.equal(await page.getByRole("navigation", { name: "Storage and settings" }).getByRole("link", { name: "Settings" }).getAttribute("aria-current"), "page", name);
     await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Settings" }).click();
     await page.waitForURL(`${AT}/settings`);
   }
@@ -129,9 +132,9 @@ test("settings: light and dark, on a phone and at 320 px", async () => {
     await page.context().close();
   }
   const page = await open(browser);
-  await page.goto(`${AT}/settings`);
-  await page.getByRole("button", { name: "Dark mode" }).click();
-  await page.getByRole("button", { name: "Light mode" }).waitFor();
+  await page.goto(`${AT}/settings/appearance`);
+  await page.getByRole("radio", { name: "Light", checked: true }).waitFor();
+  await page.getByRole("radio", { name: "Dark" }).check();
   assert.ok(await page.evaluate(() => document.documentElement.classList.contains("dark")));
 });
 
@@ -197,4 +200,55 @@ test("by keyboard: the search field, the palette to a page that is not in the me
   await page.goto(`${AT}/search`);
   await page.getByRole("heading", { level: 1, name: "Search" }).waitFor();
   assert.equal(await page.getByRole("searchbox").count(), 1, "not two fields for one thing");
+});
+
+test("on a phone the search button grows into the field and back in one movement, with one magnifier", async () => {
+  const page = await home({ viewport: PHONE, reducedMotion: "no-preference" });
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Albums" }).click();
+  await page.waitForURL(/\/albums$/);
+  await settle(page);
+  const watch = (press) =>
+    page.evaluate(async (name) => {
+      const glass = document.querySelector('[aria-label="Close search"]').closest("form").parentElement;
+      const look = () => {
+        const r = glass.getBoundingClientRect();
+        const icon = glass.querySelector("svg").getBoundingClientRect();
+        return { w: r.width, right: r.right, icon: icon.left - r.left, icons: [...glass.querySelectorAll("svg.lucide-search")].length };
+      };
+      const seen = [look()];
+      document.querySelector(`button[aria-label="${name}"]`).click();
+      for (const t0 = performance.now(); performance.now() - t0 < 700; ) {
+        await new Promise(requestAnimationFrame);
+        seen.push(look());
+      }
+      return seen;
+    }, press);
+  for (const [press, grows] of [["Search", true], ["Close search", false]]) {
+    const seen = await watch(press);
+    const first = seen[0];
+    const last = seen.at(-1);
+    assert.ok(grows ? first.w < 60 && last.w > 350 : first.w > 350 && last.w < 60, JSON.stringify([first, last]));
+    assert.ok(seen.some((s) => s.w > 80 && s.w < 330), "it moves, and does not jump");
+    for (const [i, s] of seen.entries()) {
+      assert.ok(Math.abs(s.right - first.right) < 1);
+      assert.ok(Math.abs(s.icon - first.icon) < 1);
+      assert.equal(s.icons, 1);
+      if (i) assert.ok(grows ? s.w >= seen[i - 1].w - 0.5 : s.w <= seen[i - 1].w + 0.5);
+    }
+  }
+  // The way out leads back to where one was.
+  await page.waitForURL(/\/albums$/);
+  await fine(page);
+
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const field = page.getByRole("searchbox", { name: "Search your photos" });
+  await page.waitForFunction(() => document.activeElement?.getAttribute("name") === "q");
+  await page.waitForURL(/\/search$/);
+  await field.fill("ridge");
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/\/search\?q=ridge$/);
+  await settle(page);
+  assert.equal(await field.inputValue(), "ridge");
+  assert.equal(await page.getByRole("searchbox").count(), 1, "not two fields for one thing");
+  await fine(page);
 });

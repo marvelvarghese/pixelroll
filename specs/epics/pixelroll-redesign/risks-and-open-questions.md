@@ -28,3 +28,9 @@ Storing them for the person would need an API. The cost is that they show again 
 
 ## PXD-I: Plans that sell what the product does not have (OPEN, the owner's)
 The billing catalog comes from the baseline: Pro, Business and Enterprise differ in projects, custom domains, organizations and support, of which PixelRoll has none for sale. Under the Solo profile the pages for choosing a plan show only what is true, the number of people, with the catalog's prices as they are. What the paid plans are for, and what they cost, is the owner's to decide.
+
+## PXD-J: Locked photos on a computer that others use (OPEN, the owner's)
+On a phone, Locked opens with the phone's own lock. On the website whoever sits at a computer that is signed in can open it, as they can today. PXD-20 closes it again after ten minutes and says what locking does. Asking for a code by email each time, or for a passkey, needs work on sign-in and is a decision of its own.
+
+## PXD-K: Two walls that grow apart (RISK)
+Three programs draw the same design. **Mitigation:** names, order and sizes come from `look.md`, and a test on the website holds the list of settings.

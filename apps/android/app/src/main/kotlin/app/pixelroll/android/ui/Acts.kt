@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -69,6 +71,9 @@ enum class Act(val icon: ImageVector, val words: Int) {
     RESTORE(Icons.Undo, R.string.restore),
     ERASE(Icons.Bin, R.string.delete),
     SEND(Icons.Up, R.string.send_again),
+    STACK(Icons.Stack, R.string.stack_them),
+    UNSTACK(Icons.Stack, R.string.unstack),
+    LEAD(Icons.Stack, R.string.lead),
 }
 val WALL_ACTS = listOf(Act.SHARE, Act.ALBUM, Act.FAVOURITE, Act.ARCHIVE, Act.TRASH)
 
@@ -94,6 +99,8 @@ class Acting(private val app: App, private val list: Listed?, private val album:
             act == Act.SEND -> sendAgain(tiles)
             onlyHere == tiles.size -> app.say(Say(app.resources.getQuantityString(R.plurals.only_here, onlyHere, onlyHere)))
             act == Act.ALBUM -> sheet = tiles
+            act == Act.STACK -> stack(tiles)
+            act == Act.UNSTACK || act == Act.LEAD -> restack(act, tiles.single())
             act == Act.TRASH || act == Act.ERASE -> asks = act to tiles
             else -> go(act, tiles)
         }
@@ -130,7 +137,7 @@ class Acting(private val app: App, private val list: Listed?, private val album:
             Act.ARCHIVE -> api.archive(org, ids, true); Act.UNARCHIVE -> api.archive(org, ids, false)
             Act.TRASH -> api.trash(org, ids); Act.RESTORE -> api.restore(org, ids); Act.ERASE -> api.erase(org, ids)
             Act.REMOVE -> api.removeFromAlbum(org, album!!, ids)
-            Act.SHARE, Act.ALBUM, Act.SEND -> error("not asked of the server")
+            Act.SHARE, Act.ALBUM, Act.SEND, Act.STACK, Act.UNSTACK, Act.LEAD -> error("not asked of the server")
         }
         withContext(Dispatchers.IO) {
             when (act) {
@@ -174,6 +181,24 @@ class Acting(private val app: App, private val list: Listed?, private val album:
                 busy = false
             }
         }
+    }
+
+    /** The first of them stands for all. One that stands for a stack brings the others of it along. */
+    private fun stack(tiles: List<Tile>) = run(tiles) { org, picked ->
+        val ids = withContext(Dispatchers.IO) { picked.flatMap { id -> app.db.stack(id).map { it.id }.ifEmpty { listOf(id) } }.distinct() }
+        val now = app.api.stack(org, ids)
+        withContext(Dispatchers.IO) { app.db.keep(now); app.db.tell() }
+        val of = now.firstNotNullOfOrNull { it.stack?.id }
+        Triple(Did(ids, 0), R.plurals.did_stack, of?.let { { again { app.api.unstack(org, it); apart(ids) } } })
+    }
+    private suspend fun apart(ids: List<String>) = withContext(Dispatchers.IO) { app.db.change(ids) { it.copy(stack = null) } }
+    private fun restack(act: Act, tile: Tile) = run(listOf(tile)) { org, (id) ->
+        val all = withContext(Dispatchers.IO) { app.db.stack(id) }
+        val stack = app.api.asset(org, id).stack
+        if (stack == null) apart(listOf(id))
+        else if (act == Act.UNSTACK) { app.api.unstack(org, stack.id); apart(all.map { it.id }) }
+        else app.api.lead(org, stack.id, id).let { now -> withContext(Dispatchers.IO) { app.db.keep(now); app.db.tell() } }
+        Triple(Did(listOf(id), 0), if (act == Act.LEAD) R.plurals.did_lead else R.plurals.did_unstack, null)
     }
 
     /** On purpose, and only so, does what was deleted go into the library again. */
@@ -262,9 +287,18 @@ fun NameIt(app: App, title: String, was: String, close: () -> Unit, named: suspe
 
 /** Above the photos while some are picked. */
 @Composable
-fun Picked(n: Int, close: () -> Unit) = Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+fun Picked(n: Int, more: List<Act> = emptyList(), start: (Act) -> Unit = { }, close: () -> Unit) = Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
     IconButton(close) { Sign(Icons.Close, stringResource(R.string.cancel)) }
-    Text(if (n == 0) stringResource(R.string.choose_photos) else pluralStringResource(R.plurals.picked, n, n), Modifier.padding(start = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+    Text(if (n == 0) stringResource(R.string.choose_photos) else pluralStringResource(R.plurals.picked, n, n), Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+    if (more.isNotEmpty()) More(more, start)
+}
+
+/** What is done less often, behind three dots. */
+@Composable
+fun More(acts: List<Act>, start: (Act) -> Unit) = Box {
+    var open by remember { mutableStateOf(false) }
+    IconButton({ open = true }) { Sign(Icons.More, stringResource(R.string.more)) }
+    DropdownMenu(open, { open = false }) { for (a in acts) DropdownMenuItem({ Text(stringResource(if (a == Act.ALBUM) R.string.add_to_album else a.words)) }, { open = false; start(a) }) }
 }
 
 @Composable

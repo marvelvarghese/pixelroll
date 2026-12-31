@@ -40,6 +40,7 @@ import app.pixelroll.android.BuildConfig
 import app.pixelroll.android.R
 import app.pixelroll.android.backup.BackUpNow
 import app.pixelroll.android.backup.Backup
+import app.pixelroll.android.backup.Free
 import app.pixelroll.android.backup.signOut
 import app.pixelroll.android.data.Access
 import app.pixelroll.android.data.Counts
@@ -139,6 +140,9 @@ fun BackupPage(app: App, back: () -> Unit, open: (String) -> Unit) {
         )
         if (access == Access.SOME) Line(stringResource(R.string.some_photos), stringResource(R.string.allow_all), Icons.Picture, onClick = { photos.launch(PHOTO_PERMISSIONS) })
         if (access != Access.NONE && !phone.placesKept()) Line(stringResource(R.string.places_missing), stringResource(R.string.allow), Icons.Picture, onClick = { photos.launch(PHOTO_PERMISSIONS) })
+        // Null: nothing on this phone is safe yet.
+        val room by produceState<Long?>(null, changed, prefs) { value = withContext(Dispatchers.IO) { app.db.safeHere(Long.MAX_VALUE).ifEmpty { null }?.filter { it.takenAt < Free.before(app.prefs.keepNew) }?.sumOf { it.size } } }
+        room?.takeIf { Build.VERSION.SDK_INT >= 30 }?.let { n -> Line(stringResource(R.string.free_up), if (n > 0) Formatter.formatShortFileSize(context, n) else null, Icons.Free, onClick = { open("free") }) }
         Rule()
         FolderChoices(app, access)
         Rule()

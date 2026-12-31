@@ -303,6 +303,20 @@ export const photosIndexManifest: MigrationManifest = {
       description: "Tags, stacks, memories, places, folders, edits by hand, and files still to be deleted",
     },
     {
+      id: "photos_index_023_picture_edits",
+      context: "photos",
+      path: "photos-index/023_picture_edits/up.sql",
+      checksum: "ad1375dd74bedd1f3de6391b020aad5b01d6631b49342579ca6fefd7d54f1a3d",
+      description: "What was done to a photo's picture, and the picture made of it, beside the original",
+    },
+    {
+      id: "photos_index_024_tidy",
+      context: "photos",
+      path: "photos-index/024_tidy/up.sql",
+      checksum: "583d49d844bb4206319f646a06b63e05dc478f428e07dc99abe58d596e124802",
+      description: "What a person keeps when they tidy up, and journeys they answered for",
+    },
+    {
       id: "photos_index_030_ai_jobs",
       context: "photos",
       path: "photos-index/030_ai_jobs/up.sql",

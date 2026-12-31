@@ -18,6 +18,9 @@ describe("a person's library", () => {
     const cases: [Promise<unknown>, string][] = [
       [l.update("org_1", ["a"], { visibility: "archive" }), `POST ${P}/assets:update {"assetIds":["a"],"visibility":"archive"}`],
       [l.replace("org_1", "a", new Blob(["x"], { type: "image/jpeg" }), "é.jpg"), `PUT ${P}/assets/a/original`],
+      [l.savedEdit("org_1", "a"), `GET ${P}/assets/a/edit`],
+      [l.saveEdit("org_1", "a", { version: 1, adjust: { warmth: 30 } }, new Blob(["x"], { type: "image/jpeg" }), 2), `PUT ${P}/assets/a/edit`],
+      [l.undoEdit("org_1", "a", 3), `DELETE ${P}/assets/a/edit?revision=3`],
       [l.search("org_1", { query: "beach" }), `POST ${P}/search {"query":"beach"}`],
       [l.suggestions("org_1", "make", "ap"), `GET ${P}/search/suggestions?field=make&prefix=ap`],
       [l.statistics("org_1"), `GET ${P}/statistics`],
@@ -55,11 +58,14 @@ describe("a person's library", () => {
       [l.ackChanges("org_1", "cli", "9"), `POST ${P}/changes:ack {"device":"cli","cursor":"9"}`],
       [pr.sharedLinks.archives("KEY"), "GET /v1/public/photos/shares/KEY/archives"],
       [pr.photos.timeline("org_1", { tag: "Trips", collapseStacks: true }), `GET ${P}/timeline/buckets?tag=Trips&stacks=collapse`],
+      [pr.photos.timeline("org_1", { kind: "video", covers: true }), `GET ${P}/timeline/buckets?kind=video&covers=true`],
+      [pr.photos.timelineBucket("org_1", "2023-05", { kind: "image", order: "asc" }), `GET ${P}/timeline/buckets/2023-05?kind=image&order=asc`],
       [pr.photos.upload("org_1", "lib_1", new Blob(["x"]), { folder: "Été/2023" }), `POST ${P}/libraries/lib_1/assets`],
     ];
     await Promise.all(cases.map(([p]) => p));
     expect([...sent].sort()).toEqual(cases.map(([, s]) => s).sort());
     expect(headers.map((h) => h.get("x-pixelroll-folder")).filter(Boolean)).toEqual(["%C3%89t%C3%A9%2F2023"]);
+    expect(headers.filter((h) => h.has("x-pixelroll-edit")).map((h) => [h.get("x-pixelroll-edit-revision"), JSON.parse(Buffer.from(h.get("x-pixelroll-edit")!, "base64url").toString())])).toEqual([["2", { version: 1, adjust: { warmth: 30 } }]]);
     expect(pr.sharedLinks.archivePath("KEY", 2, "p")).toBe("/v1/public/photos/shares/KEY/archives/2?ticket=p");
   });
 });

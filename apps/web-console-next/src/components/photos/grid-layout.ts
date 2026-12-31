@@ -20,26 +20,40 @@ export interface GridLayout {
   tops: number[];
 }
 
-export const GAP = 4;
 export const HEADING = 52;
 const BELOW = 20;
 
-export function layoutOf(sections: GridSection[], width: number, target = width < 600 ? 120 : 176): GridLayout {
-  const columns = Math.max(3, Math.floor((width + GAP) / (target + GAP)));
-  const tile = Math.max(1, (width - GAP * (columns - 1)) / columns);
+/** The five sizes a wall has, largest first: how many across on a phone, and how wide a photo is about elsewhere. */
+export const SIZES = 5;
+const ACROSS = [1, 3, 5, 9, 15];
+const WIDE = [420, 264, 176, 112, 64];
+export const isNarrow = (width: number): boolean => width < 600;
+/** What a wall has until somebody chooses. */
+export const firstSize = (width: number): number => (isNarrow(width) ? 1 : 2);
+
+/** How many across, and the joint between them: a hair's breadth where photos are large, none where they are small. */
+export function fitOf(width: number, size = firstSize(width)): { columns: number; gap: number; tile: number } {
+  const i = Math.max(0, Math.min(SIZES - 1, size));
+  const columns = isNarrow(width) ? ACROSS[i]! : Math.max(1, Math.floor(width / WIDE[i]!));
+  const gap = width / columns < 120 ? 0 : 1;
+  return { columns, gap, tile: Math.max(1, (width - gap * (columns - 1)) / columns) };
+}
+
+export function layoutOf(sections: GridSection[], width: number, size?: number): GridLayout {
+  const { columns, gap, tile } = fitOf(width, size);
   const tops: number[] = [];
   let y = 0;
   for (const s of sections) {
     tops.push(y);
-    y += sectionHeight(s, columns, tile);
+    y += sectionHeight(s, columns, tile + gap);
   }
-  return { columns, tile, gap: GAP, height: y, tops };
+  return { columns, tile, gap, height: y, tops };
 }
 
 const headingOf = (s: GridSection) => (s.label === null ? 0 : HEADING);
 export const rowsOf = (s: GridSection, columns: number): number => Math.ceil(s.count / columns);
-function sectionHeight(s: GridSection, columns: number, tile: number): number {
-  return headingOf(s) + rowsOf(s, columns) * (tile + GAP) + BELOW;
+function sectionHeight(s: GridSection, columns: number, step: number): number {
+  return headingOf(s) + rowsOf(s, columns) * step + (s.label === null ? 0 : BELOW);
 }
 
 /** A line of the grid: a month's heading (`row` -1), or photos `from` up to `to` of it. */
@@ -66,6 +80,22 @@ export function sectionAt(l: GridLayout, y: number): number {
     else high = mid - 1;
   }
   return low;
+}
+
+/** The photo at a point of the grid, or the nearest to it. */
+export function placeAt(sections: GridSection[], l: GridLayout, x: number, y: number): GridPlace | null {
+  if (!sections.length) return null;
+  const section = sectionAt(l, y);
+  const s = sections[section]!;
+  if (!s.count) return step(sections, { section, index: 0 }, 1) ?? step(sections, { section, index: 0 }, -1);
+  const row = Math.max(0, Math.min(rowsOf(s, l.columns) - 1, Math.floor((y - l.tops[section]! - headingOf(s)) / (l.tile + l.gap))));
+  const column = Math.max(0, Math.min(l.columns - 1, Math.floor(x / (l.tile + l.gap))));
+  return { section, index: Math.min(s.count - 1, row * l.columns + column) };
+}
+
+/** Where a photo is, from the grid's top left. */
+export function cornerOf(sections: GridSection[], l: GridLayout, p: GridPlace): { x: number; y: number } {
+  return { x: (p.index % l.columns) * (l.tile + l.gap), y: rowAt(sections, l, p.section, Math.floor(p.index / l.columns)).top };
 }
 
 /** The lines between two heights. */

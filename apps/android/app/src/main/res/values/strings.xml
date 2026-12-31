@@ -46,6 +46,7 @@
     <string name="yesterday">Yesterday</string>
     <string name="no_photos">No photos yet</string>
     <string name="photo_on">Photo, %1$s</string>
+    <string name="live_on">Live photo, %1$s</string>
     <string name="video_on">Video, %1$s</string>
     <string name="only_on_phone">Only on this phone</string>
     <string name="scroll_to">Scroll to a month</string>
@@ -63,6 +64,50 @@
     </plurals>
     <string name="some_copies" tools:ignore="PluralsCandidate">%1$d of %2$d copies</string>
     <string name="also_on_phone">Also on this phone</string>
+
+    <string name="stop">Stop</string>
+    <string name="play_live">Play the live photo</string>
+
+    <!-- Details, stacks -->
+    <string name="details">Details</string>
+    <string name="add_place">Add a place</string>
+    <string name="add_description">Add a description</string>
+    <string name="description">Description</string>
+    <string name="next">Next</string>
+    <string name="coordinates">Latitude, longitude</string>
+    <string name="coordinates_wrong">As in 27.7172, 85.3240</string>
+    <string name="no_place">No place</string>
+    <string name="your_places">Places in your library</string>
+    <string name="saved">Saved</string>
+    <string name="not_yours_one">This photo is not yours to change.</string>
+    <string name="a_storage">A storage</string>
+    <string name="copy_ok">Good</string>
+    <string name="copy_pending">Being copied</string>
+    <string name="copy_suspect">Damaged</string>
+    <string name="copy_missing">Missing</string>
+    <string name="copy_draining">About to leave</string>
+    <string name="copy_checked">%1$s, checked %2$s</string>
+    <string name="copy_unchecked">%1$s, not checked yet</string>
+    <string name="stack_them">Stack</string>
+    <string name="unstack">Take apart</string>
+    <string name="lead">Show this one first</string>
+    <string name="of_stack" tools:ignore="PluralsCandidate">%1$d of %2$d in this stack</string>
+    <plurals name="in_a_stack">
+        <item quantity="one">%1$d in a stack</item>
+        <item quantity="other">%1$d in a stack</item>
+    </plurals>
+    <plurals name="did_stack">
+        <item quantity="one">%1$d in one stack.</item>
+        <item quantity="other">%1$d in one stack.</item>
+    </plurals>
+    <plurals name="did_unstack">
+        <item quantity="one">The stack is taken apart.</item>
+        <item quantity="other">The stack is taken apart.</item>
+    </plurals>
+    <plurals name="did_lead">
+        <item quantity="one">This one is first now.</item>
+        <item quantity="other">This one is first now.</item>
+    </plurals>
 
     <string name="backup">Backup</string>
     <string name="backing_up">Backing up</string>
@@ -121,6 +166,26 @@
     <string name="trouble_other">Some did not go. They are tried again.</string>
     <string name="places_missing">Photos go without their place.</string>
 
+    <!-- Free up space -->
+    <string name="free_up">Free up space</string>
+    <string name="free_more">They are safe in your library, and stay there.</string>
+    <string name="free_none">Nothing to free up</string>
+    <string name="free_none_more">Photos have to be safe in your library first.</string>
+    <string name="keep_new">Keep the last 30 days</string>
+    <string name="free_size">%1$s, %2$s</string>
+    <string name="free_some">%1$s at a time, the oldest first</string>
+    <string name="free_reading">Checking</string>
+    <string name="free_asking">Android asks you now</string>
+    <string name="freed">%1$s freed</string>
+    <string name="freed_none">Nothing was deleted</string>
+    <string name="go_on">Go on</string>
+    <plurals name="stays_unknown"><item quantity="one">%1$s stays: it could not be checked</item><item quantity="other">%1$s stay: they could not be checked</item></plurals>
+    <plurals name="stays_copies"><item quantity="one">%1$s stays: a copy is missing</item><item quantity="other">%1$s stay: a copy is missing</item></plurals>
+    <plurals name="stays_changed"><item quantity="one">%1$s stays: it changed since it was backed up</item><item quantity="other">%1$s stay: they changed since they were backed up</item></plurals>
+    <plurals name="stays_not_there"><item quantity="one">%1$s stays: it is not in your library</item><item quantity="other">%1$s stay: they are not in your library</item></plurals>
+    <plurals name="free_later"><item quantity="one">%1$s is next</item><item quantity="other">%1$s are next</item></plurals>
+    <string name="stays_place">This app may not see where photos were taken, so it cannot compare them.</string>
+
     <string name="storage">Storage</string>
     <string name="add_storage">Add storage</string>
     <string name="r2">Cloudflare R2</string>
@@ -172,6 +237,9 @@
     <string name="videos">Videos</string>
     <string name="any">Any</string>
     <string name="none_known">None in your library yet</string>
+    <string name="tag">Tag</string>
+    <string name="no_album">In no album</string>
+    <string name="nothing_to_search">Nothing to search yet</string>
     <string name="nothing_like_it">No photos found</string>
 
     <!-- Account -->

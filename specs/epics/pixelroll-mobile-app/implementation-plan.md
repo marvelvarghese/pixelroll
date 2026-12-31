@@ -1,6 +1,6 @@
 # pixelroll-mobile-app: implementation plan
 
-Seventeen tasks. They are larger than they look: PXN-12 and PXN-15 will be several pull requests each. The first plan said thirteen for an app of our own; that was for a thin first version, before everything Google Photos and Immich do was asked for.
+Twenty-six tasks, the last nine added on 2026-12-31. They are larger than they look: PXN-12 and PXN-15 will be several pull requests each. The first plan said thirteen for an app of our own; that was for a thin first version, before everything Google Photos and Immich do was asked for.
 
 Contracts are in `tasks/`, for the tasks up to the first release and the ones the server needs. The others get theirs when they start.
 
@@ -39,6 +39,21 @@ Contracts are in `tasks/`, for the tasks up to the first release and the ones th
 - PXN-17: Real phones and the closed test
 
 **Done when** the checklist has no "to do", and anyone can install it.
+
+## PXN5: as easy as the iPhone's
+One design for both phones (`look.md`), and what the owner found on trying it.
+
+- PXN-18: The wall, the photo and the pages in the new look
+- PXN-19: The topmost photos can be reached
+- PXN-20: Sort by
+- PXN-21: The card from the left
+- PXN-22: Search is one button that grows into its box
+- PXN-23: PixelRoll's own rows in the share drawer **(comes after PXN-12, which brings links and shared albums to the app)**
+- PXN-24: The Locked folder
+- PXN-25: Search and places on the phone
+- PXN-26: All settings are there **(goes with PXN-15, whose list this completes)**
+
+**Done when** it was tried on a real phone beside an iPhone.
 
 ## Order
 PXN-1, then PXN-5 and PXN-6 with their numbers, then the rest of the first release. PXN-2 and PXN-3 touch no app code and can go at any time. The closed test takes 14 days that no work shortens, so the account and the twelve people are worth arranging early.

@@ -14,7 +14,7 @@ Where Maven Central answers 429, point Gradle at `maven-central.storage-download
 ## On a phone or an emulator
 With one device on adb, `node_modules` at the root, ffmpeg and MinIO:
 
-    MINIO=<path> node scripts/device.mjs [instant] [video] [wall] [--size-mb 1024]
+    MINIO=<path> node scripts/device.mjs [instant] [video] [free] [wall] [--size-mb 1024]
     node scripts/live.mjs    # signing in, albums, archive and trash, against the real Workers; no phone needed
 
 It runs this repository's server on this machine and measures: how long a photo takes with the app closed; that a large video arrives whole through two cuts and a restart; how smooth 50,000 photos scroll. **It clears the debug app's data and puts files into the device's camera folder.**

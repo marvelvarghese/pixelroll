@@ -22,6 +22,9 @@ const SUITES = {
   storage: { PHOTOS: "6" },
   libraries: { LOCKS: "b2", PHOTOS: "6" },
   photos: { PHOTOS: "40" },
+  wall: { PHOTOS: "60" },
+  viewer: { PHOTOS: "40" },
+  editor: { PHOTOS: "12" },
   sharing: { PHOTOS: "20", SOLO_MODE: "false" },
   people: { PHOTOS: "6" },
   uploads: { PHOTOS: "6" },
@@ -30,6 +33,7 @@ const SUITES = {
   import: { PHOTOS: "3" },
   agents: { PHOTOS: "12" },
   states: { PHOTOS: "12" },
+  tidy: { PHOTOS: "24" },
   a11y: { PHOTOS: "12" },
 };
 const asked = process.argv.slice(2);

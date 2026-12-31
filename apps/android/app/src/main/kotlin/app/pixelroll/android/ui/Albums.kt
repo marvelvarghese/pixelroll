@@ -79,9 +79,12 @@ class Listed {
 
     /** After something was done to some: those that do not belong here any more go. */
     fun without(ids: Set<String>, done: Int) {
-        if (done == R.plurals.did_add || done == R.plurals.did_favourite) return
+        if (done == R.plurals.did_add || done == R.plurals.did_favourite || done == R.plurals.did_stack || done == R.plurals.did_unstack || done == R.plurals.did_lead) return
         assets = assets?.filter { it.id !in ids }
     }
+
+    /** One of them says something else now. */
+    fun now(a: Asset) { assets = assets?.map { if (it.id == a.id) a else it } }
 
     suspend fun read(page: suspend (String?) -> AssetList) {
         wrong = null

@@ -3,60 +3,56 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Bell, Blocks, Building2, ChevronRight, HardDrive, Import, KeyRound, Library, LogOut, Mail, Moon, Plug, Receipt, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Sparkles, Sun, User2, Users, Webhook, type LucideIcon } from "lucide-react";
-import { useTheme } from "next-themes";
+import { Bell, Blocks, Building2, ChevronRight, HardDrive, Images, Import, Info, KeyRound, Library, LogOut, Mail, Plug, Receipt, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Sparkles, Split, SunMoon, User2, Users, Webhook, type LucideIcon } from "lucide-react";
 import { PageHeader } from "@/components/photos/page-parts";
 import { useStand } from "@/components/photos/storage-stand";
-import { settingsPlaces, type NavLink } from "@/components/shell/nav-items";
+import { settingsGroups, type NavLink } from "@/components/shell/nav-items";
 import { OrgScope } from "@/components/shell/org-scope";
 import { wrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { qk, useApiQuery } from "@/lib/query";
 import { useSession } from "@/lib/session";
 
-const ICONS: Record<string, LucideIcon> = { HardDrive, Users, Import, Library, Sparkles, Blocks, Building2, Mail, Bell, Receipt, KeyRound, Webhook, Plug, SlidersHorizontal, ScrollText };
+const ICONS: Record<string, LucideIcon> = { HardDrive, Users, Import, Library, Sparkles, Blocks, Building2, Mail, Bell, Receipt, KeyRound, Webhook, Plug, SlidersHorizontal, ScrollText, Images, SunMoon, Split, User2, ShieldCheck, Info };
 
-/** Everything that is not photos: what is needed most first, then the rest, then the person. */
+/** Everything that is not photos: in the words and the order of the apps. */
 export default function SettingsPage() {
   const slug = useParams<{ orgSlug: string }>()?.orgSlug ?? "";
   return <OrgScope slug={slug}>{(org) => <Inner orgId={org.id} slug={slug} />}</OrgScope>;
 }
 
 function Inner({ orgId, slug }: { orgId: string; slug: string }) {
-  const { first, more } = settingsPlaces(slug);
+  const [first, ...rest] = settingsGroups(slug);
   const { client, signOut } = useSession();
   const router = useRouter();
-  const { resolvedTheme, setTheme } = useTheme();
   const user = useApiQuery(qk.profile(), () => wrap(async () => (await client.auth.getProfile()).user)).data;
-  const dark = resolvedTheme === "dark";
   return (
     <div className="space-y-9">
       <PageHeader title="Settings" />
       <ul className="grid gap-3 sm:grid-cols-3">
-        {first.map((l) => (
+        {first!.links.map((l) => (
           <First key={l.href} link={l}>
             {l.label === "Storage" && <StorageStand orgId={orgId} />}
           </First>
         ))}
       </ul>
-      <Group id="more" title="More">
-        {more.map((l) => (
-          <Row key={l.href} icon={ICONS[l.icon] ?? Settings} href={l.href} label={l.label} />
-        ))}
-      </Group>
-      <Group id="account" title="Account" text={user ? [user.displayName, user.email].filter(Boolean).join(", ") : ""}>
-        <Row icon={User2} href="/account" label="Profile" />
-        <Row icon={ShieldCheck} href="/account/security" label="Security activity" />
-        <Row icon={dark ? Sun : Moon} label={dark ? "Light mode" : "Dark mode"} onClick={() => setTheme(dark ? "light" : "dark")} />
-        <Row
-          icon={LogOut}
-          label="Sign out"
-          onClick={() => {
-            signOut();
-            router.push("/login");
-          }}
-        />
-      </Group>
+      {rest.map((g) => (
+        <Group key={g.id} id={g.id} title={g.label} text={g.id === "account" && user ? [user.displayName, user.email].filter(Boolean).join(", ") : ""}>
+          {g.links.map((l) => (
+            <Row key={l.href} icon={ICONS[l.icon] ?? Settings} href={l.href} label={l.label} />
+          ))}
+          {g.id === "account" && (
+            <Row
+              icon={LogOut}
+              label="Sign out"
+              onClick={() => {
+                signOut();
+                router.push("/login");
+              }}
+            />
+          )}
+        </Group>
+      ))}
     </div>
   );
 }

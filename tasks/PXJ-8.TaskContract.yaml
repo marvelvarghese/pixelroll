@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXJ-8
+  title: "Locked photos leave Apple's Photos too"
+spec:
+  goal: "A locked photo is not seen in the iPhone's own Photos either, and can never be lost by locking it."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-iphone-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "Moving to Locked asks once, with a switch for the Photos app; with it on, the photo goes to Apple's Hidden album."
+    - "Before that, PixelRoll makes sure it can still show the photo: its copy in storage is proven, or a second copy lies in the app until it is."
+    - "The original never leaves Apple's library: with PixelRoll removed it is in the Hidden album."
+    - "Locked opens with Face ID, Touch ID or the passcode, closes when the app leaves the screen, and is covered in the list of open apps."
+    - "The library being read again does not forget a photo that is hidden."
+  gates:
+    - "To be found out first on a real iPhone: whether an app may bring a photo back out of the Hidden album while that album is locked. If not, the page says where to do it."

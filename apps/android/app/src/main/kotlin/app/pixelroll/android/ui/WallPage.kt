@@ -66,7 +66,7 @@ fun WallPage(app: App, into: String? = null, photo: (String) -> Unit, open: (Str
     BackHandler(chosen.size > 0) { chosen = Chosen() }
     fun these() = tiles.orEmpty().filter { it.key in chosen }
     Column(Modifier.fillMaxSize()) {
-        if (picking) Picked(chosen.size) { if (chosen.size > 0) chosen = Chosen() else back() }
+        if (picking) Picked(chosen.size, listOf(Act.STACK).takeIf { into == null && chosen.size in 2..100 }.orEmpty(), { acting.start(it, these()) }) { if (chosen.size > 0) chosen = Chosen() else back() }
         else Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 60.dp).padding(start = EDGE, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.photos), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             Me(app) { open("settings") }

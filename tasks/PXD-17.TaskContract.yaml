@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-17
+  title: "A photo opens out of its place"
+spec:
+  goal: "Opening, closing and leafing through photos in the browser feels as in the app."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/sdk/**"
+    - "tests/web-console-next/**"
+    - "NOTICE"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "A photo grows out of its square and goes back into it, and the photo's page follows the finger when pulled down."
+    - "Two fingers, a double tap and the wheel zoom; swiping leafs; a strip of small photos runs below."
+    - "Everything can be done with the keyboard as today, and with reduced motion it cross-fades."
+  gates: []

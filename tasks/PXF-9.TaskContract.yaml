@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXF-9
+  title: "People by name, iPhone"
+spec:
+  goal: "Photos can be found by who is in them, by names the person gave."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-on-the-phone/**"
+    - "tasks/**"
+  doneWhen:
+    - "Off until switched on; faces never leave the phone; one button deletes it all."
+    - "A photo's details show the names, and Who is this? beside a face that has none."
+    - "It asks by itself at most once a day, and never again about somebody who was declined."
+  gates:
+    - "HELD: the owner has a lawyer's answer on face data (India, the EU, the US, children). Nothing of this is built before."

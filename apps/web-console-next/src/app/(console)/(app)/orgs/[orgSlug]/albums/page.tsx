@@ -12,6 +12,7 @@ import { usePeople } from "@/components/photos/people";
 import { PhotosPage } from "@/components/photos/photos-page";
 import { spanOf } from "@/components/photos/sharing";
 import { plural } from "@/components/photos/storage";
+import { TripOffer } from "@/components/photos/trips";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -42,6 +43,7 @@ function Albums({ orgId, slug }: { orgId: string; slug: string }) {
           ))}
         </div>
       )}
+      {albums.data && <TripOffer orgId={orgId} slug={slug} />}
       {albums.data?.length === 0 && <EmptyState icon={FolderHeart} title="No albums yet" primaryAction={{ label: "New album", onClick: () => setMaking(true) }} />}
       {mine.length > 0 && <Shelf orgId={orgId} slug={slug} title={others.length > 0 ? "Your albums" : null} albums={mine} of={() => null} />}
       {others.length > 0 && <Shelf orgId={orgId} slug={slug} title="Shared with you" albums={others} of={(a) => `From ${people.name(a.ownerId)}`} />}

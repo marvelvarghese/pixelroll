@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXE-10
+  title: "Editing only the person, or what is behind"
+spec:
+  goal: "The person in a photo can be brightened, or the background blurred, by itself."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-editing/**"
+    - "tasks/**"
+  doneWhen:
+    - "What is found can be corrected with a finger."
+    - "It runs on the phone."
+  gates:
+    - "Later: after the everyday tools."

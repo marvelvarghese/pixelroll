@@ -159,5 +159,23 @@ Said in one line where it matters, and by whoever knows it:
 ## 8. Events, secrets, and integrations
 None. No analytics. No request to a third party from any page.
 
-## 9. Out of scope
-A custom domain, email templates, a blog or docs site, prices, translations, a phone app, and any change to the API.
+## 9. The photos as on the phones (PXD6)
+The owner wants what was designed for the phone apps on the website too (2026-12-31). It is in `../pixelroll-mobile-app/look.md`; this says what a browser makes of it. Colours, type, words and the menu stay those of §2 and §5.4.
+
+| On the phones | On the website |
+|---|---|
+| The wall from one across to fifteen, by pinching | The same sizes: two fingers, Ctrl and the wheel, `+` and `-`, and a button |
+| One wall without the names of months at first; a switch brings them back | The same. Where photos are large there is one pixel between them, and none where they are small |
+| The card from the left, by a drag or the date | The date opens it; a drag from the left does too on a touch screen, starting clear of the browser's own Back |
+| Newest at the bottom on iPhone, at the top on Android, at first | At the top at first, as it was; Sort by turns it round |
+| A photo grows out of its square and is pulled down to close | The same, in the page; Back and Escape too |
+| Search grows out of its button | On a phone's width. On a wide window the field stays above every page (§5.4) |
+| Share opens the phone's drawer | Where the browser has one; elsewhere a link |
+| Locked opens with a face or a finger | A browser has no such lock we could rely on; see PXD-J |
+| Haptics | None |
+| Move to Locked reaches the phone's own photos app | It cannot from a browser, and the question says so |
+
+Order, sizes and the names of months are remembered in the browser. The address says which years, months and filters are shown.
+
+## 10. Out of scope
+A custom domain, email templates, a blog or docs site, prices, translations, a phone app, and any change to the API beyond PXD-11, PXD-12 and PXA-15.

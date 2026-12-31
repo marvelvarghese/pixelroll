@@ -14,7 +14,7 @@ State: **met** in the code, **to do** with its task, **owner**.
 | The place in photos (`ACCESS_MEDIA_LOCATION`, DAC/training/data-storage/shared/media) | asked for with the photos | same | met |
 | Notifications when needed | asked for at the first "Back up now"; without them it runs all the same | `BackupPage` | met |
 | The phone's own location | never asked for | same | met |
-| Deleting without asking each time (`MANAGE_MEDIA`) | not asked for; Android asks | same | met; again with PXN-13 |
+| Deleting without asking each time (`MANAGE_MEDIA`) | not asked for; Android asks | same | met, also when space is freed: Android asks, once for many files |
 
 ## Working in the background
 | Rule | How | Proof | State |

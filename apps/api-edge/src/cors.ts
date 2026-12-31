@@ -34,6 +34,8 @@ const ALLOWED_HEADERS = [
   "x-pixelroll-live-video",
   "x-pixelroll-folder",
   "x-pixelroll-visibility",
+  "x-pixelroll-edit",
+  "x-pixelroll-edit-revision",
   "upload-complete",
   "upload-offset",
   "upload-length",

@@ -1,5 +1,5 @@
 import { SOLO_MODE } from "../../lib/solo-mode";
-import { buildNavSections, settingsPlaces } from "./nav-items";
+import { buildNavSections, settingsGroups } from "./nav-items";
 import { soloSuppressed } from "./settings-nav";
 
 /**
@@ -121,10 +121,10 @@ export function buildBaseCommands(ctx: CommandContext): CommandDescriptor[] {
   if (orgBase) {
     const settingsBase = `${orgBase}/settings`;
     // Every place of the product, also those the menu leaves to the settings.
-    const { first, more } = settingsPlaces(ctx.orgSlug!, soloMode);
-    const known = new Set(["Members", "Invitations", "Billing & plan", "API keys", "Webhooks", "Config", "Audit log"]);
-    for (const l of [...buildNavSections({ orgSlug: ctx.orgSlug! }, soloMode)[0]!.links, { href: `${orgBase}/search`, label: "Search", icon: "Search" }, ...first, ...more]) {
-      if (!known.has(l.label)) out.push(navItem(`nav.place.${l.label.toLowerCase()}`, l.label, l.href, l.icon, PLACE_WORDS[l.label] ?? []));
+    const known = new Set(["Members", "Invitations", "Plan", "API keys", "Webhooks", "Config", "Audit log"]);
+    for (const l of [...buildNavSections({ orgSlug: ctx.orgSlug! }, soloMode)[0]!.links, { href: `${orgBase}/search`, label: "Search", icon: "Search" }, ...settingsGroups(ctx.orgSlug!, soloMode).flatMap((g) => g.links.filter((l) => l.href.startsWith(orgBase)))]) {
+      const name = l.href === `${settingsBase}/photos` ? "How photos are shown" : l.label;
+      if (!known.has(l.label)) out.push(navItem(`nav.place.${name.toLowerCase()}`, name, l.href, l.icon, PLACE_WORDS[l.label] ?? []));
     }
     out.push(navItem("nav.immich", "Immich servers", `${orgBase}/immich`, "Smartphone", ["phone", "app", "backup"]));
     if (!soloMode) {
@@ -156,7 +156,7 @@ export function buildBaseCommands(ctx: CommandContext): CommandDescriptor[] {
         "invite",
         "settings",
       ]),
-      navItem("nav.billing", "Billing", `${settingsBase}/billing`, "Receipt", [
+      navItem("nav.billing", "Plan", `${settingsBase}/billing`, "Receipt", [
         "billing",
         "plan",
         "invoice",
@@ -256,6 +256,11 @@ const PLACE_WORDS: Record<string, string[]> = {
   Apps: ["phone", "command line"],
   Search: ["find"],
   Libraries: ["library", "encrypted"],
+  Photos: ["size", "sort", "newest"],
+  Appearance: ["dark", "light", "theme"],
+  "Rules for copies": ["policies", "policy"],
+  Workspace: ["general", "name"],
+  About: ["source", "licence"],
 };
 
 function navItem(

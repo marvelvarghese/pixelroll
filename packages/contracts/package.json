@@ -32,6 +32,7 @@
     "./photos": "./src/photos.ts",
     "./photo-tidy": "./src/photo-tidy.ts",
     "./photos-ai": "./src/photos-ai.ts",
+    "./photo-edits": "./src/photo-edits.ts",
     "./placement": "./src/placement.ts",
     "./photos-imports": "./src/photos-imports.ts",
     "./source": "./src/source.ts"
