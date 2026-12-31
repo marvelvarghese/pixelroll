@@ -146,7 +146,7 @@ class EditsTest {
         val made = done(app.db.wall().single(), PhotoEdit(look = PhotoEdit.Look("soft", 100.0)))
         assertEquals("ast_1" to made.localId, app.db.wall().single().let { it.assetId to it.localId })
         val first = app.db.toSend()!!
-        assertEquals(listOf(made.localId, 0), listOf(first.made, first.base))
+        assertEquals(made.localId to 0, first.made to first.base)
         assertTrue(app.db.kept(first, there(OfEdit(1, "2026-12-24T11:00:00Z"))))
         assertEquals(null, app.db.toSend())
         assertEquals("the phone has that very picture", "ast_1" to made.localId, app.db.wall().single().let { it.assetId to it.localId })
@@ -161,7 +161,7 @@ class EditsTest {
         val again = done(app.db.wall().single(), PhotoEdit(look = PhotoEdit.Look("clear", 100.0)))
         assertEquals("ast_1" to again.localId, app.db.wall().single().let { it.assetId to it.localId })
         val second = app.db.toSend()!!
-        assertEquals("it goes on from the one that is there", listOf(again.localId, 1), listOf(second.made, second.base))
+        assertEquals("it goes on from the one that is there", again.localId to 1, second.made to second.base)
         assertTrue(app.db.kept(second, there(OfEdit(2, "2026-12-24T12:00:00Z"))))
         assertEquals(emptyList<Long>(), app.db.old().map { it.made })
         assertEquals("one photo is all there is to delete", listOf("ast_1"), app.db.withFirst(app.db.wall()).map { it.key })
