@@ -239,7 +239,7 @@ struct CleanupPage: View {
                             ForEach(g.others, id: \.self) { k in if let p = photos[k] { square(p, same).frame(width: 112) } }
                         }
                     }
-                    small("Keep all of these") { stay(g.others) }
+                    small("Keep all of these") { stay(g.others, g.best) }
                 }
                 .padding(.bottom, 8)
             }
@@ -258,8 +258,9 @@ struct CleanupPage: View {
         let on = chosen[p.id] ?? same.contains(p.id)
         return Square(photo: p, picked: on, closer: { near = p }) { chosen[p.id] = !on }
     }
-    private func stay(_ ids: [String]) {
-        m.store.stay(ids, true)
+    /** - Parameter best: Kept along with the others: otherwise it would be the one too many from then on. */
+    private func stay(_ ids: [String], _ best: String? = nil) {
+        m.store.stay(ids + (best.map { [$0] } ?? []), true)
         for i in ids { chosen[i] = nil }
         withAnimation(Animation(.menus)) { stayed = ids }
         Haptic.done.play()
