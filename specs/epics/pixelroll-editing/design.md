@@ -5,6 +5,8 @@
 
 The order in which it is applied is fixed: turn, mirror, straighten, crop, light, colour, look, sharpness and noise, vignette.
 
+What each number does is a function of one colour, written down once in `packages/contracts/src/photo-edits.ts`, and the same for a point of the crop and for the vignette. `packages/contracts/photo-edits/samples.json` is made from it, and is what the iPhone app, the Android app and the website are tested with. The names of the sliders are brightness, contrast, highlights, shadows, black point, saturation, vibrance, warmth, tint, sharpness, noise and vignette; a look is a set of them with a name. Sharpness and noise are left to each device's own graphics.
+
 ## 2. Where it is kept
 | | The original | The settings | The edited picture |
 |---|---|---|---|
