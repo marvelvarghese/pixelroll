@@ -57,9 +57,8 @@ class EditsTest {
 
     /** Every point another colour, so that a turn cannot be taken for none. */
     private fun picture(w: Int, h: Int, colours: ColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)): Bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888, false, colours).also { b ->
-        val p = ByteArray(w * h * 4)
-        for (y in 0 until h) for (x in 0 until w) { val o = (y * w + x) * 4; p[o] = (x * 255 / (w - 1)).toByte(); p[o + 1] = (y * 255 / (h - 1)).toByte(); p[o + 2] = ((x * 7 + y * 13) % 256).toByte(); p[o + 3] = -1 }
-        b.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(p))
+        // Not by their bytes: those lie another way round here than on a phone.
+        b.setPixels(IntArray(w * h) { Color.rgb((it % w) * 255 / (w - 1), (it / w) * 255 / (h - 1), ((it % w) * 7 + (it / w) * 13) % 256) }, 0, w, 0, 0, w, h)
     }
     private fun jpeg(b: Bitmap): ByteArray {
         val f = File.createTempFile("photo", ".jpg")
