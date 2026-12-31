@@ -103,8 +103,8 @@ private fun BoxScope.Around(shell: Shell, edge: Edges) {
     val listed = app.lists[from]
     val changed by app.db.changes.collectAsStateWithLifecycle()
     val stack by produceState(emptyList<Asset>(), t.assetId, changed) { value = withContext(Dispatchers.IO) { t.assetId?.takeIf { from != "trash" }?.let(app.db::stack).orEmpty() } }
-    val here by produceState(t.assetId == null, t, changed) { value = withContext(Dispatchers.IO) { t.assetId == null || t.localId != 0L || app.db.localOf(t.assetId) != null } }
-    val edited by produceState(false, t, changed) { value = !t.video && withContext(Dispatchers.IO) { Edits.of(app, t) != null } }
+    val here by produceState(t.assetId == null, t, changed) { value = withContext(Dispatchers.IO) { t.assetId == null || t.localId != 0L || (!t.editedThere && app.db.localOf(t.assetId) != null) } }
+    val edited by produceState(false, t, changed) { value = !t.video && withContext(Dispatchers.IO) { t.editedThere || app.db.editOf(t) != null } }
     var liked by remember(s) { mutableStateOf(s.fav) }
     val acts = actsOf(from, mayAdd = false)
     val acting = rememberActing(app, listed, null) { }
@@ -187,7 +187,7 @@ private fun InStack(app: App, all: List<Asset>, here: String, modifier: Modifier
 }
 
 /** The picture for a small place on a page: the phone's own when it is only there. */
-fun small(app: App, t: Tile): Any? = t.assetId?.let { id -> app.prefs.org?.let { app.api.file(it, id, "thumbnail") } } ?: t.localId.takeIf { it != 0L }?.let { LocalThumb(it, t.video) }
+fun small(app: App, t: Tile): Any? = fromLibrary(app, t, "thumbnail")?.takeUnless { t.look.startsWith("m") } ?: t.localId.takeIf { it != 0L }?.let { LocalThumb(it, t.video) }
 
 /** The short film of a live photo, by the phone's own player: it has no sound and nothing to press. */
 @Composable

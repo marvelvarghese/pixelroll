@@ -6,7 +6,7 @@ import { plural } from "./storage";
 
 export type PhotoView = "all" | "favourites" | "archive" | "locked" | "trash" | "album" | "search" | "partner";
 
-export type PhotoAct = "favourite" | "unfavourite" | "archive" | "unarchive" | "lock" | "unlock" | "tag" | "stack" | "unstack" | "edit" | "download" | "trash" | "restore" | "erase" | "album" | "share" | "leaveAlbum" | "cover";
+export type PhotoAct = "favourite" | "unfavourite" | "archive" | "unarchive" | "lock" | "unlock" | "tag" | "stack" | "unstack" | "adjust" | "edit" | "download" | "trash" | "restore" | "erase" | "album" | "send" | "share" | "leaveAlbum" | "cover";
 
 export interface Who {
   userId: string;
@@ -37,6 +37,9 @@ export function fits(act: PhotoAct, a: PhotoAsset, who: Who): boolean {
     case "favourite":
     case "unfavourite":
       return mayEdit(a, who) && a.favourite === (act === "unfavourite");
+    case "send":
+      // Out of the locked ones first: they are not to be shared by mistake.
+      return a.trashedAt === null && a.visibility !== "locked";
     case "download":
     case "leaveAlbum":
     case "cover":
@@ -49,6 +52,9 @@ export function fits(act: PhotoAct, a: PhotoAsset, who: Who): boolean {
       return a.trashedAt === null && a.visibility !== "locked" && mayEdit(a, who);
     case "unstack":
       return a.stack !== null && mayEdit(a, who);
+    case "adjust":
+      // The server cannot read an encrypted one, and the edited picture would lie beside it for all to read.
+      return a.kind !== "video" && a.playback === null && !a.encrypted && a.trashedAt === null && mayEdit(a, who);
     case "stack":
     case "trash":
     case "edit":
@@ -57,16 +63,19 @@ export function fits(act: PhotoAct, a: PhotoAsset, who: Who): boolean {
   }
 }
 
-/** What to offer for chosen photos: `first` as buttons, the rest in a menu. */
-export function actsFor(view: PhotoView, chosen: PhotoAsset[], who: Who, without: PhotoAct[] = []): { first: PhotoAct[]; rest: PhotoAct[] } {
+/** For one photo at a time. */
+const ONE: PhotoAct[] = ["adjust", "edit", "cover"];
+
+/** What to offer for chosen photos: `first` as buttons, the rest in a menu. `send` needs a browser with a share drawer, so it has to be let in. */
+export function actsFor(view: PhotoView, chosen: PhotoAsset[], who: Who, without: PhotoAct[] = ["send"]): { first: PhotoAct[]; rest: PhotoAct[] } {
   const any = (act: PhotoAct) => !without.includes(act) && chosen.some((a) => fits(act, a, who));
-  const only = (acts: PhotoAct[]) => acts.filter((a) => any(a) && (a !== "stack" || (chosen.length > 1 && chosen.length <= 100)) && ((a !== "edit" && a !== "cover") || chosen.length === 1));
+  const only = (acts: PhotoAct[]) => acts.filter((a) => any(a) && (a !== "stack" || (chosen.length > 1 && chosen.length <= 100)) && (!ONE.includes(a) || chosen.length === 1));
   if (view === "trash") return { first: only(["restore", "erase"]), rest: [] };
   const like: PhotoAct = any("favourite") ? "favourite" : "unfavourite";
-  if (view === "locked") return { first: only(["unlock", "trash"]), rest: only(["download", like, "tag", "edit"]) };
+  if (view === "locked") return { first: only(["unlock", "trash"]), rest: only(["adjust", "download", like, "tag", "edit"]) };
   return {
-    first: only([like, "album", "share", ...(view === "archive" ? (["unarchive"] as const) : []), "trash"]),
-    rest: only(["download", "tag", "edit", "stack", "unstack", ...(view === "archive" ? [] : (["archive", "unarchive"] as const)), "lock", ...(view === "album" ? (["cover", "leaveAlbum"] as const) : [])]),
+    first: only([like, "adjust", "album", ...(any("send") ? (["send"] as const) : (["share"] as const)), ...(view === "archive" ? (["unarchive"] as const) : []), "trash"]),
+    rest: only([...(any("send") ? (["share"] as const) : []), "download", "tag", "edit", "stack", "unstack", ...(view === "archive" ? [] : (["archive", "unarchive"] as const)), "lock", ...(view === "album" ? (["cover", "leaveAlbum"] as const) : [])]),
   };
 }
 
@@ -80,12 +89,14 @@ export const ACT_LABEL: Record<PhotoAct, string> = {
   tag: "Add tags",
   stack: "Show as one stack",
   unstack: "Take apart the stack",
+  adjust: "Edit",
   edit: "Edit date and details",
   download: "Download",
   trash: "Move to trash",
   restore: "Restore",
   erase: "Delete for good",
   album: "Add to album",
+  send: "Share",
   share: "Share with a link",
   leaveAlbum: "Remove from this album",
   cover: "Make album cover",

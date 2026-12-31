@@ -53,6 +53,7 @@ import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.MayGo
 import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.PutAway
+import app.pixelroll.android.data.Remade
 import app.pixelroll.android.data.Tile
 import app.pixelroll.android.data.mayGo
 import app.pixelroll.android.wall.Marks
@@ -199,6 +200,8 @@ internal fun takeOff(app: App, android: AsksAndroid, some: Set<String>?) {
                 val waits = app.db.waits().mapTo(HashSet()) { it.asset }
                 app.db.lockedHere().filter { f -> f.sha1 != null && f.assetId.let { it != null && (some == null || it in some) && it !in waits && app.db.asset(it)?.visibility == "locked" } }.take(Free.AT_ONCE)
             }
+            // The library has the picture of an edited one too, and it can be made again.
+            if (told) withContext(Dispatchers.IO) { for (e in app.db.madeOfLocked(some)) Remade.clear(app, e) }
             if (!told || files.isEmpty()) { if (some == null) app.say(Say(app.getString(if (told) R.string.freed_none else R.string.no_network))); return@launch }
             withContext(Dispatchers.IO) {
                 val paths = Phone(app).paths(files.map { it.id })

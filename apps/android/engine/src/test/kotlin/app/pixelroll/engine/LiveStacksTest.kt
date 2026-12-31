@@ -93,6 +93,28 @@ class LiveStacksTest {
         assertEquals(null, about(api.prove(org, listOf(a.id))))
     }
 
+    @Test fun `an edit lies beside its original, goes on from the one before, and is taken back`() = runBlocking<Unit> {
+        val org = api.organizations().single().id
+        val (a, b) = find(org, "query" to "harbour").take(2)
+        val original = bytes(api.file(org, a.id, "original"))
+        val picture = bytes(api.file(org, b.id, "original")) + byteArrayOf(0)
+        val warm = PhotoEdit(adjust = mapOf("warmth" to 30.0))
+        assertEquals(null, api.savedEdit(org, a.id))
+        val now = api.keepEdit(org, a.id, warm.json(), 0, picture.toRequestBody("image/jpeg".toMediaType()))
+        assertEquals(a.id to 1, now.id to now.edit!!.revision)
+        assertEquals("what is said of the file is the original's", a.checksum, now.checksum)
+        val saved = api.savedEdit(org, a.id)!!
+        assertEquals(warm, PhotoEdit.read(saved.edit, PhotoEdit.Size(4000.0, 3000.0)))
+        assertEquals(now.edit, OfEdit(saved.revision, saved.updatedAt))
+        assertArrayEquals(picture, bytes(api.file(org, a.id, "full")))
+        assertArrayEquals(original, bytes(api.file(org, a.id, "original")))
+        // From one that is not the last any more.
+        val refused = runCatching { api.keepEdit(org, a.id, PhotoEdit(adjust = mapOf("tint" to 5.0)).json(), 0, (picture + byteArrayOf(0)).toRequestBody("image/jpeg".toMediaType())) }.exceptionOrNull() as ApiError
+        assertEquals("conflict" to false, refused.code to refused.passing)
+        assertEquals(null, api.dropEdit(org, a.id, 1).edit)
+        assertEquals(null, api.savedEdit(org, a.id))
+    }
+
     @Test fun `date, place and description are changed and changed back`() = runBlocking<Unit> {
         val org = api.organizations().single().id
         val a = find(org, "query" to "dusk").first()

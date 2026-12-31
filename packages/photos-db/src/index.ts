@@ -20,7 +20,7 @@ export type { LibraryRole, Viewer } from "./library-access.js";
 export { Albums, sharedLinkByKey, takeLinkTry, takeLinkUpload } from "./albums.js";
 export type { AlbumRole, AlbumRow, SharedLinkRow } from "./albums.js";
 export { AssetQuery, SUGGEST } from "./asset-query.js";
-export type { AssetFilter, AssetPage, PlaceCount, SuggestField } from "./asset-query.js";
+export type { AssetFilter, AssetPage, PlaceCount, SuggestField, TidyRow } from "./asset-query.js";
 export { adoptedAmong, adoptStatement, filesLeft, isAdopted } from "./adopted.js";
 export { importCounts } from "./imports.js";
 export { trashByConnection, trashStatements } from "./trash.js";

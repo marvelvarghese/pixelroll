@@ -133,6 +133,8 @@
     <string name="paste_edit">Paste edits</string>
     <string name="paste_edit_crop">Paste edits and crop</string>
     <string name="edit_copied">Edits copied. Pick other photos and paste them.</string>
+    <string name="edit_opening">Opening the original</string>
+    <string name="edit_apart">The library has another edit of this photo. Yours stays, as a photo of its own.</string>
     <string name="edit_undone">The original is back.</string>
     <string name="add_place">Add a place</string>
     <string name="add_description">Add a description</string>

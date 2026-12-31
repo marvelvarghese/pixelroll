@@ -239,6 +239,15 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
         val body = JsonObject(what + ("assetIds" to JsonArray(listOf(JsonPrimitive(id)))))
         return send<Updated>("POST", "${at(org)}/photos/assets:update", body.toString().toRequestBody(JSON)).assets.firstOrNull()
     }
+    /** What was done to a photo's picture, or null where nothing was. */
+    suspend fun savedEdit(org: String, id: String): SavedEdit? = get("${at(org)}/photos/assets/${enc(id)}/edit")
+    /** The picture that was made of it, beside its original. @param revision of the edit it goes on from, 0 for none; `conflict` when there is another by now */
+    suspend fun keepEdit(org: String, id: String, edit: JsonObject, revision: Int, picture: RequestBody): Asset {
+        val said = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(edit.toString().toByteArray())
+        return send<EditedPhoto>("PUT", "${at(org)}/photos/assets/${enc(id)}/edit", picture, mapOf("x-pixelroll-edit" to said, "x-pixelroll-edit-revision" to "$revision")).asset
+    }
+    /** Back to the original. */
+    suspend fun dropEdit(org: String, id: String, revision: Int): Asset = send<EditedPhoto>("DELETE", "${at(org)}/photos/assets/${enc(id)}/edit?revision=$revision").asset
     private suspend fun update(org: String, ids: List<String>, what: JsonObjectBuilder.() -> Unit) = many(ids) { some ->
         val body = buildJsonObject { put("assetIds", json.encodeToJsonElement(ListSerializer(serializer<String>()), some)); what() }
         send<Updated>("POST", "${at(org)}/photos/assets:update", body.toString().toRequestBody(JSON)).let { u -> Did(u.assets.map { it.id }, u.refused.size) }

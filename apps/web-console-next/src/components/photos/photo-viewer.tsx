@@ -27,6 +27,8 @@ import { useReadFile } from "./use-read-file";
 import { useSealed, useVault, useBare } from "./vault";
 import type { PhotoActions } from "./use-photo-actions";
 
+/** Beside the photo on a phone too, where the others are in the menu. */
+const PHONE_BAR: PhotoAct[] = ["favourite", "unfavourite", "send", "restore"];
 const INFO = "pixelroll.viewer.info";
 const readInfo = () => {
   try {
@@ -153,7 +155,7 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
             {opened && !isVideo && opened.motion && <Bar label={moving ? "Stop" : "Play the live photo"} onClick={() => setMoving(!moving)} icon={moving ? Square : Play} />}
             {opened && !isVideo && opened.thumbnail === "ready" && <Bar className="hidden sm:inline-flex" label={zoom ? "Fit to the window" : "Zoom in"} onClick={() => stage.current?.zoom(!zoom)} icon={zoom ? ZoomOut : ZoomIn} />}
             {offered.first.map((a) => (
-              <Bar key={a} className={a === "favourite" || a === "unfavourite" || a === "restore" ? "" : "hidden sm:inline-flex"} label={ACT_LABEL[a]} onClick={() => act(a)} icon={ACT_ICON[a]} on={a === "unfavourite"} disabled={actions.busy !== null} />
+              <Bar key={a} className={PHONE_BAR.includes(a) ? "" : "hidden sm:inline-flex"} label={ACT_LABEL[a]} onClick={() => act(a)} icon={ACT_ICON[a]} on={a === "unfavourite"} disabled={actions.busy !== null} />
             ))}
             {opened && <Bar label={info ? "Hide details" : "Show details"} onClick={() => setShown(!info)} icon={Info} on={info} pressed={info} />}
             {offered.first.length + offered.rest.length > 0 && (
@@ -167,7 +169,7 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
                   {[...offered.first.map((a) => ({ a, small: true })), ...offered.rest.map((a) => ({ a, small: false }))].map(({ a, small }) => {
                     const Icon = ACT_ICON[a];
                     return (
-                      <DropdownMenuItem key={a} className={cn("min-h-11 gap-2 sm:min-h-9", small && "sm:hidden", (a === "trash" || a === "erase") && "text-destructive-text")} onSelect={() => act(a)}>
+                      <DropdownMenuItem key={a} className={cn("min-h-11 gap-2 sm:min-h-9", small && "sm:hidden", small && PHONE_BAR.includes(a) && "hidden", (a === "trash" || a === "erase") && "text-destructive-text")} onSelect={() => act(a)}>
                         <Icon className="h-4 w-4" aria-hidden />
                         {ACT_LABEL[a]}
                       </DropdownMenuItem>
@@ -309,13 +311,14 @@ function Fit({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
 /** Once one looks closer: the file itself over it, where the browser can show it. */
 function Original({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
   const read = useReadFile(orgId);
-  const mime = useSealed(asset)?.mime ?? asset.mime;
+  const mime = useSealed(asset)?.mime ?? asset.edit?.mime ?? asset.mime;
+  const [bytes, version] = [asset.edit?.sizeBytes ?? asset.sizeBytes, asset.edit && pictureOf(asset)];
   const [url, setUrl] = React.useState<string | null>(null);
   React.useEffect(() => {
-    if (!BROWSER_SHOWS.test(mime) || asset.sizeBytes > 40_000_000) return;
+    if (!BROWSER_SHOWS.test(mime) || bytes > 40_000_000) return;
     const abort = new AbortController();
     let made: string | null = null;
-    read(asset, "original", { signal: abort.signal, type: mime }).then(
+    read(asset, version ? "full" : "original", { signal: abort.signal, type: mime, ...(version ? { version } : {}) }).then(
       (b) => {
         if (!abort.signal.aborted) setUrl((made = URL.createObjectURL(b)));
       },
@@ -325,7 +328,7 @@ function Original({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
       abort.abort();
       if (made) URL.revokeObjectURL(made);
     };
-  }, [read, asset.id, mime, asset.sizeBytes]);
+  }, [read, asset.id, mime, bytes, version]);
   return url && <img src={url} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain" />;
 }
 

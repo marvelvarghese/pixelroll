@@ -23,7 +23,7 @@ function Inner({ org }: { org: { id: string; name: string; slug: string } }) {
   const nounLower = noun.toLowerCase();
   return (
     <div className="space-y-6">
-      <PageHeader title="General" />
+      <PageHeader title="Workspace" />
       <SettingsCard
         title={`${noun} name`}
         footerHint={`Cannot be renamed yet.`}

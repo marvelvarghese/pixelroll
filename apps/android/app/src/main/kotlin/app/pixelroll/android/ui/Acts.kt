@@ -41,6 +41,7 @@ import app.pixelroll.android.data.Tile
 import app.pixelroll.android.wall.Marks
 import app.pixelroll.engine.Album
 import app.pixelroll.engine.Did
+import java.io.IOException
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -97,7 +98,7 @@ class Acting(private val app: App, private val list: Listed?, private val album:
             act == Act.UNLOCK -> lock(tiles, on = false)
             act == Act.LINK || act == Act.SHARED -> { app.wanted.value = Wanted(act == Act.LINK, tiles.mapNotNull { it.assetId }); done() }
             act == Act.SEND -> sendAgain(tiles)
-            act == Act.COPY_EDIT -> app.scope.launch { app.copied.value = withContext(Dispatchers.IO) { Edits.of(app, tiles[0]) }; app.say(Say(app.getString(R.string.edit_copied))) }
+            act == Act.COPY_EDIT -> app.scope.launch { app.copied.value = withContext(Dispatchers.IO) { try { Edits.of(app, tiles[0]) } catch (_: IOException) { null } }; app.say(Say(app.getString(if (app.copied.value == null) R.string.no_network else R.string.edit_copied))) }
             act == Act.PASTE_EDIT || act == Act.PASTE_CROP -> paste(tiles.filter { !it.video }, act == Act.PASTE_CROP)
             act in HERE -> here(act, tiles)
             act == Act.TRASH -> trash(tiles)
@@ -181,7 +182,7 @@ class Acting(private val app: App, private val list: Listed?, private val album:
             // With an edited photo goes its original. Otherwise that would come up in its place.
             val all = withContext(Dispatchers.IO) { app.db.withFirst(tiles) }
             val ids = all.mapNotNull { it.assetId }
-            val files = withContext(Dispatchers.IO) { all.mapNotNull { t -> if (t.localId != 0L) app.db.local(t.localId) else t.assetId?.let(app.db::localOf) } }
+            val files = withContext(Dispatchers.IO) { app.db.filesOf(all) }
             away(tiles.size, ids, files)
         }
     }
@@ -322,7 +323,7 @@ class Acting(private val app: App, private val list: Listed?, private val album:
         app.scope.launch {
             // A link to what is locked opens nothing.
             val locked = withContext(Dispatchers.IO) { tiles.any(app.db::isLocked) }
-            val here = withContext(Dispatchers.IO) { tiles.mapNotNull { t -> if (t.assetId == null) app.db.local(t.localId) else app.db.localOf(t.assetId) } }
+            val here = withContext(Dispatchers.IO) { tiles.mapNotNull { t -> if (t.localId != 0L) app.db.local(t.localId) else t.assetId?.takeUnless { t.editedThere }?.let(app.db::localOf) } }
             val missing = tiles.size - here.size
             if (missing > 0) return@launch app.say(Say(app.resources.getQuantityString(R.plurals.not_here, missing, missing)))
             val uris = ArrayList(here.map { Phone.uri(it.id, it.video) })

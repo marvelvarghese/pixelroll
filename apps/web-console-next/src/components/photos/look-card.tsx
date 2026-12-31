@@ -269,13 +269,13 @@ function Choice<T extends string>({ label, value, options, onChoose }: { label: 
 }
 
 /** At which end the newest photo is. */
-export function SortBy({ className }: { className?: string }) {
+export function SortBy({ className, label = "Sort by: newest at the" }: { className?: string; label?: string }) {
   const { newestLast } = useWall();
   const id = React.useId();
   return (
     <div className={className}>
       <p id={id} className="mb-1.5 px-2 text-xs text-muted-foreground">
-        Sort by: newest at the
+        {label}
       </p>
       <div role="group" aria-labelledby={id} className="grid grid-cols-2 gap-1">
         {([["Top", false, ArrowUpToLine], ["Bottom", true, ArrowDownToLine]] as const).map(([word, last, Icon]) => (

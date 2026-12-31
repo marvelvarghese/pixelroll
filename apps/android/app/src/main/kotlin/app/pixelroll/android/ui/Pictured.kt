@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import app.pixelroll.android.App
 import app.pixelroll.android.data.LocalThumb
 import app.pixelroll.android.data.Phone
+import app.pixelroll.android.data.Remade
 import app.pixelroll.android.data.Tile
 import app.pixelroll.android.wall.Pictures
 import app.pixelroll.android.wall.Shot
@@ -18,8 +19,26 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+
+/** One of the library's pictures of a photo. An edit makes others of it, under the same address; what was kept of the ones before does not stand for them. */
+fun fromLibrary(app: App, t: Tile, part: String): ImageRequest? {
+    val url = app.api.file(app.prefs.org ?: return null, t.assetId ?: return null, if (t.look == "o") "original" else if (Remade.young(t)) "full" else part)
+    return ImageRequest.Builder(app).data(url).diskCacheKey(if (t.editedThere) "$url ${t.look}" else url).build()
+}
+
+private suspend fun load(app: App, what: Any, px: Int): ImageBitmap? {
+    val r = SingletonImageLoader.get(app).execute(((what as? ImageRequest)?.newBuilder(app) ?: ImageRequest.Builder(app).data(what)).size(px).memoryCachePolicy(CachePolicy.DISABLED).build())
+    return (r as? SuccessResult)?.image?.toBitmap()?.asImageBitmap()
+}
+/** The original of a photo that was edited somewhere else, with its shape, which only the original says. Its picture, where the library had to give it. */
+suspend fun shaped(app: App, t: Tile): Pair<Tile, ImageBitmap?> {
+    if (t.ratio > 0) return t to null
+    val p = fromLibrary(app, t, "original")?.let { load(app, it, Pictured.LARGE) } ?: throw IOException("no original")
+    return t.wide(p.width.toFloat() / p.height) to p
+}
 
 /**
  * The pictures of the wall and the viewer, in three sizes. A file on this phone comes
@@ -54,7 +73,7 @@ class Pictured(private val app: App, private val scope: CoroutineScope) : Pictur
     /** One that was just made is there at once, and nobody waits for its file. */
     fun put(t: Tile, image: ImageBitmap) { held.put(name(t, SIZES.lastIndex), image); came++ }
 
-    private fun name(t: Tile, size: Int) = "$size:${t.key}"
+    private fun name(t: Tile, size: Int) = "$size:${t.key}${t.look}"
 
     private fun ask(t: Tile, size: Int) {
         val key = name(t, size)
@@ -71,7 +90,7 @@ class Pictured(private val app: App, private val scope: CoroutineScope) : Pictur
             val a = waits.remove(waits.keys.lastOrNull() ?: return) ?: return
             runs += a.key
             scope.launch {
-                val image = from(a.tile, a.px).firstNotNullOfOrNull { load(it, a.px) }
+                val image = from(a.tile, a.px).firstNotNullOfOrNull { load(app, it, a.px) }
                 runs -= a.key
                 if (image != null) { held.put(a.key, image); failed -= a.key; came++ } else failed[a.key] = SystemClock.uptimeMillis()
                 next()
@@ -82,13 +101,7 @@ class Pictured(private val app: App, private val scope: CoroutineScope) : Pictur
     /** Where it may be, the nearest first. */
     private fun from(t: Tile, px: Int): Sequence<Any> = sequence {
         if (t.localId != 0L) yield(if (t.video || px < SIZES.last()) LocalThumb(t.localId, t.video, px) else Phone.uri(t.localId, false))
-        val org = app.prefs.org
-        if (t.assetId != null && org != null) yield(app.api.file(org, t.assetId, if (px < SIZES.last()) "thumbnail" else "preview"))
-    }
-
-    private suspend fun load(what: Any, px: Int): ImageBitmap? {
-        val r = SingletonImageLoader.get(app).execute(ImageRequest.Builder(app).data(what).size(px).memoryCachePolicy(CachePolicy.DISABLED).build())
-        return (r as? SuccessResult)?.image?.toBitmap()?.asImageBitmap()
+        fromLibrary(app, t, if (px < SIZES.last()) "thumbnail" else "preview")?.let { yield(it) }
     }
 
     companion object {

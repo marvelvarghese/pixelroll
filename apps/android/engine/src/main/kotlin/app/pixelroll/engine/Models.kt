@@ -118,10 +118,18 @@ data class Asset(
     val playback: String? = null,
     val motion: Boolean = false,
     val stack: Stack? = null,
+    /** It was edited, and the library keeps the picture that was made of it: its thumbnail, its preview and its size are that one's. */
+    val edit: OfEdit? = null,
 ) {
     /** The file's own, which an encrypted photo's is not. */
     val sha1: String? get() = checksum?.lowercase().takeIf { encrypted == null }
 }
+
+/** @param revision the next edit says which one it goes on from */
+@Serializable data class OfEdit(val revision: Int, val updatedAt: String)
+/** What was done to a photo of the library (PhotoEdit.kt). */
+@Serializable data class SavedEdit(val edit: JsonObject, val revision: Int, val updatedAt: String)
+@Serializable internal data class EditedPhoto(val asset: Asset)
 
 /** A link that was made just now. */
 @Serializable

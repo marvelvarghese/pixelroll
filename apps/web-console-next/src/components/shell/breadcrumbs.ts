@@ -26,7 +26,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   invitations: "Invitations",
   "api-keys": "API keys",
   webhooks: "Webhooks",
-  billing: "Billing & plan",
+  billing: "Plan",
   "change-plan": "Change plan",
   config: "Config",
   audit: "Audit log",
@@ -38,6 +38,8 @@ const SEGMENT_LABELS: Record<string, string> = {
   favourites: "Favourites",
   archive: "Archive",
   locked: "Locked",
+  cleanup: "Cleanup",
+  trips: "Trips",
   trash: "Trash",
   memories: "On this day",
   search: "Search",
@@ -48,11 +50,13 @@ const SEGMENT_LABELS: Record<string, string> = {
   files: "Files",
   transfers: "Transfers",
   new: "Add storage",
-  policies: "Policies",
+  policies: "Rules for copies",
   libraries: "Libraries",
   import: "Import",
   apps: "Apps",
-  general: "General",
+  general: "Workspace",
+  appearance: "Appearance",
+  about: "About",
   immich: "Immich servers",
   health: "Health",
   pools: "Pools",
@@ -62,7 +66,7 @@ const SEGMENT_LABELS: Record<string, string> = {
 const BEHIND_SETTINGS = new Set(["storage", "people", "import", "libraries", "ai", "apps", "immich"]);
 
 /** What a page about one thing is called, where its id says nothing to a person; the page has its name. */
-const ID_LABELS: Record<string, string> = { storage: "Connection", policies: "Policy", libraries: "Library", import: "One import", immich: "Server", albums: "Album", memories: "One day" };
+const ID_LABELS: Record<string, string> = { storage: "Connection", policies: "Policy", libraries: "Library", import: "One import", immich: "Server", albums: "Album", memories: "One day", trips: "One trip" };
 
 /**
  * Segments that carry a dynamic child (a slug/id) we should render as its own

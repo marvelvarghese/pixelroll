@@ -42,8 +42,8 @@ object Changes {
         )
     }
 
-    /** The server is told, and what was unlocked comes back to the phone. */
-    suspend fun all(app: App): Boolean = send(app) && PutBack.run(app)
+    /** The server is told, what was unlocked comes back to the phone, and what was edited goes to the library. */
+    suspend fun all(app: App): Boolean = send(app) && PutBack.run(app) && Remade.run(app)
 
     /** False when something is left that can go later. */
     suspend fun send(app: App): Boolean = one.withLock {
@@ -63,6 +63,7 @@ object Changes {
                     Db.ARCHIVE -> api.archive(org, ids, first.value == "1")
                     Db.LOCK -> api.lock(org, ids, first.value == "1")
                     Db.TRASH -> if (first.value.isEmpty()) api.restore(org, ids) else api.trash(org, ids)
+                    Db.UNEDIT -> { for (id in ids) api.dropEdit(org, id, first.value.toInt()).let { now -> app.db.heard(some.filter { it.asset == id }); app.db.keep(listOf(now)) }; app.db.tell(); continue }
                     Db.ADD -> api.addToAlbum(org, first.value, ids)
                     else -> api.removeFromAlbum(org, first.value, ids)
                 }

@@ -835,9 +835,12 @@ try {
       await press("Take apart");
       await until("no stack", () => !place(/in this stack/), 60);
       await home();
-      // Changed, it becomes a photo of its own beside the first one.
+      // Changed, it is one photo still: its picture is on the phone, and in the library beside the original.
       const files = () => sh("ls /sdcard/DCIM/Camera").split("\n").length;
       const had = files();
+      const inLibrary = async () => (await listed(s)).filter((a) => a.edit);
+      const photos = (await listed(s)).length;
+      const moves = await until("the live photo", () => /content-desc="Live photo(, [^"]*)"/.exec(screen())?.[1], 60);
       await press(/^Live photo, /);
       await press("Edit");
       await page("editor", "Adjust");
@@ -847,11 +850,26 @@ try {
       await press("Done");
       await see(/^Saved\. Undo all in Edit/);
       if (files() !== had + 1) throw new Error("The original is not there any more, or the picture made of it is not");
+      const [one] = await until("the edit in the library", async () => { const l = await inLibrary(); return l.length && l; }, 120);
+      if ((await listed(s)).length !== photos) throw new Error("The picture made of a photo is in the library as a photo of its own");
       // And back.
       await press("Edit");
       await press("Undo all");
       await see("The original is back.");
       await until("the picture made of it gone", () => files() === had, 30);
+      await until("the library's edit gone", async () => (await inLibrary()).length === 0, 90);
+      await home();
+      // Changed on the web, it is so here as well, and can be taken back here.
+      const edited = Buffer.from(JSON.stringify({ version: 1, adjust: { saturation: -100 } })).toString("base64url");
+      const r = await fetch(`${API}/v1/organizations/${s.org}/photos/assets/${one.id}/edit`, { method: "PUT", headers: { authorization: "Bearer usr_owner", "content-type": "image/jpeg", "x-pixelroll-edit": edited, "x-pixelroll-edit-revision": "0" }, body: readFileSync(picture(`grey-${night}.jpg`, 5, "testsrc")) });
+      if (!r.ok) throw new Error(`The edit was not kept: ${await r.text()}`);
+      ask("sync");
+      await press(new RegExp(`^Photo${moves.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+      await shot(`elsewhere-${night === "yes" ? "dark" : "light"}`);
+      await press("Edit");
+      await press("Undo all");
+      await see("The original is back.");
+      await until("the library's edit gone again", async () => (await inLibrary()).length === 0, 90);
       await home();
       // One card at a time, and nothing is deleted without the question at the end.
       await press("Albums");

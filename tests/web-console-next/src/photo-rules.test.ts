@@ -38,6 +38,11 @@ describe("what may be done with a photo", () => {
 
   test("only what fits those chosen is offered", () => {
     expect(actsFor("all", [], who)).toEqual({ first: [], rest: [] });
+    // The picture itself: one photo at a time, no video, and none that the server cannot read.
+    expect(actsFor("all", [photo()], who).first).toContain("adjust");
+    expect(actsFor("all", [photo(), photo({ id: "ast_2" })], who).first).not.toContain("adjust");
+    expect(actsFor("all", [photo({ kind: "video" })], who).first).not.toContain("adjust");
+    expect(actsFor("all", [photo({ encrypted: { keyId: "k", fileId: "f", plainBytes: 1, metadata: null } })], who).first).not.toContain("adjust");
     expect(actsFor("all", [photo()], who).rest).not.toContain("stack");
     expect(actsFor("all", [photo(), photo({ id: "ast_2" })], who).rest).toContain("stack");
     expect(actsFor("all", [photo({ favourite: true })], who).first).toContain("unfavourite");

@@ -13,7 +13,7 @@ export const storageTabs = (slug: string): SectionTab[] => {
   return [
     { href: at, label: "Connections", exact: true },
     { href: `${at}/health`, label: "Health" },
-    { href: `${at}/policies`, label: "Policies" },
+    { href: `${at}/policies`, label: "Rules for copies" },
     { href: `${at}/pools`, label: "Pools" },
     { href: `${at}/transfers`, label: "Transfers" },
     { href: `${at}/agents`, label: "Agents" },

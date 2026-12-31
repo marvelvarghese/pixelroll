@@ -1,4 +1,4 @@
-import { buildNavSections, inSettings, isLinkActive, settingsPlaces } from "@web-console-next/components/shell/nav-items";
+import { buildNavSections, inSettings, isLinkActive, settingsGroups } from "@web-console-next/components/shell/nav-items";
 
 describe("buildNavSections", () => {
   it("does not render Workspace/Account nav sections (org switcher + account chip own those)", () => {
@@ -66,10 +66,23 @@ describe("buildNavSections under the Solo (M0) profile", () => {
     ]);
   });
 
-  it("has every place that left the menu on the page of settings, at the address it had", () => {
-    const { first, more } = settingsPlaces("acme", true);
-    expect(first.map((l) => [l.label, l.href])).toEqual([["Storage", "/orgs/acme/storage"], ["People", "/orgs/acme/people"], ["Import", "/orgs/acme/import"]]);
-    expect(more.map((l) => l.href)).toEqual(["/orgs/acme/libraries", "/orgs/acme/ai", "/orgs/acme/apps", "/orgs/acme/settings/general", "/orgs/acme/settings/notifications", "/orgs/acme/settings/billing", "/orgs/acme/settings/config"]);
+  // specs/epics/pixelroll-mobile-app/look.md, 20.2: the same words and order as
+  // in the apps. Backup and Free up space are only there; Security activity
+  // stands beside Account, and Config, which the apps leave out, is last.
+  it("has the settings in the words and the order of the apps, at the addresses they had", () => {
+    expect(settingsGroups("acme", true).map((g) => [g.label, ...g.links.map((l) => `${l.label} ${l.href}`)])).toEqual([
+      ["Your photos", "Storage /orgs/acme/storage", "People /orgs/acme/people", "Import /orgs/acme/import"],
+      ["Look and notifications", "Photos /orgs/acme/settings/photos", "Notifications /orgs/acme/settings/notifications", "Appearance /orgs/acme/settings/appearance"],
+      ["More", "Libraries /orgs/acme/libraries", "Rules for copies /orgs/acme/storage/policies", "AI /orgs/acme/ai", "Apps /orgs/acme/apps", "Plan /orgs/acme/settings/billing", "Workspace /orgs/acme/settings/general"],
+      ["Account", "Account /account", "Security activity /account/security", "About /orgs/acme/settings/about"],
+      ["For developers", "Config /orgs/acme/settings/config"],
+    ]);
+  });
+
+  it("loses none of the settings outside Solo either", () => {
+    const all = settingsGroups("acme", false).flatMap((g) => g.links.map((l) => l.href));
+    for (const p of ["general", "members", "invitations", "notifications", "billing", "api-keys", "webhooks", "integrations", "config", "audit"]) expect(all).toContain(`/orgs/acme/settings/${p}`);
+    expect(new Set(all).size).toBe(all.length);
   });
 
   it("suppresses the project section even when a project slug is present", () => {

@@ -293,8 +293,8 @@ class Run(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
         val app = App.of(applicationContext)
         if (Backup.on(app)) NewPhotos.watch(app)
         val end = Backup.run(app, asked = false)
-        // What came into the library just now may belong in an album that was made before.
-        if (withContext(Dispatchers.IO) { app.db.waits(1).isNotEmpty() }) Changes.soon(app)
+        // What came into the library just now may belong in an album that was made before, or was edited here.
+        if (withContext(Dispatchers.IO) { app.db.waits(1).isNotEmpty() || app.db.toSend() != null }) Changes.soon(app)
         // Arranging is the last thing done: this run may itself be the one that is replaced.
         return if (Backup.arrange(app, end)) Result.retry() else Result.success()
     }

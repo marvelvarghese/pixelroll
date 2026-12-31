@@ -34,13 +34,14 @@ import app.pixelroll.android.R
 import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Changes
 import app.pixelroll.android.data.Db
-import app.pixelroll.android.data.Edited
 import app.pixelroll.android.data.Phone
+import app.pixelroll.android.data.Remade
 import app.pixelroll.android.data.Tile
 import app.pixelroll.android.wall.EditWords
 import app.pixelroll.android.wall.Editor
 import app.pixelroll.android.wall.Feel
 import app.pixelroll.android.wall.shades
+import app.pixelroll.engine.Asset
 import app.pixelroll.engine.PhotoEdit
 import app.pixelroll.engine.Toner
 import app.pixelroll.engine.json
@@ -58,10 +59,19 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
 import okhttp3.Request
 
 /** What the editor is opened with: the original, and what was done to it. @param seen the picture that was made of it is what is looked at */
 private class Before(val first: Tile, val edit: PhotoEdit, val seen: Boolean)
+
+private suspend fun before(shell: Shell, first: Tile, edit: JsonElement, looks: Tile): Before {
+    // Only the original itself says how large it is, where the phone does not have it.
+    if (first.ratio <= 0) shell.app.say(Say(shell.app.getString(R.string.edit_opening)))
+    val (whole, picture) = shaped(shell.app, first)
+    if (picture != null) withContext(Dispatchers.Main) { shell.pictures.put(whole, picture) }
+    return Before(whole, PhotoEdit.read(edit, PhotoEdit.Size(whole.ratio * 1000.0, 1000.0)) ?: PhotoEdit(), whole.key != looks.key || whole.localId != looks.localId || whole.look != looks.look)
+}
 
 /** The editor over the photo that is looked at. The original stays as it is; the picture that is made of it stands for it on the wall, and can be changed or taken back. */
 @Composable
@@ -73,10 +83,13 @@ fun Editing(shell: Shell, edge: Edges) {
         value = withContext(Dispatchers.IO) {
             val e = app.db.editOf(t)
             val first = e?.let(app.db::first)
+            if (e != null && first != null) before(shell, first, json.parseToJsonElement(e.edit), t)
+            // Done on another phone or on the web.
+            else if (t.editedThere) try { Edits.there(app, t)?.let { (a, edit) -> before(shell, app.db.first(a), edit, t) } } catch (x: IOException) { app.say(Say(app.getString(wordsFor(x)))); null }
             // Without its original, the picture is a photo like any other.
-            if (e == null || first == null) Before(t, PhotoEdit(), false)
-            else Before(first, PhotoEdit.read(json.parseToJsonElement(e.edit), PhotoEdit.Size(first.ratio * 1000.0, 1000.0)) ?: PhotoEdit(), first.key != t.key)
+            else Before(t, PhotoEdit(), false)
         }
+        if (value == null) { shell.edits = null; shell.leaves = null }
     }
     val b = before ?: return
     val words = EditWords(
@@ -123,42 +136,49 @@ object Edits {
     /** The picture of this edit in place of the one before it, or with none the original again. */
     fun done(app: App, first: Tile, e: PhotoEdit): Made {
         val old = app.db.editOf(first)
-        if (e.none) return Made(first, false, null) { app.db.unedited(first); old?.let { clear(app, it) } }
+        val kept = first.assetId?.let(app.db::asset)
+        if (e.none) return Made(first, false, null) { old?.let { Remade.clear(app, it) }; kept?.edit?.let { app.db.wait(Db.UNEDIT, listOf(kept.id), "${it.revision}") } }
         val (to, small, picture) = save(app, first, e)
         val id = to.lastPathSegment!!.toLong()
         val (size, modified) = app.contentResolver.query(to, arrayOf(MediaStore.Images.Media.SIZE, MediaStore.Images.Media.DATE_MODIFIED), null, null, null)?.use { q -> if (q.moveToFirst()) q.getLong(0) to q.getLong(1) else null } ?: throw FileNotFoundException()
         val made = PhotoEdit.out(PhotoEdit.Size(first.ratio * 1000.0, 1000.0), e.crop)
-        return Made(Tile(null, id, false, first.takenAt, 0, false, favourite = first.favourite, ratio = (made.width / made.height).toFloat()), small, picture) {
+        val look = Tile(kept?.id, id, false, first.takenAt, 0, kept != null && first.safe, if (kept == null) 0 else first.stack, favourite = first.favourite, ratio = (made.width / made.height).toFloat(), look = if (kept == null) "" else "m$id")
+        return Made(look, small, picture) {
             // First that it stands for the original, and then that it is there: nothing is on the wall twice.
-            app.db.edited(id, size, modified, first, e.json().toString())
+            app.db.edited(id, size, modified, first, e.json().toString(), kept?.edit?.revision ?: 0)
             Backup.look(app)
-            if (first.favourite) app.db.mark(listOf(id), favourite = true)
-            old?.let { clear(app, it) }
+            if (kept == null && first.favourite) app.db.mark(listOf(id), favourite = true)
+            if (kept?.visibility == "locked") app.db.lock(listOf(id), emptyList(), true)
+            old?.let { Remade.clear(app, it) }
         }
     }
-    /** What was done to it, or nothing. */
-    fun of(app: App, t: Tile): PhotoEdit? = app.db.editOf(t)?.let { e -> PhotoEdit.read(json.parseToJsonElement(e.edit), (app.db.first(e) ?: t).let { PhotoEdit.Size(it.ratio * 1000.0, 1000.0) }) }?.takeUnless { it.none }
+    /** What was done to it, or nothing. Of an edit that was not made on this phone the library is asked. */
+    suspend fun of(app: App, t: Tile): PhotoEdit? {
+        val e = app.db.editOf(t)
+        val (first, edit) = if (e != null) (app.db.first(e) ?: t) to json.parseToJsonElement(e.edit) else if (t.editedThere) there(app, t)?.let { (a, edit) -> app.db.first(a) to edit } ?: return null else return null
+        return PhotoEdit.read(edit, PhotoEdit.Size(shaped(app, first).first.ratio * 1000.0, 1000.0))?.takeUnless { it.none }
+    }
+    /** The photo and what was done to it, as the library has them now. */
+    suspend fun there(app: App, t: Tile): Pair<Asset, JsonElement>? {
+        val org = app.prefs.org ?: return null
+        val saved = app.api.savedEdit(org, t.assetId ?: return null) ?: return null
+        var a = app.db.asset(t.assetId)
+        if (a?.edit?.updatedAt != saved.updatedAt) { a = app.api.asset(org, t.assetId); app.db.keep(listOf(a)); app.db.tell() }
+        return a?.let { it to saved.edit }
+    }
     /** As when it is done by hand, without anybody looking on. */
     fun put(app: App, first: Tile, e: PhotoEdit): Boolean = try { done(app, first, e).settle(); true } catch (_: IOException) { false } catch (_: OutOfMemoryError) { false }
     /**
      * Light, colour and the look of another photo's edit; the part that stays only if that was asked for.
      * @return the original and what was done to it before, or null when it did not work
      */
-    fun paste(app: App, t: Tile, e: PhotoEdit, crop: Boolean): Pair<Tile, PhotoEdit>? {
-        val first = app.db.editOf(t)?.let(app.db::first) ?: t
-        val was = of(app, first) ?: PhotoEdit()
+    suspend fun paste(app: App, t: Tile, e: PhotoEdit, crop: Boolean): Pair<Tile, PhotoEdit>? {
+        val (first, was) = try {
+            val was = of(app, t) ?: PhotoEdit()
+            shaped(app, app.db.editOf(t)?.let(app.db::first) ?: t.assetId?.takeIf { t.editedThere }?.let(app.db::asset)?.let(app.db::first) ?: t).first to was
+        } catch (_: IOException) { return null }
         val now = was.copy(version = e.version, adjust = e.adjust, look = e.look).let { if (crop) it.with(PhotoEdit.fit(PhotoEdit.Size(first.ratio * 1000.0, 1000.0), e.crop ?: PhotoEdit.Crop())) else it }
         return if (now == was || put(app, first, now)) first to was else null
-    }
-
-    /** What was made before goes: this app made it, and can make it again. What the library has of it goes to the trash there. */
-    private fun clear(app: App, e: Edited) {
-        // One that this app may no longer delete, as after it was installed anew, stays as a photo of its own.
-        if (e.here) {
-            try { app.contentResolver.delete(Phone.uri(e.made, false), null, null) } catch (_: SecurityException) { return app.db.tell() }
-            app.db.gone(e.made)
-        }
-        e.now?.let { app.db.wait(Db.TRASH, listOf(it), Instant.now().toString()) }
     }
 
     private fun save(app: App, t: Tile, e: PhotoEdit): Triple<Uri, Boolean, ImageBitmap> {
