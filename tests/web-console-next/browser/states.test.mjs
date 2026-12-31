@@ -19,6 +19,8 @@ const LISTS = {
   archive: { path: "/photos/archive", list: BUCKETS, empty: "The archive is empty" },
   locked: { path: "/photos/locked", list: BUCKETS, empty: "No locked photos" },
   trash: { path: "/photos/trash", list: at("photos/trash"), empty: "The trash is empty" },
+  cleanup: { path: "/photos/cleanup", list: at("photos/cleanup"), empty: "Nothing to clean up" },
+  trips: { path: "/photos/trips", list: at("photos/trips"), empty: "No trips to look at" },
   found: { path: "/search?q=ridge", list: at("photos/search"), empty: "No photos found" },
   albums: { path: "/albums", list: at("photos/albums"), empty: "No albums yet" },
   sharing: { path: "/sharing", list: at("photos/shared-links"), empty: "No links", part: [at("photos/partners"), "Could not load your partners", "Links"] },

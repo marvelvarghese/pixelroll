@@ -33,6 +33,7 @@ const SUITES = {
   import: { PHOTOS: "3" },
   agents: { PHOTOS: "12" },
   states: { PHOTOS: "12" },
+  tidy: { PHOTOS: "24" },
   a11y: { PHOTOS: "12" },
 };
 const asked = process.argv.slice(2);

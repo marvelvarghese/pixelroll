@@ -758,6 +758,36 @@ export interface PhotoMemory {
   assets: PhotoAsset[];
 }
 
+/** What can go from somebody's own photos (PXF-5; the rules are in photo-tidy.ts). Nothing goes by itself. */
+export interface PhotoCleanup {
+  /** The same file in several of their libraries. `best` stays. */
+  copies: { best: PhotoAsset; others: PhotoAsset[] }[];
+  /** Older than 30 days, the newest first. */
+  screenshots: PhotoAsset[];
+  /** How many there are to look through; there can be more than are in this answer. */
+  count: number;
+}
+
+/** Days away from home with enough photos, that nobody has answered for yet. */
+export interface PhotoTrip {
+  /** YYYY-MM-DD, by the clocks where it was. */
+  firstDay: string;
+  lastDay: string;
+  town: string | null;
+  /** Of two letters each: one, or the two with most photos. */
+  countries: string[];
+  count: number;
+  cover: PhotoAsset;
+}
+export interface PhotoTripDetail extends PhotoTrip {
+  /** Every photo of it, the newest first. */
+  assetIds: string[];
+  /** The first of them, up to 1,000. */
+  assets: PhotoAsset[];
+  /** Taken on those days, and nobody knows where. */
+  maybe: PhotoAsset[];
+}
+
 export interface MapMarker {
   assetId: string;
   lat: number;

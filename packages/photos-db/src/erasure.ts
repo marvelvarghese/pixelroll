@@ -128,7 +128,7 @@ export async function filesToGo(env: ShardEnv, ctx: TenantContext): Promise<{ st
 const DELETED = "deleted";
 const CONTROL_USER = { immich_sync_ack: "user_id", immich_session_device: "user_id", immich_session: "user_id", immich_api_key: "user_id", immich_app_password: "user_id", immich_oauth_code: "user_id", immich_server_member: "user_id", immich_user: "user_id", photos_upload: "user_id", photos_library_member: "user_id" };
 const CONTROL_NAMES = [["photos_library_encryption", "created_by"], ["photos_ai_connection", "created_by"], ["home_agent", "created_by"], ["home_agent_code", "created_by"], ["storage_connection_health", "created_by"], ["storage_transfer_file", "created_by"], ["storage_scrub_scope", "asked_by"], ["storage_rebalance", "asked_by"], ["immich_server", "created_by"]] as const;
-const INDEX_USER = { photos_album_member: "user_id", photos_activity: "user_id", photos_memory: "owner_id", photos_device_cursor: "user_id", photos_import_album: "user_id" };
+const INDEX_USER = { photos_album_member: "user_id", photos_activity: "user_id", photos_memory: "owner_id", photos_tidy_keep: "owner_id", photos_trip_answer: "owner_id", photos_device_cursor: "user_id", photos_import_album: "user_id" };
 /** What hangs on something of theirs: the table, its column, and whose that is. */
 const INDEX_PARTS = [
   ["photos_album_asset", "album_id", "photos_album", "owner_id"], ["photos_album_setting", "album_id", "photos_album", "owner_id"], ["photos_activity", "album_id", "photos_album", "owner_id"], ["photos_album_member", "album_id", "photos_album", "owner_id"],
