@@ -637,6 +637,22 @@ final class Rest: Flow {
         app.buttons["viewer.edit"].tap(); wait(app.buttons["editor.done"], 15); calm(3)
         shot("again")
         XCTAssertTrue(app.buttons["Undo all"].exists, "what was done can be changed later")
+        app.buttons["editor.cancel"].tap(); calm(1.5)
+        // Onto two others, and off both again.
+        app.buttons["viewer.more"].tap(); calm(0.6); app.buttons["Copy edits"].tap(); calm(2)
+        app.buttons["viewer.back"].tap(); calm(1)
+        app.buttons["select"].tap(); calm(0.5)
+        middle(0.5, 0.45).tap(); middle(0.83, 0.45).tap(); calm()
+        app.buttons["pick.more"].tap(); calm(0.6)
+        XCTAssertTrue(app.buttons["Paste edits and crop"].exists)
+        app.buttons["Paste edits"].tap()
+        if ask.waitForExistence(timeout: 6) { shot("question-for-two"); ask.tap() }
+        wait(app.staticTexts["2 edited"], 20)
+        shot("pasted")
+        app.buttons["Undo"].firstMatch.tap()
+        if ask.waitForExistence(timeout: 6) { ask.tap() }
+        calm(2)
+        shot("taken-back")
     }
 }
 

@@ -117,6 +117,8 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
 
     // What somebody does
 
+    /** What was done to a photo, to be done to others, until the app ends. */
+    var copied: PhotoEdit?
     func say(_ t: String, undo: (() -> Void)? = nil) { withAnimation(Animation(.menus)) { told = Told(text: t, undo: undo) } }
 
     func favourite(_ photos: [Photo], _ on: Bool) {

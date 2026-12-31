@@ -124,6 +124,7 @@ final class Root: UIViewController {
         case .lock: sheet(LockPage(photos: [p], after: {}))
         case .unlock: m.unlock([p])
         case .edit: full(Editor(photo: p, box: view.bounds) { m.phone.look() }, animated: false)
+        case .copyEdit: m.copyEdit(p)
         case .copy:
             m.pictures.ask(p, side: 2400, square: false, give: { i, whole in if whole { UIPasteboard.general.image = i; m.say("Copied") } }, fail: { _ in m.say("Full size comes when you're connected") })
         }

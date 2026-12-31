@@ -22,6 +22,12 @@ enum Darkroom {
 
     /** - Returns: whether all of it came along; without it, what makes the photo brighter on a bright screen did not. */
     static func save(_ e: PhotoEdit, _ input: PHContentEditingInput, _ a: PHAsset) async throws -> Bool {
+        let (out, whole) = try await made(e, input)
+        try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest(for: a).contentEditingOutput = out }
+        return whole
+    }
+    /** What the phone is given: the picture, and what was done to make it. */
+    private static func made(_ e: PhotoEdit, _ input: PHContentEditingInput) async throws -> (PHContentEditingOutput, Bool) {
         let out = PHContentEditingOutput(contentEditingInput: input)
         out.adjustmentData = PHAdjustmentData(formatIdentifier: format, formatVersion: "2", data: e.data)
         var whole = true
@@ -32,8 +38,30 @@ enum Darkroom {
                 live.saveLivePhoto(to: out, options: nil) { well, error in if well { c.resume() } else { c.resume(throwing: error ?? NoNetwork()) } }
             }
         } else { whole = try still(e, input, out) }
-        try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest(for: a).contentEditingOutput = out }
-        return whole
+        return (out, whole)
+    }
+
+    /** What PixelRoll did to it, or nil. */
+    static func of(_ a: PHAsset) async -> PhotoEdit? { guard a.hasAdjustments, let i = await input(a) else { return nil }; let e = had(i, CGSize(width: a.pixelWidth, height: a.pixelHeight)); return e.none ? nil : e }
+    /**
+     Gives each of them another edit, and the phone asks once for all of them.
+     - Parameter edit: from what was done to a photo before, and how large the photo is, to what is to be done to it now
+     - Returns: those that were changed, with what was done to them before
+     */
+    static func change(_ some: [PHAsset], _ edit: @escaping @Sendable (PHAsset, PhotoEdit, CGSize) -> PhotoEdit) async throws -> [(PHAsset, PhotoEdit)] {
+        var all = [(PHAsset, PhotoEdit, PHContentEditingOutput?)]()
+        for a in some {
+            guard let i = await input(a) else { continue }
+            let size = i.fullSizeImageURL.flatMap { CIImage(contentsOf: $0, options: [.applyOrientationProperty: true]) }?.extent.size ?? CGSize(width: a.pixelWidth, height: a.pixelHeight)
+            let was = had(i, size), now = edit(a, was, size)
+            if now == was { continue }
+            // One that cannot be done stays as it is, and the others go on.
+            if now.none { all.append((a, was, nil)) } else if let (out, _) = try? await made(now, i) { all.append((a, was, out)) }
+        }
+        guard !all.isEmpty else { return [] }
+        let these = all
+        try await PHPhotoLibrary.shared().performChanges { for (a, _, out) in these { let r = PHAssetChangeRequest(for: a); if let out { r.contentEditingOutput = out } else { r.revertAssetContentToOriginal() } } }
+        return all.map { ($0.0, $0.1) }
     }
     private static func still(_ e: PhotoEdit, _ input: PHContentEditingInput, _ out: PHContentEditingOutput) throws -> Bool {
         guard let url = input.fullSizeImageURL, let i = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw NoNetwork() }
@@ -48,6 +76,46 @@ enum Darkroom {
         do { try write(done.settingProperties(said), quality.merging([.hdrGainMapImage: Develop.cut(more, e)]) { a, _ in a }); return true } catch { try write(done, quality); return false }
     }
     static func undo(_ a: PHAsset) async throws { try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest(for: a).revertAssetContentToOriginal() } }
+}
+
+extension Model {
+    /** For the next photos: what PixelRoll did to this one. */
+    func copyEdit(_ p: Photo) {
+        guard let a = p.localId.flatMap(pictures.asset) else { return }
+        Task {
+            if let e = await Darkroom.of(a) { copied = e; Haptic.done.play(); say("Edits copied. Pick other photos and paste them") } else { say("PixelRoll did not edit this one") }
+        }
+    }
+    /** Light, colour and the look of the copied edit; the part that stays only when that was asked for. */
+    func pasteEdit(_ photos: [Photo], crop: Bool) {
+        guard let e = copied else { return }
+        let some = photos.filter { !$0.video }.compactMap { $0.localId.flatMap(pictures.asset) }
+        guard !some.isEmpty else { return say("Only photos that are on this iPhone can be edited") }
+        say("Saving")
+        Task {
+            do {
+                let did = try await Task.detached {
+                    try await Darkroom.change(some) { _, was, size in
+                        var to = was
+                        to.version = e.version; to.adjust = e.adjust; to.look = e.look
+                        if crop { to.part = PhotoEdit.fit(PhotoEdit.Size(size.width, size.height), e.part) }
+                        return to
+                    }
+                }.value
+                Haptic.done.play()
+                phone.look()
+                guard !did.isEmpty else { return say("Nothing had to be changed") }
+                let before = Dictionary(uniqueKeysWithValues: did.map { ($0.0.localIdentifier, $0.1) })
+                say("\(did.count.formatted()) edited") { [self] in
+                    Task {
+                        // As they are now, and not as they were found.
+                        let now = before.keys.compactMap(pictures.asset)
+                        do { _ = try await Task.detached { try await Darkroom.change(now) { a, _, _ in before[a.localIdentifier] ?? PhotoEdit() } }.value; Haptic.undo.play(); phone.look() } catch { say(Model.words(error)) }
+                    }
+                }
+            } catch { if (error as? PHPhotosError)?.code != .userCancelled { say(Model.words(error)) } }
+        }
+    }
 }
 
 /** What each slider is called, and its sign. The other apps call them the same. */

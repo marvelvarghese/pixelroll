@@ -295,6 +295,10 @@ struct PickBar: View {
                 if Locked.shared.open { Button { m.unlock(p); state.done() } label: { Label { Text("Take out of Locked") } icon: { Image(uiImage: .sign(.lock, 21)) } } } else {
                 if Share.mayLink(p) { Button { Root.shared?.sheet(LinkPage(photos: p) { state.done() }) } label: { Label { Text("Copy a link") } icon: { Image(uiImage: .sign(.link, 21)) } } }
                 Button { m.move(p, to: .archive); state.done() } label: { Label { Text("Archive") } icon: { Image(uiImage: .sign(.archive, 21)) } }
+                if let e = m.copied {
+                    if !e.adjust.isEmpty || e.look != nil { Button { m.pasteEdit(p, crop: false); state.done() } label: { Label { Text("Paste edits") } icon: { Image(uiImage: .sign(.looks, 21)) } } }
+                    if e.crop != nil { Button { m.pasteEdit(p, crop: true); state.done() } label: { Label { Text("Paste edits and crop") } icon: { Image(uiImage: .sign(.crop, 21)) } } }
+                }
                 Button { Root.shared?.sheet(LockPage(photos: p) { state.done() }) } label: { Label { Text("Move to Locked") } icon: { Image(uiImage: .sign(.lock, 21)) } }
                 }
             } label: { Icon(.more, line: 3).frame(width: 52, height: 52).contentShape(.rect) }
