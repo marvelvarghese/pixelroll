@@ -16,6 +16,7 @@ import UIKit
             Shared.settings.removePersistentDomain(forName: Shared.group)
             for end in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(at: Shared.folder.appending(path: "photos.db" + end)) }
             Keychain.shared.write(nil)
+            try? FileManager.default.removeItem(at: URL.applicationSupportDirectory.appending(path: "locked"))
         }
         if has("-sections") { UserDefaults.standard.set(true, forKey: "sections") }
         if has("-nowhere") { Trial.nowhere = true }

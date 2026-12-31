@@ -34,4 +34,6 @@ iOS turns every upload task into a resumable upload of the IETF's draft. The ser
 - Keys for a storage are in memory while they are being connected, and nowhere else.
 - The place of a photo is looked up on the phone.
 - Nothing is logged.
+- Locked photos open with the phone's own lock, and the page shuts when the app leaves the screen. Where somebody wants it they go into Apple's Hidden album too, which no app can look into while it is locked. So the app first makes a copy it can show, in protected files that no backup of the phone has: the whole photo, or a picture as large as the screen once storage has the photo, checked. The original never leaves Apple's library; a photo that was hidden is marked in `local`, so that it is not taken for deleted.
+- What is only in the library is found by place and camera on the phone: the server is asked once for each (`assets:view`), and again when the feed says that it changed. The table is `about`.
 - Deleting shows Apple's own question, every time, so the app asks nothing before it. A photo that is also in the library goes to the library's trash with it, for 30 days in both places. Whether that is right is one of the design's open questions.

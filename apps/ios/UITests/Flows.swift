@@ -547,6 +547,46 @@ final class Rest: Flow {
         shot("about")
     }
 
+    /** Into Locked and Apple's Hidden album, seen there, shut when the app leaves the screen, and out again. */
+    func test19_locked() {
+        start(["-opened"])
+        let name = photo.label, count = photos.matching(NSPredicate(format: "label == %@", name)).count
+        photo.tap(); calm(1)
+        let more = app.buttons["viewer.more"]
+        wait(more); more.tap(); calm(0.6)
+        app.buttons["Move to Locked"].tap(); calm(1)
+        let go = app.buttons["lock.go"]
+        wait(go, 6, "it asks first")
+        XCTAssertEqual(app.switches["lock.hide"].switches.firstMatch.value as? String, "1", "the Photos app too, at first")
+        shot("asks")
+        go.tap(); calm(4)
+        shot("locked")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'The Photos app still shows'")).firstMatch.exists)
+        if app.buttons["viewer.back"].isHittable { app.buttons["viewer.back"].tap(); calm(1) }
+        XCTAssertLessThan(photos.matching(NSPredicate(format: "label == %@", name)).count, max(count, 1), "it left the wall")
+        app.buttons["tab.albums"].tap(); calm(1)
+        func open() {
+            let row = app.staticTexts["Locked"].firstMatch
+            for _ in 0 ..< 6 where !row.isHittable { app.swipeUp(); calm(0.6) }
+            row.tap(); calm(1.5)
+        }
+        open()
+        wait(photo, 8, "it is in Locked, also after the library was read again")
+        XCTAssertEqual(photos.count, 1)
+        photo.tap(); calm(1.5)
+        shot("in-locked")
+        XCUIDevice.shared.press(.home); sleep(2)
+        app.activate(); calm(1.5)
+        shot("shut")
+        XCTAssertFalse(app.buttons["viewer.more"].isHittable, "it shuts when the app leaves the screen")
+        XCTAssertFalse(photo.exists && photo.isHittable)
+        open()
+        wait(photo, 8); photo.tap(); calm(1)
+        more.tap(); calm(0.6)
+        app.buttons["Take out of Locked"].tap(); calm(2)
+        shot("out")
+    }
+
     func test14_editor() {
         start()
         calm(1)

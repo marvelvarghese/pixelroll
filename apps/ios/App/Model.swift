@@ -24,11 +24,13 @@ enum Look: String, CaseIterable {
     var size: Int { didSet { d.set(size, forKey: "size") } }
     var wifiOnly: Bool { didSet { Shared.settings.set(wifiOnly, forKey: "wifiOnly") } }
     var largeCharging: Bool { didSet { Shared.settings.set(largeCharging, forKey: "largeCharging") } }
+    /** What is locked is hidden in Apple's Photos too: the last choice stays. */
+    var hides: Bool { didSet { d.set(!hides, forKey: "locksHere") } }
     var backup: Bool { didSet { Shared.settings.set(backup, forKey: "backup") } }
     init() {
         d.register(defaults: ["newestLast": true, "playVideos": true, "size": 1])
         Shared.settings.register(defaults: ["wifiOnly": true, "largeCharging": true])
-        newestLast = d.bool(forKey: "newestLast"); sections = d.bool(forKey: "sections"); bigFavourites = d.bool(forKey: "bigFavourites"); looked = d.bool(forKey: "looked"); look = Look(rawValue: d.string(forKey: "look") ?? "") ?? .phone; haptics = !d.bool(forKey: "quiet"); playVideos = d.bool(forKey: "playVideos"); lock = d.bool(forKey: "lock"); size = d.integer(forKey: "size")
+        newestLast = d.bool(forKey: "newestLast"); sections = d.bool(forKey: "sections"); bigFavourites = d.bool(forKey: "bigFavourites"); looked = d.bool(forKey: "looked"); look = Look(rawValue: d.string(forKey: "look") ?? "") ?? .phone; haptics = !d.bool(forKey: "quiet"); playVideos = d.bool(forKey: "playVideos"); lock = d.bool(forKey: "lock"); hides = !d.bool(forKey: "locksHere"); size = d.integer(forKey: "size")
         wifiOnly = Shared.settings.bool(forKey: "wifiOnly"); largeCharging = Shared.settings.bool(forKey: "largeCharging"); backup = Shared.settings.bool(forKey: "backup")
     }
 }
@@ -77,7 +79,7 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
         connect()
         store.changed = { DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.soon() } } }
         phone.stale = { ids in DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.pictures.forget(ids); NotificationCenter.default.post(name: .pictureChanged, object: ids) } } }
-        phone.looked = { DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.loaded = true; Model.shared.backup.start() } } }
+        phone.looked = { DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.loaded = true; Model.shared.backup.start(); Locked.shared.tidy() } } }
     }
     func start() {
         // The first wall is read before the first frame: it is the first thing on the screen.
@@ -132,15 +134,35 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
         catchUp()
         guard place != .wall else { return }
         Haptic.done.play()
-        say("\(Said.photos(ids.count)) \(place == .archive ? "archived" : "locked")") { [self] in
+        say("\(Said.photos(ids.count)) archived") { [self] in
             store.show(ids, .wall)
             Haptic.undo.play()
             catchUp()
             say("Back in place")
         }
     }
+    /** Here at once, and in Apple's Photos when a copy that PixelRoll can show is made. */
+    func lock(_ photos: [Photo], hide: Bool) {
+        let ids = photos.map(\.id)
+        wall.removeAll { p in ids.contains(p.id) }
+        store.show(ids, .locked)
+        catchUp()
+        Haptic.done.play()
+        say("\(ids.count.formatted()) moved to Locked") { [self] in Haptic.undo.play(); unlock(photos) }
+        if hide { Task { let n = await Locked.shared.hide(photos); if n > 0 { say("The Photos app still shows \(n.formatted()) of them") } } }
+    }
+    func unlock(_ photos: [Photo]) {
+        store.show(photos.map(\.id), .wall)
+        catchUp()
+        Task {
+            let n = await Locked.shared.bringBack(photos)
+            say(n == 0 ? "\(photos.count.formatted()) taken out of Locked" : "Unhide \(n == 1 ? "it" : "them") in the Photos app to see \(n == 1 ? "it" : "them") there too")
+        }
+    }
     /** What is on the phone goes after Apple's own question; a copy on storage goes to the library's trash, for 30 days too. */
     func delete(_ photos: [Photo]) async -> Bool {
+        let hid = Set(store.hidden().map(\.id))
+        if photos.contains(where: { hid.contains($0.id) }) { say("The original is in the Photos app, under Hidden. Delete it there, or take it out of Locked first."); return false }
         let here = photos.compactMap(\.localId), there = photos.compactMap(\.assetId)
         if !here.isEmpty { do { try await Phone.delete(here) } catch { return false } }
         Haptic.delete.play()
@@ -224,6 +246,7 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
                 try await sync.run()
                 phone.match()
                 pictures.fill()
+                Locked.shared.tidy()
                 if people.isEmpty { people = (try? await api.members(account.org))?.filter { $0.subjectId != account.user && $0.subjectType != "service_principal" } ?? [] }
             } catch let e as ApiError where e.signedOut { signedOut = true } catch {}
         }

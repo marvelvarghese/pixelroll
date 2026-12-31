@@ -36,6 +36,8 @@ public struct AlbumRow: Identifiable, Hashable, Sendable {
 public struct Counts: Equatable, Sendable { public init() {}; public var photos = 0, videos = 0, safe = 0, unsafe = 0, onlyHere = 0, freeable = 0, freeableBytes: Int64 = 0 }
 /** Something somebody did that the server does not know yet. */
 public struct Waiting: Equatable, Sendable { public enum What: String, Sendable { case favourite, visibility, description, taken, trash, restore }; public let n: Int, what: What, ids: [String], value: String? }
+/** A photo that this app put into the phone's Hidden album. */
+public struct Hid: Equatable, Sendable { public let id: String, shown: Shown, asset: String?, safe: Bool }
 public struct Found: Hashable, Identifiable, Sendable { public let name: String; public let count: Int; public let cover: String; public var id: String { name } }
 /** What is to be sent. */
 public struct Due: Sendable { public let id: String, taken: Date, video: Bool, sha1: String?, tries: Int }
@@ -97,6 +99,8 @@ public final class Store: @unchecked Sendable {
             [
                 // What the server knows of a photo besides what a list says. `old`: asked for once more.
                 "CREATE TABLE about (id TEXT PRIMARY KEY, old INTEGER NOT NULL DEFAULT 0, camera TEXT, lens TEXT, words TEXT, kind TEXT, place TEXT, places TEXT) WITHOUT ROWID",
+                // When this app put it into the phone's Hidden album, where no app sees it. It is still there, so it is not forgotten.
+                "ALTER TABLE local ADD COLUMN hidden REAL NOT NULL DEFAULT 0",
             ],
     ]
 
@@ -111,15 +115,18 @@ public final class Store: @unchecked Sendable {
 
     // The phone
 
-    /** Takes what the phone's library says now. A photo whose file changed is new again to the backup. */
-    @discardableResult public func seen(_ items: [Local], all: Bool) -> Int {
+    /** Takes what the phone's library says now. A photo whose file changed is new again to the backup. `asked`: when the library was asked, which may be before something was hidden. */
+    @discardableResult public func seen(_ items: [Local], all: Bool, asked: Date = Date()) -> Int {
         var n = 0
         quietly(()) {
             var had = [String: (Double, Bool, Double)]()
             for h in try w.rows("SELECT id, modified, favourite, taken FROM local", [], { ($0.text(0)!, $0.double(1), $0.flag(2), $0.double(3)) }) { had[h.0] = (h.1, h.2, h.3) }
             let new = items.filter { i in had[i.id].map { $0.0 != i.modified || $0.1 != i.favourite || $0.2 != i.taken.timeIntervalSince1970 } ?? true }
-            let gone = all ? Set(had.keys).subtracting(items.map(\.id)) : []
-            n = new.count + gone.count
+            let hid = Dictionary(uniqueKeysWithValues: try w.rows("SELECT id, hidden FROM local WHERE hidden > 0") { ($0.text(0)!, $0.double(1)) })
+            // Somebody took it out of the Hidden album again. What was read about the moment it was hidden is no word of that.
+            let back = hid.isEmpty ? [] : items.filter { i in hid[i.id].map { asked.timeIntervalSince1970 > $0 + 5 } ?? false }.map(\.id)
+            let gone = all ? Set(had.keys).subtracting(items.map(\.id)).subtracting(hid.keys) : []
+            n = new.count + gone.count + back.count
             if n == 0 { return }
             try w.together {
                 for i in new {
@@ -133,6 +140,7 @@ public final class Store: @unchecked Sendable {
                     try index(i.id)
                 }
                 for id in gone { try forget(id) }
+                for id in back { try w.run("UPDATE local SET hidden = 0 WHERE id = ?", id) }
             }
         }
         if n > 0 { changed?() }
@@ -153,6 +161,20 @@ public final class Store: @unchecked Sendable {
     }
     /** Deleted from the phone just now, by this app. */
     public func gone(_ ids: [String]) { write { for id in ids { try forget(id) } } }
+
+    // The phone's Hidden album
+
+    /** Nil: it is not there, or no longer. */
+    public func hide(_ ids: [String], _ at: Date?) { write { for id in ids { try w.run("UPDATE local SET hidden = ? WHERE id = ?", at?.timeIntervalSince1970 ?? 0, id) } } }
+    public func hidden() -> [Hid] {
+        quietly([]) { try w.rows("SELECT l.id, l.shown, l.asset_id, coalesce(x.safe, 0) FROM local l LEFT JOIN remote x ON x.id = l.asset_id WHERE l.hidden > 0") { Hid(id: $0.text(0)!, shown: Shown(rawValue: $0.int(1)) ?? .locked, asset: $0.text(2), safe: $0.flag(3)) } }
+    }
+    /** One that is in the Hidden album, and that this database knows nothing of: it was made anew. */
+    public func putBack(_ l: Local, hidden at: Date) {
+        if (quietly(nil) { try w.one("SELECT 1 FROM local WHERE id = ?", [l.id]) { $0.int(0) } }) != nil { return }
+        seen([l], all: false)
+        write { try w.run("UPDATE local SET hidden = ?, shown = 2, read = 1 WHERE id = ?", at.timeIntervalSince1970, l.id) }
+    }
 
     /** Photos of which nobody has read name and camera yet, the newest first. */
     public func unread(_ n: Int, videos: Bool = false) -> [String] { quietly([]) { try r.rows("SELECT id FROM local WHERE read = 0 \(videos ? "AND video = 1 " : "")ORDER BY taken DESC LIMIT ?", [n]) { $0.text(0)! } } }
@@ -200,12 +222,12 @@ public final class Store: @unchecked Sendable {
             if let t = try r.one("SELECT count(*), sum(video) FROM \(Store.every) WHERE shown = 0", [], { ($0.int(0), $0.int(1)) }) { c.videos = t.1; c.photos = t.0 - t.1 }
             if let t = try r.one("SELECT sum(safe), count(*) FROM remote WHERE shown >= 0", [], { ($0.int(0), $0.int(1)) }) { c.safe = t.0; c.unsafe = t.1 - t.0 }
             c.onlyHere = try r.one("SELECT count(*) FROM local WHERE asset_id IS NULL AND error IS NOT 'removed'", []) { $0.int(0) } ?? 0
-            if let t = try r.one("SELECT count(*), sum(l.size) FROM local l JOIN remote x ON x.id = l.asset_id WHERE x.safe = 1 AND l.size > 0", [], { ($0.int(0), Int64($0.int(1))) }) { c.freeable = t.0; c.freeableBytes = t.1 }
+            if let t = try r.one("SELECT count(*), sum(l.size) FROM local l JOIN remote x ON x.id = l.asset_id WHERE x.safe = 1 AND l.size > 0 AND l.hidden = 0", [], { ($0.int(0), Int64($0.int(1))) }) { c.freeable = t.0; c.freeableBytes = t.1 }
             return c
         }
     }
     /** On the phone, and with every copy checked on storage. */
-    public func freeable() -> [String] { quietly([]) { try r.rows("SELECT l.id FROM local l JOIN remote x ON x.id = l.asset_id WHERE x.safe = 1 AND l.size > 0") { $0.text(0)! } } }
+    public func freeable() -> [String] { quietly([]) { try r.rows("SELECT l.id FROM local l JOIN remote x ON x.id = l.asset_id WHERE x.safe = 1 AND l.size > 0 AND l.hidden = 0") { $0.text(0)! } } }
 
     public func details(_ id: String) -> Details? {
         quietly(nil) {
@@ -226,7 +248,9 @@ public final class Store: @unchecked Sendable {
     // Albums
 
     public func albums() -> [AlbumRow] {
-        quietly([]) { try r.rows("SELECT id, title, source, count, cover, shared, role FROM album ORDER BY source, place, title") { AlbumRow(id: $0.text(0)!, title: $0.text(1)!, source: AlbumRow.Source(rawValue: $0.int(2)) ?? .phone, count: $0.int(3), cover: $0.text(4), shared: $0.flag(5), role: $0.text(6)) } }
+        // A locked photo is no cover: another of its photos is.
+        let locked = "SELECT id FROM local WHERE shown = 2 UNION SELECT id FROM remote WHERE shown = 2 UNION SELECT asset_id FROM local WHERE shown = 2 AND asset_id IS NOT NULL"
+        return quietly([]) { try r.rows("SELECT id, title, source, count, CASE WHEN cover IN (\(locked)) THEN (SELECT photo FROM album_photo WHERE album = album.id AND photo NOT IN (\(locked)) LIMIT 1) ELSE cover END, shared, role FROM album ORDER BY source, place, title") { AlbumRow(id: $0.text(0)!, title: $0.text(1)!, source: AlbumRow.Source(rawValue: $0.int(2)) ?? .phone, count: $0.int(3), cover: $0.text(4), shared: $0.flag(5), role: $0.text(6)) } }
     }
     /** All albums of one source as they are now, with the photos in them. An album without a list of photos keeps the one it had. */
     public func albums(_ source: AlbumRow.Source, _ all: [(AlbumRow, [String]?)]) {

@@ -84,7 +84,7 @@ struct AlbumsPage: View {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 18) { ForEach(m.albums) { cover($0) } }.padding(.bottom, 22)
                     Rows {
                         if let t = Tidying.next(m.wall) { Button { tidying = t } label: { Row(go: .tidy, "Tidy up \(t.name)", more: "Swipe to keep or delete") }.accessibilityIdentifier("tidy") }
-                        Button { Task { if await Unlock.ask("Opens your locked photos") { way.append(.locked) } } } label: { Row(go: .lock, "Locked", more: "Left out of the wall, albums and search") }
+                        Button { Task { if await Unlock.ask("Opens your locked photos") { Locked.shared.open = true; way.append(.locked) } } } label: { Row(go: .lock, "Locked", more: "Opens with this phone's lock") }
                     }
                 }
                 .padding(.horizontal, 18).padding(.bottom, 30)
@@ -95,6 +95,8 @@ struct AlbumsPage: View {
             .navigationDestination(for: Shelf.self) { s in ShelfPage(shelf: s).navigationTransition(.zoom(sourceID: s, in: space)) }
         }
         .onChange(of: way.isEmpty) { inside = !way.isEmpty }
+        .onChange(of: way) { if !way.contains(.locked) { Locked.shared.open = false } }
+        .onChange(of: Locked.shared.open) { if !Locked.shared.open, way.contains(.locked) { var t = Transaction(); t.disablesAnimations = true; withTransaction(t) { way.removeAll { $0 == .locked } } } }
         .onChange(of: m.version, initial: true) { memory = m.store.onThisDay(Day(Date())) }
         .alert("New album", isPresented: $naming) { TextField("Name", text: $name); Button("Cancel", role: .cancel) {}; Button("Make") { let n = name.trimmingCharacters(in: .whitespaces); if !n.isEmpty { Task { await m.makeAlbum(n, []) } } } }
         .fullScreenCover(isPresented: $showsMemory) { MemoryPage(years: memory).navigationTransition(.zoom(sourceID: "memory", in: space)) }

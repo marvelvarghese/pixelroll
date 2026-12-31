@@ -143,6 +143,7 @@ final class StoreTests: StoreCase {
         do {
             let old = try SQLite(file)
             try old.run("DROP TABLE about")
+            try old.run("ALTER TABLE local DROP COLUMN hidden")
             try old.run("PRAGMA user_version = 1")
         }
         store = nil
@@ -151,6 +152,39 @@ final class StoreTests: StoreCase {
         XCTAssertEqual(store.toAsk(9), ["ast_1"], "asked about by itself, without the library being read again")
         store.learn(["ast_1": nil])
         XCTAssertEqual(store.toAsk(9), [])
+    }
+
+    func testAPhotoInTheHiddenAlbumIsNotForgotten() {
+        let now = Date()
+        store.seen([local("a", 1), local("b", 2)], all: true, asked: now)
+        store.sent("a", asset(ast("ast_1")), sha1: "s1"); store.read("a", name: "IMG_1", camera: nil, lens: nil, size: 5)
+        XCTAssertEqual(store.freeable(), ["a"])
+        store.show(["a"], .locked); store.hide(["a"], now)
+        XCTAssertEqual(store.hidden(), [Hid(id: "a", shown: .locked, asset: "ast_1", safe: true)])
+        XCTAssertEqual(store.freeable(), [], "nobody can take it off the phone from here")
+        // The phone was asked before it was hidden, and answers after it.
+        store.seen([local("a", 1), local("b", 2)], all: true, asked: now)
+        XCTAssertEqual(store.hidden().count, 1)
+        store.seen([local("b", 2)], all: true, asked: now.addingTimeInterval(60))
+        XCTAssertEqual(store.wall(.locked).map(\.id), ["a"]); XCTAssertEqual(store.wall().map(\.id), ["b"]); XCTAssertEqual(store.details("a")?.name, "IMG_1")
+        // Taken out of it, in the phone's own app or here: it is a photo like any other, and goes when it is deleted.
+        XCTAssertEqual(store.seen([local("a", 1), local("b", 2)], all: true, asked: now.addingTimeInterval(120)), 1)
+        XCTAssertEqual(store.hidden(), [])
+        store.seen([local("b", 2)], all: true, asked: now.addingTimeInterval(180))
+        XCTAssertEqual(store.wall(.locked).map(\.id), ["ast_1"], "from the library now")
+        // A database that was made anew learns of it from the copy in the app.
+        store.putBack(local("c", 3), hidden: now); store.putBack(local("b", 9), hidden: now)
+        XCTAssertEqual(store.hidden().map(\.id), ["c"]); XCTAssertEqual(store.wall().map(\.id), ["b"], "one that is there stays as it is")
+        store.seen([local("b", 2)], all: true, asked: now)
+        XCTAssertEqual(Set(store.wall(.locked).map(\.id)), ["ast_1", "c"])
+    }
+    func testALockedPhotoIsNoCover() {
+        store.seen([local("a", 1), local("b", 2)], all: true)
+        store.albums(.phone, [(AlbumRow(id: "x", title: "X", source: .phone, count: 2, cover: "b"), ["a", "b"])])
+        store.show(["b"], .locked)
+        XCTAssertEqual(store.albums().map(\.cover), ["a"]); XCTAssertEqual(store.photos(album: "x").map(\.id), ["a"])
+        store.show(["a"], .locked)
+        XCTAssertEqual(store.albums().map(\.cover), [nil])
     }
 
     func testOnThisDay() {

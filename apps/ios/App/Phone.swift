@@ -48,7 +48,7 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
         Frames.mark("reading")
         defer { Frames.mark("read") }
         #endif
-        let o = PHFetchOptions()
+        let o = PHFetchOptions(), asked = Date()
         o.includeAssetSourceTypes = [.typeUserLibrary, .typeCloudShared, .typeiTunesSynced]
         o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let all = PHAsset.fetchAssets(with: o)
@@ -64,7 +64,7 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
         Assets.shared.become(assets)
         let changed = store.changedFiles(items)
         if !changed.isEmpty { stale?(changed) }
-        store.seen(items, all: true)
+        store.seen(items, all: true, asked: asked)
         store.word("phone:read", "1")
         readAlbums()
         looked?()

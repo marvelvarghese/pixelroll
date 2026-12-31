@@ -175,6 +175,15 @@ enum Calm {
             request(step <= 160)
             return asked
         }
+        // Apple keeps it where no app sees it: PixelRoll has a copy of its own.
+        if let id = p.localId, let f = Locked.picture(id) {
+            asked.task = Task {
+                let i = await Task.detached { Locked.image(f, p.video, side: square ? Pictures.long(p, step) : step) }.value
+                if Task.isCancelled { return }
+                if let i { took(i, true) } else { fail?(false) }
+            }
+            return asked
+        }
         guard let id = p.assetId else { return asked }
         let part = step <= 420 ? "thumbnail" : "preview", file = disk.appending(path: "\(id)-\(part)"), whole = kept.appending(path: "\(id)-\(part)"), server = self.server
         asked.task = Task {
@@ -272,6 +281,7 @@ enum Calm {
             }
             return
         }
+        if let id = p.localId, let f = Locked.film(id) { return done(AVPlayerItem(url: f)) }
         guard !near, let id = p.assetId, let server else { return done(nil) }
         Task {
             guard let r = try? await server.api.signed(Api.file(server.org, id, "playback")), let url = r.url else { return done(nil) }
@@ -279,7 +289,12 @@ enum Calm {
         }
     }
     func live(_ p: Photo, size: CGSize, done: @escaping (PHLivePhoto?) -> Void) {
-        guard p.live, let id = p.localId, let a = asset(id) else { return done(nil) }
+        guard p.live, let id = p.localId else { return done(nil) }
+        guard let a = asset(id) else {
+            guard let (a, b) = Locked.motion(id) else { return done(nil) }
+            PHLivePhoto.request(withResourceFileURLs: [a, b], placeholderImage: nil, targetSize: size, contentMode: .aspectFit) { l, info in if !(info[PHLivePhotoInfoIsDegradedKey] as? Bool ?? false) { done(l) } }
+            return
+        }
         let o = PHLivePhotoRequestOptions()
         o.isNetworkAccessAllowed = true
         o.deliveryMode = .highQualityFormat
@@ -300,6 +315,11 @@ enum Calm {
             let o = PHAssetResourceRequestOptions()
             o.isNetworkAccessAllowed = true
             try await PHAssetResourceManager.default().writeData(for: r, toFile: to, options: o)
+            return to
+        }
+        if let id = p.localId, let f = Locked.film(id) {
+            let to = dir.appending(path: ((store.details(id)?.name ?? "photo") as NSString).deletingPathExtension + "." + f.pathExtension)
+            try FileManager.default.copyItem(at: f, to: to)
             return to
         }
         guard let id = p.assetId, let server else { throw NoNetwork() }

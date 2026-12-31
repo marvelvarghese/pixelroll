@@ -7,7 +7,7 @@ import UIKit
 /** Share: the phone's own drawer, at once. PixelRoll adds two rows to it, for what the library has. */
 @MainActor enum Share {
     /** Both rows work only with what the server has. */
-    static func mayLink(_ photos: [Photo]) -> Bool { Model.shared.account != nil && !photos.isEmpty && photos.count <= 500 && photos.allSatisfy { $0.assetId != nil } }
+    static func mayLink(_ photos: [Photo]) -> Bool { Model.shared.account != nil && !Locked.shared.open && !photos.isEmpty && photos.count <= 500 && photos.allSatisfy { $0.assetId != nil } }
 
     /** `after`: it was shared. Whoever closes the drawer keeps what they picked. */
     static func open(_ photos: [Photo], from: UIView? = nil, after: @escaping () -> Void = {}) {

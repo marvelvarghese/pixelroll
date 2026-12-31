@@ -113,7 +113,7 @@ final class Viewer: UIView {
     private var v: [Double] { b.v }
     /** Buttons that lead somewhere are for the root to answer. */
     var act: (Act, Photo, UIView) -> Void = { _, _, _ in }
-    enum Act { case share, edit, delete, add, archive, lock, copy }
+    enum Act { case share, edit, delete, add, archive, lock, unlock, copy }
     var onClose: () -> Void = {}
     var onOpen: (Bool) -> Void = { _ in }
     private(set) var isOpen = false { didSet { isHidden = !isOpen; if isOpen != oldValue { onOpen(isOpen) } } }
@@ -165,6 +165,7 @@ final class Viewer: UIView {
         more.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] give in MainActor.assumeIsolated {
             guard let self, let p = self.photo else { return give([]) }
             @MainActor func one(_ t: String, _ s: Sign, _ a: Act) -> UIAction { UIAction(title: t, image: .sign(s, 22)) { [weak self] _ in self.map { $0.act(a, p, more) } } }
+            if Locked.shared.open { return give([p.video ? nil : one("Copy photo", .copy, .copy), one("Take out of Locked", .lock, .unlock)].compactMap { $0 }) }
             give([one("Add to album", .plus, .add), p.video ? nil : one("Copy photo", .copy, .copy), one("Archive", .archive, .archive), one("Move to Locked", .lock, .lock)].compactMap { $0 })
         } }])
         let share = glass(.out, "Share", "viewer.share") { [weak self] v in self.map { s in s.photo.map { s.act(.share, $0, v) } } }
@@ -342,21 +343,27 @@ final class Viewer: UIView {
         auto()
     }
     private var rest: Timer?
+    /** At once: the app leaves the screen, and nobody sees it go. */
+    func leave() {
+        guard isOpen else { return }
+        stop()
+        ended()
+    }
+    private func ended() {
+        if Viewer.loud { Reel.sound(false) }
+        isOpen = false; isUserInteractionEnabled = true; alpha = 1
+        wall?.hide(nil)
+        for q in pages.values { q.rest(); q.removeFromSuperview() }
+        pages = [:]
+        onClose()
+        UIAccessibility.post(notification: .screenChanged, argument: nil)
+    }
     func close(speed s: CGPoint = .zero) {
         guard isOpen else { return }
         stop()
         if let p = photo { wall?.reveal(p.id); wall?.hide(p.id) }
         isUserInteractionEnabled = false
-        let end = { [weak self] in
-            guard let self else { return }
-            if Viewer.loud { Reel.sound(false) }
-            isOpen = false; isUserInteractionEnabled = true; alpha = 1
-            wall?.hide(nil)
-            for q in pages.values { q.rest(); q.removeFromSuperview() }
-            pages = [:]
-            onClose()
-            UIAccessibility.post(notification: .screenChanged, argument: nil)
-        }
+        let end = { [weak self] in if let self, isOpen { ended() } }
         guard let r = tile(), let z = now?.zoom, !UIAccessibility.isReduceMotionEnabled else {
             UIView.animate(withDuration: 0.18, animations: { self.alpha = 0 }) { _ in end() }
             return

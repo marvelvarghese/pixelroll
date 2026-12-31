@@ -283,16 +283,20 @@ struct PickBar: View {
             }
             .accessibilityIdentifier("pick.share")
             Spacer(minLength: 0)
-            one(.plus, "Add to album", "pick.add") { Root.shared?.sheet(AddPage(photos: p) { state.done() }) }
-            Spacer(minLength: 0)
+            if !Locked.shared.open {
+                one(.plus, "Add to album", "pick.add") { Root.shared?.sheet(AddPage(photos: p) { state.done() }) }
+                Spacer(minLength: 0)
+            }
             one(.heart, "Favourite", "pick.heart") { Haptic.heart.play(); m.favourite(p, true); state.done(); m.say("\(p.count.formatted()) in Favourites") }
             Spacer(minLength: 0)
             one(.bin, "Delete", "pick.delete") { Task { if await m.delete(p) { state.done() } } }
             Spacer(minLength: 0)
             Menu {
+                if Locked.shared.open { Button { m.unlock(p); state.done() } label: { Label { Text("Take out of Locked") } icon: { Image(uiImage: .sign(.lock, 21)) } } } else {
                 if Share.mayLink(p) { Button { Root.shared?.sheet(LinkPage(photos: p) { state.done() }) } label: { Label { Text("Copy a link") } icon: { Image(uiImage: .sign(.link, 21)) } } }
                 Button { m.move(p, to: .archive); state.done() } label: { Label { Text("Archive") } icon: { Image(uiImage: .sign(.archive, 21)) } }
-                Button { m.move(p, to: .locked); state.done() } label: { Label { Text("Move to Locked") } icon: { Image(uiImage: .sign(.lock, 21)) } }
+                Button { Root.shared?.sheet(LockPage(photos: p) { state.done() }) } label: { Label { Text("Move to Locked") } icon: { Image(uiImage: .sign(.lock, 21)) } }
+                }
             } label: { Icon(.more, line: 3).frame(width: 52, height: 52).contentShape(.rect) }
             .accessibilityLabel("More").accessibilityIdentifier("pick.more")
         }

@@ -82,10 +82,13 @@ import UniformTypeIdentifiers
         while !Task.isCancelled {
             if let h = hold(asked) { state = .waiting(h); return }
             guard let d = store.due(not: later).first else { state = later.isEmpty ? .idle : .waiting("Long videos wait for the charger"); model.catchUp(); again(); return }
-            guard let asset = model.pictures.asset(d.id) else { later.insert(d.id); continue }
+            let asset = model.pictures.asset(d.id)
+            // Hidden in Apple's Photos: the copy in the app goes.
+            if asset == nil, Locked.film(d.id) == nil { later.insert(d.id); continue }
             state = .sending
             do {
-                let f = try await Backup.file(asset)
+                let f: DiskFile
+                if let asset { f = try await Backup.file(asset) } else if let own = try Locked.original(d.id) { f = own } else { throw NoFile() }
                 defer { try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent()) }
                 if f.size > Backup.large, model.settings.largeCharging, !asked, UIDevice.current.batteryState == .unplugged { later.insert(d.id); continue }
                 name = f.name; sent = 0; size = f.size

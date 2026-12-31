@@ -30,7 +30,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         w.makeKeyAndVisible()
         window = w
     }
-    func sceneDidEnterBackground(_ s: UIScene) { Root.shared?.cover(); Backup.plan() }
+    func sceneWillResignActive(_ s: UIScene) { Root.shared?.shade(true) }
+    func sceneDidBecomeActive(_ s: UIScene) { Root.shared?.shade(false) }
+    func sceneDidEnterBackground(_ s: UIScene) { Root.shared?.shut(); Root.shared?.cover(); Backup.plan() }
     func sceneWillEnterForeground(_ s: UIScene) { Model.shared.came(); Root.shared?.unlock() }
 }
 
@@ -40,7 +42,7 @@ final class Root: UIViewController {
     let viewer = Viewer()
     private let toast = Toast()
     private let shell = UIHostingController(rootView: Shell())
-    private var curtain: UIView?
+    private var curtain: UIView?, shadow: UIView?
     private var finger: SideFinger?
 
     override func loadView() {
@@ -119,7 +121,8 @@ final class Root: UIViewController {
         case .add: sheet(AddPage(photos: [p], after: {}))
         case .delete: Task { _ = await m.delete([p]) }
         case .archive: m.move([p], to: .archive)
-        case .lock: m.move([p], to: .locked)
+        case .lock: sheet(LockPage(photos: [p], after: {}))
+        case .unlock: m.unlock([p])
         case .edit: full(Editor(photo: p, box: view.bounds) { m.phone.look() }, animated: false)
         case .copy:
             m.pictures.ask(p, side: 2400, square: false, give: { i, whole in if whole { UIPasteboard.general.image = i; m.say("Copied") } }, fail: { _ in m.say("Full size comes when you're connected") })
@@ -128,6 +131,23 @@ final class Root: UIViewController {
 
     // The lock
 
+    /** Over the locked photos, whenever something else is in front: also in the list of open apps. */
+    func shade(_ on: Bool) {
+        shadow?.removeFromSuperview()
+        shadow = nil
+        guard on, Locked.shared.open, let w = view.window else { return }
+        let v = UIView(frame: w.bounds)
+        v.backgroundColor = .page
+        w.addSubview(v)
+        shadow = v
+    }
+    /** The app leaves the screen: Locked is closed, and whatever was opened from it. */
+    func shut() {
+        guard Locked.shared.open else { return }
+        Locked.shared.open = false
+        viewer.leave()
+        if presentedViewController != nil { dismiss(animated: false) }
+    }
     /** Among the recent apps nobody sees the photos either. */
     func cover() {
         guard Model.shared.settings.lock, curtain == nil else { return }
@@ -142,8 +162,16 @@ final class Root: UIViewController {
     }
 }
 enum Unlock {
-    static func ask(_ why: String) async -> Bool { (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: why)) ?? false }
-    static var possible: Bool { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }
+    static func ask(_ why: String) async -> Bool { if Unlock.given { return true }; return (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: why)) ?? false }
+    /** A simulator has no lock: its tests say that somebody opened it. In no release. */
+    static var given: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-opened")
+        #else
+        false
+        #endif
+    }
+    static var possible: Bool { given || LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }
 }
 private struct Curtain: View {
     let again: () -> Void
