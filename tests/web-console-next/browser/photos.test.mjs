@@ -143,9 +143,51 @@ test("a locked photo leaves the timeline, and nobody else is shown it", async ()
   await page.goto(`${AT}/photos?photo=${all[5].id}`);
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Lock" }).click();
+  const ask = page.getByRole("dialog", { name: "Move this photo to Locked?" });
+  await ask.getByText(/timeline, albums, links and search, for everybody.*the phone's own photos app still shows it/).waitFor();
+  await settle(page);
+  assert.deepEqual(await faults(page), []);
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await ask.waitFor({ state: "detached" });
+  assert.match(page.url(), new RegExp(all[5].id));
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Lock" }).click();
+  await ask.getByRole("button", { name: "Move to Locked" }).click();
   await page.waitForFunction((id) => !location.search.includes(id), all[5].id);
   await page.goto(`${AT}/photos/locked`);
-  await page.locator(`[data-photo="${all[5].id}"]`).waitFor();
+  const it = page.locator(`[data-photo="${all[5].id}"]`);
+  await it.waitFor();
+
+  // Left for another tab, or a browser that opens its old tabs: a press brings them back.
+  const show = page.getByRole("button", { name: "Show them" });
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.visibilityState;
+  });
+  await show.waitFor();
+  assert.equal(await page.locator("[data-photo]").count(), 0);
+  assert.deepEqual(await faults(page), []);
+  await page.reload();
+  await show.click();
+  await it.waitFor();
+  assert.equal(await show.count(), 0);
+  // Ten minutes without a touch, also with one of them open.
+  await page.clock.install();
+  await page.goto(`${AT}/photos`);
+  await page.goto(`${AT}/photos/locked`);
+  await show.click();
+  await it.click();
+  await page.getByRole("button", { name: "More" }).waitFor();
+  await page.clock.fastForward("08:00");
+  await page.mouse.move(200, 200);
+  await page.clock.fastForward("08:00");
+  assert.equal(await show.count(), 0);
+  await page.clock.fastForward("03:00");
+  await show.waitFor();
+  assert.equal(await page.locator("img[src^='blob:']").count(), 0);
+  assert.deepEqual(page.problems, []);
+
   const other = await open(browser, { who: "usr_admin" });
   await other.goto(`${AT}/photos?photo=${all[5].id}`);
   await other.getByText("Could not find this photo").waitFor();
