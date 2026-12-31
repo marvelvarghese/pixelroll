@@ -10,6 +10,8 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 
 // The shapes of packages/contracts (auth.ts, photos.ts, membership.ts) that the
@@ -32,6 +34,14 @@ data class LoginStarted(val challengeId: String, val delivery: Delivery? = null)
 @Serializable data class Org(val id: String, val name: String, val slug: String)
 @Serializable data class Orgs(val organizations: List<Org> = emptyList())
 
+@Serializable data class Profile(val user: User)
+/** Which mails PixelRoll sends to somebody. What was never chosen is on. */
+@Serializable data class Letters(val security: Boolean = true, val invitation: Boolean = true, val billing: Boolean = true, val product: Boolean = true, val support: Boolean = true)
+@Serializable internal data class LettersOf(val channel: String, val categories: Map<String, Boolean?> = emptyMap())
+@Serializable internal data class ChosenAll(val preferences: List<LettersOf> = emptyList())
+@Serializable data class Plan(val name: String? = null)
+@Serializable internal data class Billing(val plan: Plan? = null)
+
 @Serializable data class Library(val id: String, val name: String, val role: String, val homeConnectionId: String? = null, val encryption: JsonElement? = null)
 @Serializable data class Setup(val libraries: List<Library>)
 
@@ -41,6 +51,13 @@ data class LoginStarted(val challengeId: String, val delivery: Delivery? = null)
 @Serializable data class Stack(val id: String, val primaryAssetId: String, val count: Int)
 @Serializable internal data class Stacked(@Serializable(with = Readable::class) val assets: List<Asset>)
 @Serializable data class Tag(val id: String, val name: String)
+
+/** What one can look for besides its name and its time. */
+@Serializable
+data class About(val place: Where? = null, val exif: JsonObject? = null, val tags: List<Tag> = emptyList()) {
+    @Serializable data class Where(val city: String? = null, val state: String? = null, val country: String)
+    fun said(what: String): String? = (exif?.get(what) as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null }
+}
 
 /** What is known of one photo besides what a list says. */
 @Serializable
@@ -101,10 +118,22 @@ data class Asset(
     val playback: String? = null,
     val motion: Boolean = false,
     val stack: Stack? = null,
+    /** It was edited, and the library keeps the picture that was made of it: its thumbnail, its preview and its size are that one's. */
+    val edit: OfEdit? = null,
 ) {
     /** The file's own, which an encrypted photo's is not. */
     val sha1: String? get() = checksum?.lowercase().takeIf { encrypted == null }
 }
+
+/** @param revision the next edit says which one it goes on from */
+@Serializable data class OfEdit(val revision: Int, val updatedAt: String)
+/** What was done to a photo of the library (PhotoEdit.kt). */
+@Serializable data class SavedEdit(val edit: JsonObject, val revision: Int, val updatedAt: String)
+@Serializable internal data class EditedPhoto(val asset: Asset)
+
+/** A link that was made just now. */
+@Serializable
+class MadeLink(val id: String, val key: String? = null)
 
 @Serializable
 data class Album(
@@ -206,7 +235,7 @@ internal object Readable : KSerializer<List<Asset>> {
 }
 
 @Serializable data class AssetList(@Serializable(with = Readable::class) val data: List<Asset>, val meta: Meta = Meta()) { @Serializable data class Meta(val cursor: String? = null) }
-@Serializable data class Change(val kind: String, val id: String? = null, val op: String? = null, val asset: JsonElement? = null) {
+@Serializable data class Change(val kind: String, val id: String? = null, val op: String? = null, val asset: JsonElement? = null, val albumId: String? = null, val assetId: String? = null) {
     val readable: Asset? get() = asset?.let(::readable)
 }
 @Serializable data class Changes(val changes: List<Change>, val cursor: String, val more: Boolean = false, val reset: Boolean = false)

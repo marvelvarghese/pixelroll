@@ -47,7 +47,7 @@ object NewPhotos {
 class NewPhotosJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val app = App.of(this)
-        if (!app.prefs.backup) return false
+        if (!Backup.on(app)) return false
         // The next call first: what is taken from here on belongs to it.
         NewPhotos.watch(this, again = true)
         Backup.soon(app) { jobFinished(params, false) }

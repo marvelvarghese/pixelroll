@@ -9,9 +9,11 @@
 //             that is not for debugging, once more compiled as a store has it done
 //   free      space is freed on the phone: not while a storage is down, not on "Deny", not
 //             on a question nobody answers for long, and then on "Allow"
+//   locked    a photo is locked, leaves the phone once its copies are proven, opens with
+//             the phone's PIN alone, shuts when the app is left, and comes back as it was
 //   pages     goes through every page, light and dark, with a picture of each in SHOTS
 //
-//   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [free] [wall] [pages] [--size-mb 1024] [--keep]
+//   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [free] [locked] [wall] [pages] [--size-mb 1024] [--keep]
 //
 // It needs adb with one device, and node_modules at the repository's root.
 
@@ -29,7 +31,7 @@ const sizeAt = args.indexOf("--size-mb");
 const SIZE = Number(sizeAt >= 0 ? args[sizeAt + 1] : 1024) * 1024 * 1024;
 /** On the wall. Fewer for a phone without hardware help. */
 const PHOTOS = Number(process.env.WALL_PHOTOS ?? 50_000);
-const chosen = args.filter((a) => ["instant", "video", "free", "wall", "pages"].includes(a));
+const chosen = args.filter((a) => ["instant", "video", "free", "locked", "wall", "pages"].includes(a));
 const wants = (n) => chosen.length === 0 || chosen.includes(n);
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const APK = process.env.APK ?? fileURLToPath(new URL("../app/build/outputs/apk/debug/app-debug.apk", import.meta.url));
@@ -119,10 +121,10 @@ const put = (file, name) => {
 };
 const sum = (stream) => new Promise((ok, no) => { const h = createHash("sha1"); let n = 0; stream.on("data", (b) => (h.update(b), (n += b.length))).on("end", () => ok(`${n} bytes, sha1 ${h.digest("hex")}`)).on("error", no); });
 
-function picture(name, n) {
+function picture(name, n, what = "testsrc2") {
   const file = join(work, name);
   // A real picture, another each time: one pixel's colour in a small PNG would do, but photos are JPEG.
-  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=s=1600x1200:d=1,hue=h=${n * 37}`, "-frames:v", "1", "-q:v", "3", file]);
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `${what}=s=1600x1200:d=1,hue=h=${n * 37}`, "-frames:v", "1", "-q:v", "3", file]);
   return file;
 }
 /** Bytes that are a video to MediaStore (its head says so) and like nothing else after that. */
@@ -147,7 +149,22 @@ function video(name) {
 }
 
 /** What is on the screen, as Android tells it to a screen reader. */
-const dump = () => { quiet(() => sh("uiautomator dump /sdcard/ui.xml")); return quiet(() => sh("cat /sdcard/ui.xml")); };
+let refused = "";
+const dump = () => {
+  // Where something on the screen never rests, Android gives none, and the last one would be read again for ever.
+  sh("rm -f /sdcard/ui.xml");
+  const said = quiet(() => sh("uiautomator dump /sdcard/ui.xml 2>&1"));
+  if (!/dumped to/.test(said) && said !== refused) say("no look at the screen:", (refused = said).slice(0, 200));
+  return quiet(() => sh("cat /sdcard/ui.xml 2>/dev/null"));
+};
+/** Does the app draw while nobody touches it? Then the phone gets warm in a pocket. */
+const rests = async () => {
+  const frames = () => Number(/Total frames rendered: (\d+)/.exec(sh(`dumpsys gfxinfo ${APP}`))?.[1] ?? 0);
+  const from = frames();
+  await sleep(3000);
+  const drawn = frames() - from;
+  return drawn;
+};
 /** What is on the screen. Android's own bars may be too slow after a restart, and it then asks over everything whether to wait. Of this app the same question is a fault, and stays. */
 const screen = () => {
   let now = dump();
@@ -162,13 +179,27 @@ const screen = () => {
 };
 // In single quotes when there are double ones in it.
 const attr = (node, name) => { const m = new RegExp(` ${name}=(?:"([^"]*)"|'([^']*)')`).exec(node); return m?.[1] ?? m?.[2] ?? ""; };
+/** How high the screen is, as it is now. */
+const height = () => Number(/x(\d+)/.exec(sh("wm size").split("\n").at(-1))[1]);
 const place = (words) => {
+  // Of the photos on the wall the one nearest the middle: over those at the edges lies glass.
+  if (words instanceof RegExp && /^\^(Photo|Live photo|Video), /.test(words.source)) {
+    const mid = height() / 2;
+    return [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => ({ n, b: /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(n) })).filter(({ n, b }) => b && words.test(attr(n, "content-desc") || attr(n, "text")))
+      .map(({ b }) => [(+b[1] + +b[3]) >> 1, (+b[2] + +b[4]) >> 1]).sort((a, b) => Math.abs(a[1] - mid) - Math.abs(b[1] - mid))[0] ?? null;
+  }
   for (const [node] of screen().matchAll(/<node [^>]*>/g)) {
     const said = attr(node, "text") || attr(node, "content-desc");
     const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
     if (b && (words instanceof RegExp ? words.test(said) : said === words)) return [(+b[1] + +b[3]) / 2, (+b[2] + +b[4]) / 2].map(Math.round);
   }
   return null;
+};
+/** A short one, that plays. */
+const clip = (name) => {
+  const file = join(work, name);
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=480x270:d=30:r=15", "-f", "lavfi", "-i", "sine=d=30", "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", file]);
+  return file;
 };
 /** The same as phones take it now: a film behind the picture, in one file that says so. Longer than theirs, so that a slow one is seen playing. */
 const live = (name, n) => {
@@ -181,6 +212,15 @@ const live = (name, n) => {
 };
 const see = (words) => until(`"${words}" on the screen`, () => place(words), 90, 700);
 const press = async (words) => { const [x, y] = await see(words); sh(`input tap ${x} ${y}`); await sleep(1200); };
+/** Back, until the wall is there and nothing on it. Only where there is something to go back from: once too often, and the app is left. */
+const home = () => until("the wall", () => {
+  const now = screen();
+  const has = (...words) => words.some((w) => now.includes(`content-desc="${w}"`) || now.includes(`text="${w}"`));
+  const over = has("Back", "Close", "Close sheet", "Cancel", "Details", "Also on this phone");
+  if (!over && has("Settings") && has("Select")) return true;
+  if (over || has("Search")) sh("input keyevent BACK; sleep 1");
+  return false;
+}, 90, 700);
 const SHOTS = process.env.SHOTS;
 const shot = async (name) => { await sleep(1500); if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); writeFileSync(join(SHOTS, `${name}.png`), execFileSync(ADB, ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 27 })); } };
 
@@ -363,7 +403,8 @@ try {
     for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS"]) quiet(() => sh(`pm grant ${APP} android.permission.${p}`));
     sh("rm -f /sdcard/DCIM/Camera/*; content delete --uri content://media/external/images/media");
     const names = ["free-1.jpg", "free-2.jpg"];
-    names.forEach((n, i) => put(picture(n, 51 + i), n));
+    // Not alike: Cleanup would offer one of them, and it would not be counted here.
+    names.forEach((n, i) => put(picture(n, 51 + i, ["testsrc2", "smptehdbars"][i]), n));
     const there = () => sh("ls /sdcard/DCIM/Camera").split("\n").filter((n) => names.includes(n)).length;
     say("set up:", await setup(s, true));
     await until("both in the library", async () => (await listed(s)).filter((a) => names.includes(a.originalName)).length === 2, 300);
@@ -415,6 +456,8 @@ try {
     sh(`run-as ${APP} kill -9 $(pidof ${APP})`);
     await until("the question gone, whose app has died", () => sh("dumpsys activity activities").includes("MainActivity") && !questions().includes(left), 120);
     stays("after the app died");
+    // It comes back with the page that was open.
+    await home();
     await press("Settings"); await press("Backup"); await enter(); await go();
     await until("Android's question", () => place(/^Allow$/i), 120);
     const [from, [first]] = [Date.now(), questions()];
@@ -449,6 +492,94 @@ try {
     await sleep(1000);
   }
 
+  if (wants("locked")) {
+    const s = await server("demo");
+    sh(`pm clear ${APP}`);
+    for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS"]) quiet(() => sh(`pm grant ${APP} android.permission.${p}`));
+    sh("rm -f /sdcard/DCIM/Camera/*; content delete --uri content://media/external/images/media");
+    const name = "private.jpg";
+    const file = picture(name, 77);
+    const want = createHash("sha1").update(readFileSync(file)).digest("hex");
+    put(file, name);
+    const there = () => quiet(() => sh(`sha1sum /sdcard/DCIM/Camera/${name}`)).split(" ")[0];
+    say("set up:", await setup(s, true));
+    const asset = await until("it in the library", async () => (await listed(s)).find((a) => a.originalName === name), 300);
+    await until("it safe", () => { ask("sync"); return /here 0 /.test(ask("state")); }, 120, 3000);
+    const visibility = async () => (await call(`/v1/organizations/${s.org}/photos/assets/${asset.id}`)).visibility;
+    // As the app goes by it: where the file says no date, by when it was changed.
+    const taken = () => {
+      const at = sh(`content query --uri content://media/external/images/media --projection _display_name:datetaken:date_modified --where "_display_name='${name}'"`);
+      return /datetaken=(\d+)/.exec(at)?.[1] ?? /date_modified=(\d+)/.exec(at)?.[1].concat("000");
+    };
+    const date = taken();
+    // The newest is the first, at the top.
+    const first = async () => {
+      const [x, y] = await until("the first photo", () => [...screen().matchAll(/<node [^>]*content-desc="(?:Photo|Live photo|Video), [^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => [(+m[1] + +m[3]) >> 1, (+m[2] + +m[4]) >> 1]).sort((a, b) => a[1] - b[1] || a[0] - b[0])[0], 60);
+      sh(`input tap ${x} ${y}`);
+      await see("More");
+    };
+    await first();
+    await press("More");
+    await press("Move to Locked");
+    await see("Set a screen lock first");
+    await shot("locked-no-lock");
+    if ((await visibility()) !== "timeline") throw new Error("A phone without a lock has locked something");
+    sh("input keyevent BACK; sleep 1");
+    sh("locksettings set-pin 1357");
+    try {
+      await press("More");
+      await press("Move to Locked");
+      await see("Take them off the gallery too");
+      await shot("locked-asked");
+      // The button is the last with these words.
+      const [x, y] = await until("the button", () => [...screen().matchAll(/<node [^>]*(?:text|content-desc)="Move to Locked"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => [(+m[1] + +m[3]) >> 1, (+m[2] + +m[4]) >> 1]).sort((a, b) => b[1] - a[1])[0], 30);
+      sh(`input tap ${x} ${y}`);
+      await until("Android's question", () => place(/^Allow$/i), 120);
+      if ((await visibility()) !== "locked") throw new Error("Android was asked before the library had locked it");
+      if (there() !== want) throw new Error("The file went before anybody agreed");
+      await press(/^Allow$/i);
+      await until("the file gone", () => there() !== want, 60);
+      if ((await visibility()) !== "locked") throw new Error("The library has it no more, or shows it");
+      await home();
+      if (screen().includes(name)) throw new Error("Its name is on the wall");
+      // The page asks for the phone's PIN, and shuts when somebody goes elsewhere. Android's own page says no more to a script than how to leave it.
+      const windows = () => sh("dumpsys window windows").match(/Window\{[^}]*\}/g) ?? [];
+      const enter = async () => {
+        // Its window is there whether or not Android lets a script read it.
+        await until("Android's own page for the PIN", () => windows().some((w) => /Biometric|AuthContainer/i.test(w)) || /PIN|cancel authentication/i.test(screen()), 60).catch((e) => {
+          console.error(`windows: ${[...new Set(windows())].join(", ")}\n${quiet(() => sh("logcat -d -t 6000 | grep -iE 'biometric|authenticat|AuthService|keyguard' | tail -40; dumpsys biometric | head -60"))}`);
+          throw e;
+        });
+        await sleep(1500); sh("input text 1357");
+        sh("input keyevent 66");
+        return see(/^Photo, /);
+      };
+      await press("Albums");
+      await press("Locked");
+      await enter();
+      if (!/FLAG_SECURE|\bSECURE\b/.test(sh("dumpsys window windows").split("Window #").find((w) => w.includes(`${APP}/app.pixelroll.android.MainActivity`) && w.includes("mAttrs")) ?? "")) throw new Error("A picture of it can be taken");
+      sh("input keyevent HOME");
+      await sleep(1500);
+      sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
+      await sleep(1000);
+      if (place(/^Photo, /)) throw new Error("It was still open after the app was left");
+      await enter();
+      await press(/^Photo, /);
+      await press("More");
+      await press("Take out of Locked");
+      await until("the file back as it was", () => there() === want, 120);
+      if ((await visibility()) !== "timeline") throw new Error("It is still locked in the library");
+      await until("its date", () => taken() !== undefined, 60);
+      out.locked = { sameFile: true, dateMovedByMs: Number(taken()) - Number(date) };
+      if (!(Math.abs(out.locked.dateMovedByMs) < 2000)) throw new Error(`It came back with another date: ${date}, now ${taken()}`);
+      say("locked:", JSON.stringify(out.locked));
+    } finally {
+      quiet(() => sh("locksettings clear --old 1357"));
+    }
+    s.c.kill();
+    await sleep(1000);
+  }
+
   if (wants("wall")) {
     const s = await server("large");
     // As adb installs it, nothing is compiled, and Android does that while the wall scrolls.
@@ -478,6 +609,8 @@ try {
     const s = await server("demo");
     // An emulator has keys of its own, and then shows none.
     quiet(() => sh("settings put secure show_ime_with_hard_keyboard 1"));
+    // The emulator's own keyboard asks for the contacts once, over whatever is being tried.
+    quiet(() => sh("pm grant com.android.inputmethod.latin android.permission.READ_CONTACTS"));
     // What offers a way back stays longer for whoever asks Android for that, and a slow machine is one.
     sh("settings put secure accessibility_interactive_ui_timeout_ms 60000");
     out.pages = [];
@@ -490,8 +623,25 @@ try {
       for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION"]) quiet(() => sh(`pm revoke ${APP} android.permission.${p}`));
       const page = async (name, words) => { await see(words); await shot(`${name}-${night === "yes" ? "dark" : "light"}`); out.pages.push(name); };
       put(live(`first-${night}.jpg`, night === "no" ? 21 : 22), `first-${night}.jpg`);
-      // A new person: another server, an email, a code.
+      put(clip(`clip-${night}.mp4`), `clip-${night}.mp4`);
+      // The phone's own photos first, without an account.
       sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
+      await page("first", "See my photos");
+      for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION"]) sh(`pm grant ${APP} android.permission.${p}`);
+      await press("See my photos");
+      await page("phone", /^Video, /);
+      // A video plays by itself, stops, and goes on.
+      await press(/^Video, /);
+      await page("video", "Pause");
+      await press("Pause");
+      await see("Play");
+      await press("Sound on");
+      await see("Sound off");
+      await press("Back");
+      // Then a new person: another server, an email, a code.
+      await press("Settings");
+      await page("settings-alone", "For backup, albums and sharing");
+      await press("Sign in");
       await page("welcome", "Continue with email");
       await press("Use another server");
       // The keyboard stays open: the button that is pressed next has to be above it.
@@ -520,9 +670,6 @@ try {
       await press("Send code");
       await typed("Code", "123456");
       await press("Sign in");
-      await page("agree", "Agree");
-      for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION"]) sh(`pm grant ${APP} android.permission.${p}`);
-      await press("Agree");
       await page("folders", "Start");
       // Through this page and not past it: a switch shows what was chosen, Start starts, and a photo arrives.
       await until("the camera's folder on", () => switched("Camera") === true, 60);
@@ -534,6 +681,28 @@ try {
       await until("the first photo in the library", async () => (await listed(s)).some((a) => a.originalName === `first-${night}.jpg`), 300);
       await until("the library", () => Number(/library (\d+)/.exec(ask("state"))?.[1]) > 60, 120);
       await page("wall", /^Photo, /);
+      // At the very top the first photo is clear of the buttons, and opens. Then the card at the left, by a finger that begins beside Android's own edge.
+      const box = (re) => [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => ({ n, b: /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(n)?.slice(1).map(Number) })).filter(({ n, b }) => b && re.test(attr(n, "content-desc") || attr(n, "text"))).map(({ b }) => b).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+      const [first] = await until("the first photo", () => { const l = box(/^(Photo|Live photo|Video), /); return l.length && l; }, 60);
+      const [over] = box(/^Settings$/);
+      if (first[1] < over[3]) throw new Error(`The first photo begins at ${first[1]}, under the buttons that end at ${over[3]}`);
+      sh(`input tap ${(first[0] + first[2]) >> 1} ${(first[1] + first[3]) >> 1}`);
+      await see("Details");
+      await press("Back");
+      const wide = Number(/(\d+)x/.exec(sh("wm size").split("\n").at(-1))[1]);
+      const card = async () => { sh(`input swipe ${Math.round(wide * 0.2)} ${Math.round(height() * 0.5)} ${Math.round(wide * 0.8)} ${Math.round(height() * 0.5)} 500`); await see("Newest at the"); };
+      await card();
+      await page("card", "Newest at the");
+      await press("Videos");
+      sh("input keyevent BACK; sleep 1");
+      await see(/^Video, /);
+      if (place(/^Photo, /)) throw new Error("A photo is there although only videos were asked for");
+      await card();
+      await press("Videos");
+      await press("Years");
+      await page("years", String(new Date().getFullYear()));
+      sh("input keyevent BACK; sleep 1");
+      await see(/^Photo, /);
       await press(/^Photo, /);
       await page("photo", "Favourite");
       await press("Favourite");
@@ -542,8 +711,13 @@ try {
       await see("Favourite");
       await press("Back");
       // The one the phone sent has a film in it: it plays, and stops by itself.
-      await until("the live photo", () => { ask("sync"); return place(/^Live photo, /); }, 180, 3000);
-      await press(/^Live photo, /);
+      // Of two, the one of this round: the newest is the first. The other one has its place and words already.
+      const lives = () => [...screen().matchAll(/<node [^>]*content-desc="Live photo, ([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)]
+        .filter((m) => !/Only on this phone/.test(m[1])).map((m) => [(+m[2] + +m[4]) >> 1, (+m[3] + +m[5]) >> 1]).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+      const rounds = out.pages.filter((n) => n === "first").length;
+      const mine = (await until("the live photo", () => { ask("sync"); const l = lives(); return l.length >= rounds ? l : null; }, 180, 3000))[0];
+      sh(`input tap ${mine[0]} ${mine[1]}`);
+      await sleep(1200);
       await press("Play the live photo");
       await page("live", "Stop");
       await see("Play the live photo");
@@ -551,6 +725,31 @@ try {
       await see("Add a description");
       const [w, h] = /(\d+)x(\d+)/.exec(sh("wm size").split("\n").at(-1)).slice(1).map(Number);
       const up = async (words) => { await until(`"${words}" further down`, async () => { if (place(words)) return true; sh(`input swipe ${w / 2} ${Math.round(h * 0.85)} ${w / 2} ${Math.round(h * 0.45)} 600`); await sleep(1500); return false; }, 90, 700); };
+      // Not only on the screen, but clear of the bar that lies over its lower end.
+      let stood = -1;
+      const clear = async (words) => {
+        stood = -1;
+        await until(`"${words}" clear of the bar`, async () => {
+          const p = place(words);
+          // Where it stays when it is pushed, it is at the end, and nothing lies over that.
+          // On the search page the field floats above the bar.
+          const field = [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => n).find((n) => (attr(n, "text") || attr(n, "content-desc")) === "Name, place or date");
+          const over = Math.min(h * 0.84, field ? Number(/bounds="\[\d+,(\d+)\]/.exec(field)[1]) - h * 0.03 : h);
+          // Twice in the same place: what is above it may still come in and push it down.
+          if (p && p[1] === stood) return true;
+          if (p && p[1] < over) { stood = p[1]; return false; }
+          stood = p?.[1] ?? -1;
+          // With the keyboard open the field is higher, and a finger has to begin above both.
+          const from = Math.round(Math.min(h * 0.7, over - h * 0.02));
+          sh(`input swipe ${w / 2} ${from} ${w / 2} ${Math.round(Math.max(from - h * 0.3, h * 0.1))} 600`);
+          await sleep(1500);
+          return false;
+        }, 90, 700);
+      };
+      /** On the narrowest phone much of a page is further down. */
+      const reach = async (words) => { await clear(words); await press(words); };
+      // And back, slowly and not far at once: a sheet that is pulled down at its top goes away.
+      const down = async (words) => { await until(`"${words}" further up`, async () => { if (place(words)) return true; sh(`input swipe ${w / 2} ${Math.round(h * 0.6)} ${w / 2} ${Math.round(h * 0.72)} 900`); await sleep(1500); return false; }, 90, 700); };
       await up(/^(Good|Being copied), /);
       await page("details", /^(Good|Being copied), /);
       // Changed, and seen to be; the first of them is taken back.
@@ -561,25 +760,25 @@ try {
       await see("Saved");
       await press("Undo");
       await see("Add a description");
+      await down("Add a place");
       await press("Add a place");
       await page("where", "Kathmandu");
       await press("Kathmandu");
       await see(/^Kathmandu, /);
+      await down(/\b\d{4}\b.*\d\d?:\d\d/);
       await press(/\b\d{4}\b.*\d\d?:\d\d/);
       await page("date", "Next");
       await press("Next");
       await page("time", "Done");
       await press("Done");
       await see(/^Kathmandu, /);
-      // The clock may still be on its way out, and take the first one.
-      await until("the sheet gone", () => { if (!place("Close sheet") && place("Back")) return true; sh("input keyevent BACK; sleep 2"); }, 60);
-      await press("Back");
+      await home();
       // Two picked by a held finger that is drawn on, a third with a tap; into a new album, and out of the wall and back.
       // Two that are side by side and are in the library, and one more. Which those are depends on the time of day.
       const some = () => {
         const all = [...screen().matchAll(/<node [^>]*content-desc="((?:Photo|Live photo|Video), [^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => ({ in: !/Only on this phone/.test(m[1]), y: +m[3], at: `${(+m[2] + +m[4]) >> 1} ${(+m[3] + +m[5]) >> 1}` }));
-        const n = all.findIndex((t, k) => t.in && all[k + 1]?.in && all[k + 1].y === t.y && all.slice(k + 2).some((x) => x.in));
-        return n < 0 ? null : [all[n].at, all[n + 1].at, all.slice(n + 2).find((x) => x.in).at];
+        const n = all.findIndex((t, k) => t.y > h * 0.15 && t.y < h * 0.7 && t.in && all[k + 1]?.in && all[k + 1].y === t.y && all.slice(k + 2).some((x) => x.in && x.y < h * 0.7));
+        return n < 0 ? null : [all[n].at, all[n + 1].at, all.slice(n + 2).find((x) => x.in && x.y < h * 0.7).at];
       };
       await see(/^Photo, /);
       sh(`input motionevent DOWN ${(await until("two side by side", some, 60))[0]}`);
@@ -597,17 +796,23 @@ try {
       await press("Done");
       // What it says about it is gone after four seconds; what it did is not.
       await press("Albums");
-      await see("3 photos");
+      await clear("3 photos");
       await page("albums", "Nepal");
+      await clear("Nepal");
       await press("Nepal");
       await see(/^Photo, /);
       await page("album", "Add photos");
-      await press("Back");
-      await press("Photos");
+      await home();
+      // What it said is gone by now, and nothing moves.
+      await sleep(5000);
+      const drawn = await rests();
+      say(`${drawn} frames in 3 seconds of rest`);
+      if (drawn > 12) throw new Error("The wall is drawn again and again while nobody touches it");
       const [ax, ay] = await see(/^Photo, /);
       const before = screen().match(/content-desc="(Photo|Video), /g).length;
       sh(`input swipe ${ax} ${ay} ${ax} ${ay} 1500`);
       await see("1 selected");
+      await press("More");
       await press("Archive");
       await press("Undo");
       await until("the photo back on the wall", () => (screen().match(/content-desc="(Photo|Video), /g) ?? []).length >= before, 60);
@@ -629,14 +834,71 @@ try {
       await press("More");
       await press("Take apart");
       await until("no stack", () => !place(/in this stack/), 60);
-      await press("Back");
+      await home();
+      // Changed, it is one photo still: its picture is on the phone, and in the library beside the original.
+      const files = () => sh("ls /sdcard/DCIM/Camera").split("\n").length;
+      const had = files();
+      const inLibrary = async () => (await listed(s)).filter((a) => a.edit);
+      const photos = (await listed(s)).length;
+      // Others are of the same day: it is known by its place on the wall.
+      const [lx, ly] = await see(/^Live photo, /);
+      await press(/^Live photo, /);
+      await press("Edit");
+      await page("editor", "Adjust");
+      await press("Looks");
+      await press("Late sun");
+      await shot(`looks-${night === "yes" ? "dark" : "light"}`);
+      await press("Done");
+      await see(/^Saved\. Undo all in Edit/);
+      if (files() !== had + 1) throw new Error("The original is not there any more, or the picture made of it is not");
+      const [one] = await until("the edit in the library", async () => { const l = await inLibrary(); return l.length && l; }, 120);
+      if ((await listed(s)).length !== photos) throw new Error("The picture made of a photo is in the library as a photo of its own");
+      // And back.
+      await press("Edit");
+      await press("Undo all");
+      await see("The original is back.");
+      await until("the picture made of it gone", () => files() === had, 30);
+      await until("the library's edit gone", async () => (await inLibrary()).length === 0, 90);
+      await home();
+      // Changed on the web, it is so here as well, and can be taken back here.
+      const edited = Buffer.from(JSON.stringify({ version: 1, adjust: { saturation: -100 } })).toString("base64url");
+      const r = await fetch(`${API}/v1/organizations/${s.org}/photos/assets/${one.id}/edit`, { method: "PUT", headers: { authorization: "Bearer usr_owner", "content-type": "image/jpeg", "x-pixelroll-edit": edited, "x-pixelroll-edit-revision": "0" }, body: readFileSync(picture(`grey-${night}.jpg`, 5, "testsrc")) });
+      if (!r.ok) throw new Error(`The edit was not kept: ${await r.text()}`);
+      ask("sync");
+      await until("its movement gone, which is the original's", () => { const at = place(/^Live photo, /); return screen().includes("Photo, ") && (!at || at[0] !== lx || at[1] !== ly); }, 90);
+      sh(`input tap ${lx} ${ly}`);
+      await see("Edit");
+      await shot(`elsewhere-${night === "yes" ? "dark" : "light"}`);
+      await press("Edit");
+      await press("Undo all");
+      await see("The original is back.");
+      await until("the library's edit gone again", async () => (await inLibrary()).length === 0, 90);
+      await home();
+      // One card at a time, and nothing is deleted without the question at the end.
       await press("Albums");
-      await press("Trash");
+      await reach("Tidy up");
+      await page("tidy", "Keep");
+      await press("Keep");
+      await see(/ left$/);
+      await press("Back");
+      await reach("Cleanup");
+      // The line that leads there says it too.
+      await see("Back");
+      await page("cleanup", /^Nothing to clean up$|to look through$/);
+      await press("Back");
+      await home();
+      // How the wall looks.
+      await press("View");
+      await page("view", "Sections by date");
+      await press("Sections by date");
+      await shot(`sections-${night === "yes" ? "dark" : "light"}`);
+      await press("Albums");
+      await reach("Trash");
       await page("trash", "Trash");
       await press("Back");
       await press("Search");
       await page("search", "Places");
-      await press("Nepal");
+      await reach("Nepal");
       await page("found", /^Photo, /);
       // The country is picked, and stands where "Place" did; now one of its towns.
       await press("Nepal");
@@ -650,26 +912,43 @@ try {
       await press("When");
       await see(String(new Date().getFullYear()));
       await shot(`when-${night === "yes" ? "dark" : "light"}`);
-      sh("input keyevent BACK");
-      // By way of the albums: "Photos" is a filter here as well.
-      await press("Albums");
-      await press("Photos");
+      sh("input keyevent BACK; sleep 2");
+      await home();
       await press("Settings");
       await page("settings", "Backup");
       await press("Asha Menon");
       await page("account", "This phone");
-      await see("Delete account");
-      await press("Sign out Old phone");
+      await reach("Sign out Old phone");
       await see("Sign out Old phone?");
       await press("Sign out");
       await until("the other phone gone", async () => (await call("/v1/auth/devices")).length === 1, 60);
+      await clear("Delete account");
       await press("Back");
+      // What the app itself sets: light on a dark phone and back, and what can be read and copied.
+      await reach("Photos");
+      await page("photos", "Large favourites");
+      await press("Back");
+      await reach("Appearance");
+      await press(night === "yes" ? "Light" : "Dark");
+      await page("appearance", "As the phone");
+      await press("As the phone");
+      await press("Back");
+      await reach("Libraries");
+      await page("libraries", "Yours");
+      await press("Back");
+      await reach("Workspace");
+      await page("workspace", "Address");
+      await press("Back");
+      await reach("About");
+      await page("about", "Source code");
+      await press("Back");
+      await down("Backup");
       await press("Backup");
       await page("backup", "Back up now");
       await press("Back");
-      await press("Storage");
+      await reach("Storage");
       await page("storage", "Family R2");
-      await press("Add storage");
+      await reach("Add storage");
       await page("bucket", "Make a bucket");
       await typed("Name it", "my-photos-kept-here");
       await press("Done");
@@ -677,9 +956,10 @@ try {
       await press("Done");
       await see("Paste what it shows");
       out.pages.push("paste");
-      await press("Back"); await press("Back"); await press("Back"); await press("Back");
-      await press("Sign out");
-      await see("Continue with email");
+      await home();
+      await press("Settings");
+      await reach("Sign out");
+      await down("For backup, albums and sharing");
     }
     sh("cmd uimode night no; wm size reset; wm density reset");
     say("pages:", out.pages.join(", "));
@@ -690,6 +970,7 @@ try {
   console.error(e);
   // Before anything else is asked of the phone: what it shows.
   console.error("on the screen:", [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => attr(n, "text") || attr(n, "content-desc")).filter(Boolean).join(" | "));
+  console.error("frames in 3 seconds of rest:", await rests().catch(String));
   await shot("failed").catch(() => {});
   console.error(stands());
   console.error(quiet(() => adb("logcat", "-d", "-t", "200", "AndroidRuntime:E", "WM-WorkerWrapper:*", "*:S")));

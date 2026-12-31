@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Locked opens with the phone's own lock. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- "Back up now" before Android 14, which has no jobs that a person starts. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" android:maxSdkVersion="33" tools:replace="android:maxSdkVersion" />
 

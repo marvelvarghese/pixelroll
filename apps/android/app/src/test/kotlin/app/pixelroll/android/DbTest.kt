@@ -34,6 +34,28 @@ class DbTest {
         db.close()
     }
 
+    @Test fun `what was done here stands until the server has heard of it, whatever it says meanwhile`() {
+        val db = Db(app) { "lib_1" }
+        db.keep((1..3).map { photo(it) })
+        db.wait(Db.FAVOURITE, listOf("ast_1"), "1")
+        db.wait(Db.TRASH, listOf("ast_2"), "2026-12-24T11:00:00Z")
+        db.wait(Db.ADD, listOf("ast_3"), "alb_1")
+        fun wall() = db.wall().map { it.assetId to it.favourite }
+        val now = listOf("ast_3" to false, "ast_1" to true)
+        assertEquals(now, wall())
+        // The server's older word for all of them comes in.
+        db.keep((1..3).map { photo(it) })
+        assertEquals(now, wall())
+        // Taken back: only the last of it goes to the server.
+        db.wait(Db.TRASH, listOf("ast_2"), "")
+        assertEquals(listOf("ast_3", "ast_2", "ast_1"), db.wall().map { it.assetId })
+        assertEquals(listOf("favourite ast_1 1", "add ast_3 alb_1", "trash ast_2 "), db.waits().map { "${it.what} ${it.asset} ${it.value}" })
+        db.heard(db.waits())
+        db.keep(listOf(photo(1)))
+        assertEquals("heard, and the server is believed again", listOf("ast_3" to false, "ast_2" to false, "ast_1" to false), wall())
+        db.close()
+    }
+
     /** As test version b5 and b6 left it. */
     @Test fun `what the version before knew of the phone is still known, and the library is read once more`() {
         val file = app.getDatabasePath("photos")

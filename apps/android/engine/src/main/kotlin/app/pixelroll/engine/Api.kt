@@ -1,6 +1,7 @@
 package app.pixelroll.engine
 
 import java.io.IOException
+import java.io.InputStream
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -31,6 +32,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody
 
 /** What PixelRoll refused, by its own code. */
 /** @param after seconds to wait, where the server says so. */
@@ -79,7 +81,13 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     suspend fun <T> call(method: String, path: String, type: KSerializer<T>, body: RequestBody? = null, headers: Map<String, String> = emptyMap()): T =
         raw(method, path, body, headers) { json.decodeFromString(type, it) }
 
-    suspend fun <T> raw(method: String, path: String, body: RequestBody? = null, headers: Map<String, String> = emptyMap(), read: (String) -> T): T {
+    suspend fun <T> raw(method: String, path: String, body: RequestBody? = null, headers: Map<String, String> = emptyMap(), read: (String) -> T): T =
+        open(method, path, body, headers) { read(it.string()) }
+
+    /** The original, as it was sent. [read] is given its bytes once and has them to the end, or fails. */
+    suspend fun <T> original(org: String, id: String, read: (InputStream) -> T): T = open("GET", "${at(org)}/photos/assets/${enc(id)}/original") { read(it.byteStream()) }
+
+    private suspend fun <T> open(method: String, path: String, body: RequestBody? = null, headers: Map<String, String> = emptyMap(), read: (ResponseBody) -> T): T {
         val request = Request.Builder().url(url(path)).method(method, body ?: if (method in NEEDS_BODY) EMPTY else null)
         headers.forEach { (k, v) -> request.header(k, v) }
         val first = tokens.token(null)
@@ -92,8 +100,8 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
             }
         }
         res.use {
+            if (res.isSuccessful) return read(res.body)
             val text = res.body.string()
-            if (res.isSuccessful) return read(text)
             val error = runCatching { json.decodeFromString(Failure.serializer(), text).error }.getOrNull()
             throw ApiError(res.code, error?.code ?: "http_${res.code}", error?.message ?: "The server answered ${res.code}", res.header("retry-after")?.toLongOrNull())
         }
@@ -148,6 +156,25 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     suspend fun providers(): List<Provider> = get<Providers>("/v1/auth/oauth/providers").providers
     suspend fun organizations(): List<Org> = get<Orgs>("/v1/organizations").organizations
 
+    // What can be set
+
+    suspend fun rename(name: String): User = send<Profile>("PATCH", "/v1/auth/profile", fields("displayName" to name)).user
+    suspend fun letters(org: String): Letters {
+        val c = get<ChosenAll>("/v1/notifications/preferences?orgId=${enc(org)}&channel=email").preferences.firstOrNull { it.channel == "email" }?.categories.orEmpty()
+        fun on(what: String) = c[what] != false
+        return Letters(on("security"), on("invitation"), on("billing"), on("product"), on("support"))
+    }
+    /** All of them at once, as the server keeps them. */
+    suspend fun letters(org: String, to: Letters) {
+        val who = get<Profile>("/v1/auth/profile").user.id
+        val body = buildJsonObject {
+            put("orgId", org); put("subjectKind", "user"); put("subjectId", who); put("channel", "email")
+            put("categories", buildJsonObject { put("security", to.security); put("invitation", to.invitation); put("billing", to.billing); put("product", to.product); put("support", to.support) })
+        }
+        raw("PUT", "/v1/notifications/preferences", body.toString().toRequestBody(JSON)) { }
+    }
+    suspend fun plan(org: String): Plan = get<Billing>("${at(org)}/billing/summary").plan ?: Plan()
+
     // Libraries and storage
 
     /** Makes the photo service's own record of the workspace, or finds it. */
@@ -171,6 +198,9 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     }
     /** Which of them there are and this person may see, wherever they are. At most 500. The answer has more, in a shape of its own, which is not Asset's. */
     suspend fun known(org: String, assets: List<String>): Set<String> = send<Viewed>("POST", "${at(org)}/photos/assets:view", ids(assets)).assets.keys
+    /** Where, with what camera, and the words that go with each; at most 500. One that is not in the answer is not this person's to see, or gone. */
+    suspend fun about(org: String, assets: List<String>): Map<String, About> =
+        send<Viewed>("POST", "${at(org)}/photos/assets:view", ids(assets)).assets.mapValues { (_, a) -> runCatching { json.decodeFromJsonElement(About.serializer(), a) }.getOrDefault(About()) }
     suspend fun asset(org: String, id: String): Asset = get("${at(org)}/photos/assets/${enc(id)}")
     suspend fun details(org: String, id: String): Details = get<Detailed>("${at(org)}/photos/assets/${enc(id)}").details
     /** Shown as one from now on, by the first of them. One that was in another stack leaves it. Gives them as they are now. */
@@ -179,9 +209,6 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     suspend fun lead(org: String, stack: String, id: String): List<Asset> = send<Stacked>("PATCH", "${at(org)}/photos/stacks/${enc(stack)}", fields("primaryAssetId" to id)).assets
     /** The stack goes, its photos stay. */
     suspend fun unstack(org: String, stack: String) { raw("DELETE", "${at(org)}/photos/stacks/${enc(stack)}") { } }
-    suspend fun tags(org: String): List<Tag> = get("${at(org)}/photos/tags")
-    /** What there is to look for: `field` is model, city and others; the most frequent first. */
-    suspend fun suggestions(org: String, field: String): List<Suggestion> = get("${at(org)}/photos/search/suggestions?field=${enc(field)}")
     /** The countries there are photos of; or, of one, its towns. */
     suspend fun places(org: String, country: String? = null): List<Place> = get("${at(org)}/photos/places" + (country?.let { "?country=${enc(it)}" } ?: ""))
     /** Each country and after it its towns, for one to be picked. Few people have been to more than this. */
@@ -205,11 +232,22 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     suspend fun favourite(org: String, ids: List<String>, on: Boolean): Did = update(org, ids) { put("favourite", on) }
     /** Out of the wall and still in the library, or back. */
     suspend fun archive(org: String, ids: List<String>, on: Boolean): Did = update(org, ids) { put("visibility", if (on) "archive" else "timeline") }
+    /** Only for the one whose it is, and out of every list, link and album; or back among the others. */
+    suspend fun lock(org: String, ids: List<String>, on: Boolean): Did = update(org, ids) { put("visibility", if (on) "locked" else "timeline") }
     /** Date, place or description of one photo (Edits.kt), as it is afterwards; null when it is not theirs to change. */
     suspend fun edit(org: String, id: String, what: JsonObject): Asset? {
         val body = JsonObject(what + ("assetIds" to JsonArray(listOf(JsonPrimitive(id)))))
         return send<Updated>("POST", "${at(org)}/photos/assets:update", body.toString().toRequestBody(JSON)).assets.firstOrNull()
     }
+    /** What was done to a photo's picture, or null where nothing was. */
+    suspend fun savedEdit(org: String, id: String): SavedEdit? = get("${at(org)}/photos/assets/${enc(id)}/edit")
+    /** The picture that was made of it, beside its original. @param revision of the edit it goes on from, 0 for none; `conflict` when there is another by now */
+    suspend fun keepEdit(org: String, id: String, edit: JsonObject, revision: Int, picture: RequestBody): Asset {
+        val said = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(edit.toString().toByteArray())
+        return send<EditedPhoto>("PUT", "${at(org)}/photos/assets/${enc(id)}/edit", picture, mapOf("x-pixelroll-edit" to said, "x-pixelroll-edit-revision" to "$revision")).asset
+    }
+    /** Back to the original. */
+    suspend fun dropEdit(org: String, id: String, revision: Int): Asset = send<EditedPhoto>("DELETE", "${at(org)}/photos/assets/${enc(id)}/edit?revision=$revision").asset
     private suspend fun update(org: String, ids: List<String>, what: JsonObjectBuilder.() -> Unit) = many(ids) { some ->
         val body = buildJsonObject { put("assetIds", json.encodeToJsonElement(ListSerializer(serializer<String>()), some)); what() }
         send<Updated>("POST", "${at(org)}/photos/assets:update", body.toString().toRequestBody(JSON)).let { u -> Did(u.assets.map { it.id }, u.refused.size) }
@@ -231,6 +269,12 @@ class Api(server: String, val http: OkHttpClient, private val tokens: Tokens) {
     suspend fun removeFromAlbum(org: String, id: String, assets: List<String>): Did = many(assets) { some ->
         send<Removed>("POST", "${at(org)}/photos/albums/${enc(id)}/assets:remove", ids(some)).let { Did(it.removed, some.size - it.removed.size) }
     }
+    /** A link to some photos. Its key is only in this answer, and stands after the # of its address, which no server is sent. @param until an ISO time, null for ever */
+    suspend fun makeLink(org: String, assets: List<String>, password: String?, until: String?): MadeLink = send("POST", "${at(org)}/photos/shared-links", buildJsonObject {
+        put("assetIds", json.encodeToJsonElement(ListSerializer(serializer<String>()), assets))
+        if (password != null) put("password", password)
+        if (until != null) put("expiresAt", until)
+    }.toString().toRequestBody(JSON))
     fun file(org: String, assetId: String, part: String): String = url("${at(org)}/photos/assets/${enc(assetId)}/$part")
 
     // Uploads

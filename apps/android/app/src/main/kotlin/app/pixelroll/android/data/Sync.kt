@@ -24,11 +24,15 @@ object Sync {
         while (true) {
             val page = api.changes(org, db.word("cursor:$org")!!)
             if (page.reset) { readAll(api, org, db); continue }
-            // Others than photos are for the pages that show them.
+            // Of albums it is kept what is in them, for looking for them. The rest is for the pages that show it.
             for (c in page.changes) if (c.kind == "asset") {
                 if (c.op == "delete") c.id?.let(db::drop)
                 // One that this app cannot read stays as it was: that is no word of its being deleted.
-                else c.readable?.let { if (it.visibility == "hidden") db.drop(it.id) else db.keep(listOf(it)) }
+                else c.readable?.let { if (it.visibility == "hidden") db.drop(it.id) else { db.keep(listOf(it)); db.unsure(it.id) } }
+            } else if (c.kind == "album_asset") {
+                if (c.albumId != null && c.assetId != null) db.place(c.albumId!!, c.assetId!!, c.op != "delete")
+            } else if (c.kind == "album") {
+                if (c.op == "delete") c.id?.let { db.placed(it, null) }
             } else if (c.kind == "library") db.word("again:$org", "1")
             db.word("cursor:$org", page.cursor)
             if (page.changes.isNotEmpty()) db.tell()
@@ -51,6 +55,9 @@ object Sync {
                 db.tell()
             }
         }
+        // What is locked has its own page, which is there without a network too.
+        var at: String? = null
+        do { val p = api.search(org, null, JsonObject(mapOf("visibility" to JsonPrimitive("locked"))), at); db.keep(p.data); at = p.meta.cursor } while (at != null)
         find(api, org, db)
         db.tell()
         db.word("cursor:$org", start)

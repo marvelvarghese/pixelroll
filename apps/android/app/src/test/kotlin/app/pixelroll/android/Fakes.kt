@@ -32,7 +32,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 
 /** A photo on the phone, as FakeMedia has it. */
-data class Shot(val id: Long, val folder: String = "Camera", val bytes: ByteArray = "photo $id".toByteArray(), val modified: Long = 1000, val video: Boolean = false)
+data class Shot(val id: Long, val folder: String = "Camera", val bytes: ByteArray = "photo $id".toByteArray(), val modified: Long = 1000, val video: Boolean = false, val name: String = "$id.jpg", val path: String = "DCIM/$folder/")
 
 /** MediaStore, as far as Phone.kt asks it. */
 class FakeMedia : ContentProvider() {
@@ -42,16 +42,43 @@ class FakeMedia : ContentProvider() {
     override fun onCreate() = true
     override fun call(method: String, arg: String?, extras: Bundle?) = Bundle().apply { putString("version", "v1"); putLong("generation", generation); putString("android.intent.extra.TEXT", "v1"); putLong("android.intent.extra.INDEX", generation) }
     override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, sort: String?): Cursor = MatrixCursor(columns!!).apply {
-        for (s in shots.values.toList()) addRow(arrayOf<Any>(s.id, if (s.video) 3 else 1, s.folder, s.folder, "${s.id}.jpg", "image/jpeg", s.bytes.size, s.modified, s.id * 1000, 0, 10, 10))
+        val one = uri.lastPathSegment?.toLongOrNull()
+        for (s in shots.values.toList()) if (s.id !in pending && (one == null || s.id == one)) addRow(columns.map<String, Any?> { c ->
+            when (c) {
+                "_id" -> s.id; "media_type" -> if (s.video) 3 else 1; "bucket_id", "bucket_display_name" -> s.folder; "_display_name" -> s.name; "mime_type" -> "image/jpeg"; "_size" -> s.bytes.size
+                "date_modified" -> s.modified; "datetaken" -> s.id * 1000; "width", "height" -> 10; "relative_path" -> s.path; "_data" -> null; else -> 0
+            }
+        })
     }
+    /** What an app is putting there: nobody else sees it until it says that it is whole. */
+    val pending = mutableSetOf<Long>()
+    /** Folders that this app may not write into. */
+    var shut = "Android/"
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        val f = File.createTempFile("shot", null).apply { deleteOnExit(); writeBytes(shots[uri.lastPathSegment!!.toLong()]!!.bytes) }
-        return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
+        val id = uri.lastPathSegment!!.toLong()
+        val f = written[id] ?: File.createTempFile("shot", null).apply { deleteOnExit(); writeBytes(shots[id]!!.bytes) }
+        return ParcelFileDescriptor.open(f, if ("w" in mode) ParcelFileDescriptor.MODE_READ_WRITE else ParcelFileDescriptor.MODE_READ_ONLY)
     }
     override fun getType(uri: Uri) = "image/jpeg"
-    override fun insert(uri: Uri, values: ContentValues?) = null
-    override fun delete(uri: Uri, where: String?, args: Array<String>?) = 0
-    override fun update(uri: Uri, values: ContentValues?, where: String?, args: Array<String>?) = 0
+    private val written = HashMap<Long, File>()
+    private var last = 0L
+    override fun insert(uri: Uri, values: ContentValues?): Uri {
+        val path = values!!.getAsString("relative_path")
+        require(!path.startsWith(shut)) { "Primary directory not allowed" }
+        // Android gives a number once only.
+        val id = maxOf(last, shots.keys.maxOrNull() ?: 0) + 100
+        last = id
+        shots[id] = Shot(id, path.trimEnd('/').substringAfterLast('/'), ByteArray(0), name = values.getAsString("_display_name"), path = path)
+        pending += id
+        written[id] = File.createTempFile("shot", null).apply { deleteOnExit() }
+        return Uri.withAppendedPath(uri, "$id")
+    }
+    override fun delete(uri: Uri, where: String?, args: Array<String>?): Int { val id = uri.lastPathSegment!!.toLong(); pending -= id; written -= id; return if (shots.remove(id) != null) 1 else 0 }
+    override fun update(uri: Uri, values: ContentValues?, where: String?, args: Array<String>?): Int {
+        val id = uri.lastPathSegment!!.toLong()
+        if (values!!.getAsInteger("is_pending") == 0) { pending -= id; put(shots[id]!!.copy(bytes = written.remove(id)!!.readBytes())) }
+        return 1
+    }
 }
 
 /** One library on a server: what is sent to it, what is asked of it, and a feed that can start anew. */
@@ -60,9 +87,18 @@ class FakeLibrary : AutoCloseable {
     val server = MockWebServer()
     val photos = Collections.synchronizedMap(linkedMapOf<String, Photo>())
     val sizes = HashMap<String, Int>()
+    private val originals = HashMap<String, ByteArray>()
+    /** What an original says, instead of what it is; null: there is no way to it. */
+    var spoils: (ByteArray) -> ByteArray? = { it }
+    /** Photos that are somebody else's: they are not to be changed. */
+    val theirs = mutableSetOf<String>()
     /** The files that came, by checksum, as often as they came. */
     val came: MutableList<String> = Collections.synchronizedList(mutableListOf())
     var reset = false
+    /** What it says of a photo besides, as in `"place":{…}`; how many it was asked about; and what is in its albums, by "alb_" and their name. */
+    val about = HashMap<String, String>()
+    var viewed = 0
+    val albums = linkedMapOf<String, List<String>>()
     /** Photos of which it says what no app can read. */
     val odd = mutableSetOf<String>()
     /** What the feed says next, once. */
@@ -104,7 +140,18 @@ class FakeLibrary : AutoCloseable {
                     path.endsWith("assets:prove") -> if (refused()) MockResponse(429, okhttp3.Headers.headersOf("Retry-After", "2"), """{"error":{"code":"rate_limited","message":"slower"}}""")
                     else if (proveCode != 200) MockResponse(proveCode, body = """{"error":{"code":"internal_error","message":"no"}}""")
                     else Regex("ast_\\w+").findAll(request.body!!.utf8()).toList().let { ids -> asked += ids.size; ok("""{"proofs":[${ids.mapNotNull { photos[it.value]?.let(proof) }.joinToString(",")}]}""") }
-                    path.endsWith("assets:view") -> Regex("ast_\\w+").findAll(request.body!!.utf8()).mapNotNull { photos[it.value] }.toList().let { all -> ok("""{"assets":{${all.joinToString(",") { "\"${it.id}\":{\"id\":\"${it.id}\",\"takenAt\":1}" }}}}""") }
+                    path.endsWith("assets:view") -> Regex("ast_\\w+").findAll(request.body!!.utf8()).mapNotNull { photos[it.value] }.toList().let { all -> viewed += all.size; ok("""{"assets":{${all.joinToString(",") { "\"${it.id}\":{\"id\":\"${it.id}\",\"takenAt\":1${about[it.id]?.let { a -> ",$a" }.orEmpty()}}" }}}}""") }
+                    path.endsWith("/photos/albums") && request.method == "POST" -> { val name = Regex("\"name\":\"([^\"]*)\"").find(request.body!!.utf8())!!.groupValues[1]; albums["alb_$name"] = emptyList(); ok("""{"id":"alb_$name","ownerId":"usr_1","name":"$name","role":"owner","assetCount":0}""") }
+                    "/photos/albums/" in path && path.endsWith("/assets") && request.method == "POST" -> { val id = path.substringBeforeLast('/').substringAfterLast('/'); val new = Regex("ast_\\w+").findAll(request.body!!.utf8()).map { it.value }.toList(); albums[id] = albums[id]!! + new; ok("""{"added":[${new.joinToString(",") { "\"$it\"" }}],"refused":[]}""") }
+                    path.endsWith("/photos/albums") -> ok("[${albums.keys.joinToString(",") { """{"id":"$it","ownerId":"usr_1","name":"${it.drop(4)}","role":"owner","assetCount":${albums[it]!!.size}}""" }}]")
+                    "/photos/albums/" in path && path.endsWith("/assets") -> ok("[" + albums[path.substringBeforeLast('/').substringAfterLast('/')]!!.mapNotNull { photos[it] }.joinToString(",", transform = ::json) + "]")
+                    path.endsWith("assets:update") -> request.body!!.utf8().let { b ->
+                        val (no, yes) = Regex("ast_\\w+").findAll(b).map { it.value }.partition { it in theirs }
+                        val to = Regex("\"visibility\":\"(\\w+)\"").find(b)?.groupValues?.get(1)
+                        for (id in yes) photos[id]?.let { if (to != null) it.visibility = to }
+                        ok("""{"assets":[${yes.mapNotNull { photos[it] }.joinToString(",", transform = ::json)}],"refused":[${no.joinToString(",") { "\"$it\"" }}]}""")
+                    }
+                    path.endsWith("/original") -> originals[path.substringBeforeLast('/').substringAfterLast('/')]?.let(spoils)?.let { MockResponse.Builder().body(okio.Buffer().write(it)).build() } ?: MockResponse(503, body = "{}")
                     "/photos/assets/ast_" in path -> photos[path.substringAfterLast('/')]?.let { ok(json(it)) } ?: MockResponse(404, body = """{"error":{"code":"not_found","message":"none"}}""")
                     path.endsWith("/libraries/lib_1/assets") -> {
                         val body = request.body!!.toByteArray()
@@ -113,6 +160,7 @@ class FakeLibrary : AutoCloseable {
                         val sum = MessageDigest.getInstance("SHA-1").digest(body).joinToString("") { "%02x".format(it) }
                         came += sum
                         sizes[sum] = body.size
+                        originals["ast_$sum"] = body
                         val p = photos.getOrPut("ast_$sum") { Photo("ast_$sum", sum) }
                         ok("""{"asset":${json(p)},"duplicate":false}""")
                     }

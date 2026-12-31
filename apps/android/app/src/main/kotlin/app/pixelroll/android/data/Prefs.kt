@@ -64,6 +64,10 @@ class Prefs(context: Context) : Keep {
     var org: String?
         get() = p.getString("org", null)
         set(v) = put("org", v)
+    /** The workspace's name in the website's addresses. */
+    var slug: String?
+        get() = p.getString("slug", null)
+        set(v) = put("slug", v)
     var library: String?
         get() = p.getString("library", null)
         set(v) = put("library", v)
@@ -84,10 +88,57 @@ class Prefs(context: Context) : Keep {
     var largeCharging: Boolean
         get() = p.getBoolean("large", true)
         set(v) = put("large", v)
+    /** A word once a week at most, when there is much to clean up; and when the last one was. */
+    var nudges: Boolean
+        get() = p.getBoolean("nudges", true)
+        set(v) = put("nudges", v)
+    var nudged: Long
+        get() = p.getLong("nudged", 0)
+        set(v) = put("nudged", v)
     /** The last 30 days are left on the phone when space is freed. */
     var keepNew: Boolean
         get() = p.getBoolean("keepNew", true)
         set(v) = put("keepNew", v)
+    // How the app looks
+
+    /** As the phone, light or dark. */
+    var look: String
+        get() = p.getString("look", null) ?: PHONE
+        set(v) = put("look", v)
+
+    // How the wall is
+
+    /** The card at the left has looked out once. */
+    var looked: Boolean
+        get() = p.getBoolean("looked", false)
+        set(v) = put("looked", v)
+
+    /** What is locked leaves the phone's gallery too, where it can. */
+    var lockTakes: Boolean
+        get() = p.getBoolean("lockTakes", true)
+        set(v) = put("lockTakes", v)
+
+    /** The photos were asked for once, on the first page. */
+    var welcomed: Boolean
+        get() = p.getBoolean("welcomed", false) || started || session != null
+        set(v) = put("welcomed", v)
+    /** Sort by. At first the newest are at the top, as on most Android phones; whoever chose keeps what they chose. */
+    var newestLast: Boolean
+        get() = p.getBoolean("newestLast", false)
+        set(v) = put("newestLast", v)
+    var sections: Boolean
+        get() = p.getBoolean("sections", false)
+        set(v) = put("sections", v)
+    var largeFavourites: Boolean
+        get() = p.getBoolean("largeFavourites", false)
+        set(v) = put("largeFavourites", v)
+    var haptics: Boolean
+        get() = p.getBoolean("haptics", true)
+        set(v) = put("haptics", v)
+    /** What was looked through on "Tidy up", the last few thousand. */
+    var tidied: Set<String>
+        get() = p.getStringSet("tidied", null)?.toSet() ?: emptySet()
+        set(v) { file.edit(commit = true) { putStringSet("tidied", if (v.size > 5_000) v.drop(v.size - 5_000).toSet() else v) }; tell() }
     /** Also when they chose none. */
     val foldersChosen: Boolean get() = p.contains("folders")
     /** MediaStore's ids of the folders to back up. */
@@ -111,9 +162,11 @@ class Prefs(context: Context) : Keep {
     val device: String get() = p.getString("device", null) ?: UUID.randomUUID().toString().also { put("device", it) }
 
     @Synchronized fun signOut() {
-        val keep = mapOf("server" to server, "told" to told)
+        val keep = mapOf("server" to server, "told" to told, "look" to look)
+        // How the wall looks is the phone's and not the account's.
+        val likes = listOf("newestLast", "sections", "largeFavourites", "haptics", "welcomed", "looked", "nudges").filter(file::contains).associateWith { file.getBoolean(it, true) } + ("welcomed" to true)
         open = null
-        file.edit(commit = true) { clear(); keep.forEach { (k, v) -> putString(k, v) } }
+        file.edit(commit = true) { clear(); keep.forEach { (k, v) -> putString(k, v) }; likes.forEach { (k, v) -> putBoolean(k, v) } }
         tell()
     }
 
@@ -139,8 +192,11 @@ class Prefs(context: Context) : Keep {
         String(c.doFinal(b, 12, b.size - 12))
     }.getOrNull()
 
-    private companion object {
-        const val ALIAS = "session"
-        const val AES = "AES/GCM/NoPadding"
+    companion object {
+        const val PHONE = "phone"
+        const val LIGHT = "light"
+        const val DARK = "dark"
+        private const val ALIAS = "session"
+        private const val AES = "AES/GCM/NoPadding"
     }
 }
