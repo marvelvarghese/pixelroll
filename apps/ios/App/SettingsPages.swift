@@ -81,7 +81,10 @@ struct PhotosSettings: View {
     var body: some View {
         Paper("Photos") {
             Rows {
-                SwitchRow(icon: .up, title: "Newest at the bottom", more: "Off puts it on top", on: $s.newestLast).accessibilityIdentifier("set.newest")
+                VStack(alignment: .leading, spacing: 8) {
+                    Row(.up, "Sort by", "Newest at the").padding(.bottom, -8)
+                    Ends().padding(.horizontal, 16).padding(.bottom, 12)
+                }
                 SwitchRow(icon: .calendar, title: "Sections by date", more: "Names of days between photos", on: $s.sections).accessibilityIdentifier("set.sections")
                 SwitchRow(icon: .heart, title: "Favourites larger on the wall", on: $s.bigFavourites)
                 SwitchRow(icon: .video, title: "Videos play by themselves", more: "Without sound", on: $s.playVideos)

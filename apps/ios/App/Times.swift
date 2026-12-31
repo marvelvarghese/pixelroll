@@ -6,11 +6,9 @@ import SwiftUI
  * from three pieces of glass, which move, grow and flow into each other.
  *
  *   tabs     ( Photos  Albums  Sharing ) (o)
- *   reach    (▢) ( Years  Months  All )  (o)
  *   search   (▢) (o  Name, place or date    )
  */
 struct MainBar: View {
-    let state: WallState
     let place: Place, before: Place
     /** Something else is there in its place. */
     let away: Bool
@@ -20,13 +18,13 @@ struct MainBar: View {
 
     static let height: CGFloat = 60
     private static let gap: CGFloat = 10
-    private enum Turn { case tabs, reach, search }
-    private var turn: Turn { place == .search ? .search : place == .photos && state.away ? .reach : .tabs }
 
     var body: some View {
         GeometryReader { g in
-            let W = max(240, min(g.size.width - 32, 460)), H = MainBar.height, gap = MainBar.gap, now = turn
-            let wide = W - H - gap, reach = wide - H - gap
+            let W = max(240, min(g.size.width - 32, 460)), H = MainBar.height, gap = MainBar.gap, finds = place == .search
+            let wide = W - H - gap
+            // The keyboard lifts it off the edge, bit by bit: there is no height at which it changes its place.
+            let lift = clamp((g.safeAreaInsets.bottom - 40) / 80, 0, 1)
             // What is not seen is not there: glass shows VoiceOver all it holds, also what is said to be hidden.
             ZStack(alignment: .bottom) {
                 if !away {
@@ -35,55 +33,49 @@ struct MainBar: View {
                             // Out of the left end of the tabs, and back into it.
                             Color.clear.frame(width: H, height: H)
                                 .overlay {
-                                    if now != .tabs {
-                                        Button { if now == .search { types = false; go(before) } else { state.stay() } } label: {
-                                            Icon(MainBar.sign(before)).foregroundStyle(Color.ink).frame(width: H, height: H).contentShape(.circle)
-                                        }
-                                        .accessibilityLabel(now == .search ? "Close search" : "Show the tabs").accessibilityIdentifier("reach.tabs")
-                                        .transition(.opacity)
+                                    if finds {
+                                        Button { types = false; go(before) } label: { Icon(MainBar.sign(before)).foregroundStyle(Color.ink).frame(width: H, height: H).contentShape(.circle) }
+                                            .accessibilityLabel("Close search").accessibilityIdentifier("find.close")
+                                            .transition(.opacity)
                                     }
                                 }
-                                .glassEffect(now == .tabs ? .identity : .regular.interactive(), in: .circle)
-                                .allowsHitTesting(now != .tabs)
+                                .glassEffect(finds ? .regular.interactive() : .identity, in: .circle)
+                                .allowsHitTesting(finds)
+
+                            ZStack(alignment: .leading) { if !finds { tabs(wide).transition(.gives) } }
+                                .frame(width: finds ? H : wide, height: H, alignment: .leading)
+                                .clipShape(.capsule)
+                                .glassEffect(finds ? .identity : .words, in: .capsule)
 
                             ZStack(alignment: .leading) {
-                                if now == .tabs { tabs(wide).transition(.gives) }
-                                if now == .reach { times(reach).transition(.gives) }
-                            }
-                            .frame(width: now == .tabs ? wide : now == .reach ? reach : H, height: H, alignment: .leading)
-                            .clipShape(.capsule)
-                            .glassEffect(now == .search ? .identity : .words, in: .capsule)
-                            .padding(.leading, now == .reach ? H + gap : 0)
-
-                            ZStack(alignment: .leading) {
-                                if now == .search { field.frame(width: wide).transition(.gives) } else {
-                                    Button { go(.search) } label: { Icon(.find).foregroundStyle(Color.ink).frame(width: H, height: H).contentShape(.circle) }
-                                        .accessibilityLabel("Search").accessibilityIdentifier("tab.search").transition(.gives)
+                                if finds { field.frame(width: wide).transition(.gives) } else {
+                                    Button { go(.search) } label: { Color.clear.frame(width: H, height: H).contentShape(.circle) }.accessibilityLabel("Search").accessibilityIdentifier("tab.search")
                                 }
+                                // One from the button to the field: it stays in the glass, whichever way that goes.
+                                Icon(.find).foregroundStyle(finds ? Color.soft : .ink).padding(.leading, (H - 24) / 2).allowsHitTesting(false)
                             }
-                            .frame(width: now == .search ? wide : H, height: H, alignment: .leading)
+                            .frame(width: finds ? wide : H, height: H, alignment: .leading)
                             .clipShape(.capsule)
                             .glassEffect(.words.interactive(), in: .capsule)
-                            .padding(.leading, now == .search ? H + gap : wide + gap)
+                            .padding(.leading, finds ? H + gap : wide + gap)
                         }
                         .frame(width: W, height: H, alignment: .leading)
                     }
-                    .animation(Animation(.zoom), value: now)
+                    .animation(Animation(.zoom), value: finds)
                     .accessibilityElement(children: .contain)
                     .transition(.offset(y: H).combined(with: .opacity).combined(with: .scale(0.92, anchor: .bottom)))
                 }
             }
             .frame(width: W, height: H)
             .animation(Animation(.menus), value: away)
-            .padding(.bottom, g.safeAreaInsets.bottom > 100 ? 8 : 0)
+            .padding(.bottom, 8 * lift)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .offset(y: g.safeAreaInsets.bottom > 100 ? 0 : MainBar.low)
+            .offset(y: MainBar.low * (1 - lift))
         }
     }
     /** How far below the safe area it stands: near the edge, as the phone's own bars. */
     static var low: CGFloat { (Root.shared?.view.window?.safeAreaInsets.bottom ?? 34) > 0 ? 8 : -8 }
     static func sign(_ p: Place) -> Sign { switch p { case .photos, .search: .photo; case .albums: .album; case .sharing: .people } }
-    static func name(_ r: Reach) -> String { switch r { case .years: "Years"; case .months: "Months"; case .all: "All" } }
 
     private func tabs(_ width: CGFloat) -> some View {
         let all: [(Place, String)] = [(.photos, "Photos"), (.albums, "Albums"), (.sharing, "Sharing")]
@@ -94,23 +86,18 @@ struct MainBar: View {
         }
         .accessibilityElement(children: .contain).accessibilityAddTraits(.isTabBar)
     }
-    private func times(_ width: CGFloat) -> some View {
-        let all = Reach.allCases
-        return Pills(width: width, on: all.firstIndex(of: state.reach) ?? 0, names: all.map(MainBar.name), ids: all.map { "reach.\(MainBar.name($0).lowercased())" }, choose: { if all[$0] != state.reach { Haptic.choose.play(); state.see(all[$0]) } }) { n, on in
-            Text(MainBar.name(all[n])).mona(15, on ? 700 : 600, most: 20).minimumScaleFactor(0.7).lineLimit(1).foregroundStyle(on ? Color.petrol : .ink)
-        }
-    }
     private var field: some View {
         HStack(spacing: 10) {
-            Icon(.find, 21).foregroundStyle(Color.soft)
             TextField("", text: $text, prompt: Text("Name, place or date").foregroundStyle(Color.soft))
                 .mona(17, most: 24).foregroundStyle(Color.ink).focused($types).autocorrectionDisabled().submitLabel(.search).frame(maxHeight: .infinity)
                 .accessibilityLabel("Name, place or date").accessibilityIdentifier("find")
+                // Whoever opens it wants to type: the keyboard comes with it, once.
+                .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { types = true } }
             if !text.isEmpty {
                 Button { text = ""; types = true } label: { Icon(.close, 18).foregroundStyle(Color.soft).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Empty the search").transition(.opacity)
             }
         }
-        .padding(.leading, 18).padding(.trailing, 8)
+        .padding(.leading, 52).padding(.trailing, 8)
         .contentShape(.rect).onTapGesture { types = true }
     }
 }

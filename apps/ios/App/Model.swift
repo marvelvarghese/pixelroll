@@ -8,6 +8,8 @@ import SwiftUI
     var newestLast: Bool { didSet { d.set(newestLast, forKey: "newestLast") } }
     var sections: Bool { didSet { d.set(sections, forKey: "sections") } }
     var bigFavourites: Bool { didSet { d.set(bigFavourites, forKey: "bigFavourites") } }
+    /** The card at the left has looked out once. */
+    var looked: Bool { didSet { d.set(looked, forKey: "looked") } }
     var haptics: Bool { didSet { d.set(!haptics, forKey: "quiet") } }
     var playVideos: Bool { didSet { d.set(playVideos, forKey: "playVideos") } }
     var lock: Bool { didSet { d.set(lock, forKey: "lock") } }
@@ -18,7 +20,7 @@ import SwiftUI
     init() {
         d.register(defaults: ["newestLast": true, "playVideos": true, "size": 1])
         Shared.settings.register(defaults: ["wifiOnly": true, "largeCharging": true])
-        newestLast = d.bool(forKey: "newestLast"); sections = d.bool(forKey: "sections"); bigFavourites = d.bool(forKey: "bigFavourites"); haptics = !d.bool(forKey: "quiet"); playVideos = d.bool(forKey: "playVideos"); lock = d.bool(forKey: "lock"); size = d.integer(forKey: "size")
+        newestLast = d.bool(forKey: "newestLast"); sections = d.bool(forKey: "sections"); bigFavourites = d.bool(forKey: "bigFavourites"); looked = d.bool(forKey: "looked"); haptics = !d.bool(forKey: "quiet"); playVideos = d.bool(forKey: "playVideos"); lock = d.bool(forKey: "lock"); size = d.integer(forKey: "size")
         wifiOnly = Shared.settings.bool(forKey: "wifiOnly"); largeCharging = Shared.settings.bool(forKey: "largeCharging"); backup = Shared.settings.bool(forKey: "backup")
     }
 }

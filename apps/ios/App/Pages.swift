@@ -25,7 +25,8 @@ struct Shell: View {
                 Tab(value: Place.search) { SearchPage(wall: found, text: $text).toolbarVisibility(.hidden, for: .tabBar) } label: { Text("Search") }
             }
             .tint(.petrol)
-            .overlay { MainBar(state: main, place: place, before: before, away: away, text: $text, go: go).ignoresSafeArea(place == .search ? [] : .keyboard, edges: .bottom) }
+            .overlay { MainBar(place: place, before: before, away: away, text: $text, go: go).modifier(Yields()).ignoresSafeArea(place == .search ? [] : .keyboard, edges: .bottom) }
+            .onChange(of: place == .photos && !main.picking, initial: true) { _, may in SideState.shared.may = may }
         }
     }
     private var away: Bool {
@@ -37,7 +38,8 @@ struct Shell: View {
         }
     }
     private func go(_ p: Place) {
-        if p == place { if p == .photos { main.stay(); main.wall.toStart(animated: true) }; return }
+        SideState.shared.hide()
+        if p == place { if p == .photos { main.see(.all); main.wall.toStart(animated: true) }; return }
         if p != .search { before = p } else if place != .search { before = place }
         place = p
     }
@@ -51,8 +53,12 @@ struct Shell: View {
     private(set) var title = ""
     private(set) var line: String?
     private(set) var size: Int
-    /** Somebody went into the wall, away from the newest: the tabs make room for years, months and all. */
-    private(set) var away = false
+    /** Which photos: both on are the favourite videos, none on is everything. */
+    var favourites = false
+    var videos = false
+    /** The same in words; nil for everything. */
+    var which: String? { favourites ? videos ? "Favourite videos" : "Favourites" : videos ? "Videos" : nil }
+    func has(_ p: Photo) -> Bool { (!favourites || p.favourite) && (!videos || p.video) }
     private(set) var reach = Reach.all { didSet { wall.behind = reach != .all } }
     /** Which of the other two the months come from or go to: from the years one goes closer, from all one goes away. */
     private(set) var beside = Reach.all
@@ -86,7 +92,8 @@ struct Shell: View {
                 if self.wall.runs { self.title = t; self.line = l } else { withAnimation(Animation(.menus)) { self.title = t; self.line = l } }
             }
         }
-        if main { wall.onAway = { [weak self] on in guard let self, self.away != on, on || self.reach == .all else { return }; withAnimation(Animation(.menus)) { self.away = on } } }
+        // The first time that somebody goes far into the photos.
+        if main { wall.onAway = { on in if on, !s.looked, SideState.shared.may { s.looked = true; SideState.shared.glance() } } }
     }
     func done() { wall.pick(false) }
 
@@ -113,8 +120,7 @@ struct Shell: View {
     }
     /** The card in the middle of the screen: years, months and all are at one time. */
     func pass(_ seen: [Int32]) { if let id = seen.isEmpty ? nil : seen[seen.count / 2], let s = stretches.first(where: { $0.id == id }) { at = s.covers.first?.day } }
-    /** Back to the tabs. */
-    func stay() { turn(to: .all) { self.reach = .all; self.away = false } }
+    static func name(_ r: Reach) -> String { switch r { case .years: "Years"; case .months: "Months"; case .all: "All" } }
 }
 struct WallBox: UIViewRepresentable {
     let state: WallState, photos: [Photo]
@@ -134,26 +140,29 @@ extension View {
 
 struct PhotosPage: View {
     let state: WallState
-    @State private var only = Only.all
     @Environment(\.dynamicTypeSize) private var large
-    enum Only { case all, favourites, videos }
     private let m = Model.shared
-    private var photos: [Photo] { only == .all ? m.wall : m.wall.filter { only == .videos ? $0.video : $0.favourite } }
+    private var photos: [Photo] { state.which == nil ? m.wall : m.wall.filter { state.has($0) } }
 
     var body: some View {
         ZStack(alignment: .top) {
-            // All, months and years are one thing seen from farther and farther away: what one leaves goes on in the way that the next one comes.
-            WallBox(state: state, photos: photos).ignoresSafeArea().scaleEffect(state.reach == .all ? 1 : 0.88)
-            Color.page.ignoresSafeArea().opacity(state.reach == .all ? 0 : 1).allowsHitTesting(false)
-            if state.reach != .all { TimesPage(state: state, reach: state.reach).id(state.reach).transition(.scale(state.reach == .months && state.beside == .years ? 0.88 : 1.12).combined(with: .opacity)) }
-            LinearGradient(stops: [.init(color: .page, location: 0), .init(color: .page.opacity(0.78), location: 0.42), .init(color: .page.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 126).ignoresSafeArea().allowsHitTesting(false).opacity(photos.isEmpty ? 0 : 1)
-            if photos.isEmpty { none.frame(maxHeight: .infinity) }
+            ZStack(alignment: .top) {
+                // All, months and years are one thing seen from farther and farther away: what one leaves goes on in the way that the next one comes.
+                WallBox(state: state, photos: photos).ignoresSafeArea().scaleEffect(state.reach == .all ? 1 : 0.88)
+                Color.page.ignoresSafeArea().opacity(state.reach == .all ? 0 : 1).allowsHitTesting(false)
+                if state.reach != .all { TimesPage(state: state, reach: state.reach).id(state.reach).transition(.scale(state.reach == .months && state.beside == .years ? 0.88 : 1.12).combined(with: .opacity)) }
+                LinearGradient(stops: [.init(color: .page, location: 0), .init(color: .page.opacity(0.78), location: 0.42), .init(color: .page.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 126).ignoresSafeArea().allowsHitTesting(false).opacity(photos.isEmpty ? 0 : 1)
+                if photos.isEmpty { none.frame(maxHeight: .infinity) }
+            }
+            .modifier(Sinks(wall: state.wall))
             VStack(spacing: 8) {
                 bar
                 if m.access == .some { more }
             }
+            .modifier(Yields())
         }
+        .overlay { SideCard(state: state) }
         .safeAreaInset(edge: .bottom) { BarRoom(state: state) }
         .room(for: state.wall)
         .background(Color.page)
@@ -163,10 +172,9 @@ struct PhotosPage: View {
     }
 
     @ViewBuilder private var none: some View {
-        switch only {
-        case .favourites: Nothing(icon: .heart, line: "No favourites yet")
-        case .videos: Nothing(icon: .video, line: "No videos yet")
-        case .all:
+        switch state.which {
+        case let which?: Nothing(icon: state.favourites ? .heart : .video, line: "No \(which.lowercased()) yet")
+        case nil:
             if m.access == .refused { Nothing(icon: .photo, line: "PixelRoll cannot see your photos", more: "You can allow it in the phone's settings.", button: "Open settings") { openSettings() } } else if m.loaded || m.access == .some { Nothing(icon: .camera, line: "No photos yet") } else { ProgressView().controlSize(.large) }
         }
     }
@@ -174,13 +182,23 @@ struct PhotosPage: View {
 
     private var bar: some View {
         HStack(spacing: 8) {
-            if state.picking { WhichMenu(state: state) } else if state.reach == .all, !state.title.isEmpty && !photos.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(state.title).mona(17, 720, 114, most: 24).minimumScaleFactor(0.7).id(state.title).transition(.push(from: .bottom).combined(with: .opacity))
-                    if let l = state.line { Text(l).mona(13, most: 18).foregroundStyle(Color.soft).id(l).transition(.opacity) }
+            if state.picking { WhichMenu(state: state) } else if !m.wall.isEmpty {
+                // Nothing of what was chosen is there, or the wall has not said yet where it is.
+                let title = state.reach != .all ? WallState.name(state.reach) : photos.isEmpty || state.title.isEmpty ? "Photos" : state.title
+                let line = state.which ?? (state.reach == .all && !photos.isEmpty ? state.line : nil)
+                Button { SideState.shared.show() } label: {
+                    HStack(spacing: 10) {
+                        // An edge of the card that it brings.
+                        Capsule().fill(Color.soft.opacity(0.7)).frame(width: 3, height: 20)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(title).mona(17, 720, 114, most: 24).minimumScaleFactor(0.7).id(title).transition(.push(from: .bottom).combined(with: .opacity))
+                            if let line { Text(line).mona(13, most: 18).foregroundStyle(Color.soft).id(line).transition(.opacity) }
+                        }
+                    }
+                    .lineLimit(1).foregroundStyle(Color.ink).padding(.leading, 12).padding(.trailing, 16).frame(minHeight: 48).contentShape(.capsule).clipShape(.capsule)
                 }
-                .lineLimit(1).foregroundStyle(Color.ink).padding(.horizontal, 16).frame(minHeight: 48).clipShape(.capsule).glassEffect(.words, in: .capsule)
-                .accessibilityElement(children: .combine).accessibilityIdentifier("date")
+                .glassEffect(.words.interactive(), in: .capsule)
+                .accessibilityElement(children: .ignore).accessibilityLabel("Years, months and filters").accessibilityValue([title, line].compactMap { $0 }.joined(separator: ", ")).accessibilityAddTraits(.isButton).accessibilityAction { SideState.shared.show() }.accessibilityIdentifier("date")
             }
             Spacer(minLength: 0)
             if state.picking { Button { state.done() } label: { Text("Done").mona(16, 640, most: 22).padding(.horizontal, 16).frame(minHeight: 48) }.glassEffect(.words.interactive(), in: .capsule).accessibilityIdentifier("done") } else {
@@ -201,11 +219,6 @@ struct PhotosPage: View {
     private var view: some View {
         Menu {
             Section {
-                Toggle(isOn: one(.all)) { Label { Text("All photos") } icon: { Image(uiImage: .sign(.view, 21)) } }
-                Toggle(isOn: one(.favourites)) { Label { Text("Favourites") } icon: { Image(uiImage: .sign(.heart, 21)) } }
-                Toggle(isOn: one(.videos)) { Label { Text("Videos") } icon: { Image(uiImage: .sign(.video, 21)) } }
-            }
-            Section {
                 Button { state.wall.step(-1) } label: { Label { Text("Larger") } icon: { Image(uiImage: .sign(.plus, 21)) } }.disabled(state.size == 0)
                 Button { state.wall.step(1) } label: { Label { Text("Smaller") } icon: { Image(uiImage: .sign(.minus, 21)) } }.disabled(state.size >= state.wall.furthest)
                 Toggle(isOn: Binding(get: { m.settings.sections }, set: { Haptic.sections.play(); m.settings.sections = $0 })) { Label { Text("Sections by date") } icon: { Image(uiImage: .sign(.calendar, 21)) } }
@@ -214,7 +227,6 @@ struct PhotosPage: View {
         } label: { Icon(.view).frame(width: 46, height: 48).contentShape(.rect) }
         .accessibilityLabel("View").accessibilityIdentifier("view")
     }
-    private func one(_ o: Only) -> Binding<Bool> { Binding(get: { only == o }, set: { _ in only = o }) }
 
     /** Part access: what was shared is shown, and one row offers the rest. */
     private var more: some View {
@@ -266,7 +278,7 @@ struct PickBar: View {
     var body: some View {
         let p = state.picked
         HStack(spacing: 0) {
-            Button { Root.shared?.sheet(SharePage(photos: p) { state.done() }) } label: {
+            Button { Share.open(p) { state.done() } } label: {
                 HStack(spacing: 8) { Icon(.out); Text("Share").mona(16, 680, most: 22) }.foregroundStyle(Color.onPetrol).padding(.horizontal, 18).frame(minHeight: 46).background(Color.petrol, in: .capsule)
             }
             .accessibilityIdentifier("pick.share")
@@ -278,7 +290,7 @@ struct PickBar: View {
             one(.bin, "Delete", "pick.delete") { Task { if await m.delete(p) { state.done() } } }
             Spacer(minLength: 0)
             Menu {
-                if m.account != nil, p.contains(where: { $0.assetId != nil }) { Button { Root.shared?.sheet(SharePage(photos: p) { state.done() }) } label: { Label { Text("Copy a link") } icon: { Image(uiImage: .sign(.link, 21)) } } }
+                if Share.mayLink(p) { Button { Root.shared?.sheet(LinkPage(photos: p) { state.done() }) } label: { Label { Text("Copy a link") } icon: { Image(uiImage: .sign(.link, 21)) } } }
                 Button { m.move(p, to: .archive); state.done() } label: { Label { Text("Archive") } icon: { Image(uiImage: .sign(.archive, 21)) } }
                 Button { m.move(p, to: .locked); state.done() } label: { Label { Text("Move to Locked") } icon: { Image(uiImage: .sign(.lock, 21)) } }
             } label: { Icon(.more, line: 3).frame(width: 52, height: 52).contentShape(.rect) }

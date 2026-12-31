@@ -140,80 +140,10 @@ struct TalkPage: View {
     }
 }
 
-/** Share: the photos, the people, the phone's own menu, and a link. */
-struct SharePage: View {
-    let photos: [Photo]
-    let after: () -> Void
-    @State private var password = false
-    @State private var word = ""
-    @State private var ends = true
-    @State private var busy = false
-    @State private var wrong: String?
-    @Environment(\.dismiss) private var dismiss
-    private let m = Model.shared
-    /** Only what is in the library can be behind a link. */
-    private var sent: [String] { photos.compactMap(\.assetId) }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(photos.count == 1 ? (photos[0].video ? "1 video" : "1 photo") : "\(photos.count.formatted()) photos").mona(20, 720, 112).padding(.top, 28).padding(.bottom, 14)
-                ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) { ForEach(photos.prefix(12)) { Cut(id: $0.id, side: 96).frame(width: 96, height: 96) } } }.padding(.bottom, 18).accessibilityHidden(true)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 18) {
-                        Button { Task { await apps() } } label: { ZStack { Face(name: "Apps", sign: .out).opacity(busy ? 0.3 : 1); if busy { ProgressView() } } }.buttonStyle(Press()).disabled(busy).accessibilityIdentifier("share.apps")
-                        if m.account != nil { ForEach(m.albums.filter { $0.source == .library && $0.shared && $0.role != "viewer" }) { a in Button { Task { await m.add(photos, to: a); leave() } } label: { Face(name: a.title) }.buttonStyle(Press()).disabled(sent.isEmpty) } }
-                    }
-                }
-                .padding(.bottom, 22)
-                if m.account != nil {
-                    if sent.count == photos.count {
-                        Rows {
-                            SwitchRow(icon: .lock, title: "Password", on: $password)
-                            if password { SecureField("At least 4 characters", text: $word).mona(16).padding(.horizontal, 16).padding(.vertical, 14) }
-                            SwitchRow(icon: .calendar, title: "Ends in 30 days", on: $ends)
-                        }
-                        if let wrong { Text(wrong).mona(15).foregroundStyle(Color.bad).padding(.bottom, 10) }
-                        Button(busy ? "Making the link" : "Copy link") { Task { await link() } }.buttonStyle(Big()).disabled(busy || (password && word.count < 4))
-                    } else { Text("A link can be made once these photos are backed up.").mona(15).foregroundStyle(Color.soft) }
-                }
-            }
-            .foregroundStyle(Color.ink).padding(.horizontal, 18).padding(.bottom, 20)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-    }
-    private func leave() { dismiss(); after() }
-
-    private func apps() async {
-        busy = true
-        defer { busy = false }
-        var files = [URL]()
-        for p in photos { do { files.append(try await m.pictures.file(p)) } catch { m.say("Full size comes when you're connected"); return } }
-        guard let from = Root.shared?.top else { return }
-        let v = UIActivityViewController(activityItems: files, applicationActivities: nil)
-        v.completionWithItemsHandler = { _, done, _, _ in
-            for f in files { try? FileManager.default.removeItem(at: f.deletingLastPathComponent()) }
-            if done { Haptic.done.play(); leave() }
-        }
-        from.present(v, animated: true)
-    }
-    private func link() async {
-        guard let api = m.api, let a = m.account else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let l = try await api.makeLink(a.org, NewLink(assetIds: sent, password: password ? word : nil, expiresAt: ends ? Iso.string(Date().addingTimeInterval(30 * 86_400)) : nil))
-            guard let key = l.key, let page = Servers.page(of: a.server) else { wrong = "The link is made. Your server's web page shows it."; return }
-            UIPasteboard.general.url = URL(string: "\(page)/share#\(key)")
-            Haptic.done.play()
-            m.say("Link copied")
-            leave()
-        } catch { wrong = Model.words(error) }
-    }
-}
-
 struct AddPage: View {
     let photos: [Photo]
+    /** Only the shared ones, from the row in the phone's drawer. */
+    var shared = false
     let after: () -> Void
     @State private var naming = false
     @State private var name = ""
@@ -222,16 +152,16 @@ struct AddPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Add to album").mona(20, 720, 112).padding(.top, 28).padding(.bottom, 14)
+                Text(shared ? "Add to a shared album" : "Add to album").mona(20, 720, 112).padding(.top, 28).padding(.bottom, 14)
                 Rows {
-                    if naming {
+                    if shared { if all.isEmpty { Row(.people, "No shared albums yet", "You make one under Sharing") } } else if naming {
                         HStack(spacing: 10) {
                             TextField("Name", text: $name).mona(16).submitLabel(.done).onSubmit { make() }.accessibilityIdentifier("add.name")
                             Button { make() } label: { Text("Make").mona(16, 660).foregroundStyle(Color.petrol).frame(minHeight: 44) }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                         }
                         .padding(.horizontal, 16).padding(.vertical, 6)
                     } else { Button { naming = true } label: { Row(.plus, "New album") }.accessibilityIdentifier("add.new") }
-                    ForEach(m.albums.filter { $0.role != "viewer" && ($0.source == .phone ? photos.contains { $0.localId != nil } : photos.contains { $0.assetId != nil }) }) { a in
+                    ForEach(all) { a in
                         Button { Task { await m.add(photos, to: a) }; leave() } label: {
                             HStack(spacing: 13) {
                                 Cut(id: a.cover).frame(width: 54, height: 54).clipShape(.rect(cornerRadius: 12))
@@ -245,6 +175,9 @@ struct AddPage: View {
             }
             .foregroundStyle(Color.ink).padding(.horizontal, 18).padding(.bottom, 20)
         }
+    }
+    private var all: [AlbumRow] {
+        m.albums.filter { $0.role != "viewer" && ($0.source == .phone ? !shared && photos.contains { $0.localId != nil } : (!shared || $0.shared) && photos.contains { $0.assetId != nil }) }
     }
     private func make() { let n = name.trimmingCharacters(in: .whitespaces); if n.isEmpty { return }; Task { await m.makeAlbum(n, photos) }; leave() }
     private func leave() { dismiss(); after() }

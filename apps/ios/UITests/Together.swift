@@ -84,15 +84,15 @@ final class Together: Flow {
         app.buttons["tab.photos"].tap(); calm(1)
         app.buttons["select"].tap(); calm(0.5)
         middle(0.83, 0.62).tap(); calm(0.5)
-        app.buttons["pick.share"].tap(); calm(1.5)
+        app.buttons["pick.share"].tap(); calm(3)
         shot("share")
-        app.swipeUp(); calm()
+        ownRow("Make a PixelRoll link")
         let before = (ask("/v1/organizations/\(org)/photos/shared-links") as? [Any])?.count ?? 0
-        app.buttons["Copy link"].tap(); calm(2.5)
+        wait(app.buttons["link.copy"]); app.buttons["link.copy"].tap(); calm(2.5)
         shot("link")
         XCTAssertEqual((ask("/v1/organizations/\(org)/photos/shared-links") as? [Any])?.count, before + 1)
-        // From large to half, and then away.
-        for _ in 0 ..< 3 where app.buttons["share.apps"].exists { app.swipeDown(velocity: .fast); calm(1) }
+        // Where the page of the server is not known, it stays and says so.
+        for _ in 0 ..< 3 where app.buttons["link.copy"].exists { app.swipeDown(velocity: .fast); calm(1) }
         if any("done").exists { any("done").tap(); calm(1) }
 
         // An album for the family, and a word in it.

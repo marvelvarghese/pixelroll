@@ -62,6 +62,21 @@ class Flow: XCTestCase {
     func gone(_ e: XCUIElement, _ s: Double = 6) { XCTAssertTrue(e.waitForNonExistence(timeout: s), "still there: \(e)") }
     func calm(_ s: Double = 0.8) { usleep(UInt32(s * 1e6)) }
 
+    func closeDrawer() {
+        let close = app.buttons["header.closeButton"]
+        if close.exists { close.tap() } else { app.swipeDown(velocity: .fast) }
+        calm(1)
+        if any("ActivityListView").exists { app.swipeDown(velocity: .fast); calm(1) }
+        gone(any("ActivityListView"))
+    }
+    /** One of PixelRoll's own rows in the phone's drawer, which may be further down in it. */
+    func ownRow(_ words: String) {
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", words)).firstMatch
+        for _ in 0 ..< 4 where !(row.exists && row.isHittable) { app.swipeUp(); calm(1) }
+        shot("the-drawer-further-down")
+        if row.exists { row.tap() } else { XCTFail("no row \(words)") }
+        calm(2)
+    }
     func shot(_ what: String) {
         n += 1
         let png = XCUIScreen.main.screenshot().pngRepresentation, dir = ProcessInfo.processInfo.environment["SHOTS"] ?? "/tmp/shots"
@@ -143,11 +158,6 @@ final class Photos: Flow {
             XCTAssertLessThan(handle.frame.minY, was - 100)
         }
         app.buttons["view"].tap(); calm(0.4); app.buttons["Sections by date"].tap(); calm(1)
-        app.buttons["view"].tap(); calm(0.4); app.buttons["Favourites"].tap(); calm(1)
-        shot("no-favourites")
-        app.buttons["view"].tap(); calm(0.4); app.buttons["Videos"].tap(); calm(1)
-        shot("videos")
-        XCTAssertEqual(photos.count, 3)
     }
 
     func test03_viewer() {
@@ -195,7 +205,7 @@ final class Photos: Flow {
 
     func test04_video() {
         start()
-        app.buttons["view"].tap(); calm(0.4); app.buttons["Videos"].tap(); calm(1)
+        filter("side.videos")
         photo.tap(); wait(app.buttons["viewer.back"])
         let play = app.buttons["viewer.play"], track = any("viewer.track"), sound = app.buttons["viewer.sound"]
         wait(play)
@@ -225,29 +235,38 @@ final class Photos: Flow {
         gone(app.buttons["viewer.back"])
     }
 
-    /** Years, months and all, at the bottom, as soon as somebody goes into the wall. */
-    func test08_years_months_all() {
+    /** The card at the left: by its button and by a finger, and what is chosen on it. */
+    func test08_the_card_at_the_left() {
         start()
         calm(2)
-        XCTAssertFalse(app.buttons["reach.years"].exists, "at the newest photos the tabs are there")
-        XCTAssertTrue(app.buttons["tab.albums"].exists)
-        let search = app.buttons["tab.search"].frame
-        app.swipeDown(velocity: .fast); calm(1.5)
-        wait(app.buttons["reach.years"])
-        XCTAssertFalse(app.buttons["tab.albums"].exists)
-        XCTAssertEqual(app.buttons["tab.search"].frame, search, "it is one bar, and what stays in it stays where it is")
-        shot("on-the-way")
-        // Back at the newest photos it turns back, and nothing has to be pressed for it.
-        for _ in 0 ..< 6 where !app.buttons["tab.albums"].exists { app.swipeUp(velocity: .fast); calm(0.8) }
-        wait(app.buttons["tab.albums"])
-        XCTAssertEqual(app.buttons["tab.search"].frame, search)
-        shot("back-at-the-end")
-        app.swipeDown(velocity: .fast); calm(1.5)
+        let card = app.buttons["reach.years"], date = app.buttons["date"]
+        XCTAssertFalse(card.exists)
+        // A finger that goes down the left side scrolls, and brings nothing.
+        middle(0.2, 0.3).press(forDuration: 0.02, thenDragTo: middle(0.22, 0.7)); calm()
+        XCTAssertFalse(card.exists, "a scroll does not bring it")
+        app.buttons["tab.photos"].tap(); calm(1.2)
+        // Drawn in, and sent back.
+        middle(0.15, 0.5).press(forDuration: 0.02, thenDragTo: middle(0.75, 0.52)); calm(1)
+        wait(card, 6, "the card, drawn in")
+        shot("card")
+        XCTAssertTrue(app.buttons["reach.all"].isSelected)
+        XCTAssertGreaterThanOrEqual(card.frame.minX, 10)
+        middle(0.6, 0.5).press(forDuration: 0.02, thenDragTo: middle(0.1, 0.5)); calm(1)
+        gone(card)
+        date.tap(); calm(1)
+        wait(card)
+        middle(0.85, 0.4).tap(); calm(1)
+        gone(card)
+        XCTAssertFalse(app.buttons["viewer.back"].exists, "a tap beside it closes it and opens nothing")
+
+        date.tap(); calm(1)
         app.buttons["reach.months"].tap(); calm(1.2)
+        gone(card)
         wait(any("stretch"))
         XCTAssertEqual(tiles().count, 0, "what lies behind the months is not read out")
+        XCTAssertTrue(app.buttons["tab.albums"].exists, "the bar stays as it is")
         shot("months")
-        app.buttons["reach.years"].tap(); calm(1.2)
+        date.tap(); calm(1); app.buttons["reach.years"].tap(); calm(1.2)
         shot("years")
         let year = app.buttons.matching(identifier: "stretch").allElementsBoundByIndex.first { $0.isHittable }
         XCTAssertNotNil(year)
@@ -260,19 +279,69 @@ final class Photos: Flow {
         shot("photos-of-a-month")
         gone(any("stretch"))
         wait(photo)
-        app.buttons["reach.tabs"].tap(); calm()
-        wait(app.buttons["tab.albums"])
-        gone(app.buttons["reach.years"])
-        shot("tabs-again")
+
+        // The filters stay on the card, one or both.
+        filter("side.videos")
+        shot("videos")
+        XCTAssertEqual(photos.count, 3)
+        XCTAssertTrue((date.value as? String ?? "").contains("Videos"), "\(date.value ?? "")")
+        filter("side.favourites")
+        XCTAssertTrue(app.staticTexts["No favourite videos yet"].exists)
+        shot("nothing-of-it")
+        filter("side.favourites"); filter("side.videos")
+        wait(photo)
+
         app.buttons["tab.search"].tap(); calm()
         wait(app.textFields["find"])
-        app.buttons["reach.tabs"].tap(); calm()
+        app.buttons["find.close"].tap(); calm()
         wait(app.buttons["tab.photos"])
         XCTAssertTrue(app.buttons["tab.photos"].isSelected, "search closes to where it was opened")
-        // A finger that is drawn along the names takes the light with it.
+        // A finger that is drawn along the names takes the light with it, and brings no card.
         app.buttons["tab.photos"].press(forDuration: 0.05, thenDragTo: app.buttons["tab.sharing"], withVelocity: .slow, thenHoldForDuration: 0.1); calm()
         XCTAssertTrue(app.buttons["tab.sharing"].isSelected)
         shot("sharing-by-a-slide")
+    }
+    /** Opens the card, turns one of its filters, and closes it. */
+    func filter(_ id: String) {
+        app.buttons["date"].tap(); calm(1)
+        app.buttons[id].tap(); calm(0.8)
+        middle(0.9, 0.35).tap(); calm(1)
+    }
+
+    /** The first photo there is: clear of the buttons, at each size, and it opens. And the other way round. */
+    func test09_the_first_photo_and_sort_by() {
+        start()
+        calm(2)
+        func first(_ what: String) {
+            for _ in 0 ..< 12 { let was = tiles().map(\.minY).min() ?? 0; app.swipeDown(velocity: .fast); calm(0.6); if tiles().map(\.minY).min() ?? 0 == was { break } }
+            let below = max(app.buttons["date"].frame.maxY, app.buttons["account"].frame.maxY)
+            guard let t = tiles().min(by: { ($0.minY, $0.minX) < ($1.minY, $1.minX) }) else { return XCTFail("no photo") }
+            XCTAssertGreaterThanOrEqual(t.minY, below - 1, what)
+            shot("first-\(what)")
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: t.midX, dy: t.minY + 12)).tap()
+            wait(app.buttons["viewer.back"], 6, "the first photo opens, \(what)"); calm(0.8)
+            app.buttons["viewer.back"].tap(); calm(1)
+        }
+        first("three")
+        for (n, by) in [(1, "Larger"), (3, "Smaller"), (5, "Smaller")] {
+            app.buttons["view"].tap(); calm(0.4); app.buttons[by].tap(); calm(1.2)
+            if n != 3 { first("\(n)") }
+        }
+        app.buttons["view"].tap(); calm(0.4); app.buttons["Larger"].tap(); calm(1.2)
+        app.buttons["tab.photos"].tap(); calm(1.5)
+        let newest = app.buttons["date"].value as? String
+        app.buttons["date"].tap(); calm(1)
+        app.buttons["Top"].tap(); calm(1)
+        middle(0.9, 0.35).tap(); calm(1)
+        shot("newest-at-the-top")
+        XCTAssertEqual(app.buttons["date"].value as? String, newest, "it leads to the newest")
+        let top = tiles().map(\.minY).min() ?? 0
+        XCTAssertGreaterThanOrEqual(top, app.buttons["date"].frame.maxY - 1, "the newest is the first")
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        wait(photo, 30); calm(2)
+        XCTAssertGreaterThanOrEqual(tiles().map(\.minY).min() ?? 0, app.buttons["date"].frame.maxY - 1, "and it is so after the next start")
     }
 
     func test05_picking() {
@@ -292,11 +361,13 @@ final class Photos: Flow {
         shot("whole-day")
         middle(0.5, 0.35).press(forDuration: 0.6); calm()
         app.buttons["pick.share"].tap(); calm(1)
+        // The phone's own drawer, with nothing of ours before it.
+        wait(any("ActivityListView"), 10, "the phone's drawer"); calm(2)
         shot("share")
-        wait(app.buttons["share.apps"])
-        app.buttons["share.apps"].tap(); calm(3)
-        shot("apps")
-        if app.otherElements["ActivityListView"].exists { app.swipeDown(velocity: .fast); calm() }
+        XCTAssertFalse(app.staticTexts["Make a PixelRoll link"].exists, "only for what is backed up")
+        closeDrawer()
+        XCTAssertGreaterThan(Int(any("which").label.filter(\.isNumber)) ?? 0, 1, "what was picked stays picked: \(any("which").label)")
+        shot("still-picked")
         app.terminate()
 
         start()
@@ -402,16 +473,16 @@ final class Rest: Flow {
             wait(any("found"), 6, "photos, from \(from)")
             shot("from-\(from)")
             app.buttons["Empty the search"].tap(); calm(0.4)
-            app.buttons["reach.tabs"].tap(); calm(1)
+            app.buttons["find.close"].tap(); calm(1)
         }
         look("newest")
         wait(app.buttons["tab.photos"])
         app.swipeDown(velocity: .fast); calm(1.5)
-        wait(app.buttons["reach.years"])
+        calm(1.5)
         look("far-up")
-        wait(app.buttons["reach.years"], 6, "it closes to where it was opened")
+        wait(app.buttons["tab.photos"], 6, "it closes to where it was opened")
         for r in ["months", "years"] {
-            app.buttons["reach.\(r)"].tap(); calm(1.2)
+            app.buttons["date"].tap(); calm(1); app.buttons["reach.\(r)"].tap(); calm(1.2)
             look(r)
             wait(any("stretch"), 6, "the \(r) again")
         }

@@ -373,9 +373,8 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
     private func plan(_ columns: Int) -> WallPlan {
         var p = WallPlan(width: bounds.width, screen: bounds.height)
         p.sections = sections; p.newestLast = newestLast; p.bigFavourites = bigFavourites; p.dot = 1 / max(1, traitCollection.displayScale)
-        // A wall that is higher than the screen goes on under the buttons; one that is lower starts below them.
-        let rows = CGFloat((photos.count + columns - 1) / columns) * bounds.width / CGFloat(columns)
-        p.top = header != nil ? headerHeight + 4 : newestLast && !sections && rows > bounds.height ? 0 : room.top
+        // The first photo is clear of the buttons, so that it can be seen and pressed. Scrolled, the photos go on under them.
+        p.top = header != nil ? headerHeight + 4 : room.top
         // The smallest go on under the bar, to the very edge: seen from that far there is no last row to press.
         p.bottom = columns > 6 ? 0 : room.bottom + (saysHowMany ? 44 : 0)
         return p
@@ -483,7 +482,19 @@ final class WallView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate 
         makeRoom { set(all) }
     }
     func change(sections s: Bool? = nil, bigFavourites b: Bool? = nil, newestLast n: Bool? = nil) {
-        if let n, n != newestLast { newestLast = n; let all = Array(photos.reversed()); photos = []; set(n ? all : all.reversed()); fit(); toStart(); paint(again: true); seen(); return }
+        if let n, n != newestLast {
+            endPinch()
+            // To the newest, wherever that is now. In between lies the whole library, so nothing flies there.
+            UIView.transition(with: self, duration: bounds.width > 0 ? 0.2 : 0, options: [.transitionCrossDissolve, .allowUserInteraction]) { [self] in
+                newestLast = n
+                let all = Array(photos.reversed())
+                photos = []
+                set(n ? all : all.reversed())
+                fit(); toStart(); paint(again: true); seen()
+            }
+            onShow()
+            return
+        }
         guard (s ?? sections) != sections || (b ?? bigFavourites) != bigFavourites else { return }
         makeRoom { if let s { sections = s }; if let b { bigFavourites = b }; layouts = [:] }
     }

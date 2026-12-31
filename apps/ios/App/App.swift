@@ -40,6 +40,7 @@ final class Root: UIViewController {
     private let toast = Toast()
     private let shell = UIHostingController(rootView: Shell())
     private var curtain: UIView?
+    private var finger: SideFinger?
 
     override func loadView() {
         super.loadView()
@@ -48,6 +49,7 @@ final class Root: UIViewController {
         addChild(shell)
         view.addSubview(shell.view)
         shell.didMove(toParent: self)
+        finger = SideFinger(on: shell.view)
         for v in [viewer, toast] as [UIView] { view.addSubview(v) }
         viewer.act = { [weak self] a, p, v in self?.act(a, p, v) }
         // What is under the photo is not there for VoiceOver.
@@ -112,8 +114,8 @@ final class Root: UIViewController {
     func act(_ a: Viewer.Act, _ p: Photo, _ from: UIView) {
         let m = Model.shared
         switch a {
-        case .share: sheet(SharePage(photos: [p]) {})
-        case .add: sheet(AddPage(photos: [p]) {})
+        case .share: Share.open([p], from: from)
+        case .add: sheet(AddPage(photos: [p], after: {}))
         case .delete: Task { _ = await m.delete([p]) }
         case .archive: m.move([p], to: .archive)
         case .lock: m.move([p], to: .locked)
