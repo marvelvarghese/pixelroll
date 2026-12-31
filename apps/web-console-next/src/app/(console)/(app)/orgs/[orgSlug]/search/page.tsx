@@ -21,6 +21,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
 
 export default function Page() {
@@ -54,6 +55,7 @@ function SearchPage({ orgId, slug }: { orgId: string; slug: string }) {
       <PageHeader title="Search" />
       <form
         role="search"
+        aria-label="Search and filters"
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
@@ -61,17 +63,17 @@ function SearchPage({ orgId, slug }: { orgId: string; slug: string }) {
         }}
       >
         <div className="flex gap-2">
-          <div className="relative flex-1">
+          {/* On a phone the field is in the bar at the bottom. */}
+          <div className="relative hidden flex-1 md:block">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input aria-label="Search your photos" type="search" className="pl-9" value={f.q} maxLength={200} onChange={(e) => set("q", e.target.value)} />
           </div>
           <Button type="button" variant="outline" className="h-11 sm:h-9" aria-expanded={open} aria-controls="search-filters" onClick={() => setOpen(!open)}>
             <SlidersHorizontal aria-hidden />
-            <span className="sr-only sm:not-sr-only">Filters</span>
+            <span>Filters</span>
             {on > 0 && `(${on})`}
-            {on > 0 && <span className="sr-only sm:hidden"> on</span>}
           </Button>
-          <Button type="submit" className="h-11 px-3 sm:h-9 sm:px-4">
+          <Button type="submit" className={cn("h-11 px-3 sm:h-9 sm:px-4", !open && "max-md:hidden")}>
             Search
           </Button>
         </div>

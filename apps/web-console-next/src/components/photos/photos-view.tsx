@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
-import { CheckSquare } from "lucide-react";
+import { CheckSquare, SlidersHorizontal, ZoomIn, ZoomOut } from "lucide-react";
 import type { PhotoAsset } from "@saas/contracts/photos";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { wrap } from "@/lib/api";
 import { qk, useApiQuery } from "@/lib/query";
@@ -12,11 +13,13 @@ import { useSession } from "@/lib/session";
 import { LoadError } from "./page-parts";
 import { PhotoGrid, useSelection, useSource, type GridHandle } from "./photo-grid";
 import type { PhotoAct, PhotoView, Who } from "./photo-rules";
-import type { PhotoSource } from "./photo-source";
+import { SIZES } from "./grid-layout";
+import { JoinedSource, type PhotoSource } from "./photo-source";
 import { PhotoViewer } from "./photo-viewer";
 import { SelectionBar } from "./selection-bar";
 import { plural } from "./storage";
 import { useTenant } from "./storage-data";
+import { setWall, useWall } from "./wall";
 import { usePhotoActions, type PhotoActions } from "./use-photo-actions";
 
 /** Who is looking, and which libraries they are in. */
@@ -67,7 +70,7 @@ export function useOpenPhoto() {
  * A list of photos with everything around it: choosing, what can be done with
  * those chosen, and one photo large. The page says what the list is of.
  */
-export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, onSection, gridRef, act, ready = true, side, mayTakeOut = false, mayCover = false }: {
+export function PhotosView({ orgId, slug, source: months, view, label, empty, toolbar, onSection, gridRef, act, ready = true, side, mayTakeOut = false, mayCover = false }: {
   orgId: string;
   slug: string;
   source: PhotoSource;
@@ -87,14 +90,19 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
   mayTakeOut?: boolean;
   mayCover?: boolean;
 }) {
-  useSource(source);
+  useSource(months);
+  // One wall, or each month under its name.
+  const { names } = useWall();
+  const byMonth = months.sections().some((s) => s.label !== null);
+  const source = React.useMemo(() => (byMonth && !names ? new JoinedSource(months) : months), [byMonth, names, months]);
+  const [size, setSize] = React.useState<number | null>(null);
   const who = useWho(orgId);
   const selection = useSelection();
   const own = React.useRef<GridHandle>(null);
   const grid = gridRef ?? own;
   const photo = useOpenPhoto();
   const clear = selection.clear;
-  React.useEffect(() => clear(), [source, clear]);
+  React.useEffect(() => clear(), [months, clear]);
 
   // Put away while it is open: on to the next one, or back to the list if it was the last.
   const next = React.useRef<string | null>(null);
@@ -125,6 +133,14 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
   const sections = source.sections();
   const status = source.status();
   const total = sections.reduce((n, s) => n + s.count, 0);
+  // While one goes from photo to photo the list goes along, so that the photo's square is there to go back into.
+  const over = React.useRef(photo.id);
+  React.useEffect(() => {
+    const was = over.current;
+    over.current = photo.id;
+    const place = was && photo.id && was !== photo.id ? source.find(photo.id) : null;
+    if (place) grid.current?.show(place, false);
+  }, [photo.id, source, grid]);
   // However it was closed, by the button or by Back, the focus goes to the photo that was open.
   const last = React.useRef(photo.id);
   React.useEffect(() => {
@@ -135,7 +151,7 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
   }, [photo.id, source, grid]);
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" {...(selection.on ? { "data-choosing": true } : {})}>
       {status === "error" ? (
         <LoadError what={label.toLowerCase()} error={asProblem(source.error())} onRetry={() => source.retry()} />
       ) : status === "loading" || !ready ? (
@@ -146,10 +162,12 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
         <>
           <div className="sticky top-14 z-20 -mx-4 flex min-h-[3.25rem] items-center gap-2 border-b bg-background px-4 py-1.5 md:top-0 md:-ml-3 md:-mr-8 md:pl-3 md:pr-8">
             {toolbar}
-            <p className="ml-auto whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+            <div className="ml-auto" />
+            <p className="whitespace-nowrap text-xs tabular-nums text-muted-foreground max-sm:sr-only">
               {plural(total, "photo")}
               {source.more() && " so far"}
             </p>
+            <LookMenu size={size} onResize={(by) => grid.current?.resize(by)} {...(byMonth ? { names } : {})} />
             <Button variant={selection.on ? "secondary" : "outline"} size="sm" className="h-9 shrink-0" aria-pressed={selection.on} onClick={() => (selection.on ? clear() : selection.set(() => new Map(), true))}>
               <CheckSquare aria-hidden />
               <span className="max-[379px]:sr-only">Choose</span>
@@ -157,7 +175,12 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
           </div>
           {source.error() != null && <LoadError stale what={label.toLowerCase()} error={asProblem(source.error())} onRetry={() => void source.reload()} />}
           <SelectionBar selection={selection} view={view} actions={actions} />
-          <PhotoGrid ref={grid} orgId={orgId} source={source} label={label} selection={selection} onOpen={(a) => photo.open(a.id)} {...(onSection ? { onSection } : {})} />
+          {source instanceof JoinedSource && !source.more() && source.broken(0) && (
+            <Button variant="outline" size="sm" className="h-9" onClick={() => source.retry()}>
+              Could not load. Try again
+            </Button>
+          )}
+          <PhotoGrid ref={grid} orgId={orgId} source={source} label={label} selection={selection} onSize={(_, now) => setSize(now)} onOpen={(a) => photo.open(a.id)} {...(onSection ? { onSection } : {})} />
           {source.more() && (
             <div className="flex justify-center py-6">
               {source.broken(0) ? (
@@ -176,6 +199,52 @@ export function PhotosView({ orgId, slug, source, view, label, empty, toolbar, o
       {photo.id && <PhotoViewer orgId={orgId} slug={slug} source={source} view={view} assetId={photo.id} onGo={photo.go} onClose={photo.close} actions={actions} {...(side ? { side } : {})} />}
       {base.dialogs}
     </div>
+  );
+}
+
+/** How the photos are laid out: larger, smaller, and with the names of months or without. */
+function LookMenu({ size, onResize, names }: { size: number | null; onResize: (by: 1 | -1) => void; names?: boolean }) {
+  // The menu stays while photos are made larger step by step.
+  const keep = (by: 1 | -1) => (e: Event) => {
+    e.preventDefault();
+    onResize(by);
+  };
+  return (
+    <>
+      <div className="hidden shrink-0 lg:flex">
+        <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="Smaller photos" disabled={size === null || size >= SIZES - 1} onClick={() => onResize(1)}>
+          <ZoomOut aria-hidden />
+        </Button>
+        <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="Larger photos" disabled={size === null || size <= 0} onClick={() => onResize(-1)}>
+          <ZoomIn aria-hidden />
+        </Button>
+      </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="View">
+            <SlidersHorizontal aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-48">
+          <DropdownMenuItem disabled={size === null || size <= 0} onSelect={keep(-1)}>
+            <ZoomIn className="h-4 w-4" aria-hidden />
+            Larger photos
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={size === null || size >= SIZES - 1} onSelect={keep(1)}>
+            <ZoomOut className="h-4 w-4" aria-hidden />
+            Smaller photos
+          </DropdownMenuItem>
+          {names !== undefined && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem checked={names} onCheckedChange={(on) => setWall({ names: on === true })}>
+                Names of months
+              </DropdownMenuCheckboxItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   );
 }
 

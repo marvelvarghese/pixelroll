@@ -165,6 +165,7 @@ The owner wants what was designed for the phone apps on the website too (2026-12
 | On the phones | On the website |
 |---|---|
 | The wall from one across to fifteen, by pinching | The same sizes: two fingers, Ctrl and the wheel, `+` and `-`, and a button |
+| One wall without the names of months at first; a switch brings them back | The same. Where photos are large there is one pixel between them, and none where they are small |
 | The card from the left, by a drag or the date | The date opens it; a drag from the left does too on a touch screen, starting clear of the browser's own Back |
 | Newest at the bottom on iPhone, at the top on Android, at first | At the top at first, as it was; Sort by turns it round |
 | A photo grows out of its square and is pulled down to close | The same, in the page; Back and Escape too |

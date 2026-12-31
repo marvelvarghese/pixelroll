@@ -22,6 +22,8 @@ const SUITES = {
   storage: { PHOTOS: "6" },
   libraries: { LOCKS: "b2", PHOTOS: "6" },
   photos: { PHOTOS: "40" },
+  wall: { PHOTOS: "60" },
+  viewer: { PHOTOS: "40" },
   sharing: { PHOTOS: "20", SOLO_MODE: "false" },
   people: { PHOTOS: "6" },
   uploads: { PHOTOS: "6" },

@@ -3,11 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Images } from "lucide-react";
+import { Heart, Images, Video } from "lucide-react";
 import type { PhotoAsset } from "@saas/contracts/photos";
 import { useAlbumActs } from "@/components/photos/album-acts";
 import { MemoriesStrip, useMemories } from "@/components/photos/memories-strip";
-import { MonthPicker, useMonths } from "@/components/photos/month-picker";
+import { LookButton, useLookCard } from "@/components/photos/look-card";
+import { lookAddress, lookOf, noneWords, ONLY, onlyWords, type Look } from "@/components/photos/looks";
+import { useMonths } from "@/components/photos/month-picker";
 import { usePeople } from "@/components/photos/people";
 import { useSource } from "@/components/photos/photo-grid";
 import { MonthSource } from "@/components/photos/photo-source";
@@ -19,7 +21,10 @@ import { UnfinishedUploads } from "@/components/photos/unfinished-uploads";
 import { LookingAt } from "@/components/photos/vault";
 import { UnlockNotice } from "@/components/photos/unlock";
 import { useUpload } from "@/components/photos/uploads";
+import { TimesView } from "@/components/photos/times-view";
+import { useBegin } from "@/components/photos/use-begin";
 import { useFreshPhotos } from "@/components/photos/use-fresh-photos";
+import { useWall } from "@/components/photos/wall";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -28,6 +33,9 @@ import { useSession } from "@/lib/session";
 export default function Page() {
   return <PhotosPage>{(org, slug) => <Timeline orgId={org.id} slug={slug} manage={canManage(org.role)} />}</PhotosPage>;
 }
+
+/** A year leads to its months, and a month to its photos. */
+const closer = (id: string): Partial<Look> => (id.length === 4 ? { reach: "months", at: id } : { reach: "all", at: id });
 
 function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage: boolean }) {
   const { client } = useSession();
@@ -41,15 +49,40 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
   const partnerId = params.get("partner");
   const everything = !libraryId && !partnerId;
 
-  const source = React.useMemo(() => {
-    const filter = { collapseStacks: true, ...(libraryId ? { libraryId } : partnerId ? { ownerId: partnerId } : { partners: true }) };
-    return new MonthSource({ buckets: () => client.photos.timeline(orgId, filter), page: (bucket, cursor) => client.photos.timelineBucket(orgId, bucket, filter, cursor), keep: (a) => a.visibility === "timeline" && !a.trashedAt });
-  }, [client, orgId, libraryId, partnerId]);
-  useSource(source);
-  const waiting = source.sections().slice(0, 2).some((s, section) => Array.from({ length: Math.min(s.count, 60) }, (_, index) => source.at({ section, index })).some((a) => a?.thumbnail === "pending"));
-  useFreshPhotos(orgId, source, (a: PhotoAsset) => a.visibility === "timeline" && !a.trashedAt && (!libraryId || a.libraryId === libraryId) && (!partnerId || a.ownerId === partnerId), waiting);
+  const look = lookOf(params);
+  const { reach, at } = look;
+  // Which are a partner's favourites is their own business.
+  const offered = ONLY.map((o) => o.id).filter((o) => o !== "favourites" || !partnerId);
+  const favourites = look.only.includes("favourites") && !partnerId;
+  const videos = look.only.includes("videos");
+  const only = look.only.filter((o) => offered.includes(o));
+  const filtered = only.length > 0;
+  const { newestLast } = useWall();
 
-  const memories = useMemories(orgId, everything);
+  const filter = React.useMemo(
+    () => ({ collapseStacks: true, ...(favourites ? { favourite: true } : {}), ...(videos ? { kind: "video" as const } : {}), ...(libraryId ? { libraryId } : partnerId ? { ownerId: partnerId } : { partners: true }) }),
+    [libraryId, partnerId, favourites, videos],
+  );
+  const belongs = React.useCallback((a: PhotoAsset) => a.visibility === "timeline" && !a.trashedAt && (!favourites || a.favourite) && (!videos || a.kind === "video"), [favourites, videos]);
+  const source = React.useMemo(
+    () =>
+      new MonthSource({
+        buckets: () => client.photos.timeline(orgId, filter),
+        page: (bucket, cursor) => client.photos.timelineBucket(orgId, bucket, { ...filter, ...(newestLast ? { order: "asc" as const } : {}) }, cursor),
+        keep: belongs,
+        oldestFirst: newestLast,
+      }),
+    [client, orgId, filter, newestLast, belongs],
+  );
+  useSource(source);
+  const covers = usePhotosQuery(orgId, ["library", "months", filter], () => client.photos.timeline(orgId, { ...filter, covers: true }), { enabled: reach !== "all" });
+  const newest = newestLast ? source.sections().length - 2 : 0;
+  const waiting = source.sections().some((s, section) => section >= newest && section < newest + 2 && Array.from({ length: Math.min(s.count, 60) }, (_, i) => source.at({ section, index: newestLast ? s.count - 1 - i : i })).some((a) => a?.thumbnail === "pending"));
+  useFreshPhotos(orgId, source, (a: PhotoAsset) => belongs(a) && (!libraryId || a.libraryId === libraryId) && (!partnerId || a.ownerId === partnerId), waiting);
+
+  // What was taken on this day is for the whole of one's photos, and stands above them.
+  const above = everything && !filtered && reach === "all";
+  const memories = useMemories(orgId, above);
   const months = useMonths(source);
   const albums = useAlbumActs(orgId, slug);
   const libraries = tenant.data?.libraries ?? [];
@@ -65,7 +98,20 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
     const [kind, id] = v.split(":");
     router.replace(kind === "all" ? `/orgs/${slug}/photos` : `/orgs/${slug}/photos?${kind}=${encodeURIComponent(id!)}`);
   };
-  const filter = (libraries.length > 1 || sharing.length > 0 || !everything) && (
+  const go = (change: Partial<Look>, how: "push" | "replace" = "push") => {
+    const to = lookAddress(window.location.href, change);
+    if (how === "push") window.history.pushState(null, "", to);
+    else window.history.replaceState(null, "", to);
+  };
+  const card = useLookCard({ reach, only, offered, onReach: (r) => go({ reach: r, at: r === "all" ? null : (here?.id.slice(0, r === "years" ? 4 : 7) ?? at) }, "replace"), onOnly: (o) => go({ only: o, at }, "replace") });
+  const here = reach === "all" ? source.sections()[months.at] : undefined;
+  const words = onlyWords(only);
+  const toolbar = <LookButton title={reach === "years" ? "Years" : reach === "months" ? "Months" : (here?.label ?? "Photos")} only={words} onOpen={card.open} />;
+  const photoOpen = params.get("photo") !== null;
+  useBegin({ source, grid: months.grid, shown: reach === "all" && (!above || !memories.loading), over: photoOpen, at, newestLast });
+  const none = <EmptyState icon={videos && !favourites ? Video : Heart} title={noneWords(only)} primaryAction={{ label: "Show all photos", onClick: () => go({ only: [] }, "replace") }} />;
+
+  const whoseSelect = (libraries.length > 1 || sharing.length > 0 || !everything) && (
     <Select value={whose} onValueChange={choose}>
       <SelectTrigger aria-label="Whose photos" className="w-auto min-w-40 max-w-64">
         <SelectValue />
@@ -92,7 +138,7 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
         slug={slug}
         title="Photos"
       >
-        {filter}
+        {whoseSelect}
         {!noStorage && !onlySee && (
           <Button asChild variant="outline">
             <Link href={`/orgs/${slug}/import`}>Import</Link>
@@ -102,21 +148,48 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
       </PhotosHead>
       {!partnerId && <UnfinishedUploads orgId={orgId} />}
       {!partnerId && libraries.filter((l) => !libraryId || l.id === libraryId).map((l) => <UnlockNotice key={l.id} orgId={orgId} libraryId={l.id} />)}
-      {everything && memories.data && source.status() === "ready" && source.sections().length > 0 && <MemoriesStrip orgId={orgId} memories={memories.data} onOpen={(m) => router.push(`/orgs/${slug}/photos/memories/${m.day}`)} />}
+      {above && memories.data && source.status() === "ready" && source.sections().length > 0 && <MemoriesStrip orgId={orgId} memories={memories.data} onOpen={(m) => router.push(`/orgs/${slug}/photos/memories/${m.day}`)} />}
       <LookingAt.Provider value={libraryId}>
+      <div ref={card.behind}>
+      {reach !== "all" ? (
+        <TimesView
+          orgId={orgId}
+          reach={reach}
+          at={at}
+          months={covers.data}
+          loading={covers.loading}
+          error={covers.error}
+          onRetry={covers.reload}
+          newestLast={newestLast}
+          hrefOf={(id) => lookAddress(typeof window === "undefined" ? "https://pixelroll.app" : window.location.href, closer(id))}
+          onCloser={(id) => go(closer(id))}
+          toolbar={toolbar}
+          empty={
+            <div className="space-y-2">
+              {toolbar}
+              {filtered ? none : <EmptyState icon={Images} title="No photos yet" />}
+            </div>
+          }
+        />
+      ) : (
       <PhotosView
         orgId={orgId}
         slug={slug}
         source={source}
         view={partnerId ? "partner" : "all"}
         label="Photos"
-        ready={!everything || !memories.loading}
-        toolbar={<MonthPicker source={source} months={months} />}
+        ready={!above || !memories.loading}
+        toolbar={toolbar}
         gridRef={months.grid}
         onSection={months.setAt}
         act={albums.act}
         empty={
-          partnerId || onlySee ? (
+          filtered ? (
+            <div className="space-y-2">
+              {toolbar}
+              {none}
+            </div>
+          ) : partnerId || onlySee ? (
             <EmptyState icon={Images} title="No photos here yet" />
           ) : noStorage ? (
             manage ? (
@@ -129,7 +202,10 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
           )
         }
       />
+      )}
+      </div>
       </LookingAt.Provider>
+      {card.element}
       {albums.dialogs}
     </div>
   );

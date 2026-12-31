@@ -953,6 +953,8 @@ export interface TimelineBucket {
   /** YYYY-MM */
   bucket: string;
   count: number;
+  /** With `covers=true`: the photo that stands for the month, a favourite if there is one; null while none has a picture. */
+  coverAssetId?: string | null;
 }
 
 export type PhotosErrorCode =

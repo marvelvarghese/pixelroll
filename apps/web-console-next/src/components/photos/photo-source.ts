@@ -23,11 +23,11 @@ export interface PhotoSource {
   /** Those read so far. */
   all(): readonly PhotoAsset[];
   /** What is on the screen, each time that changes. Only this is read. */
-  look(seen: { section: number; to: number }[]): void;
-  /** Reads a section at least that far. */
-  ensure(section: number, to: number): Promise<void>;
-  /** A section that could not be read. */
-  broken(section: number): boolean;
+  look(seen: { section: number; to: number; from?: number }[]): void;
+  /** Reads a section at least that far. `from`: what is before it is not needed. */
+  ensure(section: number, to: number, from?: number): Promise<void>;
+  /** A section that could not be read, or the part of it that holds this photo. */
+  broken(section: number, index?: number): boolean;
   retry(): void;
   /** Where a photo is, among those read. */
   find(assetId: string): GridPlace | null;
@@ -70,11 +70,11 @@ interface Month {
  * A month as it is shown while it is read again: what was read since the
  * reload, and after it the older ones from before that it has not come to yet.
  */
-function asShown(m: Month): PhotoAsset[] {
+function asShown(m: Month, oldestFirst: boolean): PhotoAsset[] {
   if (!m.fresh?.length) return m.assets.length > m.count ? m.assets.slice(0, m.count) : m.assets;
   const have = new Set(m.fresh.map((a) => a.id));
   const end = m.fresh.at(-1)!.takenAt;
-  return [...m.fresh, ...m.assets.filter((a) => a.takenAt <= end && !have.has(a.id))].slice(0, m.count);
+  return [...m.fresh, ...m.assets.filter((a) => (oldestFirst ? a.takenAt >= end : a.takenAt <= end) && !have.has(a.id))].slice(0, m.count);
 }
 
 /** A timeline: how many photos each month has first, and a month's photos when they are looked at. */
@@ -87,7 +87,7 @@ export class MonthSource extends Base implements PhotoSource {
   private shown: PhotoAsset[][] = [];
   private run = 0;
 
-  constructor(private readonly o: { buckets: () => Promise<TimelineBucket[]>; page: (bucket: string, cursor?: string) => Promise<Page>; keep?: (a: PhotoAsset) => boolean }) {
+  constructor(private readonly o: { buckets: () => Promise<TimelineBucket[]>; page: (bucket: string, cursor?: string) => Promise<Page>; keep?: (a: PhotoAsset) => boolean; /** The months turned round; `page` has to give the oldest first too. */ oldestFirst?: boolean }) {
     super();
     void this.reload();
   }
@@ -101,7 +101,7 @@ export class MonthSource extends Base implements PhotoSource {
   broken = (section: number) => this.months[section]?.failed ?? false;
 
   protected override changed(): void {
-    this.shown = this.months.map(asShown);
+    this.shown = this.months.map((m) => asShown(m, this.o.oldestFirst ?? false));
     this.labels = this.months.map((m) => ({ id: m.bucket, label: bucketLabel(m.bucket), count: m.count }));
     super.changed();
   }
@@ -111,6 +111,7 @@ export class MonthSource extends Base implements PhotoSource {
     try {
       const buckets = await this.o.buckets();
       if (run !== this.run) return;
+      if (this.o.oldestFirst) buckets.reverse();
       const old = new Map(this.months.map((m) => [m.bucket, m]));
       this.months = buckets.map((b) => {
         const was = old.get(b.bucket);
@@ -377,4 +378,70 @@ export class ListSource extends Base implements PhotoSource {
     }
     this.changed();
   }
+}
+
+/**
+ * The months of another source as one wall, as on the phones: each photo
+ * follows the one before, and no line ends early because a month does.
+ */
+export class JoinedSource implements PhotoSource {
+  private seen: { of: number; starts: number[]; sections: GridSection[] } = { of: -1, starts: [], sections: [] };
+
+  constructor(readonly months: PhotoSource) {}
+
+  private now() {
+    if (this.seen.of !== this.months.version()) {
+      const starts: number[] = [];
+      let count = 0;
+      for (const s of this.months.sections()) {
+        starts.push(count);
+        count += s.count;
+      }
+      this.seen = { of: this.months.version(), starts, sections: count ? [{ id: "all", label: null, count }] : [] };
+    }
+    return this.seen;
+  }
+  /** Which month a photo is in, and which of it. */
+  within(index: number): GridPlace {
+    const { starts } = this.now();
+    let [low, high] = [0, starts.length - 1];
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (starts[mid]! <= index) low = mid;
+      else high = mid - 1;
+    }
+    return { section: low, index: index - (starts[low] ?? 0) };
+  }
+  /** Where a month's first photo is. */
+  startOf = (month: number): number => this.now().starts[month] ?? 0;
+  private joined = (p: GridPlace | null): GridPlace | null => p && { section: 0, index: this.startOf(p.section) + p.index };
+  /** The parts of months between two photos. */
+  private parts(from: number, to: number): { section: number; from: number; to: number }[] {
+    const { starts } = this.now();
+    const sections = this.months.sections();
+    const out = [];
+    for (let s = this.within(from).section; s < sections.length && starts[s]! < to; s++) {
+      const part = { section: s, from: Math.max(0, from - starts[s]!), to: Math.min(sections[s]!.count, to - starts[s]!) };
+      if (part.to > part.from) out.push(part);
+    }
+    return out;
+  }
+
+  subscribe = (fn: () => void) => this.months.subscribe(fn);
+  version = () => this.months.version();
+  status = () => this.months.status();
+  error = () => this.months.error();
+  more = () => this.months.more();
+  sections = () => this.now().sections;
+  at = (p: GridPlace) => (p.section === 0 && p.index >= 0 ? this.months.at(this.within(p.index)) : undefined);
+  all = () => this.months.all();
+  look = (seen: { section: number; to: number; from?: number }[]) => this.months.look(seen.flatMap((s) => this.parts(s.from ?? 0, s.to)));
+  ensure = async (_section: number, to: number, from = 0) => void (await Promise.all(this.parts(from, to).map((p) => this.months.ensure(p.section, p.to, p.from))));
+  broken = (_section: number, index?: number) => (index === undefined ? this.months.sections().some((_, i) => this.months.broken(i)) : this.months.broken(this.within(index).section));
+  retry = () => this.months.retry();
+  find = (assetId: string) => this.joined(this.months.find(assetId));
+  locate = async (asset: PhotoAsset) => this.joined(await this.months.locate(asset));
+  patch = (changed: PhotoAsset[]) => this.months.patch(changed);
+  remove = (ids: string[]) => this.months.remove(ids);
+  reload = () => this.months.reload();
 }

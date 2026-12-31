@@ -55,6 +55,8 @@ describe("a person's library", () => {
       [l.ackChanges("org_1", "cli", "9"), `POST ${P}/changes:ack {"device":"cli","cursor":"9"}`],
       [pr.sharedLinks.archives("KEY"), "GET /v1/public/photos/shares/KEY/archives"],
       [pr.photos.timeline("org_1", { tag: "Trips", collapseStacks: true }), `GET ${P}/timeline/buckets?tag=Trips&stacks=collapse`],
+      [pr.photos.timeline("org_1", { kind: "video", covers: true }), `GET ${P}/timeline/buckets?kind=video&covers=true`],
+      [pr.photos.timelineBucket("org_1", "2023-05", { kind: "image", order: "asc" }), `GET ${P}/timeline/buckets/2023-05?kind=image&order=asc`],
       [pr.photos.upload("org_1", "lib_1", new Blob(["x"]), { folder: "Été/2023" }), `POST ${P}/libraries/lib_1/assets`],
     ];
     await Promise.all(cases.map(([p]) => p));
