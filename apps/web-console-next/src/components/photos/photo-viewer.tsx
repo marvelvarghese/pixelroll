@@ -311,13 +311,14 @@ function Fit({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
 /** Once one looks closer: the file itself over it, where the browser can show it. */
 function Original({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
   const read = useReadFile(orgId);
-  const mime = useSealed(asset)?.mime ?? asset.mime;
+  const mime = useSealed(asset)?.mime ?? asset.edit?.mime ?? asset.mime;
+  const [bytes, version] = [asset.edit?.sizeBytes ?? asset.sizeBytes, asset.edit && pictureOf(asset)];
   const [url, setUrl] = React.useState<string | null>(null);
   React.useEffect(() => {
-    if (!BROWSER_SHOWS.test(mime) || asset.sizeBytes > 40_000_000) return;
+    if (!BROWSER_SHOWS.test(mime) || bytes > 40_000_000) return;
     const abort = new AbortController();
     let made: string | null = null;
-    read(asset, "original", { signal: abort.signal, type: mime }).then(
+    read(asset, version ? "full" : "original", { signal: abort.signal, type: mime, ...(version ? { version } : {}) }).then(
       (b) => {
         if (!abort.signal.aborted) setUrl((made = URL.createObjectURL(b)));
       },
@@ -327,7 +328,7 @@ function Original({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
       abort.abort();
       if (made) URL.revokeObjectURL(made);
     };
-  }, [read, asset.id, mime, asset.sizeBytes]);
+  }, [read, asset.id, mime, bytes, version]);
   return url && <img src={url} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain" />;
 }
 

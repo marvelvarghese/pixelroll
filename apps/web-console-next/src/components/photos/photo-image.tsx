@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { ImageOff, Lock } from "lucide-react";
+import type { PhotoAsset } from "@saas/contracts/photos";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
 import { asPicture, LockedError, openFile } from "./encryption";
@@ -13,8 +14,8 @@ let whose: string | null = null;
 /** Where pictures come from, when not from the signed-in person's own API: a shared link. */
 export const PicturesFrom = React.createContext<{ /** Tells its pictures from others'. */ scope: string; load: (assetId: string, part: "thumbnail" | "preview", signal: AbortSignal) => Promise<Blob> } | null>(null);
 
-/** For `version`: another file in a photo's place has another size. */
-export const pictureOf = (a: { sizeBytes: number }): string => String(a.sizeBytes);
+/** For `version`: another file in a photo's place has another size, and an edit has a number and a day of its own. */
+export const pictureOf = (a: Pick<PhotoAsset, "sizeBytes" | "edit">): string => (a.edit ? `${a.sizeBytes}-${a.edit.revision}-${Date.parse(a.edit.updatedAt)}` : String(a.sizeBytes));
 
 /** A photo's thumbnail or preview, from memory when it was seen before. */
 export function PhotoImage({ orgId, assetId, part = "thumbnail", alt, className, version = "", fit = "cover", fileId, onMissing }: { orgId: string; assetId: string; part?: "thumbnail" | "preview"; alt: string; className?: string; /** Changes when there is another picture, as once it has been made. */ version?: string; /** Of a photo that is encrypted: its files say it, and another's are refused. */ fileId?: string | undefined; fit?: "cover" | "contain"; onMissing?: () => void }) {

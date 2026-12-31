@@ -23,9 +23,9 @@ export const canTake = (files: File[], n: Sharer | undefined = typeof navigator 
 export const hasDrawer = (n?: Sharer): boolean => canTake([new File([new Uint8Array(1)], "photo.jpg", { type: "image/jpeg" })], ...(n ? [n] : []));
 
 /** Why these are too much for the drawer, in words; null: they are not. */
-export function tooMuch(photos: Pick<PhotoAsset, "sizeBytes">[]): string | null {
+export function tooMuch(photos: Pick<PhotoAsset, "sizeBytes" | "edit">[]): string | null {
   if (photos.length > MOST_FILES) return `This browser can hand over ${MOST_FILES} photos at a time, and these are ${photos.length}.`;
-  const bytes = photos.reduce((n, a) => n + a.sizeBytes, 0);
+  const bytes = photos.reduce((n, a) => n + (a.edit?.sizeBytes ?? a.sizeBytes), 0);
   return bytes > MOST_BYTES ? `This browser can hand over ${formatBytes(MOST_BYTES)} at a time, and ${photos.length === 1 ? "this is" : "these are"} ${formatBytes(bytes)}.` : null;
 }
 

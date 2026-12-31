@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useSession } from "@/lib/session";
 import { LockedError, openFile, safeType } from "./encryption";
-import { canTake, fileOf, readyText, tooMuch, type Got } from "./send";
+import { pictureOf } from "./photo-image";
+import { canTake, fileOf, named, readyText, tooMuch, type Got } from "./send";
 import { plural } from "./storage";
 import { useVault } from "./vault";
 
@@ -60,9 +61,9 @@ export function SendDialog({ orgId, photos, onClose, onSent, onLink, onDownload 
             : {};
           const one = await fileOf(
             async (part) => {
-              const file = await client.photos.file(orgId, a.id, part, { signal: abort.signal });
+              const file = await client.photos.file(orgId, a.id, a.edit && part === "original" ? "full" : part, { signal: abort.signal, version: pictureOf(a) });
               const type = safeType(part === "original" ? (said.mime ?? file.type) : file.type);
-              return { blob: a.encrypted ? await openFile(file, part, byId, a.encrypted.fileId, type) : new Blob([file], { type }), name: said.name ?? a.originalName ?? "photo.jpg" };
+              return { blob: a.encrypted ? await openFile(file, part, byId, a.encrypted.fileId, type) : new Blob([file], { type }), name: said.name ?? (a.edit && part === "original" ? named(a.originalName ?? "photo.jpg", type) : a.originalName) ?? "photo.jpg" };
             },
             a.kind !== "video",
             canTake,
@@ -91,7 +92,7 @@ export function SendDialog({ orgId, photos, onClose, onSent, onLink, onDownload 
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Share {plural(photos.length, "photo")}</DialogTitle>
-          <DialogDescription role="status">{word ?? `${photos.length === 1 ? "It goes" : "They go"} as ${photos.length === 1 ? "it is" : "they are"}, with the date and place in the file.`}</DialogDescription>
+          <DialogDescription role="status">{word ?? `${photos.length === 1 ? "It goes" : "They go"} as ${photos.length === 1 ? "it is" : "they are"}${photos.some((a) => a.edit) ? "" : ", with the date and place in the file"}.`}</DialogDescription>
         </DialogHeader>
         <DialogFooter className="flex-wrap gap-2">
           {onLink && (
