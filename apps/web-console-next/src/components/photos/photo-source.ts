@@ -70,11 +70,11 @@ interface Month {
  * A month as it is shown while it is read again: what was read since the
  * reload, and after it the older ones from before that it has not come to yet.
  */
-function asShown(m: Month): PhotoAsset[] {
+function asShown(m: Month, oldestFirst: boolean): PhotoAsset[] {
   if (!m.fresh?.length) return m.assets.length > m.count ? m.assets.slice(0, m.count) : m.assets;
   const have = new Set(m.fresh.map((a) => a.id));
   const end = m.fresh.at(-1)!.takenAt;
-  return [...m.fresh, ...m.assets.filter((a) => a.takenAt <= end && !have.has(a.id))].slice(0, m.count);
+  return [...m.fresh, ...m.assets.filter((a) => (oldestFirst ? a.takenAt >= end : a.takenAt <= end) && !have.has(a.id))].slice(0, m.count);
 }
 
 /** A timeline: how many photos each month has first, and a month's photos when they are looked at. */
@@ -87,7 +87,7 @@ export class MonthSource extends Base implements PhotoSource {
   private shown: PhotoAsset[][] = [];
   private run = 0;
 
-  constructor(private readonly o: { buckets: () => Promise<TimelineBucket[]>; page: (bucket: string, cursor?: string) => Promise<Page>; keep?: (a: PhotoAsset) => boolean }) {
+  constructor(private readonly o: { buckets: () => Promise<TimelineBucket[]>; page: (bucket: string, cursor?: string) => Promise<Page>; keep?: (a: PhotoAsset) => boolean; /** The months turned round; `page` has to give the oldest first too. */ oldestFirst?: boolean }) {
     super();
     void this.reload();
   }
@@ -101,7 +101,7 @@ export class MonthSource extends Base implements PhotoSource {
   broken = (section: number) => this.months[section]?.failed ?? false;
 
   protected override changed(): void {
-    this.shown = this.months.map(asShown);
+    this.shown = this.months.map((m) => asShown(m, this.o.oldestFirst ?? false));
     this.labels = this.months.map((m) => ({ id: m.bucket, label: bucketLabel(m.bucket), count: m.count }));
     super.changed();
   }
@@ -111,6 +111,7 @@ export class MonthSource extends Base implements PhotoSource {
     try {
       const buckets = await this.o.buckets();
       if (run !== this.run) return;
+      if (this.o.oldestFirst) buckets.reverse();
       const old = new Map(this.months.map((m) => [m.bucket, m]));
       this.months = buckets.map((b) => {
         const was = old.get(b.bucket);

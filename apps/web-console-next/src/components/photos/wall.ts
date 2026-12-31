@@ -4,17 +4,20 @@ import * as React from "react";
 import { firstSize, SIZES } from "./grid-layout";
 
 // How a person likes their photos laid out, kept in this browser: the size,
-// on a phone's width and on a wide one, and whether months have their names.
+// on a phone's width and on a wide one, whether months have their names, and
+// at which end the newest is.
 
 export interface Wall {
   narrow?: number;
   wide?: number;
   /** Each month under its name. Off at first, as in the apps: one wall. */
   names: boolean;
+  /** Sort by: the newest photo at the end, as on an iPhone. At the top at first. */
+  newestLast: boolean;
 }
 
 const KEY = "pixelroll.photos.wall";
-const FIRST: Wall = { names: false };
+const FIRST: Wall = { names: false, newestLast: false };
 
 /** What was kept, as far as it makes sense. */
 export function readWall(text: string | null): Wall {
@@ -28,7 +31,7 @@ export function readWall(text: string | null): Wall {
   const k = kept as Record<string, unknown>;
   const size = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < SIZES ? (v as number) : undefined);
   const [narrow, wide] = [size(k["narrow"]), size(k["wide"])];
-  return { names: k["names"] === true, ...(narrow === undefined ? {} : { narrow }), ...(wide === undefined ? {} : { wide }) };
+  return { names: k["names"] === true, newestLast: k["newestLast"] === true, ...(narrow === undefined ? {} : { narrow }), ...(wide === undefined ? {} : { wide }) };
 }
 
 let wall: Wall | null = null;

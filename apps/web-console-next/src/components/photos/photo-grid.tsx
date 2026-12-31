@@ -50,6 +50,8 @@ export interface GridHandle {
   show: (place: GridPlace, focus?: boolean) => void;
   /** To a month. */
   goTo: (month: number) => void;
+  /** To the last photo of all. */
+  toEnd: () => void;
   /** Photos larger (-1) or smaller (1), around what is on the screen. */
   resize: (by: 1 | -1) => void;
 }
@@ -221,6 +223,10 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
         gone.current = window.scrollY;
         told.current?.(month);
         setActive(place);
+      },
+      toEnd: () => {
+        const last = sections.length - 1;
+        if (last >= 0 && sections[last]!.count) show({ section: last, index: sections[last]!.count - 1 }, false);
       },
       resize: (by) => zoom.current.step(by),
     }),
@@ -478,7 +484,7 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
   }, []);
 
   return (
-    <div className="max-sm:-mx-4">
+    <div data-wall className="max-sm:-mx-4">
       <div
         ref={box}
         role="grid"
