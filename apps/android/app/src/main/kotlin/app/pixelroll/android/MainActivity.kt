@@ -89,6 +89,8 @@ class MainActivity : ComponentActivity(), AsksAndroid {
     override fun onStop() {
         super.onStop()
         takeBack()
+        // Whoever comes back shows again that the phone is theirs. Turned, it is the same page.
+        if (!isChangingConfigurations) App.of(this).unlocked.value = false
     }
 
     /** Out of Android's share drawer (ui/Links.kt). */
@@ -103,7 +105,7 @@ class MainActivity : ComponentActivity(), AsksAndroid {
             val org = app.prefs.org ?: return@launch
             Backup.plan(app)
             Backup.soon(app)
-            Changes.send(app)
+            Changes.all(app)
             try {
                 Sync.run(app.api, org, app.db)
                 app.prefs.copied = app.api.copied()

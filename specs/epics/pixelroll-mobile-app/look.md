@@ -468,10 +468,10 @@ One folder in Albums. Archive is already the place for photos that should only b
 
 **Android**
 
-- **Today, read in the code:** no Locked page; the server's `locked` is not used.
+- **Before PXN-24:** no Locked page; the server's `locked` was not used.
 - **What Android allows:** there is no way to mark a photo as hidden for other apps, and none to put it into another app's locked folder. An app can move it into its own files, and Android deletes those with the app.
 - **Change:** the page, the action in the bar's More and in the viewer, and `locked` in the local database next to `archive`.
-- **With the switch on:** when the copy in storage is checked, by the same rule and code as Free up space (`backup/Free.kt`), Android's own question takes the file off the phone. A small preview and a screen-size picture stay in the app's own files; full size and videos come from storage.
+- **With the switch on:** when the copy in storage is checked, by the same rule and code as Free up space (`backup/Free.kt`), Android's own question takes the file off the phone. A small preview and a screen-size picture are fetched into the app's picture store, which Android may empty; full size and videos come from storage.
 - **Not backed up:** it is locked in PixelRoll only and stays in the gallery. The folder says "Other photo apps still show 3 of these. Back them up to take them off the gallery."
 - **Taking it out of Locked:** back into the gallery with its date and place, after the file is there and checked.
 - **If PixelRoll is removed:** what was in the gallery still is; the rest is in the person's storage, and comes back after signing in again.

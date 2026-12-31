@@ -9,6 +9,7 @@ import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -51,6 +53,8 @@ import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.Sync
 import app.pixelroll.android.wall.Ends
 import app.pixelroll.android.wall.Group
+import app.pixelroll.android.wall.Mark
+import app.pixelroll.android.wall.Marks
 import app.pixelroll.engine.Connection
 import app.pixelroll.engine.Health
 import app.pixelroll.engine.Safety
@@ -119,8 +123,8 @@ fun BackupPage(app: App, back: () -> Unit, open: (String) -> Unit) {
         }
         if (on && c.out > 0) Line(pluralStringResource(R.plurals.out, c.out, number(c.out)), stringResource(R.string.out_more), Icons.Phone, onClick = { open("out") })
         sending?.let { s ->
-            Line(s.name, stringResource(R.string.progress, Formatter.formatShortFileSize(context, s.sent), Formatter.formatShortFileSize(context, s.size)),
-                lead = { AsyncImage(LocalThumb(s.localId, s.video), null, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) }, end = { },
+            Line(s.name ?: stringResource(R.string.a_locked_one), stringResource(R.string.progress, Formatter.formatShortFileSize(context, s.sent), Formatter.formatShortFileSize(context, s.size)),
+                lead = { if (s.name == null) Box(Modifier.size(52.dp), Alignment.Center) { Mark(Marks.Lock) } else AsyncImage(LocalThumb(s.localId, s.video), null, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) }, end = { },
                 under = { LinearProgressIndicator({ if (s.size == 0L) 0f else s.sent.toFloat() / s.size }, Modifier.fillMaxWidth().padding(top = 8.dp)) })
         }
         when (app.prefs.trouble) {

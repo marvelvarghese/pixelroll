@@ -95,6 +95,11 @@ class Prefs(context: Context) : Keep {
         get() = p.getBoolean("looked", false)
         set(v) = put("looked", v)
 
+    /** What is locked leaves the phone's gallery too, where it can. */
+    var lockTakes: Boolean
+        get() = p.getBoolean("lockTakes", true)
+        set(v) = put("lockTakes", v)
+
     /** The photos were asked for once, on the first page. */
     var welcomed: Boolean
         get() = p.getBoolean("welcomed", false) || started || session != null

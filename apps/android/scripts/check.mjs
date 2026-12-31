@@ -23,6 +23,7 @@ export const ALLOWED = {
   "android.permission.POST_NOTIFICATIONS": "shows a backup that somebody started",
   "android.permission.RUN_USER_INITIATED_JOBS": "\"Back up now\" from Android 14",
   "android.permission.FOREGROUND_SERVICE": "\"Back up now\" up to Android 13",
+  "android.permission.USE_BIOMETRIC": "opens Locked with the phone's own lock; nobody is asked for it",
   "android.permission.WAKE_LOCK": "WorkManager",
   "android.permission.RECEIVE_BOOT_COMPLETED": "the backup is planned again after a restart",
   "app.pixelroll.android.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION": "androidx.core, for the app itself",

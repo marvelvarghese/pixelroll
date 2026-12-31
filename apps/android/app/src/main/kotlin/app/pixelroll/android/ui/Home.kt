@@ -198,6 +198,7 @@ private fun One(shell: Shell, state: PageState, page: String, go: (String) -> Un
         page == "free" -> FreePage(app, LocalActivity.current as? AsksAndroid, back)
         page == "storage" -> StoragePage(app, back) { go("r2") }
         page == "r2" -> R2Page(app, back) { if (app.prefs.started) go("wall") else go("folders") }
+        page == "locked" -> LockedPage(shell, back)
         page == "out" -> OutPage(shell, back)
         page == "account" -> AccountPage(app, back)
         else -> SettingsPage(app, back, go)

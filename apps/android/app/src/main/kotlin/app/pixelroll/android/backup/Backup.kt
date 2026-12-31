@@ -47,8 +47,8 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** What is being sent just now. */
-data class Sending(val localId: Long, val video: Boolean, val name: String, val sent: Long, val size: Long)
+/** What is being sent just now. @param name null when it is locked: then no page and no notification says which it is */
+data class Sending(val localId: Long, val video: Boolean, val name: String?, val sent: Long, val size: Long)
 
 /**
  * The backup. Nothing of the app has to be open for it: Android starts it when a
@@ -123,7 +123,7 @@ object Backup {
                 val file = phone.source(i)
                 whileWanted(app, i, mayCost) {
                     val sum = i.sha1 ?: sha1(file).also { app.db.hashed(i, it) }
-                    if (!app.db.wasRemoved(i, sum)) app.db.sent(i, uploader.send(file, sum) { now.value = Sending(i.id, i.video, i.name, it, file.size) }.asset)
+                    if (!app.db.wasRemoved(i, sum)) app.db.sent(i, uploader.send(file, sum) { now.value = Sending(i.id, i.video, i.name.takeUnless { i.locked }, it, file.size) }.asset)
                 }
             } catch (e: CancellationException) {
                 throw e

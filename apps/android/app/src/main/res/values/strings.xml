@@ -286,6 +286,47 @@
         <item quantity="one">A link to %1$d photo</item>
         <item quantity="other">A link to %1$d photos</item>
     </plurals>
+    <string name="locked">Locked</string>
+    <string name="locked_more">Opens with this phone\'s lock</string>
+    <string name="open_locked">Open</string>
+    <string name="locked_shut">Private photos</string>
+    <string name="locked_shut_more">They open with this phone\'s own lock, and close when you leave the app.</string>
+    <string name="no_lock">Set a screen lock first</string>
+    <string name="no_lock_more">Locked photos open with this phone\'s own lock, and it has none yet. Nothing is locked until then.</string>
+    <string name="set_lock">Set a screen lock</string>
+    <string name="no_locked">Nothing is locked</string>
+    <string name="no_locked_more">Open a photo, press More, then Move to Locked.</string>
+    <string name="lock_it">Move to Locked</string>
+    <string name="unlock_it">Take out of Locked</string>
+    <string name="ask_lock_more">They leave your photos, albums and search, and open only with this phone\'s lock.</string>
+    <string name="take_off_too">Take them off the gallery too</string>
+    <string name="take_off_more">Once their copies are checked, Android asks, and other apps stop showing them. Taken out of Locked, they come back.</string>
+    <string name="lock_storage">Your storage keeps them as before: whoever can open it can see them, unless the library is encrypted.</string>
+    <string name="take_off">Take them off the gallery</string>
+    <string name="back_up_first">Back them up to take them off the gallery.</string>
+    <string name="off_test">The test version takes nothing off your phone.</string>
+    <string name="off_old_android">On this Android version no app can take them off the gallery.</string>
+    <string name="a_locked_one">A locked photo</string>
+    <plurals name="ask_lock">
+        <item quantity="one">Move %1$d photo to Locked?</item>
+        <item quantity="other">Move %1$d photos to Locked?</item>
+    </plurals>
+    <plurals name="did_lock">
+        <item quantity="one">%1$d moved to Locked.</item>
+        <item quantity="other">%1$d moved to Locked.</item>
+    </plurals>
+    <plurals name="did_unlock">
+        <item quantity="one">%1$d taken out of Locked.</item>
+        <item quantity="other">%1$d taken out of Locked.</item>
+    </plurals>
+    <plurals name="still_shown">
+        <item quantity="one">Other photo apps still show %1$d of these.</item>
+        <item quantity="other">Other photo apps still show %1$d of these.</item>
+    </plurals>
+    <plurals name="taken_off">
+        <item quantity="one">%1$d taken off the gallery.</item>
+        <item quantity="other">%1$d taken off the gallery.</item>
+    </plurals>
     <string name="times_card">Years, months and filters</string>
     <string name="favourite_videos">Favourite videos</string>
     <string name="no_favourite_videos">No favourite videos</string>

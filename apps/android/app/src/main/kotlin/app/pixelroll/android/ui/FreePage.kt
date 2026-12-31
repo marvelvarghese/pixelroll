@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pixelroll.android.App
 import app.pixelroll.android.R
 import app.pixelroll.android.backup.Free
+import app.pixelroll.android.backup.Read
 import app.pixelroll.android.data.Local
 import app.pixelroll.android.data.Phone
 import app.pixelroll.engine.Stays
@@ -40,11 +41,47 @@ interface AsksAndroid {
     fun takeBack()
 }
 
-private sealed interface Step {
+internal sealed interface Step {
     data object Before : Step
     data class Checking(val n: Int, val of: Int) : Step
     data object Asking : Step
     data class After(val bytes: Long, val stay: Map<Stays, Int>, val later: Int) : Step
+}
+
+/** @param gone those that left the phone just now @param stay why others did not @param later those there was no time to ask about */
+internal class Freed(val gone: List<Read>, val stay: Map<Stays, Int>, val later: Set<Long>)
+
+/** Checks each file and its copies, asks Android, and sees what went. Every file that this app takes off a phone goes this way. */
+internal suspend fun freeUp(app: App, android: AsksAndroid, some: List<Local>, step: (Step) -> Unit): Freed {
+    val stay = HashMap<Stays, Int>()
+    fun stays(more: Map<Stays, Int>) = more.forEach { (k, n) -> stay.merge(k, n, Int::plus) }
+    step(Step.Checking(0, some.size))
+    val (read, changedMeanwhile) = withContext(Dispatchers.IO) { Free.read(app, some) { step(Step.Checking(it, some.size)) } }
+    stays(changedMeanwhile)
+    var ready = read
+    var gone = emptyList<Read>()
+    val later = HashSet<Long>()
+    // An answer is good for a minute and a half. Nobody is asked, or left with a question, on an older one.
+    for (round in 1..3) {
+        val checked = withContext(Dispatchers.IO) { Free.prove(app, ready) }
+        stays(checked.stay)
+        checked.later.mapTo(later) { it.file.id }
+        ready = withContext(Dispatchers.IO) { Free.asRead(app, checked.go) }
+        stays(mapOf(Stays.CHANGED to checked.go.size - ready.size).filterValues { it > 0 })
+        if (ready.isEmpty()) break
+        if (checked.old()) { step(Step.Checking(some.size, some.size)); continue }
+        step(Step.Asking)
+        val answer = CompletableDeferred<Unit>()
+        android.ask(ready.map { Phone.uri(it.file.id, it.file.video) }) { answer.complete(Unit) }
+        // This page can go away under the question, as when the session has ended: then nobody would wait for the answer.
+        val inTime = try { checked.meanwhile(answer) } catch (e: CancellationException) { android.takeBack(); throw e }
+        val closed = inTime || run { android.takeBack(); withTimeoutOrNull(10_000) { answer.await() } != null }
+        gone = withContext(Dispatchers.IO) { Free.gone(app, ready) }
+        // One that would not go away is left alone: no second question goes over it.
+        if (inTime || !closed || gone.isNotEmpty()) break
+        step(Step.Checking(some.size, some.size))
+    }
+    return Freed(gone, stay, later)
 }
 
 /** The phone's files go; the photos stay in the library and on the wall. Only somebody on this page can start it. */
@@ -60,37 +97,9 @@ fun FreePage(app: App, android: AsksAndroid?, back: () -> Unit) {
     var step by remember { mutableStateOf<Step>(Step.Before) }
 
     fun go(some: List<Local>) = scope.launch {
-        val stay = HashMap<Stays, Int>()
-        fun stays(more: Map<Stays, Int>) = more.forEach { (k, n) -> stay.merge(k, n, Int::plus) }
-        step = Step.Checking(0, some.size)
-        val (read, changedMeanwhile) = withContext(Dispatchers.IO) { Free.read(app, some) { step = Step.Checking(it, some.size) } }
-        stays(changedMeanwhile)
-        var ready = read
-        var freed = 0L
-        val later = HashSet<Long>()
-        // An answer is good for a minute and a half. Nobody is asked, or left with a question, on an older one.
-        for (round in 1..3) {
-            val checked = withContext(Dispatchers.IO) { Free.prove(app, ready) }
-            stays(checked.stay)
-            checked.later.mapTo(later) { it.file.id }
-            ready = withContext(Dispatchers.IO) { Free.asRead(app, checked.go) }
-            stays(mapOf(Stays.CHANGED to checked.go.size - ready.size).filterValues { it > 0 })
-            if (ready.isEmpty()) break
-            if (checked.old()) { step = Step.Checking(some.size, some.size); continue }
-            step = Step.Asking
-            val answer = CompletableDeferred<Unit>()
-            android!!.ask(ready.map { Phone.uri(it.file.id, it.file.video) }) { answer.complete(Unit) }
-            // This page can go away under the question, as when the session has ended: then nobody would wait for the answer.
-            val inTime = try { checked.meanwhile(answer) } catch (e: CancellationException) { android.takeBack(); throw e }
-            val closed = inTime || run { android.takeBack(); withTimeoutOrNull(10_000) { answer.await() } != null }
-            val gone = withContext(Dispatchers.IO) { Free.gone(app, ready) }
-            freed = gone.sumOf { it.file.size }
-            // One that would not go away is left alone: no second question goes over it.
-            if (inTime || !closed || gone.isNotEmpty()) break
-            step = Step.Checking(some.size, some.size)
-        }
-        seen = seen + some.map { it.id }.filter { it !in later }
-        step = Step.After(freed, stay, later.size)
+        val f = freeUp(app, android!!, some) { step = it }
+        seen = seen + some.map { it.id }.filter { it !in f.later }
+        step = Step.After(f.gone.sumOf { it.file.size }, f.stay, f.later.size)
     }
 
     val all = files

@@ -112,13 +112,14 @@ fun UnderGlass(
                         val at = remember { Spot() }
                         val words = stringResource(R.string.stack_them)
                         val away = stringResource(R.string.archive_it)
+                        val lock = stringResource(R.string.lock_it)
                         val link = stringResource(R.string.make_link)
                         val album = stringResource(R.string.to_shared_album)
                         val links = !OWN_ROWS && mayLink(shell.app, s.these())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GlassWord(if (s.picked.isEmpty()) stringResource(R.string.choose_photos) else pluralStringResource(R.plurals.picked, s.picked.size, s.picked.size)) { s.pick { false } }
                             if (s.picked.isNotEmpty() && from == "wall" && !into) Box(Modifier.spot(at)) {
-                                Round(Marks.More, stringResource(R.string.more)) { shell.menu = Opened(at.at, listOfNotNull(if (links) Choice(link, Marks.Link) { acting.start(Act.LINK, s.these()) } else null, if (links) Choice(album, Marks.People) { acting.start(Act.SHARED, s.these()) } else null, Choice(away, Marks.Archive) { acting.start(Act.ARCHIVE, s.these()) }, if (stacks) Choice(words, Marks.Album) { acting.start(Act.STACK, s.these()) } else null)) }
+                                Round(Marks.More, stringResource(R.string.more)) { shell.menu = Opened(at.at, listOfNotNull(if (links) Choice(link, Marks.Link) { acting.start(Act.LINK, s.these()) } else null, if (links) Choice(album, Marks.People) { acting.start(Act.SHARED, s.these()) } else null, Choice(away, Marks.Archive) { acting.start(Act.ARCHIVE, s.these()) }, Choice(lock, Marks.Lock) { acting.start(Act.LOCK, s.these()) }, if (stacks) Choice(words, Marks.Album) { acting.start(Act.STACK, s.these()) } else null)) }
                             }
                         }
                     }

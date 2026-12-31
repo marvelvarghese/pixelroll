@@ -26,7 +26,8 @@ import java.io.InputStream
 import java.time.Instant
 import java.util.Locale
 
-data class Folder(val id: String, val name: String, val count: Int, val cover: Long, val coverVideo: Boolean)
+/** @param closed everything in it is locked: then no photo stands for it */
+data class Folder(val id: String, val name: String, val count: Int, val cover: Long, val coverVideo: Boolean, val closed: Boolean = false)
 enum class Access { ALL, SOME, NONE }
 
 /** The photos and videos on the phone, as Android's MediaStore lists them. */
@@ -71,12 +72,20 @@ class Phone(private val c: Context) {
         return out
     }
 
+    /** The folder of each on the phone, as "DCIM/Camera/": for a file that is to come back to it. */
+    fun paths(ids: List<Long>): Map<Long, String> = ids.chunked(500).flatMap { some ->
+        c.contentResolver.query(FILES, arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.MediaColumns.RELATIVE_PATH), "${MediaStore.Files.FileColumns._ID} IN (${some.joinToString(",")})", null, null)
+            ?.use { q -> buildList { while (q.moveToNext()) add(q.getLong(0) to q.getString(1).orEmpty()) } }.orEmpty()
+    }.toMap()
+
     /** Where MediaStore stands: its version changes when it was built anew, and then ids mean other files. */
     fun stand(): Pair<String, Long> = MediaStore.getVersion(c, VOLUME) to (if (Build.VERSION.SDK_INT >= 30) MediaStore.getGeneration(c, VOLUME) else 0L)
 
-    fun folders(): List<Folder> = list().groupBy { it.folderId }.map { (id, all) ->
-        val newest = all.maxBy { it.takenAt }
-        Folder(id, newest.folder, all.size, newest.id, newest.video)
+    /** @param locked files that stand for no folder: what is locked is on no other page */
+    fun folders(locked: Set<Long> = emptySet()): List<Folder> = list().groupBy { it.folderId }.map { (id, all) ->
+        val open = all.filter { it.id !in locked }
+        val newest = open.ifEmpty { all }.maxBy { it.takenAt }
+        Folder(id, newest.folder, all.size, newest.id, newest.video, closed = open.isEmpty())
     }.sortedWith(compareByDescending<Folder> { it.name.equals("camera", true) }.thenByDescending { it.count })
 
     fun source(i: Local): FileSource = PhoneFile(c, i, placesKept())

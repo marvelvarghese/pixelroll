@@ -30,7 +30,7 @@ object Changes {
     /** Now if that is possible, and otherwise as soon as Android finds a network, also with the app closed. */
     fun soon(app: App) {
         if (app.prefs.session == null) return
-        app.scope.launch(Dispatchers.IO) { if (!send(app)) later(app) }
+        app.scope.launch(Dispatchers.IO) { if (!all(app)) later(app) }
     }
 
     private fun later(app: App) {
@@ -39,6 +39,9 @@ object Changes {
             OneTimeWorkRequestBuilder<SendChanges>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build(),
         )
     }
+
+    /** The server is told, and what was unlocked comes back to the phone. */
+    suspend fun all(app: App): Boolean = send(app) && PutBack.run(app)
 
     /** False when something is left that can go later. */
     suspend fun send(app: App): Boolean = one.withLock {
@@ -54,6 +57,7 @@ object Changes {
                 val did = when (first.what) {
                     Db.FAVOURITE -> api.favourite(org, ids, first.value == "1")
                     Db.ARCHIVE -> api.archive(org, ids, first.value == "1")
+                    Db.LOCK -> api.lock(org, ids, first.value == "1")
                     Db.TRASH -> if (first.value.isEmpty()) api.restore(org, ids) else api.trash(org, ids)
                     Db.ADD -> api.addToAlbum(org, first.value, ids)
                     else -> api.removeFromAlbum(org, first.value, ids)
@@ -79,5 +83,5 @@ object Changes {
 }
 
 class SendChanges(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
-    override suspend fun doWork(): Result = if (Changes.send(App.of(applicationContext))) Result.success() else Result.retry()
+    override suspend fun doWork(): Result = if (Changes.all(App.of(applicationContext))) Result.success() else Result.retry()
 }

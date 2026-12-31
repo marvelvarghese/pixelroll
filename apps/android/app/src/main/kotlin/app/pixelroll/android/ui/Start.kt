@@ -228,7 +228,7 @@ fun FirstBackup(app: App, done: () -> Unit) {
 @Composable
 fun FolderChoices(app: App, access: Access) {
     val folders by produceState<List<Folder>?>(null, access) {
-        val there = withContext(Dispatchers.IO) { Phone(app).folders() }
+        val there = withContext(Dispatchers.IO) { Phone(app).folders(app.db.lockedHere().mapTo(HashSet()) { it.id }) }
         // The camera's is on to begin with, and on a new phone before there is a photo in it.
         val camera = there.firstOrNull { it.name.equals("camera", true) } ?: Folder(Phone.CAMERA, "Camera", 0, 0, false)
         if (!app.prefs.foldersChosen) app.prefs.folders = setOf(camera.id)
@@ -238,7 +238,7 @@ fun FolderChoices(app: App, access: Access) {
     folders?.forEach { f ->
         Choice(
             f.name.ifEmpty { "/" }, f.id in app.prefs.folders, pluralStringResource(R.plurals.items, f.count, number(f.count)),
-            lead = { if (f.count == 0) Box(Modifier.size(52.dp), Alignment.Center) { Sign(Icons.Picture, null) } else AsyncImage(LocalThumb(f.cover, f.coverVideo), null, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) },
+            lead = { if (f.count == 0 || f.closed) Box(Modifier.size(52.dp), Alignment.Center) { Sign(Icons.Picture, null) } else AsyncImage(LocalThumb(f.cover, f.coverVideo), null, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop) },
         ) { on -> app.prefs.folders = if (on) app.prefs.folders + f.id else app.prefs.folders - f.id }
     }
 }

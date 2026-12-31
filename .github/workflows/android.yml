@@ -139,6 +139,8 @@ jobs:
       matrix:
         part:
           - { name: backup, what: instant video free }
+          # On a phone of its own: it is given a PIN.
+          - { name: locked, what: locked }
           - { name: wall, what: wall }
           # Shrunk as a release is: what a person would have. Only measured, never handed out.
           - { name: wall as a release, what: wall, build: bench }

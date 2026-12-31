@@ -51,6 +51,9 @@ object Sync {
                 db.tell()
             }
         }
+        // What is locked has its own page, which is there without a network too.
+        var at: String? = null
+        do { val p = api.search(org, null, JsonObject(mapOf("visibility" to JsonPrimitive("locked"))), at); db.keep(p.data); at = p.meta.cursor } while (at != null)
         find(api, org, db)
         db.tell()
         db.word("cursor:$org", start)

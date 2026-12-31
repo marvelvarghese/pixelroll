@@ -22,6 +22,8 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -81,6 +83,9 @@ import kotlinx.coroutines.withContext
 fun Large(shell: Shell) {
     val edge = edges()
     val v = shell.view
+    // Shut again: what was open out of it is not there any more.
+    val open by shell.app.unlocked.collectAsState()
+    if (shell.from == "locked" && !open) { SideEffect { v.drop() }; return }
     val spoken = reads()
     // What takes a photo away takes the viewer to the next one, when the wall behind it has changed (Photos.kt).
     View(v, shell.pictures, shell.words::spoken, edge.bottom + 14.dp, { s, m -> (s.of as? Tile)?.let { if (it.video) Film(shell.app, it, shell.reel, m) else Movie(shell.app, it, m) { v.plays = false } } }, { Around(shell, edge) }) { s -> Under(shell, s, edge) }
@@ -114,9 +119,9 @@ private fun BoxScope.Around(shell: Shell, edge: Edges) {
             Words(remember(at) { at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)) }, faces.text(13.sp).copy(color = ink.soft, lineHeight = 15.sp), lines = 1)
         }
         // In the share drawer already, where Android lets them be and there is a file to open it with.
-        val links = (!OWN_ROWS || !here) && from != "trash" && from != "out" && mayLink(app, listOf(t))
-        val rest = acts.filter { it == Act.ALBUM || it == Act.ARCHIVE || it == Act.UNARCHIVE || it == Act.SEND } + listOfNotNull(
-            Act.LINK.takeIf { links }, Act.SHARED.takeIf { links }, Act.ARCHIVE.takeIf { from == "wall" || from == "search" }, Act.LEAD.takeIf { stack.isNotEmpty() && stack[0].id != t.assetId }, Act.UNSTACK.takeIf { stack.isNotEmpty() },
+        val links = (!OWN_ROWS || !here) && from != "trash" && from != "out" && from != "locked" && mayLink(app, listOf(t))
+        val rest = acts.filter { it == Act.ALBUM || it == Act.ARCHIVE || it == Act.UNARCHIVE || it == Act.SEND || it == Act.UNLOCK } + listOfNotNull(
+            Act.LINK.takeIf { links }, Act.SHARED.takeIf { links }, Act.ARCHIVE.takeIf { from == "wall" || from == "search" }, Act.LOCK.takeIf { from != "locked" && from != "trash" && from != "out" }, Act.LEAD.takeIf { stack.isNotEmpty() && stack[0].id != t.assetId }, Act.UNSTACK.takeIf { stack.isNotEmpty() },
         )
         val words = rest.map { stringResource(if (it == Act.ALBUM) R.string.add_to_album else it.words) }
         if (rest.isEmpty()) Box(Modifier.size(48.dp)) else Box(Modifier.spot(more)) { Round(Marks.More, stringResource(R.string.more)) { shell.menu = Opened(more.at, rest.mapIndexed { i, a -> Choice(words[i], a.icon) { act(a) } }) } }
@@ -142,7 +147,7 @@ private fun BoxScope.Around(shell: Shell, edge: Edges) {
                 acting.like(t, liked)
             }
             if (t.motion) one(if (v.plays) Marks.PauseFull else Marks.PlayFull, stringResource(if (v.plays) R.string.stop else R.string.play_live)) { v.plays = !v.plays }
-            if (!t.video && from != "trash" && from != "out") one(Marks.Edit, stringResource(R.string.edit)) { v.plays = false; shell.edits = s }
+            if (!t.video && from != "trash" && from != "out" && from != "locked") one(Marks.Edit, stringResource(R.string.edit)) { v.plays = false; shell.edits = s }
             one(Marks.Info, stringResource(R.string.details)) { v.details(true) }
         }
         val last = acts.lastOrNull { it == Act.TRASH || it == Act.ERASE }

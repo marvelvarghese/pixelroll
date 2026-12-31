@@ -9,9 +9,11 @@
 //             that is not for debugging, once more compiled as a store has it done
 //   free      space is freed on the phone: not while a storage is down, not on "Deny", not
 //             on a question nobody answers for long, and then on "Allow"
+//   locked    a photo is locked, leaves the phone once its copies are proven, opens with
+//             the phone's PIN alone, shuts when the app is left, and comes back as it was
 //   pages     goes through every page, light and dark, with a picture of each in SHOTS
 //
-//   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [free] [wall] [pages] [--size-mb 1024] [--keep]
+//   MINIO=<path to minio> node scripts/device.mjs [instant] [video] [free] [locked] [wall] [pages] [--size-mb 1024] [--keep]
 //
 // It needs adb with one device, and node_modules at the repository's root.
 
@@ -29,7 +31,7 @@ const sizeAt = args.indexOf("--size-mb");
 const SIZE = Number(sizeAt >= 0 ? args[sizeAt + 1] : 1024) * 1024 * 1024;
 /** On the wall. Fewer for a phone without hardware help. */
 const PHOTOS = Number(process.env.WALL_PHOTOS ?? 50_000);
-const chosen = args.filter((a) => ["instant", "video", "free", "wall", "pages"].includes(a));
+const chosen = args.filter((a) => ["instant", "video", "free", "locked", "wall", "pages"].includes(a));
 const wants = (n) => chosen.length === 0 || chosen.includes(n);
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const APK = process.env.APK ?? fileURLToPath(new URL("../app/build/outputs/apk/debug/app-debug.apk", import.meta.url));
@@ -485,6 +487,79 @@ try {
     if (out.free.inTheLibrary !== all) throw new Error("A photo went from the library");
     if (!/^here 0 /.test(out.free.state)) throw new Error(`The app takes them for something else: ${out.free.state}`);
     say("free:", JSON.stringify(out.free));
+    s.c.kill();
+    await sleep(1000);
+  }
+
+  if (wants("locked")) {
+    const s = await server("demo");
+    sh(`pm clear ${APP}`);
+    for (const p of ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS"]) quiet(() => sh(`pm grant ${APP} android.permission.${p}`));
+    sh("rm -f /sdcard/DCIM/Camera/*; content delete --uri content://media/external/images/media");
+    const name = "private.jpg";
+    const file = picture(name, 77);
+    const want = createHash("sha1").update(readFileSync(file)).digest("hex");
+    put(file, name);
+    const there = () => quiet(() => sh(`sha1sum /sdcard/DCIM/Camera/${name}`)).split(" ")[0];
+    say("set up:", await setup(s, true));
+    const asset = await until("it in the library", async () => (await listed(s)).find((a) => a.originalName === name), 300);
+    await until("it safe", () => { ask("sync"); return /here 0 /.test(ask("state")); }, 120, 3000);
+    const visibility = async () => (await call(`/v1/organizations/${s.org}/photos/assets/${asset.id}`)).visibility;
+    const taken = () => /datetaken=(\d+)/.exec(sh(`content query --uri content://media/external/images/media --projection _display_name:datetaken --where "_display_name='${name}'"`))?.[1];
+    const date = taken();
+    // The newest is the first, at the top.
+    const first = async () => {
+      const [x, y] = await until("the first photo", () => [...screen().matchAll(/<node [^>]*content-desc="(?:Photo|Live photo|Video), [^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => [(+m[1] + +m[3]) >> 1, (+m[2] + +m[4]) >> 1]).sort((a, b) => a[1] - b[1] || a[0] - b[0])[0], 60);
+      sh(`input tap ${x} ${y}`);
+      await see("More");
+    };
+    await first();
+    await press("More");
+    await press("Move to Locked");
+    await see("Set a screen lock first");
+    await shot("locked-no-lock");
+    if ((await visibility()) !== "timeline") throw new Error("A phone without a lock has locked something");
+    sh("input keyevent BACK; sleep 1");
+    sh("locksettings set-pin 1357");
+    try {
+      await press("More");
+      await press("Move to Locked");
+      await see("Take them off the gallery too");
+      await shot("locked-asked");
+      // The button is the last with these words.
+      const [x, y] = await until("the button", () => [...screen().matchAll(/<node [^>]*(?:text|content-desc)="Move to Locked"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map((m) => [(+m[1] + +m[3]) >> 1, (+m[2] + +m[4]) >> 1]).sort((a, b) => b[1] - a[1])[0], 30);
+      sh(`input tap ${x} ${y}`);
+      await until("Android's question", () => place(/^Allow$/i), 120);
+      if ((await visibility()) !== "locked") throw new Error("Android was asked before the library had locked it");
+      if (there() !== want) throw new Error("The file went before anybody agreed");
+      await press(/^Allow$/i);
+      await until("the file gone", () => there() !== want, 60);
+      if ((await visibility()) !== "locked") throw new Error("The library has it no more, or shows it");
+      await home();
+      if (screen().includes(name)) throw new Error("Its name is on the wall");
+      // The page asks for the phone's PIN, and shuts when somebody goes elsewhere.
+      const enter = async () => { await until("Android's own page for the PIN", () => /PIN/i.test(screen()), 60); await sleep(1500); sh("input text 1357"); sh("input keyevent 66"); return see(/^Photo, /); };
+      await press("Albums");
+      await press("Locked");
+      await enter();
+      if (!/FLAG_SECURE|\bSECURE\b/.test(sh("dumpsys window windows").split("Window #").find((w) => w.includes(`${APP}/app.pixelroll.android.MainActivity`) && w.includes("mAttrs")) ?? "")) throw new Error("A picture of it can be taken");
+      sh("input keyevent HOME");
+      await sleep(1500);
+      sh(`am start -W -n ${APP}/app.pixelroll.android.MainActivity`);
+      await sleep(1000);
+      if (place(/^Photo, /)) throw new Error("It was still open after the app was left");
+      await enter();
+      await press(/^Photo, /);
+      await press("More");
+      await press("Take out of Locked");
+      await until("the file back as it was", () => there() === want, 120);
+      if ((await visibility()) !== "timeline") throw new Error("It is still locked in the library");
+      await until("its date", () => taken() !== undefined, 60);
+      out.locked = { sameFile: true, dateMovedByMs: date === undefined || date === "NULL" ? null : Number(taken()) - Number(date) };
+      say("locked:", JSON.stringify(out.locked));
+    } finally {
+      quiet(() => sh("locksettings clear --old 1357"));
+    }
     s.c.kill();
     await sleep(1000);
   }

@@ -11,6 +11,7 @@ import app.pixelroll.android.data.LocalThumb
 import app.pixelroll.android.data.Prefs
 import app.pixelroll.android.ui.Listed
 import app.pixelroll.android.ui.Say
+import app.pixelroll.android.ui.Step
 import app.pixelroll.android.ui.Wanted
 import app.pixelroll.engine.Api
 import app.pixelroll.engine.Session
@@ -42,6 +43,11 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
     val lists = HashMap<String, Listed>()
     val said = MutableStateFlow<Say?>(null)
     fun say(s: Say) { said.value = s }
+
+    /** Locked is open: only while its page is there and the app is on the screen. */
+    val unlocked = MutableStateFlow(false)
+    /** How far it is with taking locked photos off the phone's gallery (ui/Locked.kt); null when nothing is being taken. */
+    internal val taking = MutableStateFlow<Step?>(null)
 
     /** What somebody chose in Android's share drawer, or under More: the page that it needs lies over whatever is open. */
     val wanted = MutableStateFlow<Wanted?>(null)

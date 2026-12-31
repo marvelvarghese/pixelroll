@@ -86,6 +86,9 @@ class Listed {
         assets = assets?.filter { it.id !in ids }
     }
 
+    /** Locked from another page. */
+    fun forget(ids: Set<String>) { assets = assets?.filter { it.id !in ids }; before = before?.filter { it.id !in ids } }
+
     /** What was taken away comes back to where it was. */
     fun putBack() { assets = before ?: assets; before = null }
     private var before: List<Asset>? = null
@@ -168,6 +171,7 @@ fun AlbumsPage(shell: Shell, shared: Boolean = false, open: (String) -> Unit) {
             Group {
                 Line2(stringResource(R.string.favourites), mark = Marks.Heart, first = true) { open("favourites") }
                 Line2(stringResource(R.string.archive), mark = Marks.Archive) { open("archive") }
+                Line2(stringResource(R.string.locked), stringResource(R.string.locked_more), Marks.Lock) { open("locked") }
                 Line2(stringResource(R.string.trash), mark = Marks.Bin) { open("trash") }
                 if (f != null && f.month.isNotEmpty()) Line2(stringResource(R.string.tidy_up), stringResource(R.string.tidy_more), Marks.Looks) { open("tidy") }
             }
@@ -204,6 +208,7 @@ internal fun Again(words: Int, again: () -> Unit) = Row(Modifier.fillMaxWidth().
 fun actsOf(from: String, mayAdd: Boolean = true): List<Act> = when {
     from == "favourites" -> listOf(Act.SHARE, Act.ALBUM, Act.UNFAVOURITE, Act.ARCHIVE, Act.TRASH)
     from == "archive" -> listOf(Act.SHARE, Act.ALBUM, Act.UNARCHIVE, Act.TRASH)
+    from == "locked" -> listOf(Act.SHARE, Act.UNLOCK)
     from == "out" -> listOf(Act.SHARE, Act.SEND)
     from == "trash" -> listOf(Act.RESTORE, Act.ERASE)
     from.startsWith("album:") -> listOfNotNull(Act.SHARE, Act.ALBUM, Act.REMOVE.takeIf { mayAdd })

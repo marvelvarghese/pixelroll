@@ -64,6 +64,8 @@ enum class Act(val icon: ImageVector, val words: Int) {
     LEAD(Marks.Album, R.string.lead),
     LINK(Marks.Link, R.string.make_link),
     SHARED(Marks.People, R.string.to_shared_album),
+    LOCK(Marks.Lock, R.string.lock_it),
+    UNLOCK(Marks.Lock, R.string.unlock_it),
 }
 val WALL_ACTS = listOf(Act.SHARE, Act.ALBUM, Act.FAVOURITE, Act.TRASH)
 /** What needs no network. */
@@ -78,6 +80,8 @@ class Acting(private val app: App, private val list: Listed?, private val album:
         private set
     internal var asks by mutableStateOf<Pair<Act, List<Tile>>?>(null)
     internal var sheet by mutableStateOf<List<Tile>?>(null)
+    /** Those that are to be locked, while that is asked. */
+    internal var locks by mutableStateOf<List<Tile>?>(null)
     internal var done: () -> Unit = {}
     internal var asksAndroid: AsksAndroid? = null
 
@@ -86,6 +90,8 @@ class Acting(private val app: App, private val list: Listed?, private val album:
         val onlyHere = tiles.count { it.assetId == null }
         when {
             act == Act.SHARE -> share(tiles)
+            act == Act.LOCK -> locks = tiles
+            act == Act.UNLOCK -> lock(tiles, on = false)
             act == Act.LINK || act == Act.SHARED -> { app.wanted.value = Wanted(act == Act.LINK, tiles.mapNotNull { it.assetId }); done() }
             act == Act.SEND -> sendAgain(tiles)
             act in HERE -> here(act, tiles)
@@ -130,6 +136,30 @@ class Acting(private val app: App, private val list: Listed?, private val album:
 
     /** The heart says it itself. */
     fun like(t: Tile, on: Boolean) = here(if (on) Act.FAVOURITE else Act.UNFAVOURITE, listOf(t), said = false)
+
+    /**
+     * Into Locked or out of it, here at once. The files stay on the phone; what is backed up may
+     * leave its gallery after that (Locked.kt), and comes back to it when it is taken out.
+     */
+    internal fun lock(tiles: List<Tile>, on: Boolean, take: Boolean = false) {
+        val ids = tiles.mapNotNull { it.assetId }
+        val files = tiles.filter { it.assetId == null }.map { it.localId }
+        app.scope.launch {
+            withContext(Dispatchers.IO) { app.db.lock(files, ids, on) }
+            val words = if (on) R.plurals.did_lock else R.plurals.did_unlock
+            if (on) for (l in app.lists.values) if (l !== list) l.forget(ids.toSet())
+            list?.without(ids.toSet(), words)
+            app.say(Say(count(words, tiles.size)) { lock(tiles, !on); list?.putBack() })
+            done()
+            val android = asksAndroid
+            if (on && take && android != null && ids.isNotEmpty()) takeOff(app, android, ids.toSet())
+            val told = withContext(Dispatchers.IO) { Changes.send(app) }
+            // Somebody else's photo is theirs to lock. The server said no, and it is back where it was.
+            val not = if (on && told) withContext(Dispatchers.IO) { ids.count { id -> app.db.asset(id).let { it != null && it.visibility != "locked" } } } else 0
+            if (not > 0 && app.said.value?.undo != null) app.say(Say(count(R.plurals.not_yours, not)))
+            Changes.soon(app)
+        }
+    }
 
     private fun put(to: String, ids: List<String>) = app.into(to, ids, said = false)
 
@@ -251,6 +281,8 @@ class Acting(private val app: App, private val list: Listed?, private val album:
 
     private fun share(tiles: List<Tile>) {
         app.scope.launch {
+            // A link to what is locked opens nothing.
+            val locked = withContext(Dispatchers.IO) { tiles.any(app.db::isLocked) }
             val here = withContext(Dispatchers.IO) { tiles.mapNotNull { t -> if (t.assetId == null) app.db.local(t.localId) else app.db.localOf(t.assetId) } }
             val missing = tiles.size - here.size
             if (missing > 0) return@launch app.say(Say(app.resources.getQuantityString(R.plurals.not_here, missing, missing)))
@@ -258,7 +290,7 @@ class Acting(private val app: App, private val list: Listed?, private val album:
             val type = if (here.none { it.video }) "image/*" else if (here.all { it.video }) "video/*" else "*/*"
             val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).setType(here[0].mime).putExtra(Intent.EXTRA_STREAM, uris[0])
             else Intent(Intent.ACTION_SEND_MULTIPLE).setType(type).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            app.startActivity(Intent.createChooser(send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), app.getString(R.string.share)).withOurs(app, tiles).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            app.startActivity(Intent.createChooser(send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), app.getString(R.string.share)).let { if (locked) it else it.withOurs(app, tiles) }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             done()
         }
     }
@@ -288,6 +320,7 @@ fun rememberActing(app: App, list: Listed? = null, album: String? = null, done: 
             confirmButton = { TextButton({ a.asks = null; a.go(act, tiles) }) { Text(stringResource(R.string.delete)) } },
         )
     }
+    a.locks?.let { tiles -> LockSheet(app, tiles.size, { a.locks = null }) { take -> a.locks = null; a.lock(tiles, on = true, take) } }
     a.sheet?.let { tiles -> IntoAlbum(app, { a.sheet = null }) { id -> a.sheet = null; a.add(id, tiles) } }
     return a
 }
