@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXE-3
+  title: "Android: an edit can be taken back"
+spec:
+  goal: "On Android an edit can be opened again, changed and taken back."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-editing/**"
+    - "tasks/**"
+  doneWhen:
+    - "The settings are kept with the original, and only the picture PixelRoll made is replaced."
+    - "A photo's colours and its HDR layer are kept, and a large photo is not made smaller."
+  gates:
+    - "To be done: tried on a real phone."
+    - "Goes on after the Android app's new pages (PXN-18)."

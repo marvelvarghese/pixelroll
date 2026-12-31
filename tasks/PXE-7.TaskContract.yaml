@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXE-7
+  title: "Copy an edit onto other photos"
+spec:
+  goal: "An edit made on one photo can be pasted onto many."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-editing/**"
+    - "tasks/**"
+  doneWhen:
+    - "Sliders and looks are pasted; crop only if asked."
+    - "It can be taken back for all of them at once."
+  gates: []

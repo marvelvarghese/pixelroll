@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXJ-5
+  title: "Share opens the phone's own drawer"
+spec:
+  goal: "One tap on Share shows the apps and people the iPhone offers."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-iphone-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "Share on a photo, and while picking, opens the system's share sheet at once, for one photo, many, a video and a Live Photo."
+    - "It has two rows of ours: Make a PixelRoll link, and Add to a shared album; the link's row only for photos that are backed up, signed in."
+    - "Cancelling keeps what was picked; no file of ours stays behind."
+  gates:
+    - "To be done: tried on a real phone."

@@ -9,6 +9,7 @@ As-built ≠ intent. This file records what actually shipped, and every place th
 | PXA2: albums, sharing and partners | ✅ The API shipped 2026-12-23 and was checked on stage (below); its pages in the web app are PXC's | [#59](https://github.com/marvelvarghese/pixelroll/pull/59) |
 | PXA3: library features | ✅ The API shipped 2026-12-23 and was checked on stage (below); its pages in the web app are PXC's | [#60](https://github.com/marvelvarghese/pixelroll/pull/60) |
 | PXA4: change feed and multi-device | ✅ The API shipped 2026-12-23 and was checked on stage (below); the web app that uses it is PXC's | [#60](https://github.com/marvelvarghese/pixelroll/pull/60) |
+| PXA5: what the new pages need | Not begun | |
 
 ## PXA1 as built
 - **`packages/media`** reads what a file says about itself, from one to three ranged reads: EXIF, XMP, size and rotation, video tracks, Apple's and Android's metadata, and where a preview or a motion photo's video is. No dependencies. JPEG, PNG, WebP, GIF, TIFF, HEIC, HEIF, AVIF, DNG, CR2, CR3, NEF, NRW, ARW, RAF, ORF, RW2, PEF, SRW, MP4, MOV and 3GP.

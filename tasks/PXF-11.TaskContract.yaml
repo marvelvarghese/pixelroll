@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXF-11
+  title: "Naming by voice"
+spec:
+  goal: "Names can be given by saying them, one face after the other."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-on-the-phone/**"
+    - "tasks/**"
+  doneWhen:
+    - "A ring goes from face to face; the name shows and can be corrected before anything is kept."
+    - "The microphone is on only then, no sound is kept, and it works without a connection where the phone can."
+  gates:
+    - "HELD: the owner has a lawyer's answer on face data (India, the EU, the US, children). Nothing of this is built before."
+    - "After PXF-9 and PXF-10."

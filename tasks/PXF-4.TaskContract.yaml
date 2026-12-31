@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXF-4
+  title: "Trips on Android"
+spec:
+  goal: "The same on Android."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-on-the-phone/**"
+    - "tasks/**"
+  doneWhen:
+    - "The same rules and samples as PXF-3."
+    - "An album made without a connection waits and is made on the server later."
+  gates:
+    - "After PXN-25."

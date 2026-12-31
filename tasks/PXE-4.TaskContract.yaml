@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXE-4
+  title: "iPhone: nothing is lost in an edit"
+spec:
+  goal: "On the iPhone older edits stay, Live Photos stay live and HDR stays bright."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-editing/**"
+    - "tasks/**"
+  doneWhen:
+    - "Each new slider has a default, so that an edit from before opens as it was."
+    - "A Live Photo is edited with its movement, and HDR is kept or the page says it is not."
+  gates:
+    - "To be done: tried on a real phone."

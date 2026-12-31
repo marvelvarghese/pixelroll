@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXE-6
+  title: "iPhone: the everyday tools"
+spec:
+  goal: "The tools people use every day are one tap away on the iPhone."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-editing/**"
+    - "tasks/**"
+  doneWhen:
+    - "The same tools and names as in PXE-5, on Apple's own filters."
+    - "The same edit looks the same on both phones, within a difference the test names."
+  gates:
+    - "To be done: tried on a real phone."

@@ -10,7 +10,7 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 | Field | Value |
 |-------|-------|
 | Status | Draft |
-| Cluster | **PXA** (PXA0–PXA4) |
+| Cluster | **PXA** (PXA0–PXA5) |
 | Owner(s) | `apps/photos-worker` (native REST surface, change feed, pipeline Workflows) · `packages/contracts` + `packages/sdk` (the wire) · `packages/media` (EXIF/XMP and QuickTime parsers) |
 | Builds on | `cirrus baseline-vN` and PX3's native assets, timeline and asset pipeline |
 | Changes | Adds the photos API and asset pipeline described in `design.md`. Baseline contexts are reused, not changed. |
@@ -32,3 +32,4 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 | PXA2: albums, sharing and partners | Albums, shared albums with roles, shared links with public pages, partners and activities | In PixelRoll's web app, a user shares an album, a second user sees it and comments, and a shared link opens without login and honours expiry |
 | PXA3: library features | Tags, stacks, memories, map and places, metadata search, trash, archive, download and folder view | The native API test suite covers every group, and the SDK exposes each one |
 | PXA4: change feed and multi-device | A per-device change feed with checkpoints and acks | Two browser sessions and the CLI stay consistent through edits, deletes and album changes in an e2e test |
+| PXA5: what the new pages need | A timeline by kind, from either end, with a picture for each month | The website shows Years and Months and filters by videos without reading every photo |

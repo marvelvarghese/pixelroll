@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXV-3
+  title: "Doing things by voice"
+spec:
+  goal: "Albums can be made and favourites marked by asking."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-assistants/**"
+    - "tasks/**"
+  doneWhen:
+    - "Each act can be taken back in the app; deleting is not among them."
+  gates:
+    - "Later: after PXV-1."

@@ -10,7 +10,7 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 | Field | Value |
 |-------|-------|
 | Status | Built on its branch, in review; the look is The wall |
-| Cluster | **PXD** (PXD0–PXD5) |
+| Cluster | **PXD** (PXD0–PXD6) |
 | Owner(s) | `apps/web-console-next` · `tests/web-console-next` |
 | Builds on | The console (PXC), the photos API (PXA), placement (PXP), the auth flows of `identity-worker` as they are |
 | Changes | Pages, tokens and shared components of the console. Two optional fields on lists of the API (PXD-11, PXD-12). No migration. |
@@ -33,3 +33,4 @@ This epic follows the grand epic [`pixelroll-photos-hub`](../pixelroll-photos-hu
 | PXD3: arriving | sign-up, sign-in, first steps | a new person goes from `/` to their first photo, and can skip every step |
 | PXD4: home | the page after sign-in | it says how safe the photos are, also when that is not known and when there are none |
 | PXD5: the rest | settings, billing, account, `/share`, `/join`, the Immich authorize page | no page looks like the baseline, and axe finds nothing |
+| PXD6: the photos as on the phones | the wall's sizes, the card from the left, Sort by, one bar, photos that open out of their place | whoever knows the app finds their way on the website without looking |

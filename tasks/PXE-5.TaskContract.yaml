@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXE-5
+  title: "Android: the everyday tools"
+spec:
+  goal: "The tools people use every day are one tap away on Android."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-editing/**"
+    - "tasks/**"
+  doneWhen:
+    - "Auto; brightness, contrast, highlights, shadows, black point, saturation, vibrance, warmth, tint, sharpness, noise and vignette; the strength of a look; free crop, rotate, flip."
+    - "A slider that was changed is marked, and a double tap sets it back."
+    - "The picture follows the finger, on the graphics chip."
+  gates:
+    - "To be done: tried on a real phone."

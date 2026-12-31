@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-18
+  title: "The wall, the photo and the pages in the new look"
+spec:
+  goal: "The Android app looks and moves like the iPhone app, and shows photos before it asks for an account."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "The wall goes from one across to fifteen under two fingers, small photos touch, and a photo grows out of its place and goes back there."
+    - "A long press picks, a drawn finger picks more, and Share comes first."
+    - "Favourites, archive, trash and albums change at once and reach the server when there is a network."
+    - "The run on an emulator passes in light and dark, also on a narrow phone."
+  gates:
+    - "To be done: tried on a real phone."
