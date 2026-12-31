@@ -1,9 +1,10 @@
 import type { PhotoAsset, PhotoAssetDetail, PhotoReplica } from "@saas/contracts/photos";
 import type { RepairReason } from "@saas/contracts/placement";
-import { isVideoType, offsetMinutes } from "@saas/media";
+import { extensionOf, isVideoType, offsetMinutes } from "@saas/media";
 import type { IndexScope, Viewer } from "@saas/photos-db";
 import { mediaOf, ofOldFile, type MediaRow } from "./media.js";
 import { iso } from "./open.js";
+import { pictureEditsOf } from "./picture-edits.js";
 import type { Served } from "./serve.js";
 import type { Sources } from "./storage-client.js";
 
@@ -53,7 +54,7 @@ export async function detailOf(s: IndexScope, r: AssetRow, media: MediaRow | und
     tags,
     folder: folder?.folder ?? null,
     edited: Object.keys(edited).filter((k) => k !== "tz"),
-    motionAssetId: media?.motion_asset_id ?? null,
+    motionAssetId: theirs ? (media?.motion_asset_id ?? null) : null,
     iconReason: media?.still === "icon" ? media.reason : null,
     replicas: copies && copies.map((c) => ({ connectionId: c.connection_id, state: c.state, verifiedAt: c.verified_at === null ? null : iso(c.verified_at), sizeBytes: c.size_bytes })),
   };
@@ -133,19 +134,49 @@ export async function stacksOf(s: IndexScope, assetIds: string[], scope?: readon
  */
 export async function assetViews(s: IndexScope, rows: AssetRow[], viewer?: Viewer): Promise<PhotoAsset[]> {
   const ids = rows.map((r) => r.id);
-  const [copies, media, stacks, sealed] = await Promise.all([copiesOf(s, ids), mediaOf(s, ids), stacksOf(s, ids, viewer?.scope), sealedOf(s, ids)]);
+  const [copies, media, stacks, sealed, edits] = await Promise.all([copiesOf(s, ids), mediaOf(s, ids), stacksOf(s, ids, viewer?.scope), sealedOf(s, ids), pictureEditsOf(s, ids)]);
   const theirs = (r: AssetRow) => !viewer || r.owner_id === viewer.userId || viewer.libraries.has(r.library_id);
-  return rows.map((r) => ({ ...assetWire(r, copies.get(r.id)!, media.get(r.id)), ...(sealed.has(r.id) ? { encrypted: sealed.get(r.id)! } : {}), ...(theirs(r) ? { stack: stacks.get(r.id) ?? null } : { favourite: false }) }));
+  const pictures = await mediaOf(s, [...edits.values()].map((e) => e.picture_id));
+  /** What an edit changes of how a photo is shown. */
+  const edited = (r: AssetRow): Partial<PhotoAsset> => {
+    const e = edits.get(r.id);
+    if (!e) return {};
+    const p = e.picture;
+    const [mine, made] = [assetWire(r, copies.get(r.id)!, media.get(r.id)), assetWire(p, copies.get(r.id)!, pictures.get(p.id))];
+    // The movement is of the original; it does not go with a picture that was changed.
+    const shown = { ...(p.width && p.height ? { width: p.width, height: p.height } : {}), motion: false };
+    if (!theirs(r)) return { ...shown, mime: p.mime, sizeBytes: p.size_bytes, checksum: p.checksum_sha1, thumbnail: made.thumbnail };
+    return { ...shown, thumbnail: made.thumbnail === "ready" ? "ready" : mine.thumbnail, edit: { revision: e.revision, updatedAt: iso(e.updated_at), mime: p.mime, sizeBytes: p.size_bytes } };
+  };
+  return rows.map((r) => ({ ...assetWire(r, copies.get(r.id)!, media.get(r.id)), ...(sealed.has(r.id) ? { encrypted: sealed.get(r.id)! } : {}), ...(theirs(r) ? { stack: stacks.get(r.id) ?? null } : { favourite: false }), ...edited(r) }));
 }
 
-export type AssetPart = "thumbnail" | "preview" | "original" | "playback" | "motion";
+export type AssetPart = "thumbnail" | "preview" | "full" | "original" | "playback" | "motion";
 
 /**
  * The file behind one of an asset's parts; a string says why there is none.
  * With `madeOnly`, never the original nor a piece of it, which say where and
  * when they were taken: only what the pipeline made, which does not.
+ *
+ * Of an edited photo everybody gets the picture that was made of it. The people
+ * whose library it is in (`theirs`) can have the original too; for anybody else
+ * there is none, nor its movement.
  */
-export async function partOf(s: IndexScope, row: AssetRow, media: MediaRow | undefined, part: AssetPart, madeOnly = false): Promise<Served | "icon" | "not_ready" | "not_found"> {
+export async function partOf(s: IndexScope, row: AssetRow, media: MediaRow | undefined, part: AssetPart, madeOnly = false, theirs = false): Promise<Served | "icon" | "not_ready" | "not_found"> {
+  const edit = part === "original" && theirs ? undefined : (await pictureEditsOf(s, [row.id])).get(row.id);
+  if (part === "motion" || part === "playback") return edit && !theirs ? "not_found" : partOfFile(s, row, media, part, madeOnly);
+  const of = part === "full" ? "original" : part;
+  if (!edit) return partOfFile(s, row, media, of, madeOnly);
+  const made = await partOfFile(s, edit.picture, (await mediaOf(s, [edit.picture_id])).get(edit.picture_id), of, madeOnly);
+  // Until its thumbnails are made, those who may see the original see that one's.
+  if (typeof made === "string") return theirs ? partOfFile(s, row, media, of, madeOnly) : made;
+  return of === "original" ? { ...made, filename: editedName(row, edit.picture) } : made;
+}
+
+/** The photo's name with the picture's own ending. */
+export const editedName = (row: AssetRow, picture: AssetRow): string => `${(row.original_name ?? row.id).replace(/\.[^.]*$/, "")}${extensionOf(picture.mime)}`;
+
+async function partOfFile(s: IndexScope, row: AssetRow, media: MediaRow | undefined, part: Exclude<AssetPart, "full">, madeOnly: boolean): Promise<Served | "icon" | "not_ready" | "not_found"> {
   const at = async (where: Record<string, string>) => (await s.select<{ connection_id: string; path: string }>("photos_replica", { ...where, state: "ok" }, { columns: ["connection_id", "path"] })).map((r) => ({ connectionId: r.connection_id, path: r.path }));
   const original = async (r: AssetRow): Promise<Served> => ({ ...(await sourcesOf(s, [r.id])).get(r.id)!, type: r.mime, size: r.size_bytes, filename: r.original_name });
   const made = async (r: AssetRow, about: MediaRow | undefined, kind: string): Promise<Served | null> => {

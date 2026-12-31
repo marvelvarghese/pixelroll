@@ -13,6 +13,7 @@ import { joining } from "./live.js";
 import { ASSET_ID_RE } from "./open.js";
 import { folderPath } from "./folders.js";
 import { monthFolder, originalKey } from "./original-key.js";
+import { photosOfPictures } from "./picture-edits.js";
 import { PIPELINE } from "./pipeline.js";
 import { askKeeper, short } from "./placement.js";
 import { StorageCallError, storeOriginal, type StoreResult } from "./storage-client.js";
@@ -47,7 +48,7 @@ export interface About {
   deviceId: string | null;
   deviceAssetId: string | null;
   /** Where it goes from the start; the timeline when nothing is said. */
-  visibility?: "archive" | "locked";
+  visibility?: "archive" | "locked" | "hidden";
   /** What is known better than the file knows it (PXM-3): kept as a person's changes are. */
   edits?: Edits;
 }
@@ -81,6 +82,10 @@ export function aboutOf(headers: Headers, requestId: string, now = Date.now(), e
 export async function sameFile(s: IndexScope, libraryId: string, sha1: string, personId: string): Promise<UploadedAsset | "hidden" | null> {
   const dup = await s.first<AssetRow>("photos_asset", { library_id: libraryId, checksum_sha1: sha1 });
   if (dup && isHidden(dup, personId)) return "hidden";
+  // The picture of an edited photo: that photo is here.
+  const photo = dup && (await photosOfPictures(s, [dup.id])).get(dup.id);
+  const [of] = photo ? await s.select<AssetRow>("photos_asset", { id: photo }) : [];
+  if (of) return { asset: (await assetViews(s, [of]))[0]!, duplicate: true };
   return dup && { asset: (await assetViews(s, [dup]))[0]!, duplicate: true };
 }
 

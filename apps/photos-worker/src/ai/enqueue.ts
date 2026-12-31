@@ -11,8 +11,11 @@ import { aiRunner } from "./ai-runner.js";
 export async function enqueueAi(env: Env, tenantId: string, assetId: string): Promise<AiTask[]> {
   const ctx = await contextForTenant(env, tenantId, "workflow:asset-pipeline");
   if (!ctx) return [];
-  const asset = await indexScope(env, ctx).first<{ library_id: string; kind: string }>("photos_asset", { id: assetId }, { columns: ["library_id", "kind"] });
+  const s = indexScope(env, ctx);
+  const asset = await s.first<{ library_id: string; kind: string }>("photos_asset", { id: assetId }, { columns: ["library_id", "kind"] });
   if (!asset || asset.kind === "video") return [];
+  // The picture of an edited photo is not looked at once more: its original was.
+  if (await s.first("photos_picture_edit", { picture_id: assetId }, { columns: ["asset_id"] })) return [];
   if ((await encryptedOf(env, ctx, [asset.library_id])).size > 0) return [];
   const control = controlScope(env, ctx);
   const lib = await control.first<{ ai_optin: string }>("photos_library", { id: asset.library_id }, { columns: ["ai_optin"] });

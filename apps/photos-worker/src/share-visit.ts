@@ -1,7 +1,7 @@
-import type { SharedAsset, SharedFileTicket, SharedTickets, SharedView } from "@saas/contracts/photos";
+import type { SharedAsset, SharedFileTicket, SharedPart, SharedTickets, SharedView } from "@saas/contracts/photos";
 import { encryptedOf, Albums, contextForTenant, controlScope, editableAssets, indexScope, sharedLinkByKey, takeLinkTry, takeLinkUpload, viewerOf, type AlbumRow, type IndexScope, type SharedLinkRow, type TenantContext } from "@saas/photos-db";
 import { isMember } from "./access.js";
-import { assetViews, type AssetPart, type AssetRow } from "./assets.js";
+import { assetViews, type AssetRow } from "./assets.js";
 import { albumAssetId, change } from "./changes.js";
 import { albumPhotos, archive, bundles, planOf, split } from "./downloads.js";
 import { encryptedAssets } from "./encryption.js";
@@ -213,9 +213,9 @@ async function tickets(request: Request, v: Visit): Promise<Response> {
   };
   const may = (f: { assetId: string; part: string }) => rows.has(f.assetId) && (f.part !== "original" || downloads(v));
   const data: SharedTickets = {
-    files: await Promise.all(files.filter(may).map(async (f) => ({ assetId: f.assetId, part: f.part as AssetPart, ...(await ticket(`assets/${f.assetId}/${f.part}`, ticketMs(rows.get(f.assetId)!, f.part))) }))),
+    files: await Promise.all(files.filter(may).map(async (f) => ({ assetId: f.assetId, part: f.part as SharedPart, ...(await ticket(`assets/${f.assetId}/${f.part}`, ticketMs(rows.get(f.assetId)!, f.part))) }))),
     archives: downloads(v) ? await Promise.all(zips.map(async (n) => ({ n, ...(await ticket(`archives/${n}`, TICKET_MS)) }))) : [],
-    refused: files.filter((f) => !may(f)).map((f) => ({ assetId: f.assetId, part: f.part as AssetPart })),
+    refused: files.filter((f) => !may(f)).map((f) => ({ assetId: f.assetId, part: f.part as SharedPart })),
   };
   return successResponse(data, requestId);
 }
@@ -325,6 +325,6 @@ async function answer(request: Request, env: Env, pathname: string, requestId: s
   const [row] = await shared(v, [file[2]!]);
   if (!row) return errorResponse("asset_not_found", "That photo is not shared here", 404, requestId);
   if (file[3] === "original" && !downloads(v)) return errorResponse("share_forbidden", "This link does not allow downloads", 403, requestId);
-  const res = await assetFile(request, env, v.ctx, v.s, details(v) ? row : { ...row, original_name: null }, file[3] as AssetPart, requestId, !details(v));
+  const res = await assetFile(request, env, v.ctx, v.s, details(v) ? row : { ...row, original_name: null }, file[3] as SharedPart, requestId, !details(v));
   return res;
 }

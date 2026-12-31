@@ -14,7 +14,14 @@ What each number does is a function of one colour, written down once in `package
 | Android | the phone's gallery, untouched | the app's database, and the library | one file PixelRoll made, replaced by the next edit |
 | The library | its copies, as they are | beside the photo | a file of its own, made from it, that can be made again |
 
-Copies are counted for the original only. Deleting a photo deletes all three.
+The picture is an asset of its own, hidden behind its photo as the moving half of a live photo is; `photos_picture_edit` holds the settings, a revision and which picture it is.
+
+- `GET …/photos/assets/{ast}/edit`: the settings, or null.
+- `PUT …/photos/assets/{ast}/edit`: the body is the picture, `x-pixelroll-edit` the settings as base64url of their JSON, `x-pixelroll-edit-revision` the edit it goes on from (0 for none). If there is another by now the answer is 409 and nothing changes.
+- `DELETE …/photos/assets/{ast}/edit?revision=`: back to the original.
+- `GET …/photos/assets/{ast}/full`: the photo as it is shown; `…/original` is its original, for the people whose library it is in.
+
+An encrypted library refuses an edit: PixelRoll cannot read the photo, and the picture would lie beside it unencrypted. The copies of the original are counted as before; the picture's are its own. Deleting a photo deletes all three.
 
 ## 3. The page
 The tools stay one tap away under the photo, the photo stays large, and a slider that was changed is marked. Everything that is not used every day is behind More.

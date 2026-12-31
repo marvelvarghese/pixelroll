@@ -25,6 +25,8 @@ const FORWARDED_HEADERS = [
   // Which page a large upload comes from: some storage lets in only the page named.
   "origin",
   "x-pixelroll-filename", "x-pixelroll-taken-at", "x-pixelroll-device-id", "x-pixelroll-device-asset-id", "x-pixelroll-favourite", "x-pixelroll-live-video", "x-pixelroll-folder", "x-pixelroll-visibility", "x-pixelroll-encryption",
+  // An edited picture (PXE-2): the edit, and the one it goes on from.
+  "x-pixelroll-edit", "x-pixelroll-edit-revision",
   // The resumable-upload draft (large-uploads design §2).
   "upload-complete", "upload-offset", "upload-length", "upload-draft-interop-version", "repr-digest", "content-encoding",
 ];

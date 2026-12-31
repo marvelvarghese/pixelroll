@@ -135,7 +135,7 @@ const INDEX_PARTS = [
   ["photos_asset_tag", "tag_id", "photos_tag", "owner_id"], ["photos_stack_asset", "stack_id", "photos_stack", "owner_id"],
   ["photos_import_item", "import_id", "photos_import", "user_id"], ["photos_import_set", "import_id", "photos_import", "user_id"], ["photos_import_member", "import_id", "photos_import", "user_id"], ["photos_import_file", "import_id", "photos_import", "user_id"],
 ] as const;
-const INDEX_NAMES = [["photos_album_asset", "added_by"], ["photos_album_member", "added_by"], ["photos_asset_edit", "updated_by"]] as const;
+const INDEX_NAMES = [["photos_album_asset", "added_by"], ["photos_album_member", "added_by"], ["photos_asset_edit", "updated_by"], ["photos_picture_edit", "updated_by"]] as const;
 
 /** The libraries this person owns: those nobody else is in, and for the others who is to own them now. An editor before somebody who only looks. */
 export async function ownedLibraries(env: ShardEnv, ctx: TenantContext, userId: string): Promise<{ id: string; heir: string | null }[]> {

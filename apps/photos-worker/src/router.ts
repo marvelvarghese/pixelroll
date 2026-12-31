@@ -48,6 +48,7 @@ import { ARCHIVE_RE, handleArchive, handlePlan, PLAN_RE } from "./downloads.js";
 import { handleUpdate, UPDATE_RE } from "./edits.js";
 import { FOLDERS_RE, handleFolders, FOLDER_PATHS_RE, handleFolderPaths } from "./folders.js";
 import { handleMemories, handleMemory, handleSavedMemories, MEMORIES_RE, MEMORIES_SAVED_RE, MEMORY_RE } from "./memories.js";
+import { handlePictureEdit, PICTURE_EDIT_RE } from "./picture-edits.js";
 import { handleReplace, REPLACE_RE } from "./replace.js";
 import { CLUSTERS_RE, FEATURE_OFF_RE, featureOff, handleMap, handlePlaces, handleSearch, handleStats, handleSuggest, MARKERS_RE, PLACES_RE, SEARCH_RE, STATS_RE, SUGGEST_RE, handleReverse, handleSearchAs, REVERSE_RE, SEARCH_AS_RE } from "./search.js";
 import { handleStack, handleStacks, handleStacksRemove, STACK_RE, STACKS_RE, STACKS_REMOVE_RE } from "./stacks.js";
@@ -166,6 +167,7 @@ export async function route(request: Request, bindings: Env, ctx?: ExecutionCont
     [BUCKET_RE, ["GET"], (m) => handleBucket(request, env, m[1]!, m[2]!, m[3]!, actor.id, requestId)],
     // Before the asset itself, whose files are only read there.
     ...(request.method === "PUT" ? ([[REPLACE_RE, ["PUT"], (m) => handleReplace(request, env, wait, m[1]!, m[2]!, actor.id, requestId)]] as [RegExp, string[], (m: RegExpExecArray) => Promise<Response>][]) : []),
+    [PICTURE_EDIT_RE, ["GET", "PUT", "DELETE"], (m) => handlePictureEdit(request, env, wait, m[1]!, m[2]!, actor.id, requestId)],
     [ASSET_RE, ["GET"], (m) => handleAsset(request, env, m[1]!, m[2]!, m[3], actor.id, requestId)],
     [LIBRARIES_RE, ["POST"], (m) => handleLibraries(request, env, m[1]!, actor.id, requestId)],
     [ENCRYPTION_RE, ["GET", "PUT"], (m) => handleEncryption(request, env, m[1]!, m[2]!, actor.id, requestId)],

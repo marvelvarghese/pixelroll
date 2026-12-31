@@ -6,6 +6,7 @@ import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { mediaOf } from "./media.js";
 import { assetIdsOf, bodyOf, open } from "./open.js";
+import { photosOfPictures, pictureIdsOf } from "./picture-edits.js";
 import { askKeeper, recheck } from "./placement.js";
 import { assetChanges } from "./tags.js";
 
@@ -112,14 +113,14 @@ export async function handleUpdate(request: Request, env: Env, org: string, acto
   const stmts: D1PreparedStatement[] = [];
   const changed: { id: string; library_id: string }[] = [...touched];
   if (b.favourite !== undefined || b.visibility !== undefined) {
-    // The moving half of a live photo is never shown by itself, whatever is asked.
-    const halves = new Set((await s.select<{ motion_asset_id: string }>("photos_asset_media", { motion_asset_id: ids }, { columns: ["motion_asset_id"] })).map((m) => m.motion_asset_id));
+    // The moving half of a live photo, or the picture of an edited one, is never shown by itself, whatever is asked.
+    const halves = new Set([...(await s.select<{ motion_asset_id: string }>("photos_asset_media", { motion_asset_id: ids }, { columns: ["motion_asset_id"] })).map((m) => m.motion_asset_id), ...(await photosOfPictures(s, ids.in)).keys()]);
     const showable = { in: touched.filter((r) => !halves.has(r.id)).map((r) => r.id) };
     if (b.favourite !== undefined) stmts.push(s.updateStatement("photos_asset", { id: ids }, { favourite: b.favourite ? 1 : 0, updated_at: now }));
     if (b.visibility !== undefined) {
       stmts.push(s.updateStatement("photos_asset", { id: showable }, { visibility: b.visibility, archived: b.visibility === "archive" ? 1 : 0, updated_at: now }));
-      // Its video is locked with it, or anyone in the library could still play it.
-      const clips = [...(await mediaOf(s, showable.in)).values()].map((m) => m.motion_asset_id).filter((c) => c !== null);
+      // Its video and its edited picture are locked with it, or anyone in the library could still see them.
+      const clips = [...[...(await mediaOf(s, showable.in)).values()].map((m) => m.motion_asset_id).filter((c) => c !== null), ...(await pictureIdsOf(s, showable.in))];
       if (clips.length) {
         stmts.push(s.updateStatement("photos_asset", { id: { in: clips } }, { visibility: b.visibility === "locked" ? "locked" : "hidden", updated_at: now }));
         changed.push(...(await s.select<{ id: string; library_id: string }>("photos_asset", { id: { in: clips } }, { columns: ["id", "library_id"] })));

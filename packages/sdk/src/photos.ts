@@ -283,8 +283,8 @@ export class PhotosClient {
     return this.transport.request({ method: "DELETE", path: `${this.org(orgId)}/photos/libraries/${encodeURIComponent(libraryId)}/members/${encodeURIComponent(userId)}` }, opts);
   }
 
-  /** An asset's thumbnail, preview or original; a video to play; or a live photo's video. */
-  async file(orgId: string, assetId: string, part: "thumbnail" | "preview" | "original" | "playback" | "motion", { version, ...opts }: { signal?: AbortSignal; /** Anything that differs once the photo has another file: browsers keep a picture for a day under one address. */ version?: string } = {}): Promise<Blob> {
+  /** An asset's thumbnail, preview, file as it is shown (`full`: of an edited photo the edited picture) or original; a video to play; or a live photo's video. */
+  async file(orgId: string, assetId: string, part: "thumbnail" | "preview" | "full" | "original" | "playback" | "motion", { version, ...opts }: { signal?: AbortSignal; /** Anything that differs once the photo has another file: browsers keep a picture for a day under one address. */ version?: string } = {}): Promise<Blob> {
     const res = await this.transport.raw("GET", `${this.org(orgId)}/photos/assets/${encodeURIComponent(assetId)}/${part}${version ? `?v=${encodeURIComponent(version)}` : ""}`, opts);
     return res.blob();
   }

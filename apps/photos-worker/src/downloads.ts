@@ -1,11 +1,12 @@
 import type { DownloadPlan } from "@saas/contracts/photos";
 import { extensionOf, offsetMinutes } from "@saas/media";
 import { Albums, readableAssets, type IndexScope, type TenantContext } from "@saas/photos-db";
-import { sourcesOf, type AssetRow } from "./assets.js";
+import { editedName, sourcesOf, type AssetRow } from "./assets.js";
 import type { Env } from "./env.js";
 import { errorResponse, successResponse } from "./http.js";
 import { mediaOf } from "./media.js";
 import { ASSET_ID_RE, assetIdsOf, bodyOf, open, type Opened } from "./open.js";
+import { pictureEditsOf } from "./picture-edits.js";
 import { contentDisposition } from "./serve.js";
 import { readFirst } from "./storage-client.js";
 import { eachOnce, zipStream } from "./zip.js";
@@ -31,7 +32,10 @@ export interface Bundle {
   clip: AssetRow | null;
 }
 
-export async function bundles(s: IndexScope, rows: AssetRow[]): Promise<Bundle[]> {
+export async function bundles(s: IndexScope, shown: AssetRow[]): Promise<Bundle[]> {
+  // Of an edited photo the picture that was made, under the photo's name and time. Its original is had one by one.
+  const edits = await pictureEditsOf(s, shown.map((r) => r.id));
+  const rows = shown.map((r) => { const e = edits.get(r.id); return e ? { ...e.picture, original_name: editedName(r, e.picture), taken_at: r.taken_at, tz: r.tz } : r; });
   const media = await mediaOf(s, rows.map((r) => r.id));
   const clipIds = [...media.values()].map((m) => m.motion_asset_id).filter((c) => c !== null);
   const clips = new Map((clipIds.length ? await s.select<AssetRow>("photos_asset", { id: { in: clipIds } }) : []).map((c) => [c.id, c]));
