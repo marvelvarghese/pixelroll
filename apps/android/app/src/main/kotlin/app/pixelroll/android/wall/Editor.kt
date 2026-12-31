@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +47,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -175,11 +178,15 @@ fun Editor(shot: Shot, pictures: Pictures, tones: Tones, words: EditWords, top: 
                     when (mode) {
                         0 -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             var last by remember { mutableLongStateOf(0L) }
-                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val row = rememberScrollState()
+                            val stands = remember { intArrayOf(0) }
+                            // More of them come in between: the one that is being turned stays in sight.
+                            LaunchedEffect(all) { if (all) { withFrameNanos { }; row.animateScrollTo((stands[0] - row.viewportSize / 2).coerceAtLeast(0)) } }
+                            Row(Modifier.horizontalScroll(row).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Knob(Marks.Auto, words.auto, false, 0f) {
                                     pictures.get(shot, 160)?.let { small -> scope.launch { val set = tones.auto(small); e = e.copy(adjust = e.adjust + set); if (set.keys.any { it !in EVERY_DAY }) all = true; feel(Feel.DONE) } }
                                 }
-                                for (d in if (all) PhotoEdit.SLIDERS.keys else EVERY_DAY) Knob(SLIDER_MARKS.getValue(d), words.sliders.getValue(d), d == dial, (e[d] / 100).toFloat()) {
+                                for (d in if (all) PhotoEdit.SLIDERS.keys else EVERY_DAY) Knob(SLIDER_MARKS.getValue(d), words.sliders.getValue(d), d == dial, (e[d] / 100).toFloat(), if (d == dial) Modifier.onPlaced { stands[0] = it.positionInParent().x.roundToInt() } else Modifier) {
                                     val at = SystemTime.now()
                                     // Twice on the same one sets it back.
                                     if (d == dial && at - last < AGAIN_MS && e[d] != 0.0) { e = e.with(d, 0.0); feel(Feel.DIAL_ZERO) } else feel(Feel.CHOOSE)
@@ -251,9 +258,9 @@ private object SystemTime { fun now() = System.nanoTime() / 1_000_000 }
 private fun Said(words: String, tint: Color, on: Boolean = true, act: () -> Unit) = Box(Modifier.press(on = on, act = act).graphicsLayer { alpha = if (on) 1f else 0.45f }.height(48.dp).padding(horizontal = 16.dp), Alignment.Center) { Words(words, faces.text(17.sp, 650).copy(color = tint)) }
 
 @Composable
-private fun Knob(mark: androidx.compose.ui.graphics.vector.ImageVector, words: String, on: Boolean, much: Float, act: () -> Unit) {
+private fun Knob(mark: androidx.compose.ui.graphics.vector.ImageVector, words: String, on: Boolean, much: Float, modifier: Modifier = Modifier, act: () -> Unit) {
     val tint = if (on) Color(0xFF002A2E) else Color.White
-    Box(Modifier.press(words, act = act).semantics { selected = on }.size(50.dp).background(if (on) Bright else Color(0xFF1A2B2D), CircleShape).drawBehind {
+    Box(modifier.press(words, act = act).semantics { selected = on }.size(50.dp).background(if (on) Bright else Color(0xFF1A2B2D), CircleShape).drawBehind {
         val w = (size.width - 16.dp.toPx()) * abs(much)
         if (w > 1) drawRoundRect(tint, Offset((size.width - w) / 2, size.height - 9.dp.toPx()), Size(w, 3.dp.toPx()), CornerRadius(3.dp.toPx()))
     }, Alignment.Center) { Mark(mark, size = 22.dp, tint = tint) }
