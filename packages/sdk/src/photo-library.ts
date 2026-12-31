@@ -1,5 +1,5 @@
 import type {
-  AssetUpdate, DownloadPlan, EditedPhoto, FolderView, LockedFiles, MapCluster, MapMarker, PhotoAsset, PhotoChanges, PhotoMemory, PhotoPlace, PhotoSearch, PhotosStats, PhotoStack, PhotoTag, SavedPhotoEdit, UploadedAsset,
+  AssetUpdate, DownloadPlan, EditedPhoto, FolderView, LockedFiles, MapCluster, MapMarker, PhotoAsset, PhotoChanges, PhotoCleanup, PhotoMemory, PhotoPlace, PhotoSearch, PhotosStats, PhotoStack, PhotoTag, PhotoTrip, PhotoTripDetail, SavedPhotoEdit, UploadedAsset,
 } from "@saas/contracts/photos";
 
 import type { RequestOptions, Transport } from "./transport.js";
@@ -174,6 +174,30 @@ export class PhotoLibraryClient {
 
   updateMemory(orgId: string, day: string, patch: { saved?: boolean; hidden?: boolean; seen?: boolean }, opts: RequestOptions = {}): Promise<{ day: string; saved: boolean; hidden: boolean; seen: boolean }> {
     return this.transport.request({ method: "PATCH", path: this.at(orgId, `memories/${enc(day)}`), body: patch }, opts);
+  }
+
+  /** What can go of the person's own photos: the same file twice, and old screenshots. */
+  cleanup(orgId: string, opts: RequestOptions = {}): Promise<PhotoCleanup> {
+    return this.transport.request({ method: "GET", path: this.at(orgId, "cleanup") }, opts);
+  }
+
+  /** These stay, and are not asked about again; or, with false, they are. */
+  keep(orgId: string, assetIds: string[], keep = true, opts: RequestOptions = {}): Promise<Changed> {
+    return this.transport.request({ method: "POST", path: this.at(orgId, "cleanup:keep"), body: { assetIds, keep } }, opts);
+  }
+
+  /** Journeys nobody has answered for yet, the newest first. */
+  trips(orgId: string, opts: RequestOptions = {}): Promise<PhotoTrip[]> {
+    return this.transport.request({ method: "GET", path: this.at(orgId, "trips") }, opts);
+  }
+
+  trip(orgId: string, firstDay: string, lastDay: string, opts: RequestOptions = {}): Promise<PhotoTripDetail> {
+    return this.transport.request({ method: "GET", path: this.at(orgId, `trips/${enc(firstDay)}/${enc(lastDay)}`) }, opts);
+  }
+
+  /** It is an album now, or there is to be none: it is not offered again. With false it is. */
+  answerTrip(orgId: string, firstDay: string, lastDay: string, answered = true, opts: RequestOptions = {}): Promise<{ firstDay: string; lastDay: string; answered: boolean }> {
+    return this.transport.request({ method: "POST", path: this.at(orgId, "trips:answer"), body: { firstDay, lastDay, answered } }, opts);
   }
 
   /** Out of everything, with their files kept, for 30 days. */

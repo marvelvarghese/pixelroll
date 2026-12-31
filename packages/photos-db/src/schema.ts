@@ -116,6 +116,8 @@ export const INDEX_TABLES = {
   photos_stack: ["id", "tenant_id", "owner_id", "primary_asset_id", "created_at", "updated_at"],
   photos_stack_asset: ["asset_id", "tenant_id", "stack_id"],
   photos_memory: ["tenant_id", "owner_id", "day", "saved", "hidden", "seen_at", "updated_at"],
+  photos_tidy_keep: ["tenant_id", "owner_id", "asset_id", "created_at"],
+  photos_trip_answer: ["tenant_id", "owner_id", "first_day", "last_day", "created_at"],
   photos_asset_place: ["asset_id", "tenant_id", "library_id", "city", "state", "country"],
   photos_asset_folder: ["asset_id", "tenant_id", "library_id", "folder"],
   photos_asset_edit: ["asset_id", "tenant_id", "edits", "updated_by", "updated_at"],

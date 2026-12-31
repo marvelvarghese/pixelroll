@@ -112,6 +112,28 @@ export interface AssetPage {
 
 type Param = string | number;
 
+/** `kept`: a favourite, in an album or a stack, edited, or one its owner said to keep. */
+export interface TidyRow {
+  id: string;
+  library_id: string;
+  checksum_sha1: string;
+  taken_at: number;
+  width: number | null;
+  height: number | null;
+  size_bytes: number;
+  kept: number;
+}
+const KEPT = `(a.favourite = 1 OR EXISTS (SELECT 1 FROM photos_album_asset x WHERE x.asset_id = a.id AND x.tenant_id = a.tenant_id) OR EXISTS (SELECT 1 FROM photos_stack_asset x WHERE x.asset_id = a.id AND x.tenant_id = a.tenant_id)
+  OR EXISTS (SELECT 1 FROM photos_picture_edit x WHERE x.asset_id = a.id AND x.tenant_id = a.tenant_id) OR EXISTS (SELECT 1 FROM photos_tidy_keep x WHERE x.asset_id = a.id AND x.tenant_id = a.tenant_id AND x.owner_id = a.owner_id))`;
+const TIDY = `a.id, a.library_id, a.checksum_sha1, a.taken_at, a.width, a.height, a.size_bytes, ${KEPT} AS kept`;
+/** How the names of screenshots begin, on Android, a Mac and Windows, in the languages most people have. */
+const SCREENSHOT_NAMES = ["screenshot", "screen shot", "screen_shot", "bildschirmfoto", "capture d’écran", "capture d'écran", "captura de pantalla", "captura de tela", "captura de ecrã", "schermata", "schermafbeelding", "skärmavbild", "zrzut ekranu", "снимок экрана", "スクリーンショット", "스크린샷", "截屏", "截图", "螢幕截圖"];
+/** iPhones and iPads, short side first. */
+const APPLE_SCREENS = [
+  "640x1136", "750x1334", "828x1792", "1125x2436", "1170x2532", "1179x2556", "1206x2622", "1242x2208", "1242x2688", "1260x2736", "1284x2778", "1290x2796", "1320x2868",
+  "1488x2266", "1536x2048", "1620x2160", "1640x2360", "1668x2224", "1668x2388", "1668x2420", "2048x2732", "2064x2752",
+];
+
 export class AssetQuery {
   private readonly db: D1Database;
 
@@ -289,6 +311,47 @@ export class AssetQuery {
       )
       .bind(JSON.stringify(days.map((d) => [d.from, d.before, d.day])), ...w.params, perDay)
       .all<R & { day: string }>();
+    return res.results;
+  }
+
+  /**
+   * Files that are in more than one library of these. What is kept (see
+   * TidyRow) is in the answer too, because the other one can go for it.
+   */
+  async sameFiles(f: AssetFilter, limit: number): Promise<TidyRow[]> {
+    const [w, v] = [this.where(f), this.where(f)];
+    const res = await this.db
+      .prepare(`SELECT ${TIDY} FROM photos_asset a WHERE ${w.sql} AND a.checksum_sha1 IN (SELECT a.checksum_sha1 FROM photos_asset a WHERE ${v.sql} GROUP BY 1 HAVING count(*) > 1) ORDER BY a.taken_at DESC, a.id DESC LIMIT ?`)
+      .bind(...w.params, ...v.params, limit)
+      .all<TidyRow>();
+    return res.results;
+  }
+
+  /** Pictures of a screen, by what a phone or computer calls them, or by an iPhone's size: it numbers them as it does photos, but they are PNG and know no camera. None that is kept. */
+  async screenshots(f: AssetFilter, limit: number): Promise<TidyRow[]> {
+    const w = this.where(f);
+    const res = await this.db
+      .prepare(
+        `SELECT ${TIDY} FROM photos_asset a WHERE ${w.sql} AND a.kind = 'image' AND NOT ${KEPT} AND a.exif ->> '$.make' IS NULL AND (
+           EXISTS (SELECT 1 FROM json_each(?) s WHERE instr(lower(a.original_name), s.value) = 1)
+           OR (a.mime = 'image/png' AND lower(a.original_name) GLOB 'img_[0-9][0-9][0-9][0-9]*' AND min(a.width, a.height) || 'x' || max(a.width, a.height) IN (SELECT value FROM json_each(?))))
+         ORDER BY a.taken_at DESC, a.id DESC LIMIT ?`,
+      )
+      .bind(...w.params, JSON.stringify(SCREENSHOT_NAMES), JSON.stringify(APPLE_SCREENS), limit)
+      .all<TidyRow>();
+    return res.results;
+  }
+
+  /** When and where each photo with a place was taken, the newest first, and no more: for finding journeys. */
+  async placed(f: AssetFilter, limit: number, after?: { takenAt: number; id: string }): Promise<{ id: string; taken_at: number; tz: string | null; lat: number; lon: number; city: string | null; country: string | null }[]> {
+    const w = this.where({ ...f, hasPlace: true });
+    const res = await this.db
+      .prepare(
+        `SELECT a.id, a.taken_at, a.tz, a.geo_lat AS lat, a.geo_lon AS lon, l.city, l.country FROM photos_asset a LEFT JOIN photos_asset_place l ON l.asset_id = a.id
+         WHERE ${w.sql}${after ? " AND (a.taken_at, a.id) < (?, ?)" : ""} ORDER BY a.taken_at DESC, a.id DESC LIMIT ?`,
+      )
+      .bind(...w.params, ...(after ? [after.takenAt, after.id] : []), limit)
+      .all<{ id: string; taken_at: number; tz: string | null; lat: number; lon: number; city: string | null; country: string | null }>();
     return res.results;
   }
 

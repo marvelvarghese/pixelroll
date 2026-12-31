@@ -7,6 +7,7 @@ export const photoTabs = (slug: string): SectionTab[] => {
     { href: `${at}/favourites`, label: "Favourites" },
     { href: `${at}/archive`, label: "Archive" },
     { href: `${at}/locked`, label: "Locked" },
+    { href: `${at}/cleanup`, label: "Cleanup" },
     { href: `${at}/trash`, label: "Trash" },
   ];
 };
