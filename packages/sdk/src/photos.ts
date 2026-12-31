@@ -96,6 +96,8 @@ export interface TimelineFilter {
   ownerId?: string;
   visibility?: "timeline" | "archive" | "locked";
   favourite?: boolean;
+  /** Only photos, or only videos. */
+  kind?: "image" | "video";
   /** A tag's name; the tags under it count too. */
   tag?: string;
   /** One photo for each stack. */
@@ -108,6 +110,7 @@ const timelineQuery = (f: TimelineFilter): Record<string, string | undefined> =>
   owner: f.ownerId,
   visibility: f.visibility,
   favourite: f.favourite === undefined ? undefined : String(f.favourite),
+  kind: f.kind,
   tag: f.tag,
   stacks: f.collapseStacks ? "collapse" : undefined,
 });
@@ -256,14 +259,14 @@ export class PhotosClient {
     return ((await res.json()) as { data: InspectedFile }).data;
   }
 
-  /** GET …/photos/timeline/buckets: this person's months, across their libraries. */
-  timeline(orgId: string, filter: TimelineFilter = {}, opts: RequestOptions = {}): Promise<TimelineBucket[]> {
-    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/timeline/buckets`, query: timelineQuery(filter) }, opts);
+  /** GET …/photos/timeline/buckets: this person's months, across their libraries; with `covers`, one photo to show for each. */
+  timeline(orgId: string, filter: TimelineFilter & { covers?: boolean } = {}, opts: RequestOptions = {}): Promise<TimelineBucket[]> {
+    return this.transport.request({ method: "GET", path: `${this.org(orgId)}/photos/timeline/buckets`, query: { ...timelineQuery(filter), covers: filter.covers ? "true" : undefined } }, opts);
   }
 
-  /** GET …/photos/timeline/buckets/:YYYY-MM, a page of assets. */
-  timelineBucket(orgId: string, bucket: string, filter: TimelineFilter = {}, cursor?: string, opts: RequestOptions = {}) {
-    return this.transport.requestWithEnvelope<PhotoAsset[]>({ method: "GET", path: `${this.org(orgId)}/photos/timeline/buckets/${bucket}`, query: { ...timelineQuery(filter), cursor } }, opts);
+  /** GET …/photos/timeline/buckets/:YYYY-MM, a page of assets: newest first, or oldest first with `order`. */
+  timelineBucket(orgId: string, bucket: string, filter: TimelineFilter & { order?: "asc" | "desc" } = {}, cursor?: string, opts: RequestOptions = {}) {
+    return this.transport.requestWithEnvelope<PhotoAsset[]>({ method: "GET", path: `${this.org(orgId)}/photos/timeline/buckets/${bucket}`, query: { ...timelineQuery(filter), order: filter.order, cursor } }, opts);
   }
 
   /** GET …/photos/libraries/:lib/members */
