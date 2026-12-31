@@ -16,6 +16,9 @@ import type { PhotoAct, PhotoView, Who } from "./photo-rules";
 import { SIZES } from "./grid-layout";
 import { JoinedSource, type PhotoSource } from "./photo-source";
 import { PhotoViewer } from "./photo-viewer";
+import { hasDrawer } from "./send";
+import { SendDialog } from "./send-dialog";
+import { fits } from "./photo-rules";
 import { SelectionBar } from "./selection-bar";
 import { plural } from "./storage";
 import { useTenant } from "./storage-data";
@@ -119,13 +122,17 @@ export function PhotosView({ orgId, slug, source: months, view, label, empty, to
       }
     },
   });
+  const [sending, setSending] = React.useState<PhotoAsset[] | null>(null);
+  const [drawer, setDrawer] = React.useState(false);
+  React.useEffect(() => setDrawer(hasDrawer()), []);
   const actions: PhotoActions = {
     ...base,
-    without: [...(mayTakeOut ? [] : (["leaveAlbum"] as const)), ...(mayCover ? [] : (["cover"] as const))],
+    without: [...(drawer ? [] : (["send"] as const)), ...(mayTakeOut ? [] : (["leaveAlbum"] as const)), ...(mayCover ? [] : (["cover"] as const))],
     act: (what, photos) => {
       const at = photo.id ? source.find(photo.id) : null;
       const beside = at && (source.at({ ...at, index: at.index + 1 }) ?? source.at({ ...at, index: at.index - 1 }) ?? source.at({ section: at.section + 1, index: 0 }));
       next.current = beside ? beside.id : null;
+      if (what === "send") return setSending(photos.filter((a) => fits("send", a, who)));
       if (!act?.(what, photos, clear)) base.act(what, photos);
     },
   };
@@ -198,6 +205,29 @@ export function PhotosView({ orgId, slug, source: months, view, label, empty, to
       )}
       {photo.id && <PhotoViewer orgId={orgId} slug={slug} source={source} view={view} assetId={photo.id} onGo={photo.go} onClose={photo.close} actions={actions} {...(side ? { side } : {})} />}
       {base.dialogs}
+      {sending && sending.length > 0 && (
+        <SendDialog
+          orgId={orgId}
+          photos={sending}
+          onClose={() => setSending(null)}
+          onSent={() => {
+            setSending(null);
+            clear();
+          }}
+          onLink={
+            act && sending.some((a) => fits("share", a, who))
+              ? () => {
+                  setSending(null);
+                  actions.act("share", sending);
+                }
+              : null
+          }
+          onDownload={() => {
+            setSending(null);
+            actions.act("download", sending);
+          }}
+        />
+      )}
     </div>
   );
 }
