@@ -232,3 +232,68 @@ final class StoreTests: StoreCase {
         XCTAssertTrue(R2Keys.bucketName("my-photos-2k")); XCTAssertFalse(R2Keys.bucketName("My photos")); XCTAssertFalse(R2Keys.bucketName("-a-"))
     }
 }
+
+/** What can go, and journeys: what the rules are asked with. */
+final class CleanupTests: StoreCase {
+    private func look(_ ids: [String], sharp: Double? = 0.1, fixed: Bool = false) { for id in ids { store.looked(id, 1, nil, sharp: sharp, fixed: fixed) } }
+    private func offered() -> [String] { Tidying.find(store.loose(), now: 1_800_000_000_000).offered.sorted() }
+
+    func testWhatSomebodyLikesEditedPutAwayOrKeepsIsNotOffered() {
+        store.seen([local("a", 1), local("b", 2, fav: true), local("c", 3), local("d", 4), local("e", 5), local("f", 6), local("g", 7, kind: "screenshot")], all: true)
+        XCTAssertEqual(offered(), [], "nobody looked at them yet")
+        XCTAssertEqual(store.toLook(9).map(\.0), ["g", "f", "e", "d", "c", "b", "a"])
+        look(["a", "b", "c", "e", "f"]); look(["d"], fixed: true); look(["g"], sharp: 0.9)
+        XCTAssertEqual(store.leftToLook(), 0)
+        store.albums(.phone, [(AlbumRow(id: "A", title: "A", source: .phone, count: 1, cover: nil), ["c"])])
+        store.show(["e"], .locked)
+        XCTAssertEqual(offered(), ["a", "f", "g"])
+        store.stay(["a"], true)
+        XCTAssertEqual(offered(), ["f", "g"])
+        store.stay(["a"], false)
+        XCTAssertEqual(offered(), ["a", "f", "g"])
+        // Changed since: it is looked at once more, and what was kept stays kept.
+        store.stay(["f"], true)
+        store.seen([Local(id: "f", video: false, live: false, taken: Date(timeIntervalSince1970: 1_700_518_400), duration: 0, width: 4000, height: 3000, favourite: false, modified: 2)], all: false)
+        XCTAssertEqual(store.toLook(9).map(\.0), ["f"])
+        store.looked("f", 2, nil, sharp: 0.1, fixed: false)
+        XCTAssertEqual(offered(), ["a", "g"])
+    }
+    func testOfTwoFilesThatAreOnePhotoInTheLibraryOneGoesAndThePhotoStays() {
+        store.seen([local("a", 1), local("b", 1), local("c", 3)], all: true)
+        for id in ["a", "b"] { store.read(id, name: "IMG_1.JPG", camera: id == "a" ? "iPhone" : nil, lens: nil, size: 7) }
+        store.read("c", name: nil, camera: nil, lens: nil, size: 9)
+        XCTAssertEqual(store.sameSize().sorted(), ["a", "b"])
+        _ = store.hashed("a", "s1")
+        store.sent("a", asset(ast("ast_1", sha1: "s1")), sha1: "s1")
+        XCTAssertEqual(store.goWith(["a"]), ["ast_1"])
+        _ = store.hashed("b", "s1")
+        look(["a", "b", "c"], sharp: nil)
+        XCTAssertEqual(Tidying.find(store.loose(), now: 1_800_000_000_000).copies, [Several("a", ["b"])], "the camera's stays")
+        XCTAssertEqual(store.goWith(["b"]), []); XCTAssertEqual(store.goWith(["a"]), [])
+        XCTAssertEqual(store.goWith(["a", "b"]), ["ast_1"])
+        // What Cleanup offers is not counted as space to free, too.
+        XCTAssertEqual(store.freeable().sorted(), ["a", "b"])
+        store.offered = ["b"]
+        XCTAssertEqual(store.freeable(), ["a"])
+        XCTAssertEqual(store.counts().freeableBytes, 7)
+    }
+    func testAJourneyIsFoundAndANoIsRemembered() {
+        let home = (10.5276, 76.2144), away = (10.0892, 77.0597)
+        let days = (0 ..< 30).map { local("h\($0)", $0, at: home) } + (0 ..< 9).flatMap { d in (0 ..< 2).map { local("t\(d) \($0)", 30 + d / 3, at: away) } }
+        store.seen(days, all: true)
+        let zone = TimeZone(secondsFromGMT: 0)!, all = store.taken(zone), today = 1_700_000_000 / 86_400 + 50
+        XCTAssertEqual(all.count, 48)
+        let t = Trips.find(all, today: today, answered: store.answered())
+        XCTAssertEqual(t.map(\.town), ["Munnar"]); XCTAssertEqual(t.first?.photos.count, 18)
+        guard let one = t.first else { return }
+        store.answer(one.firstDay, one.lastDay, true)
+        XCTAssertEqual(Trips.find(all, today: today, answered: store.answered()), [])
+        store.answer(one.firstDay, one.lastDay, false)
+        XCTAssertEqual(Trips.find(all, today: today, answered: store.answered()).count, 1)
+    }
+    func testOfAPhotoThatOnlyTheLibraryHasTheTownIsNearEnough() throws {
+        let at = try XCTUnwrap(Places.shared.at("Munnar", "Kerala", "IN"))
+        XCTAssertLessThan(at.kilometres(Spot(10.0892, 77.0597)), 10)
+        XCTAssertNil(Places.shared.at("Nowhere at all", nil, "IN"))
+    }
+}

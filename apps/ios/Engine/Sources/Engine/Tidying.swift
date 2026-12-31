@@ -61,6 +61,29 @@ public enum Tidying {
     public static let alike = 0.95, blurry = 0.35
     private static let tile = 64, reach = 4
 
+    /** What there is to see in a picture. - Parameter rgba: four bytes for each point, row by row, the longer side 512 points */
+    public static func see(_ rgba: [UInt8], _ w: Int, _ h: Int) -> (SmallPicture, Double?)? {
+        guard w > 0, h > 0, rgba.count >= w * h * 4 else { return nil }
+        var light = [UInt8](repeating: 0, count: w * h), sum = [0, 0, 0]
+        for i in 0 ..< w * h {
+            let r = Int(rgba[i * 4]), g = Int(rgba[i * 4 + 1]), b = Int(rgba[i * 4 + 2])
+            sum[0] += r; sum[1] += g; sum[2] += b
+            light[i] = UInt8((299 * r + 587 * g + 114 * b + 500) / 1000)
+        }
+        // Each of 16 x 16 parts, as light as it is on the whole.
+        let n = SmallPicture.side
+        var small = [UInt8]()
+        for y in 0 ..< n {
+            for x in 0 ..< n {
+                let x0 = x * w / n, x1 = min(w, max(x0 + 1, (x + 1) * w / n)), y0 = y * h / n, y1 = min(h, max(y0 + 1, (y + 1) * h / n))
+                var s = 0
+                for v in y0 ..< y1 { for u in x0 ..< x1 { s += Int(light[v * w + u]) } }
+                small.append(UInt8(s / max(1, (y1 - y0) * (x1 - x0))))
+            }
+        }
+        return (SmallPicture(light: small, colour: sum.map { UInt8($0 / (w * h)) }), sharpness(light, w, h))
+    }
+
     /** The one that stays comes first: one that is kept, the original before one that somebody sent, the larger, the older. */
     private static func better(_ a: Loose, _ b: Loose) -> Bool {
         if a.kept != b.kept { return a.kept }

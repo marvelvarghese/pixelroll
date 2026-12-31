@@ -443,6 +443,26 @@ final class Rest: Flow {
         shot("tidied")
     }
 
+    /** The simulator's library has no copies; what it finds is up to its pictures. */
+    func test17_cleanup() {
+        start()
+        app.buttons["tab.albums"].tap(); calm(1.5)
+        app.swipeUp(); calm()
+        wait(app.buttons["cleanup"])
+        shot("albums-end")
+        app.buttons["cleanup"].tap()
+        wait(any("cleanup.sum"), 60, "what there is to clean up")
+        gone(any("cleanup.left"), 90); calm(1.5)
+        shot("cleanup")
+        let squares = app.buttons.matching(identifier: "square")
+        if squares.count > 0 {
+            let some = squares.element(boundBy: squares.count - 1)
+            if some.isHittable { some.press(forDuration: 0.8); calm(); shot("closer"); if app.buttons["Close"].exists { app.buttons["Close"].tap() } }
+        }
+        app.buttons["Back"].firstMatch.tap(); calm(1.2)
+        wait(app.buttons["cleanup"])
+    }
+
     func test12_search() {
         start()
         calm(3)

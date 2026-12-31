@@ -26,6 +26,6 @@
 	<key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 	<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 	<key>UIBackgroundModes</key><array><string>processing</string></array>
-	<key>BGTaskSchedulerPermittedIdentifiers</key><array><string>app.pixelroll.ios.backup</string></array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key><array><string>app.pixelroll.ios.backup</string><string>app.pixelroll.ios.cleanup</string></array>
 </dict>
 </plist>

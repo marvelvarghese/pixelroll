@@ -67,7 +67,11 @@ struct AlbumsPage: View {
     @State private var name = ""
     @State private var memory = [(year: Int, photos: [Photo])]()
     @State private var showsMemory = false
-    @State private var tidying: Tidying?
+    @State private var tidying: MonthToTidy?
+    @State private var cleans = false
+    @State private var trip: Trip?
+    @State private var showsTrips = false
+    private let cleaning = Cleaning.shared
     @Environment(\.dynamicTypeSize) private var letters
 
     var body: some View {
@@ -76,6 +80,7 @@ struct AlbumsPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Title(text: "Albums") { RoundButton(sign: .plus, label: "New album") { name = ""; naming = true } }
                     if let first = memory.first?.photos.first { onThisDay(first) }
+                    if let t = cleaning.trips.first { TripCard(trip: t) { trip = t }.padding(.bottom, 18) }
                     LazyVGrid(columns: letters.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                         quick(.favourites, .heart); quick(.videos, .video); quick(.phone, .phone); quick(.archive, .archive)
                     }
@@ -83,7 +88,9 @@ struct AlbumsPage: View {
                     if m.albums.isEmpty { Text("Albums you make are here and in the phone's own Photos.").mona(15).foregroundStyle(Color.soft).padding(.bottom, 22) }
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 18) { ForEach(m.albums) { cover($0) } }.padding(.bottom, 22)
                     Rows {
-                        if let t = Tidying.next(m.wall) { Button { tidying = t } label: { Row(go: .tidy, "Tidy up \(t.name)", more: "Swipe to keep or delete") }.accessibilityIdentifier("tidy") }
+                        if let t = MonthToTidy.next(m.wall) { Button { tidying = t } label: { Row(go: .tidy, "Tidy up \(t.name)", more: "Swipe to keep or delete") }.accessibilityIdentifier("tidy") }
+                        Button { cleans = true } label: { Row(go: .bin, "Cleanup", more: cleaning.untidy.count > 0 ? "\(cleaning.untidy.count.formatted()) to look through" : "Copies, blurry photos and old screenshots") }.accessibilityIdentifier("cleanup")
+                        if cleaning.trips.count > 1 { Button { showsTrips = true } label: { Row(go: .place, "Trips", more: "\((cleaning.trips.count - 1).formatted()) more") }.accessibilityIdentifier("trips") }
                         Button { Task { if await Unlock.ask("Opens your locked photos") { Locked.shared.open = true; way.append(.locked) } } } label: { Row(go: .lock, "Locked", more: "Opens with this phone's lock") }
                     }
                 }
@@ -97,10 +104,13 @@ struct AlbumsPage: View {
         .onChange(of: way.isEmpty) { inside = !way.isEmpty }
         .onChange(of: way) { if !way.contains(.locked) { Locked.shared.open = false } }
         .onChange(of: Locked.shared.open) { if !Locked.shared.open, way.contains(.locked) { var t = Transaction(); t.disablesAnimations = true; withTransaction(t) { way.removeAll { $0 == .locked } } } }
-        .onChange(of: m.version, initial: true) { memory = m.store.onThisDay(Day(Date())) }
+        .onChange(of: m.version, initial: true) { memory = m.store.onThisDay(Day(Date())); cleaning.find() }
         .alert("New album", isPresented: $naming) { TextField("Name", text: $name); Button("Cancel", role: .cancel) {}; Button("Make") { let n = name.trimmingCharacters(in: .whitespaces); if !n.isEmpty { Task { await m.makeAlbum(n, []) } } } }
         .fullScreenCover(isPresented: $showsMemory) { MemoryPage(years: memory).navigationTransition(.zoom(sourceID: "memory", in: space)) }
         .fullScreenCover(item: $tidying) { TidyPage(it: $0) }
+        .fullScreenCover(isPresented: $cleans) { CleanupPage() }
+        .fullScreenCover(item: $trip) { TripPage(trip: $0) }
+        .fullScreenCover(isPresented: $showsTrips) { TripsPage() }
     }
 
     private func onThisDay(_ p: Photo) -> some View {
@@ -261,22 +271,22 @@ struct MemoryPage: View {
 }
 
 /** What there is to tidy: a month with enough in it, the newest first. */
-struct Tidying: Identifiable {
+struct MonthToTidy: Identifiable {
     let month: Day, photos: [Photo]
     var id: Int32 { month.n }
     var name: String { month.year == Day(Date()).year ? month.middle.formatted(.dateTime.month(.wide)) : Said.month(month) }
-    static func next(_ wall: [Photo]) -> Tidying? {
+    static func next(_ wall: [Photo]) -> MonthToTidy? {
         let done = Set(UserDefaults.standard.stringArray(forKey: "tidied") ?? [])
         guard let p = wall.last(where: { !done.contains($0.id) && !$0.favourite }) else { return nil }
         let some = wall.filter { $0.day.year == p.day.year && $0.day.month == p.day.month && !done.contains($0.id) && !$0.favourite }
-        return Tidying(month: Day(p.day.year, p.day.month, 0), photos: Array(some.reversed().prefix(30)))
+        return MonthToTidy(month: Day(p.day.year, p.day.month, 0), photos: Array(some.reversed().prefix(30)))
     }
 }
 private extension Day { var middle: Date { Day(year, max(1, month), 15).date } }
 
 /** One card at a time: right keeps, left deletes. One question at the end, which is Apple's. */
 struct TidyPage: View {
-    let it: Tidying
+    let it: MonthToTidy
     @State private var left: [Photo]
     @State private var out = [Photo]()
     @State private var kept = 0
@@ -284,7 +294,7 @@ struct TidyPage: View {
     @State private var side = 0
     @Environment(\.dismiss) private var dismiss
     private let m = Model.shared
-    init(it: Tidying) { self.it = it; _left = State(initialValue: it.photos) }
+    init(it: MonthToTidy) { self.it = it; _left = State(initialValue: it.photos) }
 
     var body: some View {
         VStack(spacing: 0) {

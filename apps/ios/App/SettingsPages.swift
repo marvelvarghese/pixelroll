@@ -21,6 +21,7 @@ enum Servers {
 struct SettingsPage: View {
     enum Page: Hashable { case backup, free, storage, addStorage, photos, notifications, appearance, libraries, plan, workspace, account, signIn, about }
     @State private var way: [Page]
+    @State private var cleans = false
     @Environment(\.dismiss) private var dismiss
     private let m = Model.shared
     init(start: Page? = nil) { _way = State(initialValue: start.map { [$0] } ?? []) }
@@ -42,6 +43,7 @@ struct SettingsPage: View {
                 Rows {
                     needs(.backup, .up, "Backup", m.backup.line)
                     needs(.free, .free, "Free up space", m.counts.freeable > 0 ? Said.bytes(m.counts.freeableBytes) : nil)
+                    Button { cleans = true } label: { Row(go: .bin, "Cleanup", more: "Copies, blurry photos and old screenshots") }.accessibilityIdentifier("settings.cleanup")
                     needs(.storage, .store, "Storage")
                 }
                 Rows { WebRow(.people, "People", "people"); WebRow(.down, "Import", "import") }
@@ -81,6 +83,7 @@ struct SettingsPage: View {
             }
         }
         .tint(.petrol)
+        .fullScreenCover(isPresented: $cleans) { CleanupPage() }
     }
     private func needs(_ to: Page, _ icon: Sign, _ title: String, _ said: String? = nil) -> some View {
         NavigationLink(value: m.account == nil ? Page.signIn : to) { m.account == nil ? Row(go: icon, title, more: "Sign in first") : Row(go: icon, title, said) }

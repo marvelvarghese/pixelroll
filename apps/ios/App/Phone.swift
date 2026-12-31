@@ -165,6 +165,10 @@ final class Phone: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
             if any { store.changed?() }
         }
     }
+    /** The checksums of these, where the files are here. */
+    static func sums(_ ids: [String], into store: Store) {
+        PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { a, _, _ in if let s = Phone.sum(a) { _ = store.hashed(a.localIdentifier, s) } }
+    }
     private static func sum(_ a: PHAsset) -> String? {
         guard let r = PHAssetResource.assetResources(for: a).first(where: { $0.type == .photo || $0.type == .video }) else { return nil }
         let o = PHAssetResourceRequestOptions(), done = DispatchSemaphore(value: 0)

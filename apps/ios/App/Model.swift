@@ -26,11 +26,13 @@ enum Look: String, CaseIterable {
     var largeCharging: Bool { didSet { Shared.settings.set(largeCharging, forKey: "largeCharging") } }
     /** What is locked is hidden in Apple's Photos too: the last choice stays. */
     var hides: Bool { didSet { d.set(!hides, forKey: "locksHere") } }
+    /** A word once a week at most, when there is much to clean up. */
+    var nudges: Bool { didSet { d.set(!nudges, forKey: "noNudges") } }
     var backup: Bool { didSet { Shared.settings.set(backup, forKey: "backup") } }
     init() {
         d.register(defaults: ["newestLast": true, "playVideos": true, "size": 1])
         Shared.settings.register(defaults: ["wifiOnly": true, "largeCharging": true])
-        newestLast = d.bool(forKey: "newestLast"); sections = d.bool(forKey: "sections"); bigFavourites = d.bool(forKey: "bigFavourites"); looked = d.bool(forKey: "looked"); look = Look(rawValue: d.string(forKey: "look") ?? "") ?? .phone; haptics = !d.bool(forKey: "quiet"); playVideos = d.bool(forKey: "playVideos"); lock = d.bool(forKey: "lock"); hides = !d.bool(forKey: "locksHere"); size = d.integer(forKey: "size")
+        newestLast = d.bool(forKey: "newestLast"); sections = d.bool(forKey: "sections"); bigFavourites = d.bool(forKey: "bigFavourites"); looked = d.bool(forKey: "looked"); look = Look(rawValue: d.string(forKey: "look") ?? "") ?? .phone; haptics = !d.bool(forKey: "quiet"); playVideos = d.bool(forKey: "playVideos"); lock = d.bool(forKey: "lock"); hides = !d.bool(forKey: "locksHere"); nudges = !d.bool(forKey: "noNudges"); size = d.integer(forKey: "size")
         wifiOnly = Shared.settings.bool(forKey: "wifiOnly"); largeCharging = Shared.settings.bool(forKey: "largeCharging"); backup = Shared.settings.bool(forKey: "backup")
     }
 }
@@ -165,7 +167,8 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
     func delete(_ photos: [Photo]) async -> Bool {
         let hid = Set(store.hidden().map(\.id))
         if photos.contains(where: { hid.contains($0.id) }) { say("The original is in the Photos app, under Hidden. Delete it there, or take it out of Locked first."); return false }
-        let here = photos.compactMap(\.localId), there = photos.compactMap(\.assetId)
+        // A photo of the library stays while the phone keeps its file once more.
+        let here = photos.compactMap(\.localId), there = store.goWith(here) + photos.filter { $0.localId == nil }.compactMap(\.assetId)
         if !here.isEmpty { do { try await Phone.delete(here) } catch { return false } }
         Haptic.delete.play()
         let ids = Set(photos.map(\.id))
@@ -190,8 +193,8 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
             say("Added to \(album.title)")
         } catch { say(Model.words(error)) }
     }
-    func makeAlbum(_ name: String, _ photos: [Photo]) async {
-        do { try await Phone.makeAlbum(name, photos.compactMap(\.localId)); phone.look(); Haptic.done.play(); say("Added to \(name)") } catch { say(Model.words(error)) }
+    @discardableResult func makeAlbum(_ name: String, _ photos: [Photo]) async -> Bool {
+        do { try await Phone.makeAlbum(name, photos.compactMap(\.localId)); phone.look(); Haptic.done.play(); say("Added to \(name)"); return true } catch { say(Model.words(error)); return false }
     }
     func delete(album a: AlbumRow) async {
         do {

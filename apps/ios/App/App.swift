@@ -10,6 +10,7 @@ import UIKit
         Trial.begin()
         #endif
         Backup.register()
+        Cleaning.register()
         return true
     }
     func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
@@ -32,7 +33,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
     func sceneWillResignActive(_ s: UIScene) { Root.shared?.shade(true) }
     func sceneDidBecomeActive(_ s: UIScene) { Root.shared?.shade(false) }
-    func sceneDidEnterBackground(_ s: UIScene) { Root.shared?.shut(); Root.shared?.cover(); Backup.plan() }
+    func sceneDidEnterBackground(_ s: UIScene) { Root.shared?.shut(); Root.shared?.cover(); Backup.plan(); Cleaning.plan() }
     func sceneWillEnterForeground(_ s: UIScene) { Model.shared.came(); Root.shared?.unlock() }
 }
 
@@ -74,6 +75,8 @@ final class Root: UIViewController {
     override var prefersStatusBarHidden: Bool { viewer.hidesStatus }
     override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
 
+    /** A notification may have led here. */
+    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); Cleaning.shared.lead() }
     /** Follows what is said. */
     private func watch() {
         let m = Model.shared

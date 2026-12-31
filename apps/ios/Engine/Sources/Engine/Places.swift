@@ -42,6 +42,14 @@ public final class Places: @unchecked Sendable {
     /** Farther than this from any town, a photo has no place: the sea, a desert, a flight. */
     private static let most = 50.0, perDegree = 111.2
 
+    /** About where a town is: a photo of which only that is known lies within it. Of two that are called the same, the larger. */
+    public func at(_ city: String, _ state: String?, _ country: String) -> Spot? {
+        lock.lock(); defer { lock.unlock() }
+        guard let t = table else { return nil }
+        let region = "\(country)\t\(state ?? "")"
+        guard let i = t.names.indices.filter({ t.names[$0] == city && t.regions[Int(t.region[$0])] == region }).max(by: { t.reach[$0] < t.reach[$1] }) else { return nil }
+        return Spot(Double(t.lat[i]) / 100, Double(t.lon[i]) / 100)
+    }
     public func nearest(_ lat: Double, _ lon: Double) -> Town? {
         guard abs(lat) <= 90, abs(lon) <= 180, lat != 0 || lon != 0 else { return nil }
         lock.lock(); defer { lock.unlock() }
