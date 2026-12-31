@@ -343,7 +343,7 @@ class PagesTest {
         page.onNodeWithTag("cleanup").performScrollToNode(hasText("Keep all of these"))
         page.onNodeWithText("Keep all of these").performClick()
         page.waitUntil(10_000) { page.onAllNodes(hasText("Delete 1")).fetchSemanticsNodes().isEmpty() && page.onAllNodes(hasText("Exact copies", substring = true)).fetchSemanticsNodes().isEmpty() }
-        page.onNodeWithTag("cleanup").performScrollToNode(hasText("2 to look through"))
+        page.waitUntil(10_000) { runCatching { page.onNodeWithTag("cleanup").performScrollToNode(hasText("2 to look through")) }.isSuccess }
         assertEquals(listOf("l3", "l5"), Cleaning.find(app)!!.offered.sorted())
     }
     @Test fun `a trip is offered with what may be of it, and becomes an album without a network`() {
@@ -362,7 +362,7 @@ class PagesTest {
         page.onNodeWithTag("trip").performScrollToNode(hasText("Maybe"))
         page.onNodeWithTag("trip").performScrollToNode(hasText("Make album with 16 photos"))
         page.onNodeWithText("Make album with 16 photos").performClick()
-        page.waitUntil(10_000) { app.db.newAlbums().isNotEmpty() && at == "albums" }
+        page.waitUntil(10_000) { page.waitForIdle(); app.db.newAlbums().isNotEmpty() && at == "albums" }
         page.waitUntil(10_000) { runCatching { page.onNodeWithTag("albums").performScrollToNode(hasText("Tea hills")) }.isSuccess }
         there("Waits for a connection")
         page.onAllNodes(hasText("2 days in Munnar")).assertCountEquals(0)
@@ -596,7 +596,9 @@ class PagesTest {
     private fun freeing(library: FakeLibrary, android: AsksAndroid, here: () -> Boolean = { true }) {
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_MEDIA_LOCATION)
         app.db.belongTo("x")
-        app.prefs.run { server = library.url; folders = setOf("Camera", "Screenshots"); wifiOnly = false; backup = true }
+        // The screenshot is an old one: Cleanup asks about it, and this page leaves it alone.
+        media.put(Shot(2, folder = "Trips")); media.put(Shot(3, folder = "Screenshots"))
+        app.prefs.run { server = library.url; folders = setOf("Camera", "Trips", "Screenshots"); wifiOnly = false; backup = true }
         runBlocking { Backup.run(app, asked = false) }
         page.setContent { if (here()) FreePage(app, android) { } }
     }
@@ -613,7 +615,7 @@ class PagesTest {
             there("7 B freed")
             there("1 stays: a copy is missing")
             assertEquals(listOf(1), android.times)
-            assertEquals("both are in the library and on the wall", 2, app.db.wall().count { it.assetId != null })
+            assertEquals("all are in the library and on the wall", 3, app.db.wall().count { it.assetId != null })
             assertEquals(0, app.db.counts(app.prefs.folders).out)
         }
     }
@@ -633,7 +635,7 @@ class PagesTest {
             there("Nothing was deleted")
             assertEquals("three times, and then no more", listOf(2, 2, 2) to 3, android.times to android.back)
             assertEquals("the server is asked anew each time", listOf(2, 2, 2), library.asked)
-            assertEquals(2, media.shots.size)
+            assertEquals(3, media.shots.size)
         }
     }
 
@@ -664,7 +666,7 @@ class PagesTest {
             assertEquals(0, android.back)
             here = false
             page.waitUntil(10_000) { page.waitForIdle(); android.back == 1 }
-            assertEquals(2, media.shots.size)
+            assertEquals(3, media.shots.size)
         }
     }
 

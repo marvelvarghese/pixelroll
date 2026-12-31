@@ -25,6 +25,8 @@ import app.pixelroll.engine.Towns
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.time.LocalDate
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -103,7 +105,7 @@ class CleanupTest {
         assertEquals("another file by the same number", listOf("l5", "l6"), offered().blurry.sorted())
     }
 
-    /** Leaves of a tree, and with `soft` as a hand that shook would have it. */
+    /** Leaves of a tree, or with `soft` what is left of anything far out of focus: slow waves of light. */
     private fun jpeg(seed: Int, soft: Boolean = false, quality: Int = 92): ByteArray {
         val b = Bitmap.createBitmap(800, 600, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
@@ -112,8 +114,8 @@ class CleanupTest {
         fun next(n: Int): Int { r = (r * 48271) % 2147483647; return (r % n).toInt() }
         val p = Paint().apply { isAntiAlias = true }
         repeat(220) { p.color = Color.rgb(next(256), next(256), next(256)); val (x, y) = next(800).toFloat() to next(600).toFloat(); c.drawRect(x, y, x + 20 + next(60), y + 20 + next(60), p) }
-        val out = if (!soft) b else Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(b, 40, 30, true), 800, 600, true)
-        return ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
+        if (soft) b.setPixels(IntArray(800 * 600) { val v = (128 + 45 * sin(it % 800 / 25.0) + 45 * cos(it / 800 / 25.0)).toInt(); Color.rgb(v, v, v) }, 0, 800, 0, 0, 800, 600)
+        return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
     }
     @Test fun `it looks into each picture once, and finds the blurry one, the near copy and the exact one`() {
         // A second apart each, as FakeMedia has it.

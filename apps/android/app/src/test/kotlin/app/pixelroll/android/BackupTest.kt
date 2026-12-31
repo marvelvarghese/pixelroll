@@ -220,7 +220,7 @@ class BackupTest {
             it.execSQL("DROP TABLE remote")
             it.execSQL("CREATE TABLE remote (id TEXT PRIMARY KEY, library TEXT NOT NULL, video INTEGER NOT NULL, taken INTEGER NOT NULL, duration INTEGER NOT NULL, shown INTEGER NOT NULL, safe INTEGER NOT NULL, json TEXT NOT NULL) WITHOUT ROWID")
             it.execSQL("DROP TABLE local")
-            for (t in listOf("waits", "put_away", "about", "placed", "edited")) it.execSQL("DROP TABLE $t")
+            for (t in listOf("waits", "put_away", "about", "placed", "edited", "looked", "answered", "joins")) it.execSQL("DROP TABLE $t")
             it.execSQL("CREATE TABLE local (id INTEGER PRIMARY KEY, video INTEGER NOT NULL, folder_id TEXT NOT NULL, folder TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL, taken INTEGER NOT NULL, duration INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, sha1 TEXT, asset_id TEXT, tries INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL DEFAULT 0, error TEXT)")
             it.execSQL("INSERT INTO word VALUES ('cursor:org_1', 'c9')")
             it.version = 1
