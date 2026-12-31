@@ -142,7 +142,7 @@ final class StoreTests: StoreCase {
         store.keep(assets: [asset(ast("ast_1"))])
         do {
             let old = try SQLite(file)
-            try old.run("DROP TABLE about")
+            for t in ["about", "looked", "answered", "listed"] { try old.run("DROP TABLE \(t)") }
             try old.run("ALTER TABLE local DROP COLUMN hidden")
             try old.run("PRAGMA user_version = 1")
         }
@@ -295,5 +295,54 @@ final class CleanupTests: StoreCase {
         let at = try XCTUnwrap(Places.shared.at("Munnar", "Kerala", "IN"))
         XCTAssertLessThan(at.kilometres(Spot(10.0892, 77.0597)), 10)
         XCTAssertNil(Places.shared.at("Nowhere at all", nil, "IN"))
+    }
+}
+
+/** Siri: what it is told of, and what it must never be. */
+final class AskedTests: StoreCase {
+    func testWhatIsLockedArchivedOrDeletedIsNeverFoundAndLeavesTheList() {
+        store.seen((1 ... 6).map { local("p\($0)", $0, fav: true, at: (10.0892, 77.0597)) }, all: true)
+        store.albums(.phone, [(AlbumRow(id: "A", title: "Tea", source: .phone, count: 6, cover: nil), (1 ... 6).map { "p\($0)" })])
+        let place = store.photos(ids: ["p1"]).first?.place ?? ""
+        XCTAssertFalse(place.isEmpty)
+        let all = Date(timeIntervalSince1970: 0) ..< Date(timeIntervalSince1970: 2_000_000_000)
+        func ways() -> [[String]] { [.favourites, .place(place), .album("A"), .time(all), .words(place), .these((1 ... 6).map { "p\($0)" })].map { (a: Asked) in store.asked(a).map(\.id).sorted() } }
+        XCTAssertEqual(ways(), Array(repeating: ["p1", "p2", "p3", "p4", "p5", "p6"], count: 6))
+        let list = store.toList(100)
+        XCTAssertEqual(list.map(\.id), ["p6", "p5", "p4", "p3", "p2", "p1"])
+        XCTAssertEqual(list.first?.albums, ["Tea"]); XCTAssertEqual(list.first?.place, place)
+        store.listed(list, sure: false)
+        XCTAssertEqual(store.toList(100).count, 6, "it is not sure that the list has them")
+        store.listed(list, sure: true)
+        XCTAssertEqual(store.toList(100).count, 0); XCTAssertEqual(store.toUnlist(), [])
+
+        store.show(["p1"], .locked); store.show(["p2"], .archive); store.gone(["p3"])
+        store.gone(["p4"])
+        XCTAssertEqual(ways(), Array(repeating: ["p5", "p6"], count: 6))
+        XCTAssertEqual(store.toUnlist().sorted(), ["p1", "p2", "p3", "p4"])
+        XCTAssertEqual(store.toList(100).count, 0)
+        store.unlisted(["p1", "p2", "p3", "p4"])
+        XCTAssertEqual(store.toUnlist(), [])
+        // One that has changed is given once more, and one that comes back too.
+        store.favourite(["p5"], false)
+        store.show(["p1"], .wall)
+        XCTAssertEqual(store.toList(100).map(\.id), ["p5", "p1"])
+        store.unlisted(nil)
+        XCTAssertEqual(store.toList(100).count, 3)
+        XCTAssertEqual(store.toList(2).count, 2)
+    }
+    func testTimesAreThoseOfTheCalendar() {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Kolkata")!; c.firstWeekday = 2
+        // Friday the 1st of January 2027, half past eight in the morning.
+        let now = c.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 8, minute: 30))!
+        func say(_ s: Span) -> String { let r = s.range(now, c); let f = DateFormatter(); f.calendar = c; f.timeZone = c.timeZone; f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm"; return f.string(from: r.lowerBound) + " " + f.string(from: r.upperBound) }
+        XCTAssertEqual(say(.today), "2027-01-01 00:00 2027-01-02 00:00")
+        XCTAssertEqual(say(.yesterday), "2026-12-31 00:00 2027-01-01 00:00")
+        XCTAssertEqual(say(.thisWeek), "2026-12-28 00:00 2027-01-04 00:00")
+        XCTAssertEqual(say(.lastWeek), "2026-12-21 00:00 2026-12-28 00:00")
+        XCTAssertEqual(say(.thisMonth), "2027-01-01 00:00 2027-02-01 00:00")
+        XCTAssertEqual(say(.lastMonth), "2026-12-01 00:00 2027-01-01 00:00")
+        XCTAssertEqual(say(.lastYear), "2026-01-01 00:00 2027-01-01 00:00")
     }
 }

@@ -531,6 +531,13 @@ final class Rest: Flow {
         app.buttons["settings.photos"].tap(); calm(1)
         shot("photos")
         app.switches["set.sections"].switches.firstMatch.tap(); calm(0.6)
+        // Off until somebody switches it on; then the wall goes into the phone's list, and out of it again.
+        let siri = app.switches["set.siri"].switches.firstMatch
+        XCTAssertEqual(siri.value as? String, "0")
+        siri.tap(); calm(3)
+        XCTAssertEqual(siri.value as? String, "1")
+        siri.tap(); calm(1)
+        XCTAssertEqual(siri.value as? String, "0")
         app.navigationBars.buttons.firstMatch.tap(); calm(0.8)
         app.buttons["settings.close"].tap(); calm(1)
         app.buttons["tab.photos"].tap(); calm(1)

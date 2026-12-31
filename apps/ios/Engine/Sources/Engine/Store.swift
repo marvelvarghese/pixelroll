@@ -39,6 +39,23 @@ public struct Waiting: Equatable, Sendable { public enum What: String, Sendable 
 /** A photo that this app put into the phone's Hidden album. */
 public struct Hid: Equatable, Sendable { public let id: String, shown: Shown, asset: String?, safe: Bool }
 public struct Found: Hashable, Identifiable, Sendable { public let name: String; public let count: Int; public let cover: String; public var id: String { name } }
+/** What Siri can be asked for. */
+public enum Asked: Sendable { case favourites, place(String), album(String), time(Range<Date>), words(String), these([String]) }
+/** What the phone's own list has of a photo: words, and no picture. */
+public struct Listed: Sendable { public let id: String, taken: Date, favourite: Bool, video: Bool, place: String?; public internal(set) var albums: [String]; let what: String }
+/** A time in words, as somebody says it. */
+public enum Span: String, CaseIterable, Sendable {
+    case today, yesterday, thisWeek, lastWeek, thisMonth, lastMonth, thisYear, lastYear
+    public func range(_ now: Date = Date(), _ calendar: Calendar = .current) -> Range<Date> {
+        let (part, back): (Calendar.Component, Int) = switch self {
+        case .today: (.day, 0); case .yesterday: (.day, 1); case .thisWeek: (.weekOfYear, 0); case .lastWeek: (.weekOfYear, 1)
+        case .thisMonth: (.month, 0); case .lastMonth: (.month, 1); case .thisYear: (.year, 0); case .lastYear: (.year, 1)
+        }
+        let this = calendar.dateInterval(of: part, for: now) ?? DateInterval(start: now, duration: 0)
+        guard back > 0, let i = calendar.dateInterval(of: part, for: this.start.addingTimeInterval(-3600)) else { return this.start ..< this.end }
+        return i.start ..< i.end
+    }
+}
 /** What is to be sent. */
 public struct Due: Sendable { public let id: String, taken: Date, video: Bool, sha1: String?, tries: Int }
 
@@ -109,6 +126,8 @@ public final class Store: @unchecked Sendable {
                 // The journeys that somebody said yes or no to, by their first and their last day.
                 "CREATE TABLE answered (first INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (first, last)) WITHOUT ROWID",
                 "ALTER TABLE about ADD COLUMN state TEXT", "ALTER TABLE about ADD COLUMN country TEXT", "UPDATE about SET old = 1",
+                // What the phone's own list was given of each photo, for Siri: to take a photo out again, and to give what has changed.
+                "CREATE TABLE listed (id TEXT PRIMARY KEY, what TEXT NOT NULL) WITHOUT ROWID",
             ],
     ]
 
@@ -220,6 +239,43 @@ public final class Store: @unchecked Sendable {
         return out
     }
     public func photos(album: String) -> [Photo] { photos("shown < 2 AND (id IN (SELECT photo FROM album_photo WHERE album = ?) OR asset_id IN (SELECT photo FROM album_photo WHERE album = ?))", [album, album]) }
+    /** What Siri is asked for, the newest first: only ever photos on the wall. One that is locked, archived or deleted is not there, whatever it is asked by. */
+    public func asked(_ a: Asked) -> [Photo] {
+        switch a {
+        case .favourites: return photos("shown = 0 AND favourite = 1", order: "taken DESC, id")
+        case let .place(n): return photos("shown = 0 AND place = ?", [n], order: "taken DESC, id")
+        case let .album(id): return photos("shown = 0 AND (id IN (SELECT photo FROM album_photo WHERE album = ?) OR asset_id IN (SELECT photo FROM album_photo WHERE album = ?))", [id, id], order: "taken DESC, id")
+        case let .time(t): return photos("shown = 0 AND taken >= ? AND taken < ?", [t.lowerBound.timeIntervalSince1970, t.upperBound.timeIntervalSince1970], order: "taken DESC, id")
+        case let .words(t): return find(t)
+        case let .these(ids):
+            let on = Set(photos(ids: ids).map(\.id)).intersection(quietly([]) { try r.rows("SELECT id FROM \(Store.every) WHERE shown = 0") { $0.text(0)! } })
+            return photos(ids: ids.filter(on.contains))
+        }
+    }
+
+    // The phone's own list
+
+    private static let listing = "CAST(e.taken AS INTEGER) || '|' || e.favourite || '|' || e.video || '|' || coalesce(e.place, '')"
+    /** Photos on the wall that the list does not have, or not as they are now; the newest first. */
+    public func toList(_ n: Int) -> [Listed] {
+        quietly([]) {
+            let some = try r.rows("SELECT e.id, e.taken, e.favourite, e.video, e.place, \(Store.listing), e.asset_id FROM \(Store.every) e LEFT JOIN listed g ON g.id = e.id WHERE e.shown = 0 AND g.what IS NOT \(Store.listing) ORDER BY e.taken DESC LIMIT ?", [n]) { c in
+                (Listed(id: c.text(0)!, taken: Date(timeIntervalSince1970: c.double(1)), favourite: c.flag(2), video: c.flag(3), place: c.text(4), albums: [], what: c.text(5)!), c.text(6))
+            }
+            return try some.map { l, asset in
+                var l = l
+                l.albums = try r.rows("SELECT DISTINCT title FROM album WHERE id IN (SELECT album FROM album_photo WHERE photo IN (?, ?)) ORDER BY title", [l.id, asset ?? l.id]) { $0.text(0)! }
+                return l
+            }
+        }
+    }
+    /** Those that the list has and must not: no longer on the wall, whatever became of them. */
+    public func toUnlist() -> [String] { quietly([]) { try r.rows("SELECT id FROM listed WHERE id NOT IN (SELECT id FROM \(Store.every) WHERE shown = 0)") { $0.text(0)! } } }
+    /** `sure`: the list has them now. Before that it may have them, so that they are taken out again whatever happens in between. */
+    public func listed(_ some: [Listed], sure: Bool) { quietly(()) { try w.together { for l in some { try w.run("INSERT OR REPLACE INTO listed VALUES (?, ?)", l.id, sure ? l.what : "") } } } }
+    /** nil: the whole list is gone. */
+    public func unlisted(_ ids: [String]?) { quietly(()) { try w.together { if let ids { for i in ids { try w.run("DELETE FROM listed WHERE id = ?", i) } } else { try w.run("DELETE FROM listed") } } } }
+
     /** The same day in the years before, the newest year first. */
     public func onThisDay(_ d: Day) -> [(year: Int, photos: [Photo])] {
         let all = photos("shown = 0 AND strftime('%m%d', taken, 'unixepoch', 'localtime') = ?", [String(format: "%02d%02d", d.month, d.day)]).filter { $0.day.year < d.year }

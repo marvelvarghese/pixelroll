@@ -115,6 +115,10 @@ struct PhotosSettings: View {
                 SwitchRow(icon: .heart, title: "Favourites larger on the wall", on: $s.bigFavourites)
                 SwitchRow(icon: .video, title: "Videos play by themselves", more: "Without sound", on: $s.playVideos)
             }
+            VStack(alignment: .leading, spacing: 10) {
+                Rows { SwitchRow(icon: .find, title: "Siri finds photos", more: "\u{201C}Show my favourites in PixelRoll\u{201D}", on: $s.siri).accessibilityIdentifier("set.siri") }
+                Text("Days, places, albums and favourites of the photos on your wall go into this phone's own list, and no picture does. Locked and archived photos are never in it.").mona(14).foregroundStyle(Color.soft).padding(.horizontal, 16)
+            }
             if Unlock.possible { Rows { SwitchRow(icon: .lock, title: "Lock PixelRoll", more: "Face, finger or the phone's code", on: Binding(get: { s.lock }, set: { on in Task { if await Unlock.ask("Changes the lock") { s.lock = on } } })) } }
         }
     }

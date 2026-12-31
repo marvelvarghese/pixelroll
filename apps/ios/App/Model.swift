@@ -28,11 +28,13 @@ enum Look: String, CaseIterable {
     var hides: Bool { didSet { d.set(!hides, forKey: "locksHere") } }
     /** A word once a week at most, when there is much to clean up. */
     var nudges: Bool { didSet { d.set(!nudges, forKey: "noNudges") } }
+    /** Photos on the wall are in the phone's own list, for Siri. */
+    var siri: Bool { didSet { d.set(siri, forKey: "siri"); Siri.shared.changed() } }
     var backup: Bool { didSet { Shared.settings.set(backup, forKey: "backup") } }
     init() {
         d.register(defaults: ["newestLast": true, "playVideos": true, "size": 1])
         Shared.settings.register(defaults: ["wifiOnly": true, "largeCharging": true])
-        newestLast = d.bool(forKey: "newestLast"); sections = d.bool(forKey: "sections"); bigFavourites = d.bool(forKey: "bigFavourites"); looked = d.bool(forKey: "looked"); look = Look(rawValue: d.string(forKey: "look") ?? "") ?? .phone; haptics = !d.bool(forKey: "quiet"); playVideos = d.bool(forKey: "playVideos"); lock = d.bool(forKey: "lock"); hides = !d.bool(forKey: "locksHere"); nudges = !d.bool(forKey: "noNudges"); size = d.integer(forKey: "size")
+        newestLast = d.bool(forKey: "newestLast"); sections = d.bool(forKey: "sections"); bigFavourites = d.bool(forKey: "bigFavourites"); looked = d.bool(forKey: "looked"); look = Look(rawValue: d.string(forKey: "look") ?? "") ?? .phone; haptics = !d.bool(forKey: "quiet"); playVideos = d.bool(forKey: "playVideos"); lock = d.bool(forKey: "lock"); hides = !d.bool(forKey: "locksHere"); nudges = !d.bool(forKey: "noNudges"); siri = d.bool(forKey: "siri"); size = d.integer(forKey: "size")
         wifiOnly = Shared.settings.bool(forKey: "wifiOnly"); largeCharging = Shared.settings.bool(forKey: "largeCharging"); backup = Shared.settings.bool(forKey: "backup")
     }
 }
@@ -79,7 +81,7 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
         pictures = Pictures(store)
         account = Account.current
         connect()
-        store.changed = { DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.soon() } } }
+        store.changed = { DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.soon(); Siri.shared.changed() } } }
         phone.stale = { ids in DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.pictures.forget(ids); NotificationCenter.default.post(name: .pictureChanged, object: ids) } } }
         phone.looked = { DispatchQueue.main.async { MainActor.assumeIsolated { Model.shared.loaded = true; Model.shared.backup.start(); Locked.shared.tidy() } } }
     }
@@ -90,6 +92,7 @@ struct Told: Equatable { let id = UUID(); let text: String; var undo: (() -> Voi
         soon()
         phone.start()
         catchUp()
+        Siri.shared.changed()
     }
     func came() {
         let now = Phone.access
