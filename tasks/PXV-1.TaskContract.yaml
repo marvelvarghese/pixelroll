@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXV-1
+  title: "Siri finds photos in PixelRoll"
+spec:
+  goal: "Somebody asks Siri for photos in PixelRoll by place, date, album or as favourites, and sees them in the answer."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-assistants/**"
+    - "tasks/**"
+  doneWhen:
+    - "Off until switched on in Settings."
+    - "Only photos on the wall are given to the iPhone's list; a photo that is locked, archived or deleted leaves it at once, and a test holds that."
+    - "No photo is shown on a locked phone."
+    - "Set phrases work on every iPhone the app runs on."
+  gates:
+    - "To be done: tried on a real phone."
+    - "After PXJ-8 and PXJ-9."

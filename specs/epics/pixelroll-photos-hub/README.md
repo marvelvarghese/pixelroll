@@ -36,6 +36,11 @@ It is for people who already pay for, or have free space on, several storage ser
    - [`pixelroll-immich-server`](../pixelroll-immich-server/) (PXK): the add-on: virtual Immich servers, the full Immich surface over the native API, sync, conformance, upgrades
    - [`pixelroll-home-agent`](../pixelroll-home-agent/) (PXG): SFTP/SMB/NAS, ML proxy, ffmpeg
    - [`pixelroll-open-source`](../pixelroll-open-source/) (PXO): AGPL notices, attribution of ported files, contributing, self-host guide
+   - [`pixelroll-mobile-app`](../pixelroll-mobile-app/) (PXN): the Android app, and the look of both phone apps
+   - [`pixelroll-iphone-app`](../pixelroll-iphone-app/) (PXJ): the iPhone app
+   - [`pixelroll-editing`](../pixelroll-editing/) (PXE): editing on both phones and the website, with originals that can always be had back
+   - [`pixelroll-on-the-phone`](../pixelroll-on-the-phone/) (PXF): cleanup, trips, search and people, worked out on the phone
+   - [`pixelroll-assistants`](../pixelroll-assistants/) (PXV): Siri and Gemini
 
 ## Milestones at a glance
 | Milestone | What it lands | Done when |

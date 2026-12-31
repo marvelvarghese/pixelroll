@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-18
+  title: "Share with the device's own drawer"
+spec:
+  goal: "Where the browser has a share drawer, Share opens it."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/sdk/**"
+    - "tests/web-console-next/**"
+    - "NOTICE"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "On a browser that can share files, Share hands over the photos, with a way to a PixelRoll link beside it; elsewhere Share makes a link, as today."
+    - "Files too large or too many to hand over say so and offer a link or a download."
+  gates: []

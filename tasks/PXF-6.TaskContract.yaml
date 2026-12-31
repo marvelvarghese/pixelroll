@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXF-6
+  title: "The trial of the search model"
+spec:
+  goal: "We know from real phones whether a search model is good, quick and cool enough."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-on-the-phone/**"
+    - "tasks/**"
+  doneWhen:
+    - "EmbeddingGemma 2 runs on one real iPhone and one real Android phone over a few hundred photos; hits, time, heat, memory and battery are written down, for English, Hindi and Malayalam."
+    - "The trial says whether to go on, and from which phone."
+  gates:
+    - "Needs the owner's Mac, on and unlocked, and the owner's iPhone."
+    - "A real Android phone."
+    - "The model's use policy beside the AGPL is on the lawyer's list."

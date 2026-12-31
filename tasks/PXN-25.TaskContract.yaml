@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-25
+  title: "Search and places on the phone"
+spec:
+  goal: "The Android app finds photos by name, date, place, album, camera and kind without a connection."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "Places are read from the photos once, where the person allows it, and named from a list that comes with the app."
+    - "What is only in the library brings its place and camera with the change feed."
+    - "Search asks no server; a test runs it without a network over 50,000 photos."
+  gates:
+    - "To be measured: the first reading on a real phone."

@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-23
+  title: "PixelRoll's own rows in the share drawer"
+spec:
+  goal: "From the phone's share drawer a person can make a PixelRoll link or add to a shared album."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "From Android 14 both are in the system's drawer; before that they are under More."
+    - "The link's row shows only for photos that are backed up, signed in."
+  gates:
+    - "Comes after PXN-12, which brings links and shared albums to the app."

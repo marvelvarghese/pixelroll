@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXE-12
+  title: "An eraser that fills in"
+spec:
+  goal: "Larger things can be taken out of a photo."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-editing/**"
+    - "tasks/**"
+  doneWhen:
+    - "The model may be shipped in an AGPL app and sold in a store, and its page says so."
+  gates:
+    - "HELD: no model with clear rights was found. Nothing of this is built before."

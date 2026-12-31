@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXJ-2
+  title: "The topmost photos can be reached"
+spec:
+  goal: "At the very top of the wall the first photo lies clear of the buttons and can be opened."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-iphone-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "At 1, 3, 5, 9 and 15 across, the first row lies wholly below the buttons at the top and opens when pressed."
+    - "The wall still opens at the newest photo, small photos still go on under the bar at the bottom, and a pinch at the top does not jump."
+    - "A test goes to the top at each size and opens the first photo."
+  gates:
+    - "To be done: tried on a real phone."

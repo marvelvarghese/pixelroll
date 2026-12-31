@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-16
+  title: "One bar on a phone, and search that grows out of its button"
+spec:
+  goal: "On a phone's browser the way about looks and moves as in the app."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/sdk/**"
+    - "tests/web-console-next/**"
+    - "NOTICE"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "The tabs are the floating bar with Photos, Albums, Sharing and the round search button; Home stays one press away."
+    - "The search button grows into the field and back in one movement, with one magnifier."
+    - "The bar keeps clear of the browser's own edge and of the keyboard, and `menu.test.mjs` still counts no more presses than before."
+  gates: []

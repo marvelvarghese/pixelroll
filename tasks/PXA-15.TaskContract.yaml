@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXA-15
+  title: "A timeline by kind, with a picture for each month"
+spec:
+  goal: "The website can show Years and Months and filter by videos, without reading every photo."
+  affects:
+    - "apps/photos-worker/**"
+    - "packages/contracts/**"
+    - "packages/photos-db/**"
+    - "packages/db/**"
+    - "packages/sdk/**"
+    - "tests/photos-worker/**"
+    - "tests/photos-db/**"
+    - "specs/epics/pixelroll-photos-api/**"
+    - "tasks/**"
+  doneWhen:
+    - "The timeline takes `kind=image|video` beside `favourite`, in both routes and the SDK; favourites stay each person's own."
+    - "`covers=true` gives each month one photo to show, a favourite if there is one, by the same filter; never one that is locked, in the trash or without a picture."
+    - "A month can be read from its oldest photo with `order=asc`, page by page, without a photo twice or left out."
+    - "50,000 photos stay within D1's limits, and an answer without the new parameters is what it was."
+  gates: []

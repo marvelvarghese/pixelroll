@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXV-2
+  title: "Gemini finds photos in PixelRoll"
+spec:
+  goal: "Somebody asks Gemini for photos in PixelRoll and sees them in the answer."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-assistants/**"
+    - "tasks/**"
+  doneWhen:
+    - "One action finds photos on the phone and hands over small pictures, to Gemini alone."
+    - "Before it is switched on, Settings says what Google may keep."
+    - "Locked, archived and deleted photos are never found."
+  gates:
+    - "HELD: Google accepts PixelRoll, which the owner applies for; it needs the Play listing first."
+    - "After PXN-25."

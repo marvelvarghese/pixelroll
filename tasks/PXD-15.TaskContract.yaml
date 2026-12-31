@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-15
+  title: "The card from the left, and Sort by"
+spec:
+  goal: "Years, months, filters and order are chosen on one small card pinned at the left of the photos."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/sdk/**"
+    - "tests/web-console-next/**"
+    - "NOTICE"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "The date above the photos opens the card, and so does a drag from the left on a touch screen; Escape, a press beside it and Back close it, and the focus goes back."
+    - "Years and Months show a picture and a count for each and lead closer; the address says where one is, so Back and a link work."
+    - "Favourites and Videos can be on alone or together, and the page says which are on, also when nothing is left."
+    - "Sort by turns the wall round and is remembered in the browser; at first the newest is at the top, as today."
+    - "With reduced motion nothing slides or shrinks; axe finds nothing."
+  gates:
+    - "After PXA-15."

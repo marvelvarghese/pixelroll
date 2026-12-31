@@ -57,5 +57,22 @@ This doc set and the directions for the owner.
 - axe finds nothing on any page, light and dark, wide and at phone width
 - every changed page was looked at by a person or agent in the same four looks
 
+## PXD6: the photos as on the phones
+The look stays The wall; what is new is how the photos behave (`design.md` §9).
+
+**Tasks**
+- PXD-14: The wall as on the phones
+- PXD-15: The card from the left, and Sort by **(after PXA-15)**
+- PXD-16: One bar on a phone, and search that grows out of its button
+- PXD-17: A photo opens out of its place
+- PXD-18: Share with the device's own drawer
+- PXD-19: Settings in the same words and order as in the apps
+- PXD-20: Moving to Locked says what it does
+
+**Done when**
+- whoever knows the app finds size, years, filters, order, search and sharing in the same places and under the same names
+- 50,000 photos scroll as smoothly as before PXD6
+- axe finds nothing, and `menu.test.mjs` counts no more presses than before
+
 ## Sequencing note
 PXD-1 waits for the owner's choice. The rules of home (PXD-7), the page's structure (PXD-3) and their tests do not, and are built first. The epic merges after the console, and most likely after PXM, PXG and PXK: `main` is merged in then, and their pages are looked at too.

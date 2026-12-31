@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXD-20
+  title: "Moving to Locked says what it does"
+spec:
+  goal: "Before photos are locked in the browser, a person knows where they are still seen."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/sdk/**"
+    - "tests/web-console-next/**"
+    - "NOTICE"
+    - "specs/epics/pixelroll-redesign/**"
+    - "tasks/**"
+  doneWhen:
+    - "The question says that they leave the timeline, albums, links and search for everybody, and that a phone's own photos app still shows a photo that is on that phone."
+    - "Locked photos are out of sight again after ten minutes without a touch, and when the page is left."
+    - "How somebody at an unlocked computer is kept out is decided with the owner (PXD risks)."
+  gates: []

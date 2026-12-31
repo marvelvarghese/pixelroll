@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-22
+  title: "Search is one button that grows into its box"
+spec:
+  goal: "The search button grows into its box in one movement, and nothing slides over anything."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "In no drawn frame, both ways and turned round halfway, do two pieces overlap or are there two magnifiers."
+    - "The box has the keyboard at once, and closing leads back to the same place."
+  gates:
+    - "To be done: tried on a real phone."

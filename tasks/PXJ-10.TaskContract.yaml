@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXJ-10
+  title: "On the owner's iPhone"
+spec:
+  goal: "The owner tries everything of this milestone on a real iPhone, in one install."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-iphone-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "PXJ-2 to PXJ-9 are in one install over the app that is there, and nothing that was set is lost."
+    - "What a simulator cannot show was looked at: haptics, smoothness, Live Photos, the Hidden album, search from everywhere."
+  gates:
+    - "Needs the owner's Mac, on and unlocked, and the owner's iPhone."

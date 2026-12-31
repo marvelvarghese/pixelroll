@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXJ-9
+  title: "What is only backed up can be found by place and camera"
+spec:
+  goal: "A photo that is no longer on the phone is found by its place, camera and kind, without a connection."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-iphone-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "Place, camera, lens and kind are taken from the change feed, which carries them already, and are in the local search."
+    - "A library that was read before this gets them without being read anew by hand."
+  gates: []

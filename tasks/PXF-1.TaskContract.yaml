@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXF-1
+  title: "Cleanup on the iPhone"
+spec:
+  goal: "A person clears out what they do not want in one list, and nothing goes without them."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-on-the-phone/**"
+    - "tasks/**"
+  doneWhen:
+    - "Exact copies, near copies, blurry photos and screenshots older than 30 days are found on the phone, without a connection."
+    - "Favourites, edited, shared and locked photos and those in albums are never offered; blurry ones and screenshots are never ticked beforehand; Keep is remembered."
+    - "It says how much there is to look through, not how much will be free, and no photo is counted here and in Free up space."
+    - "A nudge once a week at most, only when it is worth it, with a switch."
+  gates:
+    - "To be done: tried on a real phone."

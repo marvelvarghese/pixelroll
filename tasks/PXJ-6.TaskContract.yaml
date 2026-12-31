@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXJ-6
+  title: "The card from the left"
+spec:
+  goal: "How far back to look and which photos to see are chosen on a small card that comes in from the left."
+  affects:
+    - "apps/ios/**"
+    - ".github/workflows/ios.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-iphone-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "A drag to the right from the left part of Photos brings the card in under the finger, the photos sink back, and it can be caught and sent back at any time."
+    - "The date at the top left opens the same card; VoiceOver reads it as Years, months and filters."
+    - "It holds Years, Months and All; Favourites and Videos, one or both; and Sort by. The filters hold in Years and Months too."
+    - "The bar at the bottom no longer turns into Years, Months and All."
+    - "Scrolling never starts it, and it never starts a scroll."
+  gates:
+    - "To be done: tried on a real phone."

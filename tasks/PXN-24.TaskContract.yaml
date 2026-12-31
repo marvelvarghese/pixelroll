@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PXN-24
+  title: "The Locked folder"
+spec:
+  goal: "Private photos have a folder that opens with the phone's own lock, and can never be lost by locking them."
+  affects:
+    - "apps/android/**"
+    - ".github/workflows/android.yml"
+    - "NOTICE"
+    - "specs/epics/pixelroll-mobile-app/**"
+    - "tasks/**"
+  doneWhen:
+    - "Locked is in Albums and opens with fingerprint, face or PIN; a phone without a lock is told to set one, and locks nothing."
+    - "It closes when the app leaves the screen, and no picture of it can be taken."
+    - "Locked photos show in no wall, album, search, memory or notification."
+    - "A photo leaves the phone's gallery only once its copy is proven, by the rule and code of Free up space; without a backup it stays, and the folder says how many other apps still show."
+    - "Taking it out again puts the file back with its date and place."
+  gates:
+    - "To be done: tried on a real phone."
