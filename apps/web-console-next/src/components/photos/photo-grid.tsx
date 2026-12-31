@@ -6,11 +6,13 @@ import type { PhotoAsset } from "@saas/contracts/photos";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { lengthOf, photoName } from "./describe";
-import { HEADING, layoutOf, move, rowAt, rowsBetween, sectionAt, stretch, type GridLayout, type GridMove, type GridPlace } from "./grid-layout";
+import { cornerOf, fitOf, HEADING, isNarrow, layoutOf, move, placeAt, rowAt, rowsBetween, sectionAt, SIZES, stretch, type GridLayout, type GridMove, type GridPlace } from "./grid-layout";
 import { useBare } from "./vault";
 import { PhotoImage, pictureOf } from "./photo-image";
-import type { PhotoSource } from "./photo-source";
+import { JoinedSource, type PhotoSource } from "./photo-source";
+import { drawn, pinched, settled, type Pinch } from "./pinch";
 import { copiesLabel, copiesTone } from "./photos";
+import { setSize, sizeOf, useWall } from "./wall";
 
 /** The source, read again whenever it changes. */
 export function useSource(source: PhotoSource): PhotoSource {
@@ -46,7 +48,10 @@ export function useSelection(): Selection {
 export interface GridHandle {
   /** Brings a photo onto the screen and the focus to it. */
   show: (place: GridPlace, focus?: boolean) => void;
-  goTo: (section: number) => void;
+  /** To a month. */
+  goTo: (month: number) => void;
+  /** Photos larger (-1) or smaller (1), around what is on the screen. */
+  resize: (by: 1 | -1) => void;
 }
 
 const KEYS: Record<string, GridMove> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", Home: "rowStart", End: "rowEnd", PageUp: "pageUp", PageDown: "pageDown" };
@@ -54,10 +59,15 @@ const KEYS: Record<string, GridMove> = { ArrowLeft: "left", ArrowRight: "right",
 const TOPBAR = 104;
 const headerId = (id: string) => `photos-${id}`;
 
+/** Photos smaller than this have no marks of their own: there is no room for them. */
+const BARE = 60;
+const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /**
  * Photos in squares, however many there are: only the lines near the screen
  * are on the page. One stop for the Tab key; arrows go from photo to photo,
- * Enter opens one and Space chooses it.
+ * Enter opens one and Space chooses it. Two fingers, Ctrl and the wheel, or
+ * + and - make them larger and smaller, around the photo that is under them.
  */
 export const PhotoGrid = React.forwardRef<GridHandle, {
   orgId: string;
@@ -67,10 +77,12 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
   /** Left out: photos cannot be chosen. */
   selection?: Selection;
   /** The month at the top of the screen, as it changes. */
-  onSection?: (section: number) => void;
+  onSection?: (month: number) => void;
+  /** The width of the wall, and the size its photos have. */
+  onSize?: (narrow: boolean, size: number) => void;
   /** What a screen reader says for a photo. */
   nameOf?: (asset: PhotoAsset) => string;
-}>(function PhotoGrid({ orgId, source, label, onOpen, selection, onSection, nameOf = photoName }, handle) {
+}>(function PhotoGrid({ orgId, source, label, onOpen, selection, onSection, onSize, nameOf = photoName }, handle) {
   useSource(source);
   const sections = source.sections();
   const box = React.useRef<HTMLDivElement>(null);
@@ -81,18 +93,27 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
   const [inside, setInside] = React.useState(false);
   const anchor = React.useRef<Kept | null>(null);
   const focusNext = React.useRef(false);
-  const layout = React.useMemo(() => layoutOf(sections, width || 716), [sections, width]);
+  const wall = useWall();
+  const narrow = isNarrow(width || 716);
+  const size = sizeOf(wall, narrow);
+  const layout = React.useMemo(() => layoutOf(sections, width || 716, size), [sections, width, size]);
+  // What is read ahead, above and below: less of small photos, which are many to a line.
+  const ahead = layout.tile < 90 ? 200 : 600;
 
   // ── what is on the screen ──
+  // While fingers scale the wall: by how much, and around which point of it.
+  const scaled = React.useRef({ by: 1, x: 0, y: 0 });
+  /** The wall's top on the screen, as if it were not scaled. */
+  const topOf = React.useCallback(() => box.current!.getBoundingClientRect().top - scaled.current.y * (1 - scaled.current.by), []);
   const look = React.useCallback(() => {
-    const el = box.current;
-    if (!el) return;
-    const top = -el.getBoundingClientRect().top;
+    if (!box.current) return;
+    const { by, y } = scaled.current;
+    const top = y - (topOf() + y) / by;
     // In steps, so that not every pixel of a scroll draws the page again.
     const step = 200;
-    const now = { top: Math.floor(top / step) * step - 600, bottom: Math.ceil((top + window.innerHeight) / step) * step + 600 };
+    const now = { top: Math.floor(top / step) * step - ahead, bottom: Math.ceil((top + window.innerHeight / by) / step) * step + ahead };
     setSeen((was) => (was.top === now.top && was.bottom === now.bottom ? was : now));
-  }, []);
+  }, [ahead, topOf]);
   React.useLayoutEffect(() => {
     const el = box.current!;
     const measure = () => {
@@ -138,24 +159,33 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
   if (inside && here && !rows.some((r) => r.section === here.section && here.index >= r.from && here.index < r.to)) rows.push(rowAt(sections, layout, here.section, Math.floor(here.index / layout.columns)));
 
   // Read once the scrolling rests for a moment: a jump over ten years does not read ten years.
-  const wants = rows.filter((r) => r.to > 0).map((r) => `${r.section}:${r.to}`).join(" ");
+  const wants = rows.filter((r) => r.to > 0).map((r) => `${r.section}:${r.from}:${r.to}`).join(" ");
   const version = source.version();
   React.useEffect(() => {
     const t = setTimeout(() => {
-      const most = new Map<number, number>();
+      const parts = new Map<number, { from: number; to: number }>();
       for (const w of wants.split(" ").filter(Boolean)) {
-        const [s, to] = w.split(":").map(Number) as [number, number];
-        most.set(s, Math.max(most.get(s) ?? 0, to));
+        const [s, from, to] = w.split(":").map(Number) as [number, number, number];
+        const was = parts.get(s);
+        parts.set(s, was ? { from: Math.min(was.from, from), to: Math.max(was.to, to) } : { from, to });
       }
-      source.look([...most].map(([section, to]) => ({ section, to })));
+      source.look([...parts].map(([section, part]) => ({ section, ...part })));
     }, 60);
     return () => clearTimeout(t);
   }, [source, wants, version]);
 
-  const topSection = sections.length ? sectionAt(layout, seen.top + 600 + 200 + TOPBAR) : 0;
+  // The last photo of the line: a month that starts in the middle of it is the one that was gone to.
+  const atTop = sections.length ? placeAt(sections, layout, Infinity, Math.max(0, seen.top + ahead + 200 + TOPBAR)) : null;
+  const topSection = !atTop ? 0 : source instanceof JoinedSource ? source.within(atTop.index).section : atTop.section;
   const told = React.useRef(onSection);
   told.current = onSection;
-  React.useEffect(() => told.current?.(topSection), [topSection]);
+  // Several short months can share a line: while the page rests where a month was gone to, it is that one.
+  const gone = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (gone.current !== null && Math.abs(window.scrollY - gone.current) < 2) return;
+    gone.current = null;
+    told.current?.(topSection);
+  }, [topSection]);
 
   // ── moving ──
   const scrollTo = React.useCallback(
@@ -184,12 +214,17 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
     handle,
     () => ({
       show,
-      goTo: (section) => {
-        window.scrollTo({ top: box.current!.getBoundingClientRect().top + window.scrollY + (layout.tops[section] ?? 0) - TOPBAR });
-        setActive({ section, index: 0 });
+      goTo: (month) => {
+        const place = source instanceof JoinedSource ? { section: 0, index: source.startOf(month) } : { section: month, index: 0 };
+        const top = source instanceof JoinedSource ? cornerOf(sections, layout, place).y : (layout.tops[month] ?? 0);
+        window.scrollTo({ top: box.current!.getBoundingClientRect().top + window.scrollY + top - TOPBAR });
+        gone.current = window.scrollY;
+        told.current?.(month);
+        setActive(place);
       },
+      resize: (by) => zoom.current.step(by),
     }),
-    [show, layout],
+    [show, layout, sections, setActive, source],
   );
   React.useLayoutEffect(() => {
     if (!focusNext.current) return;
@@ -198,6 +233,171 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
     focusNext.current = false;
     el.focus({ preventScroll: true });
   });
+
+  // ── larger and smaller ──
+  const widths = React.useMemo(() => Array.from({ length: SIZES }, (_, i) => fitOf(width || 716, i).tile), [width]);
+  /** What stays where it is: a point of a photo, and where on the screen it is held. */
+  const held = React.useRef<{ kept: Kept; in: { x: number; y: number }; at: { x: number; y: number }; pinch: Pinch } | null>(null);
+  const resting = React.useRef<(() => void) | null>(null);
+  const draw = () => {
+    const h = held.current;
+    const el = box.current;
+    if (!h || !el) return;
+    const by = still() ? 1 : drawn(h.pinch, widths);
+    const corner = cornerOf(sections, layout, placeOf(source, h.kept));
+    scaled.current = { by, x: corner.x + h.in.x * layout.tile, y: corner.y + h.in.y * layout.tile };
+    el.style.transformOrigin = `${scaled.current.x}px ${scaled.current.y}px`;
+    const left = el.parentElement!.getBoundingClientRect().left + el.offsetLeft;
+    el.style.transform = still() ? "" : `translateX(${h.at.x - left - scaled.current.x}px) scale(${by})`;
+    look();
+  };
+  const zoom = React.useRef({
+    hold: (_x: number, _y: number, _place?: GridPlace) => {},
+    by: (_by: number, _x: number, _y: number) => {},
+    rest: () => {},
+    step: (_by: 1 | -1) => {},
+  });
+  zoom.current = {
+    /** Takes the photo under a point. */
+    hold: (x, y, place) => {
+      resting.current?.();
+      const r = box.current!.getBoundingClientRect();
+      const p = place ?? placeAt(sections, layout, x - r.left, y - r.top);
+      if (!p) return;
+      const corner = cornerOf(sections, layout, p);
+      const part = (v: number) => Math.max(0, Math.min(1, v / layout.tile));
+      const within = { x: part(x - r.left - corner.x), y: part(y - r.top - corner.y) };
+      held.current = { kept: keep(source, p), in: within, at: { x: r.left + corner.x + within.x * layout.tile, y: r.top + corner.y + within.y * layout.tile }, pinch: { size, scale: 1 } };
+      box.current!.parentElement!.style.overflowX = "clip";
+    },
+    by: (by, x, y) => {
+      const h = held.current;
+      if (!h) return;
+      const was = h.pinch.size;
+      h.pinch = pinched(h.pinch, by, widths);
+      window.scrollBy(0, h.at.y - y);
+      h.at = { x, y };
+      if (h.pinch.size !== was) setSize(narrow, h.pinch.size);
+      else draw();
+    },
+    /** The fingers are gone: on to the size that was meant, and still. */
+    rest: () => {
+      const h = held.current;
+      if (!h) return;
+      const to = settled(h.pinch, widths);
+      if (to !== h.pinch.size) {
+        h.pinch = { size: to, scale: (drawn(h.pinch, widths) * widths[h.pinch.size]!) / widths[to]! };
+        settling.current = true;
+        setSize(narrow, to);
+      } else settle();
+    },
+    step: (by) => {
+      const to = size + by;
+      if (to < 0 || to >= SIZES || held.current || !box.current) return;
+      const top = box.current.getBoundingClientRect().top;
+      const here = box.current.querySelector<HTMLElement>('[data-active="true"]')?.getBoundingClientRect();
+      const seen = here && here.top >= TOPBAR && here.bottom <= window.innerHeight ? here : null;
+      // Around the photo with the focus; at the very top around the first, so that it stays there; else around the middle.
+      if (seen && inside) zoom.current.hold(seen.left + seen.width / 2, seen.top + seen.height / 2);
+      else if (top >= 0) zoom.current.hold(box.current.getBoundingClientRect().left, top + 1);
+      else zoom.current.hold(box.current.getBoundingClientRect().left + width / 2, window.innerHeight / 2);
+      const h = held.current as { pinch: Pinch } | null;
+      if (!h) return;
+      h.pinch = { size: to, scale: widths[size]! / widths[to]! };
+      settling.current = true;
+      setSize(narrow, to);
+    },
+  };
+  const settling = React.useRef(false);
+  const settle = () => {
+    const el = box.current!;
+    const from = el.style.transform;
+    held.current = null;
+    settling.current = false;
+    const end = () => {
+      if (resting.current !== end) return;
+      resting.current = null;
+      going?.cancel();
+      scaled.current = { by: 1, x: 0, y: 0 };
+      if (box.current) box.current.parentElement!.style.overflowX = "";
+      look();
+    };
+    el.style.transform = "";
+    const going = from ? el.animate([{ transform: from }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" }) : null;
+    resting.current = end;
+    if (going) going.onfinish = end;
+    else end();
+  };
+  // Another size: the photo that is held is put back under the fingers before anything is painted.
+  React.useLayoutEffect(() => {
+    const h = held.current;
+    if (!h || h.pinch.size !== size) return;
+    const corner = cornerOf(sections, layout, placeOf(source, h.kept));
+    window.scrollBy(0, topOf() + corner.y + h.in.y * layout.tile - h.at.y);
+    draw();
+    if (settling.current) settle();
+  }, [layout]);
+  const sized = React.useRef(onSize);
+  sized.current = onSize;
+  React.useEffect(() => void (width && sized.current?.(narrow, size)), [width, narrow, size]);
+
+  // Not passive: over the photos, two fingers and Ctrl with the wheel are for the photos and not for the page.
+  React.useEffect(() => {
+    const el = box.current!;
+    let last: number | null = null;
+    const between = (t: TouchList) => ({ x: (t[0]!.clientX + t[1]!.clientX) / 2, y: (t[0]!.clientY + t[1]!.clientY) / 2, apart: Math.max(1, Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY)) });
+    // A finger's events go to the square it came down on, also once that is no longer on the page: so they are heard there.
+    let under: EventTarget[] = [];
+    const leave = () => {
+      last = null;
+      for (const t of under) for (const [what, fn] of [["touchmove", moved], ["touchend", up], ["touchcancel", up]] as const) t.removeEventListener(what, fn as EventListener);
+      under = [];
+    };
+    const down = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      if (e.cancelable) e.preventDefault();
+      leave();
+      under = [...new Set([...e.touches].map((t) => t.target))];
+      for (const t of under) for (const [what, fn] of [["touchmove", moved], ["touchend", up], ["touchcancel", up]] as const) t.addEventListener(what, fn as EventListener, { passive: false });
+      const m = between(e.touches);
+      last = m.apart;
+      zoom.current.hold(m.x, m.y);
+    };
+    const moved = (e: TouchEvent) => {
+      if (last === null || e.touches.length < 2) return;
+      if (e.cancelable) e.preventDefault();
+      const m = between(e.touches);
+      zoom.current.by(m.apart / last, m.x, m.y);
+      last = m.apart;
+    };
+    const up = (e: TouchEvent) => {
+      if (last === null || e.touches.length > 1) return;
+      leave();
+      zoom.current.rest();
+    };
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      if (quiet === undefined) zoom.current.hold(e.clientX, e.clientY);
+      clearTimeout(quiet);
+      // A notch of a mouse's wheel is 100 or more, and is a whole step; a touchpad sends many small ones.
+      zoom.current.by(Math.exp(-Math.max(-60, Math.min(60, e.deltaMode ? e.deltaY * 30 : e.deltaY)) / 120), e.clientX, e.clientY);
+      quiet = setTimeout(() => ((quiet = undefined), zoom.current.rest()), 140);
+    };
+    // Safari on a Mac has its own word for a pinch on the touchpad; there it would scale the page.
+    const own = (e: Event) => e.preventDefault();
+    el.addEventListener("touchstart", down, { passive: false });
+    el.addEventListener("wheel", wheel, { passive: false });
+    el.addEventListener("gesturestart", own);
+    return () => {
+      clearTimeout(quiet);
+      leave();
+      el.removeEventListener("touchstart", down);
+      el.removeEventListener("wheel", wheel);
+      el.removeEventListener("gesturestart", own);
+    };
+  }, []);
 
   // ── choosing ──
   // Those that are no longer in the list are not chosen any more.
@@ -214,7 +414,7 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
       if (!selection) return;
       const round = selection.round();
       const missing = parts.filter((p) => Array.from({ length: p.to - p.from }, (_, i) => p.from + i).some((index) => !source.at({ section: p.section, index })));
-      if (missing.length) await Promise.all(missing.map((p) => source.ensure(p.section, p.to))).catch(() => undefined);
+      if (missing.length) await Promise.all(missing.map((p) => source.ensure(p.section, p.to, p.from))).catch(() => undefined);
       // Stopped, or another list, while these were read.
       if (round !== selection.round()) return;
       const these = parts.flatMap((p) => Array.from({ length: p.to - p.from }, (_, i) => source.at({ section: p.section, index: p.from + i })).filter((a) => a !== undefined));
@@ -255,6 +455,9 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
         void choose(stretch(sections, from, to), true);
       }
       show(to);
+    } else if (!e.ctrlKey && !e.metaKey && (e.key === "+" || e.key === "=" || e.key === "-")) {
+      e.preventDefault();
+      zoom.current.step(e.key === "-" ? 1 : -1);
     } else if (e.key === " " && selection) {
       e.preventDefault();
       toggle(here, e.shiftKey);
@@ -275,31 +478,33 @@ export const PhotoGrid = React.forwardRef<GridHandle, {
   }, []);
 
   return (
-    <div
-      ref={box}
-      role="grid"
-      aria-label={label}
-      aria-colcount={layout.columns}
-      aria-multiselectable={selection ? true : undefined}
-      className="relative select-none max-sm:-mx-4"
-      style={{ height: layout.height }}
-      onKeyDown={onKeyDown}
-      onFocus={() => setInside(true)}
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setInside(false)}
-    >
-      {rows.map((r) =>
-        r.row < 0 ? (
-          <Heading key={`${sections[r.section]!.id}/h`} id={sections[r.section]!.id} top={r.top} label={sections[r.section]!.label!} count={sections[r.section]!.count} columns={layout.columns} broken={source.broken(r.section)} onRetry={() => source.retry()} {...(selection?.on ? { all: allChosen(source, r.section, sections[r.section]!.count, selection.chosen), onAll: (on: boolean) => void choose([{ section: r.section, from: 0, to: sections[r.section]!.count }], on) } : {})} />
-        ) : (
-          <div key={`${sections[r.section]!.id}/${r.row}`} role="row" className="absolute left-0 flex w-full" style={{ top: r.top, height: layout.tile, gap: layout.gap }}>
-            {Array.from({ length: r.to - r.from }, (_, i) => {
-              const place = { section: r.section, index: r.from + i };
-              const a = source.at(place);
-              return <Tile key={place.index} orgId={orgId} asset={a} section={place.section} index={place.index} size={layout.tile} active={here?.section === place.section && here.index === place.index} chosen={a ? selection?.chosen.has(a.id) ?? false : false} choosing={selection?.on ?? false} canChoose={Boolean(selection)} broken={source.broken(r.section)} press={press} nameOf={nameOf} />;
-            })}
-          </div>
-        ),
-      )}
+    <div className="max-sm:-mx-4">
+      <div
+        ref={box}
+        role="grid"
+        aria-label={label}
+        aria-colcount={layout.columns}
+        aria-multiselectable={selection ? true : undefined}
+        className="relative select-none [overflow-anchor:none] [touch-action:pan-x_pan-y]"
+        style={{ height: layout.height }}
+        onKeyDown={onKeyDown}
+        onFocus={() => setInside(true)}
+        onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setInside(false)}
+      >
+        {rows.map((r) =>
+          r.row < 0 ? (
+            <Heading key={`${sections[r.section]!.id}/h`} id={sections[r.section]!.id} top={r.top} label={sections[r.section]!.label!} count={sections[r.section]!.count} columns={layout.columns} broken={source.broken(r.section)} onRetry={() => source.retry()} {...(selection?.on ? { all: allChosen(source, r.section, sections[r.section]!.count, selection.chosen), onAll: (on: boolean) => void choose([{ section: r.section, from: 0, to: sections[r.section]!.count }], on) } : {})} />
+          ) : (
+            <div key={`${sections[r.section]!.id}/${r.row}`} role="row" className="absolute left-0 flex w-full" style={{ top: r.top, height: layout.tile, gap: layout.gap }}>
+              {Array.from({ length: r.to - r.from }, (_, i) => {
+                const place = { section: r.section, index: r.from + i };
+                const a = source.at(place);
+                return <Tile key={place.index} orgId={orgId} asset={a} section={place.section} index={place.index} size={layout.tile} active={here?.section === place.section && here.index === place.index} chosen={a ? selection?.chosen.has(a.id) ?? false : false} choosing={selection?.on ?? false} canChoose={Boolean(selection)} broken={source.broken(r.section, place.index)} press={press} nameOf={nameOf} />;
+              })}
+            </div>
+          ),
+        )}
+      </div>
     </div>
   );
 });
@@ -382,7 +587,7 @@ const Tile = React.memo(function Tile({ orgId, asset, section, index, size, acti
       >
         {asset ? (
           asset.thumbnail === "pending" ? (
-            <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-xs text-muted-foreground">
+            size < BARE ? null : <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-xs text-muted-foreground">
               <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden />
               Getting ready
             </span>
@@ -392,7 +597,7 @@ const Tile = React.memo(function Tile({ orgId, asset, section, index, size, acti
         ) : (
           broken && <ImageOff className="mx-auto h-4 w-4 text-muted-foreground" aria-hidden />
         )}
-        {asset && (
+        {asset && size >= BARE && (
           <span aria-hidden className="pointer-events-none absolute inset-0">
             <span className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-1 p-1.5">
               <span className="flex gap-1">{bare && <span className="rounded bg-warning p-0.5 text-warning-foreground"><LockOpen className="h-3 w-3" /></span>}{asset.favourite && <Heart className="h-4 w-4 fill-on-photo text-on-photo drop-shadow-[0_0_2px_rgba(0,0,0,.8)]" />}</span>
@@ -426,7 +631,8 @@ const Tile = React.memo(function Tile({ orgId, asset, section, index, size, acti
           </span>
         )}
       </button>
-      {asset && canChoose && (
+      {asset && canChoose && size < BARE && chosen && <Check className="pointer-events-none absolute left-0.5 top-0.5 z-10 h-3 w-3 rounded-full bg-primary text-primary-foreground" strokeWidth={3} aria-hidden />}
+      {asset && canChoose && size >= BARE && (
         <button
           type="button"
           tabIndex={-1}

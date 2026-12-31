@@ -1,6 +1,8 @@
 import type { PhotoAsset } from "@saas/contracts/photos";
-import { layoutOf, move, rowsBetween, step, stretch, type GridSection } from "@web-console-next/components/photos/grid-layout";
-import { ListSource, MonthSource, type Page } from "@web-console-next/components/photos/photo-source";
+import { cornerOf, fitOf, layoutOf, move, placeAt, rowsBetween, SIZES, step, stretch, type GridSection } from "@web-console-next/components/photos/grid-layout";
+import { JoinedSource, ListSource, MonthSource, type Page } from "@web-console-next/components/photos/photo-source";
+import { drawn, pinched, settled } from "@web-console-next/components/photos/pinch";
+import { readWall, sizeOf } from "@web-console-next/components/photos/wall";
 
 const S = (id: string, count: number, label: string | null = id): GridSection => ({ id, label, count });
 const photo = (n: number, month = "2024-05"): PhotoAsset => ({ id: `ast_${month}_${n}`, takenAt: `${month}-10T00:00:00.000Z`, favourite: false }) as PhotoAsset;
@@ -29,6 +31,34 @@ describe("where photos are on the page", () => {
     expect(rowsBetween(many, big, big.height / 2, big.height / 2 + 900).length).toBeLessThan(10);
   });
 
+  test("five sizes, from one across to many; photos that are small touch", () => {
+    const all = (width: number) => Array.from({ length: SIZES }, (_, i) => fitOf(width, i));
+    expect(all(390).map((f) => f.columns)).toEqual([1, 3, 5, 9, 15]);
+    expect(all(390).map((f) => f.gap)).toEqual([1, 1, 0, 0, 0]);
+    for (const width of [320, 599, 600, 716, 1100, 1700]) {
+      const fits = all(width);
+      for (const [i, f] of fits.entries()) {
+        expect(f.tile * f.columns + f.gap * (f.columns - 1)).toBeCloseTo(width);
+        if (i) expect(f.columns).toBeGreaterThan(fits[i - 1]!.columns);
+      }
+    }
+  });
+
+  test("a point finds its photo, and a photo its corner", () => {
+    for (const size of [0, 2, 4]) {
+      const at = layoutOf(sections, 716, size);
+      for (const [section, s] of sections.entries())
+        for (let index = 0; index < s.count; index++) {
+          const c = cornerOf(sections, at, { section, index });
+          expect(placeAt(sections, at, c.x + 1, c.y + 1)).toEqual({ section, index });
+        }
+    }
+    expect(placeAt(sections, l, 700, 1)).toEqual({ section: 0, index: 3 });
+    expect(placeAt(sections, l, 700, l.height * 2)).toEqual({ section: 2, index: 6 });
+    expect(placeAt([], l, 0, 0)).toBeNull();
+    expect(placeAt([S("a", 0), S("b", 2)], layoutOf([S("a", 0), S("b", 2)], 716), 0, 0)).toEqual({ section: 1, index: 0 });
+  });
+
   test("keys go across months, and stay put at the ends", () => {
     const go = (section: number, index: number, how: Parameters<typeof move>[3]) => {
       const p = move(sections, 4, { section, index }, how);
@@ -52,6 +82,47 @@ describe("where photos are on the page", () => {
     const want = [{ section: 0, from: 8, to: 10 }, { section: 1, from: 0, to: 1 }, { section: 2, from: 0, to: 3 }];
     expect(stretch(sections, { section: 0, index: 8 }, { section: 2, index: 2 })).toEqual(want);
     expect(stretch(sections, { section: 2, index: 2 }, { section: 0, index: 8 })).toEqual(want);
+  });
+});
+
+describe("larger and smaller by hand", () => {
+  const widths = [400, 200, 100, 50];
+
+  test("the next size takes over where its photos are as large as those before, and none is left out", () => {
+    let p = { size: 1, scale: 1 };
+    let was = 200;
+    for (let i = 0; i < 60; i++) {
+      p = pinched(p, 0.96, widths);
+      const now = widths[p.size]! * p.scale;
+      expect(now).toBeCloseTo(was * 0.96);
+      was = now;
+    }
+    expect(p.size).toBe(3);
+    // One hard pull goes over several.
+    expect(pinched({ size: 3, scale: 1 }, 8, widths)).toEqual({ size: 0, scale: 1 });
+  });
+
+  test("a small tremble does not go to and fro between two sizes", () => {
+    let p = pinched({ size: 1, scale: 1 }, 0.65, widths);
+    expect(p.size).toBe(2);
+    p = pinched(p, 1.03, widths);
+    expect(p.size).toBe(2);
+  });
+
+  test("let go early it goes back, and later it goes on; beyond the ends it gives a little", () => {
+    expect(settled({ size: 1, scale: 0.9 }, widths)).toBe(1);
+    expect(settled({ size: 1, scale: 0.78 }, widths)).toBe(2);
+    expect(settled({ size: 1, scale: 1.25 }, widths)).toBe(0);
+    expect(settled({ size: 0, scale: 3 }, widths)).toBe(0);
+    expect(settled({ size: 3, scale: 0.2 }, widths)).toBe(3);
+    expect(drawn({ size: 0, scale: 3 }, widths)).toBeLessThan(1.5);
+    expect(drawn({ size: 1, scale: 1.2 }, widths)).toBe(1.2);
+  });
+
+  test("what the browser kept is taken only as far as it makes sense", () => {
+    for (const bad of [null, "", "{", "3", "null", '{"wide":9,"narrow":"2","names":1}']) expect(readWall(bad)).toEqual({ names: false });
+    expect(readWall('{"wide":0,"narrow":4,"names":true}')).toEqual({ names: true, narrow: 4, wide: 0 });
+    expect([sizeOf({ names: false }, true), sizeOf({ names: false }, false), sizeOf({ names: false, narrow: 4 }, true)]).toEqual([1, 2, 4]);
   });
 });
 
@@ -128,6 +199,44 @@ describe("a timeline's photos", () => {
     expect(ids).toEqual(month.map((a) => a.id));
     expect(source.find(day(25).id)).toEqual({ section: 0, index: 0 });
     expect(source.find(day(19).id)).toBeNull();
+  });
+
+  test("as one wall: a photo has one place, and only the months on the screen are read", async () => {
+    const { source, asked } = timeline({ "2024-05": 8, "2024-04": 5, "2024-03": 100 });
+    const wall = new JoinedSource(source);
+    expect(wall.sections()).toEqual([]);
+    await tick();
+    expect(wall.sections()).toEqual([{ id: "all", label: null, count: 113 }]);
+    wall.look([{ section: 0, from: 8, to: 14 }]);
+    await tick();
+    await tick();
+    expect(asked).toEqual(["2024-04/0", "2024-03/0", "2024-04/3"]);
+    expect(wall.at({ section: 0, index: 13 })?.id).toBe("ast_2024-03_0");
+    expect(wall.at({ section: 0, index: 7 })).toBeUndefined();
+    expect(wall.at({ section: 0, index: -1 })).toBeUndefined();
+    expect(wall.find("ast_2024-04_4")).toEqual({ section: 0, index: 12 });
+    expect([wall.within(0), wall.within(12), wall.within(13)]).toEqual([{ section: 0, index: 0 }, { section: 1, index: 4 }, { section: 2, index: 0 }]);
+    expect(wall.startOf(2)).toBe(13);
+    // Chosen from one month into the next: those between are read, and nothing before them.
+    await wall.ensure(0, 9, 6);
+    expect(asked.filter((a) => a.startsWith("2024-05"))).toEqual(["2024-05/0", "2024-05/3", "2024-05/6"]);
+    expect(wall.at({ section: 0, index: 6 })?.id).toBe("ast_2024-05_6");
+    wall.remove(["ast_2024-05_0"]);
+    expect(wall.find("ast_2024-04_4")).toEqual({ section: 0, index: 11 });
+    expect(wall.sections()[0]!.count).toBe(112);
+  });
+
+  test("as one wall it says which part could not be read", async () => {
+    const { source, world } = timeline({ "2024-05": 2, "2024-04": 2 });
+    const wall = new JoinedSource(source);
+    await tick();
+    world.fail = true;
+    await expect(wall.ensure(0, 4, 2)).rejects.toThrow();
+    expect([wall.broken(0), wall.broken(0, 1), wall.broken(0, 3)]).toEqual([true, false, true]);
+    world.fail = false;
+    wall.retry();
+    await wall.ensure(0, 4, 2);
+    expect(wall.broken(0)).toBe(false);
   });
 
   test("a photo whose date changed leaves its month at once", async () => {
