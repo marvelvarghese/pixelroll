@@ -506,7 +506,11 @@ try {
     const asset = await until("it in the library", async () => (await listed(s)).find((a) => a.originalName === name), 300);
     await until("it safe", () => { ask("sync"); return /here 0 /.test(ask("state")); }, 120, 3000);
     const visibility = async () => (await call(`/v1/organizations/${s.org}/photos/assets/${asset.id}`)).visibility;
-    const taken = () => /datetaken=(\d+)/.exec(sh(`content query --uri content://media/external/images/media --projection _display_name:datetaken --where "_display_name='${name}'"`))?.[1];
+    // As the app goes by it: where the file says no date, by when it was changed.
+    const taken = () => {
+      const at = sh(`content query --uri content://media/external/images/media --projection _display_name:datetaken:date_modified --where "_display_name='${name}'"`);
+      return /datetaken=(\d+)/.exec(at)?.[1] ?? /date_modified=(\d+)/.exec(at)?.[1].concat("000");
+    };
     const date = taken();
     // The newest is the first, at the top.
     const first = async () => {
@@ -566,7 +570,8 @@ try {
       await until("the file back as it was", () => there() === want, 120);
       if ((await visibility()) !== "timeline") throw new Error("It is still locked in the library");
       await until("its date", () => taken() !== undefined, 60);
-      out.locked = { sameFile: true, dateMovedByMs: date === undefined || date === "NULL" ? null : Number(taken()) - Number(date) };
+      out.locked = { sameFile: true, dateMovedByMs: Number(taken()) - Number(date) };
+      if (!(Math.abs(out.locked.dateMovedByMs) < 2000)) throw new Error(`It came back with another date: ${date}, now ${taken()}`);
       say("locked:", JSON.stringify(out.locked));
     } finally {
       quiet(() => sh("locksettings clear --old 1357"));
@@ -729,7 +734,7 @@ try {
           // Where it stays when it is pushed, it is at the end, and nothing lies over that.
           // On the search page the field floats above the bar.
           const field = [...screen().matchAll(/<node [^>]*>/g)].map(([n]) => n).find((n) => (attr(n, "text") || attr(n, "content-desc")) === "Name, place or date");
-          const over = Math.min(h * 0.88, field ? Number(/bounds="\[\d+,(\d+)\]/.exec(field)[1]) - h * 0.03 : h);
+          const over = Math.min(h * 0.84, field ? Number(/bounds="\[\d+,(\d+)\]/.exec(field)[1]) - h * 0.03 : h);
           if (p && (p[1] < over || p[1] === stood)) return true;
           stood = p?.[1] ?? -1;
           // With the keyboard open the field is higher, and a finger has to begin above both.
@@ -854,6 +859,8 @@ try {
       await see(/ left$/);
       await press("Back");
       await reach("Cleanup");
+      // The line that leads there says it too.
+      await see("Back");
       await page("cleanup", /^Nothing to clean up$|to look through$/);
       await press("Back");
       await home();
