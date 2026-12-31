@@ -108,7 +108,7 @@ function Timeline({ orgId, slug, manage }: { orgId: string; slug: string; manage
   const words = onlyWords(only);
   const toolbar = <LookButton title={reach === "years" ? "Years" : reach === "months" ? "Months" : (here?.label ?? "Photos")} only={words} onOpen={card.open} />;
   const photoOpen = params.get("photo") !== null;
-  useBegin({ source, grid: months.grid, shown: reach === "all" && (!above || !memories.loading) && !photoOpen, at, newestLast });
+  useBegin({ source, grid: months.grid, shown: reach === "all" && (!above || !memories.loading), over: photoOpen, at, newestLast });
   const none = <EmptyState icon={videos && !favourites ? Video : Heart} title={noneWords(only)} primaryAction={{ label: "Show all photos", onClick: () => go({ only: [] }, "replace") }} />;
 
   const whoseSelect = (libraries.length > 1 || sharing.length > 0 || !everything) && (

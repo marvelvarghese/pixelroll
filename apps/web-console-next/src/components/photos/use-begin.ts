@@ -14,7 +14,7 @@ const atEnd = () => window.scrollY + window.innerHeight > document.documentEleme
  * they were left. And who looks at the newest at the end goes on to see it
  * when another comes in.
  */
-export function useBegin({ source, grid, shown, at, newestLast }: { source: PhotoSource; grid: React.RefObject<GridHandle | null>; /** The photos are on the page, and not one of them large. */ shown: boolean; at: string | null; newestLast: boolean }): void {
+export function useBegin({ source, grid, shown, over, at, newestLast }: { source: PhotoSource; grid: React.RefObject<GridHandle | null>; /** The photos are on the page. */ shown: boolean; /** One of them is large, over them: the list goes to that one. */ over: boolean; at: string | null; newestLast: boolean }): void {
   const begun = React.useRef<{ source: PhotoSource; at: string | null } | null>(null);
   const left = React.useRef<{ source: PhotoSource; at: string | null; y: number } | null>(null);
   const back = React.useRef(false);
@@ -68,6 +68,10 @@ export function useBegin({ source, grid, shown, at, newestLast }: { source: Phot
     begun.current = { source, at };
     counted.current = total;
     const was = left.current;
+    if (over) {
+      back.current = false;
+      return;
+    }
     if (back.current && was && was.source === source && was.at === at) window.scrollTo(0, was.y);
     else if (at) {
       const month = sections.findIndex((s) => (newestLast ? s.id >= at : s.id.slice(0, at.length) <= at));

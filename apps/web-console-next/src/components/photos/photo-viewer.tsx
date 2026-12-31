@@ -12,6 +12,7 @@ import { ACT_ICON } from "./act-icons";
 import { kindOf, photoName, takenText } from "./describe";
 import { usePhotoDetail } from "./edit-dialog";
 import { step, type GridPlace } from "./grid-layout";
+import { PhotoStage, type StageHandle } from "./photo-stage";
 import { LoadError } from "./page-parts";
 import { PhotoDetails } from "./photo-details";
 import { useSource } from "./photo-grid";
@@ -51,7 +52,10 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
   const [info, setInfo] = React.useState(readInfo);
   const [zoom, setZoom] = React.useState(false);
   const [moving, setMoving] = React.useState(false);
-  const stage = React.useRef<HTMLDivElement>(null);
+  const stage = React.useRef<StageHandle>(null);
+  const [whole, header, strip, steps] = [React.useRef<HTMLDivElement>(null), React.useRef<HTMLElement>(null), React.useRef<HTMLDivElement>(null), React.useRef<HTMLDivElement>(null)];
+  // A tap on a phone puts the bars away, and brings them back.
+  const [clear, setClear] = React.useState(false);
   const stack = usePhotosQuery(orgId, ["library", "stack", opened?.stack?.id ?? null], () => client.photoLibrary.stack(orgId, opened!.stack!.id), { enabled: Boolean(opened?.stack) });
 
   // Opened from its address: find what is around it.
@@ -63,7 +67,6 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
   }, [loaded?.id, status, source]);
 
   React.useEffect(() => {
-    setZoom(false);
     setMoving(false);
   }, [assetId]);
 
@@ -92,12 +95,14 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
     [onGo, source],
   );
 
+  const idAt = (p: GridPlace | null) => (p && source.at(p)?.id) ?? null;
   const act = (what: PhotoAct) => opened && actions.act(what, [opened]);
   const offered = opened ? actsFor(view, [opened], actions.who, actions.without) : { first: [], rest: [] };
-  const swipe = React.useRef<{ x: number; y: number } | null>(null);
   const sealed = useSealed(opened ?? undefined);
   const bare = useBare(opened ?? undefined);
   const isVideo = opened?.playback != null || (opened?.encrypted !== undefined && opened.kind === "video");
+
+  const leave = () => (stage.current ? stage.current.leave(onClose) : onClose());
 
   const setShown = (on: boolean) => {
     setInfo(on);
@@ -109,27 +114,28 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
   };
 
   return (
-    <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
+    <DialogPrimitive.Root open onOpenChange={(open) => !open && leave()}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => {
             e.preventDefault();
-            stage.current?.focus();
+            document.querySelector<HTMLElement>("[data-stage]")?.focus();
           }}
           // Focus goes to the photo's place in the list, which the list sees to.
           onCloseAutoFocus={(e) => e.preventDefault()}
           onInteractOutside={(e) => e.preventDefault()}
           onKeyDown={(e) => {
             const t = e.target as HTMLElement;
-            if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || t.closest("input, textarea, video, [role=menu], [data-own-keys]") || (zoom && stage.current?.contains(t))) return;
+            if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || t.closest("input, textarea, video, [role=menu], [data-own-keys]")) return;
             if (e.key === "ArrowLeft") void go(before);
             if (e.key === "ArrowRight") void go(after);
           }}
-          className="dark fixed inset-0 z-50 flex flex-col bg-background text-foreground outline-none [color-scheme:dark]"
+          className="dark fixed inset-0 z-50 flex flex-col text-foreground outline-none [color-scheme:dark]"
         >
-          <header className="flex h-14 shrink-0 items-center gap-1 px-2 pt-safe sm:px-3">
-            <Bar label="Back to the list" onClick={() => onClose()} icon={ArrowLeft} />
+          <div ref={whole} aria-hidden className="absolute inset-0 bg-background" />
+          <header ref={header} inert={clear} className={cn("relative z-10 flex h-14 shrink-0 items-center gap-1 px-2 pt-safe transition-opacity sm:px-3", clear && "opacity-0")}>
+            <Bar label="Back to the list" onClick={leave} icon={ArrowLeft} />
             <div className="min-w-0 flex-1 px-1">
               <DialogPrimitive.Title className="truncate text-sm font-medium" aria-live="polite">
                 {opened ? (
@@ -145,7 +151,7 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
               {(sealed?.name || opened?.originalName) && <p className="hidden truncate text-xs text-muted-foreground sm:block">{sealed?.name ?? opened?.originalName}</p>}
             </div>
             {opened && !isVideo && opened.motion && <Bar label={moving ? "Stop" : "Play the live photo"} onClick={() => setMoving(!moving)} icon={moving ? Square : Play} />}
-            {opened && !isVideo && opened.thumbnail === "ready" && <Bar className="hidden sm:inline-flex" label={zoom ? "Fit to the window" : "Zoom in"} onClick={() => setZoom(!zoom)} icon={zoom ? ZoomOut : ZoomIn} />}
+            {opened && !isVideo && opened.thumbnail === "ready" && <Bar className="hidden sm:inline-flex" label={zoom ? "Fit to the window" : "Zoom in"} onClick={() => stage.current?.zoom(!zoom)} icon={zoom ? ZoomOut : ZoomIn} />}
             {offered.first.map((a) => (
               <Bar key={a} className={a === "favourite" || a === "unfavourite" || a === "restore" ? "" : "hidden sm:inline-flex"} label={ACT_LABEL[a]} onClick={() => act(a)} icon={ACT_ICON[a]} on={a === "unfavourite"} disabled={actions.busy !== null} />
             ))}
@@ -174,31 +180,41 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
 
           <div className="relative flex min-h-0 flex-1">
             <div className="relative flex min-w-0 flex-1 flex-col">
-              <div
+              <PhotoStage
                 ref={stage}
-                tabIndex={-1}
-                className={cn("relative min-h-0 flex-1 outline-none", zoom ? "overflow-auto" : "touch-pan-y overflow-hidden")}
-                onPointerDown={(e) => e.pointerType === "touch" && e.isPrimary && !zoom && (swipe.current = { x: e.clientX, y: e.clientY })}
-                onPointerCancel={() => (swipe.current = null)}
-                onPointerUp={(e) => {
-                  const s = swipe.current;
-                  swipe.current = null;
-                  if (!s || Math.abs(e.clientX - s.x) < 56 || Math.abs(e.clientY - s.y) > 60) return;
-                  void go(e.clientX > s.x ? before : after);
+                label={opened ? photoName(opened) : "Photo"}
+                pages={{ before: idAt(before), now: assetId, after: idAt(after) }}
+                photo={opened?.thumbnail === "ready" ? { w: opened.width ?? 3, h: opened.height ?? 2 } : null}
+                canCloser={Boolean(opened) && !isVideo && !moving && opened!.thumbnail === "ready"}
+                page={(which, closer) => {
+                  if (which !== "now") {
+                    const a = source.at((which === "before" ? before : after)!);
+                    // The one next to it, ready before it is asked for.
+                    return a?.thumbnail === "ready" ? <Fit orgId={orgId} asset={a} /> : null;
+                  }
+                  if (opened) return <Stage orgId={orgId} asset={opened} zoom={closer} moving={moving} onEnded={() => setMoving(false)} />;
+                  if (detail.error)
+                    return (
+                      <div className="mx-auto max-w-lg p-6">
+                        <LoadError what="this photo" error={detail.error} onRetry={detail.reload} />
+                      </div>
+                    );
+                  return <Loader2 className="absolute left-1/2 top-1/2 h-6 w-6 -translate-x-1/2 motion-safe:animate-spin" aria-label="Loading" />;
                 }}
-              >
-                {opened ? (
-                  <Stage key={opened.id} orgId={orgId} asset={opened} zoom={zoom} moving={moving} onEnded={() => setMoving(false)} />
-                ) : detail.error ? (
-                  <div className="mx-auto max-w-lg p-6">
-                    <LoadError what="this photo" error={detail.error} onRetry={detail.reload} />
-                  </div>
-                ) : (
-                  <Loader2 className="absolute left-1/2 top-1/2 h-6 w-6 -translate-x-1/2 motion-safe:animate-spin" aria-label="Loading" />
-                )}
+                onTurn={(to) => void go(to === "before" ? before : after)}
+                onLeft={onClose}
+                onCloser={setZoom}
+                onMore={() => opened && setShown(true)}
+                onTap={() => setClear((was) => !was)}
+                behind={whole}
+                bars={[header, strip, steps]}
+              />
+              <div ref={steps} inert={clear} className={cn("transition-opacity", clear && "opacity-0")}>
+                {before && !zoom && <Step side="left" onClick={() => void go(before)} />}
+                {after && !zoom && <Step side="right" onClick={() => void go(after)} />}
               </div>
-              {before && !zoom && <Step side="left" onClick={() => void go(before)} />}
-              {after && !zoom && <Step side="right" onClick={() => void go(after)} />}
+              <div ref={strip} inert={clear} className={cn("relative z-10 transition-opacity", clear && "opacity-0")}>
+              {place && !(stack.data && stack.data.assets.length > 1) && <Strip orgId={orgId} source={source} place={place} onGo={onGo} />}
               {stack.data && stack.data.assets.length > 1 && (
                 <ul aria-label="In this stack" data-own-keys className="flex shrink-0 justify-center gap-1.5 overflow-x-auto p-2">
                   {stack.data.assets.map((a) => (
@@ -210,6 +226,7 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
                   ))}
                 </ul>
               )}
+              </div>
             </div>
             {info && opened && (
               <aside aria-label="Details" className="absolute inset-0 z-10 overflow-y-auto border-l bg-card p-5 pb-safe sm:static sm:w-80 sm:shrink-0 lg:w-96">
@@ -220,13 +237,6 @@ export function PhotoViewer({ orgId, slug, source, view, assetId, onGo, onClose,
                 <PhotoDetails orgId={orgId} slug={slug} asset={opened} detail={detail} who={actions.who} onEdit={() => act("edit")} onTag={() => act("tag")} />
               </aside>
             )}
-          </div>
-          {/* The ones next to it, ready before they are asked for. */}
-          <div hidden>
-            {[before, after].map((p) => {
-              const a = p && source.at(p);
-              return a && a.playback === null && a.thumbnail === "ready" ? <PhotoImage key={a.id} orgId={orgId} assetId={a.id} version={pictureOf(a)} fileId={a.encrypted?.fileId} part="preview" alt="" /> : null;
-            })}
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
@@ -242,6 +252,7 @@ function Bar({ label, icon: Icon, onClick, className, on = false, pressed, disab
   );
 }
 
+/** For a mouse. Fingers turn the photo itself, and there these are for screen readers. */
 function Step({ side, onClick }: { side: "left" | "right"; onClick: () => void }) {
   const Icon = side === "left" ? ChevronLeft : ChevronRight;
   return (
@@ -249,7 +260,7 @@ function Step({ side, onClick }: { side: "left" | "right"; onClick: () => void }
       type="button"
       aria-label={side === "left" ? "Photo before" : "Next photo"}
       onClick={onClick}
-      className={cn("absolute top-1/2 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-scrim text-scrim-foreground transition-colors hover:bg-scrim-solid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", side === "left" ? "left-2" : "right-2")}
+      className={cn("absolute top-1/2 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-scrim text-scrim-foreground transition-colors hover:bg-scrim-solid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", side === "left" ? "left-2" : "right-2", "[@media(hover:none)]:sr-only")}
     >
       <Icon className="h-6 w-6" aria-hidden />
     </button>
@@ -277,7 +288,12 @@ function Stage({ orgId, asset, zoom, moving, onEnded }: { orgId: string; asset: 
       </div>
     );
   }
-  return zoom ? <Large orgId={orgId} asset={asset} /> : <Fit orgId={orgId} asset={asset} />;
+  return (
+    <>
+      <Fit orgId={orgId} asset={asset} />
+      {zoom && <Original orgId={orgId} asset={asset} />}
+    </>
+  );
 }
 
 /** The small picture at once, and the good one over it when it is there. */
@@ -290,18 +306,12 @@ function Fit({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
   );
 }
 
-/** Large enough to look around in, from the file itself where the browser can show it. */
-function Large({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
+/** Once one looks closer: the file itself over it, where the browser can show it. */
+function Original({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
   const read = useReadFile(orgId);
   const mime = useSealed(asset)?.mime ?? asset.mime;
   const [url, setUrl] = React.useState<string | null>(null);
-  const box = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
-    const el = box.current?.parentElement;
-    if (el) {
-      el.scrollTo(el.scrollWidth / 2 - el.clientWidth / 2, el.scrollHeight / 2 - el.clientHeight / 2);
-      el.focus();
-    }
     if (!BROWSER_SHOWS.test(mime) || asset.sizeBytes > 40_000_000) return;
     const abort = new AbortController();
     let made: string | null = null;
@@ -316,10 +326,35 @@ function Large({ orgId, asset }: { orgId: string; asset: PhotoAsset }) {
       if (made) URL.revokeObjectURL(made);
     };
   }, [read, asset.id, mime, asset.sizeBytes]);
+  return url && <img src={url} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain" />;
+}
+
+/** How many small photos there are on each side of the one that is large. */
+const BESIDE = 12;
+
+/** Small photos of those around it, to go straight to one. For a hand: with the keyboard the arrows do the same. */
+function Strip({ orgId, source, place, onGo }: { orgId: string; source: PhotoSource; place: GridPlace; onGo: (assetId: string) => void }) {
+  const sections = source.sections();
+  const side = (by: 1 | -1) => {
+    const out: GridPlace[] = [];
+    for (let p = step(sections, place, by); p && out.length < BESIDE; p = step(sections, p, by)) out.push(p);
+    return out;
+  };
+  const [before, after] = [side(-1).reverse(), side(1)];
+  const small = (p: GridPlace, now = false) => {
+    const a = source.at(p);
+    return (
+      <button key={a?.id ?? `${p.section}/${p.index}`} type="button" tabIndex={-1} disabled={!a} onClick={() => a && onGo(a.id)} className={cn("block h-10 shrink-0 overflow-hidden rounded-[3px] bg-muted sm:h-12", now ? "mx-1.5 w-10 sm:w-12" : "w-7 opacity-70 hover:opacity-100 sm:w-9")}>
+        {a?.thumbnail === "ready" && <PhotoImage orgId={orgId} assetId={a.id} version={pictureOf(a)} fileId={a.encrypted?.fileId} alt="" className="h-full w-full" />}
+      </button>
+    );
+  };
+  if (!before.length && !after.length) return null;
   return (
-    <div ref={box} className="relative h-[250%] w-[250%]">
-      <PhotoImage orgId={orgId} assetId={asset.id} version={pictureOf(asset)} fileId={asset.encrypted?.fileId} part="preview" alt={photoName(asset)} fit="contain" className="absolute inset-0 h-full w-full bg-transparent" />
-      {url && <img src={url} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain" />}
+    <div aria-hidden data-strip className="relative flex shrink-0 justify-center overflow-hidden py-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] [@media(max-height:480px)]:hidden">
+      <div className="flex min-w-0 flex-1 basis-0 justify-end gap-0.5 overflow-hidden">{before.map((p) => small(p))}</div>
+      {small(place, true)}
+      <div className="flex min-w-0 flex-1 basis-0 gap-0.5 overflow-hidden">{after.map((p) => small(p))}</div>
     </div>
   );
 }
