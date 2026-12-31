@@ -177,8 +177,9 @@ enum Calm {
         }
         // Apple keeps it where no app sees it: PixelRoll has a copy of its own.
         if let id = p.localId, let f = Locked.picture(id) {
+            let long = square ? Pictures.long(p, step) : step
             asked.task = Task {
-                let i = await Task.detached { Locked.image(f, p.video, side: square ? Pictures.long(p, step) : step) }.value
+                let i = await Task.detached { Locked.image(f, p.video, side: long) }.value
                 if Task.isCancelled { return }
                 if let i { took(i, true) } else { fail?(false) }
             }
