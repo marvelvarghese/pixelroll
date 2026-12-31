@@ -21,6 +21,7 @@ import app.pixelroll.android.App
 import app.pixelroll.android.data.onTestServer
 import app.pixelroll.android.data.Access
 import app.pixelroll.android.data.Local
+import app.pixelroll.android.data.Changes
 import app.pixelroll.android.data.Phone
 import app.pixelroll.android.data.Sync
 import app.pixelroll.engine.ApiError
@@ -34,6 +35,7 @@ import app.pixelroll.engine.wakes
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -45,6 +47,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -289,8 +292,11 @@ class Run(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     override suspend fun doWork(): Result {
         val app = App.of(applicationContext)
         if (Backup.on(app)) NewPhotos.watch(app)
+        val end = Backup.run(app, asked = false)
+        // What came into the library just now may belong in an album that was made before.
+        if (withContext(Dispatchers.IO) { app.db.waits(1).isNotEmpty() }) Changes.soon(app)
         // Arranging is the last thing done: this run may itself be the one that is replaced.
-        return if (Backup.arrange(app, Backup.run(app, asked = false))) Result.retry() else Result.success()
+        return if (Backup.arrange(app, end)) Result.retry() else Result.success()
     }
     // Asked for before Android 12, where work that is to start at once shows itself.
     override suspend fun getForegroundInfo() = Notes.foreground(applicationContext)

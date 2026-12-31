@@ -35,6 +35,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -50,6 +52,7 @@ import app.pixelroll.android.Shot
 import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Fact
 import app.pixelroll.android.data.Local
+import app.pixelroll.android.data.Looked
 import app.pixelroll.android.data.Tile
 import app.pixelroll.android.data.tileOf
 import app.pixelroll.android.wall.Bar
@@ -68,6 +71,7 @@ import app.pixelroll.engine.Copies
 import app.pixelroll.engine.End
 import app.pixelroll.engine.Held
 import app.pixelroll.engine.PhotoEdit
+import app.pixelroll.engine.Point
 import app.pixelroll.engine.Stack
 import java.time.Duration
 import java.util.Collections
@@ -318,6 +322,51 @@ class PagesTest {
         val c = made!!.crop!!
         assertEquals(listOf(1, false, 0.0), listOf(c.quarters, c.mirror, c.degrees))
         assertEquals("the middle, as large as it was before the horizon was tried", listOf(1.0, 0.75, 0.0, 0.125), listOf(c.width, c.height, c.x, c.y).map { Math.round(it * 1000) / 1000.0 })
+    }
+
+    /** Six files: two of the same, an old screenshot, a favourite that is blurry, and one that is blurry and one that is not. */
+    private fun untidy() {
+        fun l(id: Long, folder: String = "Camera", size: Long = id) = Local(id, false, "Camera", folder, "$id.jpg", "image/jpeg", size, 1, id * 100_000, 0, 40, 30)
+        val all = listOf(l(1, size = 7), l(2, size = 7), l(3, "Screenshots"), l(4), l(5), l(6))
+        app.db.seen(all, all = false)
+        all.take(2).forEach { app.db.hashed(it, "same") }
+        app.db.lookedAt(all.map { Looked(it, null, if (it.id in 4..5) 0.2 else 0.9) })
+        app.db.mark(listOf(4), favourite = true)
+    }
+    @Test fun `only copies are ticked beforehand, and what is kept is not asked about again`() {
+        untidy()
+        shown { CleanupPage(it) { } }
+        there("3 to look through")
+        for (s in listOf("Exact copies  1", "Blurry  1", "Screenshots  1")) page.onNodeWithTag("cleanup").performScrollToNode(hasText(s))
+        page.onAllNodes(hasText("Near copies", substring = true)).assertCountEquals(0)
+        there("Delete 1")
+        page.onNodeWithTag("cleanup").performScrollToNode(hasText("Keep all of these"))
+        page.onNodeWithText("Keep all of these").performClick()
+        page.waitUntil(10_000) { page.onAllNodes(hasText("Delete 1")).fetchSemanticsNodes().isEmpty() && page.onAllNodes(hasText("Exact copies", substring = true)).fetchSemanticsNodes().isEmpty() }
+        page.onNodeWithTag("cleanup").performScrollToNode(hasText("2 to look through"))
+        assertEquals(listOf("l3", "l5"), Cleaning.find(app)!!.offered.sorted())
+    }
+    @Test fun `a trip is offered with what may be of it, and becomes an album without a network`() {
+        val home = (1L..30L).map { it to 100 + it.toInt() }
+        val away = (31L..46L).map { it to 131 + ((it - 31) / 8).toInt() }
+        val all = (home + away + (47L to 131)).map { (id, day) -> Local(id, false, "Camera", "Camera", "$id.jpg", "image/jpeg", 7, 1, day * 86_400_000L + (if (id == 47L) 31 * 60_000L else id * 60_000), 0, 1, 1) }
+        app.db.seen(all, all = false)
+        app.db.learn(home.map { (id, day) -> Fact("l$id", "7:1", "IN", "Kerala", "Thrissur", at = Point(10.52, 76.21), day = day) } + away.map { (id, day) -> Fact("l$id", "7:1", "IN", "Kerala", "Munnar", at = Point(10.09, 77.06), day = day) })
+        lateinit var shell: Shell
+        var at by mutableStateOf("albums")
+        shown { shell = it; if (at == "albums") AlbumsPage(it) { to -> at = to } else TripPage(it, at) { at = "albums" } }
+        there("2 days in Munnar")
+        page.onNodeWithText("2 days in Munnar").performClick()
+        there("Make album with 16 photos")
+        page.onNode(hasSetTextAction()).performTextReplacement("Tea hills")
+        page.onNodeWithTag("trip").performScrollToNode(hasText("Maybe"))
+        page.onNodeWithTag("trip").performScrollToNode(hasText("Make album with 16 photos"))
+        page.onNodeWithText("Make album with 16 photos").performClick()
+        page.waitUntil(10_000) { app.db.newAlbums().isNotEmpty() && at == "albums" }
+        page.waitUntil(10_000) { runCatching { page.onNodeWithTag("albums").performScrollToNode(hasText("Tea hills")) }.isSuccess }
+        there("Waits for a connection")
+        page.onAllNodes(hasText("2 days in Munnar")).assertCountEquals(0)
+        assertEquals(emptyList<Any>(), journeys(app))
     }
 
     @Test fun `search on an empty library says so`() {

@@ -110,6 +110,8 @@ private fun Pages(shell: Shell, signedIn: Boolean) {
         states[page] = PageState(scope, shell.calm, shell.feel).also { p -> p.unit = density; if (from != null) { p.cover = { from.at }; p.round = COVER.value * density } }
         open += page
     }
+    val opens by app.opens.collectAsStateWithLifecycle()
+    LaunchedEffect(opens) { opens?.let { app.opens.value = null; go(it) } }
     /** When the first photo is on its way, or none is to be. */
     fun begun() { app.prefs.started = true; while (open.isNotEmpty()) gone(open.last()); tab = "wall" }
 
@@ -193,6 +195,9 @@ private fun One(shell: Shell, state: PageState, page: String, go: (String) -> Un
         page.startsWith("choose:") -> WallPage(shell, page.removePrefix("choose:"), { }, back)
         page == "memory" -> MemoryPage(shell, state, back)
         page == "tidy" -> TidyPage(shell, back)
+        page == CLEANUP -> CleanupPage(shell, back)
+        page == "trips" -> TripsPage(shell, go, back)
+        page.startsWith("trip:") -> TripPage(shell, page, back)
         page == "signin" -> SignIn(app)
         page == "storage1" -> FirstStorage({ go("r2") }) { go("folders") }
         page == "folders" -> FirstBackup(app, begun)

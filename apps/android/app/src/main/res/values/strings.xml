@@ -413,6 +413,46 @@
     <string name="close">Close</string>
     <string name="tidy_up">Tidy up</string>
     <string name="tidy_more">Swipe to keep or delete</string>
+    <string name="cleanup">Cleanup</string>
+    <string name="cleanup_what">Copies, blurry photos and old screenshots</string>
+    <string name="cleanup_more">Only what you tick goes, into the phone’s trash for 30 days, and out of your library with it.</string>
+    <string name="cleanup_none">Copies, blurry photos and screenshots older than 30 days come up here. PixelRoll looks for them on this phone, while it charges or while this page is open.</string>
+    <string name="all_clean">Nothing to clean up</string>
+    <string name="looking">Looking through your photos, %1$s left</string>
+    <plurals name="look_through"><item quantity="one">%1$s to look through</item><item quantity="other">%1$s to look through</item></plurals>
+    <string name="exact_copies">Exact copies</string>
+    <string name="exact_copies_more">The same file more than once. One of each stays.</string>
+    <string name="near_copies">Near copies</string>
+    <string name="near_copies_more">Taken within a minute, and nearly the same. The best one stays.</string>
+    <string name="blurry">Blurry</string>
+    <string name="blurry_more">Nothing in them is sharp.</string>
+    <string name="old_screenshots">Screenshots</string>
+    <string name="old_screenshots_more">Older than 30 days.</string>
+    <string name="pick_all">Select all</string>
+    <string name="pick_none">Select none</string>
+    <string name="stays">Stays</string>
+    <string name="keep_these">Keep all of these</string>
+    <plurals name="keep_rest"><item quantity="one">Keep the other one</item><item quantity="other">Keep the other %1$s</item></plurals>
+    <plurals name="they_stay"><item quantity="one">It stays, and won’t come up here again</item><item quantity="other">%1$d stay, and won’t come up here again</item></plurals>
+    <string name="nudges">Remind me</string>
+    <string name="nudges_more">Once a week at most, when there is much to look through</string>
+    <string name="trips">Trips</string>
+    <string name="trip">Trip</string>
+    <string name="trips_more">After a journey of a night or more, PixelRoll offers an album of it here.</string>
+    <string name="no_trips">No trips to look at</string>
+    <plurals name="more_trips"><item quantity="one">%1$s more</item><item quantity="other">%1$s more</item></plurals>
+    <plurals name="days_in"><item quantity="one">%1$d day in %2$s</item><item quantity="other">%1$d days in %2$s</item></plurals>
+    <plurals name="days_away"><item quantity="one">%1$d day away</item><item quantity="other">%1$d days away</item></plurals>
+    <plurals name="make_album_of"><item quantity="one">%1$s photo. Make an album?</item><item quantity="other">%1$s photos. Make an album?</item></plurals>
+    <plurals name="make_album_with"><item quantity="one">Make album with %1$s photo</item><item quantity="other">Make album with %1$s photos</item></plurals>
+    <string name="not_this_trip">No album of this trip</string>
+    <string name="trip_left">No album, and you won’t be asked again</string>
+    <plurals name="join_later"><item quantity="one">%1$s of them is only on this phone. It joins the album once it is backed up.</item><item quantity="other">%1$s of them are only on this phone. They join the album once they are backed up.</item></plurals>
+    <string name="maybe">Maybe</string>
+    <string name="maybe_more">Taken on those days. Where is not known.</string>
+    <string name="album_made">%1$s is in Albums</string>
+    <string name="album_not_made">%1$s couldn’t be made</string>
+    <string name="album_waits">Waits for a connection</string>
     <string name="keep">Keep</string>
     <string name="left" tools:ignore="PluralsCandidate">%1$d left</string>
     <plurals name="to_delete">

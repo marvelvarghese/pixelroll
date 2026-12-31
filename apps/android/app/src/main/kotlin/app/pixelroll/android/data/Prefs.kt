@@ -88,6 +88,13 @@ class Prefs(context: Context) : Keep {
     var largeCharging: Boolean
         get() = p.getBoolean("large", true)
         set(v) = put("large", v)
+    /** A word once a week at most, when there is much to clean up; and when the last one was. */
+    var nudges: Boolean
+        get() = p.getBoolean("nudges", true)
+        set(v) = put("nudges", v)
+    var nudged: Long
+        get() = p.getLong("nudged", 0)
+        set(v) = put("nudged", v)
     /** The last 30 days are left on the phone when space is freed. */
     var keepNew: Boolean
         get() = p.getBoolean("keepNew", true)
@@ -157,7 +164,7 @@ class Prefs(context: Context) : Keep {
     @Synchronized fun signOut() {
         val keep = mapOf("server" to server, "told" to told, "look" to look)
         // How the wall looks is the phone's and not the account's.
-        val likes = listOf("newestLast", "sections", "largeFavourites", "haptics", "welcomed", "looked").filter(file::contains).associateWith { file.getBoolean(it, true) } + ("welcomed" to true)
+        val likes = listOf("newestLast", "sections", "largeFavourites", "haptics", "welcomed", "looked", "nudges").filter(file::contains).associateWith { file.getBoolean(it, true) } + ("welcomed" to true)
         open = null
         file.edit(commit = true) { clear(); keep.forEach { (k, v) -> putString(k, v) }; likes.forEach { (k, v) -> putBoolean(k, v) } }
         tell()

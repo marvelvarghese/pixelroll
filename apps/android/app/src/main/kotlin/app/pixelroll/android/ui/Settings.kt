@@ -62,6 +62,7 @@ fun SettingsPage(app: App, back: () -> Unit, open: (String) -> Unit) {
         Pack {
             Line(stringResource(R.string.backup), first ?: if (!Backup.on(app)) stringResource(R.string.backup_off) else if (here > 0) stringResource(R.string.stand_on_its_way, number(here)) else null, Icons.Up, onClick = { open("backup") })
             Line(stringResource(R.string.free_up), first, Icons.Free, onClick = { open("free") })
+            if (Cleaning.POSSIBLE) Line(stringResource(R.string.cleanup), stringResource(R.string.cleanup_what), Icons.Bin, onClick = { open(CLEANUP) })
             Line(stringResource(R.string.storage), first, Icons.Storage, onClick = { open("storage") })
         }
         Pack {

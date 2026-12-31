@@ -42,6 +42,11 @@ class Towns private constructor(private val lat: ShortArray, private val lon: Sh
         val (country, state) = of(best.i).split("\t")
         return Town(names[best.i], state.ifEmpty { null }, country)
     }
+    /** About where a town is: a photo of which only that is known lies within it. Of two that are called the same, the larger. */
+    fun where(t: Town): Point? {
+        val region = "${t.country}\t${t.state.orEmpty()}"
+        return names.indices.filter { names[it] == t.city && of(it) == region }.maxByOrNull { reach[it].toInt() and 0xff }?.let { Point(lat[it] / 100.0, lon[it] / 100.0) }
+    }
     private fun of(i: Int) = regions[region[i].toInt() and 0xffff]
     private fun land(i: Int) = of(i).take(2)
 

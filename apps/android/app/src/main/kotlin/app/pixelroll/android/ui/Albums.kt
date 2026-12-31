@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pixelroll.android.App
 import app.pixelroll.android.R
 import app.pixelroll.android.data.Tile
+import app.pixelroll.android.data.Waiting
 import app.pixelroll.android.data.tileOf
 import app.pixelroll.android.wall.Choice
 import app.pixelroll.android.wall.Group
@@ -61,6 +63,7 @@ import app.pixelroll.engine.json
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
@@ -141,6 +144,10 @@ fun AlbumsPage(shell: Shell, shared: Boolean = false, open: (String) -> Unit) {
     var making by remember { mutableStateOf(false) }
     val signedIn = app.prefs.org != null
     val finds = found(app)
+    val trips = if (shared) null else away(app)
+    val changed by app.db.changes.collectAsStateWithLifecycle()
+    val clean by produceState<Int?>(null, changed) { if (value != null) delay(400); value = withContext(Dispatchers.IO) { Cleaning.find(app)?.count } }
+    val made by produceState(emptyList<Waiting>(), changed) { value = withContext(Dispatchers.IO) { if (shared) emptyList() else app.db.newAlbums() } }
     LaunchedEffect(tries) {
         if (!signedIn) { albums = emptyList(); return@LaunchedEffect }
         wrong = null
@@ -153,7 +160,7 @@ fun AlbumsPage(shell: Shell, shared: Boolean = false, open: (String) -> Unit) {
     val theirs = all.filter { it.role != "owner" }
     val edge = edges()
     LazyVerticalGrid(
-        GridCells.Adaptive(150.dp), Modifier.fillMaxSize().background(ink.page), contentPadding = PaddingValues(start = EDGE + edge.start, end = EDGE + edge.end, top = edge.top + 12.dp, bottom = edge.bottom + BAR + 16.dp),
+        GridCells.Adaptive(150.dp), Modifier.fillMaxSize().testTag("albums").background(ink.page), contentPadding = PaddingValues(start = EDGE + edge.start, end = EDGE + edge.end, top = edge.top + 12.dp, bottom = edge.bottom + BAR + 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         val wide: (key: String, @Composable () -> Unit) -> Unit = { key, it -> item(key, { GridItemSpan(maxLineSpan) }) { it() } }
@@ -165,6 +172,8 @@ fun AlbumsPage(shell: Shell, shared: Boolean = false, open: (String) -> Unit) {
         }
         val f = finds
         if (!shared && f != null && f.years.isNotEmpty()) wide("years") { OnThisDay(shell, f.years) { open("memory") } }
+        val t = trips
+        if (!shared && t != null && t.trips.isNotEmpty()) wide("trip") { TripCard(shell, t, t.trips[0], open = open) }
         if (!shared) wide("shelf") {
             Group {
                 Line2(stringResource(R.string.favourites), mark = Marks.Heart, first = true) { open("favourites") }
@@ -172,10 +181,13 @@ fun AlbumsPage(shell: Shell, shared: Boolean = false, open: (String) -> Unit) {
                 Line2(stringResource(R.string.locked), stringResource(R.string.locked_more), Marks.Lock) { open("locked") }
                 Line2(stringResource(R.string.trash), mark = Marks.Bin) { open("trash") }
                 if (f != null && f.month.isNotEmpty()) Line2(stringResource(R.string.tidy_up), stringResource(R.string.tidy_more), Marks.Looks) { open("tidy") }
+                if (Cleaning.POSSIBLE) Line2(stringResource(R.string.cleanup), clean?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.look_through, it, number(it)) } ?: stringResource(R.string.cleanup_what), Marks.Tidy) { open(CLEANUP) }
+                if (t != null && t.trips.size > 1) Line2(stringResource(R.string.trips), pluralStringResource(R.plurals.more_trips, t.trips.size - 1, number(t.trips.size - 1)), Marks.Place) { open("trips") }
             }
         }
         wrong?.let { w -> wide("wrong") { Again(w) { tries++ } } }
-        if (albums != null && all.isEmpty() && wrong == null) wide("none") { Text(stringResource(if (shared) R.string.nothing_shared else R.string.no_albums), Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (albums != null && all.isEmpty() && made.isEmpty() && wrong == null) wide("none") { Text(stringResource(if (shared) R.string.nothing_shared else R.string.no_albums), Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(made, { it.asset }) { Made(app, it.value) }
         items(mine, { it.id }) { One(app, it, open) }
         if (theirs.isNotEmpty()) wide("theirs") { Part(stringResource(R.string.shared_with_you)) }
         items(theirs, { it.id }) { One(app, it, open) }
@@ -192,6 +204,13 @@ private fun One(app: App, a: Album, open: (String) -> Unit) {
         Text(a.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(albumWords(a), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+/** One that was made without a network: it is on its way. */
+@Composable
+private fun Made(app: App, name: String) = Column {
+    Box(Modifier.clip(RoundedCornerShape(COVER))) { Cover(app, null) }
+    Text(name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(stringResource(R.string.album_waits), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 /** How round a cover is. */
 val COVER = 20.dp

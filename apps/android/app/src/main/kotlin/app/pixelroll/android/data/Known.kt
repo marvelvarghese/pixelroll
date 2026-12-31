@@ -6,6 +6,7 @@ import androidx.exifinterface.media.ExifInterface
 import app.pixelroll.android.App
 import app.pixelroll.engine.About
 import app.pixelroll.engine.Album
+import app.pixelroll.engine.Point
 import app.pixelroll.engine.ApiError
 import app.pixelroll.engine.Town
 import app.pixelroll.engine.Towns
@@ -13,6 +14,7 @@ import app.pixelroll.engine.countryName
 import app.pixelroll.engine.json
 import java.io.FileInputStream
 import java.io.IOException
+import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -104,15 +106,16 @@ object Known {
                 } else {
                     val x = ExifInterface(FileInputStream(fd.fileDescriptor))
                     val make = x.getAttribute(ExifInterface.TAG_MAKE)?.trim()
-                    fact(f, stamp, x.latLong?.let { (lat, lon) -> lat to lon }, x.getAttribute(ExifInterface.TAG_MODEL)?.trim()?.ifEmpty { null }, listOf(make, x.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION)))
+                    fact(f, stamp, x.latLong?.let { (lat, lon) -> lat to lon }, x.getAttribute(ExifInterface.TAG_MODEL)?.trim()?.ifEmpty { null }, listOf(make, x.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION)), dayIn(x.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)))
                 }
             }
         } catch (_: IOException) { null } catch (_: RuntimeException) { null } ?: Fact("l${f.id}", stamp)
     }
-    private fun fact(f: Local, stamp: String, at: Pair<Double, Double>?, camera: String?, words: List<String?>): Fact {
+    private fun fact(f: Local, stamp: String, at: Pair<Double, Double>?, camera: String?, words: List<String?>, day: Int? = null): Fact {
         // 0, 0 is what some cameras write when they do not know.
-        val t = at?.takeIf { it != 0.0 to 0.0 }?.let(Towns.here::nearest)
-        return Fact("l${f.id}", stamp, t?.country, t?.state, t?.city, camera, words + camera + namesOf(t))
+        val there = at?.takeIf { it != 0.0 to 0.0 }
+        val t = there?.let(Towns.here::nearest)
+        return Fact("l${f.id}", stamp, t?.country, t?.state, t?.city, camera, words + camera + namesOf(t), at = there?.let { Point(it.first, it.second) }, day = day)
     }
     private fun fact(id: String, a: About): Fact {
         val t = a.place?.let { Town(it.city.orEmpty(), it.state, it.country) }
@@ -122,6 +125,8 @@ object Known {
     /** The country both as the phone calls it and in English, as the rest of the list is. */
     private fun namesOf(t: Town?): List<String?> = if (t == null) emptyList() else listOf(t.city, t.state, countryName(t.country), countryName(t.country, Locale.ENGLISH))
 
+    /** As a camera writes it, by its own clock: "2026:12:24 10:00:00". */
+    internal fun dayIn(s: String?): Int? = s?.take(10)?.replace(':', '-')?.let { runCatching { LocalDate.parse(it).toEpochDay().toInt() }.getOrNull() }?.takeIf { it > 0 }
     /** As a video says it: "+27.7172+085.3240/", at times with a height after it. */
     internal fun placeIn(s: String): Pair<Double, Double>? = Regex("^([+-]\\d+(?:\\.\\d+)?)([+-]\\d+(?:\\.\\d+)?)").find(s)?.destructured?.let { (lat, lon) -> lat.toDouble() to lon.toDouble() }
 }

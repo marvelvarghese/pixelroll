@@ -94,7 +94,13 @@ fun FreePage(app: App, android: AsksAndroid?, back: () -> Unit) {
     val prefs by app.prefs.changes.collectAsStateWithLifecycle()
     // What stayed is not looked at again while this page is open: the next ones are.
     var seen by remember { mutableStateOf(emptySet<Long>()) }
-    val files by produceState<List<Local>?>(null, changed, prefs, seen) { value = withContext(Dispatchers.IO) { app.db.safeHere(Free.before(app.prefs.keepNew)).filter { it.id !in seen } } }
+    val files by produceState<List<Local>?>(null, changed, prefs, seen) {
+        value = withContext(Dispatchers.IO) {
+            // What Cleanup offers is not counted here too: there the photo goes, and here only its file.
+            val there = Cleaning.find(app)?.offered.orEmpty().toSet()
+            app.db.safeHere(Free.before(app.prefs.keepNew)).filter { it.id !in seen && "l${it.id}" !in there }
+        }
+    }
     var step by remember { mutableStateOf<Step>(Step.Before) }
 
     fun go(some: List<Local>) = scope.launch {

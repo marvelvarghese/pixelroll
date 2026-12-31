@@ -23,11 +23,14 @@ import androidx.lifecycle.lifecycleScope
 import app.pixelroll.android.backup.Backup
 import app.pixelroll.android.data.Changes
 import app.pixelroll.android.data.Known
+import app.pixelroll.android.data.Looking
 import app.pixelroll.android.data.Prefs
 import app.pixelroll.android.data.Sync
 import app.pixelroll.android.ui.AsksAndroid
 import app.pixelroll.android.ui.Home
 import app.pixelroll.android.ui.PixelRollTheme
+import app.pixelroll.android.ui.CLEANUP
+import app.pixelroll.android.ui.OPENS
 import app.pixelroll.android.ui.WANTED
 import app.pixelroll.engine.ApiError
 import kotlinx.coroutines.CancellationException
@@ -78,7 +81,7 @@ class MainActivity : ComponentActivity(), AsksAndroid {
         takeBack()
         val app = App.of(this)
         // Not once more when the page is only turned.
-        if (savedInstanceState == null) app.taken(intent.getStringExtra(WANTED))
+        if (savedInstanceState == null) leads(intent)
         setContent {
             val night = when (app.prefs.look) { Prefs.LIGHT -> false; Prefs.DARK -> true; else -> isSystemInDarkTheme() }
             // The clock and the buttons of Android stand out from the page, whatever the phone itself is.
@@ -103,13 +106,16 @@ class MainActivity : ComponentActivity(), AsksAndroid {
     }
 
     /** Out of Android's share drawer (ui/Links.kt). */
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); App.of(this).taken(intent.getStringExtra(WANTED)) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); leads(intent) }
+    /** Another app can start this one too, so only a page that is known, and does nothing by itself, is opened. */
+    private fun leads(i: Intent) = App.of(this).let { app -> app.taken(i.getStringExtra(WANTED)); if (i.getStringExtra(OPENS) == CLEANUP) app.opens.value = CLEANUP }
 
     /** Opened again: what is new on the phone and in the library. */
     fun refresh() {
         val app = App.of(this)
         lifecycleScope.launch(Dispatchers.IO) {
             Backup.look(app)
+            Looking.plan(app)
             app.db.tell()
             val org = app.prefs.org ?: return@launch Known.run(app)
             Backup.plan(app)

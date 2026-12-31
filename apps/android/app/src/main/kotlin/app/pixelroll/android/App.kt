@@ -46,6 +46,8 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
     /** What was done to a photo, to be done to others, until the app ends. */
     val copied = MutableStateFlow<PhotoEdit?>(null)
     fun say(s: Say) { said.value = s }
+    /** A page that a notification leads to. */
+    val opens = MutableStateFlow<String?>(null)
 
     /** Locked is open: only while its page is there and the app is on the screen. */
     val unlocked = MutableStateFlow(false)
@@ -69,6 +71,9 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(BACKUP_CHANNEL, getString(R.string.backup), NotificationManager.IMPORTANCE_LOW),
         )
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CLEANUP_CHANNEL, getString(R.string.cleanup), NotificationManager.IMPORTANCE_LOW),
+        )
     }
 
     /** Pictures come from PixelRoll with the session, and from the phone. The session goes to PixelRoll's address only. */
@@ -87,6 +92,7 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
 
     companion object {
         const val BACKUP_CHANNEL = "backup"
+        const val CLEANUP_CHANNEL = "cleanup"
         fun of(c: Context) = c.applicationContext as App
         fun deviceName(c: Context): String = Settings.Global.getString(c.contentResolver, Settings.Global.DEVICE_NAME) ?: android.os.Build.MODEL
     }

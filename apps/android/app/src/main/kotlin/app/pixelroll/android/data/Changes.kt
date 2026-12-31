@@ -10,6 +10,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.pixelroll.android.App
+import app.pixelroll.android.R
+import app.pixelroll.android.ui.Say
 import app.pixelroll.engine.ApiError
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -46,9 +48,11 @@ object Changes {
     /** False when something is left that can go later. */
     suspend fun send(app: App): Boolean = one.withLock {
         val org = app.prefs.org ?: return@withLock true
+        app.db.join()
         while (true) {
             val all = app.db.waits(500)
             val first = all.firstOrNull() ?: return@withLock true
+            if (first.what == Db.MAKE) { return@withLock make(app, org, first) ?: continue }
             // One question for all that were done together.
             val some = all.takeWhile { it.what == first.what && (it.value == first.value || (it.what == Db.TRASH && it.value.isEmpty() == first.value.isEmpty())) }
             val ids = some.map { it.asset }
@@ -75,6 +79,16 @@ object Changes {
         }
         @Suppress("UNREACHABLE_CODE") true
     }
+
+    /** Null once that is done; otherwise what `send` is to say. An answer that never came may have been a yes: an empty album of that name is the one. */
+    private suspend fun make(app: App, org: String, w: Waiting): Boolean? = try {
+        val id = (app.api.albums(org).find { it.role == "owner" && it.name == w.value && it.assetCount == 0 } ?: app.api.makeAlbum(org, w.value)).id
+        app.db.made(w, id)
+        app.db.join()
+        null
+    } catch (e: ApiError) {
+        if (e.signedOut || e.passing) e.signedOut else { app.db.made(w, null); app.say(Say(app.getString(R.string.album_not_made, w.value))); null }
+    } catch (_: IOException) { false }
 
     private suspend fun asTheyAre(app: App, org: String, ids: List<String>) {
         for (id in ids) try { app.db.keep(listOf(app.api.asset(org, id))) } catch (e: ApiError) { if (e.code == "not_found") app.db.drop(id) } catch (_: IOException) { } catch (_: IllegalArgumentException) { }

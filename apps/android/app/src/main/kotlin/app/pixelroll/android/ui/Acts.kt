@@ -182,24 +182,35 @@ class Acting(private val app: App, private val list: Listed?, private val album:
             val all = withContext(Dispatchers.IO) { app.db.withFirst(tiles) }
             val ids = all.mapNotNull { it.assetId }
             val files = withContext(Dispatchers.IO) { all.mapNotNull { t -> if (t.localId != 0L) app.db.local(t.localId) else t.assetId?.let(app.db::localOf) } }
-            val ask = asksAndroid?.takeIf { Build.VERSION.SDK_INT >= 30 }
-            fun go() = app.scope.launch {
-                withContext(Dispatchers.IO) {
-                    if (ask != null) app.db.trashed(files.map { it.id })
-                    app.db.wait(Db.TRASH, ids, Instant.now().toString())
-                }
-                Changes.soon(app)
-                list?.without(ids.toSet(), R.plurals.did_trash)
-                busy = false
-                app.say(Say(count(R.plurals.did_trash, tiles.size)) { undo(ids, files.takeIf { ask != null }.orEmpty(), ask); list?.putBack() })
-                done()
-            }
-            if (files.isEmpty()) go()
-            else if (ask == null) {
-                // Before Android 11 no app can put another's file into a trash. What is in the library goes there, and the file stays.
-                if (ids.isEmpty()) { busy = false; app.say(Say(app.getString(R.string.delete_in_gallery))) } else go()
-            } else ask.trash(files.map { Phone.uri(it.id, it.video) }, true) { yes -> if (yes) go() else busy = false }
+            away(tiles.size, ids, files)
         }
+    }
+
+    /** Files that Cleanup found. A photo of the library goes along only when no file of it stays on the phone. */
+    internal fun clear(some: List<Local>) {
+        if (busy || some.isEmpty()) return
+        busy = true
+        app.scope.launch { away(some.size, withContext(Dispatchers.IO) { app.db.goWith(some) }, some) }
+    }
+
+    private fun away(n: Int, ids: List<String>, files: List<Local>) {
+        val ask = asksAndroid?.takeIf { Build.VERSION.SDK_INT >= 30 }
+        fun go() = app.scope.launch {
+            withContext(Dispatchers.IO) {
+                if (ask != null) app.db.trashed(files.map { it.id })
+                app.db.wait(Db.TRASH, ids, Instant.now().toString())
+            }
+            Changes.soon(app)
+            list?.without(ids.toSet(), R.plurals.did_trash)
+            busy = false
+            app.say(Say(count(R.plurals.did_trash, n)) { undo(ids, files.takeIf { ask != null }.orEmpty(), ask); list?.putBack() })
+            done()
+        }
+        if (files.isEmpty()) go()
+        else if (ask == null) {
+            // Before Android 11 no app can put another's file into a trash. What is in the library goes there, and the file stays.
+            if (ids.isEmpty()) { busy = false; app.say(Say(app.getString(R.string.delete_in_gallery))) } else go()
+        } else ask.trash(files.map { Phone.uri(it.id, it.video) }, true) { yes -> if (yes) go() else busy = false }
     }
 
     private fun undo(ids: List<String>, files: List<Local>, ask: AsksAndroid?) {
