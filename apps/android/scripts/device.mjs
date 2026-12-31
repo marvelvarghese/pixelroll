@@ -538,7 +538,17 @@ try {
       await home();
       if (screen().includes(name)) throw new Error("Its name is on the wall");
       // The page asks for the phone's PIN, and shuts when somebody goes elsewhere. Android's own page says no more to a script than how to leave it.
-      const enter = async () => { await until("Android's own page for the PIN", () => /PIN|cancel authentication/i.test(screen()), 60); await sleep(1500); sh("input text 1357"); sh("input keyevent 66"); return see(/^Photo, /); };
+      const windows = () => sh("dumpsys window windows").match(/Window\{[^}]*\}/g) ?? [];
+      const enter = async () => {
+        // Its window is there whether or not Android lets a script read it.
+        await until("Android's own page for the PIN", () => windows().some((w) => /Biometric|AuthContainer/i.test(w)) || /PIN|cancel authentication/i.test(screen()), 60).catch((e) => {
+          console.error(`windows: ${[...new Set(windows())].join(", ")}\n${quiet(() => sh("logcat -d | grep -iE 'biometric|authenticat|keyguard' | tail -40"))}`);
+          throw e;
+        });
+        await sleep(1500); sh("input text 1357");
+        sh("input keyevent 66");
+        return see(/^Photo, /);
+      };
       await press("Albums");
       await press("Locked");
       await enter();
