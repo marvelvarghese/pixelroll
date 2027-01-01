@@ -1,4 +1,4 @@
-import type { EditedPhoto, PhotoAlbum, PhotoAsset, PhotoAssetDetail, SavedPhotoEdit, SharedAsset, SharedLink, TimelineBucket } from "@saas/contracts/photos";
+import type { EditedPhoto, PhotoAlbum, PhotoAsset, PhotoAssetDetail, PhotoChanges, SavedPhotoEdit, SharedAsset, SharedLink, TimelineBucket } from "@saas/contracts/photos";
 import { exifSegment, jpeg, movie, sof } from "../../media/src/build";
 import { route } from "@photos-worker/router";
 import { errorCode, restoreGlobals } from "./hub-world";
@@ -48,7 +48,10 @@ describe("an edited photo", () => {
     expect(edit).toMatchObject({ edit: CROPPED, revision: 1, updatedBy: ANA, picture: { mime: "image/jpeg", sizeBytes: picture.length } });
     // What is said of the file stays the original's: a phone knows its photo by it.
     expect(asset).toMatchObject({ id, checksum: before.checksum, sizeBytes: original.length, originalName: "beach.jpg", takenAt: before.takenAt, visibility: "timeline", thumbnail: "ready", edit: { revision: 1, sizeBytes: picture.length } });
+    // Its size is known once the picture was looked at, and the apps hear of it then.
+    const { cursor } = await w.json<PhotoChanges>("/changes?since=now");
     await w.run();
+    expect((await w.json<PhotoChanges>(`/changes?since=${cursor}`)).changes).toContainEqual(expect.objectContaining({ kind: "asset", op: "upsert", id, asset: expect.objectContaining({ width: 2000, height: 3000, edit: asset.edit }) }));
     expect(await w.json<PhotoAsset>(`/assets/${id}`)).toMatchObject({ width: 2000, height: 3000, thumbnail: "ready" });
     expect(await w.file(id, "original")).toEqual(original);
     expect(await w.file(id, "full")).toEqual(picture);

@@ -6,6 +6,7 @@ import { editsOf, overlay, placing, withEdits } from "./edits.js";
 import { makeClip, makeStills, needsClip, type MadeFile, type NoStill } from "./derive.js";
 import type { Env } from "./env.js";
 import { monthFolder } from "./original-key.js";
+import { photosOfPictures } from "./picture-edits.js";
 import { pairLivePhoto } from "./live.js";
 import { sourcesOf } from "./assets.js";
 import { storedOriginal, type Original } from "./original.js";
@@ -241,9 +242,15 @@ export async function commitStep(env: Env, p: PipelineParams, l: Loaded, meta: M
   if (video && stills.still === "icon" && (stills.reason === "too_large" || stills.reason === "too_long")) {
     stmts.push(s.upsertStatement("photos_media_job", ["asset_id"], { asset_id: p.assetId, library_id: asset.library_id, state: "pending", attempts: 0, reason: null, lease: null, lease_until: null, updated_at: now }));
   } else stmts.push(s.deleteStatement("photos_media_job", { asset_id: p.assetId }));
-  stmts.push(s.insertStatement("photos_change", { id: newId("chg", now), library_id: asset.library_id, entity: "asset", entity_id: p.assetId, op: "upsert", at: now }));
+  stmts.push(...(await told(s, asset, now)));
   await s.atomically(stmts);
   return { takenAt, derivatives: files.length };
+}
+
+/** The apps hear of it. Where it is the picture of an edited photo, the photo is what they show: its size and its small pictures are that one's. */
+async function told(s: IndexScope, asset: AssetRow, now: number): Promise<D1PreparedStatement[]> {
+  const photo = (await photosOfPictures(s, [asset.id])).get(asset.id);
+  return [asset.id, ...(photo ? [photo] : [])].map((id) => s.insertStatement("photos_change", { id: newId("chg", now), library_id: asset.library_id, entity: "asset", entity_id: id, op: "upsert", at: now }));
 }
 
 /**
@@ -304,7 +311,7 @@ export async function failStep(env: Env, p: PipelineParams, l: Loaded, err: unkn
     ...[...months].map((m) => s.bucketRecount(asset.library_id, m)),
     ...(gps === undefined ? [] : [await placing(s, p.assetId, asset.library_id, gps)]),
     s.updateStatement("photos_job", { asset_id: p.assetId, kind: PIPELINE }, { state: "failed", reason, updated_at: now, ...(reason === "quota_exceeded" ? { attempts: 0 } : {}) }),
-    s.insertStatement("photos_change", { id: newId("chg", now), library_id: l.asset.library_id, entity: "asset", entity_id: p.assetId, op: "upsert", at: now }),
+    ...(await told(s, asset, now)),
   ]);
 }
 
